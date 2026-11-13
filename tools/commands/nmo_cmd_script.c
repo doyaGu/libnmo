@@ -318,13 +318,101 @@ bool parse_script_interface_mode(
     return false;
 }
 
-bool script_workspace_interface_references_behavior(
+/* How many of the entries an interface error names before it only counts the rest. */
+#define SCRIPT_INTERFACE_REFS_NAMED 8u
+
+static char *script_append_interface_ref(
+    char *text,
+    const nmo_script_edit_interface_ref_t *ref,
+    bool new_owner)
+{
+    char *prefix = new_owner
+        ? nmo_tool_strdup_fmt("%s%sin the interface of behavior #%u, ",
+                              text,
+                              text[0] != '\0' ? "; " : "",
+                              (unsigned)ref->interface_owner_id)
+        : nmo_tool_strdup_fmt("%s, ", text);
+    char *entry = NULL;
+    free(text);
+    if (prefix == NULL) {
+        return NULL;
+    }
+    if (ref->kind == NMO_SCRIPT_EDIT_INTERFACE_REF_BEHAVIOR) {
+        entry = nmo_tool_strdup_fmt("%sbehavior %u", prefix, (unsigned)ref->entry_id);
+    } else if (ref->entry_id != 0u) {
+        entry = nmo_tool_strdup_fmt("%slink %u (%u -> %u)", prefix,
+                                    (unsigned)ref->entry_id,
+                                    (unsigned)ref->from_id,
+                                    (unsigned)ref->to_id);
+    } else {
+        entry = nmo_tool_strdup_fmt("%sparameter link (%u -> %u)", prefix,
+                                    (unsigned)ref->from_id,
+                                    (unsigned)ref->to_id);
+    }
+    free(prefix);
+    return entry;
+}
+
+nmo_status_t script_check_node_removal_preserves_interface(
     nmo_workspace_t *workspace,
     nmo_object_id_t parent_behavior_id,
-    nmo_object_id_t behavior_id)
+    nmo_object_id_t node_id,
+    const char *fix_hint)
 {
-    return nmo_tool_owner_interface_references_behavior(
-        workspace, parent_behavior_id, behavior_id);
+    nmo_script_edit_interface_ref_t *refs = NULL;
+    size_t count = 0u;
+    size_t named = 0u;
+    char *entries = NULL;
+    nmo_status_t rc = nmo_script_edit_find_node_interface_refs(
+        workspace, parent_behavior_id, node_id, NULL, 0u, &count);
+    if (rc == NMO_ERR_NOT_FOUND) {
+        /* Not a behavior: the removal itself reports that. */
+        return NMO_OK;
+    }
+    if (rc != NMO_OK) {
+        NMO_RETURN_ERROR(rc, NMO_SEVERITY_ERROR,
+                         "Failed to inspect the script interface of behavior #%u",
+                         (unsigned)parent_behavior_id);
+    }
+    if (count == 0u) {
+        return NMO_OK;
+    }
+
+    named = count < SCRIPT_INTERFACE_REFS_NAMED ? count : SCRIPT_INTERFACE_REFS_NAMED;
+    refs = (nmo_script_edit_interface_ref_t *)calloc(named, sizeof(*refs));
+    rc = refs != NULL
+        ? nmo_script_edit_find_node_interface_refs(
+              workspace, parent_behavior_id, node_id, refs, named, &count)
+        : NMO_ERR_NOMEM;
+    entries = rc == NMO_OK ? nmo_tool_strdup("") : NULL;
+    for (size_t i = 0; entries != NULL && i < named; ++i) {
+        entries = script_append_interface_ref(
+            entries, &refs[i],
+            i == 0u || refs[i].interface_owner_id != refs[i - 1u].interface_owner_id);
+    }
+    free(refs);
+    if (entries != NULL && count > named) {
+        char *more = nmo_tool_strdup_fmt("%s, and %zu more", entries, count - named);
+        free(entries);
+        entries = more;
+    }
+    if (entries == NULL) {
+        NMO_RETURN_ERROR(rc != NMO_OK ? rc : NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "Failed to inspect the script interface of behavior #%u",
+                         (unsigned)parent_behavior_id);
+    }
+
+    nmo_last_error_setf(
+        NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR, __FILE__, __LINE__,
+        "Cannot preserve the script interface: removing node #%u from behavior #%u "
+        "would leave %zu interface entr%s pointing at nothing (IDs as the interface "
+        "stores them): %s. Use %s",
+        (unsigned)node_id, (unsigned)parent_behavior_id,
+        count, count == 1u ? "y" : "ies",
+        entries,
+        fix_hint != NULL ? fix_hint : "another interface mode");
+    free(entries);
+    return NMO_ERR_VALIDATION_FAILED;
 }
 
 nmo_object_id_t script_interface_root_for_object_workspace(

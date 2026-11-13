@@ -114,6 +114,47 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
     nmo_object_id_t behavior_id,
     nmo_script_edit_interface_mode_t mode);
 
+typedef enum nmo_script_edit_interface_ref_kind {
+    NMO_SCRIPT_EDIT_INTERFACE_REF_BEHAVIOR = 0, /**< The box of a behavior */
+    NMO_SCRIPT_EDIT_INTERFACE_REF_LINK = 1      /**< A link drawn to or from a behavior */
+} nmo_script_edit_interface_ref_kind_t;
+
+/** One interface (editor layout) entry, with its IDs as the interface stores them. */
+typedef struct nmo_script_edit_interface_ref {
+    nmo_script_edit_interface_ref_kind_t kind;
+    nmo_object_id_t interface_owner_id; /**< Behavior whose interface holds the entry (runtime ID) */
+    nmo_object_id_t entry_id;           /**< Behavior, or link (0 for a parameter link) */
+    nmo_object_id_t from_id;            /**< Link: the behavior it starts from */
+    nmo_object_id_t to_id;              /**< Link: the behavior it ends on */
+} nmo_script_edit_interface_ref_t;
+
+/**
+ * @brief List the interface entries that point at a node or at a behavior inside it.
+ *
+ * These are the entries a removal of the node leaves pointing at nothing when the
+ * interface is preserved: the boxes of the node and of the behaviors inside it, and
+ * the links drawn to or from them. The interfaces of the parent and of every behavior
+ * above it are searched. An interface stores either runtime IDs or the IDs of the file
+ * it was loaded from; both are resolved to runtime IDs before they are compared.
+ *
+ * @param workspace          Workspace
+ * @param parent_behavior_id Behavior graph the node belongs to
+ * @param node_id            Node (runtime ID)
+ * @param out_refs           Receives the first capacity entries (may be NULL if capacity is 0)
+ * @param capacity           Number of entries out_refs can hold
+ * @param out_count          Receives the number of entries found, which may exceed capacity
+ * @return NMO_OK, NMO_ERR_INVALID_ARGUMENT, NMO_ERR_INVALID_STATE if the workspace
+ *         has no objects loaded, or NMO_ERR_NOT_FOUND if parent_behavior_id is not
+ *         a behavior
+ */
+NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
+    nmo_workspace_t *workspace,
+    nmo_object_id_t parent_behavior_id,
+    nmo_object_id_t node_id,
+    nmo_script_edit_interface_ref_t *out_refs,
+    size_t capacity,
+    size_t *out_count);
+
 /**
  * @brief Open the parsed interface (editor layout) of a behavior for editing in place.
  *

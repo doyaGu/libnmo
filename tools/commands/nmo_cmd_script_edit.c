@@ -137,12 +137,13 @@ static nmo_status_t script_node_remove_execute(
     }
     workspace = script_execution_workspace(executor);
 
-    if (args->interface_mode == NMO_SCRIPT_EDIT_INTERFACE_PRESERVE &&
-        script_workspace_interface_references_behavior(workspace,
-                                                       args->parent_id,
-                                                       args->node_id)) {
-        NMO_RETURN_ERROR(NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR,
-                         "Failed to apply script interface policy");
+    if (args->interface_mode == NMO_SCRIPT_EDIT_INTERFACE_PRESERVE) {
+        rc = script_check_node_removal_preserves_interface(
+            workspace, args->parent_id, args->node_id,
+            "--interface canonicalize to drop them, or --interface remove to drop the interface");
+        if (rc != NMO_OK) {
+            return rc;
+        }
     }
 
     rc = nmo_edit_plan_create(&plan);

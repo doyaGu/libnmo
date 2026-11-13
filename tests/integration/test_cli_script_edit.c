@@ -2182,6 +2182,122 @@ TEST(cli, script_node_remove_remove_strips_interface_data)
     free(result.output);
 }
 
+static uint32_t interface_sub_count(const char *path, uint32_t behavior_id)
+{
+    char args[1024];
+    cli_run_result_t result;
+    yyjson_doc *doc = NULL;
+    yyjson_val *data = NULL;
+    uint32_t count = 0u;
+
+    snprintf(args, sizeof(args), "-f json behavior interface show %u \"%s\"",
+             behavior_id, path);
+    result = run_cli_capture(args);
+    if (result.output == NULL || result.exit_code != NMO_CLI_EXIT_SUCCESS) {
+        free(result.output);
+        return UINT32_MAX;
+    }
+    doc = yyjson_read(result.output, strlen(result.output), 0);
+    free(result.output);
+    data = doc ? get_object_field(yyjson_doc_get_root(doc), "data") : NULL;
+    count = data ? (uint32_t)get_uint_field(data, "sub_count") : UINT32_MAX;
+    yyjson_doc_free(doc);
+    return count;
+}
+
+TEST(cli, script_node_remove_preserve_rejects_a_loaded_block_left_in_the_interface)
+{
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+    cli_run_result_t result;
+    char args[1024];
+    const char *output = "test_script_edit_tmp/nop_remove_preserve.cmo";
+
+    make_dir("test_script_edit_tmp");
+    remove(output);
+
+    /* Level Script's interface keeps the Nop block (#4) under the ID the file gave
+       it, 87, so only a lookup that maps file IDs to runtime IDs finds it. */
+    snprintf(args, sizeof(args),
+             "script node remove --parent 6 --node 4 \"%s\" -o \"%s\"",
+             NMO_TEST_DATA_FILE("Nop.cmo"), output);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "in the interface of behavior #6, behavior 87");
+    ASSERT_STR_CONTAINS(result.output, "--interface canonicalize");
+    ASSERT_STR_CONTAINS(result.output, "--interface remove");
+    free(result.output);
+    ASSERT_FALSE(file_exists(output));
+}
+
+TEST(cli, script_node_remove_drops_a_loaded_block_from_the_interface_on_request)
+{
+    TEST_REQUIRE_FIXTURE("Nop.cmo");
+    static const char *const modes[] = {"canonicalize", "remove"};
+    static const char *const outputs[] = {
+        "test_script_edit_tmp/nop_remove_canonicalize.cmo",
+        "test_script_edit_tmp/nop_remove_interface.cmo",
+    };
+    cli_run_result_t result;
+    char args[1024];
+
+    make_dir("test_script_edit_tmp");
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        remove(outputs[i]);
+        snprintf(args, sizeof(args),
+                 "script node remove --parent 6 --node 4 --interface %s \"%s\" -o \"%s\"",
+                 modes[i], NMO_TEST_DATA_FILE("Nop.cmo"), outputs[i]);
+        result = run_cli_capture(args);
+        ASSERT_NOT_NULL(result.output);
+        ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+        free(result.output);
+        assert_validate_ok(outputs[i]);
+    }
+    /* Canonicalize keeps the interface without the block's box. */
+    ASSERT_EQ(0u, interface_sub_count(outputs[0], 6u));
+}
+
+TEST(cli, script_node_remove_drops_links_drawn_to_a_loaded_block)
+{
+    TEST_REQUIRE_FIXTURE("BBSamples/Collisions/Prevent Collision.cmo");
+    cli_run_result_t result;
+    char args[1024];
+    const char *preserved = "test_script_edit_tmp/loaded_block_preserve.cmo";
+    const char *canonical = "test_script_edit_tmp/loaded_block_canonicalize.cmo";
+
+    make_dir("test_script_edit_tmp");
+    remove(preserved);
+    remove(canonical);
+    ASSERT_EQ(17u, interface_sub_count(NMO_SCRIPT_INTERFACE_FIXTURE,
+                                       NMO_SCRIPT_INTERFACE_TARGET_ID));
+
+    /* Node #92 is box 175 of the interface, with behavior and parameter links drawn
+       to and from it. */
+    snprintf(args, sizeof(args),
+             "script node remove --parent %u --node 92 \"%s\" -o \"%s\"",
+             NMO_SCRIPT_INTERFACE_TARGET_ID, NMO_SCRIPT_INTERFACE_FIXTURE, preserved);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "7 interface entries");
+    ASSERT_STR_CONTAINS(result.output, "behavior 175");
+    ASSERT_STR_CONTAINS(result.output, "link 243 (134 -> 175)");
+    ASSERT_STR_CONTAINS(result.output, "parameter link (250 -> 175)");
+    free(result.output);
+    ASSERT_FALSE(file_exists(preserved));
+
+    snprintf(args, sizeof(args),
+             "script node remove --parent %u --node 92 --interface canonicalize "
+             "\"%s\" -o \"%s\"",
+             NMO_SCRIPT_INTERFACE_TARGET_ID, NMO_SCRIPT_INTERFACE_FIXTURE, canonical);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    free(result.output);
+    assert_validate_ok(canonical);
+    ASSERT_EQ(16u, interface_sub_count(canonical, NMO_SCRIPT_INTERFACE_TARGET_ID));
+}
+
 TEST(cli, script_control_flow_crud_roundtrip)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -4248,6 +4364,9 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_node_remove_canonicalizes_interface_refs);
     REGISTER_TEST(cli, script_node_remove_preserve_rejects_stale_interface_refs);
     REGISTER_TEST(cli, script_node_remove_remove_strips_interface_data);
+    REGISTER_TEST(cli, script_node_remove_preserve_rejects_a_loaded_block_left_in_the_interface);
+    REGISTER_TEST(cli, script_node_remove_drops_a_loaded_block_from_the_interface_on_request);
+    REGISTER_TEST(cli, script_node_remove_drops_links_drawn_to_a_loaded_block);
     REGISTER_TEST(cli, script_control_flow_crud_roundtrip);
     REGISTER_TEST(cli, script_link_add_dry_run_reports_executor_validation);
     REGISTER_TEST(cli, script_link_remove_canonicalizes_interface_refs);
