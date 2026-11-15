@@ -2428,16 +2428,17 @@ TEST(cli, script_run_edit_api_two_passes) {
     yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
     free(result.output);
     ASSERT_NOT_NULL(doc);
-    /* both passes' steps are in the run's report */
-    ASSERT_EQ(6u, yyjson_arr_size(get_array_field(get_object_field(yyjson_doc_get_root(doc), "data"),
+    /* both passes' steps are in the run's report (Get Cell, given no target, drops its
+       Target input: it acts on its script's owner) */
+    ASSERT_EQ(7u, yyjson_arr_size(get_array_field(get_object_field(yyjson_doc_get_root(doc), "data"),
                                                   "operations")));
     yyjson_doc_free(doc);
 
     snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
     result = run_cli_capture(args);
     ASSERT_NOT_NULL(result.output);
-    ASSERT_STR_CONTAINS(result.output, "  4  link Delayer#4490.Out -> Pass One[1].In\n");
-    ASSERT_STR_CONTAINS(result.output, "  6  link Pass One[1].Not Found -> sub Life#4332.In 0\n");
+    ASSERT_STR_CONTAINS(result.output, "  5  link Delayer#4490.Out -> Pass One[1].In\n");
+    ASSERT_STR_CONTAINS(result.output, "  7  link Pass One[1].Not Found -> sub Life#4332.In 0\n");
     free(result.output);
 
     yyjson_doc *read = yyjson_read_file(patch_path, 0, NULL, NULL);

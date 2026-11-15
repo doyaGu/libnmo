@@ -590,11 +590,13 @@ TEST(lua_bindings_plan, model_edit_commits_on_a_workspace)
         "local get = e:bb(energy, 'Get Cell', 'Lua Get', { ['Row Index'] = 0 })\n"
         "local half = e:op(energy, 'Division', get:pout('Cell Value'), e:param(energy, 'Integer', 'Two', 2))\n"
         "e:link(get:output('Found'), get:input('In'), 1)\n"
-        "assert(tostring(half) == 'Division[5]')\n"
+        "assert(tostring(half) == 'Division[6]')\n"
         "local report = e:commit(ws, { dry_run = true })\n"
         "assert(report.ok == true)\n"
-        "assert(#report.operations == 6)\n"
-        "assert(report.operations[6].op == 'add_behavior_link')\n");
+        "assert(#report.operations == 7)\n"
+        /* given no target, the targetable block acts on its script's owner */
+        "assert(report.operations[2].op == 'remove_parameter')\n"
+        "assert(report.operations[7].op == 'add_behavior_link')\n");
 
     nmo_lua_runtime_destroy(runtime);
 }

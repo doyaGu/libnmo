@@ -975,20 +975,38 @@ function Edit:assign(target, value)
     end
 end
 
+-- A new targetable block given no target: add_node makes it a Target input,
+-- which CK makes only for a block told to use a target (CKBehavior::UseTarget);
+-- without it the block acts on its script's owner.
+local function drop_target(e, node)
+    e.lib.remove_parameter(e.plan, node:target():ref(), true)
+end
+
+-- The add_node step alone: a block of prototype `proto`, a targetable one
+-- with its Target input.
+local function new_block(e, graph, proto, name, options)
+    local p = e:block(proto)
+    local key = graph_key(e, graph, "the graph")
+    e.lib.add_node(e.plan, graph_ref(e, key, "the graph"), p.guid, name or p.name, options)
+    return add_step(e, "node", { proto = p, name = name or p.name, graph = key })
+end
+
 -- A new building block in `graph`: e:bb(graph, "Get Cell", "name", { ["Row Index"] = 0, target = array_param }).
 -- `options` as nmo.plan's add_node takes them ({ no_defaults = true }: its
 -- inputs read nothing, rather than a local holding the prototype's default).
+-- A targetable block given no `target` acts on its script's owner, as one
+-- Virtools Dev makes does.
 function Edit:bb(graph, proto, name, values, options)
-    local p = self:block(proto)
-    local key = graph_key(self, graph, "the graph")
-    self.lib.add_node(self.plan, graph_ref(self, key, "the graph"), p.guid, name or p.name, options)
-    local node = add_step(self, "node", { proto = p, name = name or p.name, graph = key })
+    local node = new_block(self, graph, proto, name, options)
+    local p = node.proto
     values = values or {}
     for key in pairs(values) do
         if key ~= "target" then node:pin(key) end -- fails early on a misspelled input
     end
     if values.target ~= nil then
         self:assign(node:target(), values.target)
+    elseif p.targetable then
+        drop_target(self, node)
     end
     for _, pin in ipairs(p.pins) do -- in the prototype's order, so the plan is the same each run
         if values[pin.name] ~= nil then
@@ -1392,7 +1410,7 @@ function Edit:copy(nodes, graph, suffix)
             for _, slot in ipairs(self:block(node.proto_guid).block_locals or {}) do
                 if slot.setting then proto_settings = proto_settings + 1 end
             end
-            local copy = self:bb(into, node.proto_guid, name, nil, {
+            local copy = new_block(self, into, node.proto_guid, name, {
                 no_defaults = true,
                 plain_settings = proto_settings > 0 and #(node.settings or {}) == 0,
             })
@@ -1441,8 +1459,7 @@ function Edit:copy(nodes, graph, suffix)
                     self:retype(made[node.target], node.target.type_guid)
                 end
             elseif proto.targetable then
-                -- saved without a target: it acts on its script's owner
-                self.lib.remove_parameter(self.plan, copy:target():ref(), true)
+                drop_target(self, copy) -- saved without a target
             end
             local pins = align(node.pins or {}, proto.pins, "name",
                                function(i) return copy:pin(i) end, add_param("input"),
