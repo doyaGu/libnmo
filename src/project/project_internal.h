@@ -22,9 +22,12 @@ void nmo_project_texture_file_stem(
     const char **out_start,
     size_t *out_length);
 
+/* Authors the plan's scenes and objects; the first scene becomes level
+ * `level_id`'s own scene, the one the level launches with. */
 nmo_status_t nmo_project_author_scenes(
     nmo_workspace_edit_t *edit,
     const nmo_project_plan_t *plan,
+    nmo_object_id_t level_id,
     nmo_project_runtime_object_t **out_objects,
     size_t *out_object_count);
 

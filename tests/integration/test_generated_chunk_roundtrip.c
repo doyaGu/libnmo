@@ -362,8 +362,9 @@ TEST(generated_chunk_roundtrip, deleting_an_object_keeps_the_others_intact)
     ASSERT_NOT_NULL(ctx);
     generate_files(ctx, NULL, NULL);
 
-    /* The scene lists the deleted entity and its child had it as parent. */
-    const nmo_class_id_t scene_changes[] = {NMO_CID_SCENE, NMO_CID_3DENTITY};
+    /* The scene and the level's own scene list the deleted entity, and its child had it
+       as parent. */
+    const nmo_class_id_t scene_changes[] = {NMO_CID_SCENE, NMO_CID_LEVEL, NMO_CID_3DENTITY};
     check_deletion_keeps_the_others(ctx, SCENE_FILE, NMO_CID_3DENTITY, 6u, scene_changes,
                                     sizeof(scene_changes) / sizeof(scene_changes[0]));
     /* Nothing refers to the objects of all_classes, so nothing may change. */

@@ -1037,20 +1037,34 @@ function Edit:param(owner, type_name, name, value, kind)
     return param
 end
 
+-- The add_graph step alone: a graph with no IOs, or a script with no input.
+local function new_graph(e, parent, name)
+    if parent == nil then
+        -- a script of no object, as a behavior file holds
+        e.lib.add_graph(e.plan, 0, name or "Script")
+        return add_step(e, "graph", { name = name or "Script", script = true })
+    end
+    local key = graph_key(e, parent, "the parent graph")
+    e.lib.add_graph(e.plan, graph_ref(e, key, "the parent graph"), name or "Graph")
+    -- a parent that is no behavior of the file and no new graph owns scripts
+    local script = type(key) == "number" and e.model.by_id[key] == nil
+    return add_step(e, "graph", { name = name or (script and "Script" or "Graph"), graph = key,
+                                  script = script })
+end
+
 -- A new empty graph in `parent` (a graph of the file, or a new one), or a new
 -- script of `parent` when it is an object with scripts (a level, a group, an
 -- entity ...), or of no object when `parent` is nil (as a behavior file
 -- holds one): add IOs (e:io), parameters (e:param), blocks, graphs,
--- operations and links to it.
+-- operations and links to it. A script gets the input that starts it, as
+-- Virtools Dev makes one: `script.start`, its "Start", which the engine
+-- activates when the script starts; link it to the script's first blocks.
 function Edit:graph(parent, name)
-    if parent == nil then
-        -- a script of no object, as a behavior file holds
-        self.lib.add_graph(self.plan, 0, name or "Script")
-        return add_step(self, "graph", { name = name or "Script" })
+    local graph = new_graph(self, parent, name)
+    if graph.script then
+        graph.start = self:io(graph, "input", "Start")
     end
-    local key = graph_key(self, parent, "the parent graph")
-    self.lib.add_graph(self.plan, graph_ref(self, key, "the parent graph"), name or "Graph")
-    return add_step(self, "graph", { name = name or "Graph", graph = key })
+    return graph
 end
 
 -- A new behavior input or output ("input", "output") of a graph (of the file, or new).
@@ -1509,7 +1523,7 @@ function Edit:copy(nodes, graph, suffix)
         if node.target ~= nil then
             fail(string.format("%s has a target; e:copy() copies graphs without one", tostring(node)))
         end
-        local copy = self:graph(into, name)
+        local copy = new_graph(self, into, name) -- the original's IOs follow
         made[node] = copy
         -- a new graph has no flags, priority or version, and its parent's class
         local parent_class = node.parent ~= nil and node.parent.class_id or node.class_id

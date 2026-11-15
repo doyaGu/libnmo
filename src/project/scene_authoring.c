@@ -295,6 +295,7 @@ static nmo_status_t project_authoring_set_light(
 nmo_status_t nmo_project_author_scenes(
     nmo_workspace_edit_t *edit,
     const nmo_project_plan_t *plan,
+    nmo_object_id_t level_id,
     nmo_project_runtime_object_t **out_objects,
     size_t *out_object_count)
 {
@@ -561,6 +562,10 @@ nmo_status_t nmo_project_author_scenes(
                 goto cleanup;
             }
         }
+    }
+
+    if (level_id != 0u && scene_count > 0u) {
+        status = nmo_scene_edit_set_level_scene(edit, level_id, authored_scenes[0].object_id);
     }
 
 cleanup:

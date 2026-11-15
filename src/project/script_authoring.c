@@ -71,9 +71,22 @@ static char *project_script_make_node_name(
     return name;
 }
 
+/* Link the script's Start to the first input of the plan's node `node_op`. */
+static nmo_status_t project_script_link_start(
+    nmo_edit_plan_t *edit_plan,
+    nmo_object_id_t behavior_id,
+    nmo_object_id_t start_id,
+    size_t node_op)
+{
+    nmo_edit_handle_ref_t entry_ref = project_script_handle_ref(node_op, "input#1");
+    return nmo_edit_plan_add_behavior_link(
+        edit_plan, behavior_id, start_id, NULL, 0u, &entry_ref, 0u);
+}
+
 static nmo_status_t project_script_add_debug_output(
     nmo_workspace_t *workspace,
     nmo_object_id_t behavior_id,
+    nmo_object_id_t start_id,
     const char *script_name,
     const char *message)
 {
@@ -107,6 +120,9 @@ static nmo_status_t project_script_add_debug_output(
             edit_plan, 0u, &input_ref, message, NULL);
     }
     if (status == NMO_OK) {
+        status = project_script_link_start(edit_plan, behavior_id, start_id, 0u);
+    }
+    if (status == NMO_OK) {
         status = nmo_edit_executor_execute(workspace, edit_plan, NULL, &edit_report);
     }
 
@@ -119,6 +135,7 @@ static nmo_status_t project_script_add_debug_output(
 static nmo_status_t project_script_add_triggered_debug_output(
     nmo_workspace_t *workspace,
     nmo_object_id_t behavior_id,
+    nmo_object_id_t start_id,
     const char *script_name,
     const char *message,
     const char *trigger_suffix,
@@ -184,6 +201,9 @@ static nmo_status_t project_script_add_triggered_debug_output(
             0u);
     }
     if (status == NMO_OK) {
+        status = project_script_link_start(edit_plan, behavior_id, start_id, 0u);
+    }
+    if (status == NMO_OK) {
         status = nmo_edit_executor_execute(workspace, edit_plan, NULL, &edit_report);
     }
 
@@ -202,12 +222,14 @@ cleanup:
 static nmo_status_t project_script_add_timer_debug_output(
     nmo_workspace_t *workspace,
     nmo_object_id_t behavior_id,
+    nmo_object_id_t start_id,
     const char *script_name,
     const char *message)
 {
     return project_script_add_triggered_debug_output(
         workspace,
         behavior_id,
+        start_id,
         script_name,
         message,
         "_Timer",
@@ -220,12 +242,14 @@ static nmo_status_t project_script_add_timer_debug_output(
 static nmo_status_t project_script_add_input_key_debug_output(
     nmo_workspace_t *workspace,
     nmo_object_id_t behavior_id,
+    nmo_object_id_t start_id,
     const char *script_name,
     const char *message)
 {
     return project_script_add_triggered_debug_output(
         workspace,
         behavior_id,
+        start_id,
         script_name,
         message,
         "_KeyWaiter",
@@ -238,12 +262,14 @@ static nmo_status_t project_script_add_input_key_debug_output(
 static nmo_status_t project_script_add_object_trigger_debug_output(
     nmo_workspace_t *workspace,
     nmo_object_id_t behavior_id,
+    nmo_object_id_t start_id,
     const char *script_name,
     const char *message)
 {
     return project_script_add_triggered_debug_output(
         workspace,
         behavior_id,
+        start_id,
         script_name,
         message,
         "_TriggerEvent",
@@ -253,45 +279,44 @@ static nmo_status_t project_script_add_object_trigger_debug_output(
         NULL);
 }
 
+/* A new script of `owner_id` made as `e:graph(owner)` makes one: the
+ * add_graph step, then the input that starts it ("Start"), which the engine
+ * activates when the script starts. */
 static nmo_status_t project_script_create_root(
     nmo_workspace_t *workspace,
     nmo_object_id_t owner_id,
     const char *name,
-    nmo_object_id_t *out_behavior_id)
+    nmo_object_id_t *out_behavior_id,
+    nmo_object_id_t *out_start_id)
 {
-    nmo_workspace_edit_t *edit = NULL;
-    nmo_object_id_t behavior_id = 0u;
-    nmo_status_t status =
-        nmo_workspace_edit_begin(workspace, "project script binding", &edit);
+    nmo_edit_plan_t *edit_plan = NULL;
+    nmo_edit_report_t edit_report;
+    nmo_status_t status = nmo_edit_report_init(&edit_report);
     if (status != NMO_OK) {
         return status;
     }
-
-    status = nmo_object_edit_create(
-        edit,
-        &(nmo_object_create_desc_t){
-            .class_id = NMO_CID_BEHAVIOR,
-            .name = name,
-            .type_guid = NMO_GUID_NULL,
-        },
-        &behavior_id);
+    status = nmo_edit_plan_create(&edit_plan);
     if (status == NMO_OK) {
-        status = nmo_object_edit_bind_script(edit, owner_id, behavior_id);
+        status = nmo_edit_plan_add_graph(edit_plan, owner_id, NULL, name);
     }
-    if (status != NMO_OK) {
-        nmo_workspace_edit_rollback(edit);
-        return status;
+    if (status == NMO_OK) {
+        nmo_edit_handle_ref_t script_ref = project_script_handle_ref(0u, "node");
+        status = nmo_edit_plan_add_io_ex(
+            edit_plan, 0u, &script_ref, NMO_SCRIPT_EDIT_IO_INPUT, "Start");
     }
-
-    status = nmo_workspace_edit_commit(edit);
-    if (status != NMO_OK) {
-        return status;
+    if (status == NMO_OK) {
+        status = nmo_edit_executor_execute(workspace, edit_plan, NULL, &edit_report);
     }
-
-    if (out_behavior_id) {
-        *out_behavior_id = behavior_id;
+    if (status == NMO_OK && edit_report.operation_count < 2u) {
+        status = NMO_ERR_INVALID_STATE;
     }
-    NMO_RETURN_OK();
+    if (status == NMO_OK) {
+        *out_behavior_id = edit_report.operations[0].result_id;
+        *out_start_id = edit_report.operations[1].result_id;
+    }
+    nmo_edit_plan_destroy(edit_plan);
+    nmo_edit_report_dispose(&edit_report);
+    return status;
 }
 
 nmo_status_t nmo_project_author_scripts(
@@ -310,6 +335,7 @@ nmo_status_t nmo_project_author_scripts(
         nmo_project_script_desc_t script = {0};
         nmo_object_id_t owner_id = 0u;
         nmo_object_id_t behavior_id = 0u;
+        nmo_object_id_t start_id = 0u;
         NMO_RETURN_IF_ERROR(nmo_project_plan_get_script(plan, i, &script));
         NMO_RETURN_IF_ERROR(project_find_runtime_object(
             objects,
@@ -320,7 +346,8 @@ nmo_status_t nmo_project_author_scripts(
             workspace,
             owner_id,
             script.name,
-            &behavior_id));
+            &behavior_id,
+            &start_id));
 
         for (size_t j = 0u; j < script.step_count; ++j) {
             nmo_project_script_step_desc_t step = {0};
@@ -336,6 +363,7 @@ nmo_status_t nmo_project_author_scripts(
                 NMO_RETURN_IF_ERROR(project_script_add_debug_output(
                     workspace,
                     behavior_id,
+                    start_id,
                     script.name,
                     step.message));
                 break;
@@ -343,6 +371,7 @@ nmo_status_t nmo_project_author_scripts(
                 NMO_RETURN_IF_ERROR(project_script_add_timer_debug_output(
                     workspace,
                     behavior_id,
+                    start_id,
                     script.name,
                     step.message));
                 break;
@@ -350,6 +379,7 @@ nmo_status_t nmo_project_author_scripts(
                 NMO_RETURN_IF_ERROR(project_script_add_input_key_debug_output(
                     workspace,
                     behavior_id,
+                    start_id,
                     script.name,
                     step.message));
                 break;
@@ -357,6 +387,7 @@ nmo_status_t nmo_project_author_scripts(
                 NMO_RETURN_IF_ERROR(project_script_add_object_trigger_debug_output(
                     workspace,
                     behavior_id,
+                    start_id,
                     script.name,
                     step.message));
                 break;
@@ -364,6 +395,7 @@ nmo_status_t nmo_project_author_scripts(
                 NMO_RETURN_IF_ERROR(project_script_add_timer_debug_output(
                     workspace,
                     behavior_id,
+                    start_id,
                     script.name,
                     step.message));
                 break;

@@ -105,17 +105,45 @@ NMO_API nmo_status_t nmo_level_remap_dependencies(
     void *context);
 
 /**
- * Add object `object_id` to the level's own scene as object `like_id` is in
- * it: its flags (whether it starts active) and initial value. The scene chunk
- * and the positions of its ids are replaced by new ones from `arena` (the old
- * ones stay valid until the arena goes). NMO_ERR_NOT_FOUND when the level has
- * no scene whose ids it knows, or `like_id` is not in it.
+ * Put object `object_id` in the level's own scene when object `of_id` is in
+ * it. With `flags`, an object not in it yet joins with those flags (CK adds a
+ * new script to its owner's scenes so: CKBeObject::AddToSelfScenes); without,
+ * it is in it as `of_id` is (its flags, whether it starts active, and its
+ * initial value), in it already or not. The scene chunk and the positions of
+ * its ids are replaced by new ones from `arena` (the old ones stay valid until
+ * the arena goes). NMO_ERR_NOT_FOUND when the level has no scene whose ids it
+ * knows, or `of_id` is not in it.
+ */
+NMO_API nmo_status_t nmo_level_scene_join(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    nmo_object_id_t object_id,
+    nmo_object_id_t of_id,
+    const uint32_t *flags);
+
+/**
+ * Put object `object_id` in the level's own scene as object `like_id` is in
+ * it: nmo_level_scene_join() without flags.
  */
 NMO_API nmo_status_t nmo_level_scene_add_like(
     nmo_level_state_t *state,
     nmo_arena_t *arena,
     nmo_object_id_t object_id,
     nmo_object_id_t like_id);
+
+/**
+ * Make `scene` the level's own scene: the scene a level launches with, whose
+ * objects start active or not by their flags, and whose background, ambient
+ * light, fog and starting camera the level shows. Its object ids are runtime
+ * ids, written as the saved file's indices. The scene chunk and the positions
+ * of its ids are replaced by new ones from `arena` (the old ones stay valid
+ * until the arena goes).
+ */
+struct nmo_scene_state;
+NMO_API nmo_status_t nmo_level_scene_set(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    const struct nmo_scene_state *scene);
 
 NMO_DECLARE_OBJECT_SCHEMA(nmo_level_vtable, nmo_register_level_type)
 

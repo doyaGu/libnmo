@@ -1565,9 +1565,22 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         return status;
     }
 
+    /* CKLevel: what a player loads and launches, through its own scene */
+    nmo_object_id_t level_id = 0;
+    status = nmo_object_edit_create(
+        edit,
+        &(nmo_object_create_desc_t){
+            .class_id = NMO_CID_LEVEL,
+            .name = nmo_project_plan_document_name(plan),
+            .type_guid = NMO_GUID_NULL,
+        },
+        &level_id);
+
     nmo_project_runtime_object_t *objects = NULL;
     size_t object_count = 0u;
-    status = nmo_project_author_scenes(edit, plan, &objects, &object_count);
+    if (status == NMO_OK) {
+        status = nmo_project_author_scenes(edit, plan, level_id, &objects, &object_count);
+    }
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
         nmo_workspace_edit_rollback(edit);

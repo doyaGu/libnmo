@@ -43,6 +43,23 @@ NMO_API nmo_status_t nmo_scene_edit_copy_membership(
     nmo_object_id_t object_id,
     nmo_object_id_t like_id);
 
+/* Put object `object_id` in every scene object `owner_id` is in, the level's
+ * own scene too, as CK adds a new script to its owner's scenes
+ * (CKBeObject::AddToSelfScenes): starting active and reset, in a scene it is
+ * not in yet. */
+NMO_API nmo_status_t nmo_scene_edit_add_to_scenes_of(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t object_id,
+    nmo_object_id_t owner_id);
+
+/* Make level `level_id`'s own scene, the one it launches with, a copy of
+ * scene `scene_id` as it is now: its objects and their flags, background,
+ * ambient light, fog and starting camera. */
+NMO_API nmo_status_t nmo_scene_edit_set_level_scene(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t level_id,
+    nmo_object_id_t scene_id);
+
 NMO_API nmo_status_t nmo_scene_edit_set_environment(
     nmo_workspace_edit_t *edit,
     nmo_object_id_t scene_id,

@@ -4,6 +4,7 @@
  */
 
 #include "object/nmo_object_edit.h"
+#include "object/nmo_scene_edit.h"
 #include "runtime_internal.h"
 #include "workspace_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
@@ -172,8 +173,9 @@ nmo_status_t nmo_object_edit_bind_script(
     }
 
     size_t existing_index = 0u;
-    if (nmo_beobject_script_array_find(
-            &owner_state->scripts, behavior_id, &existing_index) == 0) {
+    const bool added = nmo_beobject_script_array_find(
+                           &owner_state->scripts, behavior_id, &existing_index) == 0;
+    if (added) {
         status = workspace_edit_array_reserve(edit, &owner_state->scripts, 1u);
         if (status != NMO_OK) {
             return workspace_edit_abort_arena_status(edit, checkpoint, status);
@@ -209,6 +211,13 @@ nmo_status_t nmo_object_edit_bind_script(
         ? (int32_t)owner_type->class_id
         : (int32_t)nmo_object_get_class_id(owner_object);
     nmo_behavior_set_owner_id(behavior_state, object_id);
+    if (added) {
+        /* CKBeObject::AddScript: the script joins its owner's scenes */
+        status = nmo_scene_edit_add_to_scenes_of(edit, behavior_id, object_id);
+        if (status != NMO_OK) {
+            return workspace_edit_abort_arena_status(edit, checkpoint, status);
+        }
+    }
 
     nmo_workspace_edit_mark(
         edit,

@@ -356,13 +356,14 @@ static void nmo_level_locate_scene_ids(
     state->level_scene_id_count = count;
 }
 
-nmo_status_t nmo_level_scene_add_like(
+nmo_status_t nmo_level_scene_join(
     nmo_level_state_t *state,
     nmo_arena_t *arena,
     nmo_object_id_t object_id,
-    nmo_object_id_t like_id)
+    nmo_object_id_t of_id,
+    const uint32_t *flags)
 {
-    if (state == NULL || arena == NULL || object_id == 0u || like_id == 0u) {
+    if (state == NULL || arena == NULL || object_id == 0u || of_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_chunk_t *sub = state->level_scene_chunk;
@@ -383,62 +384,96 @@ nmo_status_t nmo_level_scene_add_like(
         status = nmo_chunk_start_read(runtime);
     }
     if (status == NMO_OK) status = nmo_scene_deserialize(scene, runtime, NULL, NULL);
-    const nmo_scene_object_desc_t *like = NULL;
-    const nmo_scene_object_desc_t *descs =
-        status == NMO_OK ? (const nmo_scene_object_desc_t *)scene->object_descs.data : NULL;
+    const nmo_scene_object_desc_t *of = NULL;
+    nmo_scene_object_desc_t *present = NULL;
+    nmo_scene_object_desc_t *descs =
+        status == NMO_OK ? (nmo_scene_object_desc_t *)scene->object_descs.data : NULL;
     for (size_t i = 0; descs != NULL && i < scene->object_descs.count; ++i) {
         nmo_object_id_t id = nmo_ref_runtime_id(&descs[i].ref);
-        if (id == object_id) {
-            nmo_scene_vtable.destroy(scene, NULL, NULL);
-            return NMO_OK; /* in it already */
-        }
-        if (id == like_id) {
-            like = &descs[i];
-        }
+        if (id == object_id) present = &descs[i];
+        if (id == of_id) of = &descs[i];
     }
-    if (status == NMO_OK && like == NULL) {
+    if (status == NMO_OK && of == NULL) {
         status = NMO_ERR_NOT_FOUND;
     }
-    nmo_scene_object_desc_t added;
-    memset(&added, 0, sizeof(added));
+    if (status == NMO_OK && present != NULL && flags != NULL) {
+        nmo_scene_vtable.destroy(scene, NULL, NULL);
+        return NMO_OK; /* in it already, as it is */
+    }
+    nmo_scene_object_desc_t entry;
+    memset(&entry, 0, sizeof(entry));
     if (status == NMO_OK) {
-        added.ref = nmo_ref_from_id(object_id);
-        added.flags = like->flags;
-        added.initial_value =
-            like->initial_value != NULL ? nmo_chunk_clone(like->initial_value, arena) : NULL;
-        added.reserved = like->reserved != NULL ? nmo_chunk_clone(like->reserved, arena) : NULL;
-        if ((like->initial_value != NULL && added.initial_value == NULL) ||
-            (like->reserved != NULL && added.reserved == NULL)) {
-            status = NMO_ERR_NOMEM;
+        entry.ref = nmo_ref_from_id(object_id);
+        if (flags != NULL) {
+            entry.flags = *flags;
+        } else {
+            entry.flags = of->flags;
+            entry.initial_value =
+                of->initial_value != NULL ? nmo_chunk_clone(of->initial_value, arena) : NULL;
+            entry.reserved = of->reserved != NULL ? nmo_chunk_clone(of->reserved, arena) : NULL;
+            if ((of->initial_value != NULL && entry.initial_value == NULL) ||
+                (of->reserved != NULL && entry.reserved == NULL)) {
+                status = NMO_ERR_NOMEM;
+            }
         }
     }
-    if (status == NMO_OK) status = nmo_array_append(&scene->object_descs, &added);
-    /* written again without a file, which tracks the ids, as loading does */
-    nmo_chunk_t *probe = status == NMO_OK ? nmo_chunk_create(arena) : NULL;
-    if (status == NMO_OK && probe == NULL) status = NMO_ERR_NOMEM;
     if (status == NMO_OK) {
-        probe->class_id = sub->class_id;
-        probe->chunk_class_id = sub->chunk_class_id;
-        probe->data_version = sub->data_version;
-        probe->chunk_version = sub->chunk_version;
-        probe->chunk_options = sub->chunk_options & ~(uint32_t)NMO_CHUNK_OPTION_IDS;
-        nmo_serialize_context_t ser_ctx =
-            nmo_serialize_context_create(arena, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
-        status = nmo_chunk_start_write(probe);
-        if (status == NMO_OK) status = nmo_scene_serialize(scene, probe, NULL, &ser_ctx);
-        if (status == NMO_OK) nmo_chunk_close(probe);
+        if (present != NULL) {
+            /* released as the array's lifecycle releases an entry */
+            if (present->initial_value != NULL) nmo_chunk_destroy(present->initial_value);
+            if (present->reserved != NULL) nmo_chunk_destroy(present->reserved);
+            *present = entry;
+        } else {
+            status = nmo_array_append(&scene->object_descs, &entry);
+        }
     }
+    if (status == NMO_OK) status = nmo_level_scene_set(state, arena, scene);
     nmo_scene_vtable.destroy(scene, NULL, NULL);
+    return status;
+}
+
+nmo_status_t nmo_level_scene_add_like(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    nmo_object_id_t object_id,
+    nmo_object_id_t like_id)
+{
+    return nmo_level_scene_join(state, arena, object_id, like_id, NULL);
+}
+
+nmo_status_t nmo_level_scene_set(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    const nmo_scene_state_t *scene)
+{
+    if (state == NULL || arena == NULL || scene == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    /* The header of the chunk it replaces, else a new scene chunk's. */
+    const nmo_chunk_t *sub = state->level_scene_chunk;
+    nmo_chunk_t *probe = nmo_chunk_create(arena);
+    if (probe == NULL) return NMO_ERR_NOMEM;
+    probe->class_id = NMO_CID_SCENE;
+    probe->chunk_class_id = sub != NULL ? sub->chunk_class_id : 0;
+    probe->data_version = sub != NULL ? sub->data_version : NMO_CHUNK_DATA_VERSION_CURRENT;
+    probe->chunk_version = sub != NULL ? sub->chunk_version : NMO_CHUNK_VERSION4;
+    const uint32_t options =
+        sub != NULL ? sub->chunk_options : (uint32_t)NMO_CHUNK_OPTION_FILE;
+    /* written without a file, which tracks the ids, as loading does */
+    probe->chunk_options = options & ~(uint32_t)NMO_CHUNK_OPTION_IDS;
+    nmo_serialize_context_t ser_ctx =
+        nmo_serialize_context_create(arena, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
+    nmo_status_t status = nmo_chunk_start_write(probe);
+    if (status == NMO_OK) status = nmo_scene_serialize(scene, probe, NULL, &ser_ctx);
+    if (status != NMO_OK) return status;
+    nmo_chunk_close(probe);
     uint32_t *positions = NULL;
     uint32_t count = 0;
-    if (status == NMO_OK && !nmo_level_scene_positions(probe, arena, &positions, &count)) {
-        status = NMO_ERR_INVALID_STATE;
+    if (probe->ids.count > 0 && !nmo_level_scene_positions(probe, arena, &positions, &count)) {
+        return NMO_ERR_INVALID_STATE;
     }
-    if (status != NMO_OK) {
-        return status;
-    }
-    /* a chunk of the file, as the one it replaces: no ids of its own */
-    probe->chunk_options = sub->chunk_options;
+    /* a chunk of the file: no ids of its own */
+    probe->chunk_options = options;
     probe->ids.count = 0;
     (void)nmo_chunk_start_read(probe);
     state->level_scene_chunk = probe;

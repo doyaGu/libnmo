@@ -3251,6 +3251,87 @@ TEST(cli, script_run_reports_why_steps_are_rejected) {
     remove(script);
 }
 
+/* A level built from a manifest runs a script a Lua edit gives one of its
+ * entities: the manifest makes the CKLevel whose own scene starts it, the new
+ * script joins its owner's scenes and starts at its Start, and a targetable
+ * block given no target acts on the script's owner. No game files needed. */
+TEST(cli, script_run_new_script_runs_in_a_generated_level) {
+    const char *manifest = "test_cli_script_run_level.json";
+    const char *script = "test_cli_script_run_level.lua";
+    const char *level_path = "test_cli_script_run_level.cmo";
+    const char *output_path = "test_cli_script_run_level_moved.cmo";
+    char args[4096];
+    FILE *file = fopen(manifest, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("{\"version\":1,\"document\":{\"name\":\"Level\"},\"scenes\":[{\"name\":\"Level\","
+          "\"objects\":[{\"name\":\"Box\",\"class\":\"CK3dEntity\",\"mesh\":{\"primitive\":\"cube\"}}]}]}",
+          file);
+    fclose(file);
+    file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "local box = assert(e.model:object('Box', 'CK3dEntity'))\n"
+          "assert(e.model:object('No Such Object') == nil)\n"
+          "local s = e:graph(box, 'Move')\n"
+          "local move = e:bb(s, 'Translate', nil, { ['Translate Vector'] = { 1, 0, 0 } })\n"
+          "e:link(s.start, move:input())\n", file);
+    fclose(file);
+    remove_if_exists(level_path);
+    remove_if_exists(output_path);
+    snprintf(args, sizeof(args), "patch apply --project \"%s\" -o \"%s\"", manifest, level_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script, level_path,
+             output_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(output_path);
+
+    snprintf(args, sizeof(args), "behavior run -n 3 --strict --observe Box \"%s\"", output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "activate Move#");
+    /* moved once, at the start, by the Translate the Start activated */
+    ASSERT_STR_CONTAINS(result.output, " at (1, 0, 0)\n");
+    free(result.output);
+    remove(manifest);
+    remove(script);
+    remove_if_exists(level_path);
+    remove_if_exists(output_path);
+}
+
+/* A manifest's script template starts with its level: from its script's Start */
+TEST(cli, script_run_manifest_script_starts_with_its_level) {
+    const char *manifest = "test_cli_script_run_template.json";
+    const char *level_path = "test_cli_script_run_template.cmo";
+    char args[4096];
+    FILE *file = fopen(manifest, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("{\"version\":1,\"document\":{\"name\":\"Template\"},\"scenes\":[{\"name\":\"Level\","
+          "\"objects\":[{\"name\":\"Thing\",\"class\":\"CK3dEntity\",\"scripts\":[{\"name\":\"Hello\","
+          "\"template\":\"on_start_debug_output\",\"message\":\"hello\"}]}]}]}",
+          file);
+    fclose(file);
+    remove_if_exists(level_path);
+    snprintf(args, sizeof(args), "patch apply --project \"%s\" -o \"%s\"", manifest, level_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    snprintf(args, sizeof(args), "behavior run -n 1 --strict \"%s\"", level_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "activate Hello#");
+    ASSERT_STR_CONTAINS(result.output, "Hello_DebugOutput#");
+    ASSERT_STR_CONTAINS(result.output, "Building block executions: 1\n");
+    free(result.output);
+    remove(manifest);
+    remove_if_exists(level_path);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_dry_run_emits_frozen_json_contract);
     REGISTER_TEST(cli, script_run_applies_changes_through_executor);
@@ -3308,5 +3389,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_copied_layouts_name_copies_of_each_other);
     REGISTER_TEST(cli, script_run_copied_script_starts_as_its_original);
     REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
+    REGISTER_TEST(cli, script_run_new_script_runs_in_a_generated_level);
+    REGISTER_TEST(cli, script_run_manifest_script_starts_with_its_level);
 TEST_MAIN_END()
 

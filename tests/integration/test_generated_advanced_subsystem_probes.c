@@ -250,7 +250,8 @@ TEST(generated_advanced_probes, wavesound_field_semantics_save_load_validate)
         {.field_name = "min_distance", .value_str = "2"},
         {.field_name = "max_distance", .value_str = "20"},
         {.field_name = "distance_behavior", .value_str = "3"},
-        {.field_name = "attached_object", .value_str = "3"},
+        /* the authored entity: after the document object (1), the level (2) and the scene (3) */
+        {.field_name = "attached_object", .value_str = "4"},
         {.field_name = "position", .value_str = "(1, 2, 3)"},
         {.field_name = "direction", .value_str = "(0, 0, -1)"},
     };
@@ -674,7 +675,8 @@ TEST(generated_advanced_probes, objectanimation_field_semantics_save_load_valida
         {.field_name = "format", .value_str = "2"},
         {.field_name = "root_pos", .value_str = "(1, 2, 3)"},
         {.field_name = "flags", .value_str = "1"},
-        {.field_name = "entity", .value_str = "3"},
+        /* the authored entity: after the document object (1), the level (2) and the scene (3) */
+        {.field_name = "entity", .value_str = "4"},
         {.field_name = "has_length", .value_str = "1"},
         {.field_name = "length", .value_str = "12.5"},
     };
