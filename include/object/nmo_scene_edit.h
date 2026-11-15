@@ -35,6 +35,14 @@ NMO_API nmo_status_t nmo_scene_edit_add_object(
     nmo_object_id_t object_id,
     uint32_t flags);
 
+/* Put object `object_id` in every scene object `like_id` is in, as it is
+ * there (its flags: whether it starts active; its initial value), the
+ * level's own scene too: a copy that is to start as its original does. */
+NMO_API nmo_status_t nmo_scene_edit_copy_membership(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t object_id,
+    nmo_object_id_t like_id);
+
 NMO_API nmo_status_t nmo_scene_edit_set_environment(
     nmo_workspace_edit_t *edit,
     nmo_object_id_t scene_id,

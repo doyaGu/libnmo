@@ -393,6 +393,58 @@ TEST(scene_edit, rollback_after_settings_and_members_keeps_scene_intact)
     scene_edit_fixture_destroy(&fixture);
 }
 
+/* An object put in every scene another is in, as that one is there: a copy
+ * that is to start as its original does */
+TEST(scene_edit, copies_scene_membership)
+{
+    scene_edit_fixture_t fixture = {0};
+    scene_edit_fixture_create(&fixture);
+
+    nmo_object_id_t scene_id = 0;
+    nmo_object_id_t original_id = 0;
+    create_committed_scene_and_object(&fixture, &scene_id, &original_id);
+    nmo_object_id_t copy_id = 0;
+    nmo_workspace_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "original in scene", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(
+                          edit, scene_id, original_id,
+                          NMO_SCENE_MEMBERSHIP_ACTIVE | NMO_SCENE_MEMBERSHIP_START_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+                          edit,
+                          &(nmo_object_create_desc_t){
+                              .class_id = NMO_CID_3DENTITY,
+                              .name = "Copy",
+                              .type_guid = NMO_GUID_NULL,
+                          },
+                          &copy_id));
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    nmo_object_t *scene_object = find_one_or_null(fixture.document, scene_id);
+    ASSERT_NOT_NULL(scene_object);
+    nmo_scene_state_t *scene_state = (nmo_scene_state_t *)nmo_object_get_state(scene_object);
+    ASSERT_EQ(1u, nmo_array_size(&scene_state->object_descs));
+
+    /* rolled back: no trace */
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "copy rolled back", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_copy_membership(edit, copy_id, original_id));
+    ASSERT_EQ(2u, nmo_array_size(&scene_state->object_descs));
+    nmo_workspace_edit_rollback(edit);
+    ASSERT_EQ(1u, nmo_array_size(&scene_state->object_descs));
+
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "copy membership", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_copy_membership(edit, copy_id, original_id));
+    /* twice changes nothing */
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_copy_membership(edit, copy_id, original_id));
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(2u, nmo_array_size(&scene_state->object_descs));
+    const nmo_scene_object_desc_t *descs =
+        NMO_ARRAY_DATA(nmo_scene_object_desc_t, &scene_state->object_descs);
+    ASSERT_EQ(copy_id, nmo_ref_runtime_id(&descs[1].ref));
+    ASSERT_EQ(descs[0].flags, descs[1].flags);
+    ASSERT_TRUE((descs[1].flags & CK_SCENEOBJECT_START_ACTIVATE) != 0u);
+
+    scene_edit_fixture_destroy(&fixture);
+}
+
 TEST(scene_edit, edits_explicit_scene_types)
 {
     scene_edit_fixture_t fixture = {0};
@@ -483,5 +535,6 @@ REGISTER_TEST(scene_edit, rejects_invalid_membership);
 REGISTER_TEST(scene_edit, sets_environment_preserving_unset_fields);
 REGISTER_TEST(scene_edit, sets_active_camera);
 REGISTER_TEST(scene_edit, rollback_after_settings_and_members_keeps_scene_intact);
+REGISTER_TEST(scene_edit, copies_scene_membership);
 REGISTER_TEST(scene_edit, edits_explicit_scene_types);
 TEST_MAIN_END()

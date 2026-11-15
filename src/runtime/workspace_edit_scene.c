@@ -9,6 +9,8 @@
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_scene_schemas.h"
+#include "object/builtin/nmo_level_schemas.h"
+#include "format/nmo_chunk_api.h"
 
 #include "workspace_edit_internal.h"
 
@@ -149,6 +151,100 @@ nmo_status_t nmo_scene_edit_add_object(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+}
+
+nmo_status_t nmo_scene_edit_copy_membership(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t object_id,
+    nmo_object_id_t like_id)
+{
+    if (edit == NULL || edit->finished || object_id == 0u || like_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    if (repo == NULL || arena == NULL || registry == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    size_t count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0u; i < count; ++i) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        if (object == NULL) {
+            continue;
+        }
+        if (nmo_object_get_class_id(object) == NMO_CID_LEVEL) {
+            /* the level's own scene, a chunk: replaced, its old one kept for the undo */
+            nmo_level_state_t *level = (nmo_level_state_t *)workspace_edit_object_state(
+                registry, object, NMO_CID_LEVEL, CKPGUID_LEVEL);
+            if (level == NULL) {
+                continue;
+            }
+            NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+                edit, &level->level_scene_chunk, sizeof(level->level_scene_chunk)));
+            NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+                edit, &level->level_scene_id_positions, sizeof(level->level_scene_id_positions)));
+            NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+                edit, &level->level_scene_id_count, sizeof(level->level_scene_id_count)));
+            nmo_status_t status = nmo_level_scene_add_like(level, arena, object_id, like_id);
+            if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) {
+                return status;
+            }
+            if (status == NMO_OK) {
+                nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
+                                                  NMO_WORKSPACE_EDIT_REFERENCES);
+            }
+            continue;
+        }
+        nmo_scene_state_t *scene = (nmo_scene_state_t *)workspace_edit_object_state(
+            registry, object, NMO_CID_SCENE, CKPGUID_SCENE);
+        if (scene == NULL) {
+            continue;
+        }
+        const nmo_scene_object_desc_t *descs =
+            NMO_ARRAY_DATA(nmo_scene_object_desc_t, &scene->object_descs);
+        size_t existing = nmo_array_size(&scene->object_descs);
+        const nmo_scene_object_desc_t *like = NULL;
+        bool present = false;
+        for (size_t k = 0u; k < existing; ++k) {
+            nmo_object_id_t id = nmo_ref_runtime_id(&descs[k].ref);
+            present = present || id == object_id;
+            if (id == like_id) {
+                like = &descs[k];
+            }
+        }
+        if (like == NULL || present) {
+            continue;
+        }
+        nmo_scene_object_desc_t added = {
+            .ref = nmo_ref_from_id(object_id),
+            .flags = like->flags,
+            .initial_value =
+                like->initial_value != NULL ? nmo_chunk_clone(like->initial_value, arena) : NULL,
+            .reserved = like->reserved != NULL ? nmo_chunk_clone(like->reserved, arena) : NULL,
+        };
+        if ((like->initial_value != NULL && added.initial_value == NULL) ||
+            (like->reserved != NULL && added.reserved == NULL)) {
+            return NMO_ERR_NOMEM;
+        }
+        scene_object_descs_snapshot_t *snapshot =
+            (scene_object_descs_snapshot_t *)nmo_workspace_edit_alloc(
+                edit, sizeof(*snapshot), _Alignof(scene_object_descs_snapshot_t));
+        if (snapshot == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        snapshot->object_descs = &scene->object_descs;
+        snapshot->previous_count = existing;
+        snapshot->object_id = object_id;
+        /* storage the append may outgrow stays until the edit ends */
+        NMO_RETURN_IF_ERROR(workspace_edit_array_reserve(edit, &scene->object_descs, 1u));
+        NMO_RETURN_IF_ERROR(workspace_edit_push_rollback(
+            edit, rollback_scene_object_desc_append, snapshot));
+        NMO_RETURN_IF_ERROR(nmo_array_append(&scene->object_descs, &added));
+        nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
+                                          NMO_WORKSPACE_EDIT_REFERENCES);
+    }
+    return NMO_OK;
 }
 
 /* Undo for the environment fields of a scene */

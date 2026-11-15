@@ -17,6 +17,7 @@
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/builtin/nmo_behaviorio_schemas.h"
 #include "object/nmo_object_edit.h"
+#include "object/nmo_scene_edit.h"
 #include "type/nmo_type_query.h"
 
 #include <stdlib.h>
@@ -692,6 +693,11 @@ NMO_API nmo_status_t nmo_script_edit_copy_attributes(
         to->single_activity_flags = from->single_activity_flags;
         to->has_single_activity = from->has_single_activity;
         script_edit_update_behavior_save_flags(to);
+        if ((from->flags & CKBEHAVIOR_SCRIPT) != 0u) {
+            /* and the scenes it is in, the level's too: a composition starts a
+               script as its scene says */
+            NMO_RETURN_IF_ERROR(nmo_scene_edit_copy_membership(tx->edit, target_id, source_id));
+        }
     } else if (script_edit_find_state_in_repo(registry, repo, target_id, NMO_CID_BEHAVIORIO,
                                               CKPGUID_BEHAVIORIO, NULL) != NULL) {
         /* an IO: whether it was active when saved (a script's start) */

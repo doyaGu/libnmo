@@ -2861,6 +2861,36 @@ TEST(cli, script_run_copied_layouts_name_copies_of_each_other) {
     remove_if_exists(output_path);
 }
 
+/* A composition starts a script as its level's scene says: a copy of one is
+ * in that scene as its original is, so it starts with it */
+TEST(cli, script_run_copied_script_starts_as_its_original) {
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    const char *script = "test_cli_script_run_copy_default_level.lua";
+    const char *output_path = "test_cli_script_run_copy_default_level.cmo";
+    char args[4096];
+    FILE *file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "e:copy(e.model:find{ name = 'Default Level' }[1], nil, ' Copy')\n", file);
+    fclose(file);
+    remove_if_exists(output_path);
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script,
+             NMO_TEST_DATA_FILE("Ballance/base.cmo"), output_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(output_path);
+
+    snprintf(args, sizeof(args), "behavior run -n 2 \"%s\"", output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "[0]  activate Default Level#");
+    ASSERT_STR_CONTAINS(result.output, "[0]  activate Default Level Copy#");
+    free(result.output);
+    remove_if_exists(script);
+    remove_if_exists(output_path);
+}
+
 /* An output that gets a destination, then a value that outgrows its buffer,
  * then a step that fails: the edit rolls back without freeing that buffer
  * twice (the destination's undo leaves the value alone). */
@@ -3094,6 +3124,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_rolls_back_output_destination_and_value);
     REGISTER_TEST(cli, script_run_copies_and_replaces_scripts);
     REGISTER_TEST(cli, script_run_copied_layouts_name_copies_of_each_other);
+    REGISTER_TEST(cli, script_run_copied_script_starts_as_its_original);
     REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
 TEST_MAIN_END()
 
