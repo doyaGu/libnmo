@@ -136,6 +136,8 @@ typedef struct nmo_edit_op {
             nmo_object_id_t link_id;
             nmo_object_id_t from_io_id;
             nmo_object_id_t to_io_id;
+            nmo_edit_handle_ref_t from_io_ref;
+            nmo_edit_handle_ref_t to_io_ref;
         } rewire_link;
         struct {
             nmo_object_id_t link_id;
@@ -547,6 +549,17 @@ NMO_API nmo_status_t nmo_edit_plan_add_rewire_behavior_link(
     nmo_object_id_t link_id,
     nmo_object_id_t from_io_id,
     nmo_object_id_t to_io_id);
+
+/* As nmo_edit_plan_add_rewire_behavior_link, an end also given by a handle of
+ * an earlier operation (an IO of a new node); the link keeps its place in its
+ * graph's list, the order activations go along links */
+NMO_API nmo_status_t nmo_edit_plan_add_rewire_behavior_link_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t link_id,
+    nmo_object_id_t from_io_id,
+    const nmo_edit_handle_ref_t *from_io_ref,
+    nmo_object_id_t to_io_id,
+    const nmo_edit_handle_ref_t *to_io_ref);
 
 NMO_API nmo_status_t nmo_edit_plan_add_set_behavior_link_delay(
     nmo_edit_plan_t *plan,

@@ -415,8 +415,10 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
         break;
     case NMO_EDIT_OP_REWIRE_BEHAVIOR_LINK:
         ok = nmo_cli_record_raw(rec, "rewire ") && patch_describe_link_id(d, op->data.rewire_link.link_id) &&
-             nmo_cli_record_raw(rec, " to ") && patch_describe_id(d, op->data.rewire_link.from_io_id) &&
-             nmo_cli_record_raw(rec, " -> ") && patch_describe_id(d, op->data.rewire_link.to_io_id);
+             nmo_cli_record_raw(rec, " to ") &&
+             patch_describe_ref(d, op->data.rewire_link.from_io_id, &op->data.rewire_link.from_io_ref) &&
+             nmo_cli_record_raw(rec, " -> ") &&
+             patch_describe_ref(d, op->data.rewire_link.to_io_id, &op->data.rewire_link.to_io_ref);
         break;
     case NMO_EDIT_OP_SET_BEHAVIOR_LINK_DELAY:
         ok = nmo_cli_record_raw(rec, "delay ") && patch_describe_link_id(d, op->data.set_link_delay.link_id) &&

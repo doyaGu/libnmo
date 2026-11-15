@@ -1045,6 +1045,15 @@ function Edit:link(from, to, delay, graph)
     return add_step(self, "link", { name = "link", graph = key })
 end
 
+-- Give a link of the file another source and/or target (nil keeps that end);
+-- the link keeps its place among its graph's links, the order activations
+-- go along them.
+function Edit:rewire(link, from, to)
+    self.lib.rewire_behavior_link(self.plan, link.id,
+                                  from ~= nil and ref_of(from, "the link source") or 0,
+                                  to ~= nil and ref_of(to, "the link target") or 0)
+end
+
 function Edit:unlink(link)
     self.lib.remove_behavior_link(self.plan, link.graph.id, link.id)
 end

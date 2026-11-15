@@ -2520,24 +2520,41 @@ static nmo_status_t semantic_validate_rewire_behavior_link(const semantic_op_env
         "Control-flow link operation expects a behavior link"));
     (void)semantic_find_behavior_link_owner(
         registry, repo, op->data.rewire_link.link_id, &link_owner_id);
-    NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
-        repo, risks, risk_count, op->data.rewire_link.from_io_id));
-    NMO_RETURN_IF_ERROR(semantic_add_class_ref_risk(
-        registry,
-        repo,
-        risks,
-        risk_count,
-        op->data.rewire_link.from_io_id,
-        NMO_CID_BEHAVIORIO,
-        "control_endpoint_type_mismatch",
-        "Control-flow link endpoint must be a behavior IO"));
-    NMO_RETURN_IF_ERROR(semantic_add_control_endpoint_scope_risk(
-        registry,
-        repo,
-        risks,
-        risk_count,
-        link_owner_id,
-        op->data.rewire_link.from_io_id));
+    if (op->data.rewire_link.from_io_ref.has_ref) {
+        NMO_RETURN_IF_ERROR(semantic_validate_handle_ref(
+            env->ctx, env->plan, env->op_index, op->data.rewire_link.from_io_ref.operation_index,
+            op->data.rewire_link.from_io_ref.handle_name, op->primary_id, risks, risk_count));
+        NMO_RETURN_IF_ERROR(semantic_add_control_handle_ref_risk(
+            env->plan, op->data.rewire_link.from_io_ref.operation_index,
+            op->data.rewire_link.from_io_ref.handle_name, op->primary_id, risks, risk_count));
+    } else {
+        NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
+            repo, risks, risk_count, op->data.rewire_link.from_io_id));
+        NMO_RETURN_IF_ERROR(semantic_add_class_ref_risk(
+            registry,
+            repo,
+            risks,
+            risk_count,
+            op->data.rewire_link.from_io_id,
+            NMO_CID_BEHAVIORIO,
+            "control_endpoint_type_mismatch",
+            "Control-flow link endpoint must be a behavior IO"));
+        NMO_RETURN_IF_ERROR(semantic_add_control_endpoint_scope_risk(
+            registry,
+            repo,
+            risks,
+            risk_count,
+            link_owner_id,
+            op->data.rewire_link.from_io_id));
+    }
+    if (op->data.rewire_link.to_io_ref.has_ref) {
+        NMO_RETURN_IF_ERROR(semantic_validate_handle_ref(
+            env->ctx, env->plan, env->op_index, op->data.rewire_link.to_io_ref.operation_index,
+            op->data.rewire_link.to_io_ref.handle_name, op->primary_id, risks, risk_count));
+        return semantic_add_control_handle_ref_risk(
+            env->plan, op->data.rewire_link.to_io_ref.operation_index,
+            op->data.rewire_link.to_io_ref.handle_name, op->primary_id, risks, risk_count);
+    }
     NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
         repo, risks, risk_count, op->data.rewire_link.to_io_id));
     NMO_RETURN_IF_ERROR(semantic_add_class_ref_risk(
@@ -2549,13 +2566,14 @@ static nmo_status_t semantic_validate_rewire_behavior_link(const semantic_op_env
         NMO_CID_BEHAVIORIO,
         "control_endpoint_type_mismatch",
         "Control-flow link endpoint must be a behavior IO"));
-    return semantic_add_control_endpoint_scope_risk(
+    NMO_RETURN_IF_ERROR(semantic_add_control_endpoint_scope_risk(
         registry,
         repo,
         risks,
         risk_count,
         link_owner_id,
-        op->data.rewire_link.to_io_id);
+        op->data.rewire_link.to_io_id));
+    return NMO_OK;
 }
 
 static nmo_status_t semantic_validate_set_behavior_link_delay(const semantic_op_env_t *env)

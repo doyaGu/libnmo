@@ -452,6 +452,11 @@ static nmo_status_t edit_apply_rewire_behavior_link(const edit_apply_env_t *env)
     nmo_script_edit_tx_t *tx = env->tx;
     const nmo_edit_op_t *op = env->op;
     nmo_edit_report_t *report = env->report;
+    nmo_object_id_t from_io_id = 0u, to_io_id = 0u;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(env, op->data.rewire_link.from_io_id,
+                                               &op->data.rewire_link.from_io_ref, &from_io_id));
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(env, op->data.rewire_link.to_io_id,
+                                               &op->data.rewire_link.to_io_ref, &to_io_id));
 
     nmo_object_id_t before_from_io_id = 0u;
     nmo_object_id_t before_to_io_id = 0u;
@@ -465,8 +470,8 @@ static nmo_status_t edit_apply_rewire_behavior_link(const edit_apply_env_t *env)
     nmo_status_t rc = nmo_script_edit_rewire_behavior_link(
         tx,
         op->data.rewire_link.link_id,
-        op->data.rewire_link.from_io_id,
-        op->data.rewire_link.to_io_id);
+        from_io_id,
+        to_io_id);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -505,8 +510,8 @@ static nmo_status_t edit_apply_rewire_behavior_link(const edit_apply_env_t *env)
     return edit_report_note_control_link_endpoints(
         report,
         NMO_EDIT_OP_REWIRE_BEHAVIOR_LINK,
-        op->data.rewire_link.from_io_id,
-        op->data.rewire_link.to_io_id);
+        from_io_id,
+        to_io_id);
 }
 
 static nmo_status_t edit_apply_set_behavior_link_delay(const edit_apply_env_t *env)

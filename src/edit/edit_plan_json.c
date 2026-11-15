@@ -848,16 +848,17 @@ static nmo_status_t build_add_behavior_link(nmo_edit_plan_t *plan,
 
 static const edit_op_json_field_t REWIRE_LINK_FIELDS[] = {
     OP_FIELD("link_id", ID, rewire_link.link_id),
-    OP_FIELD("from_io_id", U32, rewire_link.from_io_id),
-    OP_FIELD("to_io_id", U32, rewire_link.to_io_id),
+    OP_REF(OPT_REF, "from", "from_io_id", OP_DATA(rewire_link.from_io_id), rewire_link.from_io_ref),
+    OP_REF(OPT_REF, "to", "to_io_id", OP_DATA(rewire_link.to_io_id), rewire_link.to_io_ref),
 };
 
 static nmo_status_t build_rewire_link(nmo_edit_plan_t *plan,
                                       const nmo_edit_op_t *op)
 {
-    return nmo_edit_plan_add_rewire_behavior_link(
+    return nmo_edit_plan_add_rewire_behavior_link_ex(
         plan, op->data.rewire_link.link_id, op->data.rewire_link.from_io_id,
-        op->data.rewire_link.to_io_id);
+        edit_op_ref_or_null(&op->data.rewire_link.from_io_ref), op->data.rewire_link.to_io_id,
+        edit_op_ref_or_null(&op->data.rewire_link.to_io_ref));
 }
 
 static const edit_op_json_field_t SET_LINK_DELAY_FIELDS[] = {

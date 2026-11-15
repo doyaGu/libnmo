@@ -104,14 +104,16 @@ static int nmo_lua_plan_rewire_behavior_link(lua_State *state)
     }
 
     nmo_object_id_t link_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
-    nmo_object_id_t from_io_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
-    nmo_object_id_t to_io_id = (nmo_object_id_t)luaL_checkinteger(state, 4);
+    nmo_lua_edit_ref_t from_io = nmo_lua_check_edit_ref(state, 3);
+    nmo_lua_edit_ref_t to_io = nmo_lua_check_edit_ref(state, 4);
 
-    status = nmo_edit_plan_add_rewire_behavior_link(
+    status = nmo_edit_plan_add_rewire_behavior_link_ex(
         plan,
         link_id,
-        from_io_id,
-        to_io_id);
+        from_io.id,
+        nmo_lua_edit_ref_handle(&from_io),
+        to_io.id,
+        nmo_lua_edit_ref_handle(&to_io));
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to add rewire behavior link op");
     }

@@ -868,6 +868,7 @@ TEST(edit_plan_json, roundtrips_graph_building_ops) {
                                                          2u));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_parameter_ex(plan, 0u, &pin, true));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_io_ex(plan, 0u, &node_in, true));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_rewire_behavior_link_ex(plan, 303u, 0u, &in, 304u, NULL));
 
     char *json = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_json_write(plan, &json));
@@ -880,6 +881,7 @@ TEST(edit_plan_json, roundtrips_graph_building_ops) {
     ASSERT_STR_CONTAINS(json, "\"in1_type_guid\"");
     ASSERT_TRUE(strstr(json, "\"in2_type_guid\"") == NULL);
     ASSERT_STR_CONTAINS(json, "\"parent_handle\":\"node\"");
+    ASSERT_STR_CONTAINS(json, "\"from_operation\":2,\"from_handle\":\"io\",\"to_io_id\":304");
     nmo_edit_plan_t *read = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_json_read(json, strlen(json), &read));
     char *again = NULL;

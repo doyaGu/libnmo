@@ -817,12 +817,31 @@ nmo_status_t nmo_edit_plan_add_rewire_behavior_link(
     nmo_object_id_t from_io_id,
     nmo_object_id_t to_io_id)
 {
+    return nmo_edit_plan_add_rewire_behavior_link_ex(plan, link_id, from_io_id, NULL, to_io_id,
+                                                     NULL);
+}
+
+nmo_status_t nmo_edit_plan_add_rewire_behavior_link_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t link_id,
+    nmo_object_id_t from_io_id,
+    const nmo_edit_handle_ref_t *from_io_ref,
+    nmo_object_id_t to_io_id,
+    const nmo_edit_handle_ref_t *to_io_ref)
+{
     nmo_edit_op_t *op = NULL;
-    if (link_id == 0 || (from_io_id == 0 && to_io_id == 0)) {
+    edit_plan_handle_ref_t from = edit_plan_ref_or_none(from_io_ref);
+    edit_plan_handle_ref_t to = edit_plan_ref_or_none(to_io_ref);
+    if (link_id == 0 || (from_io_id == 0 && to_io_id == 0 && !from.has_ref && !to.has_ref)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     NMO_RETURN_IF_ERROR(edit_plan_append_blank(
         plan, NMO_EDIT_OP_REWIRE_BEHAVIOR_LINK, link_id, &op));
+    edit_plan_handle_ref_clone_slot_t refs[] = {
+        {&op->data.rewire_link.from_io_ref, &from},
+        {&op->data.rewire_link.to_io_ref, &to},
+    };
+    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(op, refs, 2u));
     op->data.rewire_link.link_id = link_id;
     op->data.rewire_link.from_io_id = from_io_id;
     op->data.rewire_link.to_io_id = to_io_id;
