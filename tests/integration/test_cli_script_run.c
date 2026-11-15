@@ -2630,6 +2630,32 @@ TEST(cli, script_run_edit_api_copies_graphs) {
     remove_if_exists(patch_path);
 }
 
+/* e:replace() puts copies in place of their originals: replacing every graph
+ * of every script of Gameplay.nmo by its copy gives a file the diff by names
+ * finds unchanged (shared inputs, "This" locals and node order included). */
+TEST(cli, script_run_edit_api_replaces_graphs) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *output_path = "test_cli_script_run_replace.nmo";
+    char script_path[1024];
+    char args[4096];
+    remove_if_exists(output_path);
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_ballance_replace_graphs.lua",
+                                        script_path, sizeof(script_path)));
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script_path, input_path,
+             output_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(output_path);
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"", input_path, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "0 change(s) in 0 script(s)\n");
+    free(result.output);
+    remove_if_exists(output_path);
+}
+
 /* Removing a graph removes the graphs inside it too: none is left behind
  * naming objects that are gone. */
 TEST(cli, script_run_removes_nested_graphs) {
@@ -2828,6 +2854,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_analyze_gate_flags_what_a_mod_breaks);
     REGISTER_TEST(cli, script_run_edit_api_copies_graphs);
     REGISTER_TEST(cli, script_run_removes_nested_graphs);
+    REGISTER_TEST(cli, script_run_edit_api_replaces_graphs);
     REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
 TEST_MAIN_END()
 

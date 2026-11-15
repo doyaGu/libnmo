@@ -1475,6 +1475,81 @@ function Edit:copy(nodes, graph, suffix)
     return copies, made
 end
 
+-- Put copies in place of their originals: `originals` (a node or a list) as
+-- e:copy() copied them, `made` its second table. What links to and from an
+-- original, and what outside reads or writes its parameters or those of a
+-- node in it, goes to the copy; each copy takes its original's place in its
+-- graph (the order nodes run in a frame); the originals are removed.
+--
+--   local copies, made = e:copy(graph, nil, "")
+--   ... change what made[...] made ...
+--   e:replace(graph, made)
+function Edit:replace(originals, made)
+    if getmetatable(originals) == Node then
+        originals = { originals }
+    end
+    local inside = {}
+    local function mark(n)
+        inside[n] = true
+        for _, child in ipairs(n.children or {}) do mark(child) end
+    end
+    for _, original in ipairs(originals) do
+        if made[original] == nil then
+            fail(string.format("%s has no copy in the table given", tostring(original)))
+        end
+        mark(original)
+    end
+    local moved = {}
+    local function move(link, graph)
+        if moved[link] or link.graph ~= graph then return end
+        moved[link] = true
+        self:rewire(link, made[link.source], made[link.target]) -- in place: the link order stays
+    end
+    for _, original in ipairs(originals) do
+        for _, io in ipairs(original.inputs or {}) do
+            for _, link in ipairs(io.incoming or {}) do move(link, original.parent) end
+        end
+        for _, io in ipairs(original.outputs or {}) do
+            for _, link in ipairs(io.links or {}) do move(link, original.parent) end
+        end
+    end
+    -- the node holding a parameter, through the operation holding it
+    local function holder(param)
+        local owner = param.owner
+        if owner ~= nil and getmetatable(owner) == Operation then return owner.graph end
+        return owner
+    end
+    local function rewire(param)
+        local copy = made[param]
+        if copy == nil then return end
+        for _, reader in ipairs(param:readers()) do
+            local h = holder(reader)
+            if h ~= nil and not inside[h] then self:connect(copy, reader) end
+        end
+        for _, writer in ipairs(param:writers()) do
+            local h = holder(writer)
+            if h ~= nil and not inside[h] then self:connect(writer, copy) end
+        end
+    end
+    local function walk(node) -- in document order, so the steps are the same each run
+        if node.target ~= nil then rewire(node.target) end
+        for _, list in ipairs({ node.pins or {}, node.pouts or {}, node.locals or {},
+                                node.settings or {} }) do
+            for _, param in ipairs(list) do rewire(param) end
+        end
+        for _, op in ipairs(node.operations or {}) do
+            if op.out ~= nil then rewire(op.out) end
+        end
+        for _, child in ipairs(node.children or {}) do walk(child) end
+    end
+    for _, original in ipairs(originals) do walk(original) end
+    for _, original in ipairs(originals) do
+        local copy = made[original]
+        self.lib.move_node(self.plan, { operation = copy.index, handle = "node" }, original.id)
+        self:remove(original)
+    end
+end
+
 -- The links from any output of this node to any input of `other`.
 function Node:links_to(other)
     local found = {}
