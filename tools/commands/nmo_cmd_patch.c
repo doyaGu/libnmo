@@ -489,6 +489,12 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
              nmo_cli_record_raw(rec, " before ") &&
              patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref);
         break;
+    case NMO_EDIT_OP_SET_PARAMETER_OBJECT:
+        ok = nmo_cli_record_raw(rec, "set ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.copy_value.target_ref) &&
+             nmo_cli_record_raw(rec, " = ") &&
+             patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref);
+        break;
     case NMO_EDIT_OP_LIST_PARAMETER:
         ok = nmo_cli_record_raw(rec, "list ") &&
              patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref) &&

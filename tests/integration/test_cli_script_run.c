@@ -2656,6 +2656,77 @@ TEST(cli, script_run_edit_api_replaces_graphs) {
     remove_if_exists(output_path);
 }
 
+/* A parameter holding a replaced graph as its value holds its copy: one
+ * outside the graphs replaced, and one in a graph copied with it. The file
+ * is one libnmo saved, whose layouts name file indices without an id table. */
+TEST(cli, script_run_replace_moves_values_naming_graphs) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *prepare = "test_cli_script_run_point_at_graph.lua";
+    const char *check = "test_cli_script_run_graph_values.lua";
+    const char *pointed_path = "test_cli_script_run_point_at_graph.nmo";
+    const char *output_path = "test_cli_script_run_replace_values.nmo";
+    char script_path[1024];
+    char args[4096];
+    FILE *file = fopen(prepare, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "local target = e.model:find{ name = 'reset Ballpieces' }[1]\n"
+          "for _, holder in ipairs{ 'activate Scripts', 'Deactivate Ball' } do\n"
+          "    for _, l in ipairs(e.model:find{ name = holder }[1].locals) do\n"
+          "        if l.type == 'Script' then e:set(l, target) break end\n"
+          "    end\n"
+          "end\n", file);
+    fclose(file);
+    file = fopen(check, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("for _, n in ipairs(models[1].nodes) do\n"
+          "    for _, l in ipairs(n.locals or {}) do\n"
+          "        if l.type == 'Script' and l.data ~= nil and l.data.parent ~= nil then\n"
+          "            print(n.name .. ' -> ' .. l.data.name .. ' in ' .. l.data.parent.name)\n"
+          "        end\n"
+          "    end\n"
+          "end\n"
+          "print(#models[1]:find{ name = 'reset Ballpieces' } .. ' reset Ballpieces')\n", file);
+    fclose(file);
+    remove_if_exists(pointed_path);
+    remove_if_exists(output_path);
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", prepare,
+             NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"), pointed_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_ballance_replace_graphs.lua",
+                                        script_path, sizeof(script_path)));
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script_path,
+             pointed_path, output_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(output_path);
+
+    snprintf(args, sizeof(args), "script analyze \"%s\" \"%s\"", check, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "activate Scripts -> reset Ballpieces in Deactivate Ball\n");
+    ASSERT_STR_CONTAINS(result.output, "Deactivate Ball -> reset Ballpieces in Deactivate Ball\n");
+    ASSERT_STR_CONTAINS(result.output, "1 reset Ballpieces\n");
+    free(result.output);
+
+    /* only the ids the two values name differ */
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"", pointed_path,
+             output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "2 change(s) in 1 script(s)\n");
+    free(result.output);
+    remove_if_exists(prepare);
+    remove_if_exists(check);
+    remove_if_exists(pointed_path);
+    remove_if_exists(output_path);
+}
+
 /* Removing a graph removes the graphs inside it too: none is left behind
  * naming objects that are gone. */
 TEST(cli, script_run_removes_nested_graphs) {
@@ -2855,6 +2926,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_edit_api_copies_graphs);
     REGISTER_TEST(cli, script_run_removes_nested_graphs);
     REGISTER_TEST(cli, script_run_edit_api_replaces_graphs);
+    REGISTER_TEST(cli, script_run_replace_moves_values_naming_graphs);
     REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
 TEST_MAIN_END()
 

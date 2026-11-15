@@ -320,6 +320,29 @@ static int nmo_lua_plan_move_node(lua_State *state)
     return 0;
 }
 
+static int nmo_lua_plan_set_parameter_object(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+
+    nmo_lua_edit_ref_t parameter = nmo_lua_check_edit_ref(state, 2);
+    nmo_lua_edit_ref_t object = nmo_lua_check_edit_ref(state, 3);
+
+    status = nmo_edit_plan_add_set_parameter_object(
+        plan,
+        parameter.id,
+        nmo_lua_edit_ref_handle(&parameter),
+        object.id,
+        nmo_lua_edit_ref_handle(&object));
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add set parameter object op");
+    }
+    return 0;
+}
+
 static int nmo_lua_plan_remove_parameter(lua_State *state)
 {
     nmo_edit_plan_t *plan = NULL;

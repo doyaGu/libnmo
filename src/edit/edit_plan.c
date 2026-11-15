@@ -553,6 +553,17 @@ nmo_status_t nmo_edit_plan_add_move_node(
                               before_ref);
 }
 
+nmo_status_t nmo_edit_plan_add_set_parameter_object(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    nmo_object_id_t object_id,
+    const nmo_edit_handle_ref_t *object_ref)
+{
+    return edit_plan_add_copy(plan, NMO_EDIT_OP_SET_PARAMETER_OBJECT, parameter_id,
+                              parameter_ref, object_id, object_ref);
+}
+
 nmo_status_t nmo_edit_plan_add_list_parameter(
     nmo_edit_plan_t *plan,
     nmo_object_id_t behavior_id,

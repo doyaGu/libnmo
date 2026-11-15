@@ -16,6 +16,8 @@
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
 #include "type/nmo_type_guids.h"
+#include "type/nmo_type_query.h"
+#include "type/nmo_type_view.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -1700,6 +1702,47 @@ NMO_API nmo_status_t nmo_script_edit_copy_parameter_value(
     }
     nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return script_edit_note_changed_id(tx, target_id);
+}
+
+NMO_API nmo_status_t nmo_script_edit_set_parameter_object(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parameter_id,
+    nmo_object_id_t object_id)
+{
+    if (tx == NULL || tx->edit == NULL || parameter_id == 0u || object_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_t *param = repo != NULL ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
+    nmo_object_t *object = repo != NULL ? nmo_object_repository_find_by_id(repo, object_id) : NULL;
+    if (param == NULL || object == NULL || registry == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    nmo_parameter_state_t *state = script_edit_get_value_parameter_state(registry, param);
+    if (state == NULL || state->mode != CKPARAM_MODE_OBJECT) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "only a parameter that holds an object is set to one");
+    }
+    /* the class its type holds, when the registry knows it */
+    nmo_type_view_t view;
+    if (nmo_type_view_from_guid(registry, state->type_guid, &view) == NMO_OK &&
+        view.object_class_id != 0 &&
+        !nmo_type_query_class_is_derived_from(registry, nmo_object_get_class_id(object),
+                                              view.object_class_id)) {
+        const char *type_name = nmo_type_registry_guid_to_name(registry, state->type_guid);
+        const char *class_name =
+            nmo_type_query_class_name_from_id(registry, nmo_object_get_class_id(object));
+        NMO_RETURN_ERROR(NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR,
+                         "parameter_type_mismatch: a %s parameter does not hold a %s",
+                         type_name != NULL ? type_name : "?",
+                         class_name != NULL ? class_name : "?");
+    }
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &state->object_ref,
+                                                          sizeof(state->object_ref)));
+    state->object_ref = nmo_ref_from_id(object_id);
+    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    return script_edit_note_changed_id(tx, parameter_id);
 }
 
 NMO_API nmo_status_t nmo_script_edit_ensure_input_parameter_source(

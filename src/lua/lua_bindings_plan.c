@@ -1190,6 +1190,7 @@ static int nmo_lua_open_plan_module(lua_State *state)
         { "copy_interface", nmo_lua_plan_copy_interface },
         { "list_parameter", nmo_lua_plan_list_parameter },
         { "move_node", nmo_lua_plan_move_node },
+        { "set_parameter_object", nmo_lua_plan_set_parameter_object },
         { "add_io", nmo_lua_plan_add_io },
         { "rename_io", nmo_lua_plan_rename_io },
         { "remove_io", nmo_lua_plan_remove_io },

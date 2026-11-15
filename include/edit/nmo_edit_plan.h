@@ -55,7 +55,8 @@ typedef enum nmo_edit_op_kind {
     NMO_EDIT_OP_COPY_ATTRIBUTES = 26,
     NMO_EDIT_OP_COPY_INTERFACE = 27,
     NMO_EDIT_OP_LIST_PARAMETER = 28,
-    NMO_EDIT_OP_MOVE_NODE = 29
+    NMO_EDIT_OP_MOVE_NODE = 29,
+    NMO_EDIT_OP_SET_PARAMETER_OBJECT = 30
 } nmo_edit_op_kind_t;
 
 NMO_API const char *nmo_edit_op_kind_name(nmo_edit_op_kind_t kind);
@@ -226,7 +227,9 @@ typedef struct nmo_edit_op {
         } set_type;
         /* copy_parameter_value, copy_attributes, copy_interface, list_parameter
            (the behavior is the target), move_node (the node is the target, the
-           node it goes before the source); the target is primary_id */
+           node it goes before the source), set_parameter_object (the parameter
+           is the target, the object it holds the source); the target is
+           primary_id */
         struct {
             nmo_object_id_t source_id;
             nmo_edit_handle_ref_t target_ref;
@@ -467,6 +470,18 @@ NMO_API nmo_status_t nmo_edit_plan_add_move_node(
     const nmo_edit_handle_ref_t *node_ref,
     nmo_object_id_t before_id,
     const nmo_edit_handle_ref_t *before_ref);
+
+/*
+ * Make a parameter that holds an object (an id or a handle) hold another
+ * object (an id or a handle): a script, a graph, an IO, an array ... made
+ * earlier in the plan, which an id cannot name before the plan runs.
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_object(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    nmo_object_id_t object_id,
+    const nmo_edit_handle_ref_t *object_ref);
 
 NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_bytes(
     nmo_edit_plan_t *plan,

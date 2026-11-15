@@ -273,6 +273,15 @@ NMO_API nmo_status_t nmo_script_edit_move_node(
     nmo_object_id_t node_id,
     nmo_object_id_t before_id);
 
+/**
+ * Make parameter `parameter_id`, which holds an object, hold object
+ * `object_id` instead.
+ */
+NMO_API nmo_status_t nmo_script_edit_set_parameter_object(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parameter_id,
+    nmo_object_id_t object_id);
+
 NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parameter_id,

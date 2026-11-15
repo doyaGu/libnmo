@@ -543,7 +543,7 @@ static int script_run_lua_open_executor_module(lua_State *state)
         "        'set_parameter_value_from_handle', 'set_parameter_bytes',\n"
         "        'set_parameter_bytes_from_handle', 'set_data_cell', 'set_parameter_type',\n"
         "        'copy_parameter_value', 'copy_attributes', 'copy_interface',\n"
-        "        'list_parameter', 'move_node' } do\n"
+        "        'list_parameter', 'move_node', 'set_parameter_object' } do\n"
         "    local builder = plan[name]\n"
         "    exec[name] = function(...)\n"
         "        local p = exec.plan()\n"

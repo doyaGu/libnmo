@@ -3351,6 +3351,12 @@ static nmo_status_t semantic_validate_basic_edit_op(
                                                            &op->data.copy_value.target_ref));
         return semantic_check_behavior_parent(&env, op->data.copy_value.source_id,
                                               &op->data.copy_value.source_ref);
+    case NMO_EDIT_OP_SET_PARAMETER_OBJECT:
+        /* the object may be of any class: checked when the step runs */
+        NMO_RETURN_IF_ERROR(semantic_validate_parameter_end(
+            &env, op->primary_id, &op->data.copy_value.target_ref));
+        return semantic_add_missing_ref_risk(repo, risks, risk_count,
+                                             op->data.copy_value.source_id);
     case NMO_EDIT_OP_LIST_PARAMETER:
         NMO_RETURN_IF_ERROR(semantic_check_behavior_parent(&env, op->primary_id,
                                                            &op->data.copy_value.target_ref));

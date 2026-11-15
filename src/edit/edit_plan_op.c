@@ -276,7 +276,8 @@ void edit_op_dispose(nmo_edit_op_t *op)
                op->kind == NMO_EDIT_OP_COPY_ATTRIBUTES ||
                op->kind == NMO_EDIT_OP_COPY_INTERFACE ||
                op->kind == NMO_EDIT_OP_LIST_PARAMETER ||
-               op->kind == NMO_EDIT_OP_MOVE_NODE) {
+               op->kind == NMO_EDIT_OP_MOVE_NODE ||
+               op->kind == NMO_EDIT_OP_SET_PARAMETER_OBJECT) {
         edit_plan_handle_ref_dispose(&op->data.copy_value.target_ref);
         edit_plan_handle_ref_dispose(&op->data.copy_value.source_ref);
     } else if (op->kind == NMO_EDIT_OP_REWIRE_BEHAVIOR_LINK) {
@@ -394,6 +395,7 @@ static void edit_op_clear_owned_pointers(nmo_edit_op_t *op)
     case NMO_EDIT_OP_COPY_INTERFACE:
     case NMO_EDIT_OP_LIST_PARAMETER:
     case NMO_EDIT_OP_MOVE_NODE:
+    case NMO_EDIT_OP_SET_PARAMETER_OBJECT:
         op->data.copy_value.target_ref.handle_name = NULL;
         op->data.copy_value.source_ref.handle_name = NULL;
         break;
@@ -560,6 +562,7 @@ nmo_status_t edit_op_copy(
     case NMO_EDIT_OP_COPY_INTERFACE:
     case NMO_EDIT_OP_LIST_PARAMETER:
     case NMO_EDIT_OP_MOVE_NODE:
+    case NMO_EDIT_OP_SET_PARAMETER_OBJECT:
         NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
             dst,
             (edit_plan_handle_ref_clone_slot_t[]){

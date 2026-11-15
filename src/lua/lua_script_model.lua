@@ -854,8 +854,23 @@ end
 -- value. `options` as nmo.plan takes them: { manager_entry = { policy =
 -- "create_missing" } } makes a message (or attribute) a name names when the
 -- file has none.
+-- What an object (a model item, a new node or graph, IO or parameter) is
+-- to an nmo.plan function: an id or a step reference.
+local function object_ref(x, what)
+    if getmetatable(x) == Step and (x.kind == "node" or x.kind == "graph") then
+        check_pass(x)
+        return { operation = x.index, handle = "node" }
+    end
+    return ref_of(x, what)
+end
+
 function Edit:set(target, value, options)
     local ref = ref_of(target, "the parameter to set")
+    if getmetatable(value) == Step or getmetatable(value) == Port then
+        -- an object the plan makes: a parameter holding an object holds it
+        self.lib.set_parameter_object(self.plan, ref, object_ref(value, "the object"))
+        return
+    end
     local text = value_text(value)
     if type(ref) == "table" then
         self.lib.set_parameter_value_from_handle(self.plan, ref.operation, ref.handle, text, options)
@@ -881,14 +896,8 @@ end
 -- a behavior's flags, priority, compatible class and block version; an
 -- input's enabled state.
 function Edit:copy_attributes(target, source)
-    local function ref(x, what)
-        if getmetatable(x) == Step and (x.kind == "node" or x.kind == "graph") then
-            check_pass(x)
-            return { operation = x.index, handle = "node" }
-        end
-        return ref_of(x, what)
-    end
-    self.lib.copy_attributes(self.plan, ref(target, "the target"), ref(source, "the source"))
+    self.lib.copy_attributes(self.plan, object_ref(target, "the target"),
+                             object_ref(source, "the source"))
 end
 
 -- Write raw bytes (a parameter's `bytes`) into a parameter.
@@ -1189,6 +1198,9 @@ function Edit:copy(nodes, graph, suffix)
     end
     local function copy_value(target, param)
         self:copy_value(target, param) -- as stored: a curve, a collection, a message too
+        if type(param.data) == "table" and made[param.data] ~= nil then
+            self:set(target, made[param.data]) -- an object copied too: its copy
+        end
     end
 
     -- the nodes, their IOs and parameters
@@ -1543,6 +1555,24 @@ function Edit:replace(originals, made)
         for _, child in ipairs(node.children or {}) do walk(child) end
     end
     for _, original in ipairs(originals) do walk(original) end
+    -- parameters outside holding an original object (a graph, an IO, a
+    -- parameter) as their value hold its copy
+    for _, node in ipairs(self.model.nodes) do
+        if not inside[node] then
+            local lists = { node.locals or {}, node.settings or {}, node.pouts or {} }
+            local outs = {}
+            for _, op in ipairs(node.operations or {}) do
+                if op.out ~= nil then outs[#outs + 1] = op.out end
+            end
+            lists[#lists + 1] = outs
+            for _, list in ipairs(lists) do
+                for _, param in ipairs(list) do
+                    local copy = type(param.data) == "table" and made[param.data] or nil
+                    if copy ~= nil then self:set(param, copy) end
+                end
+            end
+        end
+    end
     for _, original in ipairs(originals) do
         local copy = made[original]
         self.lib.move_node(self.plan, { operation = copy.index, handle = "node" }, original.id)
