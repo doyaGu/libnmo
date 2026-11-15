@@ -955,6 +955,46 @@ TEST(type_string, flags_to_string_by_names) {
     teardown();
 }
 
+/* Names cut to a buffer of every size stay inside it: the separator once
+ * took the terminator's place and the terminator went one byte past. */
+TEST(type_string, flags_to_string_stays_in_short_buffers) {
+    setup();
+
+    /* names long enough to pass the smallest buffer a flags type takes */
+    nmo_guid_t flags_guid = {0x12345678, 0x00000002};
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register_flags_string(
+                          registry, flags_guid, "LongFlags",
+                          "FIRST_FLAG_WITH_A_RATHER_LONG_NAME=1,"
+                          "SECOND_FLAG_WITH_A_RATHER_LONG_NAME=2,"
+                          "THIRD_FLAG_WITH_A_RATHER_LONG_NAME=4"));
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(registry, flags_guid);
+    ASSERT_NE(NULL, type);
+
+    uint32_t value = 7;
+    const char *whole = "FIRST_FLAG_WITH_A_RATHER_LONG_NAME|SECOND_FLAG_WITH_A_RATHER_LONG_NAME|"
+                        "THIRD_FLAG_WITH_A_RATHER_LONG_NAME";
+    size_t formatted = 0;
+    for (size_t size = 1; size <= strlen(whole) + 1; ++size) {
+        char *buffer = (char *)malloc(size); /* exact: ASan sees a write past it */
+        ASSERT_NOT_NULL(buffer);
+        /* a buffer below the type's minimum is refused, any other gets the text cut */
+        if (nmo_type_value_to_string(&value, type, registry, buffer, size) == NMO_OK) {
+            ASSERT_TRUE(strlen(buffer) < size);
+            ASSERT_EQ(0, strncmp(whole, buffer, strlen(buffer)));
+            formatted++;
+        }
+        free(buffer);
+    }
+
+    ASSERT_TRUE(formatted > 0u); /* some sizes cut the names */
+    char *text = NULL;
+    ASSERT_EQ(NMO_OK, nmo_type_value_dup(&value, type, registry, &text));
+    ASSERT_STR_EQ(whole, text);
+    free(text);
+
+    teardown();
+}
+
 TEST(type_string, flags_to_string_unknown_bits) {
     setup();
     
@@ -3238,6 +3278,7 @@ TEST_MAIN_BEGIN()
     
     // Flags tests
     REGISTER_TEST(type_string, flags_to_string_by_names);
+    REGISTER_TEST(type_string, flags_to_string_stays_in_short_buffers);
     REGISTER_TEST(type_string, flags_to_string_unknown_bits);
     REGISTER_TEST(type_string, flags_from_string_by_names);
     REGISTER_TEST(type_string, flags_from_string_by_hex);

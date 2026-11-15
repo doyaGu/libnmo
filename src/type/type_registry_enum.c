@@ -343,7 +343,8 @@ nmo_status_t nmo_type_flags_to_string(
     bool first = true;
     for (size_t i = 0; i < metadata->flags_meta.bit_count; i++) {
         if ((flags_value & metadata->flags_meta.bits[i].mask) == metadata->flags_meta.bits[i].mask) {
-            if (!first && offset < buffer_size) {
+            /* room for the separator and the terminator */
+            if (!first && offset + 1u < buffer_size) {
                 buffer[offset++] = '|';
             }
             first = false;
