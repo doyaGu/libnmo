@@ -985,9 +985,15 @@ end
 
 -- A new empty graph in `parent` (a graph of the file, or a new one), or a new
 -- script of `parent` when it is an object with scripts (a level, a group, an
--- entity ...): add IOs (e:io), parameters (e:param), blocks, graphs,
+-- entity ...), or of no object when `parent` is nil (as a behavior file
+-- holds one): add IOs (e:io), parameters (e:param), blocks, graphs,
 -- operations and links to it.
 function Edit:graph(parent, name)
+    if parent == nil then
+        -- a script of no object, as a behavior file holds
+        self.lib.add_graph(self.plan, 0, name or "Script")
+        return add_step(self, "graph", { name = name or "Script" })
+    end
     local key = graph_key(parent, "the parent graph")
     self.lib.add_graph(self.plan, graph_ref(key, "the parent graph"), name or "Graph")
     return add_step(self, "graph", { name = name or "Graph", graph = key })
@@ -1076,12 +1082,9 @@ function Edit:unlink(link)
 end
 
 function Edit:remove(node)
-    -- a script goes off its owner's scripts
+    -- a script goes off its owner's scripts; one of no object has none
     local parent = node.parent or node.owner
-    if parent == nil then
-        fail(string.format("%s has no graph or owner to be removed from", tostring(node)))
-    end
-    self.lib.remove_node(self.plan, parent.id, node.id)
+    self.lib.remove_node(self.plan, parent ~= nil and parent.id or 0, node.id)
 end
 
 local function as_input(x)
@@ -1197,9 +1200,6 @@ function Edit:copy(nodes, graph, suffix)
         if node.kind ~= "BB" and node.kind ~= "Graph" and node.kind ~= "Script" then
             fail(string.format("%s is a %s; e:copy() copies building blocks, graphs and scripts",
                                tostring(node), node.kind))
-        end
-        if node.parent == nil and (graph or node.owner) == nil then
-            fail(string.format("%s has no owner to copy it to; give one", tostring(node)))
         end
         top[node] = true
     end

@@ -378,6 +378,11 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
                                 &op->data.add_node.parent_ref);
         break;
     case NMO_EDIT_OP_ADD_GRAPH:
+        if (op->data.add_node.parent_behavior_id == 0u && !op->data.add_node.parent_ref.has_ref) {
+            ok = nmo_cli_record_raw_fmt(rec, "add script \"%s\" of no object",
+                                        patch_step_name(d, index));
+            break;
+        }
         ok = nmo_cli_record_raw_fmt(rec, "add graph \"%s\" to ", patch_step_name(d, index)) &&
              patch_describe_ref(d, op->data.add_node.parent_behavior_id,
                                 &op->data.add_node.parent_ref);
@@ -385,8 +390,10 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
     case NMO_EDIT_OP_REMOVE_NODE:
         ok = nmo_cli_record_raw(rec, "remove ") &&
              patch_describe_id(d, op->data.remove_node.node_id) &&
-             nmo_cli_record_raw(rec, " from ") &&
-             patch_describe_id(d, op->data.remove_node.parent_behavior_id);
+             (op->data.remove_node.parent_behavior_id == 0u
+                  ? nmo_cli_record_raw(rec, ", a script of no object")
+                  : nmo_cli_record_raw(rec, " from ") &&
+                        patch_describe_id(d, op->data.remove_node.parent_behavior_id));
         break;
     case NMO_EDIT_OP_ADD_IO:
         ok = nmo_cli_record_raw_fmt(rec, "add %s \"%s\" to ",

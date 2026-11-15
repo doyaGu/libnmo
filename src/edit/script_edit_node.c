@@ -548,19 +548,22 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
     return NMO_OK;
 }
 
-/* A new empty script of object `owner_id`, as Virtools Dev makes one: the
- * script and topmost flags, no prototype, its owner's class */
+/* A new empty script of object `owner_id` (0: of no object, as a behavior
+ * file holds one), as Virtools Dev makes one: the script and topmost flags,
+ * no prototype, its owner's class */
 static nmo_status_t script_edit_add_script(nmo_script_edit_tx_t *tx, nmo_object_id_t owner_id,
                                            const char *name, nmo_object_id_t *out_script_id)
 {
     nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
     const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
-    nmo_object_t *owner = nmo_object_repository_find_by_id(repo, owner_id);
-    if (owner == NULL) {
+    nmo_object_t *owner =
+        owner_id != 0u ? nmo_object_repository_find_by_id(repo, owner_id) : NULL;
+    if (owner_id != 0u && owner == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    if (!nmo_type_query_object_is_derived_from_class(registry, owner, NMO_CID_BEOBJECT) ||
-        nmo_type_query_object_is_derived_from_class(registry, owner, NMO_CID_BEHAVIOR)) {
+    if (owner != NULL &&
+        (!nmo_type_query_object_is_derived_from_class(registry, owner, NMO_CID_BEOBJECT) ||
+         nmo_type_query_object_is_derived_from_class(registry, owner, NMO_CID_BEHAVIOR))) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "a graph goes in a graph, or is a script of an object that has scripts");
     }
@@ -577,8 +580,13 @@ static nmo_status_t script_edit_add_script(nmo_script_edit_tx_t *tx, nmo_object_
     state->block_guid = NMO_GUID_NULL;
     state->block_version = 0u;
     state->priority = 0;
-    /* binding gives it its owner's class and puts it among its scripts */
-    NMO_RETURN_IF_ERROR(nmo_object_edit_bind_script(tx->edit, owner_id, script_id));
+    if (owner_id != 0u) {
+        /* binding gives it its owner's class and puts it among its scripts */
+        NMO_RETURN_IF_ERROR(nmo_object_edit_bind_script(tx->edit, owner_id, script_id));
+    } else {
+        /* a script of no object (a behavior file's) applies to any object with scripts */
+        state->compatible_class_id = (int32_t)NMO_CID_BEOBJECT;
+    }
     script_edit_update_behavior_save_flags(state);
     nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
                                  NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_NAMES);
@@ -594,8 +602,11 @@ NMO_API nmo_status_t nmo_script_edit_add_graph(
     const char *name,
     nmo_object_id_t *out_graph_id)
 {
-    if (!tx || !tx->edit || parent_behavior_id == 0) {
+    if (!tx || !tx->edit) {
         return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (parent_behavior_id == 0u) {
+        return script_edit_add_script(tx, 0u, name, out_graph_id); /* of no object */
     }
     nmo_behavior_state_t *parent_state = script_edit_find_behavior_state_in_repo(
         nmo_workspace_internal_type_registry(tx->workspace),
@@ -874,13 +885,18 @@ NMO_API nmo_status_t nmo_script_edit_move_node(
     if (!before_nested && !node_nested) {
         /* two scripts: among the scripts of the object they share */
         nmo_object_id_t owner_id = 0u, before_owner_id = 0u;
-        if (nmo_object_edit_find_script_owner(tx->edit, node_id, &owner_id) == NMO_OK &&
-            nmo_object_edit_find_script_owner(tx->edit, before_id, &before_owner_id) == NMO_OK &&
-            owner_id == before_owner_id) {
+        const bool node_owned =
+            nmo_object_edit_find_script_owner(tx->edit, node_id, &owner_id) == NMO_OK;
+        const bool before_owned =
+            nmo_object_edit_find_script_owner(tx->edit, before_id, &before_owner_id) == NMO_OK;
+        if (node_owned && before_owned && owner_id == before_owner_id) {
             NMO_RETURN_IF_ERROR(nmo_object_edit_move_script(tx->edit, owner_id, node_id,
                                                             before_id));
             nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
             return NMO_OK;
+        }
+        if (!node_owned && !before_owned) {
+            return NMO_OK; /* scripts of no object: no list orders them */
         }
     }
     if (!before_nested || !node_nested || parent_id != node_parent_id) {
@@ -989,14 +1005,25 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface(
     return script_edit_note_changed_id(tx, target_id);
 }
 
-/* Remove script `script_id` of object `owner_id`: off its owner's scripts,
- * then destroyed with every object it holds, as a removed node is */
+/* Remove script `script_id` of object `owner_id` (0: of no object): off its
+ * owner's scripts, then destroyed with every object it holds, as a removed
+ * node is */
 static nmo_status_t script_edit_remove_script(nmo_script_edit_tx_t *tx, nmo_object_id_t owner_id,
                                               nmo_object_id_t script_id,
                                               nmo_behavior_state_t *script_state,
                                               uint32_t delete_flags)
 {
-    NMO_RETURN_IF_ERROR(nmo_object_edit_unbind_script(tx->edit, owner_id, script_id));
+    if (owner_id != 0u) {
+        NMO_RETURN_IF_ERROR(nmo_object_edit_unbind_script(tx->edit, owner_id, script_id));
+    } else {
+        nmo_object_id_t holder = 0u;
+        if ((script_state->flags & CKBEHAVIOR_SCRIPT) == 0u ||
+            nmo_object_edit_find_script_owner(tx->edit, script_id, &holder) == NMO_OK ||
+            script_edit_find_direct_parent_behavior(tx->session, script_id, &holder)) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                             "only a script of no object is removed without a parent");
+        }
+    }
     NMO_RETURN_IF_ERROR(script_edit_append_behavior_owned_destroy_objects(tx, script_state));
     nmo_object_id_t *expanded_ids = NULL;
     size_t expanded_count = 0u;
@@ -1024,7 +1051,7 @@ NMO_API nmo_status_t nmo_script_edit_remove_node(
     size_t node_index = 0;
     nmo_status_t rc = NMO_OK;
 
-    if (!tx || !tx->edit || parent_behavior_id == 0 || node_id == 0) {
+    if (!tx || !tx->edit || node_id == 0) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 

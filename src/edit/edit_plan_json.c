@@ -795,7 +795,8 @@ static nmo_status_t build_add_node(nmo_edit_plan_t *plan,
 }
 
 static const edit_op_json_field_t ADD_GRAPH_FIELDS[] = {
-    OP_REF(REF, "behavior", "behavior_id", OP_DATA(add_node.parent_behavior_id),
+    /* none: a script of no object */
+    OP_REF(OPT_REF, "behavior", "behavior_id", OP_DATA(add_node.parent_behavior_id),
            add_node.parent_ref),
     OP_FIELD("name", OPT_STRING, add_node.name),
 };
@@ -808,7 +809,7 @@ static nmo_status_t build_add_graph(nmo_edit_plan_t *plan, const nmo_edit_op_t *
 }
 
 static const edit_op_json_field_t REMOVE_NODE_FIELDS[] = {
-    OP_FIELD("parent_id", ID, remove_node.parent_behavior_id),
+    OP_FIELD("parent_id", U32, remove_node.parent_behavior_id), /* 0: a script of no object */
     OP_FIELD("node_id", ID, remove_node.node_id),
     OP_FIELD("delete_flags", OPT_U32, remove_node.delete_flags),
 };

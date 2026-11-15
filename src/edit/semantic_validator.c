@@ -2307,6 +2307,10 @@ static nmo_status_t semantic_check_behavior_parent(const semantic_op_env_t *env,
 
 static nmo_status_t semantic_validate_add_graph(const semantic_op_env_t *env)
 {
+    if (!env->op->data.add_node.parent_ref.has_ref &&
+        env->op->data.add_node.parent_behavior_id == 0u) {
+        return NMO_OK; /* a script of no object */
+    }
     if (!env->op->data.add_node.parent_ref.has_ref) {
         /* a graph of a graph, or a script of an object */
         NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
@@ -2362,6 +2366,13 @@ static nmo_status_t semantic_validate_remove_node(const semantic_op_env_t *env)
     size_t *risk_count = env->risk_count;
     const nmo_type_registry_t *registry = env->registry;
 
+    if (op->data.remove_node.parent_behavior_id == 0u) {
+        /* a script of no object */
+        NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
+            repo, risks, risk_count, op->data.remove_node.node_id));
+        return semantic_add_behavior_node_ref_risk(
+            registry, repo, risks, risk_count, op->data.remove_node.node_id);
+    }
     NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
         repo, risks, risk_count,
         op->data.remove_node.parent_behavior_id));

@@ -643,12 +643,14 @@ static nmo_status_t edit_plan_add_behavior(
 {
     nmo_edit_op_t *op = NULL;
     edit_plan_handle_ref_t parent = edit_plan_ref_or_none(parent_ref);
-    if (plan == NULL || (parent_behavior_id == 0 && !parent.has_ref) ||
+    /* a graph without a parent is a script of no object (a behavior file's) */
+    if (plan == NULL ||
+        (parent_behavior_id == 0 && !parent.has_ref && kind != NMO_EDIT_OP_ADD_GRAPH) ||
         nmo_guid_is_null(bb_guid) != (kind == NMO_EDIT_OP_ADD_GRAPH)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     NMO_RETURN_IF_ERROR(edit_plan_append_op(
-        plan, kind, parent_behavior_id, parent.has_ref, &op));
+        plan, kind, parent_behavior_id, parent.has_ref || kind == NMO_EDIT_OP_ADD_GRAPH, &op));
     edit_plan_handle_ref_clone_slot_t refs[] = {
         {&op->data.add_node.parent_ref, &parent},
     };
@@ -708,8 +710,9 @@ nmo_status_t nmo_edit_plan_add_remove_node(
     if (node_id == 0) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    NMO_RETURN_IF_ERROR(edit_plan_append_blank(
-        plan, NMO_EDIT_OP_REMOVE_NODE, parent_behavior_id, &op));
+    /* no parent: a script of no object */
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(
+        plan, NMO_EDIT_OP_REMOVE_NODE, parent_behavior_id, true, &op));
     op->data.remove_node.parent_behavior_id = parent_behavior_id;
     op->data.remove_node.node_id = node_id;
     op->data.remove_node.delete_flags = delete_flags;

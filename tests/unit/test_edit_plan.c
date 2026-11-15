@@ -1008,6 +1008,30 @@ TEST(edit_plan, executor_adds_moves_and_removes_scripts) {
     ASSERT_EQ(1u, scripts->count);
     ASSERT_EQ(second_id, nmo_beobject_script_array_get_id(scripts, 0));
     ASSERT_TRUE(nmo_object_repository_find_by_id(fixture.repo, first_id) == NULL);
+    nmo_edit_report_dispose(&report);
+    nmo_edit_plan_destroy(plan);
+
+    /* a graph without a parent is a script of no object, as a behavior file
+       holds one; it is removed without a parent */
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, 0u, NULL, "Free"));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.workspace, plan, NULL, &report));
+    nmo_object_id_t free_id = report.operations[0].result_id;
+    nmo_object_t *free_script = nmo_object_repository_find_by_id(fixture.repo, free_id);
+    ASSERT_NOT_NULL(free_script);
+    const nmo_behavior_state_t *free_state =
+        (const nmo_behavior_state_t *)nmo_object_get_state(free_script);
+    ASSERT_TRUE((free_state->flags & CKBEHAVIOR_SCRIPT) != 0u);
+    ASSERT_EQ(1u, scripts->count);
+    nmo_edit_report_dispose(&report);
+    nmo_edit_plan_destroy(plan);
+
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_node(plan, 0u, free_id, 0u));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.workspace, plan, NULL, &report));
+    ASSERT_TRUE(nmo_object_repository_find_by_id(fixture.repo, free_id) == NULL);
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);

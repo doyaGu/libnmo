@@ -878,6 +878,8 @@ TEST(edit_plan_json, roundtrips_graph_building_ops) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_list_parameter(plan, 0u, &graph, 0u, &pin));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_move_node(plan, 0u, &graph, 300u, NULL));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_object(plan, 303u, NULL, 0u, &graph));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, 0u, NULL, "Free Script"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_node(plan, 0u, 304u, 0u));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_copy_attributes(plan, 0u, &node, 301u, NULL));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_copy_interface(plan, 0u, &graph, 302u, NULL));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_rewire_behavior_link_ex(plan, 303u, 0u, &in, 304u, NULL));
@@ -898,6 +900,8 @@ TEST(edit_plan_json, roundtrips_graph_building_ops) {
     ASSERT_STR_CONTAINS(json, "\"before_id\":300");
     ASSERT_STR_CONTAINS(json, "\"set_parameter_object\"");
     ASSERT_STR_CONTAINS(json, "\"parameter_id\":303");
+    ASSERT_STR_CONTAINS(json, "\"name\":\"Free Script\"");
+    ASSERT_STR_CONTAINS(json, "\"parent_id\":0,\"node_id\":304");
     ASSERT_STR_CONTAINS(json, "\"copy_interface\"");
     ASSERT_STR_CONTAINS(json, "\"from_operation\":2,\"from_handle\":\"io\",\"to_io_id\":304");
     nmo_edit_plan_t *read = NULL;
