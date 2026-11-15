@@ -264,6 +264,40 @@ static nmo_status_t nmo_level_read_ref_sequence(
  * CKLevel DESERIALIZATION
  * ============================================================================= */
 
+/* The positions in a scene chunk written without a file (`probe`, which
+ * tracks its ids) of the object ids it holds: one per id, a sequence giving
+ * its elements. False when there are none, or the list is malformed. */
+static bool nmo_level_scene_positions(const nmo_chunk_t *probe, nmo_arena_t *arena,
+                                      uint32_t **out_positions, uint32_t *out_count)
+{
+    const uint32_t *ids = probe->ids.count > 0 ? (const uint32_t *)probe->ids.data : NULL;
+    const uint32_t *probe_data = (const uint32_t *)probe->data.data;
+    size_t total = 0;
+    for (size_t i = 0; i < probe->ids.count; ++i) {
+        if (ids[i] == 0xFFFFFFFFu) {
+            if (++i >= probe->ids.count || ids[i] >= probe->data.count) return false;
+            total += probe_data[ids[i]];
+        } else {
+            total++;
+        }
+    }
+    if (total == 0 || total > UINT32_MAX) return false;
+    uint32_t *positions = nmo_arena_alloc(arena, total * sizeof(uint32_t), _Alignof(uint32_t));
+    if (positions == NULL) return false;
+    size_t count = 0;
+    for (size_t i = 0; i < probe->ids.count; ++i) {
+        if (ids[i] == 0xFFFFFFFFu) {
+            const size_t header = ids[++i];
+            for (size_t k = 0; k < probe_data[header]; ++k) positions[count++] = (uint32_t)(header + 1u + k);
+        } else {
+            positions[count++] = ids[i];
+        }
+    }
+    *out_positions = positions;
+    *out_count = (uint32_t)count;
+    return true;
+}
+
 /* The level scene is a chunk in the format of CKScene, written with a file, so
  * its object ids are plain file indices and nothing records where they are.
  * Reading it as a scene finds them: the scene is written again without a file,
@@ -309,37 +343,108 @@ static void nmo_level_locate_scene_ids(
     (void)nmo_chunk_start_read(sub);
     if (!faithful) return;
 
-    /* One position per id; a sequence contributes its elements. */
-    const uint32_t *ids = probe->ids.count > 0 ? (const uint32_t *)probe->ids.data : NULL;
+    uint32_t *positions = NULL;
+    uint32_t count = 0;
+    if (!nmo_level_scene_positions(probe, arena, &positions, &count)) return;
+    for (uint32_t k = 0; k < count; ++k) {
+        if (positions[k] >= sub->data.count) return;
+    }
     uint32_t *data = (uint32_t *)sub->data.data;
     const uint32_t *probe_data = (const uint32_t *)probe->data.data;
-    size_t total = 0;
-    for (size_t i = 0; i < probe->ids.count; ++i) {
-        if (ids[i] == 0xFFFFFFFFu) {
-            if (++i >= probe->ids.count || ids[i] >= probe->data.count) return;
-            total += probe_data[ids[i]];
-        } else {
-            total++;
-        }
-    }
-    if (total == 0 || total > UINT32_MAX) return;
-    uint32_t *positions = nmo_arena_alloc(arena, total * sizeof(uint32_t), _Alignof(uint32_t));
-    if (positions == NULL) return;
-    size_t count = 0;
-    for (size_t i = 0; i < probe->ids.count; ++i) {
-        if (ids[i] == 0xFFFFFFFFu) {
-            const size_t header = ids[++i];
-            for (size_t k = 0; k < probe_data[header]; ++k) positions[count++] = (uint32_t)(header + 1u + k);
-        } else {
-            positions[count++] = ids[i];
-        }
-    }
-    for (size_t i = 0; i < count; ++i) {
-        if (positions[i] >= sub->data.count) return;
-    }
-    for (size_t i = 0; i < count; ++i) data[positions[i]] = probe_data[positions[i]];
+    for (uint32_t k = 0; k < count; ++k) data[positions[k]] = probe_data[positions[k]];
     state->level_scene_id_positions = positions;
-    state->level_scene_id_count = (uint32_t)count;
+    state->level_scene_id_count = count;
+}
+
+nmo_status_t nmo_level_scene_add_like(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    nmo_object_id_t object_id,
+    nmo_object_id_t like_id)
+{
+    if (state == NULL || arena == NULL || object_id == 0u || like_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_chunk_t *sub = state->level_scene_chunk;
+    if (sub == NULL || state->level_scene_id_count == 0) {
+        return NMO_ERR_NOT_FOUND; /* not a scene whose ids are known (runtime ids) */
+    }
+    nmo_scene_state_t *scene = nmo_arena_alloc(arena, sizeof(*scene), _Alignof(nmo_scene_state_t));
+    if (scene == NULL || nmo_scene_vtable.create(scene, NULL, NULL) != NMO_OK) {
+        return NMO_ERR_NOMEM;
+    }
+    /* the chunk holds runtime ids where its ids are: read as a chunk of no
+       file, which takes them as they are (a file's would read indices) */
+    nmo_chunk_t *runtime = nmo_chunk_clone(sub, arena);
+    nmo_status_t status = runtime != NULL ? NMO_OK : NMO_ERR_NOMEM;
+    if (status == NMO_OK) {
+        runtime->chunk_options &= ~(uint32_t)NMO_CHUNK_OPTION_FILE;
+        nmo_chunk_set_file_context(runtime, NULL);
+        status = nmo_chunk_start_read(runtime);
+    }
+    if (status == NMO_OK) status = nmo_scene_deserialize(scene, runtime, NULL, NULL);
+    const nmo_scene_object_desc_t *like = NULL;
+    const nmo_scene_object_desc_t *descs =
+        status == NMO_OK ? (const nmo_scene_object_desc_t *)scene->object_descs.data : NULL;
+    for (size_t i = 0; descs != NULL && i < scene->object_descs.count; ++i) {
+        nmo_object_id_t id = nmo_ref_runtime_id(&descs[i].ref);
+        if (id == object_id) {
+            nmo_scene_vtable.destroy(scene, NULL, NULL);
+            return NMO_OK; /* in it already */
+        }
+        if (id == like_id) {
+            like = &descs[i];
+        }
+    }
+    if (status == NMO_OK && like == NULL) {
+        status = NMO_ERR_NOT_FOUND;
+    }
+    nmo_scene_object_desc_t added;
+    memset(&added, 0, sizeof(added));
+    if (status == NMO_OK) {
+        added.ref = nmo_ref_from_id(object_id);
+        added.flags = like->flags;
+        added.initial_value =
+            like->initial_value != NULL ? nmo_chunk_clone(like->initial_value, arena) : NULL;
+        added.reserved = like->reserved != NULL ? nmo_chunk_clone(like->reserved, arena) : NULL;
+        if ((like->initial_value != NULL && added.initial_value == NULL) ||
+            (like->reserved != NULL && added.reserved == NULL)) {
+            status = NMO_ERR_NOMEM;
+        }
+    }
+    if (status == NMO_OK) status = nmo_array_append(&scene->object_descs, &added);
+    /* written again without a file, which tracks the ids, as loading does */
+    nmo_chunk_t *probe = status == NMO_OK ? nmo_chunk_create(arena) : NULL;
+    if (status == NMO_OK && probe == NULL) status = NMO_ERR_NOMEM;
+    if (status == NMO_OK) {
+        probe->class_id = sub->class_id;
+        probe->chunk_class_id = sub->chunk_class_id;
+        probe->data_version = sub->data_version;
+        probe->chunk_version = sub->chunk_version;
+        probe->chunk_options = sub->chunk_options & ~(uint32_t)NMO_CHUNK_OPTION_IDS;
+        nmo_serialize_context_t ser_ctx =
+            nmo_serialize_context_create(arena, NULL, NMO_SERIALIZE_FLAG_FILE_MODE, 0);
+        status = nmo_chunk_start_write(probe);
+        if (status == NMO_OK) status = nmo_scene_serialize(scene, probe, NULL, &ser_ctx);
+        if (status == NMO_OK) nmo_chunk_close(probe);
+    }
+    nmo_scene_vtable.destroy(scene, NULL, NULL);
+    uint32_t *positions = NULL;
+    uint32_t count = 0;
+    if (status == NMO_OK && !nmo_level_scene_positions(probe, arena, &positions, &count)) {
+        status = NMO_ERR_INVALID_STATE;
+    }
+    if (status != NMO_OK) {
+        return status;
+    }
+    /* a chunk of the file, as the one it replaces: no ids of its own */
+    probe->chunk_options = sub->chunk_options;
+    probe->ids.count = 0;
+    (void)nmo_chunk_start_read(probe);
+    state->level_scene_chunk = probe;
+    state->level_scene_id_positions = positions;
+    state->level_scene_id_count = count;
+    return NMO_OK;
 }
 
 /* Writes the level scene with its object ids as file indices of this file. */

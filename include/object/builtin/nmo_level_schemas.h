@@ -104,6 +104,19 @@ NMO_API nmo_status_t nmo_level_remap_dependencies(
     const nmo_type_descriptor_t *type,
     void *context);
 
+/**
+ * Add object `object_id` to the level's own scene as object `like_id` is in
+ * it: its flags (whether it starts active) and initial value. The scene chunk
+ * and the positions of its ids are replaced by new ones from `arena` (the old
+ * ones stay valid until the arena goes). NMO_ERR_NOT_FOUND when the level has
+ * no scene whose ids it knows, or `like_id` is not in it.
+ */
+NMO_API nmo_status_t nmo_level_scene_add_like(
+    nmo_level_state_t *state,
+    nmo_arena_t *arena,
+    nmo_object_id_t object_id,
+    nmo_object_id_t like_id);
+
 NMO_DECLARE_OBJECT_SCHEMA(nmo_level_vtable, nmo_register_level_type)
 
 #ifdef __cplusplus
