@@ -115,7 +115,7 @@ table), a step, or a port. Arguments that name a value take a Lua value.
 | Method                                   | Makes                                                     |
 |------------------------------------------|-----------------------------------------------------------|
 | `e:bb(graph, block, name, values, options)` | A building block in `graph`. `block` is a prototype name (`"Get Cell"`), a GUID, or a catalog entry; `name` defaults to the prototype's. `values` gives inputs a value or a source: `{ ["Row Index"] = 0, target = array_local }`. `options.no_defaults` leaves its inputs reading nothing (no local for each prototype default); `options.plain_settings` makes its settings plain locals, as most blocks of Ballance's files have them. |
-| `e:graph(parent, name)`                  | An empty behavior graph in `parent` (a graph of the file or a new one), to which IOs, parameters, blocks, graphs, operations and links are then added. |
+| `e:graph(parent, name)`                  | An empty behavior graph in `parent` (a graph of the file or a new one), to which IOs, parameters, blocks, graphs, operations and links are then added. With an object that has scripts as `parent` (a level, a group, an entity ...), a new script of it. |
 | `e:io(graph, kind, name)`                | A behavior input or output (`"input"`, `"output"`) of a graph. |
 | `e:param(owner, type, name, value, kind)` | A local parameter of `owner` (a graph or block of the file, or a new graph), of type `type` (`"Integer"`, `"Float"`, a GUID), set to `value` when given. `kind` `"input"` or `"output"` makes a graph's input or output parameter instead, `"setting"` a local flagged as a setting, `"this"` a graph's "This" (no type: its script's owner). |
 | `e:op(graph, operation, a, b, result, inputs)` | A parameter operation (`"Subtraction"`) in `graph` with inputs `a` and `b`. Its result is the step itself. An input may be a literal, `{ value = 200 }`: a new local of `graph` holds it, named `name` (default `"Value"`), of type `type` (default from the value: integer, float, string, boolean). `result` picks the signature by the type it gives, where the inputs fit several (`Convert` from an Integer gives a Float or a String); `inputs`, a list of two types, types its input slots (a file may type Get Name's input as a 3D Entity, though its signature takes any object). |
@@ -154,7 +154,7 @@ ball_off.lua:15: Get Cell[1] has no input parameter Row (it has: Row Index, Colu
 | `e:assign(target, value)`      | `connect` when `value` is a parameter, step, or port; `set` otherwise. |
 | `e:unlink(link)`               | Remove a link of the file.                                 |
 | `e:rewire(link, from, to)`     | Give a link of the file another source and/or target (nil keeps that end); it keeps its place among its graph's links, the order activations go along them. |
-| `e:remove(node)`               | Remove a node of the file, with its links. The locals that held its inputs' values go too, unless something else uses them. |
+| `e:remove(node)`               | Remove a node of the file, with its links. The locals that held its inputs' values go too, unless something else uses them. A script goes off its owner's scripts. |
 
 Values are written as the type parses text: integers and floats as numbers, booleans as
 `true`/`false`, an object (a model object table, an array say) as `#id`, and a list of numbers
@@ -189,10 +189,14 @@ e:set(test:pin("B"), 0)
 `node:links_to(other)` lists the links from the outputs of a node of the file to the inputs of
 `other`, which is how a script usually finds the link to change.
 
-### Copying blocks and graphs
+### Copying blocks, graphs and scripts
 
-`e:copy(nodes, graph, suffix)` copies nodes of the file (a building block or a graph, a node or
-a list) into `graph` (default each one's own), named as the original plus `suffix`. It returns
+`e:copy(nodes, graph, suffix)` copies nodes of the file (a building block, a graph or a script,
+a node or a list) into `graph` (default each one's own), named as the original plus `suffix`. A
+script's copy is a script of `graph` when given (an object with scripts), else of its
+original's owner, with its original's flags, priority and activation (whether it starts active,
+how its scene activates it, the input that starts it); a script saved without an owner (a
+behavior file's) needs one given. It returns
 a table from each original node to its copy (a step), and a second one from every node, IO and
 parameter copied to its copy.
 
@@ -230,7 +234,8 @@ the second table of the e:copy() that copied them): what links to and from an or
 outside reads or writes a parameter of it or of a node in it, goes to the copy; a parameter
 outside holding an original (a graph, an IO, a parameter) as its value holds the copy; each copy
 takes its original's place in its graph (the order nodes run in a frame); the originals are
-removed. Only parameters are moved so: a group, an array cell or an attribute naming a graph
+removed. A script's copy takes its original's place among its owner's scripts. Only parameters
+are moved so: a group, an array cell or an attribute naming a graph
 inside an original keeps naming it (none of the Ballance files has one). A
 mod that rebuilds a graph copies it, changes what the copy's steps made, and replaces it:
 
@@ -242,11 +247,12 @@ e:replace(g, made)
 ```
 
 Replacing every graph of every script of Gameplay.nmo by its copy gives a file `script analyze
-diff` finds unchanged.
+diff` finds unchanged. Replacing its nine scripts themselves changes only the twelve parameters
+that name them, which name their copies.
 
-With every top-level graph of Gameplay.nmo replaced so, the Level_01 autoplay route runs 13,600
-frames in libnmo's engine exactly as the original does (the same blocks in the same order every
-frame); in Ballanced (an independent reimplementation of
+With every top-level graph of Gameplay.nmo replaced so, or every script, the Level_01 autoplay
+route runs 13,600 frames in libnmo's engine exactly as the original does (the same blocks in the
+same order every frame); in Ballanced (an independent reimplementation of
 the CK2 runtime) a game that loses a ball runs as the original's does.
 
 An input a block shares with its graph's interface (one parameter both list, as Virtools Dev

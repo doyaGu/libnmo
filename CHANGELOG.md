@@ -48,6 +48,13 @@ never tagged; the numbering restarted at 0.2.0.
   at the copies. `e:set()` takes a new node, IO or parameter, through the
   `set_parameter_object` step (`nmo_edit_plan_add_set_parameter_object()`,
   `nmo_script_edit_set_parameter_object()`, `plan.set_parameter_object()`).
+- `e:copy()` and `e:replace()` take scripts: a copy is a script of the original's owner (or of
+  an object given) with its flags, priority and activation, and a replacement takes the
+  original's place among its owner's scripts. `add_graph` with an object as the parent makes a
+  script of it, `remove_node` with a script's owner as the parent removes it, and `move_node`
+  moves a script among its owner's scripts; `copy_attributes` also copies a behavior's
+  activation and an IO's active state. `nmo_object_edit_unbind_script()`,
+  `nmo_object_edit_move_script()`, `nmo_object_edit_find_script_owner()`.
 - Copies keep what a field-by-field comparison of every Ballance graph found: block flags,
   priority, compatible class and version and disabled inputs (the `copy_attributes` step), the
   values outputs last gave, operations in their saved order, and each behavior's editor layout
@@ -116,6 +123,11 @@ never tagged; the numbering restarted at 0.2.0.
 - Copying a graph with an editor layout from a file libnmo had saved failed ("point count out
   of range"): such a file keeps layouts naming file indices, without the table of where its ids
   are, and the copy kept the indices. The copy is made from the parsed layout.
+- A connection to an operation's slot saved without its owner failed ("Item not found"); the
+  slot's owner is the operation that lists it.
+- A saved editor layout naming an object since removed (a "Shared" entry of another script's,
+  say) failed the save when the layout was a file's own, not an edit's; such an entry is
+  dropped.
 - Rolling back an edit could free memory twice or restore freed memory where an undo saved a
   whole struct holding an array another step grew with its own undo: an output's destinations
   (its value's buffer), a scene's environment or camera (its list of objects), an object's

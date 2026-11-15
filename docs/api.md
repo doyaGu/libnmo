@@ -136,7 +136,8 @@ addition to `nmo`.
 | `nmo_script_edit_begin()`           | Start a script edit transaction (finish with `nmo_script_edit_commit()`) | `include/edit/nmo_script_edit.h` |
 | `nmo_script_edit_add_node()`        | Add a node to a behavior                   | `include/edit/nmo_script_edit.h`       |
 | `nmo_script_edit_add_io()`          | Add an IO to a behavior                    | `include/edit/nmo_script_edit.h`       |
-| `nmo_script_edit_add_graph()`       | Add an empty behavior graph to a graph     | `include/edit/nmo_script_edit.h`       |
+| `nmo_script_edit_add_graph()`       | Add an empty behavior graph to a graph, or a script to an object with scripts | `include/edit/nmo_script_edit.h` |
+| `nmo_object_edit_unbind_script()`, `nmo_object_edit_move_script()`, `nmo_object_edit_find_script_owner()` | Take a script off its owner's scripts, move it among them, find its owner | `include/object/nmo_object_edit.h` |
 | `nmo_script_edit_copy_parameter_value()` | Copy a stored value (bytes, object, manager entry, sub-chunk) | `include/edit/nmo_script_edit.h` |
 | `nmo_edit_plan_add_graph()`         | Plan step: an empty graph; later steps name it by its `"node"` handle | `include/edit/nmo_edit_plan.h` |
 | `nmo_edit_plan_add_node_in()`, `_add_io_ex()`, `_add_behavior_link_ex()`, `_add_operation_ex()`, `_add_remove_io_ex()`, `_add_remove_parameter_ex()` | Plan steps whose graph, IO or parameter is an earlier step's handle | `include/edit/nmo_edit_plan.h` |
