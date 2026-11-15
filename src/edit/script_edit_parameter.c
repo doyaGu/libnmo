@@ -599,6 +599,23 @@ static bool script_edit_find_operation_slot_owner(
         operation_id = nmo_parameterout_owner_id(output);
         kind = NMO_PORT_PARAM_OUT;
     }
+    if (operation_id == 0u) {
+        /* a slot saved without its owner: the operation that lists it */
+        size_t count = nmo_object_repository_get_count(repo);
+        for (size_t i = 0u; i < count && operation_id == 0u; ++i) {
+            nmo_object_t *candidate = nmo_object_repository_get_by_index(repo, i);
+            const nmo_parameteroperation_state_t *op = candidate != NULL
+                ? script_edit_find_operation_state_in_repo(
+                      registry, repo, nmo_object_get_id(candidate), NULL)
+                : NULL;
+            if (op != NULL &&
+                (input ? (nmo_parameteroperation_in1_id(op) == parameter_id ||
+                          nmo_parameteroperation_in2_id(op) == parameter_id)
+                       : nmo_parameteroperation_out_id(op) == parameter_id)) {
+                operation_id = nmo_object_get_id(candidate);
+            }
+        }
+    }
 
     operation_owner = operation_id != 0u
         ? nmo_behavior_index_find(index, operation_id)
