@@ -4,9 +4,11 @@
  *        CKIpionManager does with IVP (the reference is physics_RT.dll).
  *
  * The environment is made at the first object, with CK's gravity
- * (0, -9.81, 0). An object takes its entity's world pose (its matrix read
- * as unit axes, as VxQuaternion::FromMatrix reads it), a simple material,
- * the damping, the collision group as IVP's no-collision ident, and a ball
+ * (0, -9.81, 0), ordering two balls' contact by their entities' IDs, not
+ * by where their bodies sit in memory. An object takes its entity's world
+ * pose (its matrix read as unit axes, as VxQuaternion::FromMatrix reads
+ * it), a simple material, the damping, the collision group as IVP's
+ * no-collision ident, and a ball
  * or a polygon shape: each convex mesh's points (duplicates left out) as a
  * convex hull, each concave face as a two sided triangle, scaled by the
  * entity's scale and kept by surface name. Constraints are IVP templates
@@ -105,6 +107,18 @@ static bool push_pointer(void ***items, size_t *count, void *item)
     return true;
 }
 
+/* Which of two balls' bodies comes first in their contact: IVP compares the objects'
+ * client_data, and by default (libivp's reference internal state) their addresses. That
+ * made a ball hitting a ball depend on the heap's history, so two builds of one source
+ * played Ballance differently. Ballanced's CKIpionManager orders them by CK_ID instead
+ * (EntityIdentityLess). */
+static bool body_order_less(const void *a, const void *b)
+{
+    nmo_object_id_t first = a != NULL ? ((const ivp_body_t *)a)->entity : 0;
+    nmo_object_id_t second = b != NULL ? ((const ivp_body_t *)b)->entity : 0;
+    return first < second;
+}
+
 /* CKIpionManager::CreateEnvironment */
 static ivp_environment_t *environment(nmo_physics_ivp_t *p)
 {
@@ -114,6 +128,7 @@ static ivp_environment_t *environment(nmo_physics_ivp_t *p)
         config.gravity = p->gravity;
         p->env = ivp_environment_create(&config);
         if (p->env != NULL) {
+            ivp_environment_set_client_data_compare(p->env, body_order_less);
             ivp_environment_set_gravity(p->env, &p->gravity);
         }
     }

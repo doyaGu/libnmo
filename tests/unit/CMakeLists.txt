@@ -421,6 +421,9 @@ target_link_libraries(test_engine_physics PRIVATE ${NMO_TEST_BB_PACKS} nmo_engin
 if(TARGET nmo_physics_ivp)
     add_unit_test(test_physics_ivp)
     target_link_libraries(test_physics_ivp PRIVATE nmo_physics_ivp ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
+    # Compiles the provider in itself (its body records from a pool), so links libivp directly
+    add_unit_test(test_physics_ivp_order)
+    target_link_libraries(test_physics_ivp_order PRIVATE ivp ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
 endif()
 
 # BB prototype registry (JSON loader now in nmo core)
