@@ -2630,6 +2630,186 @@ TEST(cli, script_run_edit_api_copies_graphs) {
     remove_if_exists(patch_path);
 }
 
+/* Each "+ " line of a check_graph_copy report: what the copy lacks next to its
+ * original, all of it what the file it went to does not have (an input
+ * reading nothing, a value naming no object, an output writing nothing) */
+static void assert_copy_lacks_only_absent(const char *report)
+{
+    for (const char *line = strstr(report, "\n+ "); line != NULL; line = strstr(line + 1, "\n+ ")) {
+        const char *end = strchr(line + 1, '\n');
+        size_t length = end != NULL ? (size_t)(end - line) : strlen(line);
+        char text[512];
+        snprintf(text, sizeof(text), "%.*s", (int)(length < sizeof(text) ? length : sizeof(text) - 1),
+                 line);
+        ASSERT_TRUE(strstr(text, "<- none") != NULL || strstr(text, "= (null)") != NULL ||
+                    strstr(text, "writes()") != NULL);
+    }
+}
+
+/* e:copy() copies a graph of another file (exec.open()): into a file that has
+ * what it reads and names (another Gameplay.nmo) the copy describes as its
+ * original does; into Menu.nmo, what Menu.nmo lacks is left out with a
+ * warning. The copy saves valid, has its original's editor layout, its patch
+ * replays on the target alone, and a file libnmo saved is copied from too. */
+TEST(cli, script_run_edit_api_copies_graphs_across_files) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    TEST_REQUIRE_FIXTURE("Ballance/Menu.nmo");
+    const char *gameplay = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *menu = NMO_TEST_DATA_FILE("Ballance/Menu.nmo");
+    const char *same_path = "test_cli_script_run_cross_gameplay.nmo";
+    const char *output_path = "test_cli_script_run_cross_menu.nmo";
+    const char *patch_path = "test_cli_script_run_cross_menu.json";
+    const char *replay_path = "test_cli_script_run_cross_menu_replay.nmo";
+    const char *again_path = "test_cli_script_run_cross_menu_again.nmo";
+    char script_path[1024];
+    char check_path[1024];
+    char mixed_path[1024];
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    remove_if_exists(same_path);
+    remove_if_exists(output_path);
+    remove_if_exists(replay_path);
+    remove_if_exists(again_path);
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_ballance_edit_copy_across_files.lua",
+                                        script_path, sizeof(script_path)));
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_analyze_check_graph_copy.lua",
+                                        check_path, sizeof(check_path)));
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_edit_copy_mixed_files.lua",
+                                        mixed_path, sizeof(mixed_path)));
+
+    /* into a file with everything it reads: the copy is its original */
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\" -- \"%s\" \"Deactivate Ball\"",
+             script_path, gameplay, same_path, gameplay);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "0 warning(s)");
+    free(result.output);
+    assert_validate_ok(same_path);
+    snprintf(args, sizeof(args), "script analyze \"%s\" \"%s\" -- \"Deactivate Ball\"", check_path,
+             same_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "Deactivate Ball: 232 line(s)\n0 difference(s)");
+    free(result.output);
+
+    /* into Menu.nmo: what it lacks is left out, with a warning each */
+    snprintf(args, sizeof(args),
+             "script run --emit-patch \"%s\" \"%s\" \"%s\" -o \"%s\" -- \"%s\" \"Deactivate Ball\" "
+             "Menu_Init",
+             patch_path, script_path, menu, output_path, gameplay);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output,
+                        "warning: Set Cell#2446.Value: Gameplay_Ingame.local:ActLifes is not in "
+                        "Menu.nmo; left unconnected");
+    ASSERT_STR_CONTAINS(result.output, "IngameParameter#10706 is not in Menu.nmo; it holds none");
+    ASSERT_STR_CONTAINS(result.output, "21 warning(s)");
+    free(result.output);
+    assert_validate_ok(output_path);
+    snprintf(args, sizeof(args), "script analyze \"%s\" \"%s\" \"%s\" -- \"Deactivate Ball\"",
+             check_path, gameplay, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "Deactivate Ball: 232 line(s)\n42 difference(s)");
+    assert_copy_lacks_only_absent(result.output);
+    free(result.output);
+
+    /* the steps carry what they copy: a curve as a sub-chunk, attributes, layouts */
+    snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, " = a sub-chunk of ");
+    ASSERT_STR_CONTAINS(result.output, " flags 0x8008, priority ");
+    ASSERT_STR_CONTAINS(result.output,
+                        "give Deactivate Ball Copy[1] the editor layout of its original (309 objects)");
+    ASSERT_TRUE(strstr(result.output, "the value of") == NULL);
+    free(result.output);
+
+    /* the copy of the graph inside has its original's layout */
+    snprintf(args, sizeof(args), "behavior interface show 2417 \"%s\"", gameplay);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "pos: (1700.0, 440.0)");
+    ASSERT_STR_CONTAINS(result.output, "Sub-behaviors (4)");
+    free(result.output);
+    {
+        FILE *probe = fopen("test_cli_script_run_cross_id.lua", "wb");
+        ASSERT_NOT_NULL(probe);
+        fputs("for _, n in ipairs(model:find{ name = 'reset Ballpieces' }) do\n"
+              "  if n.parent.name == 'Deactivate Ball Copy' then print('copy=' .. n.id) end\n"
+              "end\n", probe);
+        fclose(probe);
+    }
+    snprintf(args, sizeof(args), "script analyze test_cli_script_run_cross_id.lua \"%s\"",
+             output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    const char *copy_id = strstr(result.output, "copy=");
+    ASSERT_NOT_NULL(copy_id);
+    snprintf(args, sizeof(args), "behavior interface show %ld \"%s\"", strtol(copy_id + 5, NULL, 10),
+             output_path);
+    free(result.output);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "pos: (1700.0, 440.0)");
+    ASSERT_STR_CONTAINS(result.output, "Sub-behaviors (4)");
+    free(result.output);
+    remove("test_cli_script_run_cross_id.lua");
+
+    /* the patch replays on Menu.nmo alone */
+    yyjson_doc *read =
+        yyjson_read_file(patch_path, YYJSON_READ_ALLOW_INVALID_UNICODE, NULL, NULL);
+    ASSERT_NOT_NULL(read);
+    yyjson_mut_doc *doc = yyjson_doc_mut_copy(read, NULL);
+    yyjson_doc_free(read);
+    yyjson_mut_obj_put(yyjson_mut_doc_get_root(doc), yyjson_mut_str(doc, "output"),
+                       yyjson_mut_str(doc, replay_path));
+    ASSERT_TRUE(yyjson_mut_write_file(patch_path, doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE, NULL,
+                                      NULL));
+    yyjson_mut_doc_free(doc);
+    snprintf(args, sizeof(args), "patch apply \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"", output_path, replay_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "0 change(s) in 0 script(s)\n");
+    free(result.output);
+
+    /* a file libnmo saved (its layouts without an id table) is copied from too */
+    snprintf(args, sizeof(args),
+             "script run \"%s\" \"%s\" -o \"%s\" -- \"%s\" \"Deactivate Ball Copy\" Menu_Init",
+             script_path, menu, again_path, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    free(result.output);
+    assert_validate_ok(again_path);
+
+    /* an item of the other file where one of this file is meant is refused */
+    snprintf(args, sizeof(args), "script run --dry-run \"%s\" \"%s\" -- \"%s\" Menu_Init",
+             mixed_path, menu, gameplay);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "is of another file (Gameplay.nmo), not of the file edited");
+    free(result.output);
+
+    remove_if_exists(same_path);
+    remove_if_exists(output_path);
+    remove_if_exists(replay_path);
+    remove_if_exists(again_path);
+    remove_if_exists(patch_path);
+}
+
 /* e:replace() puts copies in place of their originals: replacing every graph
  * of every script of Gameplay.nmo by its copy gives a file the diff by names
  * finds unchanged (shared inputs, "This" locals and node order included). */
@@ -3118,6 +3298,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_analyze_reports_unknown_and_failing_scripts);
     REGISTER_TEST(cli, script_analyze_gate_flags_what_a_mod_breaks);
     REGISTER_TEST(cli, script_run_edit_api_copies_graphs);
+    REGISTER_TEST(cli, script_run_edit_api_copies_graphs_across_files);
     REGISTER_TEST(cli, script_run_removes_nested_graphs);
     REGISTER_TEST(cli, script_run_edit_api_replaces_graphs);
     REGISTER_TEST(cli, script_run_replace_moves_values_naming_graphs);

@@ -33,6 +33,16 @@ typedef struct nmo_edit_plan nmo_edit_plan_t;
 typedef struct nmo_lua_handle_scope nmo_lua_handle_scope_t;
 
 /**
+ * @brief As nmo_lua_push_script_model(), the model also holding `m.file`, a
+ * workspace handle to the workspace valid while `scope` is: what nmo.script's
+ * readers (stored(), layouts(), paths(), ...) and e:copy() from another file
+ * read. The caller keeps the workspace alive until it invalidates `scope`.
+ */
+NMO_API nmo_status_t nmo_lua_push_script_model_file(lua_State *state,
+                                                    nmo_workspace_t *workspace,
+                                                    nmo_lua_handle_scope_t *scope);
+
+/**
  * @brief Push an nmo.plan handle for a plan the caller owns.
  *
  * Scripts add steps to it with the nmo.plan functions (Model:edit() does);

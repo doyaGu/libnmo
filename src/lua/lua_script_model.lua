@@ -718,8 +718,20 @@ function Step:target()
     return self:pin("target")
 end
 
+-- The id of an item of a model of another file names whatever object of the
+-- file edited has that id: never let one through. Items of the file's own
+-- models (an earlier pass's too) share its file_key.
+local function check_file(e, x, what)
+    local m = type(x) == "table" and rawget(x, "model") or nil
+    if m ~= nil and e.model ~= nil and m.file_key ~= e.model.file_key then
+        fail(string.format("%s, as %s, is of another file (%s), not of the file edited: " ..
+                           "e:copy() brings it over", tostring(x), what or "an argument",
+                           m.name or m.path or "another model"))
+    end
+end
+
 -- What a model item, step or port is to an nmo.plan function: an id or a step reference.
-local function ref_of(x, what)
+local function ref_of(e, x, what)
     if type(x) == "number" then
         return x
     end
@@ -738,16 +750,18 @@ local function ref_of(x, what)
         fail(string.format("%s is a new %s; name one of its ports (:input(), :pin(), ...) as %s",
                             tostring(x), x.kind, what or "this argument"))
     elseif type(x) == "table" and x.id ~= nil then
+        check_file(e, x, what)
         return x.id
     end
     fail("expected a model item, a step or a port as " .. (what or "argument") .. ", got " ..
           tostring(x))
 end
 
-local function id_of(x, what)
+local function id_of(e, x, what)
     if type(x) == "number" then
         return x
     elseif type(x) == "table" and x.id ~= nil and getmetatable(x) ~= Step and getmetatable(x) ~= Port then
+        check_file(e, x, what)
         return x.id
     end
     fail("expected an object of the file as " .. what .. ", got " .. tostring(x))
@@ -755,19 +769,19 @@ end
 
 -- A graph as a step's place: the id of a graph of the file, or a new graph
 -- (the step of e:graph()). Steps keep it to find the graph their links go in.
-local function graph_key(x, what)
+local function graph_key(e, x, what)
     if getmetatable(x) == Step then
         if x.kind ~= "graph" then
             fail(string.format("%s is a new %s, not a graph, as %s", tostring(x), x.kind, what))
         end
         return x
     end
-    return id_of(x, what)
+    return id_of(e, x, what)
 end
 
 -- A graph to an nmo.plan function: an id, or the new graph's step reference.
-local function graph_ref(x, what)
-    local key = graph_key(x, what)
+local function graph_ref(e, x, what)
+    local key = graph_key(e, x, what)
     if type(key) == "number" then
         return key
     end
@@ -856,21 +870,22 @@ end
 -- file has none.
 -- What an object (a model item, a new node or graph, IO or parameter) is
 -- to an nmo.plan function: an id or a step reference.
-local function object_ref(x, what)
+local function object_ref(e, x, what)
     if getmetatable(x) == Step and (x.kind == "node" or x.kind == "graph") then
         check_pass(x)
         return { operation = x.index, handle = "node" }
     end
-    return ref_of(x, what)
+    return ref_of(e, x, what)
 end
 
 function Edit:set(target, value, options)
-    local ref = ref_of(target, "the parameter to set")
+    local ref = ref_of(self, target, "the parameter to set")
     if getmetatable(value) == Step or getmetatable(value) == Port then
         -- an object the plan makes: a parameter holding an object holds it
-        self.lib.set_parameter_object(self.plan, ref, object_ref(value, "the object"))
+        self.lib.set_parameter_object(self.plan, ref, object_ref(self, value, "the object"))
         return
     end
+    check_file(self, value, "the value") -- an object of the file: "#id"
     local text = value_text(value)
     if type(ref) == "table" then
         self.lib.set_parameter_value_from_handle(self.plan, ref.operation, ref.handle, text, options)
@@ -881,28 +896,28 @@ end
 
 -- Leave input `target` reading nothing (its value local goes, unless used elsewhere).
 function Edit:disconnect(target)
-    self.lib.disconnect_parameter(self.plan, ref_of(target, "the input to disconnect"))
+    self.lib.disconnect_parameter(self.plan, ref_of(self, target, "the input to disconnect"))
 end
 
 -- Give parameter `target` the value `source` (a parameter of the file, or a
 -- step) holds, as stored: bytes, an object, a message, or a value a Lua value
 -- cannot carry (a curve, a collection).
 function Edit:copy_value(target, source)
-    self.lib.copy_parameter_value(self.plan, ref_of(target, "the parameter to set"),
-                                  ref_of(source, "the parameter to copy"))
+    self.lib.copy_parameter_value(self.plan, ref_of(self, target, "the parameter to set"),
+                                  ref_of(self, source, "the parameter to copy"))
 end
 
 -- Give `target` (a block or graph, or an input) the attributes `source` has:
 -- a behavior's flags, priority, compatible class and block version; an
 -- input's enabled state.
 function Edit:copy_attributes(target, source)
-    self.lib.copy_attributes(self.plan, object_ref(target, "the target"),
-                             object_ref(source, "the source"))
+    self.lib.copy_attributes(self.plan, object_ref(self, target, "the target"),
+                             object_ref(self, source, "the source"))
 end
 
 -- Write raw bytes (a parameter's `bytes`) into a parameter.
 function Edit:set_bytes(target, bytes)
-    local ref = ref_of(target, "the parameter to set")
+    local ref = ref_of(self, target, "the parameter to set")
     if type(ref) == "table" then
         self.lib.set_parameter_bytes_from_handle(self.plan, ref.operation, ref.handle, bytes,
                                                  { resize = true })
@@ -922,12 +937,12 @@ function Edit:retype(target, type_name)
         guid, why = self.catalog:type(type_name)
         if guid == nil then fail(why) end
     end
-    self.lib.set_parameter_type(self.plan, ref_of(target, "the parameter to retype"), guid)
+    self.lib.set_parameter_type(self.plan, ref_of(self, target, "the parameter to retype"), guid)
 end
 
 -- Make `target` read `source`.
 function Edit:connect(source, target)
-    self.lib.connect_parameter(self.plan, ref_of(source, "the source"), ref_of(target, "the target"))
+    self.lib.connect_parameter(self.plan, ref_of(self, source, "the source"), ref_of(self, target, "the target"))
 end
 
 -- Give `target` a value: connect it to a parameter or port, or write a Lua value.
@@ -944,8 +959,8 @@ end
 -- inputs read nothing, rather than a local holding the prototype's default).
 function Edit:bb(graph, proto, name, values, options)
     local p = self:block(proto)
-    local key = graph_key(graph, "the graph")
-    self.lib.add_node(self.plan, graph_ref(key, "the graph"), p.guid, name or p.name, options)
+    local key = graph_key(self, graph, "the graph")
+    self.lib.add_node(self.plan, graph_ref(self, key, "the graph"), p.guid, name or p.name, options)
     local node = add_step(self, "node", { proto = p, name = name or p.name, graph = key })
     values = values or {}
     for key in pairs(values) do
@@ -974,8 +989,8 @@ function Edit:param(owner, type_name, name, value, kind)
         guid, why = self.catalog:type(type_name)
         if guid == nil then fail(why) end
     end
-    local key = graph_key(owner, "the owner")
-    self.lib.add_parameter(self.plan, graph_ref(key, "the owner"), kind or "local", guid, name)
+    local key = graph_key(self, owner, "the owner")
+    self.lib.add_parameter(self.plan, graph_ref(self, key, "the owner"), kind or "local", guid, name)
     local param = add_step(self, "param", { name = name, graph = key })
     if value ~= nil then
         self:set(param, value)
@@ -994,8 +1009,8 @@ function Edit:graph(parent, name)
         self.lib.add_graph(self.plan, 0, name or "Script")
         return add_step(self, "graph", { name = name or "Script" })
     end
-    local key = graph_key(parent, "the parent graph")
-    self.lib.add_graph(self.plan, graph_ref(key, "the parent graph"), name or "Graph")
+    local key = graph_key(self, parent, "the parent graph")
+    self.lib.add_graph(self.plan, graph_ref(self, key, "the parent graph"), name or "Graph")
     return add_step(self, "graph", { name = name or "Graph", graph = key })
 end
 
@@ -1004,8 +1019,8 @@ function Edit:io(graph, kind, name)
     if kind ~= "input" and kind ~= "output" then
         fail("an IO is an \"input\" or an \"output\", not " .. tostring(kind))
     end
-    local key = graph_key(graph, "the graph")
-    self.lib.add_io(self.plan, graph_ref(key, "the graph"), kind, name)
+    local key = graph_key(self, graph, "the graph")
+    self.lib.add_io(self.plan, graph_ref(self, key, "the graph"), kind, name)
     local outer = getmetatable(key) == Step and key.graph or nil
     if outer == nil and type(key) == "number" then
         local node = self.model:get(key)
@@ -1031,7 +1046,7 @@ local function operation_input(e, graph, x, what)
     if type(x) == "table" and getmetatable(x) == nil and x.id == nil and x.value ~= nil then
         x = e:param(graph, x.type or literal_type(x.value), x.name or "Value", x.value)
     end
-    return ref_of(x, what)
+    return ref_of(e, x, what)
 end
 
 -- A new parameter operation in `graph`: e:op(graph, "Subtraction", a, b), an
@@ -1051,19 +1066,19 @@ function Edit:op(graph, operation, a, b, result_type, input_types)
             if slots[i] == nil then fail(why) end
         end
     end
-    local key = graph_key(graph, "the graph")
+    local key = graph_key(self, graph, "the graph")
     local in1 = operation_input(self, key, a, "the first input")
     local in2 = operation_input(self, key, b, "the second input")
-    self.lib.add_operation(self.plan, graph_ref(key, "the graph"), guid, in1, in2, nil, result,
+    self.lib.add_operation(self.plan, graph_ref(self, key, "the graph"), guid, in1, in2, nil, result,
                            slots[1], slots[2])
     return add_step(self, "operation", { name = operation, graph = key })
 end
 
 -- Activate `to` from `from`, `delay` frames later.
 function Edit:link(from, to, delay, graph)
-    local key = graph ~= nil and graph_key(graph, "the graph") or link_graph(from, to)
-    self.lib.add_behavior_link(self.plan, graph_ref(key, "the graph"),
-                               ref_of(from, "the link source"), ref_of(to, "the link target"),
+    local key = graph ~= nil and graph_key(self, graph, "the graph") or link_graph(from, to)
+    self.lib.add_behavior_link(self.plan, graph_ref(self, key, "the graph"),
+                               ref_of(self, from, "the link source"), ref_of(self, to, "the link target"),
                                delay or 0)
     return add_step(self, "link", { name = "link", graph = key })
 end
@@ -1072,18 +1087,21 @@ end
 -- the link keeps its place among its graph's links, the order activations
 -- go along them.
 function Edit:rewire(link, from, to)
+    check_file(self, link, "the link")
     self.lib.rewire_behavior_link(self.plan, link.id,
-                                  from ~= nil and ref_of(from, "the link source") or 0,
-                                  to ~= nil and ref_of(to, "the link target") or 0)
+                                  from ~= nil and ref_of(self, from, "the link source") or 0,
+                                  to ~= nil and ref_of(self, to, "the link target") or 0)
 end
 
 function Edit:unlink(link)
+    check_file(self, link, "the link")
     self.lib.remove_behavior_link(self.plan, link.graph.id, link.id)
 end
 
 function Edit:remove(node)
     -- a script goes off its owner's scripts; one of no object has none
     local parent = node.parent or node.owner
+    check_file(self, node, "the node to remove")
     self.lib.remove_node(self.plan, parent ~= nil and parent.id or 0, node.id)
 end
 
@@ -1173,6 +1191,20 @@ function Edit:commit(workspace, options)
     return self.lib.execute(self.plan, workspace, options)
 end
 
+-- Note something an edit could not do as asked (a copy's input with nothing
+-- to read in the file edited, say): printed to stderr, and kept in
+-- e.warnings. Returns the message.
+function Edit:warn(message)
+    self.warnings = self.warnings or {}
+    self.warnings[#self.warnings + 1] = message
+    if io ~= nil and io.stderr ~= nil then
+        io.stderr:write("warning: ", message, "\n")
+    else
+        print("warning: " .. message)
+    end
+    return message
+end
+
 -- Copy nodes of the file (a building block or a graph, or a list of them):
 -- each copy, in `graph` (default the original's graph; a graph of the file or
 -- a new one) and named as the original plus `suffix`, is made as its original
@@ -1187,9 +1219,38 @@ end
 -- copied nodes are copied with their delays. Returns a table: original node ->
 -- its copy (a step), for the nodes given; and one of every node, IO and
 -- parameter copied -> its copy, to move what reads the originals to them.
+--
+-- Nodes of another file's model (exec.open()) are copied into this file:
+-- `graph` is then required. Values come with the copies (an object they name
+-- is this file's object of the same name and class, a message this file's of
+-- the same name), and what they read outside the nodes copied is this file's
+-- parameter at the same path of names. What this file lacks is left out with
+-- a warning (e:warn()); the third value returned is the warnings.
 function Edit:copy(nodes, graph, suffix)
     if getmetatable(nodes) == Node then
         nodes = { nodes }
+    end
+    local script = require("nmo.script")
+    local source = nodes[1] ~= nil and nodes[1].model or nil
+    for _, node in ipairs(nodes) do
+        if node.model == nil or source == nil or node.model.file_key ~= source.file_key then
+            fail("e:copy() copies nodes of one file at a time")
+        end
+    end
+    -- from another file: what names its objects is carried, not named by id
+    local cross = source ~= nil and source.file_key ~= self.model.file_key
+    local file = cross and source.file or nil
+    local warned_at = #(self.warnings or {})
+    if cross then
+        if graph == nil then
+            fail(string.format("%s is of another file (%s): give e:copy() the graph (or, for " ..
+                               "a script, the object) of this file to copy it into",
+                               tostring(nodes[1]), source.name or "another model"))
+        end
+        if file == nil or self.model.file == nil then
+            fail("e:copy() from another file reads both files: open the source with exec.open() " ..
+                 "(or nmo.script.model(workspace)), and edit a model that has its file too")
+        end
     end
     local made = {}     -- original node, IO, or parameter -> its copy (a step or a port)
     local graph_pin = {} -- a graph's input parameter -> its copy (also when a block shares it)
@@ -1206,11 +1267,98 @@ function Edit:copy(nodes, graph, suffix)
     local function same_type(a, b)
         return a ~= nil and b ~= nil and a:gsub("[{}]", ""):upper() == b:gsub("[{}]", ""):upper()
     end
+    -- an object of the other file: this file's of the same name and class
+    local function object_like(object, where)
+        -- its class as the other file has it (a graph's table holds its
+        -- compatible class as class_id, not its own)
+        local class_id
+        for _, o in ipairs(script.objects_named(file, object.name or "")) do
+            if o.id == object.id then class_id = o.class_id end
+        end
+        local found = {}
+        for _, o in ipairs(script.objects_named(self.model.file, object.name or "")) do
+            if o.class_id == class_id then found[#found + 1] = o.id end
+        end
+        if #found == 0 then
+            self:warn(string.format("%s: %s is not in %s; it holds none", where, tostring(object),
+                                    self.model.name or "the file edited"))
+        elseif #found > 1 then
+            self:warn(string.format("%s: %s has %d namesakes of its class in %s; the first", where,
+                                    tostring(object), #found, self.model.name or "the file edited"))
+        end
+        return found[1]
+    end
+    local attribute_types
+    -- the value `param` of the other file holds, as stored, carried in steps
+    local function carry_value(target, param)
+        local stored = script.stored(file, param.id)
+        local mode = stored ~= nil and stored.mode or "none"
+        if mode == "buffer" then
+            self:set_bytes(target, param.bytes or "")
+        elseif mode == "object" then
+            if type(param.data) == "table" and made[param.data] == nil then
+                local id = object_like(param.data, tostring(param))
+                if id ~= nil then
+                    self.lib.set_parameter_object(self.plan, ref_of(self, target, "the parameter"), id)
+                end
+            end
+        elseif mode == "manager" and param.type == "Message" and type(param.data) == "string" then
+            -- this file's message of the name, made when it has none
+            self:set(target, param.data, { manager_entry = { policy = "create_missing" } })
+        elseif mode == "manager" and stored.entry ~= nil then
+            attribute_types = attribute_types or script.attribute_types(self.model.file)
+            if attribute_types[stored.entry] ~= nil then
+                self:set(target, stored.entry)
+            else
+                self:warn(string.format("%s: attribute \"%s\" is not in %s; it holds none",
+                                        tostring(param), stored.entry,
+                                        self.model.name or "the file edited"))
+            end
+        elseif mode == "manager" then
+            self:set(target, param.text) -- "manager{guid} = n": an entry with no name (a font)
+        elseif mode == "subchunk" and stored.chunk ~= nil then
+            self.lib.set_parameter_subchunk(self.plan, ref_of(self, target, "the parameter"),
+                                            stored.chunk)
+        end
+    end
     local function copy_value(target, param)
-        self:copy_value(target, param) -- as stored: a curve, a collection, a message too
+        if cross then
+            carry_value(target, param)
+        else
+            self:copy_value(target, param) -- as stored: a curve, a collection, a message too
+        end
         if type(param.data) == "table" and made[param.data] ~= nil then
             self:set(target, made[param.data]) -- an object copied too: its copy
         end
+    end
+    local function copy_attributes(copy, original)
+        if cross then
+            self.lib.set_attributes(self.plan, object_ref(self, copy, "the copy"),
+                                    script.attributes(file, original.id))
+        else
+            self:copy_attributes(copy, original)
+        end
+    end
+    -- a parameter outside the nodes copied: itself, or from another file
+    -- this file's at the same path of names (nil and a warning when it has none)
+    local source_paths, target_paths
+    local function outside(param, reader)
+        if not cross then return param end
+        if target_paths == nil then
+            source_paths = script.paths(file)
+            target_paths = {}
+            for id, path in pairs(script.paths(self.model.file)) do target_paths[path] = id end
+        end
+        local path = source_paths[param.id]
+        local id = path ~= nil and target_paths[path] or nil
+        local found = id ~= nil and self.model:get(id) or nil
+        if found == nil or (found.type_guid ~= param.type_guid and param.type_guid ~= nil) then
+            self:warn(string.format("%s: %s is not in %s%s; left unconnected", reader,
+                                    path or tostring(param), self.model.name or "the file edited",
+                                    found ~= nil and " as a " .. tostring(param.type) or ""))
+            return nil
+        end
+        return found
     end
 
     -- the nodes, their IOs and parameters
@@ -1286,7 +1434,7 @@ function Edit:copy(nodes, graph, suffix)
             local version = (proto.version ~= nil and proto.version ~= 0) and proto.version or 65536
             if node.flags ~= flags or (node.priority or 0) ~= 0 or node.version ~= version or
                (proto.class_id ~= nil and node.class_id ~= proto.class_id) then
-                self:copy_attributes(copy, node)
+                copy_attributes(copy, node)
             end
             -- types the original gives parameters its prototype leaves open
             for i = 1, pins do
@@ -1329,13 +1477,13 @@ function Edit:copy(nodes, graph, suffix)
         local parent_class = node.parent ~= nil and node.parent.class_id or node.class_id
         if node.flags ~= 0 or (node.priority or 0) ~= 0 or node.version ~= 0 or
            node.class_id ~= parent_class then
-            self:copy_attributes(copy, node)
+            copy_attributes(copy, node)
         end
         for _, io in ipairs(node.inputs or {}) do made[io] = self:io(copy, "input", io.name) end
         for _, io in ipairs(node.outputs or {}) do made[io] = self:io(copy, "output", io.name) end
         for _, list in ipairs({ node.inputs or {}, node.outputs or {} }) do
             for _, io in ipairs(list) do
-                if io.active then self:copy_attributes(made[io], io) end -- a script's start
+                if io.active then copy_attributes(made[io], io) end -- a script's start
             end
         end
         for _, pout in ipairs(node.pouts or {}) do
@@ -1362,7 +1510,7 @@ function Edit:copy(nodes, graph, suffix)
             if held[pin] and made[pin] ~= nil then
                 shared[pin] = true
                 self.lib.list_parameter(self.plan, { operation = copy.index, handle = "node" },
-                                        ref_of(made[pin], "the input"))
+                                        ref_of(self, made[pin], "the input"))
                 graph_pin[pin] = made[pin]
             else
                 graph_pin[pin] = self:param(copy, pin.type_guid, pin.name, nil, "input")
@@ -1375,9 +1523,9 @@ function Edit:copy(nodes, graph, suffix)
         make(node, graph or node.parent or node.owner, name)
     end
 
-    -- where a copy reads `param` from: its copy, or the parameter itself
-    local function source_of(param)
-        return made[param] or param
+    -- where a copy reads `param` from: its copy, or the parameter outside
+    local function source_of(param, reader)
+        return made[param] or outside(param, reader)
     end
 
     -- the operations of the graphs copied, in their order: made with the
@@ -1415,14 +1563,16 @@ function Edit:copy(nodes, graph, suffix)
             copy_value(value, source)
             self:connect(value, port)
         else
-            self:connect(source, port)
+            local found = outside(source, tostring(param))
+            if found ~= nil then self:connect(found, port) end
         end
     end
     for _, entry in ipairs(operations) do
         for _, slot in ipairs({ "in1", "in2" }) do
             local input = entry.op[slot]
             if input ~= nil and input.source ~= nil then
-                self:connect(source_of(input.source), port(entry.copy, slot, "pin", slot))
+                local found = source_of(input.source, tostring(entry.op) .. "." .. slot)
+                if found ~= nil then self:connect(found, port(entry.copy, slot, "pin", slot)) end
             end
         end
     end
@@ -1433,7 +1583,7 @@ function Edit:copy(nodes, graph, suffix)
         for _, pin in ipairs(node.pins or {}) do
             copy_input(node, pin)
             if pin.disabled and made[pin] ~= nil and pin.owner == node then
-                self:copy_attributes(made[pin], pin)
+                copy_attributes(made[pin], pin)
             end
         end
     end
@@ -1456,7 +1606,8 @@ function Edit:copy(nodes, graph, suffix)
     end
     local function copy_writes(param)
         for _, target in ipairs(param:writes()) do
-            self:connect(made[param], source_of(target))
+            local found = source_of(target, tostring(param) .. " (what it writes)")
+            if found ~= nil then self:connect(made[param], found) end
         end
     end
     for _, node in ipairs(order) do
@@ -1492,14 +1643,24 @@ function Edit:copy(nodes, graph, suffix)
     -- the editor layout of each copy, as deep as it goes (last: it names
     -- what the steps above made)
     for _, node in ipairs(nodes) do
-        self.lib.copy_interface(self.plan, { operation = made[node].index, handle = "node" }, node.id)
+        local copy = { operation = made[node].index, handle = "node" }
+        if cross then
+            -- carried: its objects pair with the copy's in turn
+            local layouts, labels = script.layouts(file, node.id)
+            self.lib.set_interface(self.plan, copy, layouts, labels)
+        else
+            self.lib.copy_interface(self.plan, copy, node.id)
+        end
     end
 
-    local copies = {}
+    local copies, warnings = {}, {}
     for _, node in ipairs(nodes) do
         copies[node] = made[node]
     end
-    return copies, made
+    for i = warned_at + 1, #(self.warnings or {}) do
+        warnings[#warnings + 1] = self.warnings[i]
+    end
+    return copies, made, warnings
 end
 
 -- Put copies in place of their originals: `originals` (a node or a list) as
@@ -1514,6 +1675,9 @@ end
 function Edit:replace(originals, made)
     if getmetatable(originals) == Node then
         originals = { originals }
+    end
+    for _, original in ipairs(originals) do
+        check_file(self, original, "an original to replace")
     end
     local inside = {}
     local function mark(n)

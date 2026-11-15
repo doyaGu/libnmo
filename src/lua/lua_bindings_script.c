@@ -13,6 +13,9 @@
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_manager_guids.h"
+#include "object/builtin/nmo_attributemanager_schemas.h"
+#include "format/nmo_chunk.h"
 #include "lua/nmo_lua_script.h"
 #include "extension/nmo_behavior_registry.h"
 #include "type/nmo_type_system.h"
@@ -65,11 +68,17 @@ typedef struct script_push {
 } script_push_t;
 
 /* Push a new table of class `class_name`. */
+/* A new item of class `class_name`, its `model` the model it is of (which
+   tells an item of one file from another's) */
 static void script_new(const script_push_t *sp, const char *class_name, int narr, int nrec)
 {
-    lua_createtable(sp->L, narr, nrec);
+    lua_createtable(sp->L, narr, nrec + 1);
     lua_getfield(sp->L, sp->classes, class_name);
     lua_setmetatable(sp->L, -2);
+    if (sp->model_table != 0) {
+        lua_pushvalue(sp->L, sp->model_table);
+        lua_setfield(sp->L, -2, "model");
+    }
 }
 
 static void script_set_string(lua_State *L, const char *field, const char *value)
@@ -349,8 +358,6 @@ static void script_build_nodes(const script_push_t *sp)
     for (size_t i = 0; i < count; i++) {
         const nmo_script_node_t *node = &nodes[i];
         script_new(sp, "Node", 0, 32);
-        lua_pushvalue(L, sp->model_table);
-        lua_setfield(L, -2, "model");
         script_set_integer(L, "id", (lua_Integer)node->id);
         script_set_string(L, "kind", nmo_script_node_kind_name(node->kind));
         script_set_string(L, "name", node->name);
@@ -1027,12 +1034,34 @@ nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_workspace_t *worksp
     /* m.catalog: blocks, operations and types by name, for edits */
     script_push_catalog(state, nmo_workspace_internal_context(workspace));
     lua_setfield(state, -2, "catalog");
+    /* m.file_key: the same for every model of one workspace (a file before
+       and after an edit's passes), another for another file's */
+    lua_pushlightuserdata(state, workspace);
+    lua_setfield(state, -2, "file_key");
     NMO_RETURN_OK();
 }
 
 /* ============================================================================
  * Module
  * ============================================================================ */
+
+nmo_status_t nmo_lua_push_script_model_file(lua_State *state, nmo_workspace_t *workspace,
+                                             nmo_lua_handle_scope_t *scope)
+{
+    if (scope == NULL) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "the model's file needs the scope it is valid in");
+    }
+    NMO_RETURN_IF_ERROR(nmo_lua_push_script_model(state, workspace));
+    nmo_status_t status = nmo_lua_push_borrowed_handle(
+        state, &NMO_LUA_WORKSPACE_HANDLE_DESCRIPTOR, workspace, scope, NULL);
+    if (status != NMO_OK) {
+        lua_pop(state, 1);
+        return status;
+    }
+    lua_setfield(state, -2, "file");
+    NMO_RETURN_OK();
+}
 
 static int nmo_lua_script_model(lua_State *state)
 {
@@ -1045,13 +1074,237 @@ static int nmo_lua_script_model(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to build the script model");
     }
+    /* m.file: the workspace, for the readers below (e:copy() from another file) */
+    lua_pushvalue(state, 1);
+    lua_setfield(state, -2, "file");
     return 1;
+}
+
+/* ============================================================================
+ * Readers of a model's file (m.file), for copies between files
+ * ============================================================================ */
+
+static nmo_workspace_t *script_check_file(lua_State *L, int index)
+{
+    nmo_workspace_t *workspace = NULL;
+    nmo_status_t status = nmo_lua_check_workspace_handle(L, index, &workspace, NULL, NULL);
+    if (status != NMO_OK) {
+        nmo_lua_raise_last_error(L, status, "expected a model's file (m.file)");
+    }
+    return workspace;
+}
+
+/* Set t[id] = the path of `id`, when it has one */
+static void script_set_path(lua_State *L, const nmo_script_model_t *model,
+                            nmo_workspace_t *workspace, nmo_object_id_t id)
+{
+    char *path = nmo_script_model_path(model, workspace, id);
+    if (path != NULL) {
+        lua_pushstring(L, path);
+        lua_rawseti(L, -2, (lua_Integer)id);
+        free(path);
+    }
+}
+
+/* script.paths(file): { [id] = path } for every node, IO, parameter,
+   operation and link of the file's model, as patch anchors name them */
+static int nmo_lua_script_paths(lua_State *L)
+{
+    nmo_workspace_t *workspace = script_check_file(L, 1);
+    nmo_script_model_t *model = NULL;
+    nmo_status_t status = nmo_script_model_build(workspace, &model);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(L, status, "Failed to build the script model");
+    }
+    lua_newtable(L);
+    size_t count = 0;
+    const nmo_script_node_t *nodes = nmo_script_model_nodes(model, &count);
+    for (size_t i = 0; i < count; i++) script_set_path(L, model, workspace, nodes[i].id);
+    const nmo_script_io_t *ios = nmo_script_model_ios(model, &count);
+    for (size_t i = 0; i < count; i++) script_set_path(L, model, workspace, ios[i].id);
+    const nmo_script_param_t *params = nmo_script_model_params(model, &count);
+    for (size_t i = 0; i < count; i++) script_set_path(L, model, workspace, params[i].id);
+    const nmo_script_operation_t *ops = nmo_script_model_operations(model, &count);
+    for (size_t i = 0; i < count; i++) script_set_path(L, model, workspace, ops[i].id);
+    const nmo_script_link_t *links = nmo_script_model_links(model, &count);
+    for (size_t i = 0; i < count; i++) script_set_path(L, model, workspace, links[i].id);
+    nmo_script_model_destroy(model);
+    return 1;
+}
+
+/* script.objects_named(file, name): { { id =, class_id = }, ... } in the
+   file's order, every object so named */
+static int nmo_lua_script_objects_named(lua_State *L)
+{
+    nmo_workspace_t *workspace = script_check_file(L, 1);
+    size_t length = 0;
+    const char *name = luaL_checklstring(L, 2, &length);
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
+    lua_newtable(L);
+    for (size_t i = 0; i < count; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        const char *object_name = object != NULL ? nmo_object_get_name(object) : NULL;
+        if (object_name == NULL || strlen(object_name) != length ||
+            memcmp(object_name, name, length) != 0) {
+            continue;
+        }
+        lua_createtable(L, 0, 2);
+        script_set_integer(L, "id", (lua_Integer)nmo_object_get_id(object));
+        script_set_integer(L, "class_id", (lua_Integer)nmo_object_get_class_id(object));
+        lua_rawseti(L, -2, (lua_Integer)lua_rawlen(L, -2) + 1);
+    }
+    return 1;
+}
+
+/* The name of attribute `index` of the file, or NULL */
+static const char *script_attribute_name(nmo_workspace_t *workspace, uint32_t index)
+{
+    nmo_attributemanager_state_t types;
+    if (nmo_workspace_internal_attribute_types(workspace, &types) != NMO_OK ||
+        index >= types.attribute_count || !types.attributes[index].present) {
+        return NULL;
+    }
+    return types.attributes[index].name;
+}
+
+/* script.attribute_types(file): { [name] = index } of the file's attributes */
+static int nmo_lua_script_attribute_types(lua_State *L)
+{
+    nmo_workspace_t *workspace = script_check_file(L, 1);
+    nmo_attributemanager_state_t types;
+    lua_newtable(L);
+    if (nmo_workspace_internal_attribute_types(workspace, &types) == NMO_OK) {
+        for (uint32_t i = 0; i < types.attribute_count; i++) {
+            if (types.attributes[i].present && types.attributes[i].name != NULL) {
+                lua_pushinteger(L, (lua_Integer)i);
+                lua_setfield(L, -2, types.attributes[i].name);
+            }
+        }
+    }
+    return 1;
+}
+
+/* script.stored(file, param_id): how the parameter stores its value:
+   { mode = "buffer" | "object" | "manager" | "subchunk" | "none",
+     manager = guid, value = n, entry = attribute name (a manager entry),
+     chunk = bytes (a sub-chunk, as nmo_chunk_serialize_version1() writes it) } */
+static int nmo_lua_script_stored(lua_State *L)
+{
+    nmo_workspace_t *workspace = script_check_file(L, 1);
+    nmo_object_id_t id = (nmo_object_id_t)luaL_checkinteger(L, 2);
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_t *object = repo != NULL ? nmo_object_repository_find_by_id(repo, id) : NULL;
+    const nmo_parameter_state_t *state = object != NULL ? nmo_parameter_get_state(object) : NULL;
+    if (state == NULL) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 5);
+    switch (state->mode) {
+    case CKPARAM_MODE_BUFFER:  script_set_string(L, "mode", "buffer"); break;
+    case CKPARAM_MODE_OBJECT:  script_set_string(L, "mode", "object"); break;
+    case CKPARAM_MODE_MANAGER: script_set_string(L, "mode", "manager"); break;
+    case CKPARAM_MODE_SUBCHUNK: script_set_string(L, "mode", "subchunk"); break;
+    default:                   script_set_string(L, "mode", "none"); break;
+    }
+    if (state->mode == CKPARAM_MODE_MANAGER) {
+        script_push_guid_text(L, state->manager_guid);
+        lua_setfield(L, -2, "manager");
+        script_set_integer(L, "value", (lua_Integer)state->manager_value);
+        if (nmo_guid_equals(state->manager_guid, NMO_MANAGER_GUID_ATTRIBUTE)) {
+            const char *name = script_attribute_name(workspace, state->manager_value);
+            if (name != NULL) {
+                script_set_string(L, "entry", name);
+            }
+        }
+    }
+    if (state->mode == CKPARAM_MODE_SUBCHUNK && state->subchunk != NULL) {
+        nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+        void *bytes = NULL;
+        size_t size = 0u;
+        nmo_status_t status = arena != NULL
+            ? nmo_chunk_serialize_version1(state->subchunk, &bytes, &size, arena)
+            : NMO_ERR_NOMEM;
+        if (status == NMO_OK) {
+            lua_pushlstring(L, (const char *)bytes, size);
+            lua_setfield(L, -2, "chunk");
+        }
+        nmo_arena_destroy(arena);
+        if (status != NMO_OK) {
+            return nmo_lua_raise_last_error(L, status, "cannot serialize the sub-chunk");
+        }
+    }
+    return 1;
+}
+
+/* script.attributes(file, id): the attributes of a behavior, IO or input,
+   as plan.set_attributes() takes them */
+static int nmo_lua_script_attributes(lua_State *L)
+{
+    nmo_workspace_t *workspace = script_check_file(L, 1);
+    nmo_object_id_t id = (nmo_object_id_t)luaL_checkinteger(L, 2);
+    nmo_script_edit_attributes_t a;
+    nmo_status_t status = nmo_script_edit_get_attributes(workspace, id, &a);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(L, status, "no attributes");
+    }
+    lua_createtable(L, 0, 10);
+    static const char *const kinds[] = {"behavior", "io", "input"};
+    script_set_string(L, "kind", kinds[a.kind]);
+    if (a.kind == NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR) {
+        script_set_integer(L, "flags", (lua_Integer)a.flags);
+        script_set_integer(L, "priority", (lua_Integer)a.priority);
+        script_set_integer(L, "compatible_class", (lua_Integer)a.compatible_class_id);
+        script_set_integer(L, "block_version", (lua_Integer)a.block_version);
+        script_set_integer(L, "runtime_flags", (lua_Integer)a.runtime_flags);
+        script_set_integer(L, "activity_flags", (lua_Integer)a.single_activity_flags);
+        script_set_boolean(L, "has_activity", a.has_single_activity);
+    } else if (a.kind == NMO_SCRIPT_EDIT_ATTRIBUTES_IO) {
+        script_set_boolean(L, "active", a.active);
+    } else {
+        script_set_boolean(L, "disabled", a.disabled);
+    }
+    return 1;
+}
+
+/* script.layouts(file, behavior_id): the editor layouts of the behavior and
+   every behavior in it (bytes) and the labels a copy's objects pair with, as
+   plan.set_interface() takes them */
+static int nmo_lua_script_layouts(lua_State *L)
+{
+    nmo_workspace_t *workspace = script_check_file(L, 1);
+    nmo_object_id_t id = (nmo_object_id_t)luaL_checkinteger(L, 2);
+    uint8_t *layouts = NULL;
+    size_t size = 0u;
+    nmo_object_id_t *labels = NULL;
+    size_t label_count = 0u;
+    nmo_status_t status =
+        nmo_script_edit_export_layouts(workspace, id, &layouts, &size, &labels, &label_count);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(L, status, "cannot export the layouts");
+    }
+    lua_pushlstring(L, (const char *)layouts, size);
+    lua_createtable(L, (int)label_count, 0);
+    for (size_t i = 0; i < label_count; i++) {
+        lua_pushinteger(L, (lua_Integer)labels[i]);
+        lua_rawseti(L, -2, (lua_Integer)i + 1);
+    }
+    free(layouts);
+    free(labels);
+    return 2;
 }
 
 static int nmo_lua_open_script_module(lua_State *state)
 {
     static const nmo_lua_function_entry_t functions[] = {
         { "model", nmo_lua_script_model },
+        { "paths", nmo_lua_script_paths },
+        { "objects_named", nmo_lua_script_objects_named },
+        { "attribute_types", nmo_lua_script_attribute_types },
+        { "stored", nmo_lua_script_stored },
+        { "attributes", nmo_lua_script_attributes },
+        { "layouts", nmo_lua_script_layouts },
     };
     const size_t function_count = sizeof(functions) / sizeof(functions[0]);
 

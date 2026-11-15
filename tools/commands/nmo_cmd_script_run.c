@@ -26,15 +26,47 @@ typedef struct script_run_args {
     size_t pass_count;                  /* plans run so far (exec.commit() and the end) */
     nmo_patch_anchor_base_t *anchor_base; /* --emit-patch: the input before the first pass */
     yyjson_mut_doc *patch_doc;          /* --emit-patch: the passes' steps, joined */
+    nmo_cli_global_opts_t file_global;  /* exec.open(): how other files are opened */
+    nmo_lua_handle_scope_t *file_scope; /* the m.file handles of the run's models */
+    nmo_cmd_ctx_t **opened;             /* exec.open()'s files, open until the run ends */
+    size_t opened_count;
 } script_run_args_t;
 
+/* The registry key of exec.open()'s models by path */
+static const char script_run_opened_key[] = "nmo.script_run.opened";
+
 static script_run_args_t *g_script_run_args = NULL;
+
+/* The end of the run: its models' file handles go stale */
+static void script_run_end_files(script_run_args_t *args)
+{
+    if (args->file_scope != NULL) {
+        nmo_lua_handle_scope_invalidate(args->file_scope);
+        nmo_lua_handle_scope_release(args->file_scope);
+        args->file_scope = NULL;
+    }
+}
+
+/* The end of the command: exec.open()'s files close (after the run's error,
+   if any, is reported: closing them sets the last error) */
+static void script_run_close_files(script_run_args_t *args)
+{
+    script_run_end_files(args);
+    for (size_t i = 0; i < args->opened_count; i++) {
+        nmo_cmd_ctx_done(args->opened[i], 0);
+        free(args->opened[i]);
+    }
+    free(args->opened);
+    args->opened = NULL;
+    args->opened_count = 0u;
+}
 
 static void script_run_reset_args(script_run_args_t *args)
 {
     if (args == NULL) {
         return;
     }
+    script_run_close_files(args);
 
     nmo_edit_plan_destroy(args->pending_plan);
     if (args->edit_report_ready) {
@@ -109,17 +141,93 @@ static int script_run_lua_root_script_id(lua_State *state)
 
 /* The script model of the file the script runs on, as nmo.script.model()
  * builds it: object ids in it are the ids the executor functions take. */
+/* m.path, the path given, and m.name, its file name, of the model on top */
+static void script_run_set_model_path(lua_State *state, const char *path)
+{
+    if (path == NULL) {
+        return;
+    }
+    lua_pushstring(state, path);
+    lua_setfield(state, -2, "path");
+    const char *name = path;
+    for (const char *p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\') {
+            name = p + 1;
+        }
+    }
+    lua_pushstring(state, name);
+    lua_setfield(state, -2, "name");
+}
+
+static nmo_lua_handle_scope_t *script_run_file_scope(script_run_args_t *args)
+{
+    if (args->file_scope == NULL) {
+        args->file_scope = nmo_lua_handle_scope_create();
+    }
+    return args->file_scope;
+}
+
 static int script_run_lua_model(lua_State *state)
 {
     script_run_args_t *args = script_run_current_args(state);
-    nmo_status_t status = nmo_lua_push_script_model(
-        state, script_execution_workspace(args->execution));
+    nmo_lua_handle_scope_t *scope = script_run_file_scope(args);
+    if (scope == NULL) {
+        return luaL_error(state, "out of memory");
+    }
+    nmo_status_t status = nmo_lua_push_script_model_file(
+        state, script_execution_workspace(args->execution), scope);
     if (status != NMO_OK) {
         return luaL_error(state, "%s",
                           nmo_last_error_message() != NULL
                               ? nmo_last_error_message()
                               : "failed to build the script model");
     }
+    script_run_set_model_path(state, args->input_path);
+    return 1;
+}
+
+/* exec.open(path): the script model of another file, opened read-only until
+ * the run ends (the same model for the same path), to copy from: m.path is
+ * the path given, m.name its file name */
+static int script_run_lua_open(lua_State *state)
+{
+    script_run_args_t *args = script_run_current_args(state);
+    const char *path = luaL_checkstring(state, 1);
+    if (lua_getfield(state, LUA_REGISTRYINDEX, script_run_opened_key) != LUA_TTABLE) {
+        lua_pop(state, 1);
+        lua_newtable(state);
+        lua_pushvalue(state, -1);
+        lua_setfield(state, LUA_REGISTRYINDEX, script_run_opened_key);
+    }
+    if (lua_getfield(state, -1, path) == LUA_TTABLE) {
+        return 1;
+    }
+    lua_pop(state, 1);
+    nmo_lua_handle_scope_t *scope = script_run_file_scope(args);
+    nmo_cmd_ctx_t **opened = (nmo_cmd_ctx_t **)realloc(
+        args->opened, (args->opened_count + 1u) * sizeof(*opened));
+    if (scope == NULL || opened == NULL) {
+        return luaL_error(state, "out of memory");
+    }
+    args->opened = opened;
+    nmo_cmd_ctx_t *c = (nmo_cmd_ctx_t *)calloc(1, sizeof(*c));
+    if (c == NULL) {
+        return luaL_error(state, "out of memory");
+    }
+    if (nmo_cmd_ctx_init_with_file(c, path, &args->file_global) != NMO_CLI_EXIT_SUCCESS) {
+        free(c);
+        return luaL_error(state, "cannot open %s", path);
+    }
+    args->opened[args->opened_count++] = c;
+    nmo_status_t status = nmo_lua_push_script_model_file(state, c->workspace, scope);
+    if (status != NMO_OK) {
+        return luaL_error(state, "%s: %s", path,
+                          nmo_last_error_message() != NULL ? nmo_last_error_message()
+                                                           : nmo_error_string(status));
+    }
+    script_run_set_model_path(state, path);
+    lua_pushvalue(state, -1);
+    lua_setfield(state, -3, path);
     return 1;
 }
 
@@ -503,6 +611,9 @@ static int script_run_lua_open_executor_module(lua_State *state)
     lua_pushcfunction(state, script_run_lua_model);
     lua_setfield(state, -2, "model");
 
+    lua_pushcfunction(state, script_run_lua_open);
+    lua_setfield(state, -2, "open");
+
     lua_pushcfunction(state, script_run_lua_plan);
     lua_setfield(state, -2, "plan");
 
@@ -543,7 +654,8 @@ static int script_run_lua_open_executor_module(lua_State *state)
         "        'set_parameter_value_from_handle', 'set_parameter_bytes',\n"
         "        'set_parameter_bytes_from_handle', 'set_data_cell', 'set_parameter_type',\n"
         "        'copy_parameter_value', 'copy_attributes', 'copy_interface',\n"
-        "        'list_parameter', 'move_node', 'set_parameter_object' } do\n"
+        "        'list_parameter', 'move_node', 'set_parameter_object',\n"
+        "        'set_parameter_subchunk', 'set_attributes', 'set_interface' } do\n"
         "    local builder = plan[name]\n"
         "    exec[name] = function(...)\n"
         "        local p = exec.plan()\n"
@@ -674,6 +786,8 @@ static nmo_status_t script_run_executor_action(nmo_behavior_execution_t *executo
     status = nmo_lua_runtime_execute_file(runtime, args->script_path, args->script_args,
                                           args->script_arg_count);
     g_script_run_args = NULL;
+    lua_pushnil(nmo_lua_runtime_state(runtime));
+    lua_setfield(nmo_lua_runtime_state(runtime), LUA_REGISTRYINDEX, script_run_opened_key);
     if (status == NMO_OK) {
         /* the steps since the last exec.commit() */
         status = script_run_flush(args);
@@ -690,6 +804,7 @@ static nmo_status_t script_run_executor_action(nmo_behavior_execution_t *executo
         }
     }
     free(patch_json);
+    script_run_end_files(args);
     args->execution = NULL;
     return status;
 }
@@ -721,6 +836,9 @@ static int script_run_mutate(nmo_cmd_ctx_t *ctx,
     args->dry_run = dry_run;
     args->input_path = ctx->file_path;
     args->output_path = output_path;
+    /* exec.open()'s files share the command output, which is the run's */
+    args->file_global = *ctx->global;
+    args->file_global.output_path = NULL;
 
     options.label = "cli-script-run";
     options.dry_run = dry_run;
