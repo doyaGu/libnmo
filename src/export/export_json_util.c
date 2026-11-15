@@ -1,5 +1,6 @@
 #include "export_json_util_internal.h"
 #include "core/nmo_hex.h"
+#include "core/nmo_parse.h"
 #include "yyjson.h"
 
 #include <stdio.h>
@@ -327,42 +328,66 @@ bool nmo_json_add_str_safe_to_arr(yyjson_mut_doc *doc, yyjson_mut_val *arr,
         return true;
     }
 
+    /* Copied into the document: callers may free the string before the
+     * document is written, as the object-key variant already allows. */
+    yyjson_mut_val *val = nmo_json_make_text_lossless(doc, str);
+    return val != NULL && yyjson_mut_arr_append(arr, val);
+}
+
+yyjson_mut_val *nmo_json_make_text_lossless(yyjson_mut_doc *doc, const char *str) {
+    if (!doc || !str) {
+        return NULL;
+    }
     const unsigned char *s = (const unsigned char *)str;
     size_t slen = strlen(str);
-    bool needs_sanitize = false;
-    size_t i = 0;
-
-    while (i < slen) {
+    bool utf8 = true;
+    for (size_t i = 0; i < slen;) {
         size_t char_len = utf8_char_len(s + i, slen - i);
         if (char_len == 0) {
-            needs_sanitize = true;
+            utf8 = false;
             break;
         }
         i += char_len;
     }
-
-    if (!needs_sanitize) {
-        /* Copy into the document: callers may free the string before the
-         * document is written, as the object-key variant already allows. */
-        return yyjson_mut_arr_add_strcpy(doc, arr, str);
+    if (utf8) {
+        return yyjson_mut_strcpy(doc, str);
     }
-
     yyjson_mut_val *obj = yyjson_mut_obj(doc);
     char *mapped = bytes_to_utf8_latin1(s, slen);
-    if (!mapped) {
-        return false;
-    }
-    yyjson_mut_obj_add_strcpy(doc, obj, "text", mapped);
-    free(mapped);
-
     char *hex = nmo_hex_bytes_to_string(s, slen, true);
-    if (hex) {
-        yyjson_mut_obj_add_strcpy(doc, obj, "raw_hex", hex);
-        free(hex);
+    bool ok = obj != NULL && mapped != NULL && hex != NULL &&
+              yyjson_mut_obj_add_strcpy(doc, obj, "text", mapped) &&
+              yyjson_mut_obj_add_strcpy(doc, obj, "raw_hex", hex) &&
+              yyjson_mut_obj_add_uint(doc, obj, "raw_len", (uint64_t)slen);
+    free(mapped);
+    free(hex);
+    return ok ? obj : NULL;
+}
+
+char *nmo_json_text_lossless_dup(yyjson_val *val) {
+    if (yyjson_is_str(val)) {
+        size_t len = yyjson_get_len(val);
+        char *copy = (char *)malloc(len + 1u);
+        if (copy) {
+            memcpy(copy, yyjson_get_str(val), len);
+            copy[len] = '\0';
+        }
+        return copy;
     }
-    yyjson_mut_obj_add_uint(doc, obj, "raw_len", (uint64_t)slen);
-    yyjson_mut_arr_add_val(arr, obj);
-    return true;
+    const char *hex = yyjson_is_obj(val) ? yyjson_get_str(yyjson_obj_get(val, "raw_hex")) : NULL;
+    if (!hex) {
+        return NULL;
+    }
+    size_t capacity = strlen(hex) / 2u;
+    char *bytes = (char *)malloc(capacity + 1u);
+    size_t count = 0;
+    if (!bytes || nmo_parse_hex_bytes(hex, (uint8_t *)bytes, capacity, &count) != NMO_OK ||
+        memchr(bytes, 0, count) != NULL) {
+        free(bytes);
+        return NULL;
+    }
+    bytes[count] = '\0';
+    return bytes;
 }
 
 bool nmo_json_add_int_safe(yyjson_mut_doc *doc, yyjson_mut_val *obj,
@@ -483,4 +508,105 @@ bool nmo_json_add_data_hex(yyjson_mut_doc *doc, yyjson_mut_val *obj,
     }
 
     return true;
+}
+
+/* Whether `val` is an object nmo_json_make_text_lossless() made: "raw_hex"
+ * with only "text" and "raw_len" beside it */
+static bool json_is_lossless_text(yyjson_val *val) {
+    if (!yyjson_is_obj(val) || !yyjson_is_str(yyjson_obj_get(val, "raw_hex"))) {
+        return false;
+    }
+    size_t idx, max;
+    yyjson_val *key, *member;
+    yyjson_obj_foreach(val, idx, max, key, member) {
+        const char *name = yyjson_get_str(key);
+        (void)member;
+        if (strcmp(name, "text") != 0 && strcmp(name, "raw_hex") != 0 &&
+            strcmp(name, "raw_len") != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool json_has_lossless_text(yyjson_val *val) {
+    if (json_is_lossless_text(val)) {
+        return true;
+    }
+    size_t idx, max;
+    yyjson_val *key, *member;
+    if (yyjson_is_obj(val)) {
+        yyjson_obj_foreach(val, idx, max, key, member) {
+            if (json_has_lossless_text(member)) {
+                return true;
+            }
+        }
+    } else if (yyjson_is_arr(val)) {
+        yyjson_arr_foreach(val, idx, max, member) {
+            if (json_has_lossless_text(member)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* Turn each lossless text object under `val` (a node of `mdoc`, mirroring
+ * `src` of the read document) into the string of its bytes */
+static bool json_decode_lossless(yyjson_mut_doc *mdoc, yyjson_mut_val *val, yyjson_val *src) {
+    if (json_is_lossless_text(src)) {
+        char *bytes = nmo_json_text_lossless_dup(src);
+        if (!bytes) {
+            return false;
+        }
+        size_t len = strlen(bytes);
+        yyjson_mut_val *copy = yyjson_mut_strncpy(mdoc, bytes, len);
+        free(bytes);
+        return copy != NULL && yyjson_mut_set_strn(val, yyjson_mut_get_str(copy), len);
+    }
+    if (yyjson_is_obj(src)) {
+        yyjson_mut_obj_iter it = yyjson_mut_obj_iter_with(val);
+        yyjson_mut_val *key;
+        while ((key = yyjson_mut_obj_iter_next(&it)) != NULL) {
+            yyjson_mut_val *member = yyjson_mut_obj_iter_get_val(key);
+            yyjson_val *src_member = yyjson_obj_getn(src, yyjson_mut_get_str(key),
+                                                     yyjson_mut_get_len(key));
+            if (!json_decode_lossless(mdoc, member, src_member)) {
+                return false;
+            }
+        }
+    } else if (yyjson_is_arr(src)) {
+        size_t index = 0;
+        yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(val);
+        yyjson_mut_val *member;
+        while ((member = yyjson_mut_arr_iter_next(&it)) != NULL) {
+            if (!json_decode_lossless(mdoc, member, yyjson_arr_get(src, index++))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+yyjson_doc *nmo_json_doc_decode_lossless(yyjson_doc *doc) {
+    if (!doc || !json_has_lossless_text(yyjson_doc_get_root(doc))) {
+        return doc;
+    }
+    yyjson_mut_doc *mdoc = yyjson_doc_mut_copy(doc, NULL);
+    yyjson_doc *decoded = NULL;
+    if (mdoc && json_decode_lossless(mdoc, yyjson_mut_doc_get_root(mdoc),
+                                     yyjson_doc_get_root(doc))) {
+        decoded = yyjson_mut_doc_imut_copy(mdoc, NULL);
+    }
+    yyjson_mut_doc_free(mdoc);
+    yyjson_doc_free(doc);
+    return decoded;
+}
+
+yyjson_doc *nmo_json_read_lossless(const char *json, size_t len) {
+    if (!json) {
+        return NULL;
+    }
+    return nmo_json_doc_decode_lossless(
+        yyjson_read(json, len, YYJSON_READ_ALLOW_INVALID_UNICODE));
 }

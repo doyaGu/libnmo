@@ -10,14 +10,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../platform/platform.h"
+#include "../export/export_json_util_internal.h"
 
+/* A string keeping its bytes: as it is when UTF-8, else {"text", "raw_hex"}
+ * (names Virtools saves in the system code page), so a patch is strict JSON */
 static void add_str_safe(yyjson_mut_doc *doc,
                          yyjson_mut_val *obj,
                          const char *key,
                          const char *value)
 {
-    if (value != NULL) {
-        yyjson_mut_obj_add_strcpy(doc, obj, key, value);
+    yyjson_mut_val *text = value != NULL ? nmo_json_make_text_lossless(doc, value) : NULL;
+    if (text != NULL) {
+        yyjson_mut_obj_add_val(doc, obj, key, text);
     }
 }
 
@@ -1434,8 +1438,8 @@ static nmo_status_t edit_plan_json_write_root(
     }
 
     size_t json_len = 0u;
-    /* names keep their bytes (Virtools saves them in the system code page, not UTF-8) */
-    char *json = yyjson_mut_write(doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE, &json_len);
+    /* names that are not UTF-8 are {"text", "raw_hex"} objects (add_str_safe) */
+    char *json = yyjson_mut_write(doc, 0, &json_len);
     yyjson_mut_doc_free(doc);
     if (json == NULL) {
         return NMO_ERR_NOMEM;
@@ -2488,7 +2492,7 @@ nmo_status_t nmo_edit_plan_json_read(
     }
     *out_plan = NULL;
 
-    yyjson_doc *doc = yyjson_read(json, json_len, YYJSON_READ_ALLOW_INVALID_UNICODE);
+    yyjson_doc *doc = nmo_json_read_lossless(json, json_len); /* names as the file has them */
     if (doc == NULL) {
         return NMO_ERR_INVALID_FORMAT;
     }
@@ -2557,7 +2561,7 @@ nmo_status_t nmo_edit_plan_manifest_json_read(
     }
     memset(out_manifest, 0, sizeof(*out_manifest));
 
-    yyjson_doc *doc = yyjson_read(json, json_len, YYJSON_READ_ALLOW_INVALID_UNICODE);
+    yyjson_doc *doc = nmo_json_read_lossless(json, json_len); /* names as the file has them */
     if (doc == NULL) {
         return NMO_ERR_INVALID_FORMAT;
     }

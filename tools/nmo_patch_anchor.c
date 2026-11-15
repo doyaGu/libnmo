@@ -6,6 +6,7 @@
 #include "nmo_patch_anchor.h"
 
 #include "nmo_tool_owner.h"
+#include "../src/export/export_json_util_internal.h"
 #include "behavior/nmo_script_model.h"
 #include "format/nmo_object.h"
 #include "object/nmo_object_repository.h"
@@ -346,8 +347,11 @@ static nmo_status_t anchors_add(yyjson_mut_doc *doc, yyjson_mut_val *root,
             continue; /* not an object of the input: an id the patch makes itself */
         }
         yyjson_mut_val *anchor = yyjson_mut_obj(doc);
-        ok = anchor != NULL && yyjson_mut_obj_add_uint(doc, anchor, "id", ids[i]) &&
-             yyjson_mut_obj_add_strcpy(doc, anchor, "path", path) &&
+        /* a path of names in the system code page: {"text", "raw_hex"} when not UTF-8 */
+        yyjson_mut_val *path_val = nmo_json_make_text_lossless(doc, path);
+        ok = anchor != NULL && path_val != NULL &&
+             yyjson_mut_obj_add_uint(doc, anchor, "id", ids[i]) &&
+             yyjson_mut_obj_add_val(doc, anchor, "path", path_val) &&
              yyjson_mut_arr_append(anchors, anchor);
         free(path);
     }
@@ -375,7 +379,9 @@ nmo_status_t nmo_patch_anchors_add_from_base(yyjson_mut_doc *doc, yyjson_mut_val
 
 bool nmo_patch_anchors_check(const char *patch_path, nmo_workspace_t *workspace)
 {
-    yyjson_doc *doc = yyjson_read_file(patch_path, YYJSON_READ_ALLOW_INVALID_UNICODE, NULL, NULL);
+    /* paths as the file names them */
+    yyjson_doc *doc = nmo_json_doc_decode_lossless(
+        yyjson_read_file(patch_path, YYJSON_READ_ALLOW_INVALID_UNICODE, NULL, NULL));
     yyjson_val *anchors = doc != NULL ? yyjson_obj_get(yyjson_doc_get_root(doc), "anchors") : NULL;
     if (anchors == NULL || yyjson_arr_size(anchors) == 0u) {
         yyjson_doc_free(doc);

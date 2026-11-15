@@ -844,6 +844,44 @@ TEST(edit_plan_json, roundtrips_all_current_ops) {
 
 /* The steps of a graph copy: a graph, and steps naming it or its parts by
  * the handles of earlier steps, survive a JSON round trip */
+/* A name in the system code page (not UTF-8) is written as strict JSON, a
+ * {"text", "raw_hex"} object, and read back byte for byte */
+TEST(edit_plan_json, keeps_names_that_are_not_utf8) {
+    static const char name[] = "Gr\xFC\xDF" "e";
+    static const char value[] = "\xE4" "pfel";
+    nmo_edit_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_parameter(plan, 100u, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                  CKPGUID_STRING, name));
+    nmo_edit_handle_ref_t param = {.has_ref = true, .operation_index = 0u,
+                                   .handle_name = "parameter"};
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_value(plan, 0u, &param, value, NULL));
+    char *json = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_write(plan, &json));
+
+    /* strict: a reader that takes only UTF-8 reads it */
+    yyjson_doc *strict = yyjson_read(json, strlen(json), 0);
+    ASSERT_NOT_NULL(strict);
+    yyjson_doc_free(strict);
+    ASSERT_STR_CONTAINS(json, "\"raw_hex\":\"4772FCDF65\"");
+    ASSERT_STR_CONTAINS(json, "\"text\":\"Gr\xC3\xBC\xC3\x9F" "e\"");
+
+    nmo_edit_plan_t *read = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_read(json, strlen(json), &read));
+    const nmo_edit_op_t *op = nmo_edit_plan_get(read, 0);
+    ASSERT_STR_EQ(name, op->data.add_parameter.name);
+    op = nmo_edit_plan_get(read, 1);
+    ASSERT_STR_EQ(value, op->data.set_value.value);
+
+    char *again = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_write(read, &again));
+    ASSERT_STR_EQ(json, again);
+    nmo_edit_plan_manifest_json_free(again);
+    nmo_edit_plan_manifest_json_free(json);
+    nmo_edit_plan_destroy(read);
+    nmo_edit_plan_destroy(plan);
+}
+
 TEST(edit_plan_json, roundtrips_graph_building_ops) {
     nmo_edit_plan_t *plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
@@ -1431,6 +1469,7 @@ REGISTER_TEST(edit_plan_json, roundtrips_plan_without_manifest_paths);
 REGISTER_TEST(edit_plan_json, roundtrips_absent_parameter_bytes_options);
 REGISTER_TEST(edit_plan_json, roundtrips_all_current_ops);
 REGISTER_TEST(edit_plan_json, roundtrips_graph_building_ops);
+REGISTER_TEST(edit_plan_json, keeps_names_that_are_not_utf8);
 REGISTER_TEST(edit_plan_json, reads_manifest_from_file);
 REGISTER_TEST(edit_plan_json,
               rejects_missing_manifest_file_with_generic_diagnostic);

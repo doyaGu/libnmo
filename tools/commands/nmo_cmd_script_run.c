@@ -615,10 +615,8 @@ static nmo_status_t script_run_patch_json(script_run_args_t *args, char **out_js
         ? nmo_patch_anchors_add_from_base(args->patch_doc, root, args->anchor_base, workspace)
         : nmo_patch_anchors_add(args->patch_doc, root, workspace);
     if (status == NMO_OK) {
-        *out_json = yyjson_mut_write(args->patch_doc,
-                                     YYJSON_WRITE_PRETTY_TWO_SPACES |
-                                         YYJSON_WRITE_ALLOW_INVALID_UNICODE, /* names' bytes as saved */
-                                     NULL);
+        /* strict JSON: names that are not UTF-8 are {"text", "raw_hex"} objects */
+        *out_json = yyjson_mut_write(args->patch_doc, YYJSON_WRITE_PRETTY_TWO_SPACES, NULL);
         status = *out_json != NULL ? NMO_OK : NMO_ERR_NOMEM;
     }
     return status;

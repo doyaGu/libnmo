@@ -60,7 +60,7 @@ static void patch_add_normalized_manifest_json(yyjson_mut_doc *doc,
         return;
     }
 
-    /* names keep their bytes (Virtools saves them in the system code page) */
+    /* embedded as written: names that are not UTF-8 stay {"text", "raw_hex"} objects */
     yyjson_doc *manifest_doc =
         yyjson_read(json, strlen(json), YYJSON_READ_ALLOW_INVALID_UNICODE);
     nmo_edit_plan_manifest_json_free(json);
