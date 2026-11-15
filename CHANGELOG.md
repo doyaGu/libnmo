@@ -9,6 +9,29 @@ never tagged; the numbering restarted at 0.2.0.
 
 ## [Unreleased]
 
+### Added - Games from a manifest
+
+- A project manifest makes a CKLevel whose own scene is its first scene: the scene's
+  objects, background, ambient light, fog and starting camera, as a player launches it.
+  Before, a generated file ran with a default camera and no level scene.
+- Its scripts start: each has a `Start` input, linked to its template's first block, and
+  joins its owner's scenes. `nmo patch apply --project` finds the block catalogs as every
+  other command does (`./data`, next to the executable), not only through `$NMO_DATA_DIR`;
+  `nmo_project_executor_execute_to_file_in()` takes the caller's context.
+- `e:graph(object)` gives a new script its `Start` (`script.start`); a script bound to an
+  object joins the scenes it is in, the level's own scene too
+  (`nmo_scene_edit_add_to_scenes_of()`, as `CKBeObject::AddScript` does).
+  `nmo_scene_edit_set_level_scene()` and `nmo_level_scene_set()` set a level's own scene,
+  `nmo_level_scene_join()` adds an object to it.
+- `m:object(name, class)` finds any object of the file by name.
+- `e:bb()` of a targetable block given no target acts on its script's owner, as `e:copy()`
+  already made such blocks: the Target input `add_node` makes is dropped.
+
+### Fixed - Text Display colors
+
+- Text Display draws the color it is given. Interface.dll passed GDI an ARGB color it reads
+  as ABGR, so the original shows red and blue swapped (Ballance's red debug texts in blue).
+
 ### Added - Editing scripts by name
 
 - `Model:edit()` edits a file's scripts through its script model: new building blocks,
