@@ -562,6 +562,43 @@ TEST(object_import_api, inline_array_parse_failure_does_not_mutate) {
     import_api_fixture_destroy(&fixture);
 }
 
+/* A field replaced and a later one failing: the import rolls back to the
+ * state before it, whose array the replacement must not have freed. */
+TEST(object_import_api, failure_after_replacing_array_restores_it) {
+    import_api_fixture_t fixture;
+    ASSERT_TRUE(import_api_fixture_init(&fixture));
+
+    nmo_type_registry_t *registry = fixture.registry;
+    nmo_session_t *session = fixture.session;
+    nmo_status_t status = nmo_type_registry_begin_update(registry);
+    ASSERT_EQ(NMO_OK, status);
+    ASSERT_TRUE(register_import_inline_array_type(registry));
+
+    nmo_object_t *obj = create_import_inline_array_object(session);
+    ASSERT_NOT_NULL(obj);
+    import_inline_array_state_t *state = (import_inline_array_state_t *)nmo_object_get_state(obj);
+    ASSERT_NOT_NULL(state);
+
+    const char json[] =
+        "{\"objects\":[{\"id\":9101,\"fields\":["
+        "{\"name\":\"values\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
+        "\"count\":3,\"value\":[3,4,5],\"items\":[3,4,5]},"
+        "{\"name\":\"values\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
+        "\"count\":2,\"value\":[1,\"bad\"],\"items\":[1,\"bad\"]}]}]}";
+    nmo_import_result_t result;
+    status = nmo_object_edit_import_json(fixture.workspace, json, 0, 0, &result);
+
+    ASSERT_EQ(NMO_ERR_INVALID_FORMAT, status);
+    ASSERT_EQ(0u, result.objects_updated);
+    ASSERT_EQ(1u, nmo_array_size(&state->values));
+    uint32_t *existing = (uint32_t *)nmo_array_get(&state->values, 0);
+    ASSERT_NOT_NULL(existing);
+    ASSERT_EQ(7u, *existing);
+
+    nmo_array_dispose(&state->values);
+    import_api_fixture_destroy(&fixture);
+}
+
 TEST(object_import_api, snapshot_inline_array_imports_all_items) {
     import_api_fixture_t fixture;
     ASSERT_TRUE(import_api_fixture_init(&fixture));
@@ -962,7 +999,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(object_import_api, counted_array_rejects_partial_group_without_mutation);
     REGISTER_TEST(object_import_api, raw_pointer_array_parse_failure_does_not_mutate);
     REGISTER_TEST(object_import_api, inline_array_parse_failure_does_not_mutate);
-    REGISTER_TEST(object_import_api, snapshot_inline_array_imports_all_items);
+    REGISTER_TEST(object_import_api, failure_after_replacing_array_restores_it);
+REGISTER_TEST(object_import_api, snapshot_inline_array_imports_all_items);
     REGISTER_TEST(object_import_api, snapshot_disambiguates_inherited_fields);
     REGISTER_TEST(object_import_api, object_owner_import_wrapper_imports_snapshot);
     REGISTER_TEST(object_import_api, dry_run_create_missing_does_not_create_object_or_use_session_arena);

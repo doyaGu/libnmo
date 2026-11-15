@@ -25,6 +25,7 @@
 #include "core/nmo_utils.h"
 
 #include "runtime_internal.h"
+#include "workspace_edit_internal.h"
 
 #include "yyjson.h"
 
@@ -45,7 +46,8 @@ static nmo_status_t import_snapshot_fields(void *state,
                                            nmo_arena_t *scratch_arena,
                                            yyjson_val *fields_arr,
                                            nmo_import_result_t *result,
-                                           uint32_t flags);
+                                           uint32_t flags,
+                                           nmo_workspace_edit_t *edit);
 
 /**
  * @brief Convert a yyjson value to a string suitable for from_string parsing.
@@ -258,7 +260,8 @@ static nmo_status_t import_array_element_value(
                 scratch_arena,
                 fields,
                 &nested_result,
-                flags);
+                flags,
+                NULL); /* an element of a new array, not the state */
         }
         if (kind && strcmp(kind, "scalar") == 0) {
             yyjson_val *value = yyjson_obj_get(elem, "value");
@@ -301,6 +304,23 @@ static bool array_items_have_semantic_values(yyjson_val *items)
     return true;
 }
 
+/* Put the array `temp` holds in `arr`. Within an edit the array replaced
+ * stays alive until it ends (an undo restores a raw copy of the state); else
+ * `temp` is left holding it, for the caller to dispose. */
+static nmo_status_t import_put_array(nmo_workspace_edit_t *edit, nmo_array_t *arr,
+                                     nmo_array_t *temp)
+{
+    if (edit != NULL) {
+        return workspace_edit_replace_array(edit, arr, temp);
+    }
+    if (arr->element_size == 0) {
+        *arr = *temp;
+        memset(temp, 0, sizeof(*temp));
+        return NMO_OK;
+    }
+    return nmo_array_swap(arr, temp);
+}
+
 /**
  * @brief Import a field value from JSON, dispatching by field flags.
  */
@@ -312,7 +332,8 @@ static nmo_status_t import_field_value(void *state,
                                        nmo_arena_t *scratch_arena,
                                        yyjson_val *json_val,
                                        nmo_import_result_t *result,
-                                       uint32_t flags)
+                                       uint32_t flags,
+                                       nmo_workspace_edit_t *edit)
 {
     if (!field || !json_val || yyjson_is_null(json_val)) {
         return NMO_OK; /* null => skip */
@@ -434,7 +455,18 @@ static nmo_status_t import_field_value(void *state,
             return NMO_ERR_INVALID_FORMAT;
         }
         if (arr_count == 0) {
-            if (!dry_run) {
+            if (!dry_run && edit != NULL && arr->count > 0) {
+                /* an empty array in its place: its elements stay for the undo */
+                nmo_array_t empty = *arr;
+                empty.data = NULL;
+                empty.count = 0;
+                empty.capacity = 0;
+                nmo_status_t st = import_put_array(edit, arr, &empty);
+                if (st != NMO_OK) {
+                    result->errors++;
+                    return st;
+                }
+            } else if (!dry_run) {
                 nmo_array_clear(arr);
             }
             result->fields_written++;
@@ -491,16 +523,11 @@ static nmo_status_t import_field_value(void *state,
         }
 
         if (!dry_run) {
-            if (arr->element_size == 0) {
-                *arr = temp;
-                memset(&temp, 0, sizeof(temp));
-            } else {
-                st = nmo_array_swap(arr, &temp);
-                if (st != NMO_OK) {
-                    nmo_array_dispose(&temp);
-                    result->errors++;
-                    return st;
-                }
+            st = import_put_array(edit, arr, &temp);
+            if (st != NMO_OK) {
+                nmo_array_dispose(&temp);
+                result->errors++;
+                return st;
             }
         }
         nmo_array_dispose(&temp);
@@ -550,7 +577,8 @@ static nmo_status_t import_field_value(void *state,
                     scratch_arena,
                     val,
                     result,
-                    flags | NMO_IMPORT_DRY_RUN);
+                    flags | NMO_IMPORT_DRY_RUN,
+                    NULL);
             }
 
             if (!dry_run) {
@@ -583,7 +611,8 @@ static nmo_status_t import_field_value(void *state,
                         scratch_arena,
                         val,
                         result,
-                        flags);
+                        flags,
+                        NULL); /* the pointee is outside the state the edit restores */
                 }
                 *(void **)fptr = pointee;
             }
@@ -683,7 +712,8 @@ static nmo_status_t import_field_value(void *state,
                 scratch_arena,
                 val,
                 result,
-                flags);
+                flags,
+                edit);
         }
         result->fields_written++;
         return NMO_OK;
@@ -732,7 +762,8 @@ static nmo_status_t import_array_raw_hex(
     yyjson_val *raw_hex,
     uint64_t count,
     bool dry_run,
-    nmo_import_result_t *result)
+    nmo_import_result_t *result,
+    nmo_workspace_edit_t *edit)
 {
     void *fptr = nmo_field_get_ptr(state, field);
     if (!fptr) {
@@ -824,16 +855,11 @@ static nmo_status_t import_array_raw_hex(
         }
     }
     if (!dry_run) {
-        if (arr->element_size == 0) {
-            *arr = temp;
-            memset(&temp, 0, sizeof(temp));
-        } else {
-            st = nmo_array_swap(arr, &temp);
-            if (st != NMO_OK) {
-                nmo_array_dispose(&temp);
-                result->errors++;
-                return st;
-            }
+        st = import_put_array(edit, arr, &temp);
+        if (st != NMO_OK) {
+            nmo_array_dispose(&temp);
+            result->errors++;
+            return st;
         }
     }
     nmo_array_dispose(&temp);
@@ -850,7 +876,8 @@ static nmo_status_t import_snapshot_field_value(
     nmo_arena_t *scratch_arena,
     yyjson_val *field_item,
     nmo_import_result_t *result,
-    uint32_t flags)
+    uint32_t flags,
+    nmo_workspace_edit_t *edit)
 {
     const char *kind = yyjson_get_str(yyjson_obj_get(field_item, "kind"));
     yyjson_val *value = yyjson_obj_get(field_item, "value");
@@ -883,11 +910,13 @@ static nmo_status_t import_snapshot_field_value(
         }
         if (array_items_have_semantic_values(items)) {
             return import_field_value(
-                state, owner_type, field, registry, storage_arena, scratch_arena, items, result, flags);
+                state, owner_type, field, registry, storage_arena, scratch_arena, items, result, flags,
+                edit);
         }
         if ((raw_hex && yyjson_is_str(raw_hex)) || count == 0) {
             return import_array_raw_hex(
-                state, owner_type, field, field_type, storage_arena, scratch_arena, raw_hex, count, dry_run, result);
+                state, owner_type, field, field_type, storage_arena, scratch_arena, raw_hex, count, dry_run, result,
+                edit);
         }
         result->errors++;
         return NMO_ERR_INVALID_FORMAT;
@@ -972,7 +1001,8 @@ static nmo_status_t import_snapshot_field_value(
     }
 
     return import_field_value(
-        state, owner_type, field, registry, storage_arena, scratch_arena, value, result, flags);
+        state, owner_type, field, registry, storage_arena, scratch_arena, value, result, flags,
+        edit);
 }
 
 static nmo_status_t import_snapshot_fields(void *state,
@@ -982,7 +1012,8 @@ static nmo_status_t import_snapshot_fields(void *state,
                                            nmo_arena_t *scratch_arena,
                                            yyjson_val *fields_arr,
                                            nmo_import_result_t *result,
-                                           uint32_t flags)
+                                           uint32_t flags,
+                                           nmo_workspace_edit_t *edit)
 {
     if (!state || !type || !yyjson_is_arr(fields_arr)) {
         return NMO_ERR_INVALID_FORMAT;
@@ -1051,7 +1082,8 @@ static nmo_status_t import_snapshot_fields(void *state,
                 break;
             }
             nmo_status_t st = import_snapshot_field_value(
-                lvl_state, lvl_type, field, registry, storage_arena, scratch_arena, item, result, flags);
+                lvl_state, lvl_type, field, registry, storage_arena, scratch_arena, item, result, flags,
+                edit);
             if (st != NMO_OK && st != NMO_ERR_INVALID_ARGUMENT) {
                 return st;
             }
@@ -1304,7 +1336,8 @@ static nmo_status_t object_edit_import_json_impl(
                 scratch_arena,
                 fields_val,
                 result,
-                flags);
+                flags,
+                edit);
         if (import_st != NMO_OK) {
             if (edit != NULL) {
                 nmo_workspace_edit_rollback(edit);

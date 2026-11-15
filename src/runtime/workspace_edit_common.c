@@ -238,6 +238,62 @@ nmo_status_t workspace_edit_array_reserve(
     return NMO_OK;
 }
 
+typedef struct array_replace_keep {
+    nmo_array_t replaced;    /* disposed when the edit commits */
+    nmo_array_t replacement; /* disposed when it rolls back */
+    bool rolled_back;
+} array_replace_keep_t;
+
+static nmo_status_t rollback_array_replace(nmo_workspace_edit_t *edit, void *payload)
+{
+    (void)edit;
+    array_replace_keep_t *keep = (array_replace_keep_t *)payload;
+    if (keep == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_array_dispose(&keep->replacement);
+    keep->rolled_back = true;
+    return NMO_OK;
+}
+
+static nmo_status_t cleanup_array_replace(nmo_workspace_edit_t *edit, void *payload)
+{
+    (void)edit;
+    array_replace_keep_t *keep = (array_replace_keep_t *)payload;
+    if (keep == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (!keep->rolled_back) {
+        nmo_array_dispose(&keep->replaced);
+    }
+    memset(&keep->replaced, 0, sizeof(keep->replaced));
+    return NMO_OK;
+}
+
+nmo_status_t workspace_edit_replace_array(
+    nmo_workspace_edit_t *edit,
+    nmo_array_t *array,
+    nmo_array_t *replacement)
+{
+    if (edit == NULL || edit->finished || array == NULL || replacement == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(workspace_edit_push_bytes_snapshot(edit, array, sizeof(*array)));
+    array_replace_keep_t *keep = (array_replace_keep_t *)nmo_workspace_edit_alloc(
+        edit, sizeof(*keep), _Alignof(array_replace_keep_t));
+    if (keep == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    memset(keep, 0, sizeof(*keep)); /* empty until pushed: a failed push disposes nothing */
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_journal_push_rollback_cleanup(
+        &edit->journal, edit, rollback_array_replace, cleanup_array_replace, keep));
+    keep->replaced = *array;
+    *array = *replacement;
+    keep->replacement = *array;
+    memset(replacement, 0, sizeof(*replacement));
+    return NMO_OK;
+}
+
 nmo_status_t workspace_edit_push_bytes_snapshot_or_abort(
     nmo_workspace_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,

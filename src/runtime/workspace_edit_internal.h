@@ -90,6 +90,14 @@ nmo_status_t workspace_edit_array_reserve(
     nmo_workspace_edit_t *edit,
     nmo_array_t *array,
     size_t additional);
+/* Put `replacement` (left empty) in place of `array`. The array replaced,
+ * its storage and elements, stays alive until the edit ends: disposed when
+ * it commits, while a rollback disposes the replacement instead, so an undo
+ * restoring a raw copy of the object state finds it whole. */
+nmo_status_t workspace_edit_replace_array(
+    nmo_workspace_edit_t *edit,
+    nmo_array_t *array,
+    nmo_array_t *replacement);
 /* Undo a removal: put the id back at its index (the end if the array shrank). */
 nmo_status_t workspace_edit_rollback_insert_array_id(nmo_workspace_edit_t *edit, void *payload);
 nmo_status_t workspace_edit_action_remove_object(nmo_workspace_edit_t *edit, void *payload);
