@@ -891,6 +891,56 @@ TEST(edit_plan, executor_rolls_back_created_handle_chain_failure) {
     edit_plan_fixture_dispose(&fixture);
 }
 
+/* An output given a destination, then a value that outgrows its buffer, then
+ * a step that fails: the rollback frees that buffer once (the destination's
+ * undo leaves the value alone). */
+TEST(edit_plan, executor_rolls_back_output_destination_and_grown_value) {
+    edit_plan_fixture_t fixture;
+    edit_plan_fixture_init(&fixture);
+
+    nmo_object_id_t root_id = 0;
+    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+
+    nmo_edit_plan_t *plan = NULL;
+    nmo_edit_report_t report;
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    const nmo_parameter_write_options_t resize = {
+        .resize = true, .manager_entry = nmo_manager_entry_options_default()};
+    nmo_edit_handle_ref_t output = edit_plan_test_handle_ref(0u, "parameter");
+    nmo_edit_handle_ref_t local = edit_plan_test_handle_ref(2u, "parameter");
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_parameter(plan, root_id, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                  CKPGUID_STRING, "S"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_value(plan, 0u, &output, "a", &resize));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_parameter(plan, root_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                  CKPGUID_STRING, "L"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_connect_parameter_ex(plan, 0u, &output, 0u, &local));
+    char grown[4001];
+    memset(grown, 'x', sizeof(grown) - 1u);
+    grown[sizeof(grown) - 1u] = '\0';
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_value(plan, 0u, &output, grown, &resize));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_value(plan, 999999u, NULL, "bad", NULL));
+
+    ASSERT_EQ(NMO_ERR_NOT_FOUND,
+              nmo_edit_executor_execute(fixture.workspace, plan, NULL, &report));
+    ASSERT_FALSE(report.ok);
+    ASSERT_EQ(6u, report.operation_count);
+    for (size_t i = 0; i < 5u; ++i) {
+        ASSERT_EQ(NMO_OK, report.operations[i].status);
+    }
+
+    nmo_object_t *root = nmo_object_repository_find_by_id(fixture.repo, root_id);
+    ASSERT_NOT_NULL(root);
+    const nmo_behavior_state_t *root_state = (const nmo_behavior_state_t *)nmo_object_get_state(root);
+    ASSERT_NOT_NULL(root_state);
+    ASSERT_EQ(0u, root_state->out_parameters.count);
+    ASSERT_EQ(0u, root_state->local_parameters.count);
+
+    nmo_edit_report_dispose(&report);
+    nmo_edit_plan_destroy(plan);
+    edit_plan_fixture_dispose(&fixture);
+}
+
 TEST(edit_plan, executor_dry_run_reports_without_persisting) {
     edit_plan_fixture_t fixture;
     edit_plan_fixture_init(&fixture);
@@ -4917,6 +4967,7 @@ REGISTER_TEST(edit_plan, executor_rejects_cross_section_manager_strings);
 REGISTER_TEST(edit_plan, executor_report_carries_probe_selector_analysis);
 REGISTER_TEST(edit_plan, executor_rolls_back_failed_plan);
 REGISTER_TEST(edit_plan, executor_rolls_back_created_handle_chain_failure);
+REGISTER_TEST(edit_plan, executor_rolls_back_output_destination_and_grown_value);
 REGISTER_TEST(edit_plan, executor_dry_run_reports_without_persisting);
 REGISTER_TEST(edit_plan, executor_writes_manager_parameter_values);
 REGISTER_TEST(edit_plan, executor_writes_display_formatted_manager_parameter_values);
