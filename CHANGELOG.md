@@ -123,6 +123,14 @@ never tagged; the numbering restarted at 0.2.0.
 - Copying a graph with an editor layout from a file libnmo had saved failed ("point count out
   of range"): such a file keeps layouts naming file indices, without the table of where its ids
   are, and the copy kept the indices. The copy is made from the parsed layout.
+- Parameter and field values were cut to fixed buffers wherever they were shown or read: the
+  script model's `text` and `data` at 1,023 bytes, `nmo script view` settings at 255,
+  `nmo behavior flow` values at 511, the object summary at 511, Lua's `type` value, field and
+  escape functions at 511 to 1,023. They are whole: `nmo_text_dup()` gives the whole text a
+  buffer-filling formatter writes, and `nmo_behavior_param_value_dup()`,
+  `nmo_script_model_param_value_dup()`, `nmo_script_model_param_datum_dup()`,
+  `nmo_type_value_dup()`, `nmo_type_field_dup()` and `nmo_type_get_field_dup()` are the
+  formatters' whole-text forms, which every caller uses.
 - A connection to an operation's slot saved without its owner failed ("Item not found"); the
   slot's owner is the operation that lists it.
 - A saved editor layout naming an object since removed (a "Shared" entry of another script's,
