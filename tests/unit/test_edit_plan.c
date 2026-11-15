@@ -21,6 +21,7 @@
 #include "object/builtin/nmo_behaviorlink_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_object_enum_defs.h"
 #include "object/nmo_manager_guids.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
@@ -935,6 +936,78 @@ TEST(edit_plan, executor_rolls_back_output_destination_and_grown_value) {
     ASSERT_NOT_NULL(root_state);
     ASSERT_EQ(0u, root_state->out_parameters.count);
     ASSERT_EQ(0u, root_state->local_parameters.count);
+
+    nmo_edit_report_dispose(&report);
+    nmo_edit_plan_destroy(plan);
+    edit_plan_fixture_dispose(&fixture);
+}
+
+static const nmo_array_t *edit_plan_test_scripts_of(edit_plan_fixture_t *fixture,
+                                                    nmo_object_id_t owner_id)
+{
+    nmo_object_t *owner = nmo_object_repository_find_by_id(fixture->repo, owner_id);
+    const nmo_beobject_state_t *state = owner != NULL
+        ? (const nmo_beobject_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
+              nmo_context_get_type_registry(fixture->ctx), owner, CKPGUID_BEOBJECT)
+        : NULL;
+    return state != NULL ? &state->scripts : NULL;
+}
+
+/* A graph added to an object with scripts is a script of it; scripts move
+ * among their owner's scripts and are removed from them. */
+TEST(edit_plan, executor_adds_moves_and_removes_scripts) {
+    edit_plan_fixture_t fixture;
+    edit_plan_fixture_init(&fixture);
+
+    nmo_object_id_t group_id = 0;
+    create_object_or_fail(fixture.session, NMO_CID_GROUP, "Owner", &group_id);
+
+    nmo_edit_plan_t *plan = NULL;
+    nmo_edit_report_t report;
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    nmo_edit_handle_ref_t first = edit_plan_test_handle_ref(0u, "node");
+    nmo_edit_handle_ref_t second = edit_plan_test_handle_ref(1u, "node");
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, group_id, NULL, "First"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, group_id, NULL, "Second"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_move_node(plan, 0u, &second, 0u, &first));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.workspace, plan, NULL, &report));
+    nmo_object_id_t first_id = report.operations[0].result_id;
+    nmo_object_id_t second_id = report.operations[1].result_id;
+    ASSERT_TRUE(first_id != 0u && second_id != 0u);
+
+    const nmo_array_t *scripts = edit_plan_test_scripts_of(&fixture, group_id);
+    ASSERT_NOT_NULL(scripts);
+    ASSERT_EQ(2u, scripts->count);
+    ASSERT_EQ(second_id, nmo_beobject_script_array_get_id(scripts, 0));
+    ASSERT_EQ(first_id, nmo_beobject_script_array_get_id(scripts, 1));
+    nmo_object_t *script = nmo_object_repository_find_by_id(fixture.repo, first_id);
+    ASSERT_NOT_NULL(script);
+    const nmo_behavior_state_t *state = (const nmo_behavior_state_t *)nmo_object_get_state(script);
+    ASSERT_TRUE((state->flags & CKBEHAVIOR_SCRIPT) != 0u);
+    ASSERT_EQ((int32_t)NMO_CID_GROUP, state->compatible_class_id);
+    nmo_edit_report_dispose(&report);
+    nmo_edit_plan_destroy(plan);
+
+    /* a removal that a later failing step rolls back leaves the script */
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_node(plan, group_id, first_id, 0u));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_value(plan, 999999u, NULL, "bad", NULL));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND,
+              nmo_edit_executor_execute(fixture.workspace, plan, NULL, &report));
+    ASSERT_EQ(2u, scripts->count);
+    ASSERT_EQ(first_id, nmo_beobject_script_array_get_id(scripts, 1));
+    nmo_edit_report_dispose(&report);
+    nmo_edit_plan_destroy(plan);
+
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_node(plan, group_id, first_id, 0u));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.workspace, plan, NULL, &report));
+    ASSERT_EQ(1u, scripts->count);
+    ASSERT_EQ(second_id, nmo_beobject_script_array_get_id(scripts, 0));
+    ASSERT_TRUE(nmo_object_repository_find_by_id(fixture.repo, first_id) == NULL);
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
@@ -4968,6 +5041,7 @@ REGISTER_TEST(edit_plan, executor_report_carries_probe_selector_analysis);
 REGISTER_TEST(edit_plan, executor_rolls_back_failed_plan);
 REGISTER_TEST(edit_plan, executor_rolls_back_created_handle_chain_failure);
 REGISTER_TEST(edit_plan, executor_rolls_back_output_destination_and_grown_value);
+REGISTER_TEST(edit_plan, executor_adds_moves_and_removes_scripts);
 REGISTER_TEST(edit_plan, executor_dry_run_reports_without_persisting);
 REGISTER_TEST(edit_plan, executor_writes_manager_parameter_values);
 REGISTER_TEST(edit_plan, executor_writes_display_formatted_manager_parameter_values);

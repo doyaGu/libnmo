@@ -15,6 +15,9 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_statesave_ids.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_behaviorio_schemas.h"
+#include "object/nmo_object_edit.h"
+#include "type/nmo_type_query.h"
 
 #include <stdlib.h>
 
@@ -545,6 +548,46 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
     return NMO_OK;
 }
 
+/* A new empty script of object `owner_id`, as Virtools Dev makes one: the
+ * script and topmost flags, no prototype, its owner's class */
+static nmo_status_t script_edit_add_script(nmo_script_edit_tx_t *tx, nmo_object_id_t owner_id,
+                                           const char *name, nmo_object_id_t *out_script_id)
+{
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_t *owner = nmo_object_repository_find_by_id(repo, owner_id);
+    if (owner == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    if (!nmo_type_query_object_is_derived_from_class(registry, owner, NMO_CID_BEOBJECT) ||
+        nmo_type_query_object_is_derived_from_class(registry, owner, NMO_CID_BEHAVIOR)) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "a graph goes in a graph, or is a script of an object that has scripts");
+    }
+    nmo_object_id_t script_id = 0u;
+    NMO_RETURN_IF_ERROR(script_edit_create_runtime_object(
+        tx, NMO_CID_BEHAVIOR, (name && name[0] != '\0') ? name : "Script", NMO_GUID_NULL,
+        &script_id));
+    nmo_behavior_state_t *state =
+        script_edit_find_behavior_state_in_repo(registry, repo, script_id, NULL);
+    if (state == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    state->flags = CKBEHAVIOR_SCRIPT | CKBEHAVIOR_TOPMOST;
+    state->block_guid = NMO_GUID_NULL;
+    state->block_version = 0u;
+    state->priority = 0;
+    /* binding gives it its owner's class and puts it among its scripts */
+    NMO_RETURN_IF_ERROR(nmo_object_edit_bind_script(tx->edit, owner_id, script_id));
+    script_edit_update_behavior_save_flags(state);
+    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
+                                 NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_NAMES);
+    if (out_script_id) {
+        *out_script_id = script_id;
+    }
+    return NMO_OK;
+}
+
 NMO_API nmo_status_t nmo_script_edit_add_graph(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parent_behavior_id,
@@ -560,7 +603,8 @@ NMO_API nmo_status_t nmo_script_edit_add_graph(
         parent_behavior_id,
         NULL);
     if (!parent_state) {
-        return NMO_ERR_NOT_FOUND;
+        /* an object, not a graph: the new graph is a script of it */
+        return script_edit_add_script(tx, parent_behavior_id, name, out_graph_id);
     }
     if ((parent_state->flags & CKBEHAVIOR_BUILDINGBLOCK) != 0u) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
@@ -632,7 +676,27 @@ NMO_API nmo_status_t nmo_script_edit_copy_attributes(
         to->priority = from->priority;
         to->compatible_class_id = from->compatible_class_id;
         to->block_version = from->block_version;
+        /* a script's: whether it starts active, how its scene activates it */
+        to->runtime_flags = from->runtime_flags;
+        to->single_activity_flags = from->single_activity_flags;
+        to->has_single_activity = from->has_single_activity;
         script_edit_update_behavior_save_flags(to);
+    } else if (script_edit_find_state_in_repo(registry, repo, target_id, NMO_CID_BEHAVIORIO,
+                                              CKPGUID_BEHAVIORIO, NULL) != NULL) {
+        /* an IO: whether it was active when saved (a script's start) */
+        nmo_behaviorio_state_t *io_to = (nmo_behaviorio_state_t *)script_edit_find_state_in_repo(
+            registry, repo, target_id, NMO_CID_BEHAVIORIO, CKPGUID_BEHAVIORIO, NULL);
+        const nmo_behaviorio_state_t *io_from =
+            (const nmo_behaviorio_state_t *)script_edit_find_state_in_repo(
+                registry, repo, source_id, NMO_CID_BEHAVIORIO, CKPGUID_BEHAVIORIO, NULL);
+        if (io_from == NULL) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                             "attributes are copied between behaviors, IOs or inputs");
+        }
+        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &io_to->old_flags,
+                                                              sizeof(io_to->old_flags)));
+        io_to->old_flags = (io_to->old_flags & ~NMO_BEHAVIORIO_OLD_ACTIVE) |
+                           (io_from->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE);
     } else {
         nmo_parameterin_state_t *in_to =
             script_edit_find_parameterin_state_in_repo(registry, repo, target_id, NULL);
@@ -640,7 +704,7 @@ NMO_API nmo_status_t nmo_script_edit_copy_attributes(
             script_edit_find_parameterin_state_in_repo(registry, repo, source_id, NULL);
         if (in_to == NULL || in_from == NULL) {
             NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                             "attributes are copied between behaviors, or between inputs");
+                             "attributes are copied between behaviors, IOs or inputs");
         }
         NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, in_to, sizeof(*in_to)));
         in_to->is_disabled = in_from->is_disabled;
@@ -803,11 +867,26 @@ NMO_API nmo_status_t nmo_script_edit_move_node(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_object_id_t parent_id = 0u, node_parent_id = 0u;
-    if (!script_edit_find_direct_parent_behavior(tx->session, before_id, &parent_id) ||
-        !script_edit_find_direct_parent_behavior(tx->session, node_id, &node_parent_id) ||
-        parent_id != node_parent_id) {
+    const bool before_nested =
+        script_edit_find_direct_parent_behavior(tx->session, before_id, &parent_id);
+    const bool node_nested =
+        script_edit_find_direct_parent_behavior(tx->session, node_id, &node_parent_id);
+    if (!before_nested && !node_nested) {
+        /* two scripts: among the scripts of the object they share */
+        nmo_object_id_t owner_id = 0u, before_owner_id = 0u;
+        if (nmo_object_edit_find_script_owner(tx->edit, node_id, &owner_id) == NMO_OK &&
+            nmo_object_edit_find_script_owner(tx->edit, before_id, &before_owner_id) == NMO_OK &&
+            owner_id == before_owner_id) {
+            NMO_RETURN_IF_ERROR(nmo_object_edit_move_script(tx->edit, owner_id, node_id,
+                                                            before_id));
+            nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+            return NMO_OK;
+        }
+    }
+    if (!before_nested || !node_nested || parent_id != node_parent_id) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "a node moves among the nodes of its own graph");
+                         "a node moves among the nodes of its own graph, a script among the "
+                         "scripts of its object");
     }
     nmo_behavior_state_t *parent = script_edit_find_behavior_state_in_repo(
         nmo_workspace_internal_type_registry(tx->workspace),
@@ -910,6 +989,28 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface(
     return script_edit_note_changed_id(tx, target_id);
 }
 
+/* Remove script `script_id` of object `owner_id`: off its owner's scripts,
+ * then destroyed with every object it holds, as a removed node is */
+static nmo_status_t script_edit_remove_script(nmo_script_edit_tx_t *tx, nmo_object_id_t owner_id,
+                                              nmo_object_id_t script_id,
+                                              nmo_behavior_state_t *script_state,
+                                              uint32_t delete_flags)
+{
+    NMO_RETURN_IF_ERROR(nmo_object_edit_unbind_script(tx->edit, owner_id, script_id));
+    NMO_RETURN_IF_ERROR(script_edit_append_behavior_owned_destroy_objects(tx, script_state));
+    nmo_object_id_t *expanded_ids = NULL;
+    size_t expanded_count = 0u;
+    NMO_RETURN_IF_ERROR(nmo_workspace_internal_preview_destroy(
+        tx->workspace, &script_id, 1, delete_flags,
+        nmo_workspace_internal_document_arena(tx->workspace), &expanded_ids, &expanded_count));
+    for (size_t i = 0u; i < expanded_count; ++i) {
+        NMO_RETURN_IF_ERROR(script_edit_append_deferred_destroy(tx, expanded_ids[i]));
+    }
+    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
+                                 NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+    return NMO_OK;
+}
+
 NMO_API nmo_status_t nmo_script_edit_remove_node(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parent_behavior_id,
@@ -937,8 +1038,13 @@ NMO_API nmo_status_t nmo_script_edit_remove_node(
         nmo_workspace_internal_repository(tx->workspace),
         node_id,
         NULL);
-    if (!parent_state || !node_state) {
+    if (!node_state) {
         return NMO_ERR_NOT_FOUND;
+    }
+    if (!parent_state) {
+        /* the parent is an object, the node one of its scripts */
+        return script_edit_remove_script(tx, parent_behavior_id, node_id, node_state,
+                                         delete_flags);
     }
     if (!nmo_behavior_ref_array_find(
             &parent_state->sub_behaviors, node_id, &node_index)) {

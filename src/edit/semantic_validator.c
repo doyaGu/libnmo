@@ -269,6 +269,23 @@ static nmo_status_t semantic_add_behavior_owner_ref_risk(
         "Edit operation expects a behavior owner");
 }
 
+/* A graph, or an object with scripts (the parent of a script) */
+static nmo_status_t semantic_add_graph_or_script_owner_ref_risk(
+    const nmo_type_registry_t *registry,
+    nmo_object_repository_t *repo,
+    nmo_behavior_semantic_risk_t **risks,
+    size_t *risk_count,
+    nmo_object_id_t object_id)
+{
+    nmo_object_t *object =
+        (object_id != 0u && repo != NULL) ? nmo_object_repository_find_by_id(repo, object_id) : NULL;
+    if (object != NULL &&
+        nmo_type_query_object_is_derived_from_class(registry, object, NMO_CID_BEOBJECT)) {
+        return NMO_OK;
+    }
+    return semantic_add_behavior_owner_ref_risk(registry, repo, risks, risk_count, object_id);
+}
+
 static nmo_status_t semantic_add_behavior_io_ref_risk(
     const nmo_type_registry_t *registry,
     nmo_object_repository_t *repo,
@@ -2290,6 +2307,14 @@ static nmo_status_t semantic_check_behavior_parent(const semantic_op_env_t *env,
 
 static nmo_status_t semantic_validate_add_graph(const semantic_op_env_t *env)
 {
+    if (!env->op->data.add_node.parent_ref.has_ref) {
+        /* a graph of a graph, or a script of an object */
+        NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
+            env->repo, env->risks, env->risk_count, env->op->data.add_node.parent_behavior_id));
+        return semantic_add_graph_or_script_owner_ref_risk(
+            env->registry, env->repo, env->risks, env->risk_count,
+            env->op->data.add_node.parent_behavior_id);
+    }
     return semantic_check_behavior_parent(env, env->op->data.add_node.parent_behavior_id,
                                           &env->op->data.add_node.parent_ref);
 }
@@ -2340,7 +2365,7 @@ static nmo_status_t semantic_validate_remove_node(const semantic_op_env_t *env)
     NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
         repo, risks, risk_count,
         op->data.remove_node.parent_behavior_id));
-    NMO_RETURN_IF_ERROR(semantic_add_behavior_owner_ref_risk(
+    NMO_RETURN_IF_ERROR(semantic_add_graph_or_script_owner_ref_risk(
         registry,
         repo,
         risks,

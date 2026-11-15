@@ -983,8 +983,10 @@ function Edit:param(owner, type_name, name, value, kind)
     return param
 end
 
--- A new empty graph in `parent` (a graph of the file, or a new one): add
--- IOs (e:io), parameters (e:param), blocks, graphs, operations and links to it.
+-- A new empty graph in `parent` (a graph of the file, or a new one), or a new
+-- script of `parent` when it is an object with scripts (a level, a group, an
+-- entity ...): add IOs (e:io), parameters (e:param), blocks, graphs,
+-- operations and links to it.
 function Edit:graph(parent, name)
     local key = graph_key(parent, "the parent graph")
     self.lib.add_graph(self.plan, graph_ref(key, "the parent graph"), name or "Graph")
@@ -1074,7 +1076,12 @@ function Edit:unlink(link)
 end
 
 function Edit:remove(node)
-    self.lib.remove_node(self.plan, node.parent.id, node.id)
+    -- a script goes off its owner's scripts
+    local parent = node.parent or node.owner
+    if parent == nil then
+        fail(string.format("%s has no graph or owner to be removed from", tostring(node)))
+    end
+    self.lib.remove_node(self.plan, parent.id, node.id)
 end
 
 local function as_input(x)
@@ -1187,9 +1194,12 @@ function Edit:copy(nodes, graph, suffix)
     local top = {}      -- the nodes given -> their copy
     local order = {}    -- every node copied, parents first
     for _, node in ipairs(nodes) do
-        if node.kind ~= "BB" and node.kind ~= "Graph" then
-            fail(string.format("%s is a %s; e:copy() copies building blocks and graphs",
+        if node.kind ~= "BB" and node.kind ~= "Graph" and node.kind ~= "Script" then
+            fail(string.format("%s is a %s; e:copy() copies building blocks, graphs and scripts",
                                tostring(node), node.kind))
+        end
+        if node.parent == nil and (graph or node.owner) == nil then
+            fail(string.format("%s has no owner to copy it to; give one", tostring(node)))
         end
         top[node] = true
     end
@@ -1323,6 +1333,11 @@ function Edit:copy(nodes, graph, suffix)
         end
         for _, io in ipairs(node.inputs or {}) do made[io] = self:io(copy, "input", io.name) end
         for _, io in ipairs(node.outputs or {}) do made[io] = self:io(copy, "output", io.name) end
+        for _, list in ipairs({ node.inputs or {}, node.outputs or {} }) do
+            for _, io in ipairs(list) do
+                if io.active then self:copy_attributes(made[io], io) end -- a script's start
+            end
+        end
         for _, pout in ipairs(node.pouts or {}) do
             made[pout] = self:param(copy, pout.type_guid, pout.name, nil, "output")
         end
@@ -1357,7 +1372,7 @@ function Edit:copy(nodes, graph, suffix)
     end
     for _, node in ipairs(nodes) do
         local name = node.name ~= "" and node.name .. (suffix or "") or nil
-        make(node, graph or node.parent, name)
+        make(node, graph or node.parent or node.owner, name)
     end
 
     -- where a copy reads `param` from: its copy, or the parameter itself

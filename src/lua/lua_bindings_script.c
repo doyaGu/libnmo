@@ -8,6 +8,7 @@
 #include "behavior/nmo_script_index.h"
 #include "behavior/nmo_script_model.h"
 #include "core/nmo_guid.h"
+#include "object/builtin/nmo_behaviorio_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_object_enum_defs.h"
@@ -375,6 +376,15 @@ static void script_build_ios(const script_push_t *sp)
         script_set_string(L, "name", ios[i].name);
         script_set_integer(L, "index", (lua_Integer)ios[i].index + 1);
         script_set_boolean(L, "is_output", ios[i].is_output);
+        /* active when saved: a script's input that starts it */
+        nmo_object_t *io_object =
+            sp->repo != NULL ? nmo_object_repository_find_by_id(sp->repo, ios[i].id) : NULL;
+        const nmo_behaviorio_state_t *io_state =
+            io_object != NULL && nmo_object_get_class_id(io_object) == NMO_CID_BEHAVIORIO
+                ? (const nmo_behaviorio_state_t *)nmo_object_get_state(io_object)
+                : NULL;
+        script_set_boolean(L, "active",
+                           io_state != NULL && (io_state->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE) != 0u);
         script_set_list(L, "links");
         script_set_list(L, "incoming");
         script_register(sp, ios[i].id, "ios");

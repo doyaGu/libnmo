@@ -2727,6 +2727,69 @@ TEST(cli, script_run_replace_moves_values_naming_graphs) {
     remove_if_exists(output_path);
 }
 
+/* A script copies as a graph does, a script of its original's owner with
+ * its activation; replacing it takes its place among its owner's scripts,
+ * and what names it as a value names the copy. */
+TEST(cli, script_run_copies_and_replaces_scripts) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *copy_script = "test_cli_script_run_copy_script.lua";
+    const char *replace_script = "test_cli_script_run_replace_script.lua";
+    const char *copy_path = "test_cli_script_run_copy_script.nmo";
+    const char *replace_path = "test_cli_script_run_replace_script.nmo";
+    char check_path[1024];
+    char args[4096];
+    FILE *file = fopen(copy_script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "e:copy(e.model:find{ name = 'Gameplay_Energy' }[1], nil, ' Copy')\n", file);
+    fclose(file);
+    file = fopen(replace_script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "local s = e.model:find{ name = 'Gameplay_Energy' }[1]\n"
+          "local _, made = e:copy(s, nil, '')\n"
+          "e:replace(s, made)\n", file);
+    fclose(file);
+    remove_if_exists(copy_path);
+    remove_if_exists(replace_path);
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_analyze_check_graph_copy.lua",
+                                        check_path, sizeof(check_path)));
+
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", copy_script, input_path,
+             copy_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(copy_path);
+    snprintf(args, sizeof(args), "script analyze \"%s\" \"%s\" -- Gameplay_Energy", check_path,
+             copy_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "\n0 difference(s)");
+    free(result.output);
+
+    /* an operation's slot saved without its owner reads the copy; a layout
+       of another script naming the removed original's objects still saves */
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", replace_script,
+             input_path, replace_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(replace_path);
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"", input_path, replace_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "activate Scripts.local:Script(2): #4969 (Gameplay_Energy) -> #");
+    ASSERT_STR_CONTAINS(result.output, "1 change(s) in 1 script(s)\n");
+    free(result.output);
+    remove_if_exists(copy_script);
+    remove_if_exists(replace_script);
+    remove_if_exists(copy_path);
+    remove_if_exists(replace_path);
+}
+
 /* An output that gets a destination, then a value that outgrows its buffer,
  * then a step that fails: the edit rolls back without freeing that buffer
  * twice (the destination's undo leaves the value alone). */
@@ -2958,6 +3021,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_edit_api_replaces_graphs);
     REGISTER_TEST(cli, script_run_replace_moves_values_naming_graphs);
     REGISTER_TEST(cli, script_run_rolls_back_output_destination_and_value);
+    REGISTER_TEST(cli, script_run_copies_and_replaces_scripts);
     REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
 TEST_MAIN_END()
 
