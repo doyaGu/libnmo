@@ -86,6 +86,7 @@ names the script's line.
 | Function        | Returns                                                                  |
 |-----------------|--------------------------------------------------------------------------|
 | `exec.model()`  | The file's script model, as `nmo.script.model()` builds it. Its ids are the run's ids. |
+| `exec.open(path)` | The script model of another file, opened read-only until the run ends (the same model for the same path): what [Copying from another file](#copying-from-another-file) copies from. |
 | `exec.plan()`   | The run's plan, as an `nmo.plan` handle. Steps added to it run when the script ends. |
 | `exec.edit()`   | `exec.model():edit(exec.plan())`: an edit of the file.                    |
 | `exec.commit()` | Run the steps so far now; `exec.model()` then has what they made. `e:commit()` calls it. |
@@ -266,6 +267,67 @@ the plan's `copy_interface` steps. A layout entry naming an object since removed
 the file is saved. A file libnmo saved keeps a layout
 naming file indices, without the table of where its ids are; its copy is made from the parsed
 layout, so a file can be copied from as often as it is saved.
+
+### Copying from another file
+
+`e:copy()` also copies nodes of another file's model into the file edited: a graph of
+Gameplay.nmo into Menu.nmo, say. `exec.open(path)` opens the other file; `graph` is then
+required, a graph of this file (or, for a script, an object of this file with scripts).
+
+```lua
+local exec = require("nmo._executor")
+local e = exec.edit()
+local gameplay = exec.open("Gameplay.nmo")
+local ball = gameplay:find{ name = "Deactivate Ball" }[1]
+local init = e.model:find{ kind = "Script", name = "Menu_Init" }[1]
+local copies, made, warnings = e:copy(ball, init, " Copy")
+```
+
+The copy is made as a copy within one file is, but nothing in its steps names an object of the
+other file by id: what the original's objects hold is carried in the steps.
+
+- **Values** come as stored: bytes as bytes (`set_parameter_bytes`); a 2D curve or other
+  sub-chunk as its bytes (`set_parameter_subchunk`); an object as this file's object of the
+  same name and class (`set_parameter_object`), the copy when it was copied too; a message as
+  this file's message of the name, made when the file has none; an attribute as this file's of
+  the name; a manager entry with no name (a font) as its number (`set_parameter_value`).
+- **Attributes** (flags, priority, compatible class, version, a script's activation, an IO's
+  active state, an input's disabled state) as their values (`set_attributes`).
+- **Editor layouts** as the layouts themselves, with the ids of the original's subtree as
+  labels (`set_interface`): the copy's objects are paired with the labels in turn, so each id a
+  layout names becomes its copy's; an id outside the copies is dropped, as an entry naming a
+  removed object is when the file is saved. A layout libnmo saved (no id table) is carried in
+  its parsed form.
+- **What the original reads or writes outside the nodes copied** is this file's parameter at
+  the same [path of names](#patches) (a patch anchor's): `Gameplay_Ingame.local:ActiveBall`
+  is the local `ActiveBall` of this file's script `Gameplay_Ingame`, of the same type.
+
+What this file lacks (an object, an attribute, a parameter at the path) is left out: the input
+reads nothing, the value names no object, the output writes nothing there. Each is a warning,
+printed to stderr and kept in `e.warnings` (`e:warn(message)` adds one); `e:copy()` returns
+its own as a third value.
+
+```
+warning: Set Cell#2446.Value: Gameplay_Ingame.local:ActLifes is not in Menu.nmo; left unconnected
+warning: Deactivate Ball#2509.Target (Array): IngameParameter#10706 is not in Menu.nmo; it holds none
+```
+
+Copied into another Gameplay.nmo, "Deactivate Ball" describes as its original does
+(`tests/fixtures/lua/script_analyze_check_graph_copy.lua` given both files finds no
+difference); copied into Menu.nmo, the differences are the 21 inputs, outputs and values the
+warnings name. The patch replays on the file edited alone: it names only that file's objects.
+
+An item of another file's model given where one of the file edited is meant (`e:connect()`,
+`e:set()`, `e:remove()`, ...) is refused, rather than its id taken for whatever object of this
+file has it; models of the file itself, before and after `e:commit()`, share `m.file_key`.
+`e:replace()` replaces nodes of the file edited only.
+
+Every model built on an open file has `m.file`, the readers `e:copy()` uses take it:
+`script.paths(m.file)` (each node's, IO's, parameter's, operation's and link's path of names
+by id), `script.objects_named(m.file, name)`, `script.stored(m.file, id)` (how a parameter
+stores its value), `script.attributes(m.file, id)`, `script.layouts(m.file, id)` and
+`script.attribute_types(m.file)`, with `script = require("nmo.script")`. Model items carry
+`model`, the model they are of.
 
 ### Several passes
 
@@ -501,7 +563,13 @@ parameter another type, `plan.copy_parameter_value(p, target, source)` copies a 
 `plan.list_parameter(p, behavior, parameter)` lists a parameter among a behavior's own too,
 `plan.move_node(p, node, before)` puts a node before another in its graph's order, and
 `plan.set_parameter_object(p, parameter, object)` makes a parameter that holds an object hold
-another (an id, or what an earlier step made).
+another (an id, or what an earlier step made). The steps of a copy from another file carry
+their data: `plan.set_parameter_subchunk(p, parameter, bytes)` (a chunk as
+`script.stored()` gives one), `plan.set_attributes(p, target, attributes)` (a table as
+`script.attributes()` gives one: `kind` `"behavior"`, `"io"` or `"input"` and its fields) and
+`plan.set_interface(p, node, layouts, labels)` (as `script.layouts()` gives them).
+`plan.set_parameter_value(p, parameter, "manager{guid} = n")` makes a parameter holding bytes
+hold that manager entry.
 
 ```lua
 local plan = require("nmo.plan")
@@ -539,7 +607,11 @@ end
 
 - Within a pass the model does not see the edit: steps are provisional objects, and `m:find()`
   finds what the file had at the last `e:commit()`.
-- Steps change one file. A mod that changes several files has a script per file.
+- Steps change one file. A mod that changes several files has a script per file; one that
+  copies from another file opens it with `exec.open()`.
+- A script copied from another file gets its flags and activation but no scene entries; an
+  attribute the file edited lacks is not made; an object is found by name and class only (the
+  first of several, with a warning).
 - A patch replays on its input file only.
 - `e:copy()` cannot copy a script (a graph with no parent) or a graph with a target.
 - A parameter holding a message or an attribute cannot take an object type.

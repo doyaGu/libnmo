@@ -59,6 +59,24 @@ never tagged; the numbering restarted at 0.2.0.
   the copy as it starts the original (`nmo_scene_edit_copy_membership()`,
   `nmo_level_scene_add_like()`). `nmo_object_edit_unbind_script()`,
   `nmo_object_edit_move_script()`, `nmo_object_edit_find_script_owner()`.
+- `e:copy()` copies blocks, graphs and scripts from another file (`exec.open(path)` in `nmo
+  script run`) into the file edited, `graph` given. Values, attributes and editor layouts are
+  carried in the steps, so the patch replays on the target alone: the new steps
+  `set_parameter_subchunk`, `set_attributes` and `set_interface`
+  (`nmo_edit_plan_add_set_parameter_subchunk()`, `nmo_edit_plan_add_set_attributes()`,
+  `nmo_edit_plan_add_set_interface()`, `nmo_script_edit_set_parameter_subchunk()`,
+  `nmo_script_edit_set_attributes()`, `nmo_script_edit_get_attributes()`,
+  `nmo_script_edit_export_layouts()`, `nmo_script_edit_set_interface()`); objects and
+  messages are this file's of the same name, and what the copy reads or writes outside is
+  this file's parameter at the same path of names. What the file lacks is left out with a
+  warning (`e:warn()`, `e.warnings`). An item of another file's model given where one of the
+  file edited is meant is refused. `copy_attributes` and `set_attributes` share one setter,
+  and `copy_interface` and `set_interface` one layout writer. `set_parameter_value` with
+  `manager{guid} = n` gives a parameter holding bytes that manager entry. Models built on an
+  open file have `m.file` and `m.file_key`, their items `model`; `nmo.script` reads a file
+  with `paths()`, `objects_named()`, `stored()`, `attributes()`, `layouts()` and
+  `attribute_types()` (`nmo_lua_push_script_model_file()`). The paths of names patch anchors
+  use are `nmo_script_model_path()`, shared with these copies.
 - Copies keep what a field-by-field comparison of every Ballance graph found: block flags,
   priority, compatible class and version and disabled inputs (the `copy_attributes` step), the
   values outputs last gave, operations in their saved order, and each behavior's editor layout
