@@ -163,9 +163,8 @@ static bool flow_describe(const nmo_cmd_behavior_flow_ctx_t *f,
     out->kind = nmo_script_reach_name(reach);
 
     if (flow_reach_has_value(reach)) {
-        char value[512];
-        if (nmo_script_model_param_value(f->model, param_id, value, sizeof(value)) == NMO_OK) {
-            out->value = nmo_tool_strdup_fmt("%s", value);
+        if (nmo_script_model_param_value_dup(f->model, param_id, &out->value) != NMO_OK) {
+            out->value = NULL;
         }
     }
     char *suffix = (reach == NMO_SCRIPT_REACH_GRAPH_INPUT && param)

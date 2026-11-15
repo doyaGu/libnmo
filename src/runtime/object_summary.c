@@ -22,6 +22,7 @@
 #include "type/nmo_reflection.h"
 #include "type/nmo_type_query.h"
 #include "type/nmo_type_string.h"
+#include "core/nmo_string.h"
 #include "type/nmo_type_system.h"
 #include "type/nmo_type_view.h"
 #include "type/nmo_type_guids.h"
@@ -36,6 +37,7 @@
 #include "core/nmo_hex.h"
 #include "format/nmo_chunk_api.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -81,7 +83,6 @@ static void nmo_summary_print_kv(FILE *out, const char *key, const char *value, 
 #define NMO_SUMMARY_DEFAULT_ARRAY_PREVIEW_MAX   16u
 #define NMO_SUMMARY_DEFAULT_TEXT_PREVIEW_MAX    8u
 #define NMO_SUMMARY_DEFAULT_MAX_DEPTH           2u
-#define NMO_SUMMARY_VALUE_BUFFER_SIZE           512u
 
 nmo_summary_config_t nmo_summary_config_default(void) {
     nmo_summary_config_t config = {
@@ -360,6 +361,56 @@ static bool nmo_summary_format_value(
         registry, field_type, field_guid, value_ptr, value_size, buffer, buffer_size);
 }
 
+typedef struct nmo_summary_value_text {
+    const nmo_type_registry_t *registry;
+    const nmo_type_descriptor_t *field_type;
+    nmo_guid_t field_guid;
+    const void *value_ptr;
+    size_t value_size;
+    bool any; /* the master formatter's text even when no formatter knew the value */
+} nmo_summary_value_text_t;
+
+static nmo_status_t nmo_summary_value_write(void *user, char *buffer, size_t buffer_size)
+{
+    const nmo_summary_value_text_t *t = (const nmo_summary_value_text_t *)user;
+    bool ok = t->any
+        ? (nmo_summary_format_value(t->registry, t->field_type, t->field_guid, t->value_ptr,
+                                    t->value_size, buffer, buffer_size), true)
+        : nmo_summary_format_value_string(t->registry, t->field_type, t->field_guid,
+                                          t->value_ptr, t->value_size, buffer, buffer_size);
+    return ok ? NMO_OK : NMO_ERR_NOT_FOUND;
+}
+
+/* A value's text whole, malloc'd (nmo_text_dup()); NULL when none is known
+ * and `any` is false */
+static char *nmo_summary_value_dup(const nmo_type_registry_t *registry,
+                                   const nmo_type_descriptor_t *field_type,
+                                   nmo_guid_t field_guid,
+                                   const void *value_ptr,
+                                   size_t value_size,
+                                   bool any)
+{
+    nmo_summary_value_text_t t = {registry, field_type, field_guid, value_ptr, value_size, any};
+    char *text = NULL;
+    return nmo_text_dup(nmo_summary_value_write, &t, &text) == NMO_OK ? text : NULL;
+}
+
+/* printf's text, malloc'd at its exact size */
+static char *nmo_summary_fmt_dup(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    int length = vsnprintf(NULL, 0, format, args);
+    va_end(args);
+    char *text = length >= 0 ? (char *)malloc((size_t)length + 1u) : NULL;
+    if (text != NULL) {
+        va_start(args, format);
+        (void)vsnprintf(text, (size_t)length + 1u, format, args);
+        va_end(args);
+    }
+    return text;
+}
+
 static bool nmo_summary_format_value_to_json(
     const nmo_summary_output_t *out,
     const nmo_type_registry_t *registry,
@@ -379,10 +430,11 @@ static bool nmo_summary_format_value_to_json(
     }
 
     /* Use type system string representation for JSON values */
-    char buffer[NMO_SUMMARY_VALUE_BUFFER_SIZE];
-    if (nmo_summary_format_value_string(registry, field_type, field_guid,
-                                        value_ptr, value_size, buffer, sizeof(buffer))) {
-        *out_val = nmo_json_make_str_safe(out->json_doc, buffer);
+    char *text = nmo_summary_value_dup(registry, field_type, field_guid, value_ptr, value_size,
+                                       false);
+    if (text != NULL) {
+        *out_val = nmo_json_make_str_safe(out->json_doc, text);
+        free(text);
         return true;
     }
 
@@ -690,10 +742,9 @@ static void nmo_summary_emit_select_value(
     nmo_object_id_t ref_id = NMO_OBJECT_ID_NONE;
     value_ptr = nmo_summary_ref_value(field, value_ptr, &value_size, &ref_id);
 
-    char value_buf[NMO_SUMMARY_VALUE_BUFFER_SIZE];
-    nmo_summary_format_value(
-        registry, field_type, field->type_guid,
-        value_ptr, value_size, value_buf, sizeof(value_buf));
+    char *value_text = nmo_summary_value_dup(registry, field_type, field->type_guid, value_ptr,
+                                             value_size, true);
+    const char *value_buf = value_text != NULL ? value_text : "";
 
     if (out->is_json) {
         yyjson_mut_val *item = yyjson_mut_obj(out->json_doc);
@@ -720,6 +771,7 @@ static void nmo_summary_emit_select_value(
         }
 
         yyjson_mut_arr_add_val(json_select_arr, item);
+        free(value_text);
         return;
     }
 
@@ -731,14 +783,17 @@ static void nmo_summary_emit_select_value(
                 : 0;
         const char *ref_name = nmo_summary_resolve_object_name(out, id);
         if (ref_name) {
-            char ref_buf[256];
-            snprintf(ref_buf, sizeof(ref_buf), "#%u (%s)", id, ref_name);
-            nmo_cli_print_kv(out->stream, path, ref_buf, 30, out->colorize);
+            char *ref_text = nmo_summary_fmt_dup("#%u (%s)", id, ref_name);
+            nmo_cli_print_kv(out->stream, path, ref_text != NULL ? ref_text : "", 30,
+                             out->colorize);
+            free(ref_text);
+            free(value_text);
             return;
         }
     }
 
     nmo_cli_print_kv(out->stream, path, value_buf, 30, out->colorize);
+    free(value_text);
 }
 
 /* ============================================================================
@@ -1217,9 +1272,9 @@ static bool nmo_summary_render_field(void *user_data, const nmo_type_field_t *fi
             if (param_type && array_ptr && byte_count > 0 &&
                 param_type->size > 0 && (size_t)param_type->size == byte_count)
             {
-                char value_buf[NMO_SUMMARY_VALUE_BUFFER_SIZE];
-                nmo_status_t status = nmo_type_value_to_string(
-                    array_ptr, param_type, ctx->registry, value_buf, sizeof(value_buf));
+                char *value_buf = NULL;
+                nmo_status_t status = nmo_type_value_dup(
+                    array_ptr, param_type, ctx->registry, &value_buf);
                 if (status == NMO_OK) {
                     if (ctx->out->is_json) {
                         yyjson_mut_val *item = yyjson_mut_obj(ctx->out->json_doc);
@@ -1234,6 +1289,7 @@ static bool nmo_summary_render_field(void *user_data, const nmo_type_field_t *fi
                         nmo_cli_print_kv(ctx->out->stream, "value", value_buf,
                                          ctx->label_width, ctx->out->colorize);
                     }
+                    free(value_buf);
                     return true;
                 }
             }
@@ -1243,34 +1299,36 @@ static bool nmo_summary_render_field(void *user_data, const nmo_type_field_t *fi
                 nmo_guid_equals(param_type_guid, CKPGUID_STRING))
             {
                 /* Treat buffer bytes as a C string (usually null-terminated) */
-                char value_buf[NMO_SUMMARY_VALUE_BUFFER_SIZE];
                 size_t str_len = byte_count;
                 /* Strip trailing null if present */
                 const char *str_data = (const char *)array_ptr;
                 if (str_len > 0 && str_data[str_len - 1] == '\0') {
                     str_len--;
                 }
-                size_t copy_len = str_len < sizeof(value_buf) - 3 ? str_len : sizeof(value_buf) - 3;
+                /* the string whole, quoted */
+                char *value_buf = (char *)malloc(str_len + 3u);
+                if (value_buf == NULL) {
+                    return false;
+                }
                 value_buf[0] = '"';
-                memcpy(value_buf + 1, str_data, copy_len);
-                value_buf[1 + copy_len] = '"';
-                value_buf[2 + copy_len] = '\0';
+                memcpy(value_buf + 1, str_data, str_len);
+                value_buf[1 + str_len] = '"';
+                value_buf[2 + str_len] = '\0';
 
                 if (ctx->out->is_json) {
                     yyjson_mut_val *item = yyjson_mut_obj(ctx->out->json_doc);
                     nmo_cli_json_add_str_safe(ctx->out->json_doc, item, "name", "value");
                     /* Use safe string copy for JSON (validates UTF-8) */
-                    char raw_str[NMO_SUMMARY_VALUE_BUFFER_SIZE];
-                    size_t raw_len = str_len < sizeof(raw_str) - 1 ? str_len : sizeof(raw_str) - 1;
-                    memcpy(raw_str, str_data, raw_len);
-                    raw_str[raw_len] = '\0';
-                    yyjson_mut_val *str_val = nmo_json_make_str_safe(ctx->out->json_doc, raw_str);
+                    value_buf[1 + str_len] = '\0'; /* the string unquoted */
+                    yyjson_mut_val *str_val =
+                        nmo_json_make_str_safe(ctx->out->json_doc, value_buf + 1);
                     yyjson_mut_obj_add_val(ctx->out->json_doc, item, "value_str", str_val);
                     yyjson_mut_arr_add_val(ctx->json_fields, item);
                 } else {
                     nmo_cli_print_kv(ctx->out->stream, "value", value_buf,
                                      ctx->label_width, ctx->out->colorize);
                 }
+                free(value_buf);
                 return true;
             }
             /* Size mismatch or decoding failed: for known types with 0 bytes,
@@ -1392,14 +1450,11 @@ static bool nmo_summary_render_field(void *user_data, const nmo_type_field_t *fi
             }
             return true;
         }
-        char value_buf[NMO_SUMMARY_VALUE_BUFFER_SIZE];
-        if (field_type) {
-            nmo_summary_format_value(ctx->registry, field_type, field->type_guid,
-                                     pointed, field_type->size,
-                                     value_buf, sizeof(value_buf));
-        } else {
-            snprintf(value_buf, sizeof(value_buf), "<ptr %p>", pointed);
-        }
+        char *value_text = field_type
+            ? nmo_summary_value_dup(ctx->registry, field_type, field->type_guid, pointed,
+                                    field_type->size, true)
+            : nmo_summary_fmt_dup("<ptr %p>", pointed);
+        const char *value_buf = value_text != NULL ? value_text : "";
         if (ctx->out->is_json) {
             yyjson_mut_val *item = yyjson_mut_obj(ctx->out->json_doc);
             nmo_cli_json_add_str_safe(ctx->out->json_doc, item, "name", field->name);
@@ -1415,6 +1470,7 @@ static bool nmo_summary_render_field(void *user_data, const nmo_type_field_t *fi
             nmo_cli_print_kv(ctx->out->stream, field->name, value_buf,
                              ctx->label_width, ctx->out->colorize);
         }
+        free(value_text);
         return true;
     }
 
@@ -1429,7 +1485,7 @@ static bool nmo_summary_render_field(void *user_data, const nmo_type_field_t *fi
     }
 
     /* Handle scalar fields */
-    char value_buf[NMO_SUMMARY_VALUE_BUFFER_SIZE];
+    char *value_text = NULL;
     nmo_object_id_t ref_id = NMO_OBJECT_ID_NONE;
     const void *value_ptr = field_ptr;
     size_t value_size = field->size;
@@ -1442,11 +1498,12 @@ static bool nmo_summary_render_field(void *user_data, const nmo_type_field_t *fi
     bool is_count = nmo_summary_is_metadata_count_field(ctx->owner_type, field);
     uint64_t count_value = 0;
     if (is_count && field_ptr && nmo_summary_read_u64_field(ctx->owner_instance, field, &count_value)) {
-        (void)snprintf(value_buf, sizeof(value_buf), "%llu", (unsigned long long)count_value);
+        value_text = nmo_summary_fmt_dup("%llu", (unsigned long long)count_value);
     } else {
-        nmo_summary_format_value(ctx->registry, field_type, field->type_guid,
-                                value_ptr, value_size, value_buf, sizeof(value_buf));
+        value_text = nmo_summary_value_dup(ctx->registry, field_type, field->type_guid, value_ptr,
+                                           value_size, true);
     }
+    const char *value_buf = value_text != NULL ? value_text : "";
 
     if (ctx->out->is_json) {
         yyjson_mut_val *item = yyjson_mut_obj(ctx->out->json_doc);
@@ -1491,6 +1548,7 @@ static bool nmo_summary_render_field(void *user_data, const nmo_type_field_t *fi
         }
     }
 
+    free(value_text);
     return true;
 }
 

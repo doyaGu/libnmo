@@ -26,6 +26,7 @@
 #include "extension/nmo_behavior_registry.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Behavior flag constants (from ckbehavior_schemas.c) */
@@ -254,13 +255,14 @@ static void dump_param_array(
                 nmo_type_query_object_get_ancestor_state_by_guid(
                     dctx->registry, pobj, CKPGUID_PARAMETER);
             if (pstate && dctx->registry) {
-                char val_buf[256];
-                if (nmo_behavior_param_value_to_string(pstate, dctx->registry,
-                        NULL, val_buf, sizeof(val_buf)) == NMO_OK) {
+                char *val_text = NULL;
+                if (nmo_behavior_param_value_dup(pstate, dctx->registry, NULL, &val_text) ==
+                    NMO_OK) {
                     const char *tname = nmo_behavior_param_type_name(pstate, dctx->registry);
                     fprintf(dctx->out, " : %s = %s",
-                            tname ? tname : "?", val_buf);
+                            tname ? tname : "?", val_text);
                 }
+                free(val_text);
             }
         } else if (nmo_type_query_object_is_derived_from_class(
                        dctx->registry, pobj, NMO_CID_PARAMETERIN)) {

@@ -20,6 +20,7 @@
 #include "type/nmo_type_query.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "lauxlib.h"
@@ -101,10 +102,16 @@ static void script_set_guid(lua_State *L, const char *field, nmo_guid_t guid)
 
 static void script_set_label(const script_push_t *sp, nmo_object_id_t id)
 {
-    char label[256];
-    (void)nmo_script_model_label(sp->model, id, label, sizeof(label));
+    size_t length = nmo_script_model_label(sp->model, id, NULL, 0u);
+    char *label = (char *)malloc(length + 1u);
+    if (label == NULL) {
+        return;
+    }
+    (void)nmo_script_model_label(sp->model, id, label, length + 1u);
     script_set_string(sp->L, "label", label);
+    free(label);
 }
+
 
 /* Set field `field` of the table on top to a new empty list. */
 static void script_set_list(lua_State *L, const char *field)
@@ -222,13 +229,14 @@ static void script_set_value(const script_push_t *sp, nmo_object_id_t param_id)
         lua_pushlstring(L, (const char *)state->buffer_data.data, state->buffer_data.count);
         lua_setfield(L, -2, "bytes");
     }
-    char text[1024];
-    if (nmo_script_model_param_value(sp->model, param_id, text, sizeof(text)) == NMO_OK) {
+    char *text = NULL;
+    if (nmo_script_model_param_value_dup(sp->model, param_id, &text) == NMO_OK) {
         script_set_string(L, "text", text);
     }
+    free(text);
+    text = NULL;
     nmo_script_datum_t datum;
-    if (nmo_script_model_param_datum(sp->model, param_id, &datum, text, sizeof(text)) !=
-        NMO_OK) {
+    if (nmo_script_model_param_datum_dup(sp->model, param_id, &datum, &text) != NMO_OK) {
         return;
     }
     switch (datum.kind) {
@@ -256,9 +264,11 @@ static void script_set_value(const script_push_t *sp, nmo_object_id_t param_id)
         }
         break;
     default:
+        free(text);
         return;
     }
     lua_setfield(L, -2, "data");
+    free(text);
 }
 
 static const char *script_value_kind_name(nmo_script_value_kind_t kind)

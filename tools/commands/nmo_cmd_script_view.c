@@ -648,13 +648,14 @@ static bool view_add_inputs(nmo_cli_record_t *item, const view_ctx_t *v,
     for (size_t i = 0; ok && node->kind == NMO_SCRIPT_NODE_BUILDING_BLOCK &&
                        i < node->param_count; i++) {
         const nmo_script_param_t *p = &v->params[node->first_param + i];
-        char value[256];
+        char *value = NULL;
         if (p->role != NMO_SCRIPT_PARAM_LOCAL || !p->is_setting ||
-            nmo_script_model_param_value(v->flow.model, p->id, value, sizeof(value)) != NMO_OK) {
+            nmo_script_model_param_value_dup(v->flow.model, p->id, &value) != NMO_OK) {
             continue;
         }
         ok = nmo_cli_record_raw_fmt(item, "    setting %s = %s\n",
                                     p->name[0] ? p->name : "(unnamed)", value);
+        free(value);
     }
     return ok;
 }

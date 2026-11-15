@@ -1,4 +1,5 @@
 #include "lua_bindings_internal.h"
+#include "core/nmo_string.h"
 
 #include "core/nmo_guid.h"
 #include "type/nmo_type_query.h"
@@ -431,7 +432,7 @@ static int nmo_lua_type_value_roundtrip(lua_State *state)
     nmo_type_registry_t *registry = NULL;
     nmo_guid_t guid = NMO_GUID_NULL;
     char stack_buffer[128];
-    char value_buffer[512];
+    char *value_text = NULL;
     void *value = NULL;
     const nmo_type_descriptor_t *type = NULL;
 
@@ -468,7 +469,7 @@ static int nmo_lua_type_value_roundtrip(lua_State *state)
     const char *source_text = luaL_checkstring(state, 3);
     status = nmo_type_value_from_string(value, type, registry, source_text);
     if (status == NMO_OK) {
-        status = nmo_type_value_to_string(value, type, registry, value_buffer, sizeof(value_buffer));
+        status = nmo_type_value_dup(value, type, registry, &value_text);
     }
 
     if (value != stack_buffer) {
@@ -479,31 +480,47 @@ static int nmo_lua_type_value_roundtrip(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Typed value roundtrip failed");
     }
 
-    lua_pushstring(state, value_buffer);
+    lua_pushstring(state, value_text);
+    free(value_text);
     return 1;
+}
+
+static nmo_status_t nmo_lua_type_escape_write(void *user, char *buffer, size_t buffer_size)
+{
+    const char *text = (const char *)user;
+    return nmo_string_escape(text, buffer, buffer_size) == 0u && text[0] != '\0'
+        ? NMO_ERR_BUFFER_OVERRUN /* nothing fit: a larger buffer */
+        : NMO_OK;
 }
 
 static int nmo_lua_type_string_escape(lua_State *state)
 {
     const char *text = luaL_checkstring(state, 1);
-    char buffer[1024];
-    size_t written = nmo_string_escape(text, buffer, sizeof(buffer));
-    if (written == 0u && text[0] != '\0') {
+    char *escaped = NULL;
+    if (nmo_text_dup(nmo_lua_type_escape_write, (void *)text, &escaped) != NMO_OK) {
         return luaL_error(state, "Failed to escape string");
     }
-    lua_pushstring(state, buffer);
+    lua_pushstring(state, escaped);
+    free(escaped);
     return 1;
 }
 
 static int nmo_lua_type_string_unescape(lua_State *state)
 {
-    const char *text = luaL_checkstring(state, 1);
-    char buffer[1024];
-    size_t written = nmo_string_unescape(text, buffer, sizeof(buffer));
+    size_t length = 0u;
+    const char *text = luaL_checklstring(state, 1, &length);
+    /* unescaping never lengthens a text */
+    char *buffer = (char *)malloc(length + 1u);
+    if (buffer == NULL) {
+        return luaL_error(state, "Failed to unescape string");
+    }
+    size_t written = nmo_string_unescape(text, buffer, length + 1u);
     if (written == 0u && text[0] != '\0' && strcmp(text, "\"\"") != 0) {
+        free(buffer);
         return luaL_error(state, "Failed to unescape string");
     }
     lua_pushstring(state, buffer);
+    free(buffer);
     return 1;
 }
 
@@ -512,7 +529,7 @@ static int nmo_lua_type_get_field(lua_State *state)
     nmo_type_registry_t *registry = NULL;
     const nmo_type_descriptor_t *type = NULL;
     void *state_view = NULL;
-    char value_buffer[1024];
+    char *value_text = NULL;
     const char *field_name = luaL_checkstring(state, 2);
     nmo_status_t status = nmo_lua_type_resolve_object_state_view(
         state, 1, 3, &registry, &type, &state_view);
@@ -520,8 +537,7 @@ static int nmo_lua_type_get_field(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid object field view");
     }
 
-    status = nmo_type_get_field(
-        state_view, type, registry, field_name, value_buffer, sizeof(value_buffer));
+    status = nmo_type_get_field_dup(state_view, type, registry, field_name, &value_text);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -530,7 +546,8 @@ static int nmo_lua_type_get_field(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to read object field");
     }
 
-    lua_pushstring(state, value_buffer);
+    lua_pushstring(state, value_text);
+    free(value_text);
     return 1;
 }
 

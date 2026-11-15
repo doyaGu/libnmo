@@ -223,15 +223,8 @@ static char *format_parameter_value(const nmo_parameter_state_t *pstate,
         return NULL;
     }
 
-    size_t buf_size = 8192;
-    char *buffer = (char *)malloc(buf_size);
-    if (!buffer) {
-        return NULL;
-    }
-
-    if (nmo_behavior_param_value_to_string(
-            pstate, registry, workspace, buffer, buf_size) != NMO_OK) {
-        free(buffer);
+    char *buffer = NULL;
+    if (nmo_behavior_param_value_dup(pstate, registry, workspace, &buffer) != NMO_OK) {
         return NULL;
     }
 
