@@ -129,6 +129,14 @@ NMO_API nmo_status_t nmo_behavior_param_value_to_string(
     char *buffer,
     size_t buffer_size);
 
+/* As nmo_behavior_param_value_to_string(), the whole text in a malloc'd
+ * string the caller frees with free() (nmo_text_dup()). */
+NMO_API nmo_status_t nmo_behavior_param_value_dup(
+    const nmo_parameter_state_t *param,
+    const nmo_type_registry_t *registry,
+    const nmo_workspace_t *workspace,
+    char **out_text);
+
 NMO_API const char *nmo_behavior_param_type_name(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry);

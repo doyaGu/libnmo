@@ -9,6 +9,7 @@
 #include "behavior/nmo_behavior_query.h"
 #include "behavior/nmo_behavior_view.h"
 #include "core/nmo_array.h"
+#include "core/nmo_string.h"
 #include "extension/nmo_behavior_registry.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_behavior_schemas.h"
@@ -1094,6 +1095,35 @@ nmo_status_t nmo_script_model_param_value(const nmo_script_model_t *model,
     return status;
 }
 
+typedef struct model_param_text {
+    const nmo_script_model_t *model;
+    nmo_object_id_t param_id;
+    nmo_script_datum_t *datum; /* NULL: the value's text */
+} model_param_text_t;
+
+static nmo_status_t model_param_write(void *user, char *buffer, size_t buffer_size)
+{
+    const model_param_text_t *text = (const model_param_text_t *)user;
+    return text->datum == NULL
+        ? nmo_script_model_param_value(text->model, text->param_id, buffer, buffer_size)
+        : nmo_script_model_param_datum(text->model, text->param_id, text->datum, buffer,
+                                       buffer_size);
+}
+
+nmo_status_t nmo_script_model_param_value_dup(const nmo_script_model_t *model,
+                                              nmo_object_id_t param_id,
+                                              char **out_text)
+{
+    if (out_text != NULL) {
+        *out_text = NULL;
+    }
+    if (model == NULL || out_text == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    model_param_text_t text = {model, param_id, NULL};
+    return nmo_text_dup(model_param_write, &text, out_text);
+}
+
 /* Built-in types the datum decodes: their value is an int, a float, a boolean, a string,
  * or floats only. */
 #define MODEL_TYPE(name) NMO_GUID_INIT(name##_D1, name##_D2)
@@ -1232,6 +1262,33 @@ nmo_status_t nmo_script_model_param_datum(const nmo_script_model_t *model,
                (category & (NMO_TYPE_CATEGORY_ENUM | NMO_TYPE_CATEGORY_FLAGS)) != 0) {
         datum->kind = NMO_SCRIPT_DATUM_INTEGER;
         datum->integer = word;
+    }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_script_model_param_datum_dup(const nmo_script_model_t *model,
+                                              nmo_object_id_t param_id,
+                                              nmo_script_datum_t *out_datum,
+                                              char **out_text)
+{
+    if (out_text != NULL) {
+        *out_text = NULL;
+    }
+    if (model == NULL || out_datum == NULL || out_text == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    model_param_text_t text = {model, param_id, out_datum};
+    char *whole = NULL;
+    nmo_status_t status = nmo_text_dup(model_param_write, &text, &whole);
+    if (status != NMO_OK) {
+        free(whole);
+        return status;
+    }
+    if (out_datum->text != NULL) {
+        out_datum->text = whole; /* the last run's text, whole */
+        *out_text = whole;
+    } else {
+        free(whole);
     }
     return NMO_OK;
 }

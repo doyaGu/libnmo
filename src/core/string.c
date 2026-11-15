@@ -1167,3 +1167,40 @@ void nmo_sanitize_filename(char *dst, size_t dst_size,
         snprintf(dst, dst_size, "unnamed_%u", (unsigned)id);
     }
 }
+
+/* Room a text must leave in its buffer to be whole. A writer reports no size
+ * it needs: it cuts its text to fit, or rejects a buffer below a type's
+ * minimum. Some stop short of the end, as format_raw_string_buffer() does up
+ * to five bytes before it when a multi-byte escape would not fit, so a text
+ * ending one byte short may still be cut. */
+#define NMO_TEXT_DUP_MARGIN 16u
+
+nmo_status_t nmo_text_dup(nmo_text_writer_fn write, void *user, char **out_text)
+{
+    if (write == NULL || out_text == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    *out_text = NULL;
+    size_t capacity = 128u;
+    for (;;) {
+        char *buffer = (char *)malloc(capacity);
+        if (buffer == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        buffer[0] = '\0';
+        nmo_status_t status = write(user, buffer, capacity);
+        if (status == NMO_OK && strlen(buffer) + NMO_TEXT_DUP_MARGIN <= capacity) {
+            *out_text = buffer;
+            return NMO_OK;
+        }
+        free(buffer);
+        if (status != NMO_OK && status != NMO_ERR_INVALID_ARGUMENT &&
+            status != NMO_ERR_BUFFER_OVERRUN) {
+            return status; /* not the buffer's size */
+        }
+        if (capacity > SIZE_MAX / 2u) {
+            return NMO_ERR_NOMEM;
+        }
+        capacity *= 2u;
+    }
+}

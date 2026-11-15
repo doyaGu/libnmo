@@ -68,6 +68,14 @@ NMO_API nmo_status_t nmo_type_value_to_string(
     size_t buffer_size
 );
 
+/* As nmo_type_value_to_string(), the whole text in a malloc'd string the
+ * caller frees with free() (nmo_text_dup()). */
+NMO_API nmo_status_t nmo_type_value_dup(
+    const void *value,
+    const nmo_type_descriptor_t *type,
+    const nmo_type_registry_t *registry,
+    char **out_text);
+
 /**
  * @brief Parse a string into a typed value
  *
@@ -173,6 +181,15 @@ NMO_API nmo_status_t nmo_type_get_field(
     char *out_buf,
     size_t buf_size);
 
+/* As nmo_type_get_field(), the whole text in a malloc'd string the caller
+ * frees with free() (nmo_text_dup()). */
+NMO_API nmo_status_t nmo_type_get_field_dup(
+    const void *state,
+    const nmo_type_descriptor_t *type,
+    const nmo_type_registry_t *registry,
+    const char *field_name,
+    char **out_text);
+
 /**
  * @brief Format one reflected field of a typed state.
  *
@@ -199,6 +216,15 @@ NMO_API nmo_status_t nmo_type_field_to_string(
     const nmo_type_registry_t *registry,
     char *out_buf,
     size_t buf_size);
+
+/* As nmo_type_field_to_string(), the whole text in a malloc'd string the
+ * caller frees with free() (nmo_text_dup()). */
+NMO_API nmo_status_t nmo_type_field_dup(
+    const void *state,
+    const nmo_type_descriptor_t *type,
+    const nmo_type_field_t *field,
+    const nmo_type_registry_t *registry,
+    char **out_text);
 
 #ifdef __cplusplus
 }

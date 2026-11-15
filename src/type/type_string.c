@@ -8,6 +8,7 @@
 #include "type/nmo_reflection.h"
 #include "type_value_internal.h"
 #include "core/nmo_error.h"
+#include "core/nmo_string.h"
 #include "core/nmo_color.h"
 
 enum { NMO_TYPE_STRING_MAX_DEPTH = 6 };
@@ -186,4 +187,75 @@ nmo_status_t nmo_type_field_to_string(
     out_buf[0] = '\0';
     return nmo_type_field_to_string_depth_internal(
         state, type, field, registry, out_buf, buf_size, 0);
+}
+
+typedef struct type_text {
+    const void *value; /* the value, or the state holding the field */
+    const nmo_type_descriptor_t *type;
+    const nmo_type_field_t *field; /* NULL: the value itself */
+    const nmo_type_registry_t *registry;
+} type_text_t;
+
+static nmo_status_t type_text_write(void *user, char *buffer, size_t buffer_size)
+{
+    const type_text_t *text = (const type_text_t *)user;
+    return text->field == NULL
+        ? nmo_type_value_to_string(text->value, text->type, text->registry, buffer, buffer_size)
+        : nmo_type_field_to_string(text->value, text->type, text->field, text->registry, buffer,
+                                   buffer_size);
+}
+
+nmo_status_t nmo_type_value_dup(const void *value, const nmo_type_descriptor_t *type,
+                                const nmo_type_registry_t *registry, char **out_text)
+{
+    if (out_text != NULL) {
+        *out_text = NULL;
+    }
+    if (value == NULL || type == NULL || out_text == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    type_text_t text = {value, type, NULL, registry};
+    return nmo_text_dup(type_text_write, &text, out_text);
+}
+
+nmo_status_t nmo_type_field_dup(const void *state, const nmo_type_descriptor_t *type,
+                                const nmo_type_field_t *field,
+                                const nmo_type_registry_t *registry, char **out_text)
+{
+    if (out_text != NULL) {
+        *out_text = NULL;
+    }
+    if (state == NULL || type == NULL || field == NULL || out_text == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    type_text_t text = {state, type, field, registry};
+    return nmo_text_dup(type_text_write, &text, out_text);
+}
+
+typedef struct type_named_field_text {
+    const void *state;
+    const nmo_type_descriptor_t *type;
+    const nmo_type_registry_t *registry;
+    const char *field_name;
+} type_named_field_text_t;
+
+static nmo_status_t type_named_field_write(void *user, char *buffer, size_t buffer_size)
+{
+    const type_named_field_text_t *text = (const type_named_field_text_t *)user;
+    return nmo_type_get_field(text->state, text->type, text->registry, text->field_name, buffer,
+                              buffer_size);
+}
+
+nmo_status_t nmo_type_get_field_dup(const void *state, const nmo_type_descriptor_t *type,
+                                    const nmo_type_registry_t *registry, const char *field_name,
+                                    char **out_text)
+{
+    if (out_text != NULL) {
+        *out_text = NULL;
+    }
+    if (state == NULL || type == NULL || field_name == NULL || out_text == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    type_named_field_text_t text = {state, type, registry, field_name};
+    return nmo_text_dup(type_named_field_write, &text, out_text);
 }

@@ -266,6 +266,12 @@ NMO_API nmo_status_t nmo_script_model_param_value(const nmo_script_model_t *mode
                                                   char *buffer,
                                                   size_t buffer_size);
 
+/* As nmo_script_model_param_value(), the whole text in a malloc'd string the
+ * caller frees with free(). */
+NMO_API nmo_status_t nmo_script_model_param_value_dup(const nmo_script_model_t *model,
+                                                      nmo_object_id_t param_id,
+                                                      char **out_text);
+
 typedef enum nmo_script_datum_kind {
     NMO_SCRIPT_DATUM_NONE = 0, /* no saved value */
     NMO_SCRIPT_DATUM_BOOLEAN,  /* boolean */
@@ -303,6 +309,14 @@ NMO_API nmo_status_t nmo_script_model_param_datum(const nmo_script_model_t *mode
                                                   nmo_script_datum_t *out_datum,
                                                   char *text_buffer,
                                                   size_t text_buffer_size);
+
+/* As nmo_script_model_param_datum(), a string or message name whole in a
+ * malloc'd `*out_text` the caller frees with free() (`out_datum->text` points at it;
+ * NULL when the datum has no text). */
+NMO_API nmo_status_t nmo_script_model_param_datum_dup(const nmo_script_model_t *model,
+                                                      nmo_object_id_t param_id,
+                                                      nmo_script_datum_t *out_datum,
+                                                      char **out_text);
 
 /**
  * "Name#id" for a node, "Name(Operation)#id" for an Op building block, and

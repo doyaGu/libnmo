@@ -6,9 +6,48 @@
 #include "nmo.h"
 #include "test_framework.h"
 #include <limits.h>
+#include <stdlib.h>
+#include <string.h>
 
 static void assert_ok(nmo_status_t result) {
     ASSERT_EQ(NMO_OK, result);
+}
+
+/* Writes `count` 'x' characters, cut to the buffer as snprintf cuts */
+typedef struct text_dup_writer {
+    size_t count;
+    nmo_status_t fail; /* a status to fail with, NMO_OK for none */
+} text_dup_writer_t;
+
+static nmo_status_t text_dup_write(void *user, char *buffer, size_t buffer_size) {
+    const text_dup_writer_t *w = (const text_dup_writer_t *)user;
+    if (w->fail != NMO_OK) {
+        return w->fail;
+    }
+    size_t n = w->count < buffer_size - 1u ? w->count : buffer_size - 1u;
+    memset(buffer, 'x', n);
+    buffer[n] = '\0';
+    return NMO_OK;
+}
+
+TEST(nmo_string, text_dup_returns_whole_text) {
+    text_dup_writer_t writer = {5000u, NMO_OK};
+    char *text = NULL;
+    ASSERT_EQ(NMO_OK, nmo_text_dup(text_dup_write, &writer, &text));
+    ASSERT_NOT_NULL(text);
+    ASSERT_EQ(5000u, strlen(text));
+    free(text);
+
+    writer.count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_text_dup(text_dup_write, &writer, &text));
+    ASSERT_STR_EQ("", text);
+    free(text);
+
+    /* a failure not about the buffer's size is the writer's */
+    writer.fail = NMO_ERR_NOT_FOUND;
+    text = (char *)1;
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_text_dup(text_dup_write, &writer, &text));
+    ASSERT_TRUE(text == NULL);
 }
 
 TEST(nmo_string, init_and_assign) {
@@ -279,6 +318,7 @@ TEST(nmo_string, mutations_accept_aliased_inputs) {
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(nmo_string, init_and_assign);
+    REGISTER_TEST(nmo_string, text_dup_returns_whole_text);
     REGISTER_TEST(nmo_string, append_insert_erase);
     REGISTER_TEST(nmo_string, replace_trim_case);
     REGISTER_TEST(nmo_string, search_and_compare);

@@ -14,12 +14,14 @@
 #include "object/nmo_manager_guids.h"
 #include "core/nmo_guid.h"
 #include "core/nmo_hex.h"
+#include "core/nmo_string.h"
 #include "core/nmo_error.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
 #include "../runtime/runtime_internal.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ============================================================================
@@ -395,6 +397,35 @@ nmo_status_t nmo_behavior_param_value_to_string(
  * Summary formatter
  * ============================================================================ */
 
+typedef struct param_value_text {
+    const nmo_parameter_state_t *param;
+    const nmo_type_registry_t *registry;
+    const nmo_workspace_t *workspace;
+} param_value_text_t;
+
+static nmo_status_t param_value_write(void *user, char *buffer, size_t buffer_size)
+{
+    const param_value_text_t *text = (const param_value_text_t *)user;
+    return nmo_behavior_param_value_to_string(text->param, text->registry, text->workspace,
+                                              buffer, buffer_size);
+}
+
+nmo_status_t nmo_behavior_param_value_dup(
+    const nmo_parameter_state_t *param,
+    const nmo_type_registry_t *registry,
+    const nmo_workspace_t *workspace,
+    char **out_text)
+{
+    if (out_text != NULL) {
+        *out_text = NULL;
+    }
+    if (param == NULL || registry == NULL || out_text == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    param_value_text_t text = {param, registry, workspace};
+    return nmo_text_dup(param_value_write, &text, out_text);
+}
+
 nmo_status_t nmo_behavior_param_format_summary(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry,
@@ -414,12 +445,10 @@ nmo_status_t nmo_behavior_param_format_summary(
         type_name = guid_fallback;
     }
 
-    char value_buf[512];
-    nmo_behavior_param_value_to_string(param, registry, workspace,
-                              value_buf, sizeof(value_buf));
-
-    snprintf(buffer, buffer_size, "%s = %s (%s)",
-             type_name, value_buf, nmo_behavior_param_mode_to_string(param->mode));
-
+    char *value_text = NULL;
+    nmo_status_t status = nmo_behavior_param_value_dup(param, registry, workspace, &value_text);
+    snprintf(buffer, buffer_size, "%s = %s (%s)", type_name,
+             status == NMO_OK ? value_text : "", nmo_behavior_param_mode_to_string(param->mode));
+    free(value_text);
     return NMO_OK;
 }

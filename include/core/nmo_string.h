@@ -285,6 +285,20 @@ NMO_API void nmo_format_hex(const void *data, size_t len, size_t max_bytes,
 NMO_API void nmo_sanitize_filename(char *dst, size_t dst_size,
                                     const char *name, uint32_t id);
 
+/**
+ * @brief A writer of text into a caller's buffer, as the snprintf-based
+ * formatters are: the text, cut to fit when the buffer is too short.
+ */
+typedef nmo_status_t (*nmo_text_writer_fn)(void *user, char *buffer, size_t buffer_size);
+
+/**
+ * @brief The whole text @p write writes, in a malloc'd string the caller
+ * frees with free(): @p write runs with larger buffers until its text leaves room to
+ * spare, so nothing is cut. A writer failing for a reason other than the
+ * buffer's size fails it with that status.
+ */
+NMO_API nmo_status_t nmo_text_dup(nmo_text_writer_fn write, void *user, char **out_text);
+
 #ifdef __cplusplus
 }
 #endif
