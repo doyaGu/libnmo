@@ -257,9 +257,11 @@ the CK2 runtime) a game that loses a ball runs as the original's does.
 
 An input a block shares with its graph's interface (one parameter both list, as Virtools Dev
 saves an exported parameter) is shared by the copies the same way (a `list_parameter` step), and a
-graph's "This" is copied as one. A copy's editor layout naming another node copied in the same
-e:copy() names that node's copy only when that node was copied first; a layout entry naming an
-object since removed is dropped when the file is saved. A file libnmo saved keeps a layout
+graph's "This" is copied as one. A copy's editor layout naming an object of another node copied
+in the same e:copy() (a "Shared" entry naming another script's local, say) names that object's
+copy, whichever was copied first: a `copy_interface` step pairs the originals and copies of all
+the plan's `copy_interface` steps. A layout entry naming an object since removed is dropped when
+the file is saved. A file libnmo saved keeps a layout
 naming file indices, without the table of where its ids are; its copy is made from the parsed
 layout, so a file can be copied from as often as it is saved.
 

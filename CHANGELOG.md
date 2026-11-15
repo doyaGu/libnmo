@@ -132,6 +132,14 @@ never tagged; the numbering restarted at 0.2.0.
   `nmo_script_model_param_value_dup()`, `nmo_script_model_param_datum_dup()`,
   `nmo_type_value_dup()`, `nmo_type_field_dup()` and `nmo_type_get_field_dup()` are the
   formatters' whole-text forms, which every caller uses.
+- A flags value whose names were cut to a buffer could write one byte past it: the separator
+  took the terminator's place. `nmo object show` crashed on some objects once values were
+  formatted whole.
+- A copied layout naming an object of another subtree copied in the same `e:copy()` named the
+  original unless that subtree's layout was copied first, and lost the entry once the original
+  was removed (five of Extrapoint's six "Shared" entries when Gameplay.nmo's scripts were
+  replaced). A `copy_interface` step pairs the copies of all the plan's `copy_interface` steps
+  (`nmo_script_edit_copy_interface_ex()`).
 - A connection to an operation's slot saved without its owner failed ("Item not found"); the
   slot's owner is the operation that lists it.
 - A saved editor layout naming an object since removed (a "Shared" entry of another script's,
