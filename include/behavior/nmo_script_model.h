@@ -328,6 +328,19 @@ NMO_API size_t nmo_script_model_label(const nmo_script_model_t *model,
                                       char *buffer,
                                       size_t buffer_size);
 
+/**
+ * The path of names of object `id`, as patch anchors record it: a node's
+ * names from its script, "/"-separated, a name earlier siblings have too
+ * followed by its place among them ("Get Cell(2)"); an IO adds ".in.Name" or
+ * ".out.Name", a parameter ".role:Name" (pin, pout, local, target, in, out),
+ * an operation's "/op:Name"; a link is "source -> target". Another object of
+ * `workspace` (the model's; may be NULL) is its name. Heap memory for free(),
+ * or NULL when the id has no path.
+ */
+NMO_API char *nmo_script_model_path(const nmo_script_model_t *model,
+                                    nmo_workspace_t *workspace,
+                                    nmo_object_id_t id);
+
 NMO_API const char *nmo_script_node_kind_name(nmo_script_node_kind_t kind);
 NMO_API const char *nmo_script_param_role_name(nmo_script_param_role_t role);
 /** "local", "ancestor local", "foreign local", "graph pIn", "pOut", ... */

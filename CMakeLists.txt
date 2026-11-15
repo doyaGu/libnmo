@@ -391,6 +391,7 @@ set(NMO_BEHAVIOR_SOURCES
     src/behavior/script_edit_graph.c
     src/behavior/script_index.c
     src/behavior/script_model.c
+    src/behavior/script_model_path.c
     src/behavior/script_trace_view.c
     src/behavior/script_walker.c
     src/behavior/param_value.c
