@@ -1720,6 +1720,43 @@ NMO_API nmo_status_t nmo_script_edit_copy_parameter_value(
     return script_edit_note_changed_id(tx, target_id);
 }
 
+NMO_API nmo_status_t nmo_script_edit_set_parameter_subchunk(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parameter_id,
+    const uint8_t *bytes,
+    size_t byte_count)
+{
+    if (tx == NULL || tx->edit == NULL || parameter_id == 0u || bytes == NULL ||
+        byte_count == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_t *param = repo != NULL ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
+    if (param == NULL || registry == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    nmo_parameter_state_t *state = script_edit_get_value_parameter_state(registry, param);
+    if (state == NULL) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "a sub-chunk is given to a parameter that holds a value (not an input)");
+    }
+    nmo_chunk_t *chunk = NULL;
+    NMO_RETURN_IF_ERROR(nmo_chunk_deserialize(
+        bytes, byte_count, nmo_workspace_internal_document_arena(tx->workspace), &chunk));
+    /* how it is stored, undone with the edit (its buffer, if any, stays as
+       it is), as nmo_script_edit_copy_parameter_value() copies a sub-chunk */
+    NMO_RETURN_IF_ERROR(script_edit_snapshot_parameter_fields(tx, state));
+    state->mode = CKPARAM_MODE_SUBCHUNK;
+    state->has_state = true;
+    state->object_ref = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    state->manager_guid = NMO_GUID_NULL;
+    state->manager_value = 0;
+    state->subchunk = chunk;
+    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    return script_edit_note_changed_id(tx, parameter_id);
+}
+
 NMO_API nmo_status_t nmo_script_edit_set_parameter_object(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parameter_id,

@@ -19,6 +19,7 @@ set(NMO_EDIT_SOURCES
     semantic_validator.c
     script_edit.c
     script_edit_interface.c
+    script_edit_layout.c
     script_edit_link.c
     script_edit_node.c
     script_edit_operation.c

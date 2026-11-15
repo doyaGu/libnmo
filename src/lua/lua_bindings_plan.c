@@ -865,6 +865,121 @@ static int nmo_lua_plan_set_parameter_bytes(lua_State *state)
     return 0;
 }
 
+/* plan.set_parameter_subchunk(p, parameter, bytes): a sub-chunk value, as
+   nmo.script.stored() gives one of another file */
+static int nmo_lua_plan_set_parameter_subchunk(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+    nmo_lua_edit_ref_t parameter = nmo_lua_check_edit_ref(state, 2);
+    size_t byte_count = 0u;
+    const char *bytes = luaL_checklstring(state, 3, &byte_count);
+    status = nmo_edit_plan_add_set_parameter_subchunk(plan, parameter.id,
+                                                      nmo_lua_edit_ref_handle(&parameter),
+                                                      (const uint8_t *)bytes, byte_count);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add set parameter subchunk op");
+    }
+    return 0;
+}
+
+static uint32_t nmo_lua_plan_opt_u32_field(lua_State *state, int index, const char *key)
+{
+    lua_getfield(state, index, key);
+    lua_Integer value = lua_isnil(state, -1) ? 0 : luaL_checkinteger(state, -1);
+    lua_pop(state, 1);
+    return (uint32_t)value;
+}
+
+static bool nmo_lua_plan_opt_bool_field(lua_State *state, int index, const char *key)
+{
+    lua_getfield(state, index, key);
+    bool value = lua_toboolean(state, -1) != 0;
+    lua_pop(state, 1);
+    return value;
+}
+
+/* The attributes a table names (as nmo.script.attributes() gives them) */
+int nmo_lua_check_script_edit_attributes(lua_State *state, int index,
+                                         nmo_script_edit_attributes_t *out)
+{
+    luaL_checktype(state, index, LUA_TTABLE);
+    memset(out, 0, sizeof(*out));
+    lua_getfield(state, index, "kind");
+    const char *kind = luaL_checkstring(state, -1);
+    if (strcmp(kind, "behavior") == 0) {
+        out->kind = NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR;
+    } else if (strcmp(kind, "io") == 0) {
+        out->kind = NMO_SCRIPT_EDIT_ATTRIBUTES_IO;
+    } else if (strcmp(kind, "input") == 0) {
+        out->kind = NMO_SCRIPT_EDIT_ATTRIBUTES_INPUT;
+    } else {
+        return luaL_error(state, "attributes.kind must be 'behavior', 'io' or 'input'");
+    }
+    lua_pop(state, 1);
+    out->flags = nmo_lua_plan_opt_u32_field(state, index, "flags");
+    out->priority = (int32_t)nmo_lua_plan_opt_u32_field(state, index, "priority");
+    out->compatible_class_id = (int32_t)nmo_lua_plan_opt_u32_field(state, index, "compatible_class");
+    out->block_version = nmo_lua_plan_opt_u32_field(state, index, "block_version");
+    out->runtime_flags = nmo_lua_plan_opt_u32_field(state, index, "runtime_flags");
+    out->single_activity_flags = nmo_lua_plan_opt_u32_field(state, index, "activity_flags");
+    out->has_single_activity = nmo_lua_plan_opt_bool_field(state, index, "has_activity");
+    out->active = nmo_lua_plan_opt_bool_field(state, index, "active");
+    out->disabled = nmo_lua_plan_opt_bool_field(state, index, "disabled");
+    return 0;
+}
+
+/* plan.set_attributes(p, target, attributes) */
+static int nmo_lua_plan_set_attributes(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+    nmo_lua_edit_ref_t target = nmo_lua_check_edit_ref(state, 2);
+    nmo_script_edit_attributes_t attributes;
+    nmo_lua_check_script_edit_attributes(state, 3, &attributes);
+    status = nmo_edit_plan_add_set_attributes(plan, target.id, nmo_lua_edit_ref_handle(&target),
+                                              &attributes);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add set attributes op");
+    }
+    return 0;
+}
+
+/* plan.set_interface(p, node, layouts, labels): nmo.script.layouts()' */
+static int nmo_lua_plan_set_interface(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+    nmo_lua_edit_ref_t node = nmo_lua_check_edit_ref(state, 2);
+    size_t layout_size = 0u;
+    const char *layouts = luaL_checklstring(state, 3, &layout_size);
+    luaL_checktype(state, 4, LUA_TTABLE);
+    size_t label_count = (size_t)lua_rawlen(state, 4);
+    nmo_object_id_t *labels =
+        (nmo_object_id_t *)lua_newuserdatauv(state, (label_count + 1u) * sizeof(*labels), 0);
+    for (size_t i = 0; i < label_count; ++i) {
+        lua_rawgeti(state, 4, (lua_Integer)i + 1);
+        labels[i] = (nmo_object_id_t)luaL_checkinteger(state, -1);
+        lua_pop(state, 1);
+    }
+    status = nmo_edit_plan_add_set_interface(plan, node.id, nmo_lua_edit_ref_handle(&node),
+                                             (const uint8_t *)layouts, layout_size, labels,
+                                             label_count);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add set interface op");
+    }
+    return 0;
+}
+
 static int nmo_lua_plan_set_parameter_bytes_from_handle(lua_State *state)
 {
     nmo_edit_plan_t *plan = NULL;
@@ -1214,6 +1329,9 @@ static int nmo_lua_open_plan_module(lua_State *state)
         { "set_parameter_value_from_handle", nmo_lua_plan_set_parameter_value_from_handle },
         { "set_parameter_bytes", nmo_lua_plan_set_parameter_bytes },
         { "set_parameter_bytes_from_handle", nmo_lua_plan_set_parameter_bytes_from_handle },
+        { "set_parameter_subchunk", nmo_lua_plan_set_parameter_subchunk },
+        { "set_attributes", nmo_lua_plan_set_attributes },
+        { "set_interface", nmo_lua_plan_set_interface },
         { "set_data_cell", nmo_lua_plan_set_data_cell },
         { "set_probe_selector_analysis", nmo_lua_plan_set_probe_selector_analysis },
         { "interface_policy", nmo_lua_plan_interface_policy },

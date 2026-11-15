@@ -56,7 +56,10 @@ typedef enum nmo_edit_op_kind {
     NMO_EDIT_OP_COPY_INTERFACE = 27,
     NMO_EDIT_OP_LIST_PARAMETER = 28,
     NMO_EDIT_OP_MOVE_NODE = 29,
-    NMO_EDIT_OP_SET_PARAMETER_OBJECT = 30
+    NMO_EDIT_OP_SET_PARAMETER_OBJECT = 30,
+    NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK = 31,
+    NMO_EDIT_OP_SET_ATTRIBUTES = 32,
+    NMO_EDIT_OP_SET_INTERFACE = 33
 } nmo_edit_op_kind_t;
 
 NMO_API const char *nmo_edit_op_kind_name(nmo_edit_op_kind_t kind);
@@ -90,6 +93,8 @@ typedef struct nmo_edit_op {
             bool has_options;
             nmo_edit_handle_ref_t parameter_ref;
         } set_value;
+        /* set_parameter_bytes, and set_parameter_subchunk (a serialized
+           chunk, no options) */
         struct {
             const uint8_t *bytes;
             size_t byte_count;
@@ -235,6 +240,20 @@ typedef struct nmo_edit_op {
             nmo_edit_handle_ref_t target_ref;
             nmo_edit_handle_ref_t source_ref;
         } copy_value;
+        /* the behavior, IO or input is primary_id */
+        struct {
+            nmo_script_edit_attributes_t attributes;
+            nmo_edit_handle_ref_t target_ref;
+        } set_attributes;
+        /* the copy is primary_id: nmo_script_edit_set_interface()'s layouts
+           and labels */
+        struct {
+            const uint8_t *layouts;
+            size_t layout_size;
+            nmo_object_id_t *labels;
+            size_t label_count;
+            nmo_edit_handle_ref_t node_ref;
+        } set_interface;
     } data;
 } nmo_edit_op_t;
 
@@ -482,6 +501,41 @@ NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_object(
     const nmo_edit_handle_ref_t *parameter_ref,
     nmo_object_id_t object_id,
     const nmo_edit_handle_ref_t *object_ref);
+
+/*
+ * Give a parameter (an id or a handle) a sub-chunk value, `bytes` a chunk as
+ * nmo_chunk_serialize_version1() writes one (a 2D curve of another file).
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_subchunk(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    const uint8_t *bytes,
+    size_t byte_count);
+
+/*
+ * Give a behavior, an IO or an input (an id or a handle) the attributes
+ * given: copy_attributes with the source's values carried in the step.
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_set_attributes(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_id,
+    const nmo_edit_handle_ref_t *target_ref,
+    const nmo_script_edit_attributes_t *attributes);
+
+/*
+ * Give a copy of a subtree of another file (an id or a handle) its
+ * original's layouts: nmo_script_edit_export_layouts()'s `layouts` and
+ * `labels`, carried in the step.
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_set_interface(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t node_id,
+    const nmo_edit_handle_ref_t *node_ref,
+    const uint8_t *layouts,
+    size_t layout_size,
+    const nmo_object_id_t *labels,
+    size_t label_count);
 
 NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_bytes(
     nmo_edit_plan_t *plan,

@@ -21,6 +21,7 @@
 #include "type/nmo_type_query.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 static bool script_edit_io_is_linked_in_repo(
     const nmo_type_registry_t *registry,
@@ -669,6 +670,118 @@ NMO_API nmo_status_t nmo_script_edit_add_graph(
     return NMO_OK;
 }
 
+/* The attributes of `id`: a behavior's, an IO's or an input's */
+static nmo_status_t script_edit_read_attributes(const nmo_type_registry_t *registry,
+                                                nmo_object_repository_t *repo, nmo_object_id_t id,
+                                                nmo_script_edit_attributes_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    const nmo_behavior_state_t *behavior =
+        script_edit_find_behavior_state_in_repo(registry, repo, id, NULL);
+    if (behavior != NULL) {
+        out->kind = NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR;
+        out->flags = behavior->flags;
+        out->priority = behavior->priority;
+        out->compatible_class_id = behavior->compatible_class_id;
+        out->block_version = behavior->block_version;
+        out->runtime_flags = behavior->runtime_flags;
+        out->single_activity_flags = behavior->single_activity_flags;
+        out->has_single_activity = behavior->has_single_activity;
+        return NMO_OK;
+    }
+    const nmo_behaviorio_state_t *io = (const nmo_behaviorio_state_t *)script_edit_find_state_in_repo(
+        registry, repo, id, NMO_CID_BEHAVIORIO, CKPGUID_BEHAVIORIO, NULL);
+    if (io != NULL) {
+        out->kind = NMO_SCRIPT_EDIT_ATTRIBUTES_IO;
+        out->active = (io->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE) != 0u;
+        return NMO_OK;
+    }
+    const nmo_parameterin_state_t *input =
+        script_edit_find_parameterin_state_in_repo(registry, repo, id, NULL);
+    if (input != NULL) {
+        out->kind = NMO_SCRIPT_EDIT_ATTRIBUTES_INPUT;
+        out->disabled = input->is_disabled != 0u;
+        return NMO_OK;
+    }
+    NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                     "attributes are those of behaviors, IOs or inputs");
+}
+
+/* Give `target_id` the attributes `attributes` (of the target's kind) */
+static nmo_status_t script_edit_write_attributes(nmo_script_edit_tx_t *tx,
+                                                 nmo_object_id_t target_id,
+                                                 const nmo_script_edit_attributes_t *attributes)
+{
+    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    nmo_behavior_state_t *to = NULL;
+    nmo_behaviorio_state_t *io_to = NULL;
+    nmo_parameterin_state_t *in_to = NULL;
+    switch (attributes->kind) {
+    case NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR:
+        to = script_edit_find_behavior_state_in_repo(registry, repo, target_id, NULL);
+        break;
+    case NMO_SCRIPT_EDIT_ATTRIBUTES_IO:
+        io_to = (nmo_behaviorio_state_t *)script_edit_find_state_in_repo(
+            registry, repo, target_id, NMO_CID_BEHAVIORIO, CKPGUID_BEHAVIORIO, NULL);
+        break;
+    case NMO_SCRIPT_EDIT_ATTRIBUTES_INPUT:
+        in_to = script_edit_find_parameterin_state_in_repo(registry, repo, target_id, NULL);
+        break;
+    }
+    if (to != NULL) {
+        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_behavior_state(tx->edit, to));
+        to->flags = attributes->flags;
+        to->priority = attributes->priority;
+        to->compatible_class_id = attributes->compatible_class_id;
+        to->block_version = attributes->block_version;
+        /* a script's: whether it starts active, how its scene activates it */
+        to->runtime_flags = attributes->runtime_flags;
+        to->single_activity_flags = attributes->single_activity_flags;
+        to->has_single_activity = attributes->has_single_activity;
+        script_edit_update_behavior_save_flags(to);
+    } else if (io_to != NULL) {
+        /* whether it was active when saved (a script's start) */
+        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &io_to->old_flags,
+                                                              sizeof(io_to->old_flags)));
+        io_to->old_flags = (io_to->old_flags & ~NMO_BEHAVIORIO_OLD_ACTIVE) |
+                           (attributes->active ? NMO_BEHAVIORIO_OLD_ACTIVE : 0u);
+    } else if (in_to != NULL) {
+        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, in_to, sizeof(*in_to)));
+        in_to->is_disabled = attributes->disabled ? 1u : 0u;
+    } else {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "attributes are copied between behaviors, IOs or inputs");
+    }
+    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    return NMO_OK;
+}
+
+NMO_API nmo_status_t nmo_script_edit_get_attributes(
+    nmo_workspace_t *workspace,
+    nmo_object_id_t id,
+    nmo_script_edit_attributes_t *out_attributes)
+{
+    if (workspace == NULL || id == 0u || out_attributes == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return script_edit_read_attributes(nmo_workspace_internal_type_registry(workspace),
+                                       nmo_workspace_internal_repository(workspace), id,
+                                       out_attributes);
+}
+
+NMO_API nmo_status_t nmo_script_edit_set_attributes(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    const nmo_script_edit_attributes_t *attributes)
+{
+    if (!tx || !tx->edit || target_id == 0u || attributes == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(script_edit_write_attributes(tx, target_id, attributes));
+    return script_edit_note_changed_id(tx, target_id);
+}
+
 NMO_API nmo_status_t nmo_script_edit_copy_attributes(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t target_id,
@@ -677,202 +790,18 @@ NMO_API nmo_status_t nmo_script_edit_copy_attributes(
     if (!tx || !tx->edit || target_id == 0u || source_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    nmo_behavior_state_t *to = script_edit_find_behavior_state_in_repo(registry, repo, target_id, NULL);
-    const nmo_behavior_state_t *from =
-        script_edit_find_behavior_state_in_repo(registry, repo, source_id, NULL);
-    if (to != NULL && from != NULL) {
-        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_behavior_state(tx->edit, to));
-        to->flags = from->flags;
-        to->priority = from->priority;
-        to->compatible_class_id = from->compatible_class_id;
-        to->block_version = from->block_version;
-        /* a script's: whether it starts active, how its scene activates it */
-        to->runtime_flags = from->runtime_flags;
-        to->single_activity_flags = from->single_activity_flags;
-        to->has_single_activity = from->has_single_activity;
-        script_edit_update_behavior_save_flags(to);
-        if ((from->flags & CKBEHAVIOR_SCRIPT) != 0u) {
-            /* and the scenes it is in, the level's too: a composition starts a
-               script as its scene says */
-            NMO_RETURN_IF_ERROR(nmo_scene_edit_copy_membership(tx->edit, target_id, source_id));
-        }
-    } else if (script_edit_find_state_in_repo(registry, repo, target_id, NMO_CID_BEHAVIORIO,
-                                              CKPGUID_BEHAVIORIO, NULL) != NULL) {
-        /* an IO: whether it was active when saved (a script's start) */
-        nmo_behaviorio_state_t *io_to = (nmo_behaviorio_state_t *)script_edit_find_state_in_repo(
-            registry, repo, target_id, NMO_CID_BEHAVIORIO, CKPGUID_BEHAVIORIO, NULL);
-        const nmo_behaviorio_state_t *io_from =
-            (const nmo_behaviorio_state_t *)script_edit_find_state_in_repo(
-                registry, repo, source_id, NMO_CID_BEHAVIORIO, CKPGUID_BEHAVIORIO, NULL);
-        if (io_from == NULL) {
-            NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                             "attributes are copied between behaviors, IOs or inputs");
-        }
-        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &io_to->old_flags,
-                                                              sizeof(io_to->old_flags)));
-        io_to->old_flags = (io_to->old_flags & ~NMO_BEHAVIORIO_OLD_ACTIVE) |
-                           (io_from->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE);
-    } else {
-        nmo_parameterin_state_t *in_to =
-            script_edit_find_parameterin_state_in_repo(registry, repo, target_id, NULL);
-        const nmo_parameterin_state_t *in_from =
-            script_edit_find_parameterin_state_in_repo(registry, repo, source_id, NULL);
-        if (in_to == NULL || in_from == NULL) {
-            NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                             "attributes are copied between behaviors, IOs or inputs");
-        }
-        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, in_to, sizeof(*in_to)));
-        in_to->is_disabled = in_from->is_disabled;
+    nmo_script_edit_attributes_t attributes;
+    NMO_RETURN_IF_ERROR(script_edit_read_attributes(
+        nmo_workspace_internal_type_registry(tx->workspace),
+        nmo_workspace_internal_repository(tx->workspace), source_id, &attributes));
+    NMO_RETURN_IF_ERROR(script_edit_write_attributes(tx, target_id, &attributes));
+    if (attributes.kind == NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR &&
+        (attributes.flags & CKBEHAVIOR_SCRIPT) != 0u) {
+        /* and the scenes it is in, the level's too: a composition starts a
+           script as its scene says */
+        NMO_RETURN_IF_ERROR(nmo_scene_edit_copy_membership(tx->edit, target_id, source_id));
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     return script_edit_note_changed_id(tx, target_id);
-}
-
-/* Pair the objects of the subtree of `source_id` with those of its copy
- * `target_id` (made by copying it: the same nodes, IOs, parameters, links and
- * operations in the same order). */
-static nmo_status_t script_edit_pair_copy(nmo_script_edit_tx_t *tx, nmo_object_id_t source_id,
-                                          nmo_object_id_t target_id, nmo_id_remap_t *pairs)
-{
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    const nmo_behavior_state_t *from = script_edit_find_behavior_state_in_repo(registry, repo,
-                                                                               source_id, NULL);
-    const nmo_behavior_state_t *to = script_edit_find_behavior_state_in_repo(registry, repo,
-                                                                             target_id, NULL);
-    if (from == NULL || to == NULL) {
-        return NMO_OK;
-    }
-    NMO_RETURN_IF_ERROR(nmo_id_remap_add(pairs, source_id, target_id));
-    const nmo_array_t *lists[][2] = {
-        {&from->inputs, &to->inputs},
-        {&from->outputs, &to->outputs},
-        {&from->in_parameters, &to->in_parameters},
-        {&from->out_parameters, &to->out_parameters},
-        {&from->sub_behavior_links, &to->sub_behavior_links},
-    };
-    for (size_t l = 0; l < sizeof(lists) / sizeof(lists[0]); ++l) {
-        size_t count = lists[l][0]->count < lists[l][1]->count ? lists[l][0]->count
-                                                               : lists[l][1]->count;
-        for (size_t i = 0; i < count; ++i) {
-            NMO_RETURN_IF_ERROR(nmo_id_remap_add(pairs,
-                                                 nmo_behavior_ref_array_get_id(lists[l][0], i),
-                                                 nmo_behavior_ref_array_get_id(lists[l][1], i)));
-        }
-    }
-    if (nmo_behavior_target_parameter_id(from) != 0u && nmo_behavior_target_parameter_id(to) != 0u) {
-        NMO_RETURN_IF_ERROR(nmo_id_remap_add(pairs, nmo_behavior_target_parameter_id(from),
-                                             nmo_behavior_target_parameter_id(to)));
-    }
-    size_t locals = from->local_parameters.count < to->local_parameters.count
-        ? from->local_parameters.count
-        : to->local_parameters.count;
-    for (size_t i = 0; i < locals; ++i) {
-        NMO_RETURN_IF_ERROR(nmo_id_remap_add(
-            pairs, nmo_behavior_ref_array_get_id(&from->local_parameters, i),
-            nmo_behavior_ref_array_get_id(&to->local_parameters, i)));
-    }
-    size_t ops = from->operations.count < to->operations.count ? from->operations.count
-                                                               : to->operations.count;
-    for (size_t i = 0; i < ops; ++i) {
-        nmo_object_id_t a = nmo_behavior_ref_array_get_id(&from->operations, i);
-        nmo_object_id_t b = nmo_behavior_ref_array_get_id(&to->operations, i);
-        NMO_RETURN_IF_ERROR(nmo_id_remap_add(pairs, a, b));
-        const nmo_parameteroperation_state_t *op_a =
-            script_edit_find_operation_state_in_repo(registry, repo, a, NULL);
-        const nmo_parameteroperation_state_t *op_b =
-            script_edit_find_operation_state_in_repo(registry, repo, b, NULL);
-        if (op_a != NULL && op_b != NULL) {
-            NMO_RETURN_IF_ERROR(nmo_id_remap_add(pairs, nmo_parameteroperation_in1_id(op_a),
-                                                 nmo_parameteroperation_in1_id(op_b)));
-            NMO_RETURN_IF_ERROR(nmo_id_remap_add(pairs, nmo_parameteroperation_in2_id(op_a),
-                                                 nmo_parameteroperation_in2_id(op_b)));
-            NMO_RETURN_IF_ERROR(nmo_id_remap_add(pairs, nmo_parameteroperation_out_id(op_a),
-                                                 nmo_parameteroperation_out_id(op_b)));
-        }
-    }
-    size_t subs = from->sub_behaviors.count < to->sub_behaviors.count ? from->sub_behaviors.count
-                                                                      : to->sub_behaviors.count;
-    for (size_t i = 0; i < subs; ++i) {
-        NMO_RETURN_IF_ERROR(script_edit_pair_copy(
-            tx, nmo_behavior_ref_array_get_id(&from->sub_behaviors, i),
-            nmo_behavior_ref_array_get_id(&to->sub_behaviors, i), pairs));
-    }
-    return NMO_OK;
-}
-
-/* An id of a layout: the one `user` (a remap) maps it to, or itself */
-static nmo_object_id_t script_edit_layout_map_id(nmo_object_id_t id, void *user)
-{
-    nmo_object_id_t mapped = 0u;
-    if (id != 0u && id != NMO_OBJECT_ID_INVALID &&
-        nmo_id_remap_lookup_id((const nmo_id_remap_t *)user, id, &mapped) == NMO_OK &&
-        mapped != 0u) {
-        return mapped;
-    }
-    return id;
-}
-
-/* Give each behavior of the copy the editor layout of its original:
-   `authored` maps the file's authored ids, `pairs` the original's runtime
-   ids, to the ids the copy's layout names */
-static nmo_status_t script_edit_copy_layouts(nmo_script_edit_tx_t *tx, nmo_object_id_t source_id,
-                                             nmo_object_id_t target_id,
-                                             const nmo_id_remap_t *authored,
-                                             const nmo_id_remap_t *pairs)
-{
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    const nmo_behavior_state_t *from = script_edit_find_behavior_state_in_repo(registry, repo,
-                                                                               source_id, NULL);
-    nmo_behavior_state_t *to = script_edit_find_behavior_state_in_repo(registry, repo, target_id,
-                                                                       NULL);
-    if (from == NULL || to == NULL) {
-        return NMO_OK;
-    }
-    if (from->interface_data != NULL &&
-        (from->interface_chunk == NULL || from->interface_chunk->ids.count == 0u)) {
-        /* a layout without an id table (as a file saves one, naming file
-           indices): its parsed form, its ids the copy's */
-        nmo_interface_data_t *layout = NULL;
-        NMO_RETURN_IF_ERROR(nmo_interface_data_copy(
-            nmo_workspace_internal_document_arena(tx->workspace), &layout, from->interface_data));
-        nmo_interface_data_map_ids(layout, script_edit_layout_map_id,
-                                   (void *)(from->interface_ids_are_runtime ? pairs : authored));
-        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_behavior_state(tx->edit, to));
-        to->has_interface = true;
-        to->interface_chunk = NULL;
-        to->interface_data = layout;
-        to->interface_ids_are_runtime = true;
-    } else if (from->has_interface || from->interface_chunk != NULL) {
-        nmo_chunk_t *layout = NULL;
-        if (from->interface_chunk != NULL) {
-            layout = nmo_chunk_clone(from->interface_chunk,
-                                     nmo_workspace_internal_document_arena(tx->workspace));
-            if (layout == NULL) {
-                return NMO_ERR_NOMEM;
-            }
-            /* its ids are the authored ones; make them runtime ids, the
-               original's objects' the copy's (the save writes file indices) */
-            NMO_RETURN_IF_ERROR(nmo_chunk_remap_object_ids(layout, authored));
-            nmo_chunk_set_file_context(layout, NULL);
-        }
-        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_behavior_state(tx->edit, to));
-        to->has_interface = from->has_interface || layout != NULL;
-        to->interface_chunk = layout;
-        to->interface_data = NULL;
-        to->interface_ids_are_runtime = layout != NULL;
-    }
-    size_t subs = from->sub_behaviors.count < to->sub_behaviors.count ? from->sub_behaviors.count
-                                                                      : to->sub_behaviors.count;
-    for (size_t i = 0; i < subs; ++i) {
-        NMO_RETURN_IF_ERROR(script_edit_copy_layouts(
-            tx, nmo_behavior_ref_array_get_id(&from->sub_behaviors, i),
-            nmo_behavior_ref_array_get_id(&to->sub_behaviors, i), authored, pairs));
-    }
-    return NMO_OK;
 }
 
 NMO_API nmo_status_t nmo_script_edit_move_node(
@@ -974,57 +903,6 @@ NMO_API nmo_status_t nmo_script_edit_list_parameter(
     nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
                                  NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
     return script_edit_note_changed_id(tx, behavior_id);
-}
-
-NMO_API nmo_status_t nmo_script_edit_copy_interface(
-    nmo_script_edit_tx_t *tx,
-    nmo_object_id_t target_id,
-    nmo_object_id_t source_id)
-{
-    return nmo_script_edit_copy_interface_ex(tx, target_id, source_id, NULL, 0u);
-}
-
-NMO_API nmo_status_t nmo_script_edit_copy_interface_ex(
-    nmo_script_edit_tx_t *tx,
-    nmo_object_id_t target_id,
-    nmo_object_id_t source_id,
-    const nmo_object_id_t *others,
-    size_t other_count)
-{
-    if (!tx || !tx->edit || target_id == 0u || source_id == 0u ||
-        (other_count > 0u && others == NULL)) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(tx->workspace);
-    nmo_id_remap_t *pairs = nmo_id_remap_create(arena);
-    nmo_id_remap_t *authored = nmo_id_remap_create(arena);
-    if (pairs == NULL || authored == NULL) {
-        return NMO_ERR_NOMEM;
-    }
-    /* the other subtrees first: this one's pairs win where they overlap */
-    for (size_t i = 0u; i < other_count; ++i) {
-        NMO_RETURN_IF_ERROR(script_edit_pair_copy(tx, others[2u * i + 1u], others[2u * i],
-                                                  pairs));
-    }
-    NMO_RETURN_IF_ERROR(script_edit_pair_copy(tx, source_id, target_id, pairs));
-    /* every authored id of the file -> the runtime id the copy's layout names */
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    size_t count = nmo_object_repository_get_count(repo);
-    for (size_t i = 0; i < count; ++i) {
-        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
-        if (object == NULL || object->file_id == 0u) {
-            continue;
-        }
-        nmo_object_id_t runtime_id = object->id;
-        nmo_object_id_t copy_id = 0u;
-        if (nmo_id_remap_lookup_id(pairs, runtime_id, &copy_id) == NMO_OK && copy_id != 0u) {
-            runtime_id = copy_id;
-        }
-        NMO_RETURN_IF_ERROR(nmo_id_remap_add(authored, object->file_id, runtime_id));
-    }
-    NMO_RETURN_IF_ERROR(script_edit_copy_layouts(tx, source_id, target_id, authored, pairs));
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
-    return script_edit_note_changed_id(tx, target_id);
 }
 
 /* Remove script `script_id` of object `owner_id` (0: of no object): off its

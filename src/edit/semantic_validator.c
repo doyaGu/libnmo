@@ -3411,6 +3411,23 @@ static nmo_status_t semantic_validate_basic_edit_op(
         }
         return semantic_add_missing_ref_risk(repo, risks, risk_count,
                                              op->data.copy_value.source_id);
+    case NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK:
+        return semantic_validate_parameter_end(&env, op->primary_id,
+                                               &op->data.set_bytes.parameter_ref);
+    case NMO_EDIT_OP_SET_ATTRIBUTES:
+    case NMO_EDIT_OP_SET_INTERFACE: {
+        /* a behavior, an IO or an input: its kind is checked when the step runs */
+        const nmo_edit_handle_ref_t *target_ref = op->kind == NMO_EDIT_OP_SET_ATTRIBUTES
+            ? &op->data.set_attributes.target_ref
+            : &op->data.set_interface.node_ref;
+        if (target_ref->has_ref) {
+            return semantic_validate_handle_ref(ctx, plan, env.op_index,
+                                                target_ref->operation_index,
+                                                target_ref->handle_name, op->primary_id, risks,
+                                                risk_count);
+        }
+        return semantic_add_missing_ref_risk(repo, risks, risk_count, op->primary_id);
+    }
     case NMO_EDIT_OP_REMOVE_NODE:
         return semantic_validate_remove_node(&env);
     case NMO_EDIT_OP_ADD_IO:

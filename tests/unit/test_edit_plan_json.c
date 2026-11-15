@@ -126,6 +126,9 @@ TEST(edit_plan_json, maps_all_operation_kind_names) {
         {NMO_EDIT_OP_LIST_PARAMETER, "list_parameter"},
         {NMO_EDIT_OP_MOVE_NODE, "move_node"},
         {NMO_EDIT_OP_SET_PARAMETER_OBJECT, "set_parameter_object"},
+        {NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK, "set_parameter_subchunk"},
+        {NMO_EDIT_OP_SET_ATTRIBUTES, "set_attributes"},
+        {NMO_EDIT_OP_SET_INTERFACE, "set_interface"},
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
@@ -964,6 +967,79 @@ TEST(edit_plan_json, roundtrips_graph_building_ops) {
     nmo_edit_plan_destroy(plan);
 }
 
+/* The steps a copy from another file carries its data in: bytes as hex,
+ * attributes field by field, layouts and their labels; none of their keys
+ * but the target's ends in "_id", so anchors name only this file's ids. */
+TEST(edit_plan_json, roundtrips_carried_copy_ops) {
+    nmo_edit_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    nmo_edit_handle_ref_t graph = {.has_ref = true, .operation_index = 0u, .handle_name = "node"};
+    const uint8_t chunk[8] = {0x01, 0x02, 0x03, 0x04, 0xAA, 0xBB, 0xCC, 0xDD};
+    nmo_script_edit_attributes_t behavior = {.kind = NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR,
+                                             .flags = 0x8008u,
+                                             .priority = -5,
+                                             .compatible_class_id = 19,
+                                             .block_version = 0x10005u,
+                                             .runtime_flags = 0x1u,
+                                             .single_activity_flags = 0x2u,
+                                             .has_single_activity = true};
+    nmo_script_edit_attributes_t input = {.kind = NMO_SCRIPT_EDIT_ATTRIBUTES_INPUT,
+                                          .disabled = true};
+    const uint8_t layouts[12] = {1, 0, 0, 0, 4, 0, 0, 0, 9, 9, 9, 9};
+    const nmo_object_id_t labels[2] = {9000u, 9001u};
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, 100u, NULL, "Copy"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_subchunk(plan, 305u, NULL, chunk, 8u));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_attributes(plan, 0u, &graph, &behavior));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_attributes(plan, 306u, NULL, &input));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_interface(plan, 0u, &graph, layouts, 12u, labels, 2u));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
+              nmo_edit_plan_add_set_parameter_subchunk(plan, 305u, NULL, chunk, 0u));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
+              nmo_edit_plan_add_set_interface(plan, 0u, &graph, layouts, 12u, labels, 0u));
+
+    char *json = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_write(plan, &json));
+    ASSERT_STR_CONTAINS(json, "\"set_parameter_subchunk\"");
+    ASSERT_STR_CONTAINS(json, "\"parameter_id\":305,\"hex\":\"01020304AABBCCDD\"");
+    ASSERT_STR_CONTAINS(json, "\"target_operation\":1,\"target_handle\":\"node\",\"kind\":\"behavior\"");
+    ASSERT_STR_CONTAINS(json, "\"compatible_class\":19");
+    ASSERT_STR_CONTAINS(json, "\"has_activity\":true");
+    ASSERT_STR_CONTAINS(json, "\"target_id\":306,\"kind\":\"input\"");
+    ASSERT_STR_CONTAINS(json, "\"disabled\":true");
+    ASSERT_STR_CONTAINS(json, "\"labels\":[9000,9001]");
+    nmo_edit_plan_t *read = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_read(json, strlen(json), &read));
+    char *again = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_write(read, &again));
+    ASSERT_STR_EQ(json, again);
+
+    const nmo_edit_op_t *op = nmo_edit_plan_get(read, 1);
+    ASSERT_EQ(NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK, op->kind);
+    ASSERT_EQ(8u, op->data.set_bytes.byte_count);
+    ASSERT_EQ(0, memcmp(chunk, op->data.set_bytes.bytes, 8u));
+    op = nmo_edit_plan_get(read, 2);
+    ASSERT_EQ(NMO_EDIT_OP_SET_ATTRIBUTES, op->kind);
+    ASSERT_TRUE(op->data.set_attributes.target_ref.has_ref);
+    ASSERT_EQ(-5, op->data.set_attributes.attributes.priority);
+    ASSERT_EQ(0x10005u, op->data.set_attributes.attributes.block_version);
+    ASSERT_TRUE(op->data.set_attributes.attributes.has_single_activity);
+    op = nmo_edit_plan_get(read, 4);
+    ASSERT_EQ(NMO_EDIT_OP_SET_INTERFACE, op->kind);
+    ASSERT_EQ(12u, op->data.set_interface.layout_size);
+    ASSERT_EQ(2u, op->data.set_interface.label_count);
+    ASSERT_EQ(9001u, op->data.set_interface.labels[1]);
+
+    nmo_edit_plan_t *clone = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_clone(read, &clone));
+    ASSERT_EQ(9000u, nmo_edit_plan_get(clone, 4)->data.set_interface.labels[0]);
+    nmo_edit_plan_destroy(clone);
+
+    nmo_edit_plan_manifest_json_free(again);
+    nmo_edit_plan_manifest_json_free(json);
+    nmo_edit_plan_destroy(read);
+    nmo_edit_plan_destroy(plan);
+}
+
 TEST(edit_plan_json, reads_manifest_from_file) {
     nmo_edit_plan_t *plan = NULL;
     char *json = NULL;
@@ -1469,6 +1545,7 @@ REGISTER_TEST(edit_plan_json, roundtrips_plan_without_manifest_paths);
 REGISTER_TEST(edit_plan_json, roundtrips_absent_parameter_bytes_options);
 REGISTER_TEST(edit_plan_json, roundtrips_all_current_ops);
 REGISTER_TEST(edit_plan_json, roundtrips_graph_building_ops);
+REGISTER_TEST(edit_plan_json, roundtrips_carried_copy_ops);
 REGISTER_TEST(edit_plan_json, keeps_names_that_are_not_utf8);
 REGISTER_TEST(edit_plan_json, reads_manifest_from_file);
 REGISTER_TEST(edit_plan_json,

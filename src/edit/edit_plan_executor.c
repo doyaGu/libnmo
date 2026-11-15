@@ -237,6 +237,10 @@ static nmo_status_t edit_apply_set_parameter_bytes(const edit_apply_env_t *env)
     if (out_result_id != NULL) {
         *out_result_id = parameter_id;
     }
+    if (op->kind == NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK) {
+        return nmo_script_edit_set_parameter_subchunk(
+            tx, parameter_id, op->data.set_bytes.bytes, op->data.set_bytes.byte_count);
+    }
     return nmo_object_edit_set_parameter_bytes_ex(
         edit,
         parameter_id,
@@ -336,6 +340,63 @@ static nmo_status_t edit_apply_copy_parameter_value(const edit_apply_env_t *env)
     return op->kind == NMO_EDIT_OP_COPY_ATTRIBUTES
         ? nmo_script_edit_copy_attributes(env->tx, target_id, source_id)
         : nmo_script_edit_copy_parameter_value(env->tx, target_id, source_id);
+}
+
+static nmo_status_t edit_apply_set_attributes(const edit_apply_env_t *env)
+{
+    const nmo_edit_op_t *op = env->op;
+    nmo_object_id_t target_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(env, op->primary_id,
+                                               &op->data.set_attributes.target_ref, &target_id));
+    if (env->out_result_id != NULL) {
+        *env->out_result_id = target_id;
+    }
+    return nmo_script_edit_set_attributes(env->tx, target_id, &op->data.set_attributes.attributes);
+}
+
+/* Give a copy of a subtree of another file its original's layouts, naming
+ * the copies the plan's other set_interface steps run by now pair too
+ * (subtrees copied together) */
+static nmo_status_t edit_apply_set_interface(const edit_apply_env_t *env)
+{
+    const nmo_edit_op_t *op = env->op;
+    nmo_object_id_t target_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(env, op->primary_id,
+                                               &op->data.set_interface.node_ref, &target_id));
+    if (env->out_result_id != NULL) {
+        *env->out_result_id = target_id;
+    }
+    nmo_script_edit_layout_copy_t *others =
+        env->op_index > 0u ? (nmo_script_edit_layout_copy_t *)calloc(env->op_index, sizeof(*others))
+                           : NULL;
+    if (env->op_index > 0u && others == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    size_t other_count = 0u;
+    for (size_t i = 0u; i < env->op_index; ++i) {
+        const nmo_edit_op_t *other = nmo_edit_plan_get(env->plan, i);
+        if (other == NULL || other->kind != NMO_EDIT_OP_SET_INTERFACE) {
+            continue;
+        }
+        nmo_object_id_t other_target = other->primary_id;
+        const nmo_edit_handle_ref_t *ref = &other->data.set_interface.node_ref;
+        if (ref->has_ref &&
+            edit_report_resolve_operation_handle(env->report, ref->operation_index,
+                                                 ref->handle_name, &other_target) != NMO_OK) {
+            continue;
+        }
+        if (other_target != 0u) {
+            others[other_count].target_id = other_target;
+            others[other_count].labels = other->data.set_interface.labels;
+            others[other_count].label_count = other->data.set_interface.label_count;
+            other_count++;
+        }
+    }
+    nmo_status_t status = nmo_script_edit_set_interface(
+        env->tx, target_id, op->data.set_interface.layouts, op->data.set_interface.layout_size,
+        op->data.set_interface.labels, op->data.set_interface.label_count, others, other_count);
+    free(others);
+    return status;
 }
 
 static nmo_status_t edit_apply_add_graph(const edit_apply_env_t *env)
@@ -1314,7 +1375,12 @@ static nmo_status_t edit_executor_apply_op(
     case NMO_EDIT_OP_SET_PARAMETER_VALUE:
         return edit_apply_set_parameter_value(&env);
     case NMO_EDIT_OP_SET_PARAMETER_BYTES:
+    case NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK:
         return edit_apply_set_parameter_bytes(&env);
+    case NMO_EDIT_OP_SET_ATTRIBUTES:
+        return edit_apply_set_attributes(&env);
+    case NMO_EDIT_OP_SET_INTERFACE:
+        return edit_apply_set_interface(&env);
     case NMO_EDIT_OP_SET_PARAMETER_TYPE:
         return edit_apply_set_parameter_type(&env);
     case NMO_EDIT_OP_ADD_NODE:

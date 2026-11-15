@@ -250,6 +250,7 @@ static nmo_status_t edit_plan_add_set_parameter_value_core(
 
 static nmo_status_t edit_plan_add_set_parameter_bytes_core(
     nmo_edit_plan_t *plan,
+    nmo_edit_op_kind_t kind,
     nmo_object_id_t parameter_id,
     edit_plan_handle_ref_t parameter_ref,
     const uint8_t *bytes,
@@ -263,7 +264,7 @@ static nmo_status_t edit_plan_add_set_parameter_bytes_core(
     }
     NMO_RETURN_IF_ERROR(edit_plan_append_op(
         plan,
-        NMO_EDIT_OP_SET_PARAMETER_BYTES,
+        kind,
         parameter_id,
         parameter_ref.has_ref,
         &op));
@@ -505,11 +506,85 @@ nmo_status_t nmo_edit_plan_add_set_parameter_bytes(
 {
     return edit_plan_add_set_parameter_bytes_core(
         plan,
+        NMO_EDIT_OP_SET_PARAMETER_BYTES,
         parameter_id,
         edit_plan_ref_or_none(parameter_ref),
         bytes,
         byte_count,
         options);
+}
+
+nmo_status_t nmo_edit_plan_add_set_parameter_subchunk(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    const uint8_t *bytes,
+    size_t byte_count)
+{
+    if (bytes == NULL || byte_count == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return edit_plan_add_set_parameter_bytes_core(
+        plan, NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK, parameter_id,
+        edit_plan_ref_or_none(parameter_ref), bytes, byte_count, NULL);
+}
+
+nmo_status_t nmo_edit_plan_add_set_attributes(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_id,
+    const nmo_edit_handle_ref_t *target_ref,
+    const nmo_script_edit_attributes_t *attributes)
+{
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t target = edit_plan_ref_or_none(target_ref);
+    if (plan == NULL || attributes == NULL || (target_id == 0u && !target.has_ref) ||
+        attributes->kind > NMO_SCRIPT_EDIT_ATTRIBUTES_INPUT) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(plan, NMO_EDIT_OP_SET_ATTRIBUTES, target_id,
+                                            target.has_ref, &op));
+    op->data.set_attributes.attributes = *attributes;
+    edit_plan_handle_ref_clone_slot_t refs[] = {
+        {&op->data.set_attributes.target_ref, &target},
+    };
+    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(op, refs, 1u));
+    plan->count++;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_plan_add_set_interface(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t node_id,
+    const nmo_edit_handle_ref_t *node_ref,
+    const uint8_t *layouts,
+    size_t layout_size,
+    const nmo_object_id_t *labels,
+    size_t label_count)
+{
+    nmo_edit_op_t *op = NULL;
+    edit_plan_handle_ref_t node = edit_plan_ref_or_none(node_ref);
+    if (plan == NULL || (node_id == 0u && !node.has_ref) || layouts == NULL ||
+        layout_size == 0u || labels == NULL || label_count == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    NMO_RETURN_IF_ERROR(edit_plan_append_op(plan, NMO_EDIT_OP_SET_INTERFACE, node_id,
+                                            node.has_ref, &op));
+    nmo_status_t st = edit_plan_copy_bytes(layouts, layout_size, &op->data.set_interface.layouts);
+    op->data.set_interface.labels =
+        st == NMO_OK ? (nmo_object_id_t *)malloc(label_count * sizeof(*labels)) : NULL;
+    if (st != NMO_OK || op->data.set_interface.labels == NULL) {
+        edit_op_dispose(op);
+        return st != NMO_OK ? st : NMO_ERR_NOMEM;
+    }
+    memcpy(op->data.set_interface.labels, labels, label_count * sizeof(*labels));
+    op->data.set_interface.layout_size = layout_size;
+    op->data.set_interface.label_count = label_count;
+    edit_plan_handle_ref_clone_slot_t refs[] = {
+        {&op->data.set_interface.node_ref, &node},
+    };
+    NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(op, refs, 1u));
+    plan->count++;
+    return NMO_OK;
 }
 
 static nmo_status_t edit_plan_add_copy(

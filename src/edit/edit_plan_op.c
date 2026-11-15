@@ -258,7 +258,8 @@ void edit_op_dispose(nmo_edit_op_t *op)
         edit_plan_handle_ref_dispose(&op->data.set_value.parameter_ref);
         edit_plan_parameter_write_options_dispose(
             &op->data.set_value.options);
-    } else if (op->kind == NMO_EDIT_OP_SET_PARAMETER_BYTES) {
+    } else if (op->kind == NMO_EDIT_OP_SET_PARAMETER_BYTES ||
+               op->kind == NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK) {
         free((void *)op->data.set_bytes.bytes);
         edit_plan_handle_ref_dispose(&op->data.set_bytes.parameter_ref);
         edit_plan_parameter_write_options_dispose(
@@ -280,6 +281,12 @@ void edit_op_dispose(nmo_edit_op_t *op)
                op->kind == NMO_EDIT_OP_SET_PARAMETER_OBJECT) {
         edit_plan_handle_ref_dispose(&op->data.copy_value.target_ref);
         edit_plan_handle_ref_dispose(&op->data.copy_value.source_ref);
+    } else if (op->kind == NMO_EDIT_OP_SET_ATTRIBUTES) {
+        edit_plan_handle_ref_dispose(&op->data.set_attributes.target_ref);
+    } else if (op->kind == NMO_EDIT_OP_SET_INTERFACE) {
+        free((void *)op->data.set_interface.layouts);
+        free(op->data.set_interface.labels);
+        edit_plan_handle_ref_dispose(&op->data.set_interface.node_ref);
     } else if (op->kind == NMO_EDIT_OP_REWIRE_BEHAVIOR_LINK) {
         edit_plan_handle_ref_dispose(&op->data.rewire_link.from_io_ref);
         edit_plan_handle_ref_dispose(&op->data.rewire_link.to_io_ref);
@@ -364,6 +371,7 @@ static void edit_op_clear_owned_pointers(nmo_edit_op_t *op)
         op->data.set_value.options.manager_entry.create.category = NULL;
         break;
     case NMO_EDIT_OP_SET_PARAMETER_BYTES:
+    case NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK:
         op->data.set_bytes.bytes = NULL;
         op->data.set_bytes.parameter_ref.handle_name = NULL;
         op->data.set_bytes.options.manager_entry.key = NULL;
@@ -398,6 +406,14 @@ static void edit_op_clear_owned_pointers(nmo_edit_op_t *op)
     case NMO_EDIT_OP_SET_PARAMETER_OBJECT:
         op->data.copy_value.target_ref.handle_name = NULL;
         op->data.copy_value.source_ref.handle_name = NULL;
+        break;
+    case NMO_EDIT_OP_SET_ATTRIBUTES:
+        op->data.set_attributes.target_ref.handle_name = NULL;
+        break;
+    case NMO_EDIT_OP_SET_INTERFACE:
+        op->data.set_interface.layouts = NULL;
+        op->data.set_interface.labels = NULL;
+        op->data.set_interface.node_ref.handle_name = NULL;
         break;
     case NMO_EDIT_OP_REMOVE_PARAMETER:
         op->data.remove_parameter.parameter_ref.handle_name = NULL;
@@ -491,6 +507,7 @@ nmo_status_t edit_op_copy(
         }
         break;
     case NMO_EDIT_OP_SET_PARAMETER_BYTES:
+    case NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK:
         dst->data.set_bytes.bytes = NULL;
         if (src->data.set_bytes.byte_count > 0) {
             uint8_t *copy =
@@ -571,6 +588,39 @@ nmo_status_t edit_op_copy(
             },
             2u));
         break;
+    case NMO_EDIT_OP_SET_ATTRIBUTES:
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.set_attributes.target_ref, &src->data.set_attributes.target_ref},
+            },
+            1u));
+        break;
+    case NMO_EDIT_OP_SET_INTERFACE: {
+        dst->data.set_interface.layouts = NULL;
+        dst->data.set_interface.labels = NULL;
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.set_interface.node_ref, &src->data.set_interface.node_ref},
+            },
+            1u));
+        uint8_t *layouts = (uint8_t *)malloc(src->data.set_interface.layout_size);
+        nmo_object_id_t *labels = (nmo_object_id_t *)malloc(
+            src->data.set_interface.label_count * sizeof(*labels));
+        if (layouts == NULL || labels == NULL) {
+            free(layouts);
+            free(labels);
+            edit_op_dispose(dst);
+            return NMO_ERR_NOMEM;
+        }
+        memcpy(layouts, src->data.set_interface.layouts, src->data.set_interface.layout_size);
+        memcpy(labels, src->data.set_interface.labels,
+               src->data.set_interface.label_count * sizeof(*labels));
+        dst->data.set_interface.layouts = layouts;
+        dst->data.set_interface.labels = labels;
+        break;
+    }
     case NMO_EDIT_OP_REWIRE_BEHAVIOR_LINK:
         NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
             dst,

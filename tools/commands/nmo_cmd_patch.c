@@ -502,6 +502,33 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
              nmo_cli_record_raw(rec, " = ") &&
              patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref);
         break;
+    case NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK:
+        ok = nmo_cli_record_raw(rec, "set ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.set_bytes.parameter_ref) &&
+             nmo_cli_record_raw_fmt(rec, " = a sub-chunk of %zu bytes", op->data.set_bytes.byte_count);
+        break;
+    case NMO_EDIT_OP_SET_ATTRIBUTES: {
+        const nmo_script_edit_attributes_t *a = &op->data.set_attributes.attributes;
+        ok = nmo_cli_record_raw(rec, "give ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.set_attributes.target_ref);
+        if (a->kind == NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR) {
+            ok = ok && nmo_cli_record_raw_fmt(
+                           rec, " flags 0x%x, priority %d, class %d, version 0x%x",
+                           (unsigned)a->flags, (int)a->priority, (int)a->compatible_class_id,
+                           (unsigned)a->block_version);
+        } else if (a->kind == NMO_SCRIPT_EDIT_ATTRIBUTES_IO) {
+            ok = ok && nmo_cli_record_raw(rec, a->active ? " active" : " inactive");
+        } else {
+            ok = ok && nmo_cli_record_raw(rec, a->disabled ? " disabled" : " enabled");
+        }
+        break;
+    }
+    case NMO_EDIT_OP_SET_INTERFACE:
+        ok = nmo_cli_record_raw(rec, "give ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.set_interface.node_ref) &&
+             nmo_cli_record_raw_fmt(rec, " the editor layout of its original (%zu objects)",
+                                    op->data.set_interface.label_count);
+        break;
     case NMO_EDIT_OP_LIST_PARAMETER:
         ok = nmo_cli_record_raw(rec, "list ") &&
              patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref) &&

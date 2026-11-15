@@ -582,6 +582,26 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
         return arena_mark_result;
     }
 
+    /* An explicit manager entry ("manager{guid} = n", as a value of one
+       reads) given to a parameter holding bytes (a new Font Type local, say):
+       it holds that manager's entry from now on, as one saved so does. */
+    nmo_guid_t explicit_guid = NMO_GUID_NULL;
+    uint32_t explicit_value = 0u;
+    if (state->mode == CKPARAM_MODE_BUFFER &&
+        parse_manager_parameter_text(value_str, &explicit_guid, &explicit_value) == NMO_OK) {
+        nmo_status_t snapshot_result = workspace_edit_push_bytes_snapshot_or_abort(
+            edit, checkpoint, &state->mode, sizeof(state->mode));
+        if (snapshot_result == NMO_OK) {
+            snapshot_result = workspace_edit_push_bytes_snapshot_or_abort(
+                edit, checkpoint, &state->has_state, sizeof(state->has_state));
+        }
+        if (snapshot_result != NMO_OK) {
+            return workspace_edit_abort_arena_status(edit, checkpoint, snapshot_result);
+        }
+        state->mode = CKPARAM_MODE_MANAGER;
+        state->has_state = true;
+    }
+
     if (state->mode == CKPARAM_MODE_OBJECT) {
         nmo_status_t snapshot_result =
             workspace_edit_push_bytes_snapshot_or_abort(

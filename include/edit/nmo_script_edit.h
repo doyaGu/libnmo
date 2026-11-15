@@ -245,6 +245,58 @@ NMO_API nmo_status_t nmo_script_edit_copy_attributes(
     nmo_object_id_t source_id);
 
 /**
+ * Give parameter `parameter_id` a sub-chunk value (a 2D curve, dependency
+ * options ...), `bytes` a chunk as nmo_chunk_serialize_version1() writes one:
+ * the parameter stores its value as a sub-chunk from now on.
+ */
+NMO_API nmo_status_t nmo_script_edit_set_parameter_subchunk(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parameter_id,
+    const uint8_t *bytes,
+    size_t byte_count);
+
+typedef enum nmo_script_edit_attributes_kind {
+    NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR = 0,
+    NMO_SCRIPT_EDIT_ATTRIBUTES_IO = 1,
+    NMO_SCRIPT_EDIT_ATTRIBUTES_INPUT = 2
+} nmo_script_edit_attributes_kind_t;
+
+/**
+ * What nmo_script_edit_copy_attributes() copies: a behavior's flags,
+ * priority, compatible class, block version, and (a script's) runtime and
+ * scene activity flags; an IO's active state (a script's start); an input's
+ * disabled state. Only the fields of `kind` count.
+ */
+typedef struct nmo_script_edit_attributes {
+    nmo_script_edit_attributes_kind_t kind;
+    uint32_t flags;
+    int32_t priority;
+    int32_t compatible_class_id;
+    uint32_t block_version;
+    uint32_t runtime_flags;
+    uint32_t single_activity_flags;
+    bool has_single_activity;
+    bool active;
+    bool disabled;
+} nmo_script_edit_attributes_t;
+
+/** The attributes of behavior, IO or input `id`. */
+NMO_API nmo_status_t nmo_script_edit_get_attributes(
+    nmo_workspace_t *workspace,
+    nmo_object_id_t id,
+    nmo_script_edit_attributes_t *out_attributes);
+
+/**
+ * Give behavior, IO or input `target_id` the attributes given (of its kind),
+ * as nmo_script_edit_copy_attributes() gives it another's; not a script's
+ * scene entries.
+ */
+NMO_API nmo_status_t nmo_script_edit_set_attributes(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    const nmo_script_edit_attributes_t *attributes);
+
+/**
  * Give behavior `target_id`, a copy of `source_id` (as Lua's e:copy() makes
  * one), and every behavior in it the editor layout of its original, naming
  * the copy's objects where the original's named the original's.
@@ -264,6 +316,45 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface_ex(
     nmo_object_id_t target_id,
     nmo_object_id_t source_id,
     const nmo_object_id_t *others,
+    size_t other_count);
+
+/**
+ * The editor layouts of behavior `behavior_id` and every behavior in it, to
+ * give a copy of it in another file (nmo_script_edit_set_interface()):
+ * `out_layouts` one record a behavior, its ids this file's runtime ids, and
+ * `out_labels` the ids of the subtree in the order a copy's are paired with
+ * them. Both are heap memory for free().
+ */
+NMO_API nmo_status_t nmo_script_edit_export_layouts(
+    nmo_workspace_t *workspace,
+    nmo_object_id_t behavior_id,
+    uint8_t **out_layouts,
+    size_t *out_size,
+    nmo_object_id_t **out_labels,
+    size_t *out_label_count);
+
+/** A copy given layouts of another file: its id and the labels it pairs with. */
+typedef struct nmo_script_edit_layout_copy {
+    nmo_object_id_t target_id;
+    const nmo_object_id_t *labels;
+    size_t label_count;
+} nmo_script_edit_layout_copy_t;
+
+/**
+ * Give behavior `target_id`, a copy of a subtree of another file, and every
+ * behavior in it the layouts nmo_script_edit_export_layouts() gave of the
+ * original. Its objects are paired with `labels` in turn (they must be as
+ * many), and so are those of the copies in `others` (copied with it), so an
+ * id the layouts name becomes its copy's; an id no copy pairs is dropped.
+ */
+NMO_API nmo_status_t nmo_script_edit_set_interface(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    const uint8_t *layouts,
+    size_t layout_size,
+    const nmo_object_id_t *labels,
+    size_t label_count,
+    const nmo_script_edit_layout_copy_t *others,
     size_t other_count);
 
 /**

@@ -593,7 +593,8 @@ _Static_assert(sizeof(nmo_object_id_t) == sizeof(uint32_t),
 _Static_assert(sizeof(nmo_script_edit_io_kind_t) == sizeof(int) &&
                    sizeof(nmo_script_edit_parameter_kind_t) == sizeof(int) &&
                    sizeof(nmo_script_edit_interface_mode_t) == sizeof(int) &&
-                   sizeof(nmo_behavior_fold_interface_mode_t) == sizeof(int),
+                   sizeof(nmo_behavior_fold_interface_mode_t) == sizeof(int) &&
+                   sizeof(nmo_script_edit_attributes_kind_t) == sizeof(int),
                "edit op enum fields are stored as int");
 
 static const edit_op_json_enum_name_t IO_KIND_NAMES[] = {
@@ -775,6 +776,63 @@ static nmo_status_t build_set_parameter_bytes(nmo_edit_plan_t *plan,
         edit_op_ref_or_null(&op->data.set_bytes.parameter_ref),
         op->data.set_bytes.bytes, op->data.set_bytes.byte_count,
         op->data.set_bytes.has_options ? &op->data.set_bytes.options : NULL);
+}
+
+static const edit_op_json_field_t SET_PARAMETER_SUBCHUNK_FIELDS[] = {
+    OP_REF(REF, "parameter", "parameter_id", OP_PRIMARY_ID, set_bytes.parameter_ref),
+    OP_COUNTED("hex", HEX, set_bytes.bytes, set_bytes.byte_count),
+};
+
+static nmo_status_t build_set_parameter_subchunk(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_set_parameter_subchunk(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.set_bytes.parameter_ref),
+        op->data.set_bytes.bytes, op->data.set_bytes.byte_count);
+}
+
+static const edit_op_json_enum_name_t ATTRIBUTES_KIND_NAMES[] = {
+    {"behavior", NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR},
+    {"io", NMO_SCRIPT_EDIT_ATTRIBUTES_IO},
+    {"input", NMO_SCRIPT_EDIT_ATTRIBUTES_INPUT},
+    {NULL, 0},
+};
+
+/* No key ends in "_id" but the target's: patch anchors take those for ids */
+static const edit_op_json_field_t SET_ATTRIBUTES_FIELDS[] = {
+    OP_REF(REF, "target", "target_id", OP_PRIMARY_ID, set_attributes.target_ref),
+    OP_ENUM("kind", ENUM, set_attributes.attributes.kind, ATTRIBUTES_KIND_NAMES),
+    OP_FIELD("flags", OPT_U32, set_attributes.attributes.flags),
+    OP_FIELD("priority", OPT_U32, set_attributes.attributes.priority),
+    OP_FIELD("compatible_class", OPT_U32, set_attributes.attributes.compatible_class_id),
+    OP_FIELD("block_version", OPT_U32, set_attributes.attributes.block_version),
+    OP_FIELD("runtime_flags", OPT_U32, set_attributes.attributes.runtime_flags),
+    OP_FIELD("activity_flags", OPT_U32, set_attributes.attributes.single_activity_flags),
+    OP_FIELD("has_activity", OPT_BOOL, set_attributes.attributes.has_single_activity),
+    OP_FIELD("active", OPT_BOOL, set_attributes.attributes.active),
+    OP_FIELD("disabled", OPT_BOOL, set_attributes.attributes.disabled),
+};
+
+static nmo_status_t build_set_attributes(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_set_attributes(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.set_attributes.target_ref),
+        &op->data.set_attributes.attributes);
+}
+
+/* "labels" are the original's ids in the other file: pairing keys, not ids
+   of this one (so not "..._ids", which anchors take) */
+static const edit_op_json_field_t SET_INTERFACE_FIELDS[] = {
+    OP_REF(REF, "node", "node_id", OP_PRIMARY_ID, set_interface.node_ref),
+    OP_COUNTED("layouts", HEX, set_interface.layouts, set_interface.layout_size),
+    OP_COUNTED("labels", ID_ARRAY, set_interface.labels, set_interface.label_count),
+};
+
+static nmo_status_t build_set_interface(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_set_interface(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.set_interface.node_ref),
+        op->data.set_interface.layouts, op->data.set_interface.layout_size,
+        op->data.set_interface.labels, op->data.set_interface.label_count);
 }
 
 static const edit_op_json_field_t ADD_NODE_FIELDS[] = {
@@ -1167,6 +1225,10 @@ static const edit_op_json_codec_t EDIT_OP_JSON_CODECS[] = {
     OP_CODEC(NMO_EDIT_OP_MOVE_NODE, MOVE_NODE_FIELDS, build_move_node),
     OP_CODEC(NMO_EDIT_OP_SET_PARAMETER_OBJECT, SET_PARAMETER_OBJECT_FIELDS,
              build_set_parameter_object),
+    OP_CODEC(NMO_EDIT_OP_SET_PARAMETER_SUBCHUNK, SET_PARAMETER_SUBCHUNK_FIELDS,
+             build_set_parameter_subchunk),
+    OP_CODEC(NMO_EDIT_OP_SET_ATTRIBUTES, SET_ATTRIBUTES_FIELDS, build_set_attributes),
+    OP_CODEC(NMO_EDIT_OP_SET_INTERFACE, SET_INTERFACE_FIELDS, build_set_interface),
     OP_CODEC(NMO_EDIT_OP_REMOVE_NODE, REMOVE_NODE_FIELDS, build_remove_node),
     OP_CODEC(NMO_EDIT_OP_ADD_IO, ADD_IO_FIELDS, build_add_io),
     OP_CODEC(NMO_EDIT_OP_RENAME_IO, RENAME_IO_FIELDS, build_rename_io),

@@ -135,6 +135,11 @@ typedef struct nmo_lua_edit_ref {
 
 nmo_lua_edit_ref_t nmo_lua_check_edit_ref(lua_State *state, int index);
 
+/* The attributes table nmo.script.attributes() gives and plan.set_attributes()
+   takes: kind ("behavior", "io", "input") and the fields of that kind. */
+int nmo_lua_check_script_edit_attributes(lua_State *state, int index,
+                                         nmo_script_edit_attributes_t *out);
+
 /* The handle reference to pass a builder: NULL for a plain id. */
 static inline const nmo_edit_handle_ref_t *nmo_lua_edit_ref_handle(const nmo_lua_edit_ref_t *ref)
 {

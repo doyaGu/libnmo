@@ -223,6 +223,7 @@ add_unit_test(test_script_walker)
 add_unit_test(test_script_edit_graph)
 set_tests_properties(test_script_edit_graph PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 add_unit_test(test_edit_plan)
+add_unit_test(test_edit_plan_carry)
 add_unit_test(test_edit_plan_json)
 target_link_libraries(test_edit_plan_json PRIVATE yyjson)
 add_unit_test(test_semantic_validator)
@@ -506,7 +507,7 @@ set_tests_properties(test_orphan_reachability PROPERTIES WORKING_DIRECTORY "${CM
 # only the core library, which keeps the core free of edit, Lua and project
 # code. The Lua and project components bring nmo_edit with them.
 foreach(_nmo_test IN ITEMS
-        test_behavior_execute test_behavior_rewrite test_edit_plan
+        test_behavior_execute test_behavior_rewrite test_edit_plan test_edit_plan_carry
         test_edit_plan_json test_probe_analyzer test_script_edit_interface
         test_script_edit_transaction test_semantic_validator)
     target_link_libraries(${_nmo_test} PRIVATE nmo_edit)
