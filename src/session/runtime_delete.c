@@ -262,6 +262,42 @@ static int runtime_validate_safe_detach(
     return result;
 }
 
+/**
+ * @brief Run the dependency hooks of every object that survives the delete.
+ *
+ * The same hooks run again once the delete is done. By then the deleted objects
+ * are freed and nothing can be undone, so a survivor that fails them has to
+ * stop a STRICT delete here, before any state changes.
+ */
+static nmo_status_t runtime_check_surviving_dependencies(
+    nmo_object_repository_t *repo,
+    const nmo_type_runtime_t *type_rt,
+    const runtime_id_set_t *delete_set)
+{
+    if (type_rt == NULL || type_rt->types == NULL) {
+        return NMO_OK;
+    }
+    size_t object_count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0; i < object_count; ++i) {
+        nmo_object_t *obj = nmo_object_repository_get_by_index(repo, i);
+        if (obj == NULL || obj->state == NULL ||
+            runtime_id_set_contains(delete_set, obj->id)) {
+            continue;
+        }
+        const nmo_type_descriptor_t *type = runtime_find_type_for_object(type_rt, obj);
+        if (type == NULL || type->vtable == NULL ||
+            type->vtable->remap_dependencies == NULL) {
+            continue;
+        }
+        /* The hooks speak as validators (a bad state is an invalid argument to
+           them); to the caller the delete is refused because a survivor is invalid. */
+        if (type->vtable->remap_dependencies(obj->state, type, repo) != NMO_OK) {
+            return NMO_ERR_VALIDATION_FAILED;
+        }
+    }
+    return NMO_OK;
+}
+
 static nmo_status_t runtime_remove_deleted_ids_from_array(
     nmo_array_t *array,
     nmo_array_t *parallel_chunks,
@@ -941,6 +977,14 @@ nmo_status_t nmo_runtime_execute_delete(
             nmo_bit_array_dispose(&delete_set.bits);
             return validate_result;
         }
+        if (request->flags & NMO_RUNTIME_REQUEST_STRICT) {
+            validate_result = runtime_check_surviving_dependencies(
+                repo, type_rt, &delete_set);
+            if (validate_result != NMO_OK) {
+                nmo_bit_array_dispose(&delete_set.bits);
+                return validate_result;
+            }
+        }
     }
 
     /* Three-phase delete: validate hooks, then detach, then destroy.
@@ -1031,11 +1075,17 @@ nmo_status_t nmo_runtime_execute_delete(
 
     nmo_bit_array_dispose(&delete_set.bits);
 
+    /* The objects are gone, so the delete has happened whatever this finds:
+     * reporting a failure now would make callers roll back into freed objects.
+     * A STRICT delete already ran these hooks on the survivors before any
+     * state changed. */
     if (request->flags & NMO_RUNTIME_REQUEST_SAFE_DETACH) {
         if (type_rt != NULL && type_rt->types != NULL) {
-            nmo_status_t detach_result = nmo_runtime_remap_all_refs(repo, type_rt, request->flags);
-            if (detach_result != NMO_OK) {
-                return detach_result;
+            nmo_status_t remap_result = nmo_runtime_remap_all_refs(repo, type_rt, request->flags);
+            if (remap_result != NMO_OK && logger != NULL) {
+                nmo_log(logger, NMO_LOG_WARN,
+                        "Dependency check failed after delete (status=%d)",
+                        remap_result);
             }
         }
     }

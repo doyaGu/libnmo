@@ -89,6 +89,9 @@ never tagged; the numbering restarted at 0.2.0.
 
 ### Fixed
 
+- A strict delete checks the objects that stay before it destroys anything; a check that fails
+  after the destroy only warns. Before, an edit transaction rolled back after a failed delete
+  wrote into the freed objects.
 - A connection rejected for its types said only "Validation failed"; it names both types.
 - Removing a node removes the graphs inside it; before, a graph inside a removed graph stayed,
   naming objects that were gone, and the file did not save.

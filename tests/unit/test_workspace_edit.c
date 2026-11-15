@@ -23,6 +23,7 @@
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterout_schemas.h"
 #include "format/nmo_interface_chunk.h"
@@ -1773,6 +1774,66 @@ TEST(workspace_edit, parameter_bytes_commit_zero_fills_and_rollback_restores) {
     nmo_context_release(ctx);
 }
 
+/* A strict delete checks every surviving object before it destroys anything. When one
+   fails that check (here a mesh with vertices but no vertex colors), the commit has to
+   fail while the deleted parameter still exists, so rolling back its value edit writes
+   into a live object instead of a freed one. */
+TEST(workspace_edit, deferred_destroy_failure_rolls_back_into_live_objects) {
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    nmo_session_t *session = nmo_session_create(ctx);
+    ASSERT_NOT_NULL(session);
+    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    ASSERT_NOT_NULL(repo);
+
+    nmo_object_id_t param_id = 0;
+    create_object_or_fail(session, NMO_CID_PARAMETER, "param", &param_id);
+    nmo_parameter_state_t *state =
+        nmo_parameter_get_mutable_state(nmo_object_repository_find_by_id(repo, param_id));
+    ASSERT_NOT_NULL(state);
+    state->type_guid = CKPGUID_INT;
+    state->mode = CKPARAM_MODE_BUFFER;
+    state->has_state = true;
+    ASSERT_EQ(NMO_OK, nmo_array_alloc(&state->buffer_data, sizeof(uint8_t), sizeof(int32_t), NULL));
+    int32_t initial = 7;
+    memcpy(state->buffer_data.data, &initial, sizeof(initial));
+
+    nmo_object_id_t mesh_id = 0;
+    create_object_or_fail(session, NMO_CID_MESH, "colorless mesh", &mesh_id);
+    nmo_mesh_state_t *mesh = (nmo_mesh_state_t *)nmo_object_get_state(
+        nmo_object_repository_find_by_id(repo, mesh_id));
+    ASSERT_NOT_NULL(mesh);
+    mesh->vertices = (nmo_vertex_t *)nmo_arena_alloc(
+        nmo_session_get_arena(session), sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
+    ASSERT_NOT_NULL(mesh->vertices);
+    memset(mesh->vertices, 0, sizeof(nmo_vertex_t));
+    mesh->vertex_count = 1;
+    mesh->vertex_colors = NULL;
+    mesh->vertex_specular = NULL;
+
+    workspace_edit_scope_t edit_scope = {0};
+    nmo_workspace_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
+        ctx, session, "destroy edited parameter", &edit_scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_set_parameter_value(edit, param_id, "42"));
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_defer_destroy_objects(
+        edit, &param_id, 1,
+        NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH));
+    ASSERT_NE(NMO_OK, commit_workspace_edit_scope(&edit_scope));
+
+    nmo_object_t *param_obj = nmo_object_repository_find_by_id(repo, param_id);
+    ASSERT_NOT_NULL(param_obj);
+    state = nmo_parameter_get_mutable_state(param_obj);
+    ASSERT_NOT_NULL(state);
+    int32_t restored = 0;
+    memcpy(&restored, state->buffer_data.data, sizeof(restored));
+    ASSERT_EQ(7, restored);
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, mesh_id));
+
+    nmo_session_destroy(session);
+    nmo_context_release(ctx);
+}
+
 TEST(workspace_edit, parameterout_object_mode_commit_sets_reference) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
@@ -2462,6 +2523,7 @@ REGISTER_TEST(workspace_edit, parameter_write_creates_attribute_manager_entry_tr
 REGISTER_TEST(workspace_edit, parameter_write_writes_structured_parameter_values);
 REGISTER_TEST(workspace_edit, parameter_write_writes_enum_and_flag_parameter_values);
 REGISTER_TEST(workspace_edit, parameter_bytes_commit_zero_fills_and_rollback_restores);
+REGISTER_TEST(workspace_edit, deferred_destroy_failure_rolls_back_into_live_objects);
 REGISTER_TEST(workspace_edit, parameterout_object_mode_commit_sets_reference);
 REGISTER_TEST(workspace_edit, dataarray_object_cell_commit_and_rollback);
 REGISTER_TEST(workspace_edit, dataarray_parameter_cell_requires_matching_parameter_type);
