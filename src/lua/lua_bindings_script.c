@@ -1132,14 +1132,15 @@ static int nmo_lua_script_paths(lua_State *L)
     return 1;
 }
 
-/* script.objects_named(file, name): { { id =, class_id = }, ... } in the
-   file's order, every object so named */
+/* script.objects_named(file, name): { { id =, class_id =, class = }, ... } in
+   the file's order, every object so named (class: the class's name) */
 static int nmo_lua_script_objects_named(lua_State *L)
 {
     nmo_workspace_t *workspace = script_check_file(L, 1);
     size_t length = 0;
     const char *name = luaL_checklstring(L, 2, &length);
     nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(workspace);
     size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
     lua_newtable(L);
     for (size_t i = 0; i < count; i++) {
@@ -1149,9 +1150,15 @@ static int nmo_lua_script_objects_named(lua_State *L)
             memcmp(object_name, name, length) != 0) {
             continue;
         }
-        lua_createtable(L, 0, 2);
+        lua_createtable(L, 0, 3);
         script_set_integer(L, "id", (lua_Integer)nmo_object_get_id(object));
         script_set_integer(L, "class_id", (lua_Integer)nmo_object_get_class_id(object));
+        const char *class_name = registry != NULL
+            ? nmo_type_query_class_name_from_id(registry, nmo_object_get_class_id(object))
+            : NULL;
+        if (class_name != NULL) {
+            script_set_string(L, "class", class_name);
+        }
         lua_rawseti(L, -2, (lua_Integer)lua_rawlen(L, -2) + 1);
     }
     return 1;

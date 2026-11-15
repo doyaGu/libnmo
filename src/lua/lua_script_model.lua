@@ -368,6 +368,27 @@ function Model:walk()
     end
 end
 
+-- An object of the file named `name` (of class `class`, its name, when given),
+-- any object, not only one the scripts use: the first in the file's order,
+-- or nil. What names an object to an edit: a script's owner (e:graph), a
+-- parameter's value (e:set). Needs a model of a file (exec.model(), exec.open(),
+-- script.model(workspace)).
+function Model:object(name, class)
+    if self.file == nil then
+        error("m:object() needs a model of a file (exec.model(), script.model(workspace))", 2)
+    end
+    for _, o in ipairs(require("nmo.script").objects_named(self.file, name)) do
+        if class == nil or o.class == class then
+            local known = self.objects[o.id] or self.by_id[o.id]
+            if known ~= nil then
+                return known
+            end
+            return setmetatable({ id = o.id, name = name, class = o.class, model = self }, Object)
+        end
+    end
+    return nil
+end
+
 -- The nodes matching every criterion, in document order.
 function Model:find(criteria)
     return filter(self.nodes, criteria)
