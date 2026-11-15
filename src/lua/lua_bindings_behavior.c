@@ -2389,22 +2389,28 @@ static int nmo_lua_behavior_set_parameter_bytes(lua_State *state)
 static int nmo_lua_behavior_connect_parameter(lua_State *state)
 {
     nmo_lua_script_edit_tx_handle_data_t *handle = NULL;
-    nmo_object_id_t source_parameter_id = 0u;
+    nmo_lua_behavior_pending_ref_t source_parameter = {0};
     nmo_lua_behavior_pending_ref_t target_parameter = {0};
     nmo_status_t status = nmo_lua_behavior_check_active_edit_handle(state, 1, &handle);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid script edit handle");
     }
-    source_parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    status = nmo_lua_behavior_parse_object_ref(state, 2, false, &source_parameter);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid source parameter reference");
+    }
     status = nmo_lua_behavior_parse_object_ref(state, 3, false, &target_parameter);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid target parameter reference");
     }
+    nmo_edit_handle_ref_t source_ref =
+        nmo_lua_behavior_edit_handle_ref(&source_parameter);
     nmo_edit_handle_ref_t target_ref =
         nmo_lua_behavior_edit_handle_ref(&target_parameter);
-    status = nmo_edit_plan_add_connect_parameter(
+    status = nmo_edit_plan_add_connect_parameter_ex(
         handle->plan,
-        source_parameter_id,
+        source_parameter.id,
+        source_parameter.has_ref ? &source_ref : NULL,
         target_parameter.id,
         target_parameter.has_ref ? &target_ref : NULL);
     if (status != NMO_OK) {

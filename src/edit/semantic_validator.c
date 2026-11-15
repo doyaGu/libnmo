@@ -29,6 +29,7 @@
 #include "type/nmo_operation_system.h"
 #include "type/nmo_type_query.h"
 #include "type/nmo_type_system.h"
+#include "type/nmo_type_guids.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -734,12 +735,32 @@ static bool semantic_named_handle_matches(
     return strcmp(handle_name, expected) == 0;
 }
 
+/* k for a positional handle "prefix#k" (1-based), 0 otherwise */
+static uint32_t semantic_handle_position(const char *handle_name, const char *prefix)
+{
+    if (handle_name == NULL || prefix == NULL) {
+        return 0u;
+    }
+    size_t prefix_len = strlen(prefix);
+    if (strncmp(handle_name, prefix, prefix_len) != 0 || handle_name[prefix_len] != '#') {
+        return 0u;
+    }
+    char *end = NULL;
+    unsigned long position = strtoul(handle_name + prefix_len + 1u, &end, 10);
+    return end != NULL && *end == '\0' && position > 0u && position <= UINT32_MAX
+        ? (uint32_t)position : 0u;
+}
+
 static bool semantic_string_array_has_handle(
     const char *handle_name,
     const char *prefix,
     const char *const *names,
     uint32_t count)
 {
+    uint32_t position = semantic_handle_position(handle_name, prefix);
+    if (position != 0u) {
+        return position <= count;
+    }
     for (uint32_t i = 0u; i < count; ++i) {
         if (semantic_named_handle_matches(handle_name, prefix, names[i])) {
             return true;
@@ -754,6 +775,10 @@ static bool semantic_param_array_has_handle(
     const nmo_behavior_param_desc_t *params,
     uint32_t count)
 {
+    uint32_t position = semantic_handle_position(handle_name, prefix);
+    if (position != 0u) {
+        return position <= count;
+    }
     for (uint32_t i = 0u; i < count; ++i) {
         if (semantic_named_handle_matches(handle_name, prefix, params[i].name)) {
             return true;
@@ -771,6 +796,14 @@ static bool semantic_param_array_handle_type_guid(
 {
     if (out_type_guid == NULL) {
         return false;
+    }
+    uint32_t position = semantic_handle_position(handle_name, prefix);
+    if (position != 0u) {
+        if (position > count) {
+            return false;
+        }
+        *out_type_guid = params[position - 1u].type_guid;
+        return true;
     }
     for (uint32_t i = 0u; i < count; ++i) {
         if (semantic_named_handle_matches(handle_name, prefix, params[i].name)) {
@@ -828,6 +861,12 @@ static bool semantic_add_node_has_handle(
             proto->local_param_count)) {
         return true;
     }
+    /* a block's locals are its locals and its settings, in the block's order */
+    uint32_t local_position = semantic_handle_position(handle_name, "local_param");
+    if (local_position != 0u &&
+        local_position <= proto->local_param_count + proto->setting_count) {
+        return true;
+    }
     return false;
 }
 
@@ -839,7 +878,7 @@ static bool semantic_handle_has_prefix(const char *handle_name,
     }
     size_t prefix_len = strlen(prefix);
     return strncmp(handle_name, prefix, prefix_len) == 0 &&
-           handle_name[prefix_len] == ':';
+           (handle_name[prefix_len] == ':' || handle_name[prefix_len] == '#');
 }
 
 static bool semantic_handle_ref_is_control_endpoint(
@@ -893,6 +932,10 @@ static bool semantic_handle_ref_is_parameter(
     }
     if (ref_op->kind == NMO_EDIT_OP_ADD_PARAMETER) {
         return strcmp(handle_name, "parameter") == 0;
+    }
+    if (ref_op->kind == NMO_EDIT_OP_ADD_OPERATION) {
+        return strcmp(handle_name, "in1") == 0 || strcmp(handle_name, "in2") == 0 ||
+               strcmp(handle_name, "out") == 0;
     }
     if (ref_op->kind == NMO_EDIT_OP_ADD_NODE) {
         return strcmp(handle_name, "target") == 0 ||
@@ -969,6 +1012,12 @@ static nmo_status_t semantic_validate_handle_ref(
         }
         return semantic_add_invalid_handle_ref_risk(
             risks, risk_count, object_id);
+    }
+    /* an operation's slots, as well as the operation */
+    if (ref_op->kind == NMO_EDIT_OP_ADD_OPERATION &&
+        (strcmp(handle_name, "in1") == 0 || strcmp(handle_name, "in2") == 0 ||
+         strcmp(handle_name, "out") == 0)) {
+        return NMO_OK;
     }
 
     if (strcmp(handle_name, expected) != 0) {
@@ -1057,7 +1106,7 @@ static nmo_status_t semantic_add_parameter_type_mismatch_risk(
         return NMO_OK;
     }
     if (nmo_guid_is_null(source_guid) || nmo_guid_is_null(target_guid) ||
-        nmo_guid_equals(source_guid, target_guid)) {
+        nmo_type_guids_compatible(registry, source_guid, target_guid)) {
         return NMO_OK;
     }
     return semantic_add_risk(
@@ -1070,6 +1119,7 @@ static nmo_status_t semantic_add_parameter_type_mismatch_risk(
 }
 
 static nmo_status_t semantic_add_parameter_type_desc_mismatch_risk(
+    const nmo_type_registry_t *registry,
     const nmo_type_descriptor_t *source_type,
     const nmo_type_descriptor_t *target_type,
     nmo_behavior_semantic_risk_t **risks,
@@ -1077,7 +1127,7 @@ static nmo_status_t semantic_add_parameter_type_desc_mismatch_risk(
     nmo_object_id_t object_id)
 {
     if (source_type == NULL || target_type == NULL ||
-        nmo_guid_equals(source_type->guid, target_type->guid)) {
+        nmo_type_guids_compatible(registry, source_type->guid, target_type->guid)) {
         return NMO_OK;
     }
     return semantic_add_risk(
@@ -1089,12 +1139,120 @@ static nmo_status_t semantic_add_parameter_type_desc_mismatch_risk(
         object_id);
 }
 
+/* A handle of a block an add_node makes, as its kind and 1-based position:
+ * "input_param:B" and "input_param#3" name the same port */
+typedef struct semantic_slot {
+    const char *prefix;
+    size_t prefix_len;
+    uint32_t position;
+} semantic_slot_t;
+
+static uint32_t semantic_name_position(const char *name, const char *const *names,
+                                       const nmo_behavior_param_desc_t *params, uint32_t count)
+{
+    for (uint32_t i = 0u; i < count; ++i) {
+        const char *other = names != NULL ? names[i] : params[i].name;
+        if (other != NULL && strcmp(other, name) == 0) {
+            return i + 1u;
+        }
+    }
+    return 0u;
+}
+
+static bool semantic_handle_slot(nmo_context_t *ctx, const nmo_edit_plan_t *plan, size_t ref_index,
+                                 const char *handle, semantic_slot_t *out)
+{
+    const char *sep = handle != NULL ? strpbrk(handle, ":#") : NULL;
+    if (sep == NULL) {
+        return false;
+    }
+    out->prefix = handle;
+    out->prefix_len = (size_t)(sep - handle);
+    if (*sep == '#') {
+        out->position = (uint32_t)strtoul(sep + 1, NULL, 10);
+        return out->position != 0u;
+    }
+    const nmo_edit_op_t *ref_op = nmo_edit_plan_get(plan, ref_index);
+    const nmo_behavior_proto_t *proto =
+        ref_op != NULL && ref_op->kind == NMO_EDIT_OP_ADD_NODE && ctx != NULL
+            ? nmo_behavior_registry_find(nmo_context_get_bb_registry(ctx), ref_op->data.add_node.bb_guid)
+            : NULL;
+    if (proto == NULL) {
+        return false;
+    }
+    const char *name = sep + 1;
+    if (out->prefix_len == 5u && strncmp(handle, "input", 5u) == 0) {
+        out->position = semantic_name_position(name, proto->inputs, NULL, proto->input_count);
+    } else if (out->prefix_len == 6u && strncmp(handle, "output", 6u) == 0) {
+        out->position = semantic_name_position(name, proto->outputs, NULL, proto->output_count);
+    } else if ((out->prefix_len == 11u && strncmp(handle, "input_param", 11u) == 0) ||
+               (out->prefix_len == 18u && strncmp(handle, "input_param_source", 18u) == 0)) {
+        out->position = semantic_name_position(name, NULL, proto->input_params,
+                                               proto->input_param_count);
+    } else if (out->prefix_len == 12u && strncmp(handle, "output_param", 12u) == 0) {
+        out->position = semantic_name_position(name, NULL, proto->output_params,
+                                               proto->output_param_count);
+    } else {
+        return false;
+    }
+    return out->position != 0u;
+}
+
+static bool semantic_same_handle(nmo_context_t *ctx, const nmo_edit_plan_t *plan, size_t ref_index,
+                                 const char *a, const char *b)
+{
+    if (strcmp(a, b) == 0) {
+        return true;
+    }
+    semantic_slot_t x, y;
+    return semantic_handle_slot(ctx, plan, ref_index, a, &x) &&
+           semantic_handle_slot(ctx, plan, ref_index, b, &y) && x.prefix_len == y.prefix_len &&
+           strncmp(x.prefix, y.prefix, x.prefix_len) == 0 && x.position == y.position;
+}
+
+/* The type a set_parameter_type of the plan gives the parameter (by id, or by
+ * the same operation handle, by name or position), the last one winning */
+static bool semantic_retyped(nmo_context_t *ctx,
+                             const nmo_edit_plan_t *plan,
+                             nmo_object_id_t parameter_id,
+                             size_t ref_index,
+                             const char *handle_name,
+                             nmo_guid_t *out_type_guid)
+{
+    bool found = false;
+    size_t count = plan != NULL ? nmo_edit_plan_count(plan) : 0u;
+    for (size_t i = 0; i < count; ++i) {
+        const nmo_edit_op_t *op = nmo_edit_plan_get(plan, i);
+        if (op == NULL || op->kind != NMO_EDIT_OP_SET_PARAMETER_TYPE) {
+            continue;
+        }
+        const nmo_edit_handle_ref_t *ref = &op->data.set_type.parameter_ref;
+        bool same = handle_name != NULL
+            ? ref->has_ref && ref->operation_index == ref_index && ref->handle_name != NULL &&
+                  semantic_same_handle(ctx, plan, ref_index, ref->handle_name, handle_name)
+            : !ref->has_ref && parameter_id != 0u && op->primary_id == parameter_id;
+        if (same) {
+            *out_type_guid = op->data.set_type.type_guid;
+            found = true;
+        }
+    }
+    return found;
+}
+
+static const nmo_type_descriptor_t *semantic_type_desc_from_guid(
+    nmo_context_t *ctx,
+    nmo_guid_t type_guid);
+
 static const nmo_type_descriptor_t *semantic_parameter_type_desc(
     nmo_context_t *ctx,
+    const nmo_edit_plan_t *plan,
     nmo_object_repository_t *repo,
     nmo_object_id_t parameter_id)
 {
     nmo_guid_t type_guid = NMO_GUID_NULL;
+    if (semantic_retyped(ctx, plan, parameter_id, 0u, NULL, &type_guid)) {
+        return semantic_type_desc_from_guid(ctx, type_guid);
+    }
     const nmo_type_registry_t *registry =
         ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
     if (ctx == NULL ||
@@ -1132,6 +1290,10 @@ static const nmo_type_descriptor_t *semantic_parameter_handle_type_desc(
     const nmo_edit_op_t *ref_op = nmo_edit_plan_get(plan, ref_index);
     if (ref_op == NULL || handle_name == NULL) {
         return NULL;
+    }
+    nmo_guid_t retyped_guid = NMO_GUID_NULL;
+    if (semantic_retyped(ctx, plan, 0u, ref_index, handle_name, &retyped_guid)) {
+        return semantic_type_desc_from_guid(ctx, retyped_guid);
     }
     if (ref_op->kind == NMO_EDIT_OP_ADD_PARAMETER &&
         strcmp(handle_name, "parameter") == 0) {
@@ -1218,6 +1380,14 @@ static nmo_status_t semantic_add_operation_signature_type_risk(
         (has_in2 && in2_type == NULL) ||
         (has_out && out_type == NULL)) {
         return NMO_OK;
+    }
+    /* an input left empty is of type None, as a signature declares one it does not read */
+    const nmo_type_descriptor_t *none = nmo_type_registry_find_by_guid(type_registry, CKPGUID_NONE);
+    if (!has_in1) {
+        in1_type = none;
+    }
+    if (!has_in2) {
+        in2_type = none;
     }
 
     const nmo_operation_tree_cell_t *cell = NULL;
@@ -2093,6 +2263,37 @@ static nmo_status_t semantic_validate_set_parameter(const semantic_op_env_t *env
         registry, repo, risks, risk_count, op->primary_id);
 }
 
+/* The behavior an op adds to: an existing behavior, or the node or graph an
+ * earlier operation made */
+static nmo_status_t semantic_check_behavior_parent(const semantic_op_env_t *env,
+                                                   nmo_object_id_t behavior_id,
+                                                   const nmo_edit_handle_ref_t *ref)
+{
+    if (ref->has_ref) {
+        NMO_RETURN_IF_ERROR(semantic_validate_handle_ref(
+            env->ctx, env->plan, env->op_index, ref->operation_index, ref->handle_name,
+            env->op->primary_id, env->risks, env->risk_count));
+        const nmo_edit_op_t *ref_op = nmo_edit_plan_get(env->plan, ref->operation_index);
+        if (ref_op != NULL && ref->handle_name != NULL && strcmp(ref->handle_name, "node") == 0 &&
+            (ref_op->kind == NMO_EDIT_OP_ADD_NODE || ref_op->kind == NMO_EDIT_OP_ADD_GRAPH)) {
+            return NMO_OK;
+        }
+        return semantic_add_risk(env->risks, env->risk_count, NMO_BEHAVIOR_SEMANTIC_RISK_REJECT,
+                                 "behavior_owner_type_mismatch",
+                                 "Edit operation expects a behavior owner", env->op->primary_id);
+    }
+    NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
+        env->repo, env->risks, env->risk_count, behavior_id));
+    return semantic_add_behavior_owner_ref_risk(
+        env->registry, env->repo, env->risks, env->risk_count, behavior_id);
+}
+
+static nmo_status_t semantic_validate_add_graph(const semantic_op_env_t *env)
+{
+    return semantic_check_behavior_parent(env, env->op->data.add_node.parent_behavior_id,
+                                          &env->op->data.add_node.parent_ref);
+}
+
 static nmo_status_t semantic_validate_add_node(const semantic_op_env_t *env)
 {
     nmo_workspace_t *workspace = env->workspace;
@@ -2103,21 +2304,19 @@ static nmo_status_t semantic_validate_add_node(const semantic_op_env_t *env)
     size_t *risk_count = env->risk_count;
     const nmo_type_registry_t *registry = env->registry;
 
-    NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
-        repo, risks, risk_count,
-        op->data.add_node.parent_behavior_id));
-    NMO_RETURN_IF_ERROR(semantic_add_behavior_owner_ref_risk(
-        registry,
-        repo,
-        risks,
-        risk_count,
-        op->data.add_node.parent_behavior_id));
+    (void)repo;
+    (void)registry;
+    NMO_RETURN_IF_ERROR(semantic_check_behavior_parent(
+        env, op->data.add_node.parent_behavior_id, &op->data.add_node.parent_ref));
     NMO_RETURN_IF_ERROR(semantic_add_building_block_risk(
         ctx,
         risks,
         risk_count,
         op->data.add_node.parent_behavior_id,
         op->data.add_node.bb_guid));
+    if (op->data.add_node.has_options && op->data.add_node.options.no_defaults) {
+        return NMO_OK; /* no default values to find in the managers */
+    }
     return semantic_add_manager_default_risks(
         workspace,
         ctx,
@@ -2161,10 +2360,12 @@ static nmo_status_t semantic_validate_add_io(const semantic_op_env_t *env)
     size_t *risk_count = env->risk_count;
     const nmo_type_registry_t *registry = env->registry;
 
-    NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
-        repo, risks, risk_count, op->data.add_io.behavior_id));
-    return semantic_add_behavior_owner_ref_risk(
-        registry, repo, risks, risk_count, op->data.add_io.behavior_id);
+    (void)repo;
+    (void)risks;
+    (void)risk_count;
+    (void)registry;
+    return semantic_check_behavior_parent(env, op->data.add_io.behavior_id,
+                                          &op->data.add_io.behavior_ref);
 }
 
 static nmo_status_t semantic_validate_rename_io(const semantic_op_env_t *env)
@@ -2189,6 +2390,14 @@ static nmo_status_t semantic_validate_remove_io(const semantic_op_env_t *env)
     size_t *risk_count = env->risk_count;
     const nmo_type_registry_t *registry = env->registry;
 
+    if (op->data.remove_io.io_ref.has_ref) {
+        NMO_RETURN_IF_ERROR(semantic_validate_handle_ref(
+            env->ctx, env->plan, env->op_index, op->data.remove_io.io_ref.operation_index,
+            op->data.remove_io.io_ref.handle_name, op->primary_id, risks, risk_count));
+        return semantic_add_control_handle_ref_risk(
+            env->plan, op->data.remove_io.io_ref.operation_index,
+            op->data.remove_io.io_ref.handle_name, op->primary_id, risks, risk_count);
+    }
     NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
         repo, risks, risk_count, op->data.remove_io.io_id));
     return semantic_add_behavior_io_ref_risk(
@@ -2206,14 +2415,8 @@ static nmo_status_t semantic_validate_add_behavior_link(const semantic_op_env_t 
     size_t *risk_count = env->risk_count;
     const nmo_type_registry_t *registry = env->registry;
 
-    NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
-        repo, risks, risk_count, op->data.add_link.parent_behavior_id));
-    NMO_RETURN_IF_ERROR(semantic_add_behavior_owner_ref_risk(
-        registry,
-        repo,
-        risks,
-        risk_count,
-        op->data.add_link.parent_behavior_id));
+    NMO_RETURN_IF_ERROR(semantic_check_behavior_parent(
+        env, op->data.add_link.parent_behavior_id, &op->data.add_link.parent_ref));
     if (!op->data.add_link.from_io_ref.has_ref) {
         NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
             repo, risks, risk_count, op->data.add_link.from_io_id));
@@ -2432,8 +2635,91 @@ static nmo_status_t semantic_validate_add_parameter(const semantic_op_env_t *env
         op->data.add_parameter.owner_behavior_id);
 }
 
+/* The class of a parameter an op names by id or by a handle of an earlier
+ * operation; 0 when not known */
+static nmo_class_id_t semantic_parameter_class(const semantic_op_env_t *env,
+                                               nmo_object_id_t id,
+                                               const nmo_edit_handle_ref_t *ref)
+{
+    if (!ref->has_ref) {
+        nmo_object_t *object = env->repo != NULL && id != 0u
+            ? nmo_object_repository_find_by_id(env->repo, id)
+            : NULL;
+        return object != NULL ? nmo_object_get_class_id(object) : 0;
+    }
+    const nmo_edit_op_t *ref_op = nmo_edit_plan_get(env->plan, ref->operation_index);
+    const char *handle = ref->handle_name;
+    if (ref_op == NULL || handle == NULL) {
+        return 0;
+    }
+    if (ref_op->kind == NMO_EDIT_OP_ADD_PARAMETER && strcmp(handle, "parameter") == 0) {
+        switch (ref_op->data.add_parameter.kind) {
+        case NMO_SCRIPT_EDIT_PARAM_IN:
+            return NMO_CID_PARAMETERIN;
+        case NMO_SCRIPT_EDIT_PARAM_OUT:
+            return NMO_CID_PARAMETEROUT;
+        default:
+            return NMO_CID_PARAMETERLOCAL;
+        }
+    }
+    if (ref_op->kind == NMO_EDIT_OP_ADD_NODE) {
+        if (semantic_handle_has_prefix(handle, "output_param")) {
+            return NMO_CID_PARAMETEROUT;
+        }
+        if (semantic_handle_has_prefix(handle, "local_param")) {
+            return NMO_CID_PARAMETERLOCAL;
+        }
+        return NMO_CID_PARAMETERIN;
+    }
+    if (ref_op->kind == NMO_EDIT_OP_ADD_OPERATION) {
+        return strcmp(handle, "out") == 0 ? NMO_CID_PARAMETEROUT : NMO_CID_PARAMETERIN;
+    }
+    return 0;
+}
+
+/* connect_parameter of an output into a local or an output: a write (a
+ * destination of the output), of any type */
+static bool semantic_connect_is_write(const semantic_op_env_t *env)
+{
+    const nmo_edit_op_t *op = env->op;
+    nmo_class_id_t source = semantic_parameter_class(
+        env, op->data.connect_parameter.source_parameter_id,
+        &op->data.connect_parameter.source_parameter_ref);
+    nmo_class_id_t target = semantic_parameter_class(
+        env, op->data.connect_parameter.target_parameter_id,
+        &op->data.connect_parameter.target_parameter_ref);
+    return source == NMO_CID_PARAMETEROUT &&
+           (target == NMO_CID_PARAMETERLOCAL || target == NMO_CID_PARAMETEROUT);
+}
+
+static nmo_status_t semantic_validate_parameter_end(const semantic_op_env_t *env,
+                                                    nmo_object_id_t id,
+                                                    const nmo_edit_handle_ref_t *ref)
+{
+    if (ref->has_ref) {
+        NMO_RETURN_IF_ERROR(semantic_validate_handle_ref(
+            env->ctx, env->plan, env->op_index, ref->operation_index, ref->handle_name,
+            env->op->primary_id, env->risks, env->risk_count));
+        return semantic_add_parameter_handle_ref_risk(
+            env->plan, ref->operation_index, ref->handle_name, env->op->primary_id, env->risks,
+            env->risk_count);
+    }
+    NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(env->repo, env->risks, env->risk_count, id));
+    return semantic_add_parameter_object_ref_risk(env->registry, env->repo, env->risks,
+                                                  env->risk_count, id);
+}
+
 static nmo_status_t semantic_validate_connect_parameter(const semantic_op_env_t *env)
 {
+    if (semantic_connect_is_write(env)) {
+        NMO_RETURN_IF_ERROR(semantic_validate_parameter_end(
+            env, env->op->data.connect_parameter.source_parameter_id,
+            &env->op->data.connect_parameter.source_parameter_ref));
+        return semantic_validate_parameter_end(
+            env, env->op->data.connect_parameter.target_parameter_id,
+            &env->op->data.connect_parameter.target_parameter_ref);
+    }
+
     nmo_context_t *ctx = env->ctx;
     nmo_object_repository_t *repo = env->repo;
     const nmo_edit_plan_t *plan = env->plan;
@@ -2492,9 +2778,8 @@ static nmo_status_t semantic_validate_connect_parameter(const semantic_op_env_t 
             risks,
             risk_count));
         return semantic_add_parameter_type_desc_mismatch_risk(
-            semantic_parameter_type_desc(
-                ctx,
-                repo,
+            registry,
+            semantic_parameter_type_desc(ctx, plan, repo,
                 op->data.connect_parameter.source_parameter_id),
             semantic_parameter_handle_type_desc(
                 ctx,
@@ -2531,6 +2816,12 @@ static nmo_status_t semantic_validate_disconnect_parameter(const semantic_op_env
     size_t *risk_count = env->risk_count;
     const nmo_type_registry_t *registry = env->registry;
 
+    if (op->data.disconnect_parameter.target_parameter_ref.has_ref) {
+        return semantic_add_parameter_handle_ref_risk(
+            env->plan, op->data.disconnect_parameter.target_parameter_ref.operation_index,
+            op->data.disconnect_parameter.target_parameter_ref.handle_name, op->primary_id, risks,
+            risk_count);
+    }
     NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
         repo, risks, risk_count,
         op->data.disconnect_parameter.target_parameter_id));
@@ -2550,12 +2841,12 @@ static nmo_status_t semantic_validate_remove_parameter(const semantic_op_env_t *
     size_t *risk_count = env->risk_count;
     const nmo_type_registry_t *registry = env->registry;
 
-    NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
-        repo, risks, risk_count,
-        op->data.remove_parameter.parameter_id));
-    return semantic_add_parameter_object_ref_risk(
-        registry, repo, risks, risk_count,
-        op->data.remove_parameter.parameter_id);
+    (void)repo;
+    (void)risks;
+    (void)risk_count;
+    (void)registry;
+    return semantic_validate_parameter_end(env, op->data.remove_parameter.parameter_id,
+                                           &op->data.remove_parameter.parameter_ref);
 }
 
 static nmo_status_t semantic_validate_add_operation(const semantic_op_env_t *env)
@@ -2576,15 +2867,8 @@ static nmo_status_t semantic_validate_add_operation(const semantic_op_env_t *env
     bool has_in2 = false;
     bool has_out = false;
 
-    NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(
-        repo, risks, risk_count,
-        op->data.add_operation.parent_behavior_id));
-    NMO_RETURN_IF_ERROR(semantic_add_behavior_owner_ref_risk(
-        registry,
-        repo,
-        risks,
-        risk_count,
-        op->data.add_operation.parent_behavior_id));
+    NMO_RETURN_IF_ERROR(semantic_check_behavior_parent(
+        env, op->data.add_operation.parent_behavior_id, &op->data.add_operation.parent_ref));
     if (op->data.add_operation.in1_parameter_ref.has_ref) {
         NMO_RETURN_IF_ERROR(semantic_validate_handle_ref(
             ctx,
@@ -2615,8 +2899,7 @@ static nmo_status_t semantic_validate_add_operation(const semantic_op_env_t *env
         NMO_RETURN_IF_ERROR(semantic_add_parameter_object_ref_risk(
             registry, repo, risks, risk_count,
             op->data.add_operation.in1_parameter_id));
-        in1_type = semantic_parameter_type_desc(
-            ctx, repo, op->data.add_operation.in1_parameter_id);
+        in1_type = semantic_parameter_type_desc(ctx, plan, repo, op->data.add_operation.in1_parameter_id);
         has_in1 = op->data.add_operation.in1_parameter_id != 0u;
     }
     if (op->data.add_operation.in2_parameter_ref.has_ref) {
@@ -2649,8 +2932,7 @@ static nmo_status_t semantic_validate_add_operation(const semantic_op_env_t *env
         NMO_RETURN_IF_ERROR(semantic_add_parameter_object_ref_risk(
             registry, repo, risks, risk_count,
             op->data.add_operation.in2_parameter_id));
-        in2_type = semantic_parameter_type_desc(
-            ctx, repo, op->data.add_operation.in2_parameter_id);
+        in2_type = semantic_parameter_type_desc(ctx, plan, repo, op->data.add_operation.in2_parameter_id);
         has_in2 = op->data.add_operation.in2_parameter_id != 0u;
     }
     if (op->data.add_operation.out_parameter_ref.has_ref) {
@@ -2683,9 +2965,12 @@ static nmo_status_t semantic_validate_add_operation(const semantic_op_env_t *env
         NMO_RETURN_IF_ERROR(semantic_add_parameter_object_ref_risk(
             registry, repo, risks, risk_count,
             op->data.add_operation.out_parameter_id));
-        out_type = semantic_parameter_type_desc(
-            ctx, repo, op->data.add_operation.out_parameter_id);
+        out_type = semantic_parameter_type_desc(ctx, plan, repo, op->data.add_operation.out_parameter_id);
         has_out = op->data.add_operation.out_parameter_id != 0u;
+    }
+    if (!nmo_guid_is_null(op->data.add_operation.result_type_guid)) {
+        out_type = semantic_type_desc_from_guid(ctx, op->data.add_operation.result_type_guid);
+        has_out = true;
     }
     return semantic_add_operation_signature_type_risk(
         ctx,
@@ -2770,8 +3055,7 @@ static nmo_status_t semantic_validate_rewire_operation(const semantic_op_env_t *
             NMO_RETURN_IF_ERROR(semantic_add_parameter_object_ref_risk(
                 registry, repo, risks, risk_count,
                 op->data.rewire_operation.in1_parameter_id));
-            in1_type = semantic_parameter_type_desc(
-                ctx, repo, op->data.rewire_operation.in1_parameter_id);
+            in1_type = semantic_parameter_type_desc(ctx, plan, repo, op->data.rewire_operation.in1_parameter_id);
             has_in1 = op->data.rewire_operation.in1_parameter_id != 0u;
         }
     } else {
@@ -2785,8 +3069,7 @@ static nmo_status_t semantic_validate_rewire_operation(const semantic_op_env_t *
             risks,
             risk_count,
             existing_in1_id));
-        in1_type = semantic_parameter_type_desc(
-            ctx, repo, existing_in1_id);
+        in1_type = semantic_parameter_type_desc(ctx, plan, repo, existing_in1_id);
         has_in1 = existing_in1_id != 0u;
     }
 
@@ -2822,8 +3105,7 @@ static nmo_status_t semantic_validate_rewire_operation(const semantic_op_env_t *
             NMO_RETURN_IF_ERROR(semantic_add_parameter_object_ref_risk(
                 registry, repo, risks, risk_count,
                 op->data.rewire_operation.in2_parameter_id));
-            in2_type = semantic_parameter_type_desc(
-                ctx, repo, op->data.rewire_operation.in2_parameter_id);
+            in2_type = semantic_parameter_type_desc(ctx, plan, repo, op->data.rewire_operation.in2_parameter_id);
             has_in2 = op->data.rewire_operation.in2_parameter_id != 0u;
         }
     } else {
@@ -2837,8 +3119,7 @@ static nmo_status_t semantic_validate_rewire_operation(const semantic_op_env_t *
             risks,
             risk_count,
             existing_in2_id));
-        in2_type = semantic_parameter_type_desc(
-            ctx, repo, existing_in2_id);
+        in2_type = semantic_parameter_type_desc(ctx, plan, repo, existing_in2_id);
         has_in2 = existing_in2_id != 0u;
     }
 
@@ -2874,8 +3155,7 @@ static nmo_status_t semantic_validate_rewire_operation(const semantic_op_env_t *
             NMO_RETURN_IF_ERROR(semantic_add_parameter_object_ref_risk(
                 registry, repo, risks, risk_count,
                 op->data.rewire_operation.out_parameter_id));
-            out_type = semantic_parameter_type_desc(
-                ctx, repo, op->data.rewire_operation.out_parameter_id);
+            out_type = semantic_parameter_type_desc(ctx, plan, repo, op->data.rewire_operation.out_parameter_id);
             has_out = op->data.rewire_operation.out_parameter_id != 0u;
         }
     } else {
@@ -2889,8 +3169,7 @@ static nmo_status_t semantic_validate_rewire_operation(const semantic_op_env_t *
             risks,
             risk_count,
             existing_out_id));
-        out_type = semantic_parameter_type_desc(
-            ctx, repo, existing_out_id);
+        out_type = semantic_parameter_type_desc(ctx, plan, repo, existing_out_id);
         has_out = existing_out_id != 0u;
     }
 
@@ -3042,6 +3321,26 @@ static nmo_status_t semantic_validate_basic_edit_op(
         return semantic_validate_set_parameter(&env);
     case NMO_EDIT_OP_ADD_NODE:
         return semantic_validate_add_node(&env);
+    case NMO_EDIT_OP_ADD_GRAPH:
+        return semantic_validate_add_graph(&env);
+    case NMO_EDIT_OP_COPY_PARAMETER_VALUE:
+        NMO_RETURN_IF_ERROR(semantic_validate_parameter_end(
+            &env, op->primary_id, &op->data.copy_value.target_ref));
+        return semantic_validate_parameter_end(&env, op->data.copy_value.source_id,
+                                               &op->data.copy_value.source_ref);
+    case NMO_EDIT_OP_COPY_ATTRIBUTES:
+    case NMO_EDIT_OP_COPY_INTERFACE:
+        /* a behavior or an input: its kind is checked when the step runs */
+        if (op->data.copy_value.target_ref.has_ref) {
+            NMO_RETURN_IF_ERROR(semantic_validate_handle_ref(
+                ctx, plan, env.op_index, op->data.copy_value.target_ref.operation_index,
+                op->data.copy_value.target_ref.handle_name, op->primary_id, risks, risk_count));
+        } else {
+            NMO_RETURN_IF_ERROR(semantic_add_missing_ref_risk(repo, risks, risk_count,
+                                                              op->primary_id));
+        }
+        return semantic_add_missing_ref_risk(repo, risks, risk_count,
+                                             op->data.copy_value.source_id);
     case NMO_EDIT_OP_REMOVE_NODE:
         return semantic_validate_remove_node(&env);
     case NMO_EDIT_OP_ADD_IO:
@@ -3080,6 +3379,12 @@ static nmo_status_t semantic_validate_basic_edit_op(
         return NMO_OK;
     case NMO_EDIT_OP_REPLACE_BB:
         return semantic_validate_replace_bb(&env);
+    case NMO_EDIT_OP_SET_PARAMETER_TYPE:
+        return op->data.set_type.parameter_ref.has_ref
+            ? semantic_add_parameter_handle_ref_risk(
+                  plan, op->data.set_type.parameter_ref.operation_index,
+                  op->data.set_type.parameter_ref.handle_name, op->primary_id, risks, risk_count)
+            : NMO_OK;
     default:
         return NMO_OK;
     }

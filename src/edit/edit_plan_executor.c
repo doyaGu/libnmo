@@ -184,6 +184,27 @@ static nmo_status_t edit_apply_set_parameter_value(const edit_apply_env_t *env)
     return write_rc;
 }
 
+static nmo_status_t edit_apply_set_parameter_type(const edit_apply_env_t *env)
+{
+    const nmo_edit_op_t *op = env->op;
+    nmo_object_id_t parameter_id = op->primary_id;
+    edit_executor_handle_slot_t parameter_slot = {
+        .ref = &op->data.set_type.parameter_ref,
+        .id = &parameter_id,
+        .diagnostic_code = "handle_not_found",
+        .diagnostic_message = "Referenced edit operation handle was not found",
+        .resolve_input_parameter_source = false, /* the input itself */
+        .source_requires_ref = false,
+    };
+    NMO_RETURN_IF_ERROR(edit_executor_resolve_handle_slots(
+        env->tx, env->report, &parameter_slot, 1u, env->out_diagnostic_code,
+        env->out_diagnostic_message));
+    if (env->out_result_id != NULL) {
+        *env->out_result_id = parameter_id;
+    }
+    return nmo_script_edit_set_parameter_type(env->tx, parameter_id, op->data.set_type.type_guid);
+}
+
 static nmo_status_t edit_apply_set_parameter_bytes(const edit_apply_env_t *env)
 {
     nmo_script_edit_tx_t *tx = env->tx;
@@ -222,21 +243,73 @@ static nmo_status_t edit_apply_set_parameter_bytes(const edit_apply_env_t *env)
         op->data.set_bytes.has_options ? &op->data.set_bytes.options : NULL);
 }
 
+/* The id of the object an op names by id or by a handle of an earlier operation */
+static nmo_status_t edit_apply_resolve_ref(const edit_apply_env_t *env,
+                                                nmo_object_id_t id,
+                                                const nmo_edit_handle_ref_t *ref,
+                                                nmo_object_id_t *out_id)
+{
+    *out_id = id;
+    edit_executor_handle_slot_t slot = {
+        .ref = ref,
+        .id = out_id,
+        .diagnostic_code = "handle_not_found",
+        .diagnostic_message = "Referenced edit operation handle was not found",
+    };
+    return edit_executor_resolve_handle_slots(env->tx, env->report, &slot, 1u,
+                                              env->out_diagnostic_code,
+                                              env->out_diagnostic_message);
+}
+
+static nmo_status_t edit_apply_copy_parameter_value(const edit_apply_env_t *env)
+{
+    const nmo_edit_op_t *op = env->op;
+    nmo_object_id_t target_id = 0, source_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(env, op->primary_id, &op->data.copy_value.target_ref,
+                                               &target_id));
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(env, op->data.copy_value.source_id,
+                                               &op->data.copy_value.source_ref, &source_id));
+    if (env->out_result_id != NULL) {
+        *env->out_result_id = target_id;
+    }
+    if (op->kind == NMO_EDIT_OP_COPY_INTERFACE) {
+        return nmo_script_edit_copy_interface(env->tx, target_id, source_id);
+    }
+    return op->kind == NMO_EDIT_OP_COPY_ATTRIBUTES
+        ? nmo_script_edit_copy_attributes(env->tx, target_id, source_id)
+        : nmo_script_edit_copy_parameter_value(env->tx, target_id, source_id);
+}
+
+static nmo_status_t edit_apply_add_graph(const edit_apply_env_t *env)
+{
+    const nmo_edit_op_t *op = env->op;
+    nmo_object_id_t parent_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(
+        env, op->data.add_node.parent_behavior_id, &op->data.add_node.parent_ref, &parent_id));
+    return nmo_script_edit_add_graph(env->tx, parent_id, op->data.add_node.name,
+                                     env->out_result_id);
+}
+
 static nmo_status_t edit_apply_add_node(const edit_apply_env_t *env)
 {
     nmo_script_edit_tx_t *tx = env->tx;
     const nmo_edit_op_t *op = env->op;
     nmo_object_id_t *out_result_id = env->out_result_id;
+    nmo_object_id_t parent_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(
+        env, op->data.add_node.parent_behavior_id, &op->data.add_node.parent_ref, &parent_id));
 
     return nmo_script_edit_add_node_ex(
         tx,
-        op->data.add_node.parent_behavior_id,
+        parent_id,
         op->data.add_node.bb_guid,
         op->data.add_node.name,
         op->data.add_node.has_options
             ? &(nmo_script_edit_add_node_options_t){
                   .manager_entry =
                       op->data.add_node.options.manager_entry,
+                  .no_defaults = op->data.add_node.options.no_defaults,
+                  .plain_settings = op->data.add_node.options.plain_settings,
               }
             : NULL,
         out_result_id);
@@ -275,10 +348,13 @@ static nmo_status_t edit_apply_add_io(const edit_apply_env_t *env)
     nmo_script_edit_tx_t *tx = env->tx;
     const nmo_edit_op_t *op = env->op;
     nmo_object_id_t *out_result_id = env->out_result_id;
+    nmo_object_id_t behavior_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(
+        env, op->data.add_io.behavior_id, &op->data.add_io.behavior_ref, &behavior_id));
 
     return nmo_script_edit_add_io(
         tx,
-        op->data.add_io.behavior_id,
+        behavior_id,
         op->data.add_io.kind,
         op->data.add_io.name,
         out_result_id);
@@ -300,17 +376,20 @@ static nmo_status_t edit_apply_remove_io(const edit_apply_env_t *env)
     nmo_script_edit_tx_t *tx = env->tx;
     const nmo_edit_op_t *op = env->op;
     nmo_edit_report_t *report = env->report;
+    nmo_object_id_t io_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(
+        env, op->data.remove_io.io_id, &op->data.remove_io.io_ref, &io_id));
 
     if (op->data.remove_io.detach_links) {
         NMO_RETURN_IF_ERROR(edit_report_note_io_detach_impacts(
             tx,
             report,
             NMO_EDIT_OP_REMOVE_IO,
-            op->data.remove_io.io_id));
+            io_id));
     }
     return nmo_script_edit_remove_io(
         tx,
-        op->data.remove_io.io_id,
+        io_id,
         op->data.remove_io.detach_links);
 }
 
@@ -348,9 +427,12 @@ static nmo_status_t edit_apply_add_behavior_link(const edit_apply_env_t *env)
         sizeof(slots) / sizeof(slots[0]),
         out_diagnostic_code,
         out_diagnostic_message));
+    nmo_object_id_t parent_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(
+        env, op->data.add_link.parent_behavior_id, &op->data.add_link.parent_ref, &parent_id));
     nmo_status_t rc = nmo_script_edit_add_behavior_link(
         tx,
-        op->data.add_link.parent_behavior_id,
+        parent_id,
         from_io_id,
         to_io_id,
         op->data.add_link.activation_delay,
@@ -634,42 +716,53 @@ static nmo_status_t edit_apply_disconnect_parameter(const edit_apply_env_t *env)
     nmo_script_edit_tx_t *tx = env->tx;
     const nmo_edit_op_t *op = env->op;
     nmo_edit_report_t *report = env->report;
+    nmo_object_id_t target_id = op->data.disconnect_parameter.target_parameter_id;
+    edit_executor_handle_slot_t target_slot = {
+        .ref = &op->data.disconnect_parameter.target_parameter_ref,
+        .id = &target_id,
+        .diagnostic_code = "handle_not_found",
+        .diagnostic_message = "Referenced edit operation handle was not found",
+        .resolve_input_parameter_source = false, /* the input itself */
+        .source_requires_ref = false,
+    };
+    NMO_RETURN_IF_ERROR(edit_executor_resolve_handle_slots(
+        tx, report, &target_slot, 1u, env->out_diagnostic_code, env->out_diagnostic_message));
 
     nmo_object_id_t old_source_parameter_id =
         edit_plan_get_parameterin_source(
             tx,
-            op->data.disconnect_parameter.target_parameter_id);
+            target_id);
     nmo_status_t rc = nmo_script_edit_disconnect_parameter(
         tx,
-        op->data.disconnect_parameter.target_parameter_id);
+        target_id);
     if (rc != NMO_OK) {
         return rc;
     }
     nmo_object_id_t after_source_parameter_id =
         edit_plan_get_parameterin_source(
             tx,
-            op->data.disconnect_parameter.target_parameter_id);
+            target_id);
     NMO_RETURN_IF_ERROR(nmo_edit_report_add_changed_object(
         report,
-        op->data.disconnect_parameter.target_parameter_id,
+        target_id,
         NMO_EDIT_OP_DISCONNECT_PARAMETER,
         "primary"));
     edit_report_set_parameter_edge_before(
         report->changed_objects,
         report->changed_object_count,
-        op->data.disconnect_parameter.target_parameter_id,
+        target_id,
         NMO_EDIT_OP_DISCONNECT_PARAMETER,
         "primary",
         old_source_parameter_id,
-        op->data.disconnect_parameter.target_parameter_id);
+        target_id);
     edit_report_set_parameter_edge_after(
         report->changed_objects,
         report->changed_object_count,
-        op->data.disconnect_parameter.target_parameter_id,
+        target_id,
         NMO_EDIT_OP_DISCONNECT_PARAMETER,
         "primary",
         after_source_parameter_id,
-        op->data.disconnect_parameter.target_parameter_id);
+        target_id);
     return edit_report_note_parameter_edge_source(
         report,
         NMO_EDIT_OP_DISCONNECT_PARAMETER,
@@ -681,19 +774,23 @@ static nmo_status_t edit_apply_remove_parameter(const edit_apply_env_t *env)
     nmo_script_edit_tx_t *tx = env->tx;
     const nmo_edit_op_t *op = env->op;
     nmo_edit_report_t *report = env->report;
+    nmo_object_id_t parameter_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(
+        env, op->data.remove_parameter.parameter_id, &op->data.remove_parameter.parameter_ref,
+        &parameter_id));
 
     nmo_object_id_t old_source_parameter_id =
         edit_plan_get_parameterin_source(
             tx,
-            op->data.remove_parameter.parameter_id);
+            parameter_id);
     NMO_RETURN_IF_ERROR(edit_report_note_parameter_detach_impacts(
         tx,
         report,
         NMO_EDIT_OP_REMOVE_PARAMETER,
-        op->data.remove_parameter.parameter_id));
+        parameter_id));
     nmo_status_t rc = nmo_script_edit_remove_parameter(
         tx,
-        op->data.remove_parameter.parameter_id,
+        parameter_id,
         op->data.remove_parameter.detach);
     if (rc != NMO_OK) {
         return rc;
@@ -749,10 +846,17 @@ static nmo_status_t edit_apply_add_operation(const edit_apply_env_t *env)
         sizeof(slots) / sizeof(slots[0]),
         out_diagnostic_code,
         out_diagnostic_message));
-    nmo_status_t rc = nmo_script_edit_add_operation(
+    nmo_object_id_t parent_id = 0;
+    NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(
+        env, op->data.add_operation.parent_behavior_id, &op->data.add_operation.parent_ref,
+        &parent_id));
+    nmo_status_t rc = nmo_script_edit_add_operation_ex(
         tx,
-        op->data.add_operation.parent_behavior_id,
+        parent_id,
         op->data.add_operation.operation_guid,
+        op->data.add_operation.result_type_guid,
+        op->data.add_operation.in1_type_guid,
+        op->data.add_operation.in2_type_guid,
         in1_parameter_id,
         in2_parameter_id,
         out_parameter_id,
@@ -1144,8 +1248,16 @@ static nmo_status_t edit_executor_apply_op(
         return edit_apply_set_parameter_value(&env);
     case NMO_EDIT_OP_SET_PARAMETER_BYTES:
         return edit_apply_set_parameter_bytes(&env);
+    case NMO_EDIT_OP_SET_PARAMETER_TYPE:
+        return edit_apply_set_parameter_type(&env);
     case NMO_EDIT_OP_ADD_NODE:
         return edit_apply_add_node(&env);
+    case NMO_EDIT_OP_ADD_GRAPH:
+        return edit_apply_add_graph(&env);
+    case NMO_EDIT_OP_COPY_PARAMETER_VALUE:
+    case NMO_EDIT_OP_COPY_ATTRIBUTES:
+    case NMO_EDIT_OP_COPY_INTERFACE:
+        return edit_apply_copy_parameter_value(&env);
     case NMO_EDIT_OP_REMOVE_NODE:
         return edit_apply_remove_node(&env);
     case NMO_EDIT_OP_ADD_IO:
@@ -1211,6 +1323,7 @@ static nmo_object_id_t edit_op_changed_id(const nmo_edit_op_t *op)
 {
     switch (op->kind) {
     case NMO_EDIT_OP_ADD_NODE:
+    case NMO_EDIT_OP_ADD_GRAPH:
         return op->data.add_node.parent_behavior_id;
     case NMO_EDIT_OP_REMOVE_NODE:
         return op->data.remove_node.parent_behavior_id;
@@ -1286,6 +1399,8 @@ static nmo_status_t edit_executor_validate_semantics(
     nmo_status_t rc = nmo_semantic_validate_edit_plan(
         nmo_script_edit_workspace(tx), plan, &risks, &risk_count);
     if (rc != NMO_OK) {
+        /* the report says why the plan was rejected */
+        (void)nmo_edit_report_merge_semantic_risks(report, risks, risk_count);
         nmo_semantic_risks_free(risks);
         if (allow_rewrite_analysis_failure &&
             (rc == NMO_ERR_INVALID_STATE || rc == NMO_ERR_NOT_FOUND ||

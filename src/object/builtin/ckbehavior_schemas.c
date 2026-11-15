@@ -1229,6 +1229,24 @@ static nmo_status_t nmo_behavior_serialize_internal(
             if (result != NMO_OK) return result;
             result = nmo_chunk_write_sub_chunk(out_chunk, interface_out);
             if (result != NMO_OK) return result;
+        } else if (in_state->interface_chunk && in_state->interface_ids_are_runtime &&
+                   out_chunk->file_context != NULL &&
+                   out_chunk->file_context->runtime_to_file != NULL) {
+            /* A layout naming runtime ids (an edit made it): written naming
+               file indices, as a chunk of the file */
+            nmo_arena_t *temp_arena = (ser_ctx && ser_ctx->scratch)
+                ? ser_ctx->scratch : out_chunk->arena;
+            nmo_chunk_t *layout = nmo_chunk_clone(in_state->interface_chunk, temp_arena);
+            if (!layout) {
+                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                                 "Cannot copy InterfaceChunk for output");
+            }
+            result = nmo_chunk_remap_object_ids(layout, out_chunk->file_context->runtime_to_file);
+            if (result != NMO_OK) return result;
+            nmo_chunk_set_file_context(layout, NULL);
+            layout->chunk_options |= NMO_CHUNK_OPTION_FILE;
+            result = nmo_chunk_write_sub_chunk(out_chunk, layout);
+            if (result != NMO_OK) return result;
         } else if (in_state->interface_chunk) {
             /* Building blocks skip interface parsing -- fall back to raw chunk */
             result = nmo_chunk_write_sub_chunk(out_chunk, in_state->interface_chunk);
@@ -1939,8 +1957,10 @@ nmo_status_t nmo_behavior_parse_all_interfaces_ex(
             continue;
         }
 
+        /* an edit's layout names runtime ids already (interface_ids_are_runtime) */
         lookup_ctx.prefer_runtime_ids =
-            (nmo_chunk_get_file_context(state->interface_chunk) != NULL);
+            (nmo_chunk_get_file_context(state->interface_chunk) != NULL) ||
+            state->interface_ids_are_runtime;
         nmo_status_t st = nmo_interface_chunk_parse(
             state->interface_chunk, arena, &ctx, idata);
         if (st == NMO_OK &&
@@ -1950,7 +1970,7 @@ nmo_status_t nmo_behavior_parse_all_interfaces_ex(
                                "InterfaceChunk script behavior ID does not match selected ID space");
             st = NMO_ERR_INVALID_FORMAT;
         }
-        if (st != NMO_OK &&
+        if (st != NMO_OK && !state->interface_ids_are_runtime &&
             nmo_chunk_get_file_context(state->interface_chunk) != NULL) {
             nmo_chunk_set_file_context(state->interface_chunk, NULL);
             lookup_ctx.prefer_runtime_ids = false;

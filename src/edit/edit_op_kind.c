@@ -39,6 +39,11 @@ static const nmo_edit_op_kind_descriptor_t EDIT_OP_KINDS[] = {
     {NMO_EDIT_OP_SET_DATA_CELL, "set_data_cell", NULL},
     {NMO_EDIT_OP_FOLD, "fold", NULL},
     {NMO_EDIT_OP_REPLACE_BB, "replace_bb", NULL},
+    {NMO_EDIT_OP_SET_PARAMETER_TYPE, "set_parameter_type", NULL},
+    {NMO_EDIT_OP_ADD_GRAPH, "add_graph", "node"},
+    {NMO_EDIT_OP_COPY_PARAMETER_VALUE, "copy_parameter_value", NULL},
+    {NMO_EDIT_OP_COPY_ATTRIBUTES, "copy_attributes", NULL},
+    {NMO_EDIT_OP_COPY_INTERFACE, "copy_interface", NULL},
 };
 
 static const nmo_edit_op_kind_descriptor_t *edit_op_kind_find(

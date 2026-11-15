@@ -255,10 +255,13 @@ nmo_status_t nmo_virtools_load_param_types(nmo_type_registry_t *registry, const 
             const nmo_guid_t derived_from = get_guid(item, "derived_from");
             /* Nor the engine's name for a class ("3D Entity" for CK3dEntity),
                which class id values are written with. */
+            /* Nor, for the other types, the engine's name ("Integer" for int), by which
+               scripts name them; a name another type has already stays that type's. */
             const char *engine_name = get_str(item, "name");
-            if (existing != NULL && existing->class_id != 0 &&
-                engine_name != NULL && engine_name[0] != '\0' &&
-                (existing->name == NULL || strcmp(engine_name, existing->name) != 0)) {
+            if (existing != NULL && engine_name != NULL && engine_name[0] != '\0' &&
+                (existing->name == NULL || strcmp(engine_name, existing->name) != 0) &&
+                (existing->class_id != 0 ||
+                 nmo_type_registry_find_by_name(registry, engine_name) == NULL)) {
                 (void)nmo_type_registry_add_name_alias(registry, existing_id, engine_name);
             }
             const char *cat = get_str(item, "category");

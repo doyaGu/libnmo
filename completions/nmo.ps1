@@ -241,7 +241,7 @@ $_nmo_action_flags = @{
     'script/x/' = @(@{ Name = '--messages'; Desc = 'Only messages' }, @{ Name = '--arrays'; Desc = 'Only data arrays' }, @{ Name = '--scripts'; Desc = 'Only script activation' }, @{ Name = '--name'; Desc = 'Only keys whose name matches the wildcard pattern' })
     'script/analyze/' = @(@{ Name = '--list'; Desc = 'List the bundled analyses' })
     'script/a/' = @(@{ Name = '--list'; Desc = 'List the bundled analyses' })
-    'script/run/' = @()
+    'script/run/' = @(@{ Name = '--emit-patch'; Desc = 'Also write the edits as a patch for nmo patch diff/apply' })
     'script/node/' = @()
     'script/io/' = @()
     'script/link/' = @()
@@ -390,7 +390,7 @@ $_nmo_action_flags = @{
 Register-ArgumentCompleter -CommandName nmo -Native -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
     $tokens = $commandAst.ToString().Substring(0, $cursorPosition).Trim() -split '\s+'
-    $valueOptions = @('-f','--format','--color','-o','--output','--plugin','--top', '-m', '--max-bytes', '-c', '--class', '--name', '-o', '--output', '-n', '-d', '--depth', '--id', '--type-guid', '--kind', '--max-nodes', '--max-edges', '--bb-guid', '--version', '-p', '--parent', '--nodes', '--guid', '--param-type', '--op-type', '--from', '--max-depth', '--frames', '--delta', '--start', '-s', '--script', '--unknown', '--max-iterations', '--seed', '--observe', '-k', '--keys', '--to', '--delay', '--project', '--type', '-b', '--owner', '-i', '--index', '--sort', '-t', '--out-dir', '-f', '--format', '-q', '--quality', '--file', '-r', '--row', '--col', '-v', '--value', '--table', '--member', '--bg-color', '--ambient', '--fog-color', '--camera', '--fov', '--near', '--far', '--diffuse', '--range', '--specular', '--emissive', '--power', '--replace', '--replace-name', '--strip', '--compress', '--max-objects', '--max-fields', '--min-similarity', '--rename-similarity', '--object', '--behavior', '--remove-link', '--from-io', '--to-io', '--message-node', '--parameter', '--dataarray', '--write-node', '--write-operation', '--write-link', '--text')
+    $valueOptions = @('-f','--format','--color','-o','--output','--plugin','--top', '-m', '--max-bytes', '-c', '--class', '--name', '-o', '--output', '-n', '-d', '--depth', '--id', '--type-guid', '--kind', '--max-nodes', '--max-edges', '--bb-guid', '--version', '-p', '--parent', '--nodes', '--guid', '--param-type', '--op-type', '--from', '--max-depth', '--frames', '--delta', '--start', '-s', '--script', '--unknown', '--max-iterations', '--seed', '--observe', '-k', '--keys', '--to', '--delay', '--project', '--type', '-b', '--owner', '-i', '--index', '--emit-patch', '--sort', '-t', '--out-dir', '-f', '--format', '-q', '--quality', '--file', '-r', '--row', '--col', '-v', '--value', '--table', '--member', '--bg-color', '--ambient', '--fog-color', '--camera', '--fov', '--near', '--far', '--diffuse', '--range', '--specular', '--emissive', '--power', '--replace', '--replace-name', '--strip', '--compress', '--max-objects', '--max-fields', '--min-similarity', '--rename-similarity', '--object', '--behavior', '--remove-link', '--from-io', '--to-io', '--message-node', '--parameter', '--dataarray', '--write-node', '--write-operation', '--write-link', '--text')
     $positional = @()
     $expectValue = $false
     for ($i = 1; $i -lt $tokens.Count; $i++) {

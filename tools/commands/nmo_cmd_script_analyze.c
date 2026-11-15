@@ -27,6 +27,18 @@ static const char analyze_arrays_text[] = {
 static const char analyze_interactions_text[] = {
 #include "analyze/interactions.lua.inc"
 };
+static const char analyze_diff_text[] = {
+#include "analyze/diff.lua.inc"
+};
+static const char analyze_unresolved_text[] = {
+#include "analyze/unresolved.lua.inc"
+};
+static const char analyze_lint_text[] = {
+#include "analyze/lint.lua.inc"
+};
+static const char analyze_gate_text[] = {
+#include "analyze/gate.lua.inc"
+};
 
 typedef struct analyze_bundled {
     const char *name;
@@ -47,6 +59,15 @@ static const analyze_bundled_t analyze_bundled[] = {
     ANALYZE_BUNDLED("interactions",
                     "How scripts start each other: messages and script activation (--dot)",
                     analyze_interactions_text),
+    ANALYZE_BUNDLED("diff", "What changed between two files, matched by names: nodes, links, sources",
+                    analyze_diff_text),
+    ANALYZE_BUNDLED("unresolved",
+                    "Uses computed at run time, and what a --record-uses run saw them use",
+                    analyze_unresolved_text),
+    ANALYZE_BUNDLED("lint", "What Virtools Dev would not write: value-less inputs, unused locals",
+                    analyze_lint_text),
+    ANALYZE_BUNDLED("gate", "What a mod newly breaks across a game's files (game folder, mod folder)",
+                    analyze_gate_text),
 };
 
 static const analyze_bundled_t *analyze_find_bundled(const char *name)

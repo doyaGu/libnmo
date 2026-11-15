@@ -10,6 +10,8 @@
 #include "../nmo_cli_record.h"
 #include "../nmo_opt.h"
 #include "../nmo_run_host.h"
+#include "nmo_cmd_behavior_run_lua.h"
+#include "nmo_cmd_behavior_run_uses.h"
 
 #include "nmo_engine.h"
 #include "bb/nmo_bb_physics.h"
@@ -18,6 +20,7 @@
 #include "engine/nmo_engine_render.h"
 #include "behavior/nmo_behavior_view.h"
 #include "behavior/nmo_script_model.h"
+#include "object/nmo_object_enum_defs.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -66,6 +69,11 @@ typedef struct run_args {
     const char *steer_log;     /* CSV file of the steered object's frames, or NULL */
     const char *physics_log;   /* CSV world matrices of movable physical bodies */
     const char *observe;       /* named entities whose final world poses are reported */
+    const char *observe_arrays; /* named data arrays whose final cells are reported */
+    const char *lua;            /* --lua: a script whose on_frame/on_end watch the run */
+    const char *record_uses;    /* --record-uses: where to write what blocks used */
+    const char *const *lua_args; /* after "--": the script's arg[1]... */
+    size_t lua_arg_count;
     const char *messages; /* "Level_Finish@4000:All_Gameplay,...": messages the host sends */
     const char *registry; /* "Software\Game\Settings\Language=1;...": registry values */
     bool physics_ivp;     /* --physics ivp: simulate the physics blocks with libivp */
@@ -654,6 +662,7 @@ typedef struct run_state {
     uint64_t death_frame;
     bool finished;
     bool ok;
+    run_uses_t *uses; /* --record-uses */
 } run_state_t;
 
 /* "Name#id" from the script model of the file the engine runs it from; NULL on OOM. */
@@ -719,6 +728,7 @@ static void run_count_unknown(run_state_t *state, nmo_object_id_t id, const nmo_
 static void run_trace(const nmo_engine_event_t *event, void *user_data)
 {
     run_state_t *state = (run_state_t *)user_data;
+    run_uses_event(state->uses, state->engine, event);
     if (state->args->control && event->kind == NMO_ENGINE_EVENT_MESSAGE_SENT) {
         const char *message = nmo_engine_message_type_name(state->engine, event->result);
         if (message != NULL && strcmp(message, "Ball Off") == 0) {
@@ -979,6 +989,11 @@ static bool run_add_observed(nmo_cli_record_t *rec, const run_state_t *state)
             snprintf(key, sizeof(key), "m%d", k);
             ok = nmo_cli_record_real(item, key, NULL, matrix[k], "%.9g");
         }
+        /* the text line: where it is (VxMatrix rows, the position in row 3) */
+        ok = ok && (found ? nmo_cli_record_set_summary_fmt(item, "%s#%u at (%.6g, %.6g, %.6g)", name,
+                                                           (unsigned)id, (double)matrix[12],
+                                                           (double)matrix[13], (double)matrix[14])
+                          : nmo_cli_record_set_summary_fmt(item, "%s: not found", name));
         free(name);
         if (!ok) {
             nmo_cli_record_free(item);
@@ -993,6 +1008,110 @@ static bool run_add_observed(nmo_cli_record_t *rec, const run_state_t *state)
         }
     }
     return true;
+}
+
+/* One observed cell: "Energy[0].Points = 200" in text, typed value in JSON. */
+static bool run_add_observed_cell(nmo_cli_record_array_t *list,
+                                  const nmo_engine_t *engine,
+                                  const char *array_name,
+                                  nmo_object_id_t array_id,
+                                  int32_t row,
+                                  int32_t column)
+{
+    nmo_engine_cell_t cell;
+    if (nmo_engine_array_get_cell(engine, array_id, row, column, &cell) != NMO_OK) {
+        return true;
+    }
+    const char *column_name = nmo_engine_array_column_name(engine, array_id, column);
+    nmo_cli_record_t *item = nmo_cli_record_new();
+    bool ok = item != NULL && nmo_cli_record_str(item, "array", NULL, array_name) &&
+              nmo_cli_record_int(item, "row", NULL, row) &&
+              nmo_cli_record_int(item, "column", NULL, column) &&
+              nmo_cli_record_str(item, "column_name", NULL, column_name);
+    float real = 0.0f;
+    switch (cell.type) {
+    case CKARRAYTYPE_INT:
+        ok = ok && nmo_cli_record_int(item, "value", NULL, (int32_t)cell.value) &&
+             nmo_cli_record_set_summary_fmt(item, "%s[%d].%s = %d", array_name, (int)row,
+                                            column_name ? column_name : "?", (int)(int32_t)cell.value);
+        break;
+    case CKARRAYTYPE_FLOAT:
+        memcpy(&real, &cell.value, sizeof(real));
+        ok = ok && nmo_cli_record_real(item, "value", NULL, real, "%.9g") &&
+             nmo_cli_record_set_summary_fmt(item, "%s[%d].%s = %.9g", array_name, (int)row,
+                                            column_name ? column_name : "?", (double)real);
+        break;
+    case CKARRAYTYPE_STRING:
+        ok = ok && nmo_cli_record_str(item, "value", NULL, cell.text) &&
+             nmo_cli_record_set_summary_fmt(item, "%s[%d].%s = \"%s\"", array_name, (int)row,
+                                            column_name ? column_name : "?",
+                                            cell.text ? cell.text : "");
+        break;
+    case CKARRAYTYPE_OBJECT:
+        ok = ok && nmo_cli_record_uint(item, "value", NULL, cell.value) &&
+             nmo_cli_record_set_summary_fmt(item, "%s[%d].%s = #%u", array_name, (int)row,
+                                            column_name ? column_name : "?", (unsigned)cell.value);
+        break;
+    default: /* a parameter: its size only */
+        ok = ok && nmo_cli_record_uint(item, "size", NULL, cell.size) &&
+             nmo_cli_record_set_summary_fmt(item, "%s[%d].%s = (%zu bytes)", array_name, (int)row,
+                                            column_name ? column_name : "?", cell.size);
+        break;
+    }
+    if (!ok) {
+        nmo_cli_record_free(item);
+        return false;
+    }
+    return nmo_cli_record_array_add(list, item);
+}
+
+static bool run_add_observed_arrays(nmo_cli_record_t *rec, const run_state_t *state)
+{
+    if (state->args->observe_arrays == NULL) {
+        return true;
+    }
+    nmo_cli_record_array_t *list =
+        nmo_cli_record_array(rec, "observed_arrays", "Observed array cells");
+    if (list == NULL) {
+        return false;
+    }
+    const char *cursor = state->args->observe_arrays;
+    bool ok = true;
+    while (ok && *cursor) {
+        const char *end = strchr(cursor, ',');
+        size_t length = end ? (size_t)(end - cursor) : strlen(cursor);
+        char *name = malloc(length + 1);
+        if (name == NULL) {
+            return false;
+        }
+        memcpy(name, cursor, length);
+        name[length] = '\0';
+        nmo_object_id_t id = nmo_engine_object_named(state->engine, name, NMO_CID_DATAARRAY);
+        int32_t rows = id != 0 ? nmo_engine_array_row_count(state->engine, id) : -1;
+        int32_t columns = id != 0 ? nmo_engine_array_column_count(state->engine, id) : -1;
+        if (rows < 0 || columns < 0) {
+            nmo_cli_record_t *item = nmo_cli_record_new();
+            ok = item != NULL && nmo_cli_record_str(item, "array", NULL, name) &&
+                 nmo_cli_record_bool(item, "found", NULL, false) &&
+                 nmo_cli_record_set_summary_fmt(item, "%s: no such data array", name);
+            if (ok) {
+                ok = nmo_cli_record_array_add(list, item);
+            } else {
+                nmo_cli_record_free(item);
+            }
+        }
+        for (int32_t row = 0; ok && row < rows; row++) {
+            for (int32_t column = 0; ok && column < columns; column++) {
+                ok = run_add_observed_cell(list, state->engine, name, id, row, column);
+            }
+        }
+        free(name);
+        cursor += length;
+        if (*cursor) {
+            cursor++;
+        }
+    }
+    return ok;
 }
 
 static bool run_observe_matches(const char *patterns, const char *name)
@@ -1564,6 +1683,19 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
             fputs("frame,x,y,z,speed,next,up,down,left,right,object_id,object_name\n", steer.log);
         }
     }
+    if (status == NMO_OK && args->record_uses != NULL) {
+        state.uses = run_uses_create();
+        if (state.uses == NULL) {
+            status = NMO_ERR_NOMEM;
+        }
+    }
+    run_lua_t *lua = NULL;
+    if (status == NMO_OK && args->lua != NULL) {
+        lua = run_lua_open(args->lua, args->lua_args, args->lua_arg_count, engine);
+        if (lua == NULL) {
+            status = NMO_ERR_INVALID_ARGUMENT;
+        }
+    }
     double last_frame = run_window_time(window);
     int control_remaining = 0;
     for (uint32_t f = 0;
@@ -1618,6 +1750,26 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         if (status == NMO_OK && nmo_engine_exit_requested(engine)) {
             break; /* the player quits after the frame */
         }
+        if (status == NMO_OK && lua != NULL && !run_lua_frame(lua, f)) {
+            break; /* the script stopped the run, or failed */
+        }
+    }
+    if (state.uses != NULL) {
+        if (!run_uses_write(state.uses, args->record_uses) && exit_code == NMO_CLI_EXIT_SUCCESS) {
+            exit_code = NMO_CLI_EXIT_IO_ERROR;
+        }
+        run_uses_free(state.uses);
+        state.uses = NULL;
+    }
+    if (lua != NULL) {
+        if (status == NMO_OK && !run_lua_failed(lua)) {
+            (void)run_lua_end(lua);
+        }
+        if (run_lua_failed(lua) && exit_code == NMO_CLI_EXIT_SUCCESS) {
+            exit_code = NMO_CLI_EXIT_STRICT_FAILURE;
+        }
+        run_lua_close(lua);
+        lua = NULL;
     }
     free(keys);
     run_free_steer(&steer);
@@ -1664,6 +1816,7 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
     ok = ok && run_add_missing_operations(rec, engine);
     ok = ok && run_add_physics(rec, &state);
     ok = ok && run_add_observed(rec, &state);
+    ok = ok && run_add_observed_arrays(rec, &state);
     ok = ok && run_add_active_scripts(rec, engine);
 
     if (report) {
@@ -1721,6 +1874,13 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "Write movable physical bodies after every step: CSV frame, id, name, and 16 world matrix values"},
         {"--control", NULL, NMO_OPT_FLAG, "Pause for stdin step COUNT MASK commands; emit JSON pose snapshots"},
         {"--observe", NULL, NMO_OPT_STRING, "Report final world matrices of named entities: NAME,NAME,..."},
+        {"--observe-array", NULL, NMO_OPT_STRING, "Report the final cells of named data arrays: NAME,NAME,..."},
+        {"--record-uses", NULL, NMO_OPT_STRING,
+         "Write what blocks did at run time (messages sent and received, arrays their targets "
+         "held) to a Lua file, by block path, for Model:annotate()"},
+        {"--lua", NULL, NMO_OPT_STRING,
+         "A Lua script whose on_frame(run) runs after each frame and on_end(run) after the last; "
+         "an error in it fails the run (exit 3). Its arguments follow --"},
         {"--path", NULL, NMO_OPT_STRING,
          "Folder of the files the document loads, before its own folder"},
         {"--write", NULL, NMO_OPT_STRING,
@@ -1749,15 +1909,25 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "List no events, only the summary (the default for a window played until it closes)"},
     };
     enum { OPT_FRAMES, OPT_DELTA, OPT_START, OPT_SCRIPT, OPT_UNKNOWN, OPT_STRICT, OPT_MAX_ITER, OPT_SEED,
-           OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG, OPT_PHYSICS_LOG, OPT_CONTROL, OPT_OBSERVE, OPT_PATH, OPT_WRITE, OPT_MESSAGE, OPT_REGISTRY, OPT_PHYSICS,
+           OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG, OPT_PHYSICS_LOG, OPT_CONTROL, OPT_OBSERVE, OPT_OBSERVE_ARRAY, OPT_RECORD_USES, OPT_LUA, OPT_PATH, OPT_WRITE, OPT_MESSAGE, OPT_REGISTRY, OPT_PHYSICS,
            OPT_WINDOW, OPT_SHOT, OPT_HEADLESS, OPT_RENDERER, OPT_MUTE, OPT_MIPMAPS, OPT_QUIET, OPT_COUNT };
 
     nmo_opt_val_t vals[OPT_COUNT];
     const char *pos[8];
     nmo_opt_result_t result = NMO_OPT_RESULT(vals, pos);
-    if (nmo_cmd_ctx_parse(c, argc, argv, opts, OPT_COUNT, &result) != NMO_CLI_EXIT_SUCCESS) {
+    /* the arguments after "--" are the --lua script's */
+    int split = argc;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--") == 0) {
+            split = i;
+            break;
+        }
+    }
+    if (nmo_cmd_ctx_parse(c, split, argv, opts, OPT_COUNT, &result) != NMO_CLI_EXIT_SUCCESS) {
         return false;
     }
+    out->lua_args = (const char *const *)&argv[split < argc ? split + 1 : argc];
+    out->lua_arg_count = split < argc ? (size_t)(argc - split - 1) : 0u;
     if (result.pos_count != (expect_file ? 1u : 0u)) {
         return false;
     }
@@ -1825,6 +1995,9 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     out->steer_log = nmo_opt_str(&vals[OPT_STEER_LOG]);
     out->physics_log = nmo_opt_str(&vals[OPT_PHYSICS_LOG]);
     out->observe = nmo_opt_str(&vals[OPT_OBSERVE]);
+    out->observe_arrays = nmo_opt_str(&vals[OPT_OBSERVE_ARRAY]);
+    out->lua = nmo_opt_str(&vals[OPT_LUA]);
+    out->record_uses = nmo_opt_str(&vals[OPT_RECORD_USES]);
     out->control = nmo_opt_flag(&vals[OPT_CONTROL]);
     if (out->steer_log != NULL && out->steer == NULL) {
         fprintf(stderr, "Error: --steer-log needs --steer\n");

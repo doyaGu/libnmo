@@ -357,6 +357,83 @@ uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t b
     return node != NULL ? node->flags : 0u;
 }
 
+/* Append text to buffer at *length, snprintf-style: *length counts what is needed */
+static void eng_path_append(char *buffer, size_t size, size_t *length, const char *text,
+                            size_t text_length)
+{
+    if (buffer != NULL && *length < size) {
+        size_t room = size - *length - 1u;
+        size_t copy = text_length < room ? text_length : room;
+        memcpy(buffer + *length, text, copy);
+        buffer[*length + copy] = '\0';
+    }
+    *length += text_length;
+}
+
+static void eng_behavior_path_append(const nmo_engine_t *engine, int32_t index, char *buffer,
+                                     size_t size, size_t *length)
+{
+    const eng_node_t *node = &engine->nodes.data[index];
+    const char *name = nmo_engine_object_name(engine, node->id);
+    if (name == NULL || name[0] == '\0') {
+        name = "(unnamed)";
+    }
+    uint32_t position = 1;
+    if (node->parent >= 0) {
+        eng_behavior_path_append(engine, node->parent, buffer, size, length);
+        eng_path_append(buffer, size, length, "/", 1u);
+        /* the k-th of same-named siblings in document order (node order within a file) */
+        const eng_node_t *parent = &engine->nodes.data[node->parent];
+        for (uint32_t i = 0; i < parent->child_count; i++) {
+            int32_t sibling = *eng_index((nmo_engine_t *)engine, parent->first_child + i);
+            const char *other = sibling >= 0 && sibling < index
+                ? nmo_engine_object_name(engine, engine->nodes.data[sibling].id) : NULL;
+            if (other != NULL && strcmp(other, name) == 0) {
+                position++;
+            }
+        }
+    }
+    eng_path_append(buffer, size, length, name, strlen(name));
+    if (position > 1) {
+        char number[16];
+        int digits = snprintf(number, sizeof(number), "(%u)", (unsigned)position);
+        eng_path_append(buffer, size, length, number, digits > 0 ? (size_t)digits : 0u);
+    }
+}
+
+size_t nmo_engine_behavior_path(const nmo_engine_t *engine, nmo_object_id_t behavior_id,
+                                char *buffer, size_t size)
+{
+    if (buffer != NULL && size > 0u) {
+        buffer[0] = '\0';
+    }
+    const eng_node_t *node = eng_find_node(engine, behavior_id);
+    if (node == NULL) {
+        return 0u;
+    }
+    size_t length = 0;
+    eng_behavior_path_append(engine, (int32_t)(node - engine->nodes.data), buffer, size, &length);
+    return length;
+}
+
+nmo_object_id_t nmo_engine_behavior_input_parameter(const nmo_engine_t *engine,
+                                                    nmo_object_id_t behavior_id,
+                                                    uint32_t index)
+{
+    const eng_node_t *node = eng_find_node(engine, behavior_id);
+    if (node == NULL || index >= node->pin_count) {
+        return 0;
+    }
+    int32_t param = *eng_index((nmo_engine_t *)engine, node->first_pin + index);
+    return param >= 0 ? engine->params.data[param].id : 0;
+}
+
+nmo_object_id_t nmo_engine_behavior_target(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
+{
+    const eng_node_t *node = eng_find_node(engine, behavior_id);
+    return node != NULL && node->target >= 0 ? engine->params.data[node->target].id : 0;
+}
+
 bool nmo_engine_behavior_is_active(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     return (nmo_engine_behavior_flags(engine, behavior_id) & CKBEHAVIOR_ACTIVE) != 0;

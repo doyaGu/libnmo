@@ -263,19 +263,35 @@ void edit_op_dispose(nmo_edit_op_t *op)
         edit_plan_handle_ref_dispose(&op->data.set_bytes.parameter_ref);
         edit_plan_parameter_write_options_dispose(
             &op->data.set_bytes.options);
-    } else if (op->kind == NMO_EDIT_OP_ADD_NODE) {
+    } else if (op->kind == NMO_EDIT_OP_ADD_NODE || op->kind == NMO_EDIT_OP_ADD_GRAPH) {
         free((void *)op->data.add_node.name);
         edit_plan_add_node_options_dispose(&op->data.add_node.options);
+        edit_plan_handle_ref_dispose(&op->data.add_node.parent_ref);
     } else if (op->kind == NMO_EDIT_OP_ADD_IO) {
         free((void *)op->data.add_io.name);
+        edit_plan_handle_ref_dispose(&op->data.add_io.behavior_ref);
     } else if (op->kind == NMO_EDIT_OP_RENAME_IO) {
         free((void *)op->data.rename_io.name);
+    } else if (op->kind == NMO_EDIT_OP_COPY_PARAMETER_VALUE ||
+               op->kind == NMO_EDIT_OP_COPY_ATTRIBUTES ||
+               op->kind == NMO_EDIT_OP_COPY_INTERFACE) {
+        edit_plan_handle_ref_dispose(&op->data.copy_value.target_ref);
+        edit_plan_handle_ref_dispose(&op->data.copy_value.source_ref);
+    } else if (op->kind == NMO_EDIT_OP_REMOVE_IO) {
+        edit_plan_handle_ref_dispose(&op->data.remove_io.io_ref);
+    } else if (op->kind == NMO_EDIT_OP_REMOVE_PARAMETER) {
+        edit_plan_handle_ref_dispose(&op->data.remove_parameter.parameter_ref);
     } else if (op->kind == NMO_EDIT_OP_ADD_BEHAVIOR_LINK) {
         edit_plan_handle_ref_dispose(&op->data.add_link.from_io_ref);
         edit_plan_handle_ref_dispose(&op->data.add_link.to_io_ref);
+        edit_plan_handle_ref_dispose(&op->data.add_link.parent_ref);
     } else if (op->kind == NMO_EDIT_OP_ADD_PARAMETER) {
         free((void *)op->data.add_parameter.name);
         edit_plan_handle_ref_dispose(&op->data.add_parameter.owner_ref);
+    } else if (op->kind == NMO_EDIT_OP_SET_PARAMETER_TYPE) {
+        edit_plan_handle_ref_dispose(&op->data.set_type.parameter_ref);
+    } else if (op->kind == NMO_EDIT_OP_DISCONNECT_PARAMETER) {
+        edit_plan_handle_ref_dispose(&op->data.disconnect_parameter.target_parameter_ref);
     } else if (op->kind == NMO_EDIT_OP_CONNECT_PARAMETER) {
         edit_plan_handle_ref_dispose(
             &op->data.connect_parameter.target_parameter_ref);
@@ -288,6 +304,7 @@ void edit_op_dispose(nmo_edit_op_t *op)
             &op->data.add_operation.in2_parameter_ref);
         edit_plan_handle_ref_dispose(
             &op->data.add_operation.out_parameter_ref);
+        edit_plan_handle_ref_dispose(&op->data.add_operation.parent_ref);
     } else if (op->kind == NMO_EDIT_OP_REWIRE_OPERATION) {
         edit_plan_handle_ref_dispose(
             &op->data.rewire_operation.in1_parameter_ref);
@@ -347,23 +364,45 @@ static void edit_op_clear_owned_pointers(nmo_edit_op_t *op)
         op->data.set_bytes.options.manager_entry.create.category = NULL;
         break;
     case NMO_EDIT_OP_ADD_NODE:
+    case NMO_EDIT_OP_ADD_GRAPH:
         op->data.add_node.name = NULL;
         op->data.add_node.options.manager_entry.key = NULL;
         op->data.add_node.options.manager_entry.create.category = NULL;
+        op->data.add_node.parent_ref.handle_name = NULL;
         break;
     case NMO_EDIT_OP_ADD_IO:
         op->data.add_io.name = NULL;
+        op->data.add_io.behavior_ref.handle_name = NULL;
         break;
     case NMO_EDIT_OP_RENAME_IO:
         op->data.rename_io.name = NULL;
         break;
+    case NMO_EDIT_OP_REMOVE_IO:
+        op->data.remove_io.io_ref.handle_name = NULL;
+        break;
+    case NMO_EDIT_OP_COPY_PARAMETER_VALUE:
+    case NMO_EDIT_OP_COPY_ATTRIBUTES:
+    case NMO_EDIT_OP_COPY_INTERFACE:
+        op->data.copy_value.target_ref.handle_name = NULL;
+        op->data.copy_value.source_ref.handle_name = NULL;
+        break;
+    case NMO_EDIT_OP_REMOVE_PARAMETER:
+        op->data.remove_parameter.parameter_ref.handle_name = NULL;
+        break;
     case NMO_EDIT_OP_ADD_BEHAVIOR_LINK:
         op->data.add_link.from_io_ref.handle_name = NULL;
         op->data.add_link.to_io_ref.handle_name = NULL;
+        op->data.add_link.parent_ref.handle_name = NULL;
         break;
     case NMO_EDIT_OP_ADD_PARAMETER:
         op->data.add_parameter.name = NULL;
         op->data.add_parameter.owner_ref.handle_name = NULL;
+        break;
+    case NMO_EDIT_OP_SET_PARAMETER_TYPE:
+        op->data.set_type.parameter_ref.handle_name = NULL;
+        break;
+    case NMO_EDIT_OP_DISCONNECT_PARAMETER:
+        op->data.disconnect_parameter.target_parameter_ref.handle_name = NULL;
         break;
     case NMO_EDIT_OP_CONNECT_PARAMETER:
         op->data.connect_parameter.target_parameter_ref.handle_name = NULL;
@@ -373,6 +412,7 @@ static void edit_op_clear_owned_pointers(nmo_edit_op_t *op)
         op->data.add_operation.in1_parameter_ref.handle_name = NULL;
         op->data.add_operation.in2_parameter_ref.handle_name = NULL;
         op->data.add_operation.out_parameter_ref.handle_name = NULL;
+        op->data.add_operation.parent_ref.handle_name = NULL;
         break;
     case NMO_EDIT_OP_REWIRE_OPERATION:
         op->data.rewire_operation.in1_parameter_ref.handle_name = NULL;
@@ -469,8 +509,16 @@ nmo_status_t edit_op_copy(
         }
         break;
     case NMO_EDIT_OP_ADD_NODE:
+    case NMO_EDIT_OP_ADD_GRAPH:
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.add_node.parent_ref, &src->data.add_node.parent_ref},
+            },
+            1u));
         dst->data.add_node.name = edit_plan_strdup(src->data.add_node.name);
         if (src->data.add_node.name && !dst->data.add_node.name) {
+            edit_op_dispose(dst);
             return NMO_ERR_NOMEM;
         }
         if (src->data.add_node.has_options) {
@@ -484,10 +532,45 @@ nmo_status_t edit_op_copy(
         }
         break;
     case NMO_EDIT_OP_ADD_IO:
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.add_io.behavior_ref, &src->data.add_io.behavior_ref},
+            },
+            1u));
         dst->data.add_io.name = edit_plan_strdup(src->data.add_io.name);
         if (src->data.add_io.name && !dst->data.add_io.name) {
+            edit_op_dispose(dst);
             return NMO_ERR_NOMEM;
         }
+        break;
+    case NMO_EDIT_OP_COPY_PARAMETER_VALUE:
+    case NMO_EDIT_OP_COPY_ATTRIBUTES:
+    case NMO_EDIT_OP_COPY_INTERFACE:
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.copy_value.target_ref, &src->data.copy_value.target_ref},
+                {&dst->data.copy_value.source_ref, &src->data.copy_value.source_ref},
+            },
+            2u));
+        break;
+    case NMO_EDIT_OP_REMOVE_IO:
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.remove_io.io_ref, &src->data.remove_io.io_ref},
+            },
+            1u));
+        break;
+    case NMO_EDIT_OP_REMOVE_PARAMETER:
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.remove_parameter.parameter_ref,
+                 &src->data.remove_parameter.parameter_ref},
+            },
+            1u));
         break;
     case NMO_EDIT_OP_RENAME_IO:
         dst->data.rename_io.name = edit_plan_strdup(src->data.rename_io.name);
@@ -507,8 +590,12 @@ nmo_status_t edit_op_copy(
                     &dst->data.add_link.to_io_ref,
                     &src->data.add_link.to_io_ref,
                 },
+                {
+                    &dst->data.add_link.parent_ref,
+                    &src->data.add_link.parent_ref,
+                },
             },
-            2u));
+            3u));
         break;
     case NMO_EDIT_OP_ADD_PARAMETER:
         dst->data.add_parameter.name =
@@ -523,6 +610,23 @@ nmo_status_t edit_op_copy(
                     &dst->data.add_parameter.owner_ref,
                     &src->data.add_parameter.owner_ref,
                 },
+            },
+            1u));
+        break;
+    case NMO_EDIT_OP_DISCONNECT_PARAMETER:
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.disconnect_parameter.target_parameter_ref,
+                 &src->data.disconnect_parameter.target_parameter_ref},
+            },
+            1u));
+        break;
+    case NMO_EDIT_OP_SET_PARAMETER_TYPE:
+        NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(
+            dst,
+            (edit_plan_handle_ref_clone_slot_t[]){
+                {&dst->data.set_type.parameter_ref, &src->data.set_type.parameter_ref},
             },
             1u));
         break;
@@ -557,8 +661,12 @@ nmo_status_t edit_op_copy(
                     &dst->data.add_operation.out_parameter_ref,
                     &src->data.add_operation.out_parameter_ref,
                 },
+                {
+                    &dst->data.add_operation.parent_ref,
+                    &src->data.add_operation.parent_ref,
+                },
             },
-            3u));
+            4u));
         break;
     case NMO_EDIT_OP_REWIRE_OPERATION:
         NMO_RETURN_IF_ERROR(edit_op_clone_handle_ref_slots_or_dispose(

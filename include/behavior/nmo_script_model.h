@@ -55,6 +55,9 @@ typedef struct nmo_script_node {
     nmo_object_id_t owner_object_id; /* the object whose script a root is; 0 if none */
     uint32_t depth;                  /* 0 for a root */
     uint32_t flags;                  /* CKBEHAVIOR_* */
+    int32_t priority;
+    uint32_t compatible_class_id;
+    uint32_t block_version;          /* building blocks: the version saved */
     nmo_guid_t prototype_guid;       /* building blocks only */
     const char *prototype_name;      /* NULL when the prototype is unknown */
     nmo_guid_t operation_guid;       /* the operation an "Op" building block runs */
@@ -102,6 +105,7 @@ typedef struct nmo_script_param {
     bool is_setting;                 /* a local holding a building block setting */
     nmo_object_id_t source_id;       /* inputs: the parameter read from; 0 if none */
     bool is_shared;                  /* inputs: the source is another input */
+    bool is_disabled;                /* inputs: disabled (CKParameterIn::Enable(FALSE)) */
 } nmo_script_param_t;
 
 /* A parameter operation of a graph. */

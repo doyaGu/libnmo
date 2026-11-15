@@ -48,7 +48,12 @@ typedef enum nmo_edit_op_kind {
     NMO_EDIT_OP_INTERFACE_POLICY = 19,
     NMO_EDIT_OP_SET_DATA_CELL = 20,
     NMO_EDIT_OP_FOLD = 21,
-    NMO_EDIT_OP_REPLACE_BB = 22
+    NMO_EDIT_OP_REPLACE_BB = 22,
+    NMO_EDIT_OP_SET_PARAMETER_TYPE = 23,
+    NMO_EDIT_OP_ADD_GRAPH = 24,
+    NMO_EDIT_OP_COPY_PARAMETER_VALUE = 25,
+    NMO_EDIT_OP_COPY_ATTRIBUTES = 26,
+    NMO_EDIT_OP_COPY_INTERFACE = 27
 } nmo_edit_op_kind_t;
 
 NMO_API const char *nmo_edit_op_kind_name(nmo_edit_op_kind_t kind);
@@ -58,6 +63,12 @@ NMO_API nmo_status_t nmo_edit_op_kind_parse(
 
 typedef struct nmo_add_node_options {
     nmo_manager_entry_options_t manager_entry;
+    /* Leave the new block's inputs reading nothing: no local holding each
+     * prototype default (for a block whose inputs are all set afterwards, a copy) */
+    bool no_defaults;
+    /* Save the prototype's settings as plain locals, without the setting
+     * flag (as most blocks of Virtools 2 era files have them) */
+    bool plain_settings;
 } nmo_add_node_options_t;
 
 typedef struct nmo_edit_handle_ref {
@@ -83,12 +94,14 @@ typedef struct nmo_edit_op {
             bool has_options;
             nmo_edit_handle_ref_t parameter_ref;
         } set_bytes;
+        /* add_node, and add_graph (bb_guid null) */
         struct {
             nmo_object_id_t parent_behavior_id;
             nmo_guid_t bb_guid;
             const char *name;
             nmo_add_node_options_t options;
             bool has_options;
+            nmo_edit_handle_ref_t parent_ref;
         } add_node;
         struct {
             nmo_object_id_t parent_behavior_id;
@@ -99,6 +112,7 @@ typedef struct nmo_edit_op {
             nmo_object_id_t behavior_id;
             nmo_script_edit_io_kind_t kind;
             const char *name;
+            nmo_edit_handle_ref_t behavior_ref;
         } add_io;
         struct {
             nmo_object_id_t io_id;
@@ -107,6 +121,7 @@ typedef struct nmo_edit_op {
         struct {
             nmo_object_id_t io_id;
             bool detach_links;
+            nmo_edit_handle_ref_t io_ref;
         } remove_io;
         struct {
             nmo_object_id_t parent_behavior_id;
@@ -115,6 +130,7 @@ typedef struct nmo_edit_op {
             uint32_t activation_delay;
             nmo_edit_handle_ref_t from_io_ref;
             nmo_edit_handle_ref_t to_io_ref;
+            nmo_edit_handle_ref_t parent_ref;
         } add_link;
         struct {
             nmo_object_id_t link_id;
@@ -144,10 +160,12 @@ typedef struct nmo_edit_op {
         } connect_parameter;
         struct {
             nmo_object_id_t target_parameter_id;
+            nmo_edit_handle_ref_t target_parameter_ref;
         } disconnect_parameter;
         struct {
             nmo_object_id_t parameter_id;
             bool detach;
+            nmo_edit_handle_ref_t parameter_ref;
         } remove_parameter;
         struct {
             nmo_object_id_t parent_behavior_id;
@@ -158,6 +176,12 @@ typedef struct nmo_edit_op {
             nmo_edit_handle_ref_t in1_parameter_ref;
             nmo_edit_handle_ref_t in2_parameter_ref;
             nmo_edit_handle_ref_t out_parameter_ref;
+            nmo_edit_handle_ref_t parent_ref;
+            /* the signature giving this type; null: chosen by the inputs */
+            nmo_guid_t result_type_guid;
+            /* the input slots' types; null: the signature's */
+            nmo_guid_t in1_type_guid;
+            nmo_guid_t in2_type_guid;
         } add_operation;
         struct {
             nmo_object_id_t operation_id;
@@ -192,6 +216,16 @@ typedef struct nmo_edit_op {
         struct {
             nmo_behavior_replace_bb_desc_t desc;
         } replace_bb;
+        struct {
+            nmo_guid_t type_guid;
+            nmo_edit_handle_ref_t parameter_ref;
+        } set_type;
+        /* copy_parameter_value, copy_attributes, copy_interface; the target is primary_id */
+        struct {
+            nmo_object_id_t source_id;
+            nmo_edit_handle_ref_t target_ref;
+            nmo_edit_handle_ref_t source_ref;
+        } copy_value;
     } data;
 } nmo_edit_op_t;
 
@@ -355,6 +389,55 @@ NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_value(
     const char *value_str,
     const nmo_parameter_write_options_t *options);
 
+/*
+ * Give a parameter another type: an input parameter (not its source), an
+ * output, or a local, the parameter or a handle of an earlier operation (a
+ * new block's "input_param#2", say). A parameter holding a value gets the new
+ * type's zero value; one holding an object reference keeps it; one changing
+ * between a value type and an object type starts empty (no object).
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_type(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
+    nmo_guid_t type_guid);
+
+/*
+ * Give a parameter (an id or a handle of an earlier operation) the value
+ * another holds, as stored: bytes, an object, a manager entry, or a
+ * sub-chunk (a curve, a collection) that a value text cannot carry.
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_copy_parameter_value(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_id,
+    const nmo_edit_handle_ref_t *target_ref,
+    nmo_object_id_t source_id,
+    const nmo_edit_handle_ref_t *source_ref);
+
+/*
+ * Give a behavior (an id or a handle of an earlier operation) the attributes
+ * another has: its flags, priority, compatible class and block version; or
+ * an input parameter the other's enabled state.
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_copy_attributes(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_id,
+    const nmo_edit_handle_ref_t *target_ref,
+    nmo_object_id_t source_id,
+    const nmo_edit_handle_ref_t *source_ref);
+
+/*
+ * Give a copy of a behavior (an id or a handle of an earlier operation, made
+ * by copying `source_id` with its subtree) and every behavior in it the
+ * editor layout of its original.
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_copy_interface(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_id,
+    const nmo_edit_handle_ref_t *target_ref,
+    nmo_object_id_t source_id,
+    const nmo_edit_handle_ref_t *source_ref);
+
 NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_bytes(
     nmo_edit_plan_t *plan,
     nmo_object_id_t parameter_id,
@@ -376,6 +459,30 @@ NMO_API nmo_status_t nmo_edit_plan_add_node_ex(
     const char *name,
     const nmo_add_node_options_t *options);
 
+/*
+ * As nmo_edit_plan_add_node_ex, the graph also given by a handle of an earlier
+ * operation (the graph an add_graph made, say).
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_node_in(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parent_behavior_id,
+    const nmo_edit_handle_ref_t *parent_ref,
+    nmo_guid_t bb_guid,
+    const char *name,
+    const nmo_add_node_options_t *options);
+
+/*
+ * An empty behavior graph in a graph (the graph or a handle of an earlier
+ * operation): a behavior of its own with no building block, which IOs,
+ * parameters, nodes, links and operations are then added to. Its handle is
+ * "node", as a node's.
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_graph(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parent_behavior_id,
+    const nmo_edit_handle_ref_t *parent_ref,
+    const char *name);
+
 NMO_API nmo_status_t nmo_edit_plan_add_remove_node(
     nmo_edit_plan_t *plan,
     nmo_object_id_t parent_behavior_id,
@@ -385,6 +492,14 @@ NMO_API nmo_status_t nmo_edit_plan_add_remove_node(
 NMO_API nmo_status_t nmo_edit_plan_add_io(
     nmo_edit_plan_t *plan,
     nmo_object_id_t behavior_id,
+    nmo_script_edit_io_kind_t kind,
+    const char *name);
+
+/* As nmo_edit_plan_add_io, the behavior also given by a handle of an earlier operation */
+NMO_API nmo_status_t nmo_edit_plan_add_io_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t behavior_id,
+    const nmo_edit_handle_ref_t *behavior_ref,
     nmo_script_edit_io_kind_t kind,
     const char *name);
 
@@ -398,9 +513,29 @@ NMO_API nmo_status_t nmo_edit_plan_add_remove_io(
     nmo_object_id_t io_id,
     bool detach_links);
 
+/* As nmo_edit_plan_add_remove_io, the IO also given by a handle of an earlier
+ * operation (an IO of a node an add_node made, say) */
+NMO_API nmo_status_t nmo_edit_plan_add_remove_io_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t io_id,
+    const nmo_edit_handle_ref_t *io_ref,
+    bool detach_links);
+
 NMO_API nmo_status_t nmo_edit_plan_add_behavior_link(
     nmo_edit_plan_t *plan,
     nmo_object_id_t parent_behavior_id,
+    nmo_object_id_t from_io_id,
+    const nmo_edit_handle_ref_t *from_io_ref,
+    nmo_object_id_t to_io_id,
+    const nmo_edit_handle_ref_t *to_io_ref,
+    uint32_t activation_delay);
+
+/* As nmo_edit_plan_add_behavior_link, the graph also given by a handle of an
+ * earlier operation */
+NMO_API nmo_status_t nmo_edit_plan_add_behavior_link_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parent_behavior_id,
+    const nmo_edit_handle_ref_t *parent_ref,
     nmo_object_id_t from_io_id,
     const nmo_edit_handle_ref_t *from_io_ref,
     nmo_object_id_t to_io_id,
@@ -459,15 +594,51 @@ NMO_API nmo_status_t nmo_edit_plan_add_disconnect_parameter(
     nmo_edit_plan_t *plan,
     nmo_object_id_t target_parameter_id);
 
+/* As nmo_edit_plan_add_disconnect_parameter, the input also given by a handle
+ * of an earlier operation (a new block's "input_param#2", say). */
+NMO_API nmo_status_t nmo_edit_plan_add_disconnect_parameter_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t target_parameter_id,
+    const nmo_edit_handle_ref_t *target_parameter_ref);
+
 NMO_API nmo_status_t nmo_edit_plan_add_remove_parameter(
     nmo_edit_plan_t *plan,
     nmo_object_id_t parameter_id,
+    bool detach);
+
+/* As nmo_edit_plan_add_remove_parameter, the parameter also given by a handle
+ * of an earlier operation */
+NMO_API nmo_status_t nmo_edit_plan_add_remove_parameter_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref,
     bool detach);
 
 NMO_API nmo_status_t nmo_edit_plan_add_operation(
     nmo_edit_plan_t *plan,
     nmo_object_id_t parent_behavior_id,
     nmo_guid_t operation_guid,
+    nmo_object_id_t in1_parameter_id,
+    const nmo_edit_handle_ref_t *in1_parameter_ref,
+    nmo_object_id_t in2_parameter_id,
+    const nmo_edit_handle_ref_t *in2_parameter_ref,
+    nmo_object_id_t out_parameter_id,
+    const nmo_edit_handle_ref_t *out_parameter_ref);
+
+/* As nmo_edit_plan_add_operation, the graph also given by a handle of an
+ * earlier operation, the signature by the type of its result when
+ * result_type_guid is not null (Convert from Integer to Float or to String),
+ * and the input slots typed in1_type_guid and in2_type_guid when not null
+ * (as a file saves them: a 3D Entity input of Get Name, whose signature takes
+ * any object) */
+NMO_API nmo_status_t nmo_edit_plan_add_operation_ex(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t parent_behavior_id,
+    const nmo_edit_handle_ref_t *parent_ref,
+    nmo_guid_t operation_guid,
+    nmo_guid_t result_type_guid,
+    nmo_guid_t in1_type_guid,
+    nmo_guid_t in2_type_guid,
     nmo_object_id_t in1_parameter_id,
     const nmo_edit_handle_ref_t *in1_parameter_ref,
     nmo_object_id_t in2_parameter_id,
@@ -514,6 +685,12 @@ NMO_API nmo_edit_executor_options_t nmo_edit_executor_options_default(void);
 
 NMO_API nmo_status_t nmo_edit_report_init(nmo_edit_report_t *report);
 NMO_API void nmo_edit_report_dispose(nmo_edit_report_t *report);
+/*
+ * Append report `from` (of a later plan run in the same transaction) to
+ * `into`: its operations, object impacts and risks move over, its failure
+ * wins. `from` is left empty. `into` may be freshly initialized.
+ */
+NMO_API nmo_status_t nmo_edit_report_merge(nmo_edit_report_t *into, nmo_edit_report_t *from);
 
 NMO_API nmo_status_t nmo_edit_report_set_output_path(
     nmo_edit_report_t *report,

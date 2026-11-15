@@ -828,7 +828,7 @@ TEST(script_edit_transaction, add_node_reads_class_names_as_class_ids)
     nmo_object_id_t source_id = 0;
     uint32_t class_id = 0u;
     nmo_script_edit_add_node_options_t options = {
-        nmo_manager_entry_options_default()};
+        .manager_entry = nmo_manager_entry_options_default()};
 
     ASSERT_NOT_NULL(ctx);
     session = nmo_session_create(ctx);

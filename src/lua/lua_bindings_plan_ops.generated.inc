@@ -30,12 +30,13 @@ static int nmo_lua_plan_remove_io(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t io_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    nmo_lua_edit_ref_t io = nmo_lua_check_edit_ref(state, 2);
     bool detach_links = lua_toboolean(state, 3) != 0;
 
-    status = nmo_edit_plan_add_remove_io(
+    status = nmo_edit_plan_add_remove_io_ex(
         plan,
-        io_id,
+        io.id,
+        nmo_lua_edit_ref_handle(&io),
         detach_links);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to add remove io op");
@@ -74,18 +75,19 @@ static int nmo_lua_plan_add_behavior_link(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t parent_behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
-    nmo_object_id_t from_io_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
-    nmo_object_id_t to_io_id = (nmo_object_id_t)luaL_checkinteger(state, 4);
+    nmo_lua_edit_ref_t parent_behavior = nmo_lua_check_edit_ref(state, 2);
+    nmo_lua_edit_ref_t from_io = nmo_lua_check_edit_ref(state, 3);
+    nmo_lua_edit_ref_t to_io = nmo_lua_check_edit_ref(state, 4);
     uint32_t activation_delay = (uint32_t)luaL_optinteger(state, 5, 0);
 
-    status = nmo_edit_plan_add_behavior_link(
+    status = nmo_edit_plan_add_behavior_link_ex(
         plan,
-        parent_behavior_id,
-        from_io_id,
-        NULL,
-        to_io_id,
-        NULL,
+        parent_behavior.id,
+        nmo_lua_edit_ref_handle(&parent_behavior),
+        from_io.id,
+        nmo_lua_edit_ref_handle(&from_io),
+        to_io.id,
+        nmo_lua_edit_ref_handle(&to_io),
         activation_delay);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to add behavior link op");
@@ -166,14 +168,15 @@ static int nmo_lua_plan_connect_parameter(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t source_parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
-    nmo_object_id_t target_parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
+    nmo_lua_edit_ref_t source_parameter = nmo_lua_check_edit_ref(state, 2);
+    nmo_lua_edit_ref_t target_parameter = nmo_lua_check_edit_ref(state, 3);
 
-    status = nmo_edit_plan_add_connect_parameter(
+    status = nmo_edit_plan_add_connect_parameter_ex(
         plan,
-        source_parameter_id,
-        target_parameter_id,
-        NULL);
+        source_parameter.id,
+        nmo_lua_edit_ref_handle(&source_parameter),
+        target_parameter.id,
+        nmo_lua_edit_ref_handle(&target_parameter));
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to add connect parameter op");
     }
@@ -188,13 +191,83 @@ static int nmo_lua_plan_disconnect_parameter(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t target_parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    nmo_lua_edit_ref_t target_parameter = nmo_lua_check_edit_ref(state, 2);
 
-    status = nmo_edit_plan_add_disconnect_parameter(
+    status = nmo_edit_plan_add_disconnect_parameter_ex(
         plan,
-        target_parameter_id);
+        target_parameter.id,
+        nmo_lua_edit_ref_handle(&target_parameter));
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to add disconnect parameter op");
+    }
+    return 0;
+}
+
+static int nmo_lua_plan_copy_parameter_value(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+
+    nmo_lua_edit_ref_t target = nmo_lua_check_edit_ref(state, 2);
+    nmo_lua_edit_ref_t source = nmo_lua_check_edit_ref(state, 3);
+
+    status = nmo_edit_plan_add_copy_parameter_value(
+        plan,
+        target.id,
+        nmo_lua_edit_ref_handle(&target),
+        source.id,
+        nmo_lua_edit_ref_handle(&source));
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add copy parameter value op");
+    }
+    return 0;
+}
+
+static int nmo_lua_plan_copy_attributes(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+
+    nmo_lua_edit_ref_t target = nmo_lua_check_edit_ref(state, 2);
+    nmo_lua_edit_ref_t source = nmo_lua_check_edit_ref(state, 3);
+
+    status = nmo_edit_plan_add_copy_attributes(
+        plan,
+        target.id,
+        nmo_lua_edit_ref_handle(&target),
+        source.id,
+        nmo_lua_edit_ref_handle(&source));
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add copy attributes op");
+    }
+    return 0;
+}
+
+static int nmo_lua_plan_copy_interface(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+
+    nmo_lua_edit_ref_t target = nmo_lua_check_edit_ref(state, 2);
+    nmo_lua_edit_ref_t source = nmo_lua_check_edit_ref(state, 3);
+
+    status = nmo_edit_plan_add_copy_interface(
+        plan,
+        target.id,
+        nmo_lua_edit_ref_handle(&target),
+        source.id,
+        nmo_lua_edit_ref_handle(&source));
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add copy interface op");
     }
     return 0;
 }
@@ -207,12 +280,13 @@ static int nmo_lua_plan_remove_parameter(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    nmo_lua_edit_ref_t parameter = nmo_lua_check_edit_ref(state, 2);
     bool detach = lua_toboolean(state, 3) != 0;
 
-    status = nmo_edit_plan_add_remove_parameter(
+    status = nmo_edit_plan_add_remove_parameter_ex(
         plan,
-        parameter_id,
+        parameter.id,
+        nmo_lua_edit_ref_handle(&parameter),
         detach);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to add remove parameter op");

@@ -141,6 +141,34 @@ In controlled runs, `--observe` accepts comma-separated exact names and trailing
 world matrices to the normal result. It observes entities, including nonphysical
 objects; `--physics-log` remains the trace of movable physical bodies.
 
+### Checking a Run
+
+```sh
+nmo behavior run -q -n 3600 --physics ivp --registry 'Software\Ballance\Settings\Language=1' \
+  --keys 'Enter@800-805,Enter@900-905,Up@3200-3700' \
+  --observe-array Energy,CurrentLevel --lua check.lua --record-uses uses.lua \
+  --path mod "$BALLANCE/base.cmo" -- 200
+```
+
+`--observe-array NAME,...` adds the final cells of named data arrays to the result, one
+`Energy[0].Points = 728` line per cell (in JSON: `array`, `row`, `column`, `column_name`, and a
+typed `value`); a name no data array of the run has is reported as not found (`found: false`).
+
+`--lua <check.lua>` runs a Lua script alongside the run: its `on_frame(run)` after every frame
+and its `on_end(run)` after the last, where `run` reads data array cells and entity positions,
+sends messages, holds keys, and stops the run. An error in it fails the run with exit code 3,
+naming the frame and the script's line; the result is still reported. The arguments after
+`--` are the script's `arg[1]`, ... See
+[checking an edit in the game](lua-script-editing.md#in-the-game).
+
+`--record-uses <uses.lua>` writes what blocks did in the run, by their
+[paths of names](lua-script-analysis.md#paths-of-names): the messages they sent and to whom,
+the waits a message ended, and the data arrays their target held when they ran. The file is a
+Lua chunk returning that list, for `Model:annotate()` and the `unresolved` analysis.
+
+`--path` folders are searched before the document's own: a folder holding only an edited
+`Gameplay.nmo` runs the game with it.
+
 ## Behavior Rewriting
 
 ```
@@ -157,6 +185,13 @@ nmo patch diff <patch.json>                                     # Preview a rewr
 `replace-bb` also accepts `--dry-run`. `fold` is analysis only for now: it reports the planned
 fold without saving, and `--dry-run` is currently required.
 
+`patch diff` prints each step by name: the objects of the input as `script view` names them
+(`Delayer#4490.Out`), and what an earlier step makes by its name and step number
+(`Ball Off Penalty Get Points[1].Cell Value`). A patch `script run --emit-patch` wrote carries
+anchors, the [path of names](lua-script-analysis.md#paths-of-names) of every object id it names;
+`patch apply` and `patch diff` check them against the input first, and stop with what moved
+when the patch was made for another file. See [Patches](lua-script-editing.md#patches).
+
 ## Script Analysis
 
 ```
@@ -168,14 +203,17 @@ nmo script analyze --list                             # The bundled analyses
 
 `script xref` cross-references who sends and waits for each message, reads and writes each
 data array, and activates each script. `script analyze` runs a Lua script over the script
-models of one or more files, read-only; `summary`, `messages`, `arrays`, and `interactions`
-are bundled. See [Analyzing Behavior Scripts with Lua](lua-script-analysis.md).
+models of one or more files, read-only; `summary`, `messages`, `arrays`, `interactions`,
+`diff` (two files, matched by names), `unresolved` (uses computed at run time, with what a
+`--record-uses` run saw), `lint`, and `gate` (the game's files, then the modded game's: what the
+mod newly breaks, failing when it breaks anything) are bundled. See
+[Analyzing Behavior Scripts with Lua](lua-script-analysis.md).
 
 ## Script Editing
 
 ```
 nmo script graph <id> <file>                # Export script edit graph
-nmo script run [--dry-run] <script.lua> <file> -o <out>   # Run Lua automation script
+nmo script run [--dry-run] [--emit-patch <patch.json>] <script.lua> <file> -o <out> [-- <arg>...]
 
 nmo script node add --parent <id> --bb-guid <guid> [--name <name>] <file> -o <out>
 nmo script node remove --parent <id> --node <id> <file> -o <out>
@@ -199,6 +237,12 @@ nmo script op add --parent <id> --op-guid <guid> [--in1 <id>] [--in2 <id>] [--ou
 nmo script op rewire --op <id> [--in1 <id>] [--in2 <id>] [--out <id>] <file> -o <out>
 nmo script op remove --op <id> <file> -o <out>
 ```
+
+`script run` runs a Lua script against the file: `require("nmo._executor").edit()` edits it by
+name, and the steps run in one transaction when the script ends, validated before saving.
+`--emit-patch` also writes them as a patch with anchors, for `patch diff` and `patch apply`
+(it needs `-o`, the patch's output). The arguments after `--` are the script's. `print()` goes
+to stderr. See [Editing Behavior Scripts with Lua](lua-script-editing.md).
 
 ## Parameters and Data Arrays
 

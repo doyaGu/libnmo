@@ -104,6 +104,9 @@ static void mesh(billboard_fixture_t *g, bool textured)
     state->vertex_count = 3; state->face_count = 1; state->vertices = nmo_arena_alloc(arena,3*sizeof(nmo_vertex_t),_Alignof(nmo_vertex_t)); state->faces = nmo_arena_alloc(arena,sizeof(nmo_face_t),_Alignof(nmo_face_t)); state->face_vertex_indices = nmo_arena_alloc(arena,3*sizeof(uint16_t),_Alignof(uint16_t)); ASSERT_TRUE(state->vertices != NULL && state->faces != NULL && state->face_vertex_indices != NULL);
     const nmo_vertex_t vertices[] = {{{-1,-1,0},{0,0,1},{0,1}},{{1,-1,0},{0,0,1},{1,1}},{{1,1,0},{0,0,1},{1,0}}}; memcpy(state->vertices,vertices,sizeof(vertices)); *state->faces = (nmo_face_t){.normal = {0,0,1}};
     for (int i = 0; i < 3; i++) state->face_vertex_indices[i] = (uint16_t)i;
+    /* A valid mesh has a color and a specular color per vertex (a delete's reference remap validates every mesh) */
+    state->vertex_colors = nmo_arena_alloc(arena,3*sizeof(uint32_t),_Alignof(uint32_t)); state->vertex_specular = nmo_arena_alloc(arena,3*sizeof(uint32_t),_Alignof(uint32_t)); ASSERT_TRUE(state->vertex_colors != NULL && state->vertex_specular != NULL);
+    for (int i = 0; i < 3; i++) { state->vertex_colors[i] = 0xFFFFFFFFu; state->vertex_specular[i] = 0; }
     if (textured) { state->material_group_count = 1; state->has_material_groups = 1; state->material_groups = nmo_arena_alloc(arena,sizeof(nmo_material_group_t),_Alignof(nmo_material_group_t)); ASSERT_NOT_NULL(state->material_groups); *state->material_groups = (nmo_material_group_t){.material = nmo_ref_from_id(g->material)}; }
     nmo_3dentity_state_t *entity = fixture_state(&g->f,g->target); entity->current_mesh = nmo_ref_from_id(g->mesh); entity->mesh_count = 1; entity->mesh_ids = nmo_arena_alloc(arena,sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); ASSERT_NOT_NULL(entity->mesh_ids); entity->mesh_ids[0] = nmo_ref_from_id(g->mesh);
 }

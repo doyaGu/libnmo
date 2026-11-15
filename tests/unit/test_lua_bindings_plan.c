@@ -519,6 +519,118 @@ TEST(lua_bindings_plan, plan_module_executes_fold_with_maps_dry_run)
     nmo_lua_runtime_destroy(runtime);
 }
 
+/* Steps name what earlier steps make: { operation = N, handle = ... } goes
+ * wherever an object id does in links, parameter connections and operations. */
+TEST(lua_bindings_plan, plan_steps_reference_what_earlier_steps_make)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
+    ASSERT_NOT_NULL(runtime);
+
+    ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
+    assert_lua_ok(
+        runtime,
+        "local context = require('nmo.context')\n"
+        "local document = require('nmo.document')\n"
+        "local workspace_mod = require('nmo.workspace')\n"
+        "local plan = require('nmo.plan')\n"
+        "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
+        "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo") "')\n"
+        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local p = plan.new()\n"
+        "plan.add_node(p, 4969, '33B99F51-07D95C45', 'Lua Get Points')\n"
+        "plan.add_node(p, 4969, '30ED1C6D-4A3B7067', 'Lua Set Points')\n"
+        "plan.add_parameter(p, 4969, 'local', '5A5716FD-44E276D7', 'Lua Penalty')\n"
+        "plan.add_operation(p, 4969, '67641171-6499077A',\n"
+        "    { operation = 1, handle = 'output_param:Cell Value' },\n"
+        "    { operation = 3, handle = 'parameter' })\n"
+        "plan.connect_parameter(p, { operation = 4, handle = 'out' },\n"
+        "    { operation = 2, handle = 'input_param:Value' })\n"
+        "plan.add_behavior_link(p, 4969, { operation = 1, handle = 'output:Found' },\n"
+        "    { operation = 2, handle = 'input:In' })\n"
+        "local report = plan.execute(p, ws, { dry_run = true })\n"
+        "assert(report.ok == true)\n"
+        "assert(#report.operations == 6)\n"
+        "assert(report.operations[4].op == 'add_operation')\n"
+        "assert(report.operations[5].op == 'connect_parameter')\n"
+        "assert(report.operations[5].result_id ~= 0)\n"
+        "assert(report.operations[6].op == 'add_behavior_link')\n"
+        "assert(report.operations[6].result_id ~= 0)\n");
+    assert_lua_error_contains(
+        runtime,
+        "local plan = require('nmo.plan')\n"
+        "plan.connect_parameter(plan.new(), { operation = 0, handle = 'out' }, 5)\n",
+        "a step reference needs a positive operation and a handle");
+
+    nmo_lua_runtime_destroy(runtime);
+}
+
+/* Model:edit() outside nmo script run: a plan of its own, run by commit(). */
+TEST(lua_bindings_plan, model_edit_commits_on_a_workspace)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
+    ASSERT_NOT_NULL(runtime);
+
+    ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
+    assert_lua_ok(
+        runtime,
+        "local context = require('nmo.context')\n"
+        "local document = require('nmo.document')\n"
+        "local workspace_mod = require('nmo.workspace')\n"
+        "local script = require('nmo.script')\n"
+        "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
+        "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo") "')\n"
+        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local m = script.model(ws)\n"
+        "assert(m.catalog:block('Get Cell').pins[1].name == 'Row Index')\n"
+        "assert(m.catalog:type('Integer') == m.catalog:type('int'))\n"
+        "local energy = m:find{ kind = 'Script', name = 'Gameplay_Energy' }[1]\n"
+        "local e = m:edit()\n"
+        "local get = e:bb(energy, 'Get Cell', 'Lua Get', { ['Row Index'] = 0 })\n"
+        "local half = e:op(energy, 'Division', get:pout('Cell Value'), e:param(energy, 'Integer', 'Two', 2))\n"
+        "e:link(get:output('Found'), get:input('In'), 1)\n"
+        "assert(tostring(half) == 'Division[5]')\n"
+        "local report = e:commit(ws, { dry_run = true })\n"
+        "assert(report.ok == true)\n"
+        "assert(#report.operations == 6)\n"
+        "assert(report.operations[6].op == 'add_behavior_link')\n");
+
+    nmo_lua_runtime_destroy(runtime);
+}
+
+/* set_parameter_type gives a new block's open input a type; positional
+ * handles ("input_param#1") name ports that share or lack a name */
+TEST(lua_bindings_plan, plan_retypes_and_names_ports_by_position)
+{
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
+    ASSERT_NOT_NULL(runtime);
+    ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
+    assert_lua_ok(
+        runtime,
+        "local context = require('nmo.context')\n"
+        "local document = require('nmo.document')\n"
+        "local workspace_mod = require('nmo.workspace')\n"
+        "local script = require('nmo.script')\n"
+        "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
+        "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo") "')\n"
+        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local m = script.model(ws)\n"
+        "local energy = m:find{ kind = 'Script', name = 'Gameplay_Energy' }[1]\n"
+        "local e = m:edit()\n"
+        "local test = e:bb(energy, 'Test')\n"
+        "e:retype(test:pin(2), 'Integer')\n"
+        "e:retype(test:pin(3), 'Integer')\n"
+        "local n = e:param(energy, 'Integer', 'N', 3)\n"
+        "e:connect(n, test:pin(2))\n"
+        "e:connect(n, test:pin('B'))\n"
+        "local report = e:commit(ws, { dry_run = true })\n"
+        "assert(report.ok == true)\n"
+        "assert(report.operations[2].op == 'set_parameter_type')\n");
+    nmo_lua_runtime_destroy(runtime);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_plan, plan_module_builds_edit_plan);
     REGISTER_TEST(lua_bindings_plan, plan_module_executes_dry_run);
@@ -535,4 +647,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_plan, plan_manager_entry_rejects_unknown_fields);
     REGISTER_TEST(lua_bindings_plan, plan_module_executes_fold_dry_run);
     REGISTER_TEST(lua_bindings_plan, plan_module_executes_fold_with_maps_dry_run);
+    REGISTER_TEST(lua_bindings_plan, plan_steps_reference_what_earlier_steps_make);
+    REGISTER_TEST(lua_bindings_plan, model_edit_commits_on_a_workspace);
+    REGISTER_TEST(lua_bindings_plan, plan_retypes_and_names_ports_by_position);
 TEST_MAIN_END()

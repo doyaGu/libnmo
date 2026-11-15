@@ -538,8 +538,11 @@ static nmo_status_t workspace_edit_prepare_parameter_buffer_write(
     }
 
     if (target_size != state->buffer_data.count && resize) {
+        /* an empty buffer (a void buffer, a block setting not written yet) has no element size */
         nmo_status_t resize_result =
-            nmo_array_resize(&state->buffer_data, target_size);
+            state->buffer_data.element_size == 0u
+                ? nmo_array_alloc(&state->buffer_data, sizeof(uint8_t), target_size, NULL)
+                : nmo_array_resize(&state->buffer_data, target_size);
         if (resize_result != NMO_OK) {
             return workspace_edit_abort_status(edit, checkpoint, resize_result);
         }
@@ -738,10 +741,10 @@ nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
     if (state == NULL || state->mode != CKPARAM_MODE_BUFFER) {
         return NMO_ERR_INVALID_STATE;
     }
-    if (state->buffer_data.data == NULL || state->buffer_data.count == 0) {
+    bool allow_resize = options != NULL && options->resize;
+    if ((state->buffer_data.data == NULL || state->buffer_data.count == 0) && !allow_resize) {
         return NMO_ERR_INVALID_STATE;
     }
-    bool allow_resize = options != NULL && options->resize;
     if (byte_count > state->buffer_data.count && !allow_resize) {
         return NMO_ERR_OUT_OF_BOUNDS;
     }

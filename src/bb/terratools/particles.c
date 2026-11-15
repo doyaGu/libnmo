@@ -151,6 +151,52 @@ static eng_emitter_t *emitter_find(blk_t *b)
     return NULL;
 }
 
+static uint32_t emitter_seed_bytes(uint32_t hash, const void *bytes, size_t size)
+{
+    const unsigned char *p = (const unsigned char *)bytes;
+    for (size_t i = 0; i < size; i++) {
+        hash = (hash ^ p[i]) * 16777619u; /* FNV-1a */
+    }
+    return hash;
+}
+
+static uint32_t emitter_seed_text(uint32_t hash, const char *text)
+{
+    hash = emitter_seed_bytes(hash, text != NULL ? text : "", text != NULL ? strlen(text) : 0u);
+    return emitter_seed_bytes(hash, "", 1u);
+}
+
+/*
+ * Where an emitter's random numbers start: from the run's seed and the
+ * emitter's place in the game (its owner's name, and the names and positions
+ * of the block and the graphs holding it), not from engine indexes or object
+ * ids. Objects added to a file elsewhere then leave the particles unchanged,
+ * so two runs of a game and a mod of it compare frame by frame.
+ */
+static uint32_t emitter_seed(blk_t *b)
+{
+    nmo_engine_t *engine = b->engine;
+    uint32_t hash = emitter_seed_bytes(2166136261u, &engine->options.random_seed,
+                                       sizeof(engine->options.random_seed));
+    hash = emitter_seed_text(hash, nmo_engine_object_name(engine, engine->nodes.data[b->node].owner));
+    for (int32_t n = b->node; n >= 0; n = engine->nodes.data[n].parent) {
+        const eng_node_t *node = &engine->nodes.data[n];
+        hash = emitter_seed_text(hash, nmo_engine_object_name(engine, node->id));
+        uint32_t position = 0;
+        if (node->parent >= 0) {
+            const eng_node_t *parent = &engine->nodes.data[node->parent];
+            for (uint32_t i = 0; i < parent->child_count; i++) {
+                if (*eng_index(engine, parent->first_child + i) == n) {
+                    position = i;
+                    break;
+                }
+            }
+        }
+        hash = emitter_seed_bytes(hash, &position, sizeof(position));
+    }
+    return 0x9e3779b9u ^ hash;
+}
+
 static eng_emitter_t *emitter_of(blk_t *b)
 {
     eng_emitter_t *emitter = emitter_find(b);
@@ -162,7 +208,7 @@ static eng_emitter_t *emitter_of(blk_t *b)
         return NULL;
     }
     emitter->node = b->node;
-    emitter->random = 0x9e3779b9u ^ (uint32_t)b->node;
+    emitter->random = emitter_seed(b);
     return emitter;
 }
 

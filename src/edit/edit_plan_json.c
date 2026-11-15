@@ -545,6 +545,7 @@ typedef enum edit_op_json_field_type {
     EDIT_OP_JSON_ID_ARRAY,  /**< Required non-empty array of non-zero ids and a count */
     EDIT_OP_JSON_FOLD_MAPS, /**< Optional array of fold maps and a count */
     EDIT_OP_JSON_MANAGER_ENTRY, /**< Optional manager entry options object */
+    EDIT_OP_JSON_OPT_GUID,  /**< Optional GUID string, null when absent */
 } edit_op_json_field_type_t;
 
 /** Enum name table entry; the first entry names unknown values on write. */
@@ -604,6 +605,7 @@ static const edit_op_json_enum_name_t PARAMETER_KIND_NAMES[] = {
     {"out", NMO_SCRIPT_EDIT_PARAM_OUT},
     {"local", NMO_SCRIPT_EDIT_PARAM_LOCAL},
     {"shared", NMO_SCRIPT_EDIT_PARAM_SHARED},
+    {"setting", NMO_SCRIPT_EDIT_PARAM_SETTING},
     {"input", NMO_SCRIPT_EDIT_PARAM_IN},
     {"output", NMO_SCRIPT_EDIT_PARAM_OUT},
     {NULL, 0},
@@ -676,6 +678,46 @@ static nmo_status_t build_set_parameter_value(nmo_edit_plan_t *plan,
         op->data.set_value.has_options ? &op->data.set_value.options : NULL);
 }
 
+static const edit_op_json_field_t SET_PARAMETER_TYPE_FIELDS[] = {
+    OP_REF(REF, "parameter", "parameter_id", OP_PRIMARY_ID,
+           set_type.parameter_ref),
+    OP_FIELD("type_guid", GUID, set_type.type_guid),
+};
+
+static nmo_status_t build_set_parameter_type(nmo_edit_plan_t *plan,
+                                             const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_set_parameter_type(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.set_type.parameter_ref),
+        op->data.set_type.type_guid);
+}
+
+static const edit_op_json_field_t COPY_PARAMETER_VALUE_FIELDS[] = {
+    OP_REF(REF, "target", "target_id", OP_PRIMARY_ID, copy_value.target_ref),
+    OP_REF(REF, "source", "source_id", OP_DATA(copy_value.source_id), copy_value.source_ref),
+};
+
+static nmo_status_t build_copy_interface(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_copy_interface(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.copy_value.target_ref),
+        op->data.copy_value.source_id, edit_op_ref_or_null(&op->data.copy_value.source_ref));
+}
+
+static nmo_status_t build_copy_attributes(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_copy_attributes(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.copy_value.target_ref),
+        op->data.copy_value.source_id, edit_op_ref_or_null(&op->data.copy_value.source_ref));
+}
+
+static nmo_status_t build_copy_parameter_value(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_copy_parameter_value(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.copy_value.target_ref),
+        op->data.copy_value.source_id, edit_op_ref_or_null(&op->data.copy_value.source_ref));
+}
+
 static const edit_op_json_field_t SET_PARAMETER_BYTES_FIELDS[] = {
     OP_REF(REF, "parameter", "parameter_id", OP_PRIMARY_ID,
            set_bytes.parameter_ref),
@@ -695,20 +737,37 @@ static nmo_status_t build_set_parameter_bytes(nmo_edit_plan_t *plan,
 }
 
 static const edit_op_json_field_t ADD_NODE_FIELDS[] = {
-    OP_FIELD("behavior_id", ID, add_node.parent_behavior_id),
+    OP_REF(REF, "behavior", "behavior_id", OP_DATA(add_node.parent_behavior_id),
+           add_node.parent_ref),
     OP_FIELD("guid", GUID, add_node.bb_guid),
     OP_FIELD("name", OPT_STRING, add_node.name),
     OP_OPTION("manager_entry", MANAGER_ENTRY,
               add_node.options.manager_entry, add_node.has_options),
+    OP_OPTION("no_defaults", OPT_BOOL, add_node.options.no_defaults, add_node.has_options),
+    OP_OPTION("plain_settings", OPT_BOOL, add_node.options.plain_settings, add_node.has_options),
 };
 
 static nmo_status_t build_add_node(nmo_edit_plan_t *plan,
                                    const nmo_edit_op_t *op)
 {
-    return nmo_edit_plan_add_node_ex(
-        plan, op->data.add_node.parent_behavior_id, op->data.add_node.bb_guid,
+    return nmo_edit_plan_add_node_in(
+        plan, op->data.add_node.parent_behavior_id,
+        edit_op_ref_or_null(&op->data.add_node.parent_ref), op->data.add_node.bb_guid,
         op->data.add_node.name,
         op->data.add_node.has_options ? &op->data.add_node.options : NULL);
+}
+
+static const edit_op_json_field_t ADD_GRAPH_FIELDS[] = {
+    OP_REF(REF, "behavior", "behavior_id", OP_DATA(add_node.parent_behavior_id),
+           add_node.parent_ref),
+    OP_FIELD("name", OPT_STRING, add_node.name),
+};
+
+static nmo_status_t build_add_graph(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_graph(plan, op->data.add_node.parent_behavior_id,
+                                   edit_op_ref_or_null(&op->data.add_node.parent_ref),
+                                   op->data.add_node.name);
 }
 
 static const edit_op_json_field_t REMOVE_NODE_FIELDS[] = {
@@ -726,7 +785,7 @@ static nmo_status_t build_remove_node(nmo_edit_plan_t *plan,
 }
 
 static const edit_op_json_field_t ADD_IO_FIELDS[] = {
-    OP_FIELD("behavior_id", ID, add_io.behavior_id),
+    OP_REF(REF, "behavior", "behavior_id", OP_DATA(add_io.behavior_id), add_io.behavior_ref),
     OP_ENUM("kind", ENUM, add_io.kind, IO_KIND_NAMES),
     OP_FIELD("name", STRING, add_io.name),
 };
@@ -734,8 +793,9 @@ static const edit_op_json_field_t ADD_IO_FIELDS[] = {
 static nmo_status_t build_add_io(nmo_edit_plan_t *plan,
                                  const nmo_edit_op_t *op)
 {
-    return nmo_edit_plan_add_io(plan, op->data.add_io.behavior_id,
-                                op->data.add_io.kind, op->data.add_io.name);
+    return nmo_edit_plan_add_io_ex(plan, op->data.add_io.behavior_id,
+                                   edit_op_ref_or_null(&op->data.add_io.behavior_ref),
+                                   op->data.add_io.kind, op->data.add_io.name);
 }
 
 static const edit_op_json_field_t RENAME_IO_FIELDS[] = {
@@ -751,19 +811,21 @@ static nmo_status_t build_rename_io(nmo_edit_plan_t *plan,
 }
 
 static const edit_op_json_field_t REMOVE_IO_FIELDS[] = {
-    OP_FIELD("io_id", ID, remove_io.io_id),
+    OP_REF(REF, "io", "io_id", OP_DATA(remove_io.io_id), remove_io.io_ref),
     OP_FIELD("detach_links", OPT_BOOL, remove_io.detach_links),
 };
 
 static nmo_status_t build_remove_io(nmo_edit_plan_t *plan,
                                     const nmo_edit_op_t *op)
 {
-    return nmo_edit_plan_add_remove_io(plan, op->data.remove_io.io_id,
-                                       op->data.remove_io.detach_links);
+    return nmo_edit_plan_add_remove_io_ex(plan, op->data.remove_io.io_id,
+                                          edit_op_ref_or_null(&op->data.remove_io.io_ref),
+                                          op->data.remove_io.detach_links);
 }
 
 static const edit_op_json_field_t ADD_BEHAVIOR_LINK_FIELDS[] = {
-    OP_FIELD("parent_id", ID, add_link.parent_behavior_id),
+    OP_REF(REF, "parent", "parent_id", OP_DATA(add_link.parent_behavior_id),
+           add_link.parent_ref),
     OP_REF(REF, "from", "from_io_id", OP_DATA(add_link.from_io_id),
            add_link.from_io_ref),
     OP_REF(REF, "to", "to_io_id", OP_DATA(add_link.to_io_id),
@@ -774,8 +836,9 @@ static const edit_op_json_field_t ADD_BEHAVIOR_LINK_FIELDS[] = {
 static nmo_status_t build_add_behavior_link(nmo_edit_plan_t *plan,
                                             const nmo_edit_op_t *op)
 {
-    return nmo_edit_plan_add_behavior_link(
+    return nmo_edit_plan_add_behavior_link_ex(
         plan, op->data.add_link.parent_behavior_id,
+        edit_op_ref_or_null(&op->data.add_link.parent_ref),
         op->data.add_link.from_io_id,
         edit_op_ref_or_null(&op->data.add_link.from_io_ref),
         op->data.add_link.to_io_id,
@@ -861,32 +924,40 @@ static nmo_status_t build_connect_parameter(nmo_edit_plan_t *plan,
 }
 
 static const edit_op_json_field_t DISCONNECT_PARAMETER_FIELDS[] = {
-    OP_FIELD("target_id", ID, disconnect_parameter.target_parameter_id),
+    OP_REF(REF, "target", "target_id", OP_DATA(disconnect_parameter.target_parameter_id),
+           disconnect_parameter.target_parameter_ref),
 };
 
 static nmo_status_t build_disconnect_parameter(nmo_edit_plan_t *plan,
                                                const nmo_edit_op_t *op)
 {
-    return nmo_edit_plan_add_disconnect_parameter(
-        plan, op->data.disconnect_parameter.target_parameter_id);
+    return nmo_edit_plan_add_disconnect_parameter_ex(
+        plan, op->data.disconnect_parameter.target_parameter_id,
+        edit_op_ref_or_null(&op->data.disconnect_parameter.target_parameter_ref));
 }
 
 static const edit_op_json_field_t REMOVE_PARAMETER_FIELDS[] = {
-    OP_FIELD("parameter_id", ID, remove_parameter.parameter_id),
+    OP_REF(REF, "parameter", "parameter_id", OP_DATA(remove_parameter.parameter_id),
+           remove_parameter.parameter_ref),
     OP_FIELD("detach", OPT_BOOL, remove_parameter.detach),
 };
 
 static nmo_status_t build_remove_parameter(nmo_edit_plan_t *plan,
                                            const nmo_edit_op_t *op)
 {
-    return nmo_edit_plan_add_remove_parameter(
+    return nmo_edit_plan_add_remove_parameter_ex(
         plan, op->data.remove_parameter.parameter_id,
+        edit_op_ref_or_null(&op->data.remove_parameter.parameter_ref),
         op->data.remove_parameter.detach);
 }
 
 static const edit_op_json_field_t ADD_OPERATION_FIELDS[] = {
-    OP_FIELD("parent_id", ID, add_operation.parent_behavior_id),
+    OP_REF(REF, "parent", "parent_id", OP_DATA(add_operation.parent_behavior_id),
+           add_operation.parent_ref),
     OP_FIELD("operation_guid", GUID, add_operation.operation_guid),
+    OP_FIELD("result_type_guid", OPT_GUID, add_operation.result_type_guid),
+    OP_FIELD("in1_type_guid", OPT_GUID, add_operation.in1_type_guid),
+    OP_FIELD("in2_type_guid", OPT_GUID, add_operation.in2_type_guid),
     OP_REF(OPT_REF, "in1", "in1_id", OP_DATA(add_operation.in1_parameter_id),
            add_operation.in1_parameter_ref),
     OP_REF(OPT_REF, "in2", "in2_id", OP_DATA(add_operation.in2_parameter_id),
@@ -898,9 +969,13 @@ static const edit_op_json_field_t ADD_OPERATION_FIELDS[] = {
 static nmo_status_t build_add_operation(nmo_edit_plan_t *plan,
                                         const nmo_edit_op_t *op)
 {
-    return nmo_edit_plan_add_operation(
+    return nmo_edit_plan_add_operation_ex(
         plan, op->data.add_operation.parent_behavior_id,
+        edit_op_ref_or_null(&op->data.add_operation.parent_ref),
         op->data.add_operation.operation_guid,
+        op->data.add_operation.result_type_guid,
+        op->data.add_operation.in1_type_guid,
+        op->data.add_operation.in2_type_guid,
         op->data.add_operation.in1_parameter_id,
         edit_op_ref_or_null(&op->data.add_operation.in1_parameter_ref),
         op->data.add_operation.in2_parameter_id,
@@ -1040,6 +1115,11 @@ static const edit_op_json_codec_t EDIT_OP_JSON_CODECS[] = {
     OP_CODEC(NMO_EDIT_OP_SET_PARAMETER_BYTES, SET_PARAMETER_BYTES_FIELDS,
              build_set_parameter_bytes),
     OP_CODEC(NMO_EDIT_OP_ADD_NODE, ADD_NODE_FIELDS, build_add_node),
+    OP_CODEC(NMO_EDIT_OP_ADD_GRAPH, ADD_GRAPH_FIELDS, build_add_graph),
+    OP_CODEC(NMO_EDIT_OP_COPY_PARAMETER_VALUE, COPY_PARAMETER_VALUE_FIELDS,
+             build_copy_parameter_value),
+    OP_CODEC(NMO_EDIT_OP_COPY_ATTRIBUTES, COPY_PARAMETER_VALUE_FIELDS, build_copy_attributes),
+    OP_CODEC(NMO_EDIT_OP_COPY_INTERFACE, COPY_PARAMETER_VALUE_FIELDS, build_copy_interface),
     OP_CODEC(NMO_EDIT_OP_REMOVE_NODE, REMOVE_NODE_FIELDS, build_remove_node),
     OP_CODEC(NMO_EDIT_OP_ADD_IO, ADD_IO_FIELDS, build_add_io),
     OP_CODEC(NMO_EDIT_OP_RENAME_IO, RENAME_IO_FIELDS, build_rename_io),
@@ -1072,6 +1152,8 @@ static const edit_op_json_codec_t EDIT_OP_JSON_CODECS[] = {
              build_set_data_cell),
     OP_CODEC(NMO_EDIT_OP_FOLD, FOLD_FIELDS, build_fold),
     OP_CODEC(NMO_EDIT_OP_REPLACE_BB, REPLACE_BB_FIELDS, build_replace_bb),
+    OP_CODEC(NMO_EDIT_OP_SET_PARAMETER_TYPE, SET_PARAMETER_TYPE_FIELDS,
+             build_set_parameter_type),
 };
 
 #undef OP_CODEC
@@ -1154,10 +1236,13 @@ static void edit_op_json_write_fields(yyjson_mut_doc *doc,
                 add_str_safe(doc, obj, field->key, value);
                 break;
             }
-            case EDIT_OP_JSON_GUID: {
+            case EDIT_OP_JSON_GUID:
+            case EDIT_OP_JSON_OPT_GUID: {
                 nmo_guid_t value;
                 memcpy(&value, ptr, sizeof(value));
-                add_guid_json(doc, obj, field->key, value);
+                if (field->type == EDIT_OP_JSON_GUID || !nmo_guid_is_null(value)) {
+                    add_guid_json(doc, obj, field->key, value);
+                }
                 break;
             }
             case EDIT_OP_JSON_ENUM:
@@ -1306,7 +1391,8 @@ static nmo_status_t edit_plan_json_write_root(
     }
 
     size_t json_len = 0u;
-    char *json = yyjson_mut_write(doc, 0, &json_len);
+    /* names keep their bytes (Virtools saves them in the system code page, not UTF-8) */
+    char *json = yyjson_mut_write(doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE, &json_len);
     yyjson_mut_doc_free(doc);
     if (json == NULL) {
         return NMO_ERR_NOMEM;
@@ -1954,6 +2040,20 @@ static nmo_status_t edit_op_json_read_field(yyjson_val *obj,
             NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
                              "Invalid %s", field->key);
         }
+        case EDIT_OP_JSON_OPT_GUID: {
+            yyjson_val *value = yyjson_obj_get(obj, field->key);
+            if (value == NULL) {
+                return NMO_OK;
+            }
+            nmo_guid_t guid = yyjson_is_str(value) ? nmo_guid_parse(yyjson_get_str(value))
+                                                   : NMO_GUID_NULL;
+            if (nmo_guid_is_null(guid)) {
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                                 "Invalid %s", field->key);
+            }
+            memcpy(ptr, &guid, sizeof(guid));
+            return NMO_OK;
+        }
         case EDIT_OP_JSON_REF:
         case EDIT_OP_JSON_OPT_REF:
             return edit_op_json_read_ref(obj, field, op->kind, ptr, aux);
@@ -2345,7 +2445,7 @@ nmo_status_t nmo_edit_plan_json_read(
     }
     *out_plan = NULL;
 
-    yyjson_doc *doc = yyjson_read(json, json_len, 0);
+    yyjson_doc *doc = yyjson_read(json, json_len, YYJSON_READ_ALLOW_INVALID_UNICODE);
     if (doc == NULL) {
         return NMO_ERR_INVALID_FORMAT;
     }
@@ -2414,7 +2514,7 @@ nmo_status_t nmo_edit_plan_manifest_json_read(
     }
     memset(out_manifest, 0, sizeof(*out_manifest));
 
-    yyjson_doc *doc = yyjson_read(json, json_len, 0);
+    yyjson_doc *doc = yyjson_read(json, json_len, YYJSON_READ_ALLOW_INVALID_UNICODE);
     if (doc == NULL) {
         return NMO_ERR_INVALID_FORMAT;
     }
@@ -2455,6 +2555,9 @@ nmo_status_t nmo_edit_plan_manifest_json_read(
     static const char *const root_allowed[] = {
         "version", "input", "output", "operations",
         "probe_selector_analysis",
+        /* where the objects the operations name sit in the input; the CLI
+           checks them before applying (tools/nmo_patch_anchor.c) */
+        "anchors",
     };
     nmo_status_t st = reject_unknown_fields(
         root, "edit plan manifest root", root_allowed,

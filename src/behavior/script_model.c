@@ -254,6 +254,7 @@ static bool model_add_param(nmo_script_model_t *model,
         const nmo_parameterin_state_t *pin = (const nmo_parameterin_state_t *)state;
         param->source_id = nmo_parameterin_source_id(pin);
         param->is_shared = pin->is_shared != 0;
+        param->is_disabled = pin->is_disabled != 0;
         named_owner = nmo_parameterin_owner_id(pin);
     } else if (state != NULL && param->class_id == NMO_CID_PARAMETERLOCAL) {
         const nmo_parameterlocal_state_t *local = (const nmo_parameterlocal_state_t *)state;
@@ -420,6 +421,9 @@ static bool model_add_node(nmo_script_model_t *model,
     node->owner_object_id = owner_object_id;
     node->depth = depth;
     node->flags = state->flags;
+    node->priority = state->priority;
+    node->compatible_class_id = (uint32_t)state->compatible_class_id;
+    node->block_version = state->block_version;
     if (node->kind == NMO_SCRIPT_NODE_BUILDING_BLOCK) {
         node->prototype_guid = state->block_guid;
         node->prototype_name = nmo_guid_is_null(state->block_guid) || model->bb_registry == NULL

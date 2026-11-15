@@ -435,6 +435,21 @@ NMO_API double nmo_engine_time(const nmo_engine_t *engine);
 
 /** CKBEHAVIOR_* flags of a behavior now; 0 when the engine does not hold it. */
 NMO_API uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t behavior_id);
+/**
+ * The behavior's path of names from its script: "Script/Graph/Block", a name
+ * earlier siblings have too followed by its place among them ("Get Cell(2)").
+ * Copies of a script share their paths. Into `buffer` as snprintf() does;
+ * returns the length the full path needs, 0 for no such behavior.
+ */
+NMO_API size_t nmo_engine_behavior_path(const nmo_engine_t *engine, nmo_object_id_t behavior_id,
+                                        char *buffer, size_t size);
+/** The behavior's input parameter at `index` (from 0); 0 when it has none there. */
+NMO_API nmo_object_id_t nmo_engine_behavior_input_parameter(const nmo_engine_t *engine,
+                                                            nmo_object_id_t behavior_id,
+                                                            uint32_t index);
+/** The behavior's target parameter (read it with nmo_engine_param_value()); 0 for none. */
+NMO_API nmo_object_id_t nmo_engine_behavior_target(const nmo_engine_t *engine,
+                                                   nmo_object_id_t behavior_id);
 NMO_API bool nmo_engine_behavior_is_active(const nmo_engine_t *engine,
                                            nmo_object_id_t behavior_id);
 /**

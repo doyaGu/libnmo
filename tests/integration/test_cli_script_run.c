@@ -2094,6 +2094,691 @@ TEST(cli, script_analyze_reports_unknown_and_failing_scripts)
     free(result.output);
 }
 
+/* The four-step workflow on a real game file: a script finds its targets in
+ * the file's model by name, emits a patch, the patch replays and validates. */
+TEST(cli, script_run_ballance_model_splice_emits_replayable_patch) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *output_path = "test_cli_script_run_ball_off_penalty.nmo";
+    const char *patch_path = "test_cli_script_run_ball_off_penalty.json";
+    char script_path[1024];
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    remove_if_exists(output_path);
+    remove_if_exists(patch_path);
+    ASSERT_TRUE(build_repo_fixture_path(
+        "tests/fixtures/lua/script_run_ballance_ball_off_penalty.lua",
+        script_path, sizeof(script_path)));
+
+    /* --emit-patch needs -o: the patch's output file. */
+    snprintf(args, sizeof(args), "script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\"",
+             patch_path, script_path, input_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_ARG_ERROR, result.exit_code);
+    ASSERT_FALSE(file_exists(patch_path));
+
+    snprintf(args, sizeof(args),
+             "-f json script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\" -o \"%s\"",
+             patch_path, script_path, input_path, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
+    free(result.output);
+    ASSERT_NOT_NULL(doc);
+    yyjson_val *data = get_object_field(yyjson_doc_get_root(doc), "data");
+    ASSERT_TRUE(get_bool_field(data, "ok"));
+    ASSERT_TRUE(get_bool_field(data, "dry_run"));
+    ASSERT_EQ(18u, yyjson_arr_size(get_array_field(data, "operations")));
+    yyjson_doc_free(doc);
+    ASSERT_FALSE(file_exists(output_path));
+
+    /* The patch: ids only for objects of the input file, handles for new ones. */
+    doc = yyjson_read_file(patch_path, 0, NULL, NULL);
+    ASSERT_NOT_NULL(doc);
+    yyjson_val *manifest = yyjson_doc_get_root(doc);
+    ASSERT_EQ(2u, (uint32_t)get_uint_field(manifest, "version"));
+    ASSERT_STR_EQ(input_path, get_string_field(manifest, "input"));
+    ASSERT_STR_EQ(output_path, get_string_field(manifest, "output"));
+    yyjson_val *operations = get_array_field(manifest, "operations");
+    ASSERT_EQ(18u, yyjson_arr_size(operations));
+    yyjson_val *op = yyjson_arr_get(operations, 0);
+    ASSERT_STR_EQ("add_node", get_string_field(op, "op"));
+    ASSERT_STR_EQ("Ball Off Penalty Get Points", get_string_field(op, "name"));
+    op = yyjson_arr_get(operations, 10);
+    ASSERT_STR_EQ("add_operation", get_string_field(op, "op"));
+    ASSERT_EQ(1u, (uint32_t)get_uint_field(op, "in1_operation"));
+    ASSERT_STR_EQ("output_param:Cell Value", get_string_field(op, "in1_handle"));
+    op = yyjson_arr_get(operations, 11);
+    ASSERT_STR_EQ("connect_parameter", get_string_field(op, "op"));
+    ASSERT_EQ(11u, (uint32_t)get_uint_field(op, "source_operation"));
+    ASSERT_STR_EQ("out", get_string_field(op, "source_handle"));
+    yyjson_doc_free(doc);
+
+    /* patch diff names what each step touches */
+    snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output,
+                        "  1  add Get Cell \"Ball Off Penalty Get Points\" to Gameplay_Energy#4969\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        " 11  add Subtraction(Ball Off Penalty Get Points[1].Cell Value, "
+                        "Ball Off Penalty[9]) to Gameplay_Energy#4969\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        " 12  connect Subtraction[11].out -> Ball Off Penalty Set Points[2].Value\n");
+    ASSERT_STR_CONTAINS(result.output, " 13  unlink Delayer#4490.Out -> sub Life#4332.In 0\n");
+    free(result.output);
+
+    snprintf(args, sizeof(args), "patch apply \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_TRUE(file_exists(output_path));
+    assert_validate_ok(output_path);
+
+    /* Gameplay_Energy now runs Delayer -> Get -> Subtraction -> Set -> sub Life. */
+    snprintf(args, sizeof(args), "script view 4969 \"%s\"", output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "Out -> Ball Off Penalty Get Points#");
+    ASSERT_STR_CONTAINS(result.output,
+                        "Subtraction(Ball Off Penalty Get Points#");
+    ASSERT_STR_CONTAINS(result.output, "Value <- Subtraction#");
+    ASSERT_STR_CONTAINS(result.output, "Found -> sub Life#4332.In 0");
+    free(result.output);
+
+    /* Run again on the patched file, the script finds no link to splice. */
+    snprintf(args, sizeof(args), "script run --dry-run \"%s\" \"%s\"",
+             script_path, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_TRUE(result.exit_code != NMO_CLI_EXIT_SUCCESS);
+    ASSERT_STR_CONTAINS(result.output, "the Delayer does not start sub Life");
+    free(result.output);
+
+    remove_if_exists(output_path);
+    remove_if_exists(patch_path);
+}
+
+/* The same mod on the edit API: names, no ids, GUIDs or handle strings. */
+TEST(cli, script_run_edit_api_splices_by_name) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *output_path = "test_cli_script_run_edit_api.nmo";
+    const char *patch_path = "test_cli_script_run_edit_api.json";
+    char script_path[1024];
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    remove_if_exists(output_path);
+    remove_if_exists(patch_path);
+    ASSERT_TRUE(build_repo_fixture_path(
+        "tests/fixtures/lua/script_run_ballance_edit_ball_off_penalty.lua",
+        script_path, sizeof(script_path)));
+    snprintf(args, sizeof(args),
+             "script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\" -o \"%s\"",
+             patch_path, script_path, input_path, output_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+
+    snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, ": 18 operation(s)\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        "  2  connect Gameplay_Energy#4969.Target (Array) -> "
+                        "Ball Off Penalty Get Points[1].target\n");
+    ASSERT_STR_CONTAINS(result.output, "  6  set Ball Off Penalty[5] = 200\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        "  7  add Subtraction(Ball Off Penalty Get Points[1].Cell Value, "
+                        "Ball Off Penalty[5]) to Gameplay_Energy#4969\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        " 12  connect Subtraction[7].out -> Ball Off Penalty Set Points[8].Value\n");
+    ASSERT_STR_CONTAINS(result.output, " 13  unlink Delayer#4490.Out -> sub Life#4332.In 0\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        " 14  link Delayer#4490.Out -> Ball Off Penalty Get Points[1].In\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        " 18  link Ball Off Penalty Set Points[8].Not Found -> sub Life#4332.In 0\n");
+    free(result.output);
+
+    snprintf(args, sizeof(args), "patch apply \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(output_path);
+
+    /* The new blocks' values are locals of the graph, as Virtools Dev keeps them */
+    snprintf(args, sizeof(args), "script view 4969 \"%s\"", output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "Row Index <- Gameplay_Energy#4969.Row Index (local = 0)");
+    ASSERT_STR_CONTAINS(result.output, "Value <- Subtraction#");
+    ASSERT_TRUE(strstr(result.output, "(external") == NULL);
+    free(result.output);
+
+    /* The diff by names lists what the mod changed, and nothing for a file against itself */
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"", input_path, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output,
+                        "  - link Gameplay_Energy/Delayer.out.Out -> Gameplay_Energy/sub Life.in.In 0\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        "  + node Gameplay_Energy/Ball Off Penalty Get Points (Get Cell)\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        "  + Gameplay_Energy/Ball Off Penalty Get Points.pin:Row Index <- "
+                        "Gameplay_Energy.local:Row Index(2)\n");
+    ASSERT_TRUE(strstr(result.output, "  ~ ") == NULL);
+    ASSERT_STR_CONTAINS(result.output, "21 change(s) in 1 script(s)\n");
+    free(result.output);
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"", input_path, input_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "0 change(s) in 0 script(s)\n");
+    free(result.output);
+
+    /* Anchors: the patch names Delayer#4490's link; given the patched file,
+       where that id is another link, it stops instead of editing */
+    yyjson_doc *read = yyjson_read_file(patch_path, 0, NULL, NULL);
+    ASSERT_NOT_NULL(read);
+    ASSERT_TRUE(yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(read), "anchors")) > 0u);
+    yyjson_mut_doc *other = yyjson_doc_mut_copy(read, NULL);
+    yyjson_doc_free(read);
+    yyjson_mut_val *root = yyjson_mut_doc_get_root(other);
+    yyjson_mut_obj_put(root, yyjson_mut_str(other, "input"), yyjson_mut_str(other, output_path));
+    yyjson_mut_obj_put(root, yyjson_mut_str(other, "output"),
+                       yyjson_mut_str(other, "test_cli_script_run_edit_api_again.nmo"));
+    ASSERT_TRUE(yyjson_mut_write_file(patch_path, other, 0, NULL, NULL));
+    yyjson_mut_doc_free(other);
+    snprintf(args, sizeof(args), "patch apply \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_ARG_ERROR, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "the patch was made for another file");
+    ASSERT_STR_CONTAINS(result.output,
+                        "expected Gameplay_Energy/Delayer.out.Out -> Gameplay_Energy/sub Life.in.In 0");
+    free(result.output);
+    ASSERT_FALSE(file_exists("test_cli_script_run_edit_api_again.nmo"));
+
+    remove_if_exists(output_path);
+    remove_if_exists(patch_path);
+}
+
+/* splice, insert_after, bypass and guard as patch steps; bad names fail at the script's line. */
+TEST(cli, script_run_edit_api_verbs) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *patch_path = "test_cli_script_run_edit_verbs.json";
+    static const struct {
+        const char *verb;
+        const char *lines[4];
+    } cases[] = {
+        {"bypass", {"  1  link Wait Message#4514.Out -> sub Life#4332.In 0\n",
+                    "  2  remove Delayer#4490 from Gameplay_Energy#4969\n"}},
+        {"guard", {"  3  add Binary Switch \"Guard\" to Gameplay_Energy#4969\n",
+                   "  4  connect Penalty On[1] -> Guard[3].Condition\n",
+                   "  6  link Delayer#4490.Out -> Guard[3].In\n",
+                   "  7  link Guard[3].True -> sub Life#4332.In 0\n"}},
+        {"insert", {"  2  unlink Delayer#4490.Out -> sub Life#4332.In 0\n",
+                    "  3  link Delayer#4490.Out -> After Delay[1].In\n",
+                    "  4  link After Delay[1].Out -> sub Life#4332.In 0\n"}},
+    };
+    char script_path[1024];
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_ballance_edit_verbs.lua",
+                                        script_path, sizeof(script_path)));
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        remove_if_exists(patch_path);
+        snprintf(args, sizeof(args),
+                 "script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\" -o unused.nmo -- %s",
+                 patch_path, script_path, input_path, cases[i].verb);
+        result = run_cli_capture(args);
+        free(result.output);
+        ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+        snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
+        result = run_cli_capture(args);
+        ASSERT_NOT_NULL(result.output);
+        ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+        for (size_t j = 0; j < 4 && cases[i].lines[j] != NULL; j++) {
+            ASSERT_STR_CONTAINS(result.output, cases[i].lines[j]);
+        }
+        free(result.output);
+    }
+    remove_if_exists(patch_path);
+
+    snprintf(args, sizeof(args), "script run --dry-run \"%s\" \"%s\" -- badpin",
+             script_path, input_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_TRUE(result.exit_code != NMO_CLI_EXIT_SUCCESS);
+    ASSERT_STR_CONTAINS(result.output, "script_run_ballance_edit_verbs.lua:15: Get Cell[1] has no "
+                                       "input parameter Row (it has: Row Index, Column Index)");
+    free(result.output);
+}
+
+/* lint: the original files' few leftovers; an edit's unused local is flagged */
+TEST(cli, script_analyze_lint_flags_edit_leftovers) {
+    TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *output_path = "test_cli_script_run_lint.nmo";
+    const char *script = "test_cli_script_run_lint.lua";
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    snprintf(args, sizeof(args), "script analyze lint \"%s\"", NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output,
+                        "Event_handler/Show Cursor(2).Message is a local nothing reads or writes");
+    ASSERT_STR_CONTAINS(result.output, "8 finding(s)");
+    free(result.output);
+
+    FILE *file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "local energy = e.model:find{ kind = 'Script', name = 'Gameplay_Energy' }[1]\n"
+          "e:param(energy, 'Integer', 'Forgotten', 1)\n", file);
+    fclose(file);
+    remove_if_exists(output_path);
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script, input_path, output_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    snprintf(args, sizeof(args), "script analyze lint \"%s\"", output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "Gameplay_Energy.Forgotten is a local nothing reads or writes");
+    ASSERT_STR_CONTAINS(result.output, "1 finding(s)");
+    free(result.output);
+    remove_if_exists(output_path);
+    remove(script);
+}
+
+/* e:commit() runs a pass; the next finds what it made by name. The patch of
+ * both passes replays to the same file, and anchors only name the input's objects. */
+TEST(cli, script_run_edit_api_two_passes) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *output_path = "test_cli_script_run_two_passes.nmo";
+    const char *replay_path = "test_cli_script_run_two_passes_replay.nmo";
+    const char *patch_path = "test_cli_script_run_two_passes.json";
+    char script_path[1024];
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    remove_if_exists(output_path);
+    remove_if_exists(replay_path);
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_ballance_edit_two_passes.lua",
+                                        script_path, sizeof(script_path)));
+    snprintf(args, sizeof(args), "-f json script run --emit-patch \"%s\" \"%s\" \"%s\" -o \"%s\"",
+             patch_path, script_path, input_path, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    yyjson_doc *doc = yyjson_read(result.output, strlen(result.output), 0);
+    free(result.output);
+    ASSERT_NOT_NULL(doc);
+    /* both passes' steps are in the run's report */
+    ASSERT_EQ(6u, yyjson_arr_size(get_array_field(get_object_field(yyjson_doc_get_root(doc), "data"),
+                                                  "operations")));
+    yyjson_doc_free(doc);
+
+    snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "  4  link Delayer#4490.Out -> Pass One[1].In\n");
+    ASSERT_STR_CONTAINS(result.output, "  6  link Pass One[1].Not Found -> sub Life#4332.In 0\n");
+    free(result.output);
+
+    yyjson_doc *read = yyjson_read_file(patch_path, 0, NULL, NULL);
+    ASSERT_NOT_NULL(read);
+    yyjson_mut_doc *copy = yyjson_doc_mut_copy(read, NULL);
+    yyjson_val *anchor;
+    size_t index, max;
+    yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(read), "anchors"), index, max, anchor) {
+        ASSERT_TRUE(yyjson_get_uint(yyjson_obj_get(anchor, "id")) < 10714u);
+    }
+    yyjson_doc_free(read);
+    yyjson_mut_obj_put(yyjson_mut_doc_get_root(copy), yyjson_mut_str(copy, "output"),
+                       yyjson_mut_str(copy, replay_path));
+    ASSERT_TRUE(yyjson_mut_write_file(patch_path, copy, 0, NULL, NULL));
+    yyjson_mut_doc_free(copy);
+    snprintf(args, sizeof(args), "patch apply \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"", output_path, replay_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "0 change(s) in 0 script(s)");
+    free(result.output);
+
+    snprintf(args, sizeof(args), "script run --dry-run \"%s\" \"%s\" -- stale", script_path, input_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_TRUE(result.exit_code != NMO_CLI_EXIT_SUCCESS);
+    ASSERT_STR_CONTAINS(result.output, "Pass One[1] was made before e:commit(); find it in the "
+                                       "edit's model now");
+    free(result.output);
+    remove_if_exists(output_path);
+    remove_if_exists(replay_path);
+    remove_if_exists(patch_path);
+}
+
+/* e:copy() copies blocks faithfully: types the original gave open inputs,
+ * values, settings, sources and links; the copy lints clean and replays. */
+TEST(cli, script_run_edit_api_copies_blocks) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *output_path = "test_cli_script_run_copy.nmo";
+    const char *patch_path = "test_cli_script_run_copy.json";
+    char script_path[1024];
+    char check_path[1024];
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    remove_if_exists(output_path);
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_ballance_edit_copy.lua",
+                                        script_path, sizeof(script_path)));
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_analyze_check_copy.lua",
+                                        check_path, sizeof(check_path)));
+    snprintf(args, sizeof(args), "script run --emit-patch \"%s\" \"%s\" \"%s\" -o \"%s\"",
+             patch_path, script_path, input_path, output_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(output_path);
+
+    snprintf(args, sizeof(args), "script analyze \"%s\" \"%s\"", check_path, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "checked\t9\tproblems\t0");
+    free(result.output);
+    snprintf(args, sizeof(args), "script analyze lint \"%s\"", output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "0 finding(s)");
+    free(result.output);
+
+    snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "retype Op Copy[1].p1 to int\n");
+    /* values are copied as stored, into locals of their own */
+    ASSERT_STR_CONTAINS(result.output, " = the value of ");
+    ASSERT_TRUE(strstr(result.output, "disconnect ") == NULL);
+    free(result.output);
+    remove_if_exists(output_path);
+    remove_if_exists(patch_path);
+}
+
+/* e:copy() copies a graph as deep as it goes: the copy describes as its
+ * original does, saves valid, and its patch (add_graph, steps naming the
+ * graphs earlier steps made, copied values) replays to the same file. */
+TEST(cli, script_run_edit_api_copies_graphs) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *output_path = "test_cli_script_run_copy_graph.nmo";
+    const char *patch_path = "test_cli_script_run_copy_graph.json";
+    const char *replay_path = "test_cli_script_run_copy_graph_replay.nmo";
+    char script_path[1024];
+    char check_path[1024];
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    remove_if_exists(output_path);
+    remove_if_exists(replay_path);
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_ballance_edit_copy_graph.lua",
+                                        script_path, sizeof(script_path)));
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_analyze_check_graph_copy.lua",
+                                        check_path, sizeof(check_path)));
+    snprintf(args, sizeof(args), "script run --emit-patch \"%s\" \"%s\" \"%s\" -o \"%s\"",
+             patch_path, script_path, input_path, output_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(output_path);
+
+    snprintf(args, sizeof(args), "script analyze \"%s\" \"%s\" -- \"Deactivate Ball\"", check_path,
+             output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "Deactivate Ball: 232 line(s)\n0 difference(s)");
+    free(result.output);
+
+    snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "  1  add graph \"Deactivate Ball Copy\" to BallManager#");
+    ASSERT_STR_CONTAINS(result.output, "add graph \"reset Ballpieces\" to Deactivate Ball Copy[1]\n");
+    ASSERT_STR_CONTAINS(result.output, " = the value of ");
+    ASSERT_STR_CONTAINS(result.output, " the attributes of ");
+    ASSERT_STR_CONTAINS(result.output,
+                        "give Deactivate Ball Copy[1] the editor layout of Deactivate Ball#2509\n");
+    free(result.output);
+
+    /* the copy of the graph inside has its original's layout, naming the copy's objects */
+    snprintf(args, sizeof(args), "behavior interface show 2417 \"%s\"", output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "pos: (1700.0, 440.0)");
+    char *original_layout = result.output;
+    {
+        FILE *probe = fopen("test_cli_script_run_copy_graph_id.lua", "wb");
+        ASSERT_NOT_NULL(probe);
+        fputs("for _, n in ipairs(model:find{ name = 'reset Ballpieces' }) do\n"
+              "  if n.parent.name == 'Deactivate Ball Copy' then print('copy=' .. n.id) end\n"
+              "end\n", probe);
+        fclose(probe);
+    }
+    snprintf(args, sizeof(args), "script analyze test_cli_script_run_copy_graph_id.lua \"%s\"",
+             output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    const char *copy_id = strstr(result.output, "copy=");
+    ASSERT_NOT_NULL(copy_id);
+    snprintf(args, sizeof(args), "behavior interface show %ld \"%s\"", strtol(copy_id + 5, NULL, 10),
+             output_path);
+    free(result.output);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "pos: (1700.0, 440.0)");
+    ASSERT_STR_CONTAINS(result.output, "Sub-behaviors (4)");
+    ASSERT_STR_CONTAINS(original_layout, "Sub-behaviors (4)");
+    free(original_layout);
+    free(result.output);
+    remove("test_cli_script_run_copy_graph_id.lua");
+
+    /* the patch replays: the same file, by names ("Überblendung" in the
+       system code page, as saved: bytes JSON keeps as they are) */
+    yyjson_doc *read =
+        yyjson_read_file(patch_path, YYJSON_READ_ALLOW_INVALID_UNICODE, NULL, NULL);
+    ASSERT_NOT_NULL(read);
+    yyjson_mut_doc *doc = yyjson_doc_mut_copy(read, NULL);
+    yyjson_doc_free(read);
+    yyjson_mut_obj_put(yyjson_mut_doc_get_root(doc), yyjson_mut_str(doc, "output"),
+                       yyjson_mut_str(doc, replay_path));
+    ASSERT_TRUE(yyjson_mut_write_file(patch_path, doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE, NULL,
+                                      NULL));
+    yyjson_mut_doc_free(doc);
+    snprintf(args, sizeof(args), "patch apply \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"", output_path, replay_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "0 change(s) in 0 script(s)\n");
+    free(result.output);
+
+    remove_if_exists(output_path);
+    remove_if_exists(replay_path);
+    remove_if_exists(patch_path);
+}
+
+/* Removing a graph removes the graphs inside it too: none is left behind
+ * naming objects that are gone. */
+TEST(cli, script_run_removes_nested_graphs) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *script = "test_cli_script_run_remove_graph.lua";
+    const char *output_path = "test_cli_script_run_remove_graph.nmo";
+    char args[4096];
+    FILE *file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "e:remove(e.model:find{ name = 'Deactivate Ball' }[1])\n", file);
+    fclose(file);
+    remove_if_exists(output_path);
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script,
+             NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"), output_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(output_path);
+    snprintf(args, sizeof(args), "script analyze diff \"%s\" \"%s\"",
+             NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"), output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_STR_CONTAINS(result.output, "  - node Gameplay_Ingame/BallManager/Deactivate Ball/reset Ballpieces");
+    free(result.output);
+    remove_if_exists(output_path);
+    remove(script);
+}
+
+/* gate: a mod that waits for a message nothing sends brings a new problem
+ * and fails; the Ball Off penalty mod brings none. Problems match by paths of
+ * names, so the modded file may be named otherwise. */
+TEST(cli, script_analyze_gate_flags_what_a_mod_breaks) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *input_path = NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo");
+    const char *broken_path = "test_cli_script_run_gate_broken.nmo";
+    const char *penalty_path = "test_cli_script_run_gate_penalty.nmo";
+    char script_path[1024];
+    char args[4096];
+    cli_run_result_t result = {0};
+
+    remove_if_exists(broken_path);
+    remove_if_exists(penalty_path);
+    ASSERT_TRUE(build_repo_fixture_path("tests/fixtures/lua/script_run_ballance_break_ball_off.lua",
+                                        script_path, sizeof(script_path)));
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script_path, input_path,
+             broken_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_TRUE(build_repo_fixture_path(
+        "tests/fixtures/lua/script_run_ballance_edit_ball_off_penalty.lua", script_path,
+        sizeof(script_path)));
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script_path, input_path,
+             penalty_path);
+    result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+
+    snprintf(args, sizeof(args), "script analyze gate \"%s\" \"%s\"", input_path, broken_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output,
+                        "New (1):\n  Gameplay_Energy/Wait Message(4) "
+                        "(test_cli_script_run_gate_broken.nmo) waits for \"Ball Of\", "
+                        "which no send reaches\n");
+    ASSERT_STR_CONTAINS(result.output, "1 new, 0 fixed, ");
+    ASSERT_STR_CONTAINS(result.output, "gate: the mod brings 1 new problem(s)");
+    free(result.output);
+
+    snprintf(args, sizeof(args), "script analyze gate \"%s\" \"%s\"", input_path, penalty_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "0 new, 0 fixed, ");
+    free(result.output);
+
+    snprintf(args, sizeof(args), "script analyze gate \"%s\"", input_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_NE(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "gate compares two folders");
+    free(result.output);
+
+    remove_if_exists(broken_path);
+    remove_if_exists(penalty_path);
+}
+
+/* An operation's input may be a literal: a new local of the graph holds it */
+TEST(cli, script_run_edit_api_literal_operation_inputs) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *script = "test_cli_script_run_literal.lua";
+    const char *patch_path = "test_cli_script_run_literal.json";
+    char args[4096];
+    FILE *file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "local energy = e.model:find{ kind = 'Script', name = 'Gameplay_Energy' }[1]\n"
+          "local base = e:param(energy, 'Integer', 'Base', 1000)\n"
+          "e:op(energy, 'Subtraction', base, { value = 200, name = 'Penalty' })\n"
+          "e:op(energy, 'Multiplication', base, { value = 1.5 })\n", file);
+    fclose(file);
+    remove_if_exists(patch_path);
+    snprintf(args, sizeof(args),
+             "script run --dry-run --emit-patch \"%s\" \"%s\" \"%s\" -o test_cli_script_run_literal.nmo",
+             patch_path, script, NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"));
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+
+    snprintf(args, sizeof(args), "patch diff \"%s\"", patch_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "  3  add local \"Penalty\" (int) to Gameplay_Energy#4969\n"
+                                       "  4  set Penalty[3] = 200\n"
+                                       "  5  add Subtraction(Base[1], Penalty[3]) to Gameplay_Energy#4969\n");
+    ASSERT_STR_CONTAINS(result.output,
+                        "  6  add local \"Value\" (float) to Gameplay_Energy#4969\n"
+                        "  7  set Value[6] = 1.5\n"
+                        "  8  add Multiplication(Base[1], Value[6]) to Gameplay_Energy#4969\n");
+    free(result.output);
+    remove(script);
+    remove_if_exists(patch_path);
+}
+
+/* A plan the checks reject says why */
+TEST(cli, script_run_reports_why_steps_are_rejected) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *script = "test_cli_script_run_rejected.lua";
+    char args[4096];
+    FILE *file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "local energy = e.model:find{ kind = 'Script', name = 'Gameplay_Energy' }[1]\n"
+          "local op = e:bb(energy, 'Op')\n"
+          "e:connect(e:param(energy, 'String', 'Text', 'x'), op:pin('p1'))\n", file);
+    fclose(file);
+    snprintf(args, sizeof(args), "script run --dry-run \"%s\" \"%s\"", script,
+             NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"));
+    cli_run_result_t result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_TRUE(result.exit_code != NMO_CLI_EXIT_SUCCESS);
+    ASSERT_STR_CONTAINS(result.output, "parameter_type_mismatch: the source is ");
+    free(result.output);
+    remove(script);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_dry_run_emits_frozen_json_contract);
     REGISTER_TEST(cli, script_run_applies_changes_through_executor);
@@ -2129,9 +2814,20 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_noop_emits_schema_v2_report);
     REGISTER_TEST(cli, script_run_runtime_error_does_not_write_output);
     REGISTER_TEST(cli, script_run_validation_failure_does_not_write_output);
+    REGISTER_TEST(cli, script_run_ballance_model_splice_emits_replayable_patch);
+    REGISTER_TEST(cli, script_run_edit_api_splices_by_name);
+    REGISTER_TEST(cli, script_run_edit_api_verbs);
+    REGISTER_TEST(cli, script_analyze_lint_flags_edit_leftovers);
+    REGISTER_TEST(cli, script_run_edit_api_two_passes);
+    REGISTER_TEST(cli, script_run_edit_api_copies_blocks);
+    REGISTER_TEST(cli, script_run_reports_why_steps_are_rejected);
     REGISTER_TEST(cli, script_analyze_runs_a_script_over_the_models_of_each_file);
     REGISTER_TEST(cli, script_analyze_bundled_messages_join_the_files);
     REGISTER_TEST(cli, script_analyze_bundled_analyses_run);
     REGISTER_TEST(cli, script_analyze_reports_unknown_and_failing_scripts);
+    REGISTER_TEST(cli, script_analyze_gate_flags_what_a_mod_breaks);
+    REGISTER_TEST(cli, script_run_edit_api_copies_graphs);
+    REGISTER_TEST(cli, script_run_removes_nested_graphs);
+    REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
 TEST_MAIN_END()
 

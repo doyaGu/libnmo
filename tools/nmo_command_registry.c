@@ -514,18 +514,35 @@ static void script_analyze_usage(FILE *out) {
     fprintf(out, "  summary        What each script waits for, sends, reads, writes, and activates\n");
     fprintf(out, "  messages       Where each message goes: the receivers each send reaches\n");
     fprintf(out, "  arrays         Who reads and writes each data array, by column, across the files\n");
-    fprintf(out, "  interactions   How scripts start each other (-- --dot for Graphviz)\n\n");
+    fprintf(out, "  interactions   How scripts start each other (-- --dot for Graphviz)\n");
+    fprintf(out, "  diff           What changed between two files, matched by names (before after)\n");
+    fprintf(out, "  unresolved     Uses computed at run time (-- <uses.lua> from behavior run --record-uses)\n");
+    fprintf(out, "  lint           What Virtools Dev would not write: value-less inputs, unused locals\n");
+    fprintf(out, "  gate           What a mod newly breaks across a game's files (game files, then mod files)\n\n");
     fprintf(out, "Options:\n");
     fprintf(out, "  --list            List the bundled analyses\n");
 }
 
 static void script_run_usage(FILE *out) {
     fprintf(out,
-            "Usage: nmo script run [--dry-run] <script.lua> <file> -o <output>\n\n");
+            "Usage: nmo script run [--dry-run] [--emit-patch <patch.json>] <script.lua> <file> -o <output> [-- <arg>...]\n\n");
     fprintf(out,
             "Load one Lua file, run it through the shared behavior execute pipeline,\n");
     fprintf(out,
             "validate once, and either save once or report a dry-run summary.\n");
+    fprintf(out,
+            "In the script, require(\"nmo._executor\").model() is the file's script model\n");
+    fprintf(out,
+            "(see nmo script analyze); its ids are the ids the executor functions take, and\n");
+    fprintf(out,
+            "require(\"nmo._executor\").edit() edits it by name (Model:edit(), on the run's plan).\n");
+    fprintf(out,
+            "The arguments after -- are the script's arg[1]... and its chunk's ...\n");
+    fprintf(out,
+            "print() writes to stderr, so the report on stdout stays machine-readable.\n\n");
+    fprintf(out, "Options:\n");
+    fprintf(out,
+            "  --emit-patch <file>  Also write the edits as a patch for nmo patch diff/apply\n");
 }
 
 static void script_node_usage(FILE *out) {
@@ -721,6 +738,8 @@ static void patch_apply_usage(FILE *out) {
 static void patch_diff_usage(FILE *out) {
     fprintf(out, "Usage: nmo patch diff <patch.json>\n\n");
     fprintf(out, "Print planned behavior rewrite operations without saving output.\n");
+    fprintf(out, "Each step is named by what it touches: objects of the input as nmo script view\n");
+    fprintf(out, "names them (Delayer#4490.Out), objects an earlier step makes as Name[step].\n");
 }
 
 static void parameter_list_usage(FILE *out) {

@@ -118,6 +118,9 @@ TEST(edit_plan_json, maps_all_operation_kind_names) {
         {NMO_EDIT_OP_SET_DATA_CELL, "set_data_cell"},
         {NMO_EDIT_OP_FOLD, "fold"},
         {NMO_EDIT_OP_REPLACE_BB, "replace_bb"},
+        {NMO_EDIT_OP_SET_PARAMETER_TYPE, "set_parameter_type"},
+        {NMO_EDIT_OP_ADD_GRAPH, "add_graph"},
+        {NMO_EDIT_OP_COPY_PARAMETER_VALUE, "copy_parameter_value"},
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
@@ -834,6 +837,71 @@ TEST(edit_plan_json, roundtrips_all_current_ops) {
     nmo_edit_plan_destroy(plan);
 }
 
+/* The steps of a graph copy: a graph, and steps naming it or its parts by
+ * the handles of earlier steps, survive a JSON round trip */
+TEST(edit_plan_json, roundtrips_graph_building_ops) {
+    nmo_edit_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    const nmo_edit_handle_ref_t graph = {.has_ref = true, .operation_index = 0, .handle_name = "node"};
+    const nmo_edit_handle_ref_t node = {.has_ref = true, .operation_index = 2, .handle_name = "node"};
+    const nmo_edit_handle_ref_t local = {.has_ref = true, .operation_index = 3,
+                                         .handle_name = "parameter"};
+    const nmo_edit_handle_ref_t pin = {.has_ref = true, .operation_index = 2,
+                                       .handle_name = "input_param#1"};
+    const nmo_edit_handle_ref_t in = {.has_ref = true, .operation_index = 1, .handle_name = "io"};
+    const nmo_edit_handle_ref_t node_in = {.has_ref = true, .operation_index = 2,
+                                           .handle_name = "input#1"};
+    const nmo_guid_t block = NMO_GUID(0x1, 0x2);
+    nmo_add_node_options_t options = {.manager_entry = nmo_manager_entry_options_default(),
+                                      .no_defaults = true,
+                                      .plain_settings = true};
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, 100u, NULL, "Copy"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_io_ex(plan, 0u, &graph, NMO_SCRIPT_EDIT_IO_INPUT, "In"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_node_in(plan, 0u, &graph, block, "Block", &options));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_parameter_ex(plan, 0u, &node, NMO_SCRIPT_EDIT_PARAM_SETTING,
+                                                     CKPGUID_INT, "Pin 1"));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_copy_parameter_value(plan, 0u, &local, 200u, NULL));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_operation_ex(plan, 0u, &graph, NMO_GUID(0x3, 0x4),
+                                                     CKPGUID_FLOAT, CKPGUID_INT, NMO_GUID_NULL,
+                                                     0u, &local, 0u, NULL, 0u, NULL));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_behavior_link_ex(plan, 0u, &graph, 0u, &in, 0u, &node_in,
+                                                         2u));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_parameter_ex(plan, 0u, &pin, true));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_io_ex(plan, 0u, &node_in, true));
+
+    char *json = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_write(plan, &json));
+    ASSERT_STR_CONTAINS(json, "\"add_graph\"");
+    ASSERT_STR_CONTAINS(json, "\"behavior_operation\"");
+    ASSERT_STR_CONTAINS(json, "\"no_defaults\":true");
+    ASSERT_STR_CONTAINS(json, "\"plain_settings\":true");
+    ASSERT_STR_CONTAINS(json, "\"kind\":\"setting\"");
+    ASSERT_STR_CONTAINS(json, "\"result_type_guid\"");
+    ASSERT_STR_CONTAINS(json, "\"in1_type_guid\"");
+    ASSERT_TRUE(strstr(json, "\"in2_type_guid\"") == NULL);
+    ASSERT_STR_CONTAINS(json, "\"parent_handle\":\"node\"");
+    nmo_edit_plan_t *read = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_read(json, strlen(json), &read));
+    char *again = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_json_write(read, &again));
+    ASSERT_STR_EQ(json, again);
+
+    const nmo_edit_op_t *op = nmo_edit_plan_get(read, 2);
+    ASSERT_EQ(NMO_EDIT_OP_ADD_NODE, op->kind);
+    ASSERT_TRUE(op->data.add_node.parent_ref.has_ref);
+    ASSERT_TRUE(op->data.add_node.options.no_defaults);
+    op = nmo_edit_plan_get(read, 5);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, op->data.add_operation.result_type_guid));
+    op = nmo_edit_plan_get(read, 4);
+    ASSERT_EQ(NMO_EDIT_OP_COPY_PARAMETER_VALUE, op->kind);
+    ASSERT_EQ(200u, op->data.copy_value.source_id);
+
+    nmo_edit_plan_manifest_json_free(again);
+    nmo_edit_plan_manifest_json_free(json);
+    nmo_edit_plan_destroy(read);
+    nmo_edit_plan_destroy(plan);
+}
+
 TEST(edit_plan_json, reads_manifest_from_file) {
     nmo_edit_plan_t *plan = NULL;
     char *json = NULL;
@@ -989,7 +1057,7 @@ TEST(edit_plan_json, rejects_non_object_manifest_with_generic_diagnostic) {
 TEST(edit_plan_json, rejects_invalid_operations_with_stable_diagnostics) {
     assert_manifest_invalid_contains(
         "{\"op\":\"add_io\",\"kind\":\"input\",\"name\":\"In\"}",
-        "Missing or invalid behavior_id");
+        "add_io requires either behavior_id or behavior_operation plus behavior_handle");
 
     assert_manifest_invalid_contains(
         "{\"op\":\"add_io\",\"behavior_id\":1,\"kind\":\"input\","
@@ -1338,6 +1406,7 @@ REGISTER_TEST(edit_plan_json, roundtrips_rewire_operation_handle_refs);
 REGISTER_TEST(edit_plan_json, roundtrips_plan_without_manifest_paths);
 REGISTER_TEST(edit_plan_json, roundtrips_absent_parameter_bytes_options);
 REGISTER_TEST(edit_plan_json, roundtrips_all_current_ops);
+REGISTER_TEST(edit_plan_json, roundtrips_graph_building_ops);
 REGISTER_TEST(edit_plan_json, reads_manifest_from_file);
 REGISTER_TEST(edit_plan_json,
               rejects_missing_manifest_file_with_generic_diagnostic);

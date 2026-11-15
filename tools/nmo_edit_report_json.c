@@ -697,6 +697,7 @@ static bool impact_is_parameter_edge(const nmo_edit_object_impact_t *impact)
     switch (impact->cause) {
     case NMO_EDIT_OP_SET_PARAMETER_VALUE:
     case NMO_EDIT_OP_SET_PARAMETER_BYTES:
+    case NMO_EDIT_OP_SET_PARAMETER_TYPE:
     case NMO_EDIT_OP_ADD_PARAMETER:
     case NMO_EDIT_OP_CONNECT_PARAMETER:
     case NMO_EDIT_OP_DISCONNECT_PARAMETER:

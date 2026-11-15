@@ -1102,7 +1102,7 @@ TEST(cli, patch_apply_leaf_replace_bb_dry_run_and_apply) {
     yyjson_doc_free(doc);
 
     snprintf(args, sizeof(args), "patch diff \"%s\"", patch);
-    assert_cli_success(args, "replace_bb #343");
+    assert_cli_success(args, "#343 with ");
 
     snprintf(args, sizeof(args), "patch apply \"%s\"", patch);
     assert_cli_success(args, "Saved to");
@@ -2643,7 +2643,7 @@ TEST(cli, patch_apply_fold_dry_run_reports_analysis) {
     yyjson_doc_free(doc);
 
     snprintf(args, sizeof(args), "patch diff \"%s\"", patch);
-    assert_cli_success(args, "fold #4692");
+    assert_cli_success(args, "#4692 into ");
 
     remove(patch);
 }

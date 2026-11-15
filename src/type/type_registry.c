@@ -2505,6 +2505,26 @@ const char* nmo_field_units_name(nmo_field_units_t units) {
 
 /* --- 6.3.1: Inheritance Checking API --- */
 
+bool nmo_type_guids_compatible(
+    const nmo_type_registry_t *registry,
+    nmo_guid_t a,
+    nmo_guid_t b) {
+    if (nmo_guid_equals(a, b)) {
+        return true;
+    }
+    if (registry == NULL) {
+        return false;
+    }
+    nmo_type_id_t a_id = nmo_type_registry_guid_to_type_id(registry, a);
+    nmo_type_id_t b_id = nmo_type_registry_guid_to_type_id(registry, b);
+    if (a_id == NMO_TYPE_ID_INVALID || b_id == NMO_TYPE_ID_INVALID) {
+        return false;
+    }
+    nmo_type_registry_t *mutable_registry = (nmo_type_registry_t *)registry; /* derivation cache */
+    return nmo_type_get_derivation_depth(mutable_registry, a_id, b_id) >= 0 ||
+           nmo_type_get_derivation_depth(mutable_registry, b_id, a_id) >= 0;
+}
+
 bool nmo_type_is_derived_from(
     nmo_type_registry_t *registry,
     nmo_type_id_t child_id,

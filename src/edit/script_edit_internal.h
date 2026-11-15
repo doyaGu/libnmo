@@ -155,6 +155,14 @@ bool script_edit_behavior_is_graph_member(
     nmo_object_id_t root_behavior_id,
     nmo_object_id_t behavior_id);
 
+/* Whether graph `graph_id` (its operations) may read `parameter_id`: one of
+ * the graph's, of a block in it, of a graph holding it, or a local of any
+ * behavior, as Virtools allows */
+bool script_edit_graph_can_read(nmo_script_edit_tx_t *tx,
+                                const nmo_behavior_index_t *index,
+                                nmo_object_id_t graph_id,
+                                nmo_object_id_t parameter_id);
+
 bool script_edit_find_direct_parent_behavior(
     nmo_session_t *session,
     nmo_object_id_t behavior_id,
@@ -190,6 +198,24 @@ bool script_edit_resolve_parameter_owner(
     const nmo_behavior_index_t *index,
     nmo_object_id_t parameter_id,
     nmo_port_owner_t *out_owner);
+
+bool script_edit_parameter_has_live_connections(
+    const nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parameter_id);
+
+/* The behavior whose locals hold the values of inputs owned by
+ * `input_owner_id` (a block: its graph; an operation: its graph), as
+ * Virtools Dev keeps them. */
+nmo_object_id_t script_edit_input_value_holder(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t input_owner_id);
+
+/* Remove local `local_id` from `holder_id` and destroy it, when it is one of
+ * the holder's locals and nothing reads or writes it. */
+nmo_status_t script_edit_drop_unused_value_local(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t holder_id,
+    nmo_object_id_t local_id);
 
 bool script_edit_is_parameter_reference_object(
     const nmo_type_registry_t *registry,

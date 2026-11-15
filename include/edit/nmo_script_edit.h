@@ -40,7 +40,8 @@ typedef enum nmo_script_edit_parameter_kind {
     NMO_SCRIPT_EDIT_PARAM_IN = 0,
     NMO_SCRIPT_EDIT_PARAM_OUT = 1,
     NMO_SCRIPT_EDIT_PARAM_LOCAL = 2,
-    NMO_SCRIPT_EDIT_PARAM_SHARED = 3
+    NMO_SCRIPT_EDIT_PARAM_SHARED = 3,
+    NMO_SCRIPT_EDIT_PARAM_SETTING = 4 /* a local flagged as a setting of the block */
 } nmo_script_edit_parameter_kind_t;
 
 typedef enum nmo_script_edit_operation_slot_flags {
@@ -79,6 +80,8 @@ typedef struct nmo_script_edit_report {
 
 typedef struct nmo_script_edit_add_node_options {
     nmo_manager_entry_options_t manager_entry;
+    bool no_defaults; /* no local holding each prototype default */
+    bool plain_settings; /* settings without the setting flag */
 } nmo_script_edit_add_node_options_t;
 
 NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
@@ -158,6 +161,16 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
     const nmo_script_edit_add_node_options_t *options,
     nmo_object_id_t *out_node_id);
 
+/**
+ * Add an empty behavior graph to a graph: a behavior with no building block,
+ * to which IOs, parameters, nodes, links and operations are then added.
+ */
+NMO_API nmo_status_t nmo_script_edit_add_graph(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parent_behavior_id,
+    const char *name,
+    nmo_object_id_t *out_graph_id);
+
 NMO_API nmo_status_t nmo_script_edit_remove_node(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parent_behavior_id,
@@ -209,11 +222,52 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_bytes(
     const uint8_t *bytes,
     size_t byte_count);
 
+/* Give a parameter another type (see nmo_edit_plan_add_set_parameter_type()). */
+/**
+ * Give parameter `target_id` the value `source_id` holds, as stored: its
+ * bytes, the object it names, its manager entry, or its sub-chunk (a curve, a
+ * collection). The types must be compatible.
+ */
+NMO_API nmo_status_t nmo_script_edit_copy_parameter_value(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    nmo_object_id_t source_id);
+
+/**
+ * Give behavior `target_id` the flags, priority, compatible class and block
+ * version behavior `source_id` has; or input parameter `target_id` the
+ * enabled state input `source_id` has.
+ */
+NMO_API nmo_status_t nmo_script_edit_copy_attributes(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    nmo_object_id_t source_id);
+
+/**
+ * Give behavior `target_id`, a copy of `source_id` (as Lua's e:copy() makes
+ * one), and every behavior in it the editor layout of its original, naming
+ * the copy's objects where the original's named the original's.
+ */
+NMO_API nmo_status_t nmo_script_edit_copy_interface(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    nmo_object_id_t source_id);
+
+NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parameter_id,
+    nmo_guid_t type_guid);
+
 NMO_API nmo_status_t nmo_script_edit_ensure_input_parameter_source(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parameter_in_id,
     nmo_object_id_t *out_source_parameter_id);
 
+/**
+ * Make input `target` read `source`; or, with an output parameter as the
+ * source and a local or an output as the target, make the output write into
+ * it as well (a destination of the output, of any type, as CK converts it).
+ */
 NMO_API nmo_status_t nmo_script_edit_connect_parameter(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t source_parameter_id,
@@ -256,6 +310,21 @@ NMO_API nmo_status_t nmo_script_edit_add_operation(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parent_behavior_id,
     nmo_guid_t operation_guid,
+    nmo_object_id_t in1_parameter_id,
+    nmo_object_id_t in2_parameter_id,
+    nmo_object_id_t out_parameter_id,
+    nmo_object_id_t *out_operation_id);
+
+/* As nmo_script_edit_add_operation, the signature the one giving
+ * `result_type_guid` (when not null) among those the inputs fit, and the
+ * input slots typed `in1_type_guid` and `in2_type_guid` when not null */
+NMO_API nmo_status_t nmo_script_edit_add_operation_ex(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parent_behavior_id,
+    nmo_guid_t operation_guid,
+    nmo_guid_t result_type_guid,
+    nmo_guid_t in1_type_guid,
+    nmo_guid_t in2_type_guid,
     nmo_object_id_t in1_parameter_id,
     nmo_object_id_t in2_parameter_id,
     nmo_object_id_t out_parameter_id,

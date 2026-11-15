@@ -175,7 +175,8 @@ nmo behavior interface show 10 composition.nmo
 
 # Script editing
 nmo script graph 10 composition.nmo
-nmo script run automation.lua composition.nmo -o edited.nmo
+nmo script run automation.lua composition.nmo -o edited.nmo --emit-patch edit.json
+nmo patch diff edit.json
 nmo script node add --parent 10 --bb-guid <guid> composition.nmo -o edited.nmo
 nmo script io add --behavior 10 --kind input --name In composition.nmo -o edited.nmo
 
@@ -561,6 +562,11 @@ cc app.c $(pkg-config --cflags libnmo-lua libnmo-project) $(pkg-config --static 
 - [CLI Reference](docs/cli-reference.md): every `nmo` command group, the
   REPL, and shell completions.
 - [API Documentation](docs/api.md): C entry points by area.
+- [Analyzing Behavior Scripts with Lua](docs/lua-script-analysis.md): the
+  script model of a file's behaviors, its queries, and the bundled analyses.
+- [Editing Behavior Scripts with Lua](docs/lua-script-editing.md): changing
+  scripts by name, patches with anchors, and checking an edit in the file and
+  in a headless run of the game.
 - [API Tiers](docs/api-tiers.md): which public APIs are stable and what
   each tier promises.
 - [Ballance Level Format](docs/ballance-level-format.md): what a Ballance

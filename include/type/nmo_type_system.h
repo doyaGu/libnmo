@@ -899,6 +899,16 @@ bool nmo_type_is_derived_from(
     nmo_type_id_t parent_id);
 
 /**
+ * @brief Whether parameters of two types may be connected (CK's
+ * CKParameterManager::IsTypeCompatible): the same type, or one derived from
+ * the other (a Percentage input reads a Float, say).
+ */
+bool nmo_type_guids_compatible(
+    const nmo_type_registry_t *registry,
+    nmo_guid_t a,
+    nmo_guid_t b);
+
+/**
  * @brief Get full inheritance chain for a type
  * 
  * Returns array of type IDs from most-derived (self) to least-derived (root).

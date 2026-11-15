@@ -43,6 +43,83 @@ void nmo_edit_report_dispose(nmo_edit_report_t *report)
     memset(report, 0, sizeof(*report));
 }
 
+/* Append `count` items of `size` bytes from `*from` to `*into`; the arrays are malloc'd. */
+static nmo_status_t edit_report_append_items(void **into, size_t *into_count, size_t *into_capacity,
+                                             void *from, size_t count, size_t size)
+{
+    if (count == 0u) {
+        return NMO_OK;
+    }
+    void *items = realloc(*into, (*into_count + count) * size);
+    if (items == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    memcpy((char *)items + *into_count * size, from, count * size);
+    *into = items;
+    *into_count += count;
+    if (into_capacity != NULL) {
+        *into_capacity = *into_count;
+    }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_edit_report_merge(nmo_edit_report_t *into, nmo_edit_report_t *from)
+{
+    if (into == NULL || from == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    /* a fresh report (nothing merged yet) takes `from`'s outcome */
+    const bool into_empty = into->operation_count == 0u && into->status == NMO_OK;
+    size_t operation_count = into->operation_count;
+    nmo_status_t rc = edit_report_append_items(
+        (void **)&into->operations, &operation_count, NULL, from->operations,
+        from->operation_count, sizeof(*from->operations));
+    if (rc == NMO_OK) {
+        into->operation_count = operation_count;
+        /* the operations' strings and handles moved with them */
+        free(from->operations);
+        from->operations = NULL;
+        from->operation_count = 0u;
+        rc = edit_report_append_items((void **)&into->changed_objects, &into->changed_object_count,
+                                      NULL, from->changed_objects, from->changed_object_count,
+                                      sizeof(*from->changed_objects));
+    }
+    if (rc == NMO_OK) {
+        rc = edit_report_append_items((void **)&into->created_objects, &into->created_object_count,
+                                      &into->created_object_capacity, from->created_objects,
+                                      from->created_object_count, sizeof(*from->created_objects));
+    }
+    if (rc == NMO_OK) {
+        rc = edit_report_append_items((void **)&into->deleted_objects, &into->deleted_object_count,
+                                      &into->deleted_object_capacity, from->deleted_objects,
+                                      from->deleted_object_count, sizeof(*from->deleted_objects));
+    }
+    if (rc == NMO_OK) {
+        rc = edit_report_append_items((void **)&into->semantic_risks, &into->semantic_risk_count,
+                                      &into->semantic_risk_capacity, from->semantic_risks,
+                                      from->semantic_risk_count, sizeof(*from->semantic_risks));
+    }
+    if (rc != NMO_OK) {
+        return rc;
+    }
+    if (into->status == NMO_OK) {
+        into->status = from->status;
+    }
+    if (into->validation.final_status == NMO_OK) {
+        into->validation = from->validation;
+    }
+    into->ok = (into_empty || into->ok) && from->ok;
+    into->dry_run = from->dry_run;
+    if (!into->has_probe_selector_analysis && from->has_probe_selector_analysis) {
+        into->probe_selector_analysis = from->probe_selector_analysis;
+        into->has_probe_selector_analysis = true;
+        memset(&from->probe_selector_analysis, 0, sizeof(from->probe_selector_analysis));
+        from->has_probe_selector_analysis = false;
+    }
+    nmo_edit_report_dispose(from);
+    return NMO_OK;
+}
+
 nmo_status_t nmo_edit_report_set_output_path(
     nmo_edit_report_t *report,
     const char *output_path)
@@ -1229,6 +1306,20 @@ static nmo_status_t edit_report_add_named_handle(
         report, operation_index, handle_name, id);
 }
 
+/* "prefix#k": the k-th (1-based) of a node's IOs or parameters of that kind,
+ * for ones a name does not tell apart (no name, or one shared) */
+static nmo_status_t edit_report_add_position_handle(
+    nmo_edit_report_t *report,
+    size_t operation_index,
+    const char *prefix,
+    size_t position,
+    nmo_object_id_t id)
+{
+    char handle_name[64];
+    snprintf(handle_name, sizeof(handle_name), "%s#%zu", prefix, position);
+    return nmo_edit_report_add_operation_handle(report, operation_index, handle_name, id);
+}
+
 static nmo_status_t edit_report_add_array_handles(
     nmo_edit_report_t *report,
     size_t operation_index,
@@ -1248,6 +1339,8 @@ static nmo_status_t edit_report_add_array_handles(
         if (id == 0) continue;
         NMO_RETURN_IF_ERROR(edit_report_add_named_handle(
             report, operation_index, prefix, repo, id));
+        NMO_RETURN_IF_ERROR(edit_report_add_position_handle(
+            report, operation_index, prefix, i + 1u, id));
     }
     return NMO_OK;
 }
@@ -1270,6 +1363,8 @@ static nmo_status_t edit_report_add_input_parameter_handles(
         if (id == 0) continue;
         NMO_RETURN_IF_ERROR(edit_report_add_named_handle(
             report, operation_index, "input_param", repo, id));
+        NMO_RETURN_IF_ERROR(edit_report_add_position_handle(
+            report, operation_index, "input_param", i + 1u, id));
         nmo_object_t *param_obj =
             repo != NULL ? nmo_object_repository_find_by_id(repo, id) : NULL;
         nmo_parameterin_state_t *param_state = param_obj != NULL
@@ -1284,6 +1379,8 @@ static nmo_status_t edit_report_add_input_parameter_handles(
                 "input_param_source",
                 repo,
                 source_id));
+            NMO_RETURN_IF_ERROR(edit_report_add_position_handle(
+                report, operation_index, "input_param_source", i + 1u, source_id));
         }
     }
     return NMO_OK;

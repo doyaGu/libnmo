@@ -12,10 +12,12 @@
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
 #include "type/nmo_type_guids.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -465,6 +467,14 @@ nmo_status_t script_edit_create_parameter_object(
 
         if ((type_desc->category & NMO_TYPE_CATEGORY_OBJECT_REF) != 0u) {
             parameter->mode = CKPARAM_MODE_OBJECT;
+        } else if (script_edit_is_symbolic_manager_default_type(type_guid)) {
+            /* a message or attribute: an index its manager saves (CK's
+               Saver_Manager), zero as CK starts it */
+            parameter->mode = CKPARAM_MODE_MANAGER;
+            parameter->manager_guid = nmo_guid_equals(type_guid, CKPGUID_MESSAGE)
+                ? NMO_MANAGER_GUID_MESSAGE
+                : NMO_MANAGER_GUID_ATTRIBUTE;
+            parameter->manager_value = 0;
         } else if (nmo_guid_equals(type_guid, CKPGUID_VOIDBUF) ||
                    nmo_guid_equals(type_guid, CKPGUID_NONE)) {
             /* A void buffer has no size of its own: it starts empty. So does
@@ -725,11 +735,12 @@ static bool script_edit_resolve_common_parent_graph(
         return true;
     }
 
-    if (!script_edit_find_direct_parent_behavior(
-            session, left_owner_id, &left_parent_id) ||
-        !script_edit_find_direct_parent_behavior(
-            session, right_owner_id, &right_parent_id)) {
-        return false;
+    /* a root (a script) has no parent */
+    if (!script_edit_find_direct_parent_behavior(session, left_owner_id, &left_parent_id)) {
+        left_parent_id = 0u;
+    }
+    if (!script_edit_find_direct_parent_behavior(session, right_owner_id, &right_parent_id)) {
+        right_parent_id = 0u;
     }
 
     if (left_parent_id != 0u && left_parent_id == right_parent_id) {
@@ -738,7 +749,63 @@ static bool script_edit_resolve_common_parent_graph(
         }
         return true;
     }
+    /* A block may read a parameter of any graph holding it (an "ancestor
+     * local"), as Virtools does: one owner holds the other further down */
+    const nmo_object_id_t owners[2] = {left_owner_id, right_owner_id};
+    for (int side = 0; side < 2; ++side) {
+        nmo_object_id_t holder = owners[1 - side];
+        nmo_object_id_t parent = side == 0 ? left_parent_id : right_parent_id;
+        for (int depth = 0; parent != 0u && depth < 64; ++depth) {
+            if (parent == holder) {
+                if (out_parent_behavior_id) {
+                    *out_parent_behavior_id = holder;
+                }
+                return true;
+            }
+            nmo_object_id_t next = 0u;
+            if (!script_edit_find_direct_parent_behavior(session, parent, &next)) {
+                break;
+            }
+            parent = next;
+        }
+    }
+    /* ... or an output of a block in any graph holding it (Virtools does not
+       check where a source is; the original files read such ones) */
+    for (int side = 0; side < 2; ++side) {
+        nmo_object_id_t block_parent = side == 0 ? left_parent_id : right_parent_id;
+        nmo_object_id_t up = side == 0 ? right_parent_id : left_parent_id;
+        for (int depth = 0; block_parent != 0u && up != 0u && depth < 64; ++depth) {
+            if (up == block_parent) {
+                if (out_parent_behavior_id) {
+                    *out_parent_behavior_id = block_parent;
+                }
+                return true;
+            }
+            nmo_object_id_t next = 0u;
+            if (!script_edit_find_direct_parent_behavior(session, up, &next)) {
+                break;
+            }
+            up = next;
+        }
+    }
     return false;
+}
+
+bool script_edit_graph_can_read(nmo_script_edit_tx_t *tx,
+                                const nmo_behavior_index_t *index,
+                                nmo_object_id_t graph_id,
+                                nmo_object_id_t parameter_id)
+{
+    nmo_port_owner_t owner = {0};
+    if (!script_edit_resolve_parameter_owner(tx, index, parameter_id, &owner)) {
+        return false;
+    }
+    if (script_edit_resolve_common_parent_graph(tx->session, owner.owner_id, graph_id, NULL)) {
+        return true;
+    }
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    nmo_object_t *object = repo != NULL ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
+    return object != NULL && nmo_object_get_class_id(object) == NMO_CID_PARAMETERLOCAL;
 }
 
 static bool script_edit_is_parameter_reference_class(nmo_class_id_t class_id)
@@ -978,7 +1045,7 @@ static nmo_status_t script_edit_disconnect_parameter_internal(
     return NMO_OK;
 }
 
-static bool script_edit_parameter_has_live_connections(
+bool script_edit_parameter_has_live_connections(
     const nmo_script_edit_tx_t *tx,
     nmo_object_id_t parameter_id)
 {
@@ -1053,6 +1120,44 @@ static bool script_edit_parameter_has_live_connections(
     }
 
     return false;
+}
+
+nmo_status_t script_edit_drop_unused_value_local(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t holder_id,
+    nmo_object_id_t local_id)
+{
+    nmo_behavior_state_t *holder = script_edit_find_behavior_state_in_repo(
+        nmo_workspace_internal_type_registry(tx->workspace),
+        nmo_workspace_internal_repository(tx->workspace), holder_id, NULL);
+    size_t index = 0;
+    if (holder == NULL || local_id == 0u ||
+        !nmo_behavior_ref_array_find(&holder->local_parameters, local_id, &index) ||
+        script_edit_parameter_has_live_connections(tx, local_id)) {
+        return NMO_OK;
+    }
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_behavior_state(tx->edit, holder));
+    NMO_RETURN_IF_ERROR(nmo_array_remove(&holder->local_parameters, index, NULL));
+    script_edit_update_behavior_save_flags(holder);
+    (void)nmo_behavior_edit_mark_interface(tx->edit, holder_id);
+    return script_edit_append_deferred_destroy(tx, local_id);
+}
+
+nmo_object_id_t script_edit_input_value_holder(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t input_owner_id)
+{
+    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    nmo_object_id_t holder_id = 0u;
+    if (script_edit_find_behavior_state_in_repo(registry, repo, input_owner_id, NULL) != NULL) {
+        if (!script_edit_find_direct_parent_behavior(tx->session, input_owner_id, &holder_id)) {
+            holder_id = input_owner_id;
+        }
+        return holder_id;
+    }
+    return nmo_parameteroperation_owner_id(
+        script_edit_find_operation_state_in_repo(registry, repo, input_owner_id, NULL));
 }
 
 static nmo_status_t script_edit_detach_parameter_references(
@@ -1217,6 +1322,7 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
         array = &behavior->out_parameters;
         break;
     case NMO_SCRIPT_EDIT_PARAM_LOCAL:
+    case NMO_SCRIPT_EDIT_PARAM_SETTING:
         class_id = NMO_CID_PARAMETERLOCAL;
         array = &behavior->local_parameters;
         break;
@@ -1247,6 +1353,16 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
             return NMO_ERR_INVALID_STATE;
         }
         state->is_shared = 1u;
+    }
+    if (kind == NMO_SCRIPT_EDIT_PARAM_SETTING) {
+        nmo_object_t *object = nmo_object_repository_find_by_id(
+            nmo_workspace_internal_repository(tx->workspace), parameter_id);
+        nmo_parameterlocal_state_t *state =
+            object != NULL ? (nmo_parameterlocal_state_t *)nmo_object_get_state(object) : NULL;
+        if (!state) {
+            return NMO_ERR_INVALID_STATE;
+        }
+        state->is_setting = 1u;
     }
 
     rc = nmo_behavior_ref_array_append(array, parameter_id, NULL);
@@ -1369,6 +1485,195 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_bytes(
     return NMO_OK;
 }
 
+/* Undo for every field of a parameter's value but its buffer: a byte write
+ * keeps its own undo of the buffer, and restoring the whole struct over it
+ * would bring back a buffer pointer a later write has freed. */
+static nmo_status_t script_edit_snapshot_parameter_fields(nmo_script_edit_tx_t *tx,
+                                                          nmo_parameter_state_t *param)
+{
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->type_guid,
+                                                          sizeof(param->type_guid)));
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->mode,
+                                                          sizeof(param->mode)));
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->has_state,
+                                                          sizeof(param->has_state)));
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->object_ref,
+                                                          sizeof(param->object_ref)));
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->manager_guid,
+                                                          sizeof(param->manager_guid)));
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->manager_value,
+                                                          sizeof(param->manager_value)));
+    return nmo_workspace_edit_snapshot_bytes(tx->edit, &param->subchunk, sizeof(param->subchunk));
+}
+
+NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parameter_id,
+    nmo_guid_t type_guid)
+{
+    if (tx == NULL || tx->edit == NULL || parameter_id == 0u || nmo_guid_is_null(type_guid)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_t *object = repo != NULL ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
+    if (object == NULL || registry == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(registry, type_guid);
+    if (type == NULL) {
+        NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR, "No parameter type has that GUID");
+    }
+
+    /* An input: its type only (its source keeps its own) */
+    nmo_parameterin_state_t *input = (nmo_parameterin_state_t *)script_edit_get_object_state(
+        registry, object, NMO_CID_PARAMETERIN, CKPGUID_PARAMETERIN);
+    if (input != NULL) {
+        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, input, sizeof(*input)));
+        input->type_guid = type_guid;
+        nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        /* its own value (the local of its graph named as it, as add_node and
+         * Virtools Dev keep it) takes the type too, when no other input reads it */
+        const nmo_object_id_t source_id = nmo_parameterin_source_id(input);
+        nmo_object_t *source = source_id != 0u ? nmo_object_repository_find_by_id(repo, source_id)
+                                               : NULL;
+        const nmo_object_id_t holder_id =
+            script_edit_input_value_holder(tx, nmo_parameterin_owner_id(input));
+        const nmo_behavior_state_t *holder =
+            holder_id != 0u ? script_edit_find_behavior_state_in_repo(registry, repo, holder_id, NULL)
+                            : NULL;
+        const char *input_name = nmo_object_get_name(object);
+        const char *source_name = source != NULL ? nmo_object_get_name(source) : NULL;
+        if (source != NULL && holder != NULL &&
+            nmo_behavior_ref_array_find(&holder->local_parameters, source_id, NULL) &&
+            input_name != NULL && source_name != NULL && strcmp(input_name, source_name) == 0) {
+            size_t count = nmo_object_repository_get_count(repo);
+            bool shared = false;
+            for (size_t i = 0; i < count && !shared; ++i) {
+                nmo_object_t *other = nmo_object_repository_get_by_index(repo, i);
+                const nmo_parameterin_state_t *reader = (const nmo_parameterin_state_t *)
+                    script_edit_get_object_state(registry, other, NMO_CID_PARAMETERIN,
+                                                 CKPGUID_PARAMETERIN);
+                shared = reader != NULL && reader != input &&
+                         nmo_parameterin_source_id(reader) == source_id;
+            }
+            if (!shared) {
+                return nmo_script_edit_set_parameter_type(tx, source_id, type_guid);
+            }
+        }
+        return NMO_OK;
+    }
+
+    nmo_parameter_state_t *param = script_edit_get_value_parameter_state(registry, object);
+    if (param == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    const bool to_object = (type->category & NMO_TYPE_CATEGORY_OBJECT_REF) != 0u;
+    if (param->mode == CKPARAM_MODE_MANAGER && to_object) {
+        NMO_RETURN_ERROR(NMO_ERR_NOT_SUPPORTED, NMO_SEVERITY_ERROR,
+                         "A parameter holding a manager entry cannot take an object type");
+    }
+    if (to_object != (param->mode == CKPARAM_MODE_OBJECT)) {
+        /* between a value and an object reference: the new kind of storage,
+           empty (a value is written below); undone with the edit */
+        NMO_RETURN_IF_ERROR(script_edit_snapshot_parameter_fields(tx, param));
+        param->mode = to_object ? CKPARAM_MODE_OBJECT : CKPARAM_MODE_BUFFER;
+        param->object_ref = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+    }
+    if (!to_object) {
+        /* the new type's zero value, at its size (the write is undone with the edit) */
+        /* a type of no fixed size (a buffer, a structure the registry does not
+         * size) starts empty, as a new parameter of it does */
+        size_t size = type->size;
+        if (size == 0u && nmo_guid_equals(type_guid, CKPGUID_STRING)) {
+            size = 1u;
+        }
+        uint8_t *zeros = size > 0u ? calloc(size, 1u) : NULL;
+        if (size > 0u && zeros == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        nmo_parameter_write_options_t options = {.resize = true,
+                                                 .manager_entry = nmo_manager_entry_options_default()};
+        nmo_status_t rc = nmo_object_edit_set_parameter_bytes_ex(tx->edit, parameter_id, zeros, size,
+                                                                 &options);
+        free(zeros);
+        if (rc != NMO_OK) {
+            return rc;
+        }
+    }
+    /* after the write: undo restores the type, then the buffer */
+    NMO_RETURN_IF_ERROR(script_edit_snapshot_parameter_fields(tx, param));
+    param->type_guid = type_guid;
+    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    return NMO_OK;
+}
+
+NMO_API nmo_status_t nmo_script_edit_copy_parameter_value(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    nmo_object_id_t source_id)
+{
+    if (tx == NULL || tx->edit == NULL || target_id == 0u || source_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_t *source = repo != NULL ? nmo_object_repository_find_by_id(repo, source_id) : NULL;
+    nmo_object_t *target = repo != NULL ? nmo_object_repository_find_by_id(repo, target_id) : NULL;
+    if (source == NULL || target == NULL || registry == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    const nmo_parameter_state_t *from = script_edit_get_value_parameter_state(registry, source);
+    nmo_parameter_state_t *to = script_edit_get_value_parameter_state(registry, target);
+    if (from == NULL || to == NULL) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "a value is copied between parameters that hold one (not inputs)");
+    }
+    if (!nmo_type_guids_compatible(registry, from->type_guid, to->type_guid)) {
+        const char *from_name = nmo_type_registry_guid_to_name(registry, from->type_guid);
+        const char *to_name = nmo_type_registry_guid_to_name(registry, to->type_guid);
+        NMO_RETURN_ERROR(NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR,
+                         "parameter_type_mismatch: the source is %s, the target %s",
+                         from_name != NULL ? from_name : "?", to_name != NULL ? to_name : "?");
+    }
+    if (from->mode == CKPARAM_MODE_BUFFER) {
+        /* bytes: written as a value is (its own undo); the struct is
+           snapshot only to change how it is stored, never around the write */
+        if (to->mode != CKPARAM_MODE_BUFFER) {
+            NMO_RETURN_IF_ERROR(script_edit_snapshot_parameter_fields(tx, to));
+            to->mode = CKPARAM_MODE_BUFFER;
+            to->object_ref = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+            to->manager_guid = NMO_GUID_NULL;
+            to->manager_value = 0;
+            to->subchunk = NULL;
+        }
+        nmo_parameter_write_options_t options = {.resize = true,
+                                                 .manager_entry = nmo_manager_entry_options_default()};
+        NMO_RETURN_IF_ERROR(nmo_object_edit_set_parameter_bytes_ex(
+            tx->edit, target_id, (const uint8_t *)from->buffer_data.data,
+            from->buffer_data.count * from->buffer_data.element_size, &options));
+    } else {
+        /* an object, a manager entry, a sub-chunk: how it is stored, undone
+           with the edit (its buffer, if any, stays as it is) */
+        NMO_RETURN_IF_ERROR(script_edit_snapshot_parameter_fields(tx, to));
+        to->mode = from->mode;
+        to->has_state = from->has_state;
+        to->object_ref = from->object_ref;
+        to->manager_guid = from->manager_guid;
+        to->manager_value = from->manager_value;
+        to->subchunk = NULL;
+        if (from->subchunk != NULL) {
+            to->subchunk = nmo_chunk_clone(
+                from->subchunk, nmo_workspace_internal_document_arena(tx->workspace));
+            if (to->subchunk == NULL) {
+                return NMO_ERR_NOMEM;
+            }
+        }
+    }
+    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    return script_edit_note_changed_id(tx, target_id);
+}
+
 NMO_API nmo_status_t nmo_script_edit_ensure_input_parameter_source(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parameter_in_id,
@@ -1416,15 +1721,19 @@ NMO_API nmo_status_t nmo_script_edit_ensure_input_parameter_source(
     if (rc != NMO_OK) {
         return rc;
     }
-    rc = script_edit_create_parameter_object(
-        tx,
-        NMO_CID_PARAMETER,
-        nmo_parameterin_owner_id(input_state),
-        nmo_object_get_name(input_object),
-        input_state->type_guid,
-        NULL,
-        NULL,
-        &source_id);
+    /* As Virtools Dev does when a value is typed into an input: a local of the
+     * graph holding the block (or the operation), named as the input. */
+    const nmo_object_id_t input_owner_id = nmo_parameterin_owner_id(input_state);
+    const nmo_object_id_t holder_id = script_edit_input_value_holder(tx, input_owner_id);
+    const char *input_name = nmo_object_get_name(input_object);
+    if (holder_id != 0u && input_name != NULL && input_name[0] != '\0') {
+        rc = nmo_script_edit_add_parameter(tx, holder_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                           input_state->type_guid, input_name, &source_id);
+    } else {
+        rc = script_edit_create_parameter_object(
+            tx, NMO_CID_PARAMETER, input_owner_id, input_name,
+            input_state->type_guid, NULL, NULL, &source_id);
+    }
     if (rc != NMO_OK) {
         return rc;
     }
@@ -1472,11 +1781,40 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
                                              &target_owner)) {
         return NMO_ERR_NOT_FOUND;
     }
+    repo = nmo_workspace_internal_repository(tx->workspace);
+    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    source_object = repo ? nmo_object_repository_find_by_id(repo, source_parameter_id) : NULL;
+    target_object = repo ? nmo_object_repository_find_by_id(repo, target_parameter_id) : NULL;
+    /* An output writing into a local or another output: a destination of it */
+    bool write = source_object != NULL && target_object != NULL &&
+                 nmo_object_get_class_id(source_object) == NMO_CID_PARAMETEROUT &&
+                 nmo_object_get_class_id(target_object) != NMO_CID_PARAMETERIN;
+    /* a block reads a parameter of its graphs, of a block next to it, or a
+     * local of any behavior (a "foreign local"), as Virtools allows; an
+     * output writes into the same, or into a local of any behavior */
     if (!script_edit_resolve_common_parent_graph(tx->session,
                                                  source_owner.owner_id,
                                                  target_owner.owner_id,
-                                                 &common_parent_id)) {
-        return NMO_ERR_VALIDATION_FAILED;
+                                                 &common_parent_id) &&
+        (write ? nmo_object_get_class_id(target_object) != NMO_CID_PARAMETERLOCAL
+               : (source_object == NULL ||
+                  nmo_object_get_class_id(source_object) != NMO_CID_PARAMETERLOCAL))) {
+        NMO_RETURN_ERROR(NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR,
+                         write ? "the target is not a parameter the output's graph can write"
+                               : "the source is not a parameter the input's graph can read");
+    }
+    if (write) {
+        if (nmo_object_get_class_id(target_object) != NMO_CID_PARAMETERLOCAL &&
+            nmo_object_get_class_id(target_object) != NMO_CID_PARAMETEROUT) {
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        rc = script_edit_add_parameter_destination(tx, source_parameter_id,
+                                                   target_parameter_id);
+        if (rc != NMO_OK) {
+            return rc;
+        }
+        tx->report.rewired_parameters++;
+        return NMO_OK;
     }
 
     repo = nmo_workspace_internal_repository(tx->workspace);
@@ -1503,8 +1841,15 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
         registry, source_object);
     target_type = script_edit_parameter_type_guid_from_object(
         registry, target_object);
-    if (!nmo_guid_equals(source_type, target_type)) {
-        return NMO_ERR_VALIDATION_FAILED;
+    /* an untyped source is a graph's "This", the script's owner: any object input reads it */
+    if (!nmo_guid_is_null(source_type) &&
+        !nmo_type_guids_compatible(registry, source_type, target_type)) {
+        const char *source_name = nmo_type_registry_guid_to_name(registry, source_type);
+        const char *target_name = nmo_type_registry_guid_to_name(registry, target_type);
+        NMO_RETURN_ERROR(NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR,
+                         "parameter_type_mismatch: the source is %s, the input %s",
+                         source_name != NULL ? source_name : "?",
+                         target_name != NULL ? target_name : "?");
     }
 
     const nmo_object_id_t existing_source_id =
@@ -1533,6 +1878,17 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
     nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
                                NMO_WORKSPACE_EDIT_REFERENCES);
     tx->report.rewired_parameters++;
+    /* The local that held the input's own value goes, as in Virtools Dev,
+     * unless something else uses it. */
+    if (existing_source_id != 0u && existing_source_id != source_parameter_id) {
+        rc = script_edit_drop_unused_value_local(
+            tx,
+            script_edit_input_value_holder(tx, nmo_parameterin_owner_id(target_state)),
+            existing_source_id);
+        if (rc != NMO_OK) {
+            return rc;
+        }
+    }
     return NMO_OK;
 }
 
@@ -1566,10 +1922,17 @@ NMO_API nmo_status_t nmo_script_edit_disconnect_parameter(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
+    const nmo_object_id_t old_source_id = nmo_parameterin_source_id(target_state);
     rc = script_edit_disconnect_parameter_internal(tx, target_state,
                                                    target_parameter_id);
     if (rc == NMO_OK) {
         tx->report.rewired_parameters++;
+        /* the local that held the input's value goes too, unless something else uses it */
+        if (old_source_id != 0u) {
+            rc = script_edit_drop_unused_value_local(
+                tx, script_edit_input_value_holder(tx, nmo_parameterin_owner_id(target_state)),
+                old_source_id);
+        }
     }
     return rc;
 }
@@ -1631,13 +1994,19 @@ NMO_API nmo_status_t nmo_script_edit_remove_parameter(
     case NMO_PORT_PARAM_LOCAL:
         array = &behavior->local_parameters;
         break;
+    case NMO_PORT_PARAM_TARGET:
+        /* the block then acts on its script's owner, as one saved without a target does */
+        nmo_behavior_set_target_parameter_id(behavior, 0u);
+        break;
     default:
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    rc = nmo_array_remove(array, (size_t)owner->index, NULL);
-    if (rc != NMO_OK) {
-        return rc;
+    if (array != NULL) {
+        rc = nmo_array_remove(array, (size_t)owner->index, NULL);
+        if (rc != NMO_OK) {
+            return rc;
+        }
     }
     script_edit_update_behavior_save_flags(behavior);
 

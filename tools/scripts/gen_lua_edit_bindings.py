@@ -7,8 +7,8 @@ arguments by position and calls the builder; the wrappers whose arguments map
 one to one onto the builder's parameters are generated from the specs below.
 The parameter names and types come from include/edit/nmo_edit_plan.h, so a
 builder whose signature changes no longer matches its spec and generation
-fails. Wrappers that parse enums, GUIDs, handle references or option tables
-stay hand-written.
+fails. Wrappers that parse enums, GUIDs or option tables stay hand-written;
+an id argument that may also be a step reference is the "ref" kind.
 
 The output is an include file per binding file; each binding file includes it
 where its hand-written wrappers are, so the wrappers stay static.
@@ -38,6 +38,10 @@ ARG_KINDS = {
     "bool": ("lua_toboolean(state, {index}) != 0", {"bool"}),
     "null": ("NULL", None),
 }
+# "ref" reads one Lua argument, an object id or a step reference
+# ({ operation = N, handle = "..." }), into a builder's id parameter and the
+# handle reference parameter after it.
+REF_TYPES = ("nmo_object_id_t", "const nmo_edit_handle_ref_t *")
 
 
 @dataclass(frozen=True)
@@ -81,12 +85,12 @@ class Binding:
 BINDINGS = [
     Binding("plan", "nmo_lua_plan_rename_io", "nmo_edit_plan_add_rename_io",
             ("id", "string"), "Failed to add rename io op"),
-    Binding("plan", "nmo_lua_plan_remove_io", "nmo_edit_plan_add_remove_io",
-            ("id", "bool"), "Failed to add remove io op"),
+    Binding("plan", "nmo_lua_plan_remove_io", "nmo_edit_plan_add_remove_io_ex",
+            ("ref", "bool"), "Failed to add remove io op"),
     Binding("plan", "nmo_lua_plan_remove_node", "nmo_edit_plan_add_remove_node",
             ("id", "id", "opt_u32"), "Failed to add remove node op"),
-    Binding("plan", "nmo_lua_plan_add_behavior_link", "nmo_edit_plan_add_behavior_link",
-            ("id", "id", "null", "id", "null", "opt_u32"),
+    Binding("plan", "nmo_lua_plan_add_behavior_link", "nmo_edit_plan_add_behavior_link_ex",
+            ("ref", "ref", "ref", "opt_u32"),
             "Failed to add behavior link op"),
     Binding("plan", "nmo_lua_plan_rewire_behavior_link",
             "nmo_edit_plan_add_rewire_behavior_link",
@@ -97,13 +101,20 @@ BINDINGS = [
     Binding("plan", "nmo_lua_plan_remove_behavior_link",
             "nmo_edit_plan_add_remove_behavior_link",
             ("id", "id"), "Failed to add remove behavior link op"),
-    Binding("plan", "nmo_lua_plan_connect_parameter", "nmo_edit_plan_add_connect_parameter",
-            ("id", "id", "null"), "Failed to add connect parameter op"),
+    Binding("plan", "nmo_lua_plan_connect_parameter", "nmo_edit_plan_add_connect_parameter_ex",
+            ("ref", "ref"), "Failed to add connect parameter op"),
     Binding("plan", "nmo_lua_plan_disconnect_parameter",
-            "nmo_edit_plan_add_disconnect_parameter",
-            ("id",), "Failed to add disconnect parameter op"),
-    Binding("plan", "nmo_lua_plan_remove_parameter", "nmo_edit_plan_add_remove_parameter",
-            ("id", "bool"), "Failed to add remove parameter op"),
+            "nmo_edit_plan_add_disconnect_parameter_ex",
+            ("ref",), "Failed to add disconnect parameter op"),
+    Binding("plan", "nmo_lua_plan_copy_parameter_value",
+            "nmo_edit_plan_add_copy_parameter_value",
+            ("ref", "ref"), "Failed to add copy parameter value op"),
+    Binding("plan", "nmo_lua_plan_copy_attributes", "nmo_edit_plan_add_copy_attributes",
+            ("ref", "ref"), "Failed to add copy attributes op"),
+    Binding("plan", "nmo_lua_plan_copy_interface", "nmo_edit_plan_add_copy_interface",
+            ("ref", "ref"), "Failed to add copy interface op"),
+    Binding("plan", "nmo_lua_plan_remove_parameter", "nmo_edit_plan_add_remove_parameter_ex",
+            ("ref", "bool"), "Failed to add remove parameter op"),
     Binding("plan", "nmo_lua_plan_remove_operation", "nmo_edit_plan_add_remove_operation",
             ("id",), "Failed to add remove operation op"),
     Binding("tx", "nmo_lua_behavior_remove_node", "nmo_edit_plan_add_remove_node",
@@ -113,8 +124,8 @@ BINDINGS = [
     Binding("tx", "nmo_lua_behavior_remove_io", "nmo_edit_plan_add_remove_io",
             ("id", "bool"), "Failed to remove io"),
     Binding("tx", "nmo_lua_behavior_disconnect_parameter",
-            "nmo_edit_plan_add_disconnect_parameter",
-            ("id",), "Failed to disconnect parameter"),
+            "nmo_edit_plan_add_disconnect_parameter_ex",
+            ("ref",), "Failed to disconnect parameter"),
     Binding("tx", "nmo_lua_behavior_remove_parameter", "nmo_edit_plan_add_remove_parameter",
             ("id", "bool"), "Failed to remove parameter"),
     Binding("tx", "nmo_lua_behavior_rewire_link", "nmo_edit_plan_add_rewire_behavior_link",
@@ -149,13 +160,27 @@ def read_prototypes() -> dict[str, list[tuple[str, str]]]:
 
 def emit_binding(binding: Binding, family: Family,
                  params: list[tuple[str, str]]) -> str:
-    if len(params) != len(binding.args):
-        raise SystemExit(f"{GENERATOR}: {binding.lua_function} lists {len(binding.args)} "
-                         f"arguments, {binding.builder} takes {len(params)}")
+    wanted = sum(2 if kind == "ref" else 1 for kind in binding.args)
+    if len(params) != wanted:
+        raise SystemExit(f"{GENERATOR}: {binding.lua_function} lists {wanted} "
+                         f"parameters, {binding.builder} takes {len(params)}")
     reads = []
     call_args = [family.plan_expr]
     lua_index = 2
-    for kind, (c_type, name) in zip(binding.args, params):
+    remaining = iter(params)
+    for kind in binding.args:
+        c_type, name = next(remaining)
+        if kind == "ref":
+            ref_type, ref_name = next(remaining)
+            if (c_type, ref_type) != REF_TYPES:
+                raise SystemExit(f"{GENERATOR}: {binding.lua_function} reads {name} as ref, "
+                                 f"but {binding.builder} takes {c_type}, {ref_type}")
+            variable = re.sub(r"_id$", "", name)
+            reads.append(f"    nmo_lua_edit_ref_t {variable} = "
+                         f"nmo_lua_check_edit_ref(state, {lua_index});")
+            call_args += [f"{variable}.id", f"nmo_lua_edit_ref_handle(&{variable})"]
+            lua_index += 1
+            continue
         expression, types = ARG_KINDS[kind]
         if types is None:
             if not c_type.endswith("*"):

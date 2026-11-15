@@ -9,8 +9,12 @@
 #include "behavior/nmo_script_model.h"
 #include "core/nmo_guid.h"
 #include "object/builtin/nmo_group_schemas.h"
+#include "object/builtin/nmo_parameter_schemas.h"
+#include "object/nmo_object_enum_defs.h"
 #include "object/nmo_class_ids.h"
 #include "lua/nmo_lua_script.h"
+#include "extension/nmo_behavior_registry.h"
+#include "type/nmo_type_system.h"
 #include "type/nmo_reflection.h"
 #include "type/nmo_type_query.h"
 
@@ -203,10 +207,20 @@ static void script_set_object(const script_push_t *sp, const char *field, nmo_ob
     lua_setfield(sp->L, -2, field);
 }
 
-/* Set `text` and `data` of the parameter table on top to the value it holds. */
+/* Set `text` and `data` of the parameter table on top to the value it holds,
+ * and `bytes` to its saved buffer (a value Model:edit() copies as it is). */
 static void script_set_value(const script_push_t *sp, nmo_object_id_t param_id)
 {
     lua_State *L = sp->L;
+    nmo_object_t *object = sp->repo != NULL ? nmo_object_repository_find_by_id(sp->repo, param_id)
+                                            : NULL;
+    const nmo_parameter_state_t *state = object != NULL ? nmo_parameter_get_state(object) : NULL;
+    if (state != NULL && state->mode == CKPARAM_MODE_BUFFER &&
+        state->buffer_data.element_size == 1u && state->buffer_data.count > 0u &&
+        state->buffer_data.data != NULL) {
+        lua_pushlstring(L, (const char *)state->buffer_data.data, state->buffer_data.count);
+        lua_setfield(L, -2, "bytes");
+    }
     char text[1024];
     if (nmo_script_model_param_value(sp->model, param_id, text, sizeof(text)) == NMO_OK) {
         script_set_string(L, "text", text);
@@ -332,6 +346,9 @@ static void script_build_nodes(const script_push_t *sp)
         script_set_label(sp, node->id);
         script_set_integer(L, "depth", (lua_Integer)node->depth);
         script_set_integer(L, "flags", (lua_Integer)node->flags);
+        script_set_integer(L, "priority", (lua_Integer)node->priority);
+        script_set_integer(L, "class_id", (lua_Integer)node->compatible_class_id);
+        script_set_integer(L, "version", (lua_Integer)node->block_version);
         script_set_string(L, "proto", node->prototype_name);
         script_set_guid(L, "proto_guid", node->prototype_guid);
         script_set_string(L, "op", node->operation_name);
@@ -384,6 +401,7 @@ static void script_build_params(const script_push_t *sp)
         script_set_guid(L, "type_guid", param->type_guid);
         script_set_boolean(L, "setting", param->is_setting);
         script_set_boolean(L, "shared", param->is_shared);
+        script_set_boolean(L, "disabled", param->is_disabled);
         script_set_boolean(L, "external", false);
         script_set_list(L, "in_edges");
         script_set_list(L, "out_edges");
@@ -686,6 +704,270 @@ static int script_build(lua_State *L)
     return 1;
 }
 
+/* ============================================================================
+ * Catalog: building blocks, operations and parameter types by name
+ * ============================================================================ */
+
+static const char script_catalog_meta[] = "nmo.script.catalog";
+
+typedef struct script_catalog {
+    nmo_context_t *ctx; /* retained */
+} script_catalog_t;
+
+static script_catalog_t *script_check_catalog(lua_State *L)
+{
+    script_catalog_t *catalog = (script_catalog_t *)luaL_checkudata(L, 1, script_catalog_meta);
+    if (catalog->ctx == NULL) {
+        luaL_error(L, "the catalog is closed");
+    }
+    return catalog;
+}
+
+static int script_catalog_gc(lua_State *L)
+{
+    script_catalog_t *catalog = (script_catalog_t *)luaL_checkudata(L, 1, script_catalog_meta);
+    if (catalog->ctx != NULL) {
+        nmo_context_release(catalog->ctx);
+        catalog->ctx = NULL;
+    }
+    return 0;
+}
+
+static void script_push_guid_text(lua_State *L, nmo_guid_t guid)
+{
+    char text[NMO_GUID_STRING_SIZE];
+    nmo_guid_format(guid, text, sizeof(text));
+    lua_pushstring(L, text);
+}
+
+static void script_push_param_descs(lua_State *L, const nmo_type_registry_t *types,
+                                    const nmo_behavior_param_desc_t *descs, uint32_t count)
+{
+    lua_createtable(L, (int)count, 0);
+    for (uint32_t i = 0; i < count; i++) {
+        lua_createtable(L, 0, 4);
+        lua_pushstring(L, descs[i].name != NULL ? descs[i].name : "");
+        lua_setfield(L, -2, "name");
+        script_push_guid_text(L, descs[i].type_guid);
+        lua_setfield(L, -2, "type_guid");
+        const char *type_name = nmo_type_registry_guid_to_name(types, descs[i].type_guid);
+        lua_pushstring(L, type_name != NULL ? type_name : "?");
+        lua_setfield(L, -2, "type");
+        if (descs[i].default_value != NULL) {
+            lua_pushstring(L, descs[i].default_value);
+            lua_setfield(L, -2, "default");
+        }
+        lua_rawseti(L, -2, (lua_Integer)i + 1);
+    }
+}
+
+static void script_push_names(lua_State *L, const char *const *names, uint32_t count)
+{
+    lua_createtable(L, (int)count, 0);
+    for (uint32_t i = 0; i < count; i++) {
+        lua_pushstring(L, names[i] != NULL ? names[i] : "");
+        lua_rawseti(L, -2, (lua_Integer)i + 1);
+    }
+}
+
+static void script_push_proto(lua_State *L, const nmo_type_registry_t *types,
+                              const nmo_behavior_proto_t *proto)
+{
+    lua_createtable(L, 0, 12);
+    lua_pushstring(L, proto->name != NULL ? proto->name : "");
+    lua_setfield(L, -2, "name");
+    script_push_guid_text(L, proto->guid);
+    lua_setfield(L, -2, "guid");
+    lua_pushstring(L, proto->category != NULL ? proto->category : "");
+    lua_setfield(L, -2, "category");
+    lua_pushstring(L, proto->description != NULL ? proto->description : "");
+    lua_setfield(L, -2, "description");
+    lua_pushinteger(L, (lua_Integer)proto->version);
+    lua_setfield(L, -2, "version");
+    script_push_names(L, proto->inputs, proto->input_count);
+    lua_setfield(L, -2, "inputs");
+    script_push_names(L, proto->outputs, proto->output_count);
+    lua_setfield(L, -2, "outputs");
+    script_push_param_descs(L, types, proto->input_params, proto->input_param_count);
+    lua_setfield(L, -2, "pins");
+    script_push_param_descs(L, types, proto->output_params, proto->output_param_count);
+    lua_setfield(L, -2, "pouts");
+    script_push_param_descs(L, types, proto->local_params, proto->local_param_count);
+    lua_setfield(L, -2, "locals");
+    script_push_param_descs(L, types, proto->settings, proto->setting_count);
+    lua_setfield(L, -2, "settings");
+
+    lua_pushboolean(L, (proto->behavior_flags & CKBEHAVIOR_TARGETABLE) != 0u);
+    lua_setfield(L, -2, "targetable"); /* a new block of it has a target parameter */
+    lua_pushinteger(L, (lua_Integer)proto->behavior_flags);
+    lua_setfield(L, -2, "flags");
+    lua_pushinteger(L, (lua_Integer)(proto->compatible_class_id != 0 ? proto->compatible_class_id
+                                                                     : NMO_CID_BEOBJECT));
+    lua_setfield(L, -2, "class_id");
+    if ((proto->behavior_flags & CKBEHAVIOR_TARGETABLE) != 0u && types != NULL) {
+        /* the type of that target: the class the block applies to */
+        nmo_guid_t target_type = NMO_GUID_NULL;
+        uint32_t class_id = proto->compatible_class_id != 0 ? (uint32_t)proto->compatible_class_id
+                                                            : (uint32_t)NMO_CID_BEOBJECT;
+        if (nmo_type_registry_class_id_to_guid(types, class_id, &target_type) == NMO_OK) {
+            script_push_guid_text(L, target_type);
+            lua_setfield(L, -2, "target_type");
+        }
+    }
+
+    /* block_locals: the locals and settings in the order a new block of it
+     * has them (as nmo_script_edit_add_node() makes them), each with `setting` */
+    uint32_t total = proto->local_param_count + proto->setting_count;
+    bool ordered = proto->local_order != NULL && proto->local_order_count == total;
+    uint32_t next_local = 0, next_setting = 0;
+    lua_createtable(L, (int)total, 0);
+    for (uint32_t i = 0; i < total; i++) {
+        bool setting = ordered ? proto->local_order[i] != 0 : i >= proto->local_param_count;
+        const nmo_behavior_param_desc_t *desc =
+            setting ? (next_setting < proto->setting_count ? &proto->settings[next_setting++] : NULL)
+                    : (next_local < proto->local_param_count ? &proto->local_params[next_local++] : NULL);
+        if (desc == NULL) {
+            break;
+        }
+        script_push_param_descs(L, types, desc, 1u);
+        lua_rawgeti(L, -1, 1);
+        lua_remove(L, -2);
+        lua_pushboolean(L, setting ? 1 : 0);
+        lua_setfield(L, -2, "setting");
+        lua_rawseti(L, -2, (lua_Integer)i + 1);
+    }
+    lua_setfield(L, -2, "block_locals");
+}
+
+typedef struct script_block_search {
+    const char *name;
+    const nmo_behavior_proto_t *found[8];
+    size_t count;
+} script_block_search_t;
+
+static int script_block_search_visit(const nmo_behavior_proto_t *proto, void *user_data)
+{
+    script_block_search_t *search = (script_block_search_t *)user_data;
+    if (proto->name != NULL && strcmp(proto->name, search->name) == 0) {
+        if (search->count < sizeof(search->found) / sizeof(search->found[0])) {
+            search->found[search->count] = proto;
+        }
+        search->count++;
+    }
+    return 0; /* nonzero stops the walk */
+}
+
+/* catalog:block(name or GUID): the prototype, or nil and why */
+static int script_catalog_block(lua_State *L)
+{
+    script_catalog_t *catalog = script_check_catalog(L);
+    const char *key = luaL_checkstring(L, 2);
+    const nmo_behavior_registry_t *blocks = nmo_context_get_bb_registry(catalog->ctx);
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(catalog->ctx);
+    if (blocks == NULL) {
+        lua_pushnil(L);
+        lua_pushstring(L, "the context has no building block registry (no data_dir?)");
+        return 2;
+    }
+    nmo_guid_t guid = nmo_guid_parse(key);
+    const nmo_behavior_proto_t *proto = nmo_guid_is_null(guid) ? NULL
+                                                               : nmo_behavior_registry_find(blocks, guid);
+    if (proto == NULL) {
+        script_block_search_t search = {.name = key};
+        nmo_behavior_registry_foreach(blocks, script_block_search_visit, &search);
+        if (search.count == 1) {
+            proto = search.found[0];
+        } else if (search.count > 1) {
+            luaL_Buffer message;
+            luaL_buffinit(L, &message);
+            lua_pushfstring(L, "%d building blocks are named \"%s\"; name one by GUID:",
+                            (int)search.count, key);
+            luaL_addvalue(&message);
+            size_t listed = search.count < 8 ? search.count : 8;
+            for (size_t i = 0; i < listed; i++) {
+                char text[NMO_GUID_STRING_SIZE];
+                nmo_guid_format(search.found[i]->guid, text, sizeof(text));
+                lua_pushfstring(L, " %s (%s)", text,
+                                search.found[i]->category != NULL ? search.found[i]->category : "?");
+                luaL_addvalue(&message);
+            }
+            lua_pushnil(L);
+            luaL_pushresult(&message);
+            return 2;
+        }
+    }
+    if (proto == NULL) {
+        lua_pushnil(L);
+        lua_pushfstring(L, "no building block named \"%s\"", key);
+        return 2;
+    }
+    script_push_proto(L, types, proto);
+    return 1;
+}
+
+/* catalog:operation(name) / catalog:type(name): the GUID of an operation or a
+ * parameter type ("Subtraction", "Integer"), or nil and why */
+static int script_catalog_guid(lua_State *L, const char *what)
+{
+    script_catalog_t *catalog = script_check_catalog(L);
+    const char *name = luaL_checkstring(L, 2);
+    nmo_guid_t guid = nmo_guid_parse(name);
+    if (nmo_guid_is_null(guid) &&
+        nmo_type_registry_name_to_guid(nmo_context_get_type_registry(catalog->ctx), name,
+                                       &guid) != NMO_OK) {
+        lua_pushnil(L);
+        lua_pushfstring(L, "no %s named \"%s\"", what, name);
+        return 2;
+    }
+    script_push_guid_text(L, guid);
+    return 1;
+}
+
+static int script_catalog_operation(lua_State *L) { return script_catalog_guid(L, "operation"); }
+static int script_catalog_type(lua_State *L) { return script_catalog_guid(L, "parameter type"); }
+
+/* catalog:name(guid): the name a GUID has (a type, an operation, a block) */
+static int script_catalog_name(lua_State *L)
+{
+    script_catalog_t *catalog = script_check_catalog(L);
+    nmo_guid_t guid = nmo_guid_parse(luaL_checkstring(L, 2));
+    const char *name = nmo_type_registry_guid_to_name(nmo_context_get_type_registry(catalog->ctx), guid);
+    if (name == NULL && nmo_context_get_bb_registry(catalog->ctx) != NULL) {
+        name = nmo_behavior_registry_get_name(nmo_context_get_bb_registry(catalog->ctx), guid);
+    }
+    if (name == NULL) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushstring(L, name);
+    return 1;
+}
+
+static void script_push_catalog(lua_State *L, nmo_context_t *ctx)
+{
+    script_catalog_t *catalog = (script_catalog_t *)lua_newuserdatauv(L, sizeof(*catalog), 0);
+    catalog->ctx = NULL;
+    if (luaL_newmetatable(L, script_catalog_meta)) {
+        static const luaL_Reg methods[] = {
+            {"block", script_catalog_block},
+            {"operation", script_catalog_operation},
+            {"type", script_catalog_type},
+            {"name", script_catalog_name},
+            {NULL, NULL},
+        };
+        lua_createtable(L, 0, 4);
+        luaL_setfuncs(L, methods, 0);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, script_catalog_gc);
+        lua_setfield(L, -2, "__gc");
+    }
+    lua_setmetatable(L, -2);
+    if (ctx != NULL) {
+        nmo_context_retain(ctx);
+        catalog->ctx = ctx;
+    }
+}
+
 nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_workspace_t *workspace)
 {
     if (state == NULL || workspace == NULL) {
@@ -722,6 +1004,9 @@ nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_workspace_t *worksp
         lua_pop(state, 1);
         return NMO_ERR_VALIDATION_FAILED;
     }
+    /* m.catalog: blocks, operations and types by name, for edits */
+    script_push_catalog(state, nmo_workspace_internal_context(workspace));
+    lua_setfield(state, -2, "catalog");
     NMO_RETURN_OK();
 }
 

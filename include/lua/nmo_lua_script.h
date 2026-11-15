@@ -29,6 +29,19 @@ typedef struct nmo_workspace nmo_workspace_t;
  */
 NMO_API nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_workspace_t *workspace);
 
+typedef struct nmo_edit_plan nmo_edit_plan_t;
+typedef struct nmo_lua_handle_scope nmo_lua_handle_scope_t;
+
+/**
+ * @brief Push an nmo.plan handle for a plan the caller owns.
+ *
+ * Scripts add steps to it with the nmo.plan functions (Model:edit() does);
+ * the handle stops working once `scope` is invalidated.
+ */
+NMO_API nmo_status_t nmo_lua_push_edit_plan_borrowed(lua_State *state,
+                                                     nmo_edit_plan_t *plan,
+                                                     nmo_lua_handle_scope_t *scope);
+
 #ifdef __cplusplus
 }
 #endif

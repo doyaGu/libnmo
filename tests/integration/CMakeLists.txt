@@ -233,6 +233,7 @@ if(TARGET nmo_cli)
         ${PROJECT_SOURCE_DIR}/tools/nmo_cli_json.c
         ${PROJECT_SOURCE_DIR}/tools/nmo_cli_record.c
         ${PROJECT_SOURCE_DIR}/tools/nmo_edit_report_json.c
+        ${PROJECT_SOURCE_DIR}/tools/nmo_patch_anchor.c
         ${PROJECT_SOURCE_DIR}/tools/nmo_cli_output.c
         ${PROJECT_SOURCE_DIR}/tools/nmo_cli_sort.c
         ${PROJECT_SOURCE_DIR}/tools/nmo_cli_write.c
@@ -255,6 +256,8 @@ if(TARGET nmo_cli)
         ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_graph.c
         ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_rewrite.c
         ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_run.c
+        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_run_lua.c
+        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_run_uses.c
         ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_search.c
         ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_interface.c
         ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_interface_comment.c

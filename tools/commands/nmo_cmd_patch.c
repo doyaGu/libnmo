@@ -11,9 +11,14 @@
 #include "../nmo_edit_report_json.h"
 #include "../nmo_cli_write.h"
 #include "../nmo_opt.h"
+#include "../nmo_patch_anchor.h"
 
 #include "edit/nmo_edit_plan.h"
 #include "edit/nmo_edit_plan_json.h"
+#include "behavior/nmo_script_model.h"
+#include "extension/nmo_behavior_registry.h"
+#include "type/nmo_type_system.h"
+#include "type/nmo_reflection.h"
 #include "core/nmo_error.h"
 #include "project/nmo_asset_plan.h"
 #include "project/nmo_project_executor.h"
@@ -55,7 +60,9 @@ static void patch_add_normalized_manifest_json(yyjson_mut_doc *doc,
         return;
     }
 
-    yyjson_doc *manifest_doc = yyjson_read(json, strlen(json), 0);
+    /* names keep their bytes (Virtools saves them in the system code page) */
+    yyjson_doc *manifest_doc =
+        yyjson_read(json, strlen(json), YYJSON_READ_ALLOW_INVALID_UNICODE);
     nmo_edit_plan_manifest_json_free(json);
     if (manifest_doc == NULL) {
         return;
@@ -163,7 +170,371 @@ static int patch_parse_plan(const char *path, patch_plan_t *out_plan) {
     return NMO_CLI_EXIT_SUCCESS;
 }
 
+
+/* ---- patch diff text: each operation in words, objects by name ---- */
+
+typedef struct patch_describe {
+    nmo_cli_record_t *rec;
+    const nmo_script_model_t *model; /* the input file before the patch */
+    const nmo_edit_plan_t *plan;
+    const nmo_type_registry_t *types;
+    const nmo_behavior_registry_t *blocks;
+    const nmo_edit_report_t *report; /* the dry run: what each step made */
+} patch_describe_t;
+
+static const char *patch_or(const char *text, const char *fallback)
+{
+    return text != NULL && text[0] != '\0' ? text : fallback;
+}
+
+/* "Name#id" as nmo script view writes it. */
+static bool patch_describe_object(patch_describe_t *d, nmo_object_id_t id)
+{
+    if (id == 0u) {
+        return nmo_cli_record_raw(d->rec, "(none)");
+    }
+    size_t length = nmo_script_model_label(d->model, id, NULL, 0u);
+    char *label = malloc(length + 1u);
+    if (label == NULL) {
+        return false;
+    }
+    nmo_script_model_label(d->model, id, label, length + 1u);
+    bool ok = nmo_cli_record_raw(d->rec, label);
+    free(label);
+    return ok;
+}
+
+static const char *patch_step_name(const patch_describe_t *d, size_t index);
+
+/* An object an earlier step made (a later pass names those by id): "Name[step].Port" */
+static bool patch_describe_made(patch_describe_t *d, nmo_object_id_t id, bool *out_done)
+{
+    *out_done = false;
+    for (size_t i = 0; d->report != NULL && i < d->report->operation_count; i++) {
+        const nmo_edit_operation_result_t *op = &d->report->operations[i];
+        for (size_t h = 0; h < op->handle_count; h++) {
+            if (op->handles[h].id != id || op->handles[h].name == NULL) {
+                continue;
+            }
+            *out_done = true;
+            const char *port = strchr(op->handles[h].name, ':');
+            return nmo_cli_record_raw_fmt(d->rec, "%s[%zu]", patch_step_name(d, i), i + 1u) &&
+                   (port == NULL || nmo_cli_record_raw_fmt(d->rec, ".%s", port + 1));
+        }
+    }
+    return true;
+}
+
+/* An object of the input file: IOs and parameters as Owner#id.Name. */
+static bool patch_describe_id(patch_describe_t *d, nmo_object_id_t id)
+{
+    if (id != 0u && nmo_script_model_find_node(d->model, id) == NULL &&
+        nmo_script_model_find_io(d->model, id) == NULL &&
+        nmo_script_model_find_param(d->model, id) == NULL &&
+        nmo_script_model_find_operation(d->model, id) == NULL) {
+        bool done = false;
+        bool ok = patch_describe_made(d, id, &done);
+        if (done || !ok) {
+            return ok;
+        }
+    }
+    const nmo_script_io_t *io = nmo_script_model_find_io(d->model, id);
+    if (io != NULL) {
+        return patch_describe_object(d, io->node_id) &&
+               nmo_cli_record_raw_fmt(d->rec, ".%s", patch_or(io->name, "(unnamed)"));
+    }
+    const nmo_script_param_t *param = nmo_script_model_find_param(d->model, id);
+    if (param != NULL && param->owner_id != 0u) {
+        return patch_describe_object(d, param->owner_id) &&
+               nmo_cli_record_raw_fmt(d->rec, ".%s", patch_or(param->name, "(unnamed)"));
+    }
+    return patch_describe_object(d, id);
+}
+
+/* What step `index` (0-based) of the patch makes, as "Name[step]". */
+static const char *patch_step_name(const patch_describe_t *d, size_t index)
+{
+    const nmo_edit_op_t *op = nmo_edit_plan_get(d->plan, index);
+    if (op == NULL) {
+        return "?";
+    }
+    switch (op->kind) {
+    case NMO_EDIT_OP_ADD_NODE:
+        return patch_or(op->data.add_node.name,
+                        patch_or(nmo_behavior_registry_get_name(d->blocks, op->data.add_node.bb_guid),
+                                 "node"));
+    case NMO_EDIT_OP_ADD_GRAPH:
+        return patch_or(op->data.add_node.name, "graph");
+    case NMO_EDIT_OP_ADD_PARAMETER:
+        return patch_or(op->data.add_parameter.name, "parameter");
+    case NMO_EDIT_OP_ADD_IO:
+        return patch_or(op->data.add_io.name, "io");
+    case NMO_EDIT_OP_ADD_OPERATION:
+        return patch_or(nmo_type_registry_guid_to_name(d->types, op->data.add_operation.operation_guid),
+                        "operation");
+    case NMO_EDIT_OP_ADD_BEHAVIOR_LINK:
+        return "link";
+    default:
+        return nmo_edit_op_kind_name(op->kind);
+    }
+}
+
+/* An object the patch makes: "Name[step].Port", the port without its handle kind. */
+static bool patch_describe_step(patch_describe_t *d, const nmo_edit_handle_ref_t *ref)
+{
+    if (!nmo_cli_record_raw_fmt(d->rec, "%s[%zu]", patch_step_name(d, ref->operation_index),
+                                ref->operation_index + 1u)) {
+        return false;
+    }
+    const char *handle = ref->handle_name != NULL ? ref->handle_name : "";
+    const char *port = strchr(handle, ':');
+    if (port != NULL) {
+        return nmo_cli_record_raw_fmt(d->rec, ".%s", port + 1);
+    }
+    /* a port by position ("input_param#2"): its name from the block's prototype */
+    const char *hash = strchr(handle, '#');
+    const nmo_edit_op_t *made_by = nmo_edit_plan_get(d->plan, ref->operation_index);
+    if (hash != NULL && made_by != NULL && made_by->kind == NMO_EDIT_OP_ADD_NODE) {
+        const nmo_behavior_proto_t *proto =
+            nmo_behavior_registry_find(d->blocks, made_by->data.add_node.bb_guid);
+        unsigned long k = strtoul(hash + 1, NULL, 10);
+        size_t prefix = (size_t)(hash - handle);
+        const char *name = NULL;
+        if (proto != NULL && k > 0u) {
+            if (prefix == 5u && strncmp(handle, "input", 5u) == 0 && k <= proto->input_count) {
+                name = proto->inputs[k - 1u];
+            } else if (prefix == 6u && strncmp(handle, "output", 6u) == 0 && k <= proto->output_count) {
+                name = proto->outputs[k - 1u];
+            } else if (strncmp(handle, "input_param", 11u) == 0 && k <= proto->input_param_count) {
+                name = proto->input_params[k - 1u].name;
+            } else if (strncmp(handle, "output_param", 12u) == 0 && k <= proto->output_param_count) {
+                name = proto->output_params[k - 1u].name;
+            }
+        }
+        if (name != NULL && name[0] != '\0') {
+            return nmo_cli_record_raw_fmt(d->rec, ".%s%s", name,
+                                          strncmp(handle, "input_param_source", 18u) == 0
+                                              ? " (its value)" : "");
+        }
+        return nmo_cli_record_raw_fmt(d->rec, ".%.*s %lu", (int)prefix, handle, k);
+    }
+    /* a step's result handle ("node", "parameter", ...) is the object itself;
+       an operation's slots are "in1", "in2", "out" */
+    static const char *const results[] = {"node", "io", "link", "parameter", "operation"};
+    for (size_t i = 0; i < sizeof(results) / sizeof(results[0]); ++i) {
+        if (strcmp(handle, results[i]) == 0) {
+            return true;
+        }
+    }
+    return handle[0] == '\0' || nmo_cli_record_raw_fmt(d->rec, ".%s", handle);
+}
+
+static bool patch_describe_ref(patch_describe_t *d, nmo_object_id_t id,
+                               const nmo_edit_handle_ref_t *ref)
+{
+    return ref != NULL && ref->has_ref ? patch_describe_step(d, ref) : patch_describe_id(d, id);
+}
+
+static bool patch_describe_link_id(patch_describe_t *d, nmo_object_id_t link_id)
+{
+    size_t count = 0u;
+    const nmo_script_link_t *links = nmo_script_model_links(d->model, &count);
+    for (size_t i = 0; i < count; ++i) {
+        if (links[i].id == link_id) {
+            return patch_describe_id(d, links[i].source_io_id) &&
+                   nmo_cli_record_raw(d->rec, " -> ") &&
+                   patch_describe_id(d, links[i].target_io_id);
+        }
+    }
+    return nmo_cli_record_raw_fmt(d->rec, "link #%u", (unsigned)link_id);
+}
+
+static bool patch_describe_op(patch_describe_t *d, size_t index,
+                              const nmo_edit_operation_result_t *result)
+{
+    const nmo_edit_op_t *op = nmo_edit_plan_get(d->plan, index);
+    nmo_cli_record_t *rec = d->rec;
+    if (op == NULL || !nmo_cli_record_raw_fmt(rec, "%3zu  ", index + 1u)) {
+        return false;
+    }
+    bool ok = true;
+    switch (op->kind) {
+    case NMO_EDIT_OP_SET_PARAMETER_VALUE:
+        ok = nmo_cli_record_raw(rec, "set ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.set_value.parameter_ref) &&
+             nmo_cli_record_raw_fmt(rec, " = %s", op->data.set_value.value ? op->data.set_value.value : "");
+        break;
+    case NMO_EDIT_OP_SET_PARAMETER_BYTES:
+        ok = nmo_cli_record_raw(rec, "set ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.set_bytes.parameter_ref) &&
+             nmo_cli_record_raw_fmt(rec, " = %zu bytes", op->data.set_bytes.byte_count);
+        break;
+    case NMO_EDIT_OP_ADD_NODE:
+        ok = nmo_cli_record_raw_fmt(
+                 rec, "add %s \"%s\" to ",
+                 patch_or(nmo_behavior_registry_get_name(d->blocks, op->data.add_node.bb_guid), "block"),
+                 patch_step_name(d, index)) &&
+             patch_describe_ref(d, op->data.add_node.parent_behavior_id,
+                                &op->data.add_node.parent_ref);
+        break;
+    case NMO_EDIT_OP_ADD_GRAPH:
+        ok = nmo_cli_record_raw_fmt(rec, "add graph \"%s\" to ", patch_step_name(d, index)) &&
+             patch_describe_ref(d, op->data.add_node.parent_behavior_id,
+                                &op->data.add_node.parent_ref);
+        break;
+    case NMO_EDIT_OP_REMOVE_NODE:
+        ok = nmo_cli_record_raw(rec, "remove ") &&
+             patch_describe_id(d, op->data.remove_node.node_id) &&
+             nmo_cli_record_raw(rec, " from ") &&
+             patch_describe_id(d, op->data.remove_node.parent_behavior_id);
+        break;
+    case NMO_EDIT_OP_ADD_IO:
+        ok = nmo_cli_record_raw_fmt(rec, "add %s \"%s\" to ",
+                                    op->data.add_io.kind == NMO_SCRIPT_EDIT_IO_OUTPUT ? "output" : "input",
+                                    patch_or(op->data.add_io.name, "")) &&
+             patch_describe_ref(d, op->data.add_io.behavior_id, &op->data.add_io.behavior_ref);
+        break;
+    case NMO_EDIT_OP_RENAME_IO:
+        ok = nmo_cli_record_raw(rec, "rename ") && patch_describe_id(d, op->data.rename_io.io_id) &&
+             nmo_cli_record_raw_fmt(rec, " to \"%s\"", patch_or(op->data.rename_io.name, ""));
+        break;
+    case NMO_EDIT_OP_REMOVE_IO:
+        ok = nmo_cli_record_raw(rec, "remove ") &&
+             patch_describe_ref(d, op->data.remove_io.io_id, &op->data.remove_io.io_ref);
+        break;
+    case NMO_EDIT_OP_ADD_BEHAVIOR_LINK:
+        ok = nmo_cli_record_raw(rec, "link ") &&
+             patch_describe_ref(d, op->data.add_link.from_io_id, &op->data.add_link.from_io_ref) &&
+             nmo_cli_record_raw(rec, " -> ") &&
+             patch_describe_ref(d, op->data.add_link.to_io_id, &op->data.add_link.to_io_ref) &&
+             (op->data.add_link.activation_delay == 0u ||
+              nmo_cli_record_raw_fmt(rec, " (delay %u)", (unsigned)op->data.add_link.activation_delay)) &&
+             (!op->data.add_link.parent_ref.has_ref ||
+              (nmo_cli_record_raw(rec, " in ") &&
+               patch_describe_step(d, &op->data.add_link.parent_ref)));
+        break;
+    case NMO_EDIT_OP_REWIRE_BEHAVIOR_LINK:
+        ok = nmo_cli_record_raw(rec, "rewire ") && patch_describe_link_id(d, op->data.rewire_link.link_id) &&
+             nmo_cli_record_raw(rec, " to ") && patch_describe_id(d, op->data.rewire_link.from_io_id) &&
+             nmo_cli_record_raw(rec, " -> ") && patch_describe_id(d, op->data.rewire_link.to_io_id);
+        break;
+    case NMO_EDIT_OP_SET_BEHAVIOR_LINK_DELAY:
+        ok = nmo_cli_record_raw(rec, "delay ") && patch_describe_link_id(d, op->data.set_link_delay.link_id) &&
+             nmo_cli_record_raw_fmt(rec, " by %u", (unsigned)op->data.set_link_delay.activation_delay);
+        break;
+    case NMO_EDIT_OP_REMOVE_BEHAVIOR_LINK:
+        ok = nmo_cli_record_raw(rec, "unlink ") && patch_describe_link_id(d, op->data.remove_link.link_id);
+        break;
+    case NMO_EDIT_OP_ADD_PARAMETER:
+        ok = nmo_cli_record_raw_fmt(
+                 rec, "add %s \"%s\" (%s) to ",
+                 op->data.add_parameter.kind == NMO_SCRIPT_EDIT_PARAM_LOCAL ? "local"
+                 : op->data.add_parameter.kind == NMO_SCRIPT_EDIT_PARAM_SETTING ? "setting"
+                 : op->data.add_parameter.kind == NMO_SCRIPT_EDIT_PARAM_OUT ? "output parameter"
+                                                                            : "input parameter",
+                 patch_or(op->data.add_parameter.name, ""),
+                 patch_or(nmo_field_type_name(d->types, op->data.add_parameter.type_guid), "?")) &&
+             patch_describe_ref(d, op->data.add_parameter.owner_behavior_id, &op->data.add_parameter.owner_ref);
+        break;
+    case NMO_EDIT_OP_CONNECT_PARAMETER:
+        ok = nmo_cli_record_raw(rec, "connect ") &&
+             patch_describe_ref(d, op->data.connect_parameter.source_parameter_id,
+                                &op->data.connect_parameter.source_parameter_ref) &&
+             nmo_cli_record_raw(rec, " -> ") &&
+             patch_describe_ref(d, op->data.connect_parameter.target_parameter_id,
+                                &op->data.connect_parameter.target_parameter_ref);
+        break;
+    case NMO_EDIT_OP_DISCONNECT_PARAMETER:
+        ok = nmo_cli_record_raw(rec, "disconnect ") &&
+             patch_describe_ref(d, op->data.disconnect_parameter.target_parameter_id,
+                                &op->data.disconnect_parameter.target_parameter_ref);
+        break;
+    case NMO_EDIT_OP_REMOVE_PARAMETER:
+        ok = nmo_cli_record_raw(rec, "remove ") &&
+             patch_describe_ref(d, op->data.remove_parameter.parameter_id,
+                                &op->data.remove_parameter.parameter_ref);
+        break;
+    case NMO_EDIT_OP_ADD_OPERATION:
+        ok = nmo_cli_record_raw_fmt(rec, "add %s(", patch_step_name(d, index)) &&
+             patch_describe_ref(d, op->data.add_operation.in1_parameter_id,
+                                &op->data.add_operation.in1_parameter_ref) &&
+             nmo_cli_record_raw(rec, ", ") &&
+             patch_describe_ref(d, op->data.add_operation.in2_parameter_id,
+                                &op->data.add_operation.in2_parameter_ref) &&
+             nmo_cli_record_raw(rec, ") to ") &&
+             patch_describe_ref(d, op->data.add_operation.parent_behavior_id,
+                                &op->data.add_operation.parent_ref);
+        break;
+    case NMO_EDIT_OP_REWIRE_OPERATION:
+        ok = nmo_cli_record_raw(rec, "rewire ") &&
+             patch_describe_id(d, op->data.rewire_operation.operation_id);
+        break;
+    case NMO_EDIT_OP_REMOVE_OPERATION:
+        ok = nmo_cli_record_raw(rec, "remove ") &&
+             patch_describe_id(d, op->data.remove_operation.operation_id);
+        break;
+    case NMO_EDIT_OP_SET_DATA_CELL:
+        ok = nmo_cli_record_raw(rec, "set ") &&
+             patch_describe_id(d, op->data.data_cell.dataarray_id) &&
+             nmo_cli_record_raw_fmt(rec, "[%u][%u] = %s", (unsigned)op->data.data_cell.row,
+                                    (unsigned)op->data.data_cell.col,
+                                    op->data.data_cell.value ? op->data.data_cell.value : "");
+        break;
+    case NMO_EDIT_OP_COPY_ATTRIBUTES:
+    case NMO_EDIT_OP_COPY_INTERFACE:
+        ok = nmo_cli_record_raw(rec, "give ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.copy_value.target_ref) &&
+             nmo_cli_record_raw(rec, op->kind == NMO_EDIT_OP_COPY_INTERFACE
+                                         ? " the editor layout of "
+                                         : " the attributes of ") &&
+             patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref);
+        break;
+    case NMO_EDIT_OP_COPY_PARAMETER_VALUE:
+        ok = nmo_cli_record_raw(rec, "set ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.copy_value.target_ref) &&
+             nmo_cli_record_raw(rec, " = the value of ") &&
+             patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref);
+        break;
+    case NMO_EDIT_OP_SET_PARAMETER_TYPE:
+        ok = nmo_cli_record_raw(rec, "retype ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.set_type.parameter_ref) &&
+             nmo_cli_record_raw_fmt(
+                 rec, " to %s",
+                 patch_or(nmo_field_type_name(d->types, op->data.set_type.type_guid), "?"));
+        break;
+    case NMO_EDIT_OP_REPLACE_BB: {
+        const nmo_behavior_replace_bb_desc_t *desc = &op->data.replace_bb.desc;
+        ok = nmo_cli_record_raw(rec, "replace ") && patch_describe_id(d, desc->behavior_id) &&
+             nmo_cli_record_raw_fmt(
+                 rec, " with %s",
+                 patch_or(nmo_behavior_registry_get_name(d->blocks, desc->block_guid), "a block")) &&
+             (desc->name == NULL || desc->name[0] == '\0' ||
+              nmo_cli_record_raw_fmt(rec, " \"%s\"", desc->name));
+        break;
+    }
+    case NMO_EDIT_OP_FOLD: {
+        const nmo_behavior_fold_desc_t *desc = &op->data.fold.desc;
+        ok = nmo_cli_record_raw_fmt(rec, "fold %zu node(s) of ", desc->node_count) &&
+             patch_describe_id(d, desc->parent_id) &&
+             nmo_cli_record_raw_fmt(
+                 rec, " into %s \"%s\"",
+                 patch_or(nmo_behavior_registry_get_name(d->blocks, desc->block_guid), "a block"),
+                 patch_or(desc->name, ""));
+        break;
+    }
+    default:
+        ok = nmo_cli_record_raw_fmt(rec, "%s ", nmo_edit_op_kind_name(op->kind)) &&
+             patch_describe_id(d, op->primary_id);
+        break;
+    }
+    if (ok && result != NULL && result->status != NMO_OK) {
+        ok = nmo_cli_record_raw_fmt(rec, "  [%s]", nmo_error_string(result->status));
+    }
+    return ok && nmo_cli_record_raw(rec, "\n");
+}
+
 static int patch_apply_plan(patch_plan_t *plan,
+                            const char *patch_path,
                             bool dry_run,
                             const nmo_cli_global_opts_t *global,
                             bool emit_diff) {
@@ -172,8 +543,13 @@ static int patch_apply_plan(patch_plan_t *plan,
     if (rc != NMO_CLI_EXIT_SUCCESS) {
         return rc;
     }
+    /* A patch with anchors applies only to the file it was made for */
+    if (patch_path != NULL && !nmo_patch_anchors_check(patch_path, ctx.workspace)) {
+        return nmo_cmd_ctx_done(&ctx, NMO_CLI_EXIT_ARG_ERROR);
+    }
 
     if (emit_diff) {
+        nmo_script_model_t *model = NULL;
         nmo_edit_report_t edit_report;
         nmo_status_t report_rc = nmo_edit_report_init(&edit_report);
         if (report_rc != NMO_OK) {
@@ -189,6 +565,7 @@ static int patch_apply_plan(patch_plan_t *plan,
             fprintf(stderr, "Error: patch diff failed: %s\n",
                     nmo_error_string(st));
             nmo_edit_report_dispose(&edit_report);
+            nmo_script_model_destroy(model);
             int exit_code = (st == NMO_ERR_INVALID_ARGUMENT ||
                              st == NMO_ERR_NOT_FOUND)
                 ? NMO_CLI_EXIT_ARG_ERROR
@@ -196,19 +573,37 @@ static int patch_apply_plan(patch_plan_t *plan,
             return nmo_cmd_ctx_done(&ctx, exit_code);
         }
 
+        /* The model of the input, to name the objects the patch touches: built
+         * after the dry run (rolled back), as the model borrows object names
+         * a step may have changed and restored meanwhile */
+        if (nmo_script_model_build(ctx.workspace, &model) != NMO_OK) {
+            model = NULL;
+        }
         patch_edit_report_splice_t splice;
         nmo_cli_record_t *rec = patch_edit_report_record_new(
             &splice, plan, &edit_report, true);
-        for (size_t i = 0; rec && i < edit_report.operation_count; ++i) {
-            const nmo_edit_operation_result_t *op = &edit_report.operations[i];
-            nmo_cli_record_raw_fmt(rec, "%s #%u: result #%u, status %s\n",
-                                   nmo_edit_op_kind_name(op->kind),
-                                   op->primary_id,
-                                   op->result_id,
-                                   nmo_error_string(op->status));
+        patch_describe_t describe = {
+            .rec = rec,
+            .model = model,
+            .plan = plan->edit_plan,
+            .types = nmo_context_get_type_registry(ctx.ctx),
+            .blocks = nmo_context_get_bb_registry(ctx.ctx),
+            .report = &edit_report,
+        };
+        size_t count = nmo_edit_plan_count(plan->edit_plan);
+        bool ok = rec != NULL && nmo_cli_record_raw_fmt(
+            rec, "%s -> %s: %zu operation(s)\n", plan->input, plan->output, count);
+        for (size_t i = 0; ok && i < count; ++i) {
+            ok = patch_describe_op(&describe, i,
+                                   i < edit_report.operation_count ? &edit_report.operations[i] : NULL);
+        }
+        if (!ok) {
+            nmo_cli_record_free(rec);
+            rec = NULL;
         }
         rc = nmo_cmd_ctx_emit_record(&ctx, rec, "patch.diff", 0, false);
         nmo_edit_report_dispose(&edit_report);
+        nmo_script_model_destroy(model);
         return nmo_cmd_ctx_done(&ctx, rc);
     }
 
@@ -1284,7 +1679,7 @@ int nmo_cmd_patch_apply(int argc,
     if (rc != NMO_CLI_EXIT_SUCCESS) {
         return rc;
     }
-    rc = patch_apply_plan(&plan, args.dry_run, &local_global, false);
+    rc = patch_apply_plan(&plan, args.patch_path, args.dry_run, &local_global, false);
     patch_plan_free(&plan);
     return rc;
 }
@@ -1308,7 +1703,7 @@ int nmo_cmd_patch_diff(int argc,
     if (rc != NMO_CLI_EXIT_SUCCESS) {
         return rc;
     }
-    rc = patch_apply_plan(&plan, true, &local_global, true);
+    rc = patch_apply_plan(&plan, r.pos_args[0], true, &local_global, true);
     patch_plan_free(&plan);
     return rc;
 }

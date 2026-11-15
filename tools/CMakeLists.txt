@@ -15,6 +15,7 @@ add_executable(nmo_cli
     nmo_cli_json.c
     nmo_cli_record.c
     nmo_edit_report_json.c
+    nmo_patch_anchor.c
     nmo_cli_sort.c
     nmo_cli_write.c
 
@@ -55,6 +56,8 @@ add_executable(nmo_cli
     commands/nmo_cmd_behavior_graph.c
     commands/nmo_cmd_behavior_rewrite.c
     commands/nmo_cmd_behavior_run.c
+    commands/nmo_cmd_behavior_run_lua.c
+    commands/nmo_cmd_behavior_run_uses.c
     commands/nmo_cmd_behavior_search.c
     commands/nmo_cmd_behavior_interface.c
     commands/nmo_cmd_behavior_interface_comment.c
@@ -107,7 +110,7 @@ if(TARGET nmo_render_gpu)
 endif()
 
 # The analyses `nmo script analyze` bundles, compiled into nmo_cmd_script_analyze.c.
-foreach(_nmo_analysis IN ITEMS summary messages arrays interactions)
+foreach(_nmo_analysis IN ITEMS summary messages arrays interactions diff unresolved lint gate)
     set(_nmo_analysis_inc "${CMAKE_CURRENT_BINARY_DIR}/analyze/${_nmo_analysis}.lua.inc")
     nmo_embed_text("${CMAKE_CURRENT_SOURCE_DIR}/lua/analyze/${_nmo_analysis}.lua"
                    "${_nmo_analysis_inc}")

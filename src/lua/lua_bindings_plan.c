@@ -4,6 +4,7 @@
 #include "core/nmo_guid.h"
 #include "lua/nmo_lua_fold_map_parser.h"
 #include "lua/nmo_lua_runtime.h"
+#include "lua/nmo_lua_script.h"
 
 #include "lauxlib.h"
 
@@ -33,6 +34,14 @@ static nmo_status_t nmo_lua_push_edit_plan_handle(
         nmo_lua_plan_release,
         NULL,
         NULL);
+}
+
+nmo_status_t nmo_lua_push_edit_plan_borrowed(lua_State *state,
+                                             nmo_edit_plan_t *plan,
+                                             nmo_lua_handle_scope_t *scope)
+{
+    return nmo_lua_push_borrowed_handle(
+        state, &NMO_LUA_EDIT_PLAN_HANDLE_DESCRIPTOR, plan, scope, NULL);
 }
 
 static nmo_status_t nmo_lua_check_edit_plan_handle(
@@ -265,7 +274,7 @@ static int nmo_lua_plan_add_node(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    nmo_lua_edit_ref_t parent = nmo_lua_check_edit_ref(state, 2);
     const char *guid_text = luaL_checkstring(state, 3);
     const char *name = luaL_checkstring(state, 4);
     nmo_add_node_options_t options = {0};
@@ -286,11 +295,18 @@ static int nmo_lua_plan_add_node(lua_State *state)
             }
         }
         lua_pop(state, 1);
+        lua_getfield(state, 5, "no_defaults");
+        options.no_defaults = lua_toboolean(state, -1) != 0;
+        lua_pop(state, 1);
+        lua_getfield(state, 5, "plain_settings");
+        options.plain_settings = lua_toboolean(state, -1) != 0;
+        lua_pop(state, 1);
         has_options = true;
     }
 
-    status = nmo_edit_plan_add_node_ex(
-        plan, behavior_id, guid, name, has_options ? &options : NULL);
+    status = nmo_edit_plan_add_node_in(
+        plan, parent.id, nmo_lua_edit_ref_handle(&parent), guid, name,
+        has_options ? &options : NULL);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to add node op");
     }
@@ -305,7 +321,7 @@ static int nmo_lua_plan_add_io(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    nmo_lua_edit_ref_t behavior = nmo_lua_check_edit_ref(state, 2);
     const char *kind_text = luaL_checkstring(state, 3);
     const char *name = luaL_checkstring(state, 4);
     nmo_script_edit_io_kind_t kind = NMO_SCRIPT_EDIT_IO_INPUT;
@@ -317,11 +333,34 @@ static int nmo_lua_plan_add_io(lua_State *state)
         return luaL_error(state, "io kind must be 'input' or 'output'");
     }
 
-    status = nmo_edit_plan_add_io(plan, behavior_id, kind, name);
+    status = nmo_edit_plan_add_io_ex(plan, behavior.id, nmo_lua_edit_ref_handle(&behavior), kind,
+                                     name);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to add io op");
     }
     return 0;
+}
+
+nmo_lua_edit_ref_t nmo_lua_check_edit_ref(lua_State *state, int index)
+{
+    nmo_lua_edit_ref_t result = {0};
+    if (!lua_istable(state, index)) {
+        result.id = (nmo_object_id_t)luaL_checkinteger(state, index);
+        return result;
+    }
+    lua_getfield(state, index, "operation");
+    lua_Integer operation = luaL_checkinteger(state, -1);
+    lua_pop(state, 1);
+    lua_getfield(state, index, "handle");
+    const char *handle = luaL_checkstring(state, -1);
+    lua_pop(state, 1); /* the table keeps the string */
+    if (operation <= 0 || handle[0] == '\0') {
+        luaL_error(state, "a step reference needs a positive operation and a handle");
+    }
+    result.ref.has_ref = true;
+    result.ref.operation_index = (size_t)(operation - 1);
+    result.ref.handle_name = handle;
+    return result;
 }
 
 #include "lua_bindings_plan_ops.generated.inc"
@@ -346,6 +385,10 @@ static bool nmo_lua_plan_parse_parameter_kind(
         *out_kind = NMO_SCRIPT_EDIT_PARAM_SHARED;
         return true;
     }
+    if (strcmp(text, "setting") == 0) {
+        *out_kind = NMO_SCRIPT_EDIT_PARAM_SETTING;
+        return true;
+    }
     return false;
 }
 
@@ -357,21 +400,22 @@ static int nmo_lua_plan_add_parameter(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t owner_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    nmo_lua_edit_ref_t owner = nmo_lua_check_edit_ref(state, 2);
     const char *kind_text = luaL_checkstring(state, 3);
     const char *guid_text = luaL_checkstring(state, 4);
     const char *name = luaL_checkstring(state, 5);
     nmo_script_edit_parameter_kind_t kind = NMO_SCRIPT_EDIT_PARAM_IN;
     if (!nmo_lua_plan_parse_parameter_kind(kind_text, &kind)) {
         return luaL_error(
-            state, "parameter kind must be 'input', 'output', 'local', or 'shared'");
+            state, "parameter kind must be 'input', 'output', 'local', 'setting', or 'shared'");
     }
     nmo_guid_t type_guid = nmo_guid_parse(guid_text);
     if (nmo_guid_is_null(type_guid)) {
         return luaL_error(state, "invalid parameter type GUID");
     }
 
-    status = nmo_edit_plan_add_parameter(plan, owner_id, kind, type_guid, name);
+    status = nmo_edit_plan_add_parameter_ex(plan, owner.id, nmo_lua_edit_ref_handle(&owner), kind,
+                                            type_guid, name);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(
             state, status, "Failed to add parameter op");
@@ -441,25 +485,82 @@ static int nmo_lua_plan_add_operation(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
 
-    nmo_object_id_t parent_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    nmo_lua_edit_ref_t parent = nmo_lua_check_edit_ref(state, 2);
     const char *guid_text = luaL_checkstring(state, 3);
     nmo_guid_t operation_guid = nmo_guid_parse(guid_text);
     if (nmo_guid_is_null(operation_guid)) {
         return luaL_error(state, "invalid operation GUID");
     }
-    nmo_object_id_t in1_id =
-        nmo_lua_plan_optional_object_id(state, 4, NULL, 0u);
-    nmo_object_id_t in2_id =
-        nmo_lua_plan_optional_object_id(state, 5, NULL, 0u);
-    nmo_object_id_t out_id =
-        nmo_lua_plan_optional_object_id(state, 6, NULL, 0u);
+    nmo_lua_edit_ref_t slots[3] = {{0}};
+    for (int i = 0; i < 3; i++) {
+        if (!lua_isnoneornil(state, 4 + i)) {
+            slots[i] = nmo_lua_check_edit_ref(state, 4 + i);
+        }
+    }
 
-    status = nmo_edit_plan_add_operation(
-        plan, parent_id, operation_guid,
-        in1_id, NULL, in2_id, NULL, out_id, NULL);
+    nmo_guid_t result_type = NMO_GUID_NULL;
+    if (!lua_isnoneornil(state, 7)) {
+        result_type = nmo_guid_parse(luaL_checkstring(state, 7));
+        if (nmo_guid_is_null(result_type)) {
+            return luaL_error(state, "invalid result type GUID");
+        }
+    }
+    nmo_guid_t slot_types[2] = {NMO_GUID_NULL, NMO_GUID_NULL};
+    for (int i = 0; i < 2; i++) {
+        if (!lua_isnoneornil(state, 8 + i)) {
+            slot_types[i] = nmo_guid_parse(luaL_checkstring(state, 8 + i));
+            if (nmo_guid_is_null(slot_types[i])) {
+                return luaL_error(state, "invalid input slot type GUID");
+            }
+        }
+    }
+    status = nmo_edit_plan_add_operation_ex(
+        plan, parent.id, nmo_lua_edit_ref_handle(&parent), operation_guid, result_type,
+        slot_types[0], slot_types[1],
+        slots[0].id, nmo_lua_edit_ref_handle(&slots[0]),
+        slots[1].id, nmo_lua_edit_ref_handle(&slots[1]),
+        slots[2].id, nmo_lua_edit_ref_handle(&slots[2]));
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(
             state, status, "Failed to add operation op");
+    }
+    return 0;
+}
+
+/* plan.add_graph(p, parent, name): an empty behavior graph in parent (an id or a step reference) */
+static int nmo_lua_plan_add_graph(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+    nmo_lua_edit_ref_t parent = nmo_lua_check_edit_ref(state, 2);
+    const char *name = luaL_optstring(state, 3, NULL);
+    status = nmo_edit_plan_add_graph(plan, parent.id, nmo_lua_edit_ref_handle(&parent), name);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add graph op");
+    }
+    return 0;
+}
+
+/* plan.set_parameter_type(p, parameter, type_guid): parameter an id or a step reference */
+static int nmo_lua_plan_set_parameter_type(lua_State *state)
+{
+    nmo_edit_plan_t *plan = NULL;
+    nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
+    }
+    nmo_lua_edit_ref_t parameter = nmo_lua_check_edit_ref(state, 2);
+    nmo_guid_t type_guid = nmo_guid_parse(luaL_checkstring(state, 3));
+    if (nmo_guid_is_null(type_guid)) {
+        return luaL_error(state, "invalid parameter type GUID");
+    }
+    status = nmo_edit_plan_add_set_parameter_type(
+        plan, parameter.id, nmo_lua_edit_ref_handle(&parameter), type_guid);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to add set parameter type op");
     }
     return 0;
 }
@@ -1079,6 +1180,10 @@ static int nmo_lua_open_plan_module(lua_State *state)
         { "new", nmo_lua_plan_new },
         { "count", nmo_lua_plan_count },
         { "add_node", nmo_lua_plan_add_node },
+        { "add_graph", nmo_lua_plan_add_graph },
+        { "copy_parameter_value", nmo_lua_plan_copy_parameter_value },
+        { "copy_attributes", nmo_lua_plan_copy_attributes },
+        { "copy_interface", nmo_lua_plan_copy_interface },
         { "add_io", nmo_lua_plan_add_io },
         { "rename_io", nmo_lua_plan_rename_io },
         { "remove_io", nmo_lua_plan_remove_io },
@@ -1098,6 +1203,7 @@ static int nmo_lua_open_plan_module(lua_State *state)
         { "replace_bb", nmo_lua_plan_replace_bb },
         { "fold", nmo_lua_plan_fold },
         { "set_parameter_value", nmo_lua_plan_set_parameter_value },
+        { "set_parameter_type", nmo_lua_plan_set_parameter_type },
         { "set_parameter_value_from_handle", nmo_lua_plan_set_parameter_value_from_handle },
         { "set_parameter_bytes", nmo_lua_plan_set_parameter_bytes },
         { "set_parameter_bytes_from_handle", nmo_lua_plan_set_parameter_bytes_from_handle },

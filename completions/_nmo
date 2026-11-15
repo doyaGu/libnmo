@@ -241,7 +241,7 @@ _nmo_action_flags() {
         script/x/) echo '--messages --arrays --scripts --name' ;;
         script/analyze/) echo '--list' ;;
         script/a/) echo '--list' ;;
-        script/run/) echo '' ;;
+        script/run/) echo '--emit-patch' ;;
         script/node/) echo '' ;;
         script/io/) echo '' ;;
         script/link/) echo '' ;;

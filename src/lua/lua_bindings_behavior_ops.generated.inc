@@ -74,11 +74,12 @@ static int nmo_lua_behavior_disconnect_parameter(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid script edit handle");
     }
 
-    nmo_object_id_t target_parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
+    nmo_lua_edit_ref_t target_parameter = nmo_lua_check_edit_ref(state, 2);
 
-    status = nmo_edit_plan_add_disconnect_parameter(
+    status = nmo_edit_plan_add_disconnect_parameter_ex(
         handle->plan,
-        target_parameter_id);
+        target_parameter.id,
+        nmo_lua_edit_ref_handle(&target_parameter));
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to disconnect parameter");
     }

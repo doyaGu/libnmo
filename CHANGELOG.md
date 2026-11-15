@@ -9,6 +9,96 @@ never tagged; the numbering restarted at 0.2.0.
 
 ## [Unreleased]
 
+### Added - Editing scripts by name
+
+- `Model:edit()` edits a file's scripts through its script model: new building blocks,
+  parameters and operations are provisional steps whose ports go where model items do, and
+  `splice`, `insert_after`, `bypass` and `guard` change the flow. `m.catalog` finds building
+  blocks, operations and parameter types by name. `nmo script run` gives a script its file
+  with `require("nmo._executor").edit()`, passes it the arguments after `--`, and writes its
+  steps as a patch with `--emit-patch`. See `docs/lua-script-editing.md`.
+- Patches carry anchors, the path of names of each object id they name; `nmo patch apply` and
+  `nmo patch diff` check them and stop on a file the patch was not made for. `patch diff`
+  prints each step by name.
+- Bundled analyses `diff` (two files, matched by names), `unresolved`, `lint`, and `gate`
+  (the game's files against the modded game's: lost sends, deaf waits, unwritten arrays and
+  missing scripts that only the mod brings; it fails on any).
+- `e:op()` takes literal inputs (`{ value = 200 }`), held by a new local of the graph;
+  `e:set()` takes `options` (`manager_entry`).
+- `e:copy()` copies graphs, as deep as they go: IOs, parameters and values, operations, links
+  and every node inside; blocks keep their variable IOs and parameters, targets and settings
+  as saved, and it returns a second table from every object copied to its copy. New edit API
+  behind it: `e:graph()`, `e:io()`, `e:param(..., kind)`, `e:copy_value()`, `e:op(..., result)`,
+  `e:bb(..., options)`; the `add_graph` and `copy_parameter_value` plan steps
+  (`nmo_edit_plan_add_graph()`, `nmo_edit_plan_add_copy_parameter_value()`,
+  `nmo_script_edit_add_graph()`, `nmo_script_edit_copy_parameter_value()`); `add_node`,
+  `add_io`, `add_behavior_link`, `add_operation`, `remove_io` and `remove_parameter` take an
+  earlier step's handle for their graph, IO or parameter (`_in`/`_ex` builders); `add_node`
+  options `no_defaults` and `plain_settings`; the `setting` parameter kind; an operation's
+  `result_type_guid`, `in1_type_guid` and `in2_type_guid`. `nmo_type_guids_compatible()`.
+- Copies keep what a field-by-field comparison of every Ballance graph found: block flags,
+  priority, compatible class and version and disabled inputs (the `copy_attributes` step), the
+  values outputs last gave, operations in their saved order, and each behavior's editor layout
+  (the `copy_interface` step; an edit's layout names runtime ids and is saved naming file
+  indices). The script model gives nodes' `priority`, `class_id`, `version` and inputs'
+  `disabled`; the catalog gives a prototype's `flags`, `class_id`, `targetable`,
+  `target_type`.
+  `Node:name_path()` and `Model:annotate()`.
+- `nmo behavior run --lua <check.lua>` runs a script's `on_frame(run)` and `on_end(run)` with
+  the run, failing it (exit code 3) on an error; `--observe-array` reports data array cells;
+  `--record-uses` writes the messages and arrays blocks used, by path.
+- `nmo.plan` takes step references (`{ operation = N, handle = ... }`) wherever it takes an id,
+  and ports by position (`"input_param#2"`, `"local_param#1"`) as well as by name.
+- Several passes in one `nmo script run`: `e:commit()` runs the steps so far and gives the
+  model of the file they made; the report and the emitted patch hold every pass.
+- `e:copy()` copies building blocks with their types, values, settings and links;
+  `e:retype()` (a `set_parameter_type` step, `nmo_edit_plan_add_set_parameter_type()`),
+  `e:disconnect()` (by step reference, `nmo_edit_plan_add_disconnect_parameter_ex()`),
+  `e:set_bytes()`, `step:var()`, and the catalog's `block_locals`. The model's parameters
+  carry their raw `bytes`.
+- `nmo_edit_report_merge()`. A rejected plan's report keeps the reasons, and `nmo script run`
+  prints them, with the failing step or check.
+- `--record-uses` also records the scripts Activate, Deactivate and Execute Script blocks named.
+- `nmo_engine_behavior_path()`, `nmo_engine_behavior_target()`,
+  `nmo_engine_behavior_input_parameter()`, `nmo_lua_push_edit_plan_borrowed()`. The behavior
+  engine's API is in `docs/api.md`.
+
+### Changed
+
+- `nmo._executor`'s step functions are `nmo.plan`'s on the run's plan.
+- A parameter connection may read a parameter of any graph holding the input, or a local of any
+  behavior, as Virtools allows; before, only the input's own graph and its parent's.
+- A write with `resize` may fill an empty parameter buffer (a block setting not written yet).
+- Patch anchors number parameters whose names repeat.
+- A block an edit adds keeps its inputs' values in locals of the graph holding it, named as the
+  inputs, as Virtools Dev does; removing the block or reconnecting an input removes such a
+  local when nothing else uses it.
+- The TT particle systems seed their random numbers from the run's seed and the emitter's
+  place in the game, so objects added to a file no longer change a run's particles.
+- Virtools' names of the parameter types ("Integer", "Float") name them in the type registry.
+- `nmo script run` prints with `print()` to stderr, and names the script in errors.
+- The `arrays` analysis lists uses in an order that does not change when objects are added.
+- A parameter connection accepts types derived from one another either way (a Percentage input
+  reading a Float), as CK checks them; an input may read an output of a block in any graph
+  holding it, and an operation an input of any graph holding it or any local. An output may
+  write a local or an output (`connect_parameter` from an output).
+- A new Message or Attribute parameter starts as a manager entry (zero), as CK starts one; a
+  retype may change a parameter between a value and an object type.
+- Patches keep the bytes of names that are not UTF-8 (Virtools saves names in the system code
+  page); before, writing a patch naming one failed with "Out of memory".
+
+### Fixed
+
+- A connection rejected for its types said only "Validation failed"; it names both types.
+- Removing a node removes the graphs inside it; before, a graph inside a removed graph stayed,
+  naming objects that were gone, and the file did not save.
+- The semantic check accepted an operation's `in1`, `in2` and `out` handles only as the
+  operation, and matched an input left empty against no type rather than None.
+- Undoing a retype, then a value write, of the same parameter freed its buffer twice: the retype
+  restored the whole parameter over the write's own undo. It restores only the fields it
+  changed.
+- A remove of a parameter that is a block's target clears the target.
+
 ## [0.3.0] - 2026-11-13
 
 0.3.0 holds about 2,220 commits made since 0.2.0 (July 16 to November 13, 2026). Files of

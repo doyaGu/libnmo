@@ -65,7 +65,21 @@ for _, entry in ipairs(order) do
         end
         print(title)
         for _, kind in ipairs({ "read", "write" }) do
-            table.sort(entry[kind], function(a, b) return column(a.use) < column(b.use) end)
+            -- A total order (table.sort is not stable): by column, file, the node's
+            -- path of names, then document order, so that output only changes where
+            -- the uses do
+            for i, item in ipairs(entry[kind]) do
+                item.position = i
+                item.sort_key = { column(item.use), item.model.name or "", item.use.node:path() }
+            end
+            table.sort(entry[kind], function(a, b)
+                for k = 1, 3 do
+                    if a.sort_key[k] ~= b.sort_key[k] then
+                        return a.sort_key[k] < b.sort_key[k]
+                    end
+                end
+                return a.position < b.position
+            end)
             for _, item in ipairs(entry[kind]) do
                 print(string.format("  %-6s %-24s %s", kind, column(item.use), where(item)))
             end

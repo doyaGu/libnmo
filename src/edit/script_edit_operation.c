@@ -354,6 +354,7 @@ static const nmo_operation_tree_cell_t *script_edit_find_operation_match(
 static nmo_status_t script_edit_validate_operation_signature(
     nmo_script_edit_tx_t *tx,
     nmo_guid_t operation_guid,
+    nmo_guid_t result_type_guid,
     nmo_object_id_t in1_parameter_id,
     nmo_object_id_t in2_parameter_id,
     nmo_object_id_t out_parameter_id,
@@ -402,6 +403,13 @@ static nmo_status_t script_edit_validate_operation_signature(
             return NMO_ERR_INVALID_STATE;
         }
     }
+    if (!nmo_guid_is_null(result_type_guid)) {
+        out_type = nmo_type_registry_find_by_guid(type_registry, result_type_guid);
+        if (!out_type) {
+            NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR,
+                             "No parameter type has the result type GUID");
+        }
+    }
 
     const nmo_operation_tree_cell_t *cell =
         script_edit_find_operation_match(
@@ -419,6 +427,23 @@ NMO_API nmo_status_t nmo_script_edit_add_operation(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parent_behavior_id,
     nmo_guid_t operation_guid,
+    nmo_object_id_t in1_parameter_id,
+    nmo_object_id_t in2_parameter_id,
+    nmo_object_id_t out_parameter_id,
+    nmo_object_id_t *out_operation_id)
+{
+    return nmo_script_edit_add_operation_ex(tx, parent_behavior_id, operation_guid, NMO_GUID_NULL,
+                                            NMO_GUID_NULL, NMO_GUID_NULL, in1_parameter_id,
+                                            in2_parameter_id, out_parameter_id, out_operation_id);
+}
+
+NMO_API nmo_status_t nmo_script_edit_add_operation_ex(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t parent_behavior_id,
+    nmo_guid_t operation_guid,
+    nmo_guid_t result_type_guid,
+    nmo_guid_t in1_type_guid,
+    nmo_guid_t in2_type_guid,
     nmo_object_id_t in1_parameter_id,
     nmo_object_id_t in2_parameter_id,
     nmo_object_id_t out_parameter_id,
@@ -467,13 +492,9 @@ NMO_API nmo_status_t nmo_script_edit_add_operation(
             return rc;
         }
         if ((in1_parameter_id != 0u &&
-             !script_edit_parameter_belongs_to_parent_graph(tx, index,
-                                                            parent_behavior_id,
-                                                            in1_parameter_id)) ||
+             !script_edit_graph_can_read(tx, index, parent_behavior_id, in1_parameter_id)) ||
             (in2_parameter_id != 0u &&
-             !script_edit_parameter_belongs_to_parent_graph(tx, index,
-                                                            parent_behavior_id,
-                                                            in2_parameter_id)) ||
+             !script_edit_graph_can_read(tx, index, parent_behavior_id, in2_parameter_id)) ||
             (out_parameter_id != 0u &&
              !script_edit_parameter_belongs_to_parent_graph(tx, index,
                                                             parent_behavior_id,
@@ -484,7 +505,7 @@ NMO_API nmo_status_t nmo_script_edit_add_operation(
     }
 
     rc = script_edit_validate_operation_signature(
-        tx, operation_guid, in1_parameter_id, in2_parameter_id,
+        tx, operation_guid, result_type_guid, in1_parameter_id, in2_parameter_id,
         out_parameter_id, &cell);
     if (rc != NMO_OK) {
         return rc;
@@ -512,12 +533,14 @@ NMO_API nmo_status_t nmo_script_edit_add_operation(
     }
 
     rc = script_edit_create_operation_input_slot(
-        tx, operation_id, "Pin 0", cell->desc.p1_type_guid, &in1_slot_id);
+        tx, operation_id, "Pin 0",
+        nmo_guid_is_null(in1_type_guid) ? cell->desc.p1_type_guid : in1_type_guid, &in1_slot_id);
     if (rc != NMO_OK) {
         return rc;
     }
     rc = script_edit_create_operation_input_slot(
-        tx, operation_id, "Pin 1", cell->desc.p2_type_guid, &in2_slot_id);
+        tx, operation_id, "Pin 1",
+        nmo_guid_is_null(in2_type_guid) ? cell->desc.p2_type_guid : in2_type_guid, &in2_slot_id);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -653,7 +676,7 @@ NMO_API nmo_status_t nmo_script_edit_rewire_operation(
             : (state->has_out ? nmo_parameteroperation_out_id(state) : 0u);
 
     rc = script_edit_validate_operation_signature(
-        tx, state->operation_guid, final_in1_parameter_id,
+        tx, state->operation_guid, NMO_GUID_NULL, final_in1_parameter_id,
         final_in2_parameter_id, final_out_parameter_id, NULL);
     if (rc != NMO_OK) {
         return rc;

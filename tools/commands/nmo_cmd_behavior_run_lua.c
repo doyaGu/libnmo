@@ -1,0 +1,272 @@
+/**
+ * @file nmo_cmd_behavior_run_lua.c
+ * @brief nmo behavior run --lua: on_frame(run) and on_end(run) hooks.
+ */
+
+#include "nmo_cmd_behavior_run_lua.h"
+
+#include "../nmo_run_host.h"
+#include "core/nmo_error.h"
+#include "lua/nmo_lua_runtime.h"
+#include "object/nmo_class_ids.h"
+#include "object/nmo_object_enum_defs.h"
+
+#include "lauxlib.h"
+#include "lua.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct run_lua {
+    nmo_lua_runtime_t *runtime;
+    nmo_engine_t *engine;
+    uint32_t frame;
+    bool stopped;
+    bool failed;
+};
+
+static run_lua_t *run_lua_self(lua_State *L)
+{
+    return (run_lua_t *)lua_touserdata(L, lua_upvalueindex(1));
+}
+
+/* The data array named at `index`; 0 while the run has none (a level not loaded yet) */
+static nmo_object_id_t run_lua_array(lua_State *L, run_lua_t *lua, int index)
+{
+    const char *name = luaL_checkstring(L, index);
+    nmo_object_id_t id = nmo_engine_object_named(lua->engine, name, NMO_CID_DATAARRAY);
+    return id != 0 && nmo_engine_array_row_count(lua->engine, id) >= 0 ? id : 0;
+}
+
+/* A column: its name, or its 0-based index */
+static int32_t run_lua_column(lua_State *L, run_lua_t *lua, nmo_object_id_t array, int index)
+{
+    int32_t count = nmo_engine_array_column_count(lua->engine, array);
+    if (lua_type(L, index) == LUA_TNUMBER) {
+        lua_Integer column = luaL_checkinteger(L, index);
+        if (column < 0 || column >= count) {
+            luaL_error(L, "column %d is outside the array (%d columns)", (int)column, (int)count);
+        }
+        return (int32_t)column;
+    }
+    const char *name = luaL_checkstring(L, index);
+    for (int32_t c = 0; c < count; c++) {
+        const char *column_name = nmo_engine_array_column_name(lua->engine, array, c);
+        if (column_name != NULL && strcmp(column_name, name) == 0) {
+            return c;
+        }
+    }
+    luaL_error(L, "the array has no column \"%s\"", name);
+    return -1;
+}
+
+static void run_lua_push_cell(lua_State *L, run_lua_t *lua, nmo_object_id_t array, int32_t row,
+                              int32_t column)
+{
+    nmo_engine_cell_t cell;
+    if (nmo_engine_array_get_cell(lua->engine, array, row, column, &cell) != NMO_OK) {
+        lua_pushnil(L);
+        return;
+    }
+    float real = 0.0f;
+    switch (cell.type) {
+    case CKARRAYTYPE_INT:
+        lua_pushinteger(L, (int32_t)cell.value);
+        break;
+    case CKARRAYTYPE_FLOAT:
+        memcpy(&real, &cell.value, sizeof(real));
+        lua_pushnumber(L, real);
+        break;
+    case CKARRAYTYPE_STRING:
+        lua_pushstring(L, cell.text != NULL ? cell.text : "");
+        break;
+    case CKARRAYTYPE_OBJECT:
+        lua_pushinteger(L, (lua_Integer)cell.value);
+        break;
+    default:
+        lua_pushnil(L); /* a parameter cell */
+        break;
+    }
+}
+
+/* run:cell(array, row, column): a cell, row 0-based, column by name or 0-based
+ * index; nil while the run has no such array */
+static int run_lua_cell(lua_State *L)
+{
+    run_lua_t *lua = run_lua_self(L);
+    nmo_object_id_t array = run_lua_array(L, lua, 2);
+    if (array == 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_Integer row = luaL_checkinteger(L, 3);
+    if (row < 0 || row >= nmo_engine_array_row_count(lua->engine, array)) {
+        return luaL_error(L, "row %d is outside the array", (int)row);
+    }
+    run_lua_push_cell(L, lua, array, (int32_t)row, run_lua_column(L, lua, array, 4));
+    return 1;
+}
+
+/* run:array(name): its rows, each a table of its cells by column name; nil
+ * while the run has no such array */
+static int run_lua_rows(lua_State *L)
+{
+    run_lua_t *lua = run_lua_self(L);
+    nmo_object_id_t array = run_lua_array(L, lua, 2);
+    if (array == 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    int32_t rows = nmo_engine_array_row_count(lua->engine, array);
+    int32_t columns = nmo_engine_array_column_count(lua->engine, array);
+    lua_createtable(L, rows, 0);
+    for (int32_t r = 0; r < rows; r++) {
+        lua_createtable(L, 0, columns);
+        for (int32_t c = 0; c < columns; c++) {
+            const char *name = nmo_engine_array_column_name(lua->engine, array, c);
+            run_lua_push_cell(L, lua, array, r, c);
+            if (name != NULL) {
+                lua_setfield(L, -2, name);
+            } else {
+                lua_rawseti(L, -2, c);
+            }
+        }
+        lua_rawseti(L, -2, r + 1);
+    }
+    return 1;
+}
+
+/* run:entity(name): its world position x, y, z; nil when there is none */
+static int run_lua_entity(lua_State *L)
+{
+    run_lua_t *lua = run_lua_self(L);
+    nmo_object_id_t id = nmo_engine_object_named(lua->engine, luaL_checkstring(L, 2),
+                                                 NMO_CID_3DENTITY);
+    float matrix[16];
+    if (id == 0 || !nmo_engine_entity_world_matrix(lua->engine, id, matrix)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, matrix[12]);
+    lua_pushnumber(L, matrix[13]);
+    lua_pushnumber(L, matrix[14]);
+    return 3;
+}
+
+/* run:send(message, recipient): as --message does, now */
+static int run_lua_send(lua_State *L)
+{
+    run_lua_t *lua = run_lua_self(L);
+    const char *message = luaL_checkstring(L, 2);
+    const char *recipient = luaL_checkstring(L, 3);
+    int32_t type = nmo_engine_message_type(lua->engine, message);
+    nmo_object_id_t object = nmo_engine_object_named(lua->engine, recipient, 0);
+    if (type < 0 || object == 0) {
+        return luaL_error(L, "no %s named \"%s\"", type < 0 ? "message type" : "object",
+                          type < 0 ? message : recipient);
+    }
+    nmo_engine_send_message(lua->engine, type, object, 0);
+    return 0;
+}
+
+/* run:key(name, down): hold a key down (true) or let it go */
+static int run_lua_key(lua_State *L)
+{
+    run_lua_t *lua = run_lua_self(L);
+    size_t length = 0;
+    const char *name = luaL_checklstring(L, 2, &length);
+    uint32_t code = nmo_run_key_code(name, length);
+    if (code == 0) {
+        return luaL_error(L, "no key named \"%s\"", name);
+    }
+    nmo_engine_set_key(lua->engine, code, lua_toboolean(L, 3) != 0);
+    return 0;
+}
+
+/* run:stop(): end the run after this frame */
+static int run_lua_stop(lua_State *L)
+{
+    run_lua_self(L)->stopped = true;
+    return 0;
+}
+
+static void run_lua_push_run(lua_State *L, run_lua_t *lua)
+{
+    static const luaL_Reg methods[] = {
+        {"cell", run_lua_cell},     {"array", run_lua_rows}, {"entity", run_lua_entity},
+        {"send", run_lua_send},     {"key", run_lua_key},    {"stop", run_lua_stop},
+        {NULL, NULL},
+    };
+    lua_createtable(L, 0, 8);
+    lua_pushlightuserdata(L, lua);
+    luaL_setfuncs(L, methods, 1);
+    lua_pushinteger(L, (lua_Integer)lua->frame);
+    lua_setfield(L, -2, "frame");
+    lua_pushnumber(L, nmo_engine_time(lua->engine));
+    lua_setfield(L, -2, "time");
+}
+
+/* Call global `name`(run) when the script defines it; false on an error */
+static bool run_lua_call(run_lua_t *lua, const char *name)
+{
+    lua_State *L = nmo_lua_runtime_state(lua->runtime);
+    if (lua_getglobal(L, name) != LUA_TFUNCTION) {
+        lua_pop(L, 1);
+        return true;
+    }
+    run_lua_push_run(L, lua);
+    if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+        fprintf(stderr, "Error: --lua %s failed at frame %u: %s\n", name, (unsigned)lua->frame,
+                lua_tostring(L, -1) != NULL ? lua_tostring(L, -1) : "(no message)");
+        lua_pop(L, 1);
+        lua->failed = true;
+        return false;
+    }
+    return true;
+}
+
+run_lua_t *run_lua_open(const char *path, const char *const *args, size_t arg_count,
+                        nmo_engine_t *engine)
+{
+    run_lua_t *lua = calloc(1, sizeof(*lua));
+    if (lua == NULL) {
+        return NULL;
+    }
+    lua->engine = engine;
+    lua->runtime = nmo_lua_runtime_create();
+    if (lua->runtime == NULL ||
+        nmo_lua_runtime_execute_file(lua->runtime, path, args, arg_count) != NMO_OK) {
+        const char *message = nmo_last_error_message();
+        fprintf(stderr, "Error: --lua %s: %s\n", path,
+                message != NULL ? message : "cannot run the script");
+        run_lua_close(lua);
+        return NULL;
+    }
+    return lua;
+}
+
+bool run_lua_frame(run_lua_t *lua, uint32_t frame)
+{
+    lua->frame = frame;
+    return run_lua_call(lua, "on_frame") && !lua->stopped;
+}
+
+bool run_lua_end(run_lua_t *lua)
+{
+    return run_lua_call(lua, "on_end");
+}
+
+bool run_lua_failed(const run_lua_t *lua)
+{
+    return lua->failed;
+}
+
+void run_lua_close(run_lua_t *lua)
+{
+    if (lua == NULL) {
+        return;
+    }
+    nmo_lua_runtime_destroy(lua->runtime);
+    free(lua);
+}

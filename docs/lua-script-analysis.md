@@ -7,7 +7,8 @@ and other scripts. `nmo script analyze` runs a Lua script over the models of one
 without changing them, and ships analyses of its own.
 
 This guide covers running analyses, the tables a model is made of, their methods, and how to
-analyze several files of one game together.
+analyze several files of one game together. To change scripts, see
+[Editing Behavior Scripts with Lua](lua-script-editing.md), which works on the same model.
 
 ## Running an analysis
 
@@ -53,6 +54,10 @@ Name one of these instead of a script file. Their sources are in
 | `messages`     | Per message: its senders, the receivers each send reaches, and its receivers; then the sends no receiver gets and the receivers no send reaches. `-- <name>` filters by message name. |
 | `arrays`       | Per data array, joined by name across the files: who reads and writes it, by column; then the arrays read but never written. `-- <name>` filters by array name. |
 | `interactions` | Which scripts start which: messages that reach them, and script activation. `-- --dot` prints a Graphviz graph. |
+| `diff`         | What changed between two files (`<before> <after>`), matched by [paths of names](#paths-of-names): nodes, links, and operations added or removed, inputs whose source and locals whose value changed. |
+| `unresolved`   | The uses computed at run time; with `-- <uses.lua>` (from `nmo behavior run --record-uses`), what a run saw them use. See [What a run saw](#what-a-run-saw). |
+| `lint`         | What Virtools Dev would not have written: inputs whose value no behavior holds, graph locals nothing reads or writes. |
+| `gate`         | What a mod newly breaks: give the game's files, then the modded game's (two folders). Lists the sends no receiver gets, waits no send reaches, arrays read but never written, and scripts activated by a name no file holds that only the mod's set has; with any, it fails. |
 
 ```
 nmo script analyze summary Gameplay.nmo -- energy
@@ -103,6 +108,7 @@ also in `m.by_id`, so `m:get(id)` finds it by object id.
 | `ios`, `params`, `operations`, `links`, `edges`, `uses` | Every item of that kind. |
 | `by_id`        | Object id → node, IO, parameter, operation, or link.                    |
 | `objects`      | Object id → object table, for the other objects the model refers to.    |
+| `catalog`      | Building blocks, operations, and types by name, for edits (see [the catalog](lua-script-editing.md#the-catalog)). |
 | `path`, `name` | Set by `nmo script analyze`: the file.                                  |
 
 Every table prints usefully: `tostring(node)` is its label (`Key Event#1589`), a parameter
@@ -141,6 +147,8 @@ prints as `Owner#id.Name`, an IO as `Owner#id.Name`, a link as `source -> target
 | `n:next(key)`             | The IOs the links leaving output `key` activate (every output when nil). |
 | `n:prev(key)`             | The IOs whose links activate input `key` (every input when nil). |
 | `n:value(key)`            | `n:pin(key):value()`.                                         |
+| `n:name_path()`           | Its [path of names](#paths-of-names): `"Script/Graph/Get Cell(2)"`. |
+| `n:links_to(other)`       | The links from its outputs to the inputs of node `other`.     |
 
 ```lua
 local send = model:get(495)
@@ -166,6 +174,7 @@ it), and `incoming` (the links entering it). A link has `id`, `graph`, `source` 
 | `setting`         | A building block setting.                                            |
 | `source`          | Inputs: the parameter they read; `shared` when that is another input. |
 | `text`            | Its own saved value as text (`'"Up" (200)'`, `"2.5"`, `"#10703 (CurrentLevel)"`). |
+| `bytes`           | Its saved value as raw bytes, for a parameter that holds a buffer (what `e:set_bytes()` writes back). |
 | `data`            | Its own saved value as data (see below).                             |
 | `origin`, `origin_kind` | The parameter its value comes from, and how (see below).       |
 | `in_edges`, `out_edges` | The data edges into and out of it.                             |
@@ -299,6 +308,8 @@ itself (a script, say) is that table instead.
 | `m:arrays()`         | Per array: `{ name, key, read = {...}, write = {...} }`.         |
 | `m:scripts()`        | Per script activated: `{ name, key, activate = {...}, deactivate = {...} }`. |
 | `m:unresolved()`     | The uses whose key is computed at run time.                      |
+| `m:annotate(evidence)` | Attaches what a run saw to the nodes and uses it names: see [What a run saw](#what-a-run-saw). |
+| `m:edit(plan)`       | An edit of the file: see [Editing Behavior Scripts with Lua](lua-script-editing.md). |
 
 The lists in a group are missing when empty (`group.write or {}`). `key` is the message name,
 the array or script, or the name it is looked up by.
@@ -361,10 +372,52 @@ Send Message#845	->	Sound_Manager#1229	Sound.nmo
 ...
 ```
 
+## Paths of names
+
+Object ids change from file to file and when objects are added. A **path of names** names a
+node by the names from its script down, `/`-separated: `Gameplay_Energy/Timer/Get Cell`. A name
+an earlier sibling has too gets its place among the siblings sharing it, `Get Cell(2)`, so a
+block added later changes no other node's path. `n:name_path()` gives it. The same paths name
+blocks in what `nmo behavior run --record-uses` writes, in patch anchors, and in the `diff`
+analysis, which adds `.in.Name` / `.out.Name` for IOs and `.role:Name` for parameters.
+
+## What a run saw
+
+A use whose key is computed at run time is unknown to the model. `nmo behavior run
+--record-uses <uses.lua>` writes what blocks did in a run, by path: the messages they sent
+(`kind = "send"`, `value` the message, `object` the recipient), the waits a message ended
+(`"receive"`), the data arrays their target held when they ran (`"array"`), and the scripts
+an Activate, Deactivate or Execute Script block named (`"activate"`, `"deactivate"`), each with
+a `count` and its `first_frame`. The file is a Lua chunk returning that list.
+
+`m:annotate(evidence)` takes the list, or the file's path. Each node an entry names gets the
+entry in `node.seen`; each of its uses whose key the file does not tell, and that fits the
+entry's kind, gets `use.seen`: the keys the run saw (`"BallNav activate to All_Gameplay"`) and
+how often. It returns how many entries found their node, and how many did not (the blocks of
+other files).
+
+```lua
+model:annotate(arg[1])
+for _, use in ipairs(model:unresolved()) do
+    for key, count in pairs(use.seen or {}) do
+        print(use.node.label, key, count)
+    end
+end
+```
+
+```
+$ nmo script analyze seen.lua base.cmo -- uses.lua
+Iterator#254	Levelinit_Loading	20
+Iterator#254	MainLoading	13
+```
+
+A run sees only the blocks it reaches.
+
 ## Adding methods
 
 The classes are fields of the module (`Model`, `Node`, `Io`, `Param`, `Operation`, `Link`,
-`Edge`, `Use`, `Object`, `Set`). Methods added to them apply to every model:
+`Edge`, `Use`, `Object`, `Set`, and for edits `Edit`, `Step`, `Port`). Methods added to them
+apply to every model:
 
 ```lua
 local script = require("nmo.script")
@@ -389,3 +442,4 @@ print(model:get(3128):block_count())   -- 267
 - Only the building blocks listed under [Uses](#uses) have known semantics. Other blocks with a
   Message input are `"message"` uses with no route.
 - `origin_kind` and message routes look at one file at a time; joining files is by name only.
+- What a run computed is known only through `m:annotate()`, for the blocks the run reached.

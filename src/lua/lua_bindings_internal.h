@@ -123,6 +123,24 @@ nmo_status_t nmo_lua_check_script_edit_tx_handle(lua_State *state,
                                                  int index,
                                                  nmo_lua_script_edit_tx_handle_data_t **out_handle);
 
+/*
+ * An object an edit plan step names: an object id, or
+ * { operation = N, handle = "..." } for what step N (1-based) of the plan makes.
+ * The handle name is the Lua string's, valid while it stays on the stack.
+ */
+typedef struct nmo_lua_edit_ref {
+    nmo_object_id_t id;
+    nmo_edit_handle_ref_t ref;
+} nmo_lua_edit_ref_t;
+
+nmo_lua_edit_ref_t nmo_lua_check_edit_ref(lua_State *state, int index);
+
+/* The handle reference to pass a builder: NULL for a plain id. */
+static inline const nmo_edit_handle_ref_t *nmo_lua_edit_ref_handle(const nmo_lua_edit_ref_t *ref)
+{
+    return ref->ref.has_ref ? &ref->ref : NULL;
+}
+
 nmo_status_t nmo_lua_collect_object_id_array(lua_State *state,
                                              int index,
                                              nmo_session_t *session,
