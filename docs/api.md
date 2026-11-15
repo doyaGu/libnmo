@@ -143,6 +143,10 @@ addition to `nmo`.
 | `nmo_edit_plan_add_copy_parameter_value()` | Plan step: copy a stored value  | `include/edit/nmo_edit_plan.h`         |
 | `nmo_edit_plan_add_copy_attributes()` / `nmo_script_edit_copy_attributes()` | Copy a behavior's flags, priority, class and version, or an input's enabled state | `include/edit/nmo_edit_plan.h` |
 | `nmo_edit_plan_add_copy_interface()` / `nmo_script_edit_copy_interface()` | Give a copied subtree its original's editor layout | `include/edit/nmo_edit_plan.h` |
+| `nmo_edit_plan_add_list_parameter()` / `nmo_script_edit_list_parameter()` | List a parameter among a behavior's own too (one a graph shows of a block's) | `include/edit/nmo_edit_plan.h` |
+| `nmo_edit_plan_add_move_node()` / `nmo_script_edit_move_node()` | Put a node before another in its graph's order | `include/edit/nmo_edit_plan.h` |
+| `nmo_chunk_remap_object_ids_or()` | Remap a chunk's object ids, ids the table lacks becoming a given one | `include/format/nmo_chunk_api.h` |
+| `nmo_interface_data_map_ids()` | Map every object id an editor layout names | `include/format/nmo_interface_chunk.h` |
 | `nmo_probe_analyze_selector()`      | Analyze a behavior graph and select probe candidates | `include/edit/nmo_probe_analyzer.h` |
 
 `nmo_behavior_execute()` is an edit pipeline, not a behavior runtime: it does not step CKBehavior

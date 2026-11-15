@@ -117,7 +117,7 @@ table), a step, or a port. Arguments that name a value take a Lua value.
 | `e:bb(graph, block, name, values, options)` | A building block in `graph`. `block` is a prototype name (`"Get Cell"`), a GUID, or a catalog entry; `name` defaults to the prototype's. `values` gives inputs a value or a source: `{ ["Row Index"] = 0, target = array_local }`. `options.no_defaults` leaves its inputs reading nothing (no local for each prototype default); `options.plain_settings` makes its settings plain locals, as most blocks of Ballance's files have them. |
 | `e:graph(parent, name)`                  | An empty behavior graph in `parent` (a graph of the file or a new one), to which IOs, parameters, blocks, graphs, operations and links are then added. |
 | `e:io(graph, kind, name)`                | A behavior input or output (`"input"`, `"output"`) of a graph. |
-| `e:param(owner, type, name, value, kind)` | A local parameter of `owner` (a graph or block of the file, or a new graph), of type `type` (`"Integer"`, `"Float"`, a GUID), set to `value` when given. `kind` `"input"` or `"output"` makes a graph's input or output parameter instead, `"setting"` a local flagged as a setting. |
+| `e:param(owner, type, name, value, kind)` | A local parameter of `owner` (a graph or block of the file, or a new graph), of type `type` (`"Integer"`, `"Float"`, a GUID), set to `value` when given. `kind` `"input"` or `"output"` makes a graph's input or output parameter instead, `"setting"` a local flagged as a setting, `"this"` a graph's "This" (no type: its script's owner). |
 | `e:op(graph, operation, a, b, result, inputs)` | A parameter operation (`"Subtraction"`) in `graph` with inputs `a` and `b`. Its result is the step itself. An input may be a literal, `{ value = 200 }`: a new local of `graph` holds it, named `name` (default `"Value"`), of type `type` (default from the value: integer, float, string, boolean). `result` picks the signature by the type it gives, where the inputs fit several (`Convert` from an Integer gives a Float or a String); `inputs`, a list of two types, types its input slots (a file may type Get Name's input as a 3D Entity, though its signature takes any object). |
 
 A step of a building block has ports:
@@ -153,6 +153,7 @@ ball_off.lua:15: Get Cell[1] has no input parameter Row (it has: Row Index, Colu
 | `e:disconnect(target)`         | Leave an input reading nothing; the local that held its value goes, unless used elsewhere. |
 | `e:assign(target, value)`      | `connect` when `value` is a parameter, step, or port; `set` otherwise. |
 | `e:unlink(link)`               | Remove a link of the file.                                 |
+| `e:rewire(link, from, to)`     | Give a link of the file another source and/or target (nil keeps that end); it keeps its place among its graph's links, the order activations go along them. |
 | `e:remove(node)`               | Remove a node of the file, with its links. The locals that held its inputs' values go too, unless something else uses them. |
 
 Values are written as the type parses text: integers and floats as numbers, booleans as
@@ -221,36 +222,32 @@ end
 local copies = e:copy(blocks, nil, " Copy")
 ```
 
-Replacing a graph by its copy, as a mod that rebuilds one might:
+`e:replace(originals, made)` puts copies in place of their originals (a node or a list, `made`
+the second table of the e:copy() that copied them): what links to and from an original, and what
+outside reads or writes a parameter of it or of a node in it, goes to the copy; each copy takes
+its original's place in its graph (the order nodes run in a frame); the originals are removed. A
+mod that rebuilds a graph copies it, changes what the copy's steps made, and replaces it:
 
 ```lua
 local g = m:find{ name = "Deactivate Ball" }[1]
 local copies, made = e:copy(g, nil, "")
-for _, io in ipairs(g.inputs) do          -- links into the graph go to the copy
-    for _, link in ipairs(io.incoming) do
-        e:unlink(link)
-        e:link(link.source, made[io], link.delay, g.parent)
-    end
-end
-for _, io in ipairs(g.outputs) do         -- and out of it come from the copy
-    for _, link in ipairs(io.links) do
-        e:unlink(link)
-        e:link(made[io], link.target, link.delay, g.parent)
-    end
-end
-e:remove(g)
+-- ... change made[...] ...
+e:replace(g, made)
 ```
 
-With every top-level graph of Gameplay.nmo replaced so, the Level_01 autoplay route runs 13,600
-frames in libnmo's engine with the same blocks each frame as the original (their order within a
-frame follows the copies' places in their graphs) and the same end state; in Ballanced (an
-independent reimplementation of the CK2 runtime) a game that loses a ball runs as the original's
-does.
+Replacing every graph of every script of Gameplay.nmo by its copy gives a file `script analyze
+diff` finds unchanged.
 
-Two things are copied otherwise than saved, with the same effect when run: an input a block
-shares with its graph's interface (one parameter both list) becomes an input of the graph's copy
-that the block's copy reads; and a graph's "This" (its owner, saved with no type) is not copied,
-what reads it reads the original's.
+With every top-level graph of Gameplay.nmo replaced so, the Level_01 autoplay route runs 13,600
+frames in libnmo's engine exactly as the original does (the same blocks in the same order every
+frame); in Ballanced (an independent reimplementation of
+the CK2 runtime) a game that loses a ball runs as the original's does.
+
+An input a block shares with its graph's interface (one parameter both list, as Virtools Dev
+saves an exported parameter) is shared by the copies the same way (a `list_parameter` step), and a
+graph's "This" is copied as one. A copy's editor layout naming another node copied in the same
+e:copy() names that node's copy only when that node was copied first; a layout entry naming an
+object since removed is dropped when the file is saved.
 
 ### Several passes
 
@@ -474,7 +471,9 @@ the same by position, `"input_param#2"`, `"local_param#1"`, ... for ports a name
 apart; a parameter's `"parameter"`; an IO's `"io"`; an operation's `"in1"`, `"in2"`, `"out"`.
 So a graph `plan.add_graph(p, parent, name)` made (its `"node"`) takes IOs, parameters, nodes,
 operations and links the same way. `plan.set_parameter_type(p, parameter, type_guid)` gives a
-parameter another type, `plan.copy_parameter_value(p, target, source)` copies a stored value.
+parameter another type, `plan.copy_parameter_value(p, target, source)` copies a stored value,
+`plan.list_parameter(p, behavior, parameter)` lists a parameter among a behavior's own too, and
+`plan.move_node(p, node, before)` puts a node before another in its graph's order.
 
 ```lua
 local plan = require("nmo.plan")
@@ -514,7 +513,5 @@ end
   finds what the file had at the last `e:commit()`.
 - Steps change one file. A mod that changes several files has a script per file.
 - A patch replays on its input file only.
-- `e:copy()` cannot copy a script (a graph with no parent) or a graph with a target; see
-  [Copying blocks and graphs](#copying-blocks-and-graphs) for the two things a copy holds
-  otherwise than saved.
+- `e:copy()` cannot copy a script (a graph with no parent) or a graph with a target.
 - A parameter holding a message or an attribute cannot take an object type.

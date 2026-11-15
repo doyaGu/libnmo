@@ -36,6 +36,13 @@ never tagged; the numbering restarted at 0.2.0.
   earlier step's handle for their graph, IO or parameter (`_in`/`_ex` builders); `add_node`
   options `no_defaults` and `plain_settings`; the `setting` parameter kind; an operation's
   `result_type_guid`, `in1_type_guid` and `in2_type_guid`. `nmo_type_guids_compatible()`.
+- `e:replace(originals, made)` puts copies in place of their originals (links, outside readers
+  and writers, their place in the graph's order); the `list_parameter` and `move_node` steps
+  and the `this` parameter kind, so copies share a block's input with the graph's interface and
+  copy a graph's "This" as saved. `e:rewire()`; `rewire_behavior_link` takes step references
+  (`nmo_edit_plan_add_rewire_behavior_link_ex()`), so a link moved to a copy keeps its place. A
+  saved editor layout drops entries naming objects since removed.
+  `nmo_chunk_remap_object_ids_or()`, `nmo_interface_data_map_ids()`.
 - Copies keep what a field-by-field comparison of every Ballance graph found: block flags,
   priority, compatible class and version and disabled inputs (the `copy_attributes` step), the
   values outputs last gave, operations in their saved order, and each behavior's editor layout
