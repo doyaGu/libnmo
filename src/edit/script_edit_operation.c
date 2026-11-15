@@ -29,6 +29,23 @@ static bool script_edit_parameter_belongs_to_parent_graph(
                                                        owner.owner_id);
 }
 
+nmo_status_t script_edit_snapshot_parameterout_destinations(
+    nmo_script_edit_tx_t *tx,
+    nmo_parameterout_state_t *state)
+{
+    if (!tx || !tx->edit || !state) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    /* not the base parameter: its buffer moves when a write resizes it, and
+       restoring the pointer saved here would bring back a freed one */
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+        tx->edit, &state->destination_ids, sizeof(state->destination_ids)));
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+        tx->edit, &state->destination_count, sizeof(state->destination_count)));
+    return nmo_workspace_edit_snapshot_bytes(
+        tx->edit, &state->has_destinations, sizeof(state->has_destinations));
+}
+
 nmo_status_t script_edit_parameterout_append_destination(
     nmo_script_edit_tx_t *tx,
     nmo_parameterout_state_t *state,
@@ -127,8 +144,7 @@ static nmo_status_t script_edit_bind_operation_output(
         }
     }
 
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
-        tx->edit, slot, sizeof(*slot)));
+    NMO_RETURN_IF_ERROR(script_edit_snapshot_parameterout_destinations(tx, slot));
     slot->destination_ids = NULL;
     slot->destination_count = 0u;
     slot->has_destinations = destination_id != 0u;

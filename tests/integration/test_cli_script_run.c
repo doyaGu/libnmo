@@ -2727,6 +2727,36 @@ TEST(cli, script_run_replace_moves_values_naming_graphs) {
     remove_if_exists(output_path);
 }
 
+/* An output that gets a destination, then a value that outgrows its buffer,
+ * then a step that fails: the edit rolls back without freeing that buffer
+ * twice (the destination's undo leaves the value alone). */
+TEST(cli, script_run_rolls_back_output_destination_and_value) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *script = "test_cli_script_run_rollback_output.lua";
+    const char *output_path = "test_cli_script_run_rollback_output.nmo";
+    char args[4096];
+    FILE *file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "local g = e.model:find{ name = 'Deactivate Ball' }[1]\n"
+          "local s = e:param(g, 'String', 'S', 'a', 'output')\n"
+          "local l = e:param(g, 'String', 'L', 'b')\n"
+          "e:connect(s, l)\n"
+          "e:set(s, string.rep('x', 4000))\n"
+          "e.lib.set_parameter_value(e.plan, 987654321, 'x')\n", file);
+    fclose(file);
+    remove_if_exists(output_path);
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script,
+             NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"), output_path);
+    cli_run_result_t result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_INTERNAL_ERROR, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "step 7 (set_parameter_value) failed");
+    free(result.output);
+    remove_if_exists(script);
+    remove_if_exists(output_path);
+}
+
 /* Removing a graph removes the graphs inside it too: none is left behind
  * naming objects that are gone. */
 TEST(cli, script_run_removes_nested_graphs) {
@@ -2927,6 +2957,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_removes_nested_graphs);
     REGISTER_TEST(cli, script_run_edit_api_replaces_graphs);
     REGISTER_TEST(cli, script_run_replace_moves_values_naming_graphs);
+    REGISTER_TEST(cli, script_run_rolls_back_output_destination_and_value);
     REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
 TEST_MAIN_END()
 

@@ -949,7 +949,7 @@ nmo_status_t script_edit_add_parameter_destination(
         return NMO_OK;
     }
 
-    rc = nmo_workspace_edit_snapshot_bytes(tx->edit, state, sizeof(*state));
+    rc = script_edit_snapshot_parameterout_destinations(tx, state);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -981,7 +981,7 @@ nmo_status_t script_edit_remove_parameter_destination(
         return NMO_OK;
     }
 
-    rc = nmo_workspace_edit_snapshot_bytes(tx->edit, state, sizeof(*state));
+    rc = script_edit_snapshot_parameterout_destinations(tx, state);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -1227,8 +1227,7 @@ static nmo_status_t script_edit_detach_parameter_references(
             nmo_parameterout_state_t *state =
                 (nmo_parameterout_state_t *)connection_state;
             if (script_edit_parameterout_has_destination(state, parameter_id)) {
-                rc = nmo_workspace_edit_snapshot_bytes(
-                    tx->edit, state, sizeof(*state));
+                rc = script_edit_snapshot_parameterout_destinations(tx, state);
                 if (rc != NMO_OK) {
                     return rc;
                 }

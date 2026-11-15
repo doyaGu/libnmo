@@ -252,6 +252,12 @@ nmo_status_t script_edit_parameterout_append_destination(
     nmo_parameterout_state_t *state,
     nmo_object_id_t destination_id);
 
+/* Undo for an output's list of destinations alone: the value it holds keeps
+ * its own undo, which a restore of the whole struct would undercut. */
+nmo_status_t script_edit_snapshot_parameterout_destinations(
+    nmo_script_edit_tx_t *tx,
+    nmo_parameterout_state_t *state);
+
 /* Destination list edits on a pOut source. Sources that are not pOut are
  * left unchanged. */
 nmo_status_t script_edit_add_parameter_destination(
