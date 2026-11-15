@@ -1067,8 +1067,10 @@ static int bb_text_display(blk_t *b)
             float v = color[c] < 0.0f ? 0.0f : color[c] > 1.0f ? 1.0f : color[c];
             channel[c] = (uint32_t)(v * 255.0f);
         }
-        /* RGBAFTOCOLOR gives ARGB; RGB(c & 0xFF, c >> 8 & 0xFF, c >> 16 & 0xFF) reads it as ABGR */
-        sprite->color = 0xFF000000u | channel[2] << 16 | channel[1] << 8 | channel[0];
+        /* The color given, ARGB. Interface.dll hands RGBAFTOCOLOR's ARGB to GDI, which reads
+           it as ABGR, so the original shows red and blue swapped (Ballance's red debug texts
+           in blue): a defect, not kept. GDI draws text opaque. */
+        sprite->color = 0xFF000000u | channel[0] << 16 | channel[1] << 8 | channel[2];
         sprite->align = get_in_int(b, 2, 2);
         sprite->size = get_in_int(b, 3, 12);
         free(sprite->text);

@@ -193,7 +193,7 @@ TEST(engine_interface, text_display_shows_its_text_until_off)
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
 
     /* At Offset, the Sprite Size setting's 320 x 25, the text with a space after it, red
-       reaching GDI as blue, Arial (no font info) at Size points, Left */
+       (the original's GDI call showed it blue), Arial (no font info) at Size points, Left */
     const nmo_engine_draw_t *draw = sprite_text_draw(&frame);
     ASSERT_NOT_NULL(draw);
     ASSERT_FLOAT_EQ(10.0f, draw->rect[0], 0.0f);
@@ -201,7 +201,7 @@ TEST(engine_interface, text_display_shows_its_text_until_off)
     ASSERT_FLOAT_EQ(330.0f, draw->rect[2], 0.0f);
     ASSERT_FLOAT_EQ(45.0f, draw->rect[3], 0.0f);
     ASSERT_STR_EQ("Hello ", draw->text);
-    ASSERT_EQ(0xFF0000FFu, draw->color);
+    ASSERT_EQ(0xFFFF0000u, draw->color);
     ASSERT_STR_EQ("Arial", draw->font_name);
     ASSERT_EQ(16, draw->font_size);
     ASSERT_EQ(2u, draw->text_align);
