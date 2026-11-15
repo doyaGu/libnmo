@@ -955,10 +955,16 @@ end
 
 -- A new local parameter of `owner` (a graph or node of the file, or a new
 -- graph): e:param(graph, "Integer", "Penalty", 200). `kind` "input" or
--- "output" makes an input or output parameter of a graph instead.
+-- "output" makes an input or output parameter of a graph instead, "setting"
+-- a local flagged as a setting, "this" a graph's "This" (no type).
 function Edit:param(owner, type_name, name, value, kind)
-    local guid, why = self.catalog:type(type_name)
-    if guid == nil then fail(why) end
+    local guid, why
+    if kind == "this" then
+        guid = "" -- a graph's "This": no type
+    else
+        guid, why = self.catalog:type(type_name)
+        if guid == nil then fail(why) end
+    end
     local key = graph_key(owner, "the owner")
     self.lib.add_parameter(self.plan, graph_ref(key, "the owner"), kind or "local", guid, name)
     local param = add_step(self, "param", { name = name, graph = key })
@@ -1168,6 +1174,7 @@ function Edit:copy(nodes, graph, suffix)
     end
     local made = {}     -- original node, IO, or parameter -> its copy (a step or a port)
     local graph_pin = {} -- a graph's input parameter -> its copy (also when a block shares it)
+    local shared = {}    -- inputs a block shares with its graph's interface
     local top = {}      -- the nodes given -> their copy
     local order = {}    -- every node copied, parents first
     for _, node in ipairs(nodes) do
@@ -1304,22 +1311,36 @@ function Edit:copy(nodes, graph, suffix)
         end
         for _, io in ipairs(node.inputs or {}) do made[io] = self:io(copy, "input", io.name) end
         for _, io in ipairs(node.outputs or {}) do made[io] = self:io(copy, "output", io.name) end
-        for _, pin in ipairs(node.pins or {}) do
-            graph_pin[pin] = self:param(copy, pin.type_guid, pin.name, nil, "input")
-            made[pin] = graph_pin[pin]
-        end
         for _, pout in ipairs(node.pouts or {}) do
             made[pout] = self:param(copy, pout.type_guid, pout.name, nil, "output")
         end
         for _, param in ipairs(node.locals or {}) do
-            -- "This" (no type: the script's owner) is not copied; what reads
-            -- it reads the original's, which names the same owner
             if param.type_guid ~= nil then
                 made[param] = self:param(copy, param.type_guid, param.name)
+            else
+                made[param] = self:param(copy, nil, param.name, nil, "this")
             end
         end
         for _, child in ipairs(node.children or {}) do
             make(child, copy, child.name)
+        end
+        -- its inputs, in their order: its own, or a block's it shows on its
+        -- interface (one parameter both list, as Virtools Dev saves an
+        -- exported one)
+        local held = {}
+        for _, child in ipairs(node.children or {}) do
+            for _, pin in ipairs(child.pins or {}) do held[pin] = true end
+        end
+        for _, pin in ipairs(node.pins or {}) do
+            if held[pin] and made[pin] ~= nil then
+                shared[pin] = true
+                self.lib.list_parameter(self.plan, { operation = copy.index, handle = "node" },
+                                        ref_of(made[pin], "the input"))
+                graph_pin[pin] = made[pin]
+            else
+                graph_pin[pin] = self:param(copy, pin.type_guid, pin.name, nil, "input")
+                made[pin] = graph_pin[pin]
+            end
         end
     end
     for _, node in ipairs(nodes) do
@@ -1348,11 +1369,8 @@ function Edit:copy(nodes, graph, suffix)
     -- what the inputs read
     local function copy_input(node, param)
         local port = made[param]
-        if node.kind == "BB" and param.owner ~= node and graph_pin[param] ~= nil then
-            -- an input the block shares with its graph's interface: the
-            -- block's copy reads its graph's copy of it
-            self:connect(graph_pin[param], port)
-            return
+        if node.kind == "BB" and shared[param] then
+            return -- the input its graph shows: its source comes with the graph's
         end
         if node.kind ~= "BB" then
             port = graph_pin[param] or port

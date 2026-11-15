@@ -1298,7 +1298,8 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
         *out_parameter_id = 0u;
     }
     if (!tx || !tx->edit || owner_behavior_id == 0u ||
-        nmo_guid_is_null(type_guid) || !name || name[0] == '\0') {
+        (nmo_guid_is_null(type_guid) && kind != NMO_SCRIPT_EDIT_PARAM_THIS) || !name ||
+        name[0] == '\0') {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -1323,6 +1324,7 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
         break;
     case NMO_SCRIPT_EDIT_PARAM_LOCAL:
     case NMO_SCRIPT_EDIT_PARAM_SETTING:
+    case NMO_SCRIPT_EDIT_PARAM_THIS:
         class_id = NMO_CID_PARAMETERLOCAL;
         array = &behavior->local_parameters;
         break;
@@ -1333,6 +1335,31 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
     rc = nmo_workspace_edit_snapshot_behavior_state(tx->edit, behavior);
     if (rc != NMO_OK) {
         return rc;
+    }
+
+    if (kind == NMO_SCRIPT_EDIT_PARAM_THIS) {
+        /* as Virtools Dev saves it: no type, no value, the myself flag; CK
+           gives it its owner's class and the owner at load */
+        rc = script_edit_create_runtime_object(tx, NMO_CID_PARAMETERLOCAL, name, NMO_GUID_NULL,
+                                               &parameter_id);
+        if (rc != NMO_OK) {
+            return rc;
+        }
+        nmo_object_t *object = nmo_object_repository_find_by_id(
+            nmo_workspace_internal_repository(tx->workspace), parameter_id);
+        nmo_parameterlocal_state_t *local =
+            object != NULL ? (nmo_parameterlocal_state_t *)nmo_object_get_state(object) : NULL;
+        if (!local) {
+            return NMO_ERR_INVALID_STATE;
+        }
+        local->base.type_guid = NMO_GUID_NULL;
+        local->base.mode = CKPARAM_MODE_NONE;
+        local->base.has_state = false;
+        local->base.object_ref = nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
+        local->owner = nmo_ref_from_id(owner_behavior_id);
+        local->is_myself = 1u;
+        local->is_setting = 0u;
+        goto listed;
     }
 
     rc = script_edit_create_parameter_object(tx, class_id, owner_behavior_id, name,
@@ -1365,6 +1392,7 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
         state->is_setting = 1u;
     }
 
+listed:
     rc = nmo_behavior_ref_array_append(array, parameter_id, NULL);
     if (rc != NMO_OK) {
         return rc;

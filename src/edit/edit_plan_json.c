@@ -606,6 +606,7 @@ static const edit_op_json_enum_name_t PARAMETER_KIND_NAMES[] = {
     {"local", NMO_SCRIPT_EDIT_PARAM_LOCAL},
     {"shared", NMO_SCRIPT_EDIT_PARAM_SHARED},
     {"setting", NMO_SCRIPT_EDIT_PARAM_SETTING},
+    {"this", NMO_SCRIPT_EDIT_PARAM_THIS},
     {"input", NMO_SCRIPT_EDIT_PARAM_IN},
     {"output", NMO_SCRIPT_EDIT_PARAM_OUT},
     {NULL, 0},
@@ -696,6 +697,30 @@ static const edit_op_json_field_t COPY_PARAMETER_VALUE_FIELDS[] = {
     OP_REF(REF, "target", "target_id", OP_PRIMARY_ID, copy_value.target_ref),
     OP_REF(REF, "source", "source_id", OP_DATA(copy_value.source_id), copy_value.source_ref),
 };
+
+static const edit_op_json_field_t LIST_PARAMETER_FIELDS[] = {
+    OP_REF(REF, "behavior", "behavior_id", OP_PRIMARY_ID, copy_value.target_ref),
+    OP_REF(REF, "parameter", "parameter_id", OP_DATA(copy_value.source_id), copy_value.source_ref),
+};
+
+static const edit_op_json_field_t MOVE_NODE_FIELDS[] = {
+    OP_REF(REF, "node", "node_id", OP_PRIMARY_ID, copy_value.target_ref),
+    OP_REF(REF, "before", "before_id", OP_DATA(copy_value.source_id), copy_value.source_ref),
+};
+
+static nmo_status_t build_move_node(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_move_node(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.copy_value.target_ref),
+        op->data.copy_value.source_id, edit_op_ref_or_null(&op->data.copy_value.source_ref));
+}
+
+static nmo_status_t build_list_parameter(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
+{
+    return nmo_edit_plan_add_list_parameter(
+        plan, op->primary_id, edit_op_ref_or_null(&op->data.copy_value.target_ref),
+        op->data.copy_value.source_id, edit_op_ref_or_null(&op->data.copy_value.source_ref));
+}
 
 static nmo_status_t build_copy_interface(nmo_edit_plan_t *plan, const nmo_edit_op_t *op)
 {
@@ -891,7 +916,7 @@ static const edit_op_json_field_t ADD_PARAMETER_FIELDS[] = {
     OP_REF(REF, "owner", "owner_id", OP_DATA(add_parameter.owner_behavior_id),
            add_parameter.owner_ref),
     OP_ENUM("kind", ENUM, add_parameter.kind, PARAMETER_KIND_NAMES),
-    OP_FIELD("type_guid", GUID, add_parameter.type_guid),
+    OP_FIELD("type_guid", OPT_GUID, add_parameter.type_guid), /* none for "this" */
     OP_FIELD("name", STRING, add_parameter.name),
 };
 
@@ -1121,6 +1146,8 @@ static const edit_op_json_codec_t EDIT_OP_JSON_CODECS[] = {
              build_copy_parameter_value),
     OP_CODEC(NMO_EDIT_OP_COPY_ATTRIBUTES, COPY_PARAMETER_VALUE_FIELDS, build_copy_attributes),
     OP_CODEC(NMO_EDIT_OP_COPY_INTERFACE, COPY_PARAMETER_VALUE_FIELDS, build_copy_interface),
+    OP_CODEC(NMO_EDIT_OP_LIST_PARAMETER, LIST_PARAMETER_FIELDS, build_list_parameter),
+    OP_CODEC(NMO_EDIT_OP_MOVE_NODE, MOVE_NODE_FIELDS, build_move_node),
     OP_CODEC(NMO_EDIT_OP_REMOVE_NODE, REMOVE_NODE_FIELDS, build_remove_node),
     OP_CODEC(NMO_EDIT_OP_ADD_IO, ADD_IO_FIELDS, build_add_io),
     OP_CODEC(NMO_EDIT_OP_RENAME_IO, RENAME_IO_FIELDS, build_rename_io),

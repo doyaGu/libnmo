@@ -542,6 +542,28 @@ nmo_status_t nmo_edit_plan_add_copy_attributes(
                               source_id, source_ref);
 }
 
+nmo_status_t nmo_edit_plan_add_move_node(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t node_id,
+    const nmo_edit_handle_ref_t *node_ref,
+    nmo_object_id_t before_id,
+    const nmo_edit_handle_ref_t *before_ref)
+{
+    return edit_plan_add_copy(plan, NMO_EDIT_OP_MOVE_NODE, node_id, node_ref, before_id,
+                              before_ref);
+}
+
+nmo_status_t nmo_edit_plan_add_list_parameter(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t behavior_id,
+    const nmo_edit_handle_ref_t *behavior_ref,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref)
+{
+    return edit_plan_add_copy(plan, NMO_EDIT_OP_LIST_PARAMETER, behavior_id, behavior_ref,
+                              parameter_id, parameter_ref);
+}
+
 nmo_status_t nmo_edit_plan_add_copy_interface(
     nmo_edit_plan_t *plan,
     nmo_object_id_t target_id,
@@ -901,7 +923,7 @@ nmo_status_t nmo_edit_plan_add_parameter_ex(
 {
     nmo_edit_op_t *op = NULL;
     edit_plan_handle_ref_t owner = edit_plan_ref_or_none(owner_ref);
-    if (nmo_guid_is_null(type_guid) || name == NULL ||
+    if ((nmo_guid_is_null(type_guid) && kind != NMO_SCRIPT_EDIT_PARAM_THIS) || name == NULL ||
         (owner_behavior_id == 0u && !owner.has_ref)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }

@@ -44,6 +44,8 @@ static const nmo_edit_op_kind_descriptor_t EDIT_OP_KINDS[] = {
     {NMO_EDIT_OP_COPY_PARAMETER_VALUE, "copy_parameter_value", NULL},
     {NMO_EDIT_OP_COPY_ATTRIBUTES, "copy_attributes", NULL},
     {NMO_EDIT_OP_COPY_INTERFACE, "copy_interface", NULL},
+    {NMO_EDIT_OP_LIST_PARAMETER, "list_parameter", NULL},
+    {NMO_EDIT_OP_MOVE_NODE, "move_node", NULL},
 };
 
 static const nmo_edit_op_kind_descriptor_t *edit_op_kind_find(

@@ -432,6 +432,7 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
                  rec, "add %s \"%s\" (%s) to ",
                  op->data.add_parameter.kind == NMO_SCRIPT_EDIT_PARAM_LOCAL ? "local"
                  : op->data.add_parameter.kind == NMO_SCRIPT_EDIT_PARAM_SETTING ? "setting"
+                 : op->data.add_parameter.kind == NMO_SCRIPT_EDIT_PARAM_THIS ? "this local"
                  : op->data.add_parameter.kind == NMO_SCRIPT_EDIT_PARAM_OUT ? "output parameter"
                                                                             : "input parameter",
                  patch_or(op->data.add_parameter.name, ""),
@@ -481,6 +482,18 @@ static bool patch_describe_op(patch_describe_t *d, size_t index,
              nmo_cli_record_raw_fmt(rec, "[%u][%u] = %s", (unsigned)op->data.data_cell.row,
                                     (unsigned)op->data.data_cell.col,
                                     op->data.data_cell.value ? op->data.data_cell.value : "");
+        break;
+    case NMO_EDIT_OP_MOVE_NODE:
+        ok = nmo_cli_record_raw(rec, "move ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.copy_value.target_ref) &&
+             nmo_cli_record_raw(rec, " before ") &&
+             patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref);
+        break;
+    case NMO_EDIT_OP_LIST_PARAMETER:
+        ok = nmo_cli_record_raw(rec, "list ") &&
+             patch_describe_ref(d, op->data.copy_value.source_id, &op->data.copy_value.source_ref) &&
+             nmo_cli_record_raw(rec, " among the parameters of ") &&
+             patch_describe_ref(d, op->primary_id, &op->data.copy_value.target_ref);
         break;
     case NMO_EDIT_OP_COPY_ATTRIBUTES:
     case NMO_EDIT_OP_COPY_INTERFACE:

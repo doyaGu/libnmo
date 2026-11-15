@@ -41,7 +41,8 @@ typedef enum nmo_script_edit_parameter_kind {
     NMO_SCRIPT_EDIT_PARAM_OUT = 1,
     NMO_SCRIPT_EDIT_PARAM_LOCAL = 2,
     NMO_SCRIPT_EDIT_PARAM_SHARED = 3,
-    NMO_SCRIPT_EDIT_PARAM_SETTING = 4 /* a local flagged as a setting of the block */
+    NMO_SCRIPT_EDIT_PARAM_SETTING = 4, /* a local flagged as a setting of the block */
+    NMO_SCRIPT_EDIT_PARAM_THIS = 5     /* a graph's "This": no type, its script's owner */
 } nmo_script_edit_parameter_kind_t;
 
 typedef enum nmo_script_edit_operation_slot_flags {
@@ -252,6 +253,25 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t target_id,
     nmo_object_id_t source_id);
+
+/**
+ * List input or output parameter `parameter_id` among behavior `behavior_id`'s
+ * own too (its inputs or outputs, by its class): a block's input a graph
+ * shows on its interface, one object both list.
+ */
+NMO_API nmo_status_t nmo_script_edit_list_parameter(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t behavior_id,
+    nmo_object_id_t parameter_id);
+
+/**
+ * Put node `node_id` just before node `before_id` in the list of nodes of the
+ * graph holding both (the order they run in a frame).
+ */
+NMO_API nmo_status_t nmo_script_edit_move_node(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t node_id,
+    nmo_object_id_t before_id);
 
 NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
     nmo_script_edit_tx_t *tx,

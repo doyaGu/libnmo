@@ -53,7 +53,9 @@ typedef enum nmo_edit_op_kind {
     NMO_EDIT_OP_ADD_GRAPH = 24,
     NMO_EDIT_OP_COPY_PARAMETER_VALUE = 25,
     NMO_EDIT_OP_COPY_ATTRIBUTES = 26,
-    NMO_EDIT_OP_COPY_INTERFACE = 27
+    NMO_EDIT_OP_COPY_INTERFACE = 27,
+    NMO_EDIT_OP_LIST_PARAMETER = 28,
+    NMO_EDIT_OP_MOVE_NODE = 29
 } nmo_edit_op_kind_t;
 
 NMO_API const char *nmo_edit_op_kind_name(nmo_edit_op_kind_t kind);
@@ -222,7 +224,9 @@ typedef struct nmo_edit_op {
             nmo_guid_t type_guid;
             nmo_edit_handle_ref_t parameter_ref;
         } set_type;
-        /* copy_parameter_value, copy_attributes, copy_interface; the target is primary_id */
+        /* copy_parameter_value, copy_attributes, copy_interface, list_parameter
+           (the behavior is the target), move_node (the node is the target, the
+           node it goes before the source); the target is primary_id */
         struct {
             nmo_object_id_t source_id;
             nmo_edit_handle_ref_t target_ref;
@@ -439,6 +443,30 @@ NMO_API nmo_status_t nmo_edit_plan_add_copy_interface(
     const nmo_edit_handle_ref_t *target_ref,
     nmo_object_id_t source_id,
     const nmo_edit_handle_ref_t *source_ref);
+
+/*
+ * List an existing input or output parameter (an id or a handle) among a
+ * behavior's own too: a block's input a graph shows on its interface, as
+ * Virtools Dev saves an exported parameter (one object both list).
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_list_parameter(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t behavior_id,
+    const nmo_edit_handle_ref_t *behavior_ref,
+    nmo_object_id_t parameter_id,
+    const nmo_edit_handle_ref_t *parameter_ref);
+
+/*
+ * Put a node (an id or a handle) just before another node of its graph in
+ * the graph's list of nodes, the order its nodes run in a frame: a copy that
+ * replaces its original takes the original's place.
+ */
+NMO_API nmo_status_t nmo_edit_plan_add_move_node(
+    nmo_edit_plan_t *plan,
+    nmo_object_id_t node_id,
+    const nmo_edit_handle_ref_t *node_ref,
+    nmo_object_id_t before_id,
+    const nmo_edit_handle_ref_t *before_ref);
 
 NMO_API nmo_status_t nmo_edit_plan_add_set_parameter_bytes(
     nmo_edit_plan_t *plan,

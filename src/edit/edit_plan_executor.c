@@ -275,6 +275,12 @@ static nmo_status_t edit_apply_copy_parameter_value(const edit_apply_env_t *env)
     if (op->kind == NMO_EDIT_OP_COPY_INTERFACE) {
         return nmo_script_edit_copy_interface(env->tx, target_id, source_id);
     }
+    if (op->kind == NMO_EDIT_OP_LIST_PARAMETER) {
+        return nmo_script_edit_list_parameter(env->tx, target_id, source_id);
+    }
+    if (op->kind == NMO_EDIT_OP_MOVE_NODE) {
+        return nmo_script_edit_move_node(env->tx, target_id, source_id);
+    }
     return op->kind == NMO_EDIT_OP_COPY_ATTRIBUTES
         ? nmo_script_edit_copy_attributes(env->tx, target_id, source_id)
         : nmo_script_edit_copy_parameter_value(env->tx, target_id, source_id);
@@ -1262,6 +1268,8 @@ static nmo_status_t edit_executor_apply_op(
     case NMO_EDIT_OP_COPY_PARAMETER_VALUE:
     case NMO_EDIT_OP_COPY_ATTRIBUTES:
     case NMO_EDIT_OP_COPY_INTERFACE:
+    case NMO_EDIT_OP_LIST_PARAMETER:
+    case NMO_EDIT_OP_MOVE_NODE:
         return edit_apply_copy_parameter_value(&env);
     case NMO_EDIT_OP_REMOVE_NODE:
         return edit_apply_remove_node(&env);

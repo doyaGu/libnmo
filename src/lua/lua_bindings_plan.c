@@ -389,6 +389,10 @@ static bool nmo_lua_plan_parse_parameter_kind(
         *out_kind = NMO_SCRIPT_EDIT_PARAM_SETTING;
         return true;
     }
+    if (strcmp(text, "this") == 0) {
+        *out_kind = NMO_SCRIPT_EDIT_PARAM_THIS;
+        return true;
+    }
     return false;
 }
 
@@ -402,15 +406,15 @@ static int nmo_lua_plan_add_parameter(lua_State *state)
 
     nmo_lua_edit_ref_t owner = nmo_lua_check_edit_ref(state, 2);
     const char *kind_text = luaL_checkstring(state, 3);
-    const char *guid_text = luaL_checkstring(state, 4);
+    const char *guid_text = luaL_optstring(state, 4, "");
     const char *name = luaL_checkstring(state, 5);
     nmo_script_edit_parameter_kind_t kind = NMO_SCRIPT_EDIT_PARAM_IN;
     if (!nmo_lua_plan_parse_parameter_kind(kind_text, &kind)) {
         return luaL_error(
-            state, "parameter kind must be 'input', 'output', 'local', 'setting', or 'shared'");
+            state, "parameter kind must be 'input', 'output', 'local', 'setting', 'this', or 'shared'");
     }
     nmo_guid_t type_guid = nmo_guid_parse(guid_text);
-    if (nmo_guid_is_null(type_guid)) {
+    if (nmo_guid_is_null(type_guid) && kind != NMO_SCRIPT_EDIT_PARAM_THIS) {
         return luaL_error(state, "invalid parameter type GUID");
     }
 
@@ -1184,6 +1188,8 @@ static int nmo_lua_open_plan_module(lua_State *state)
         { "copy_parameter_value", nmo_lua_plan_copy_parameter_value },
         { "copy_attributes", nmo_lua_plan_copy_attributes },
         { "copy_interface", nmo_lua_plan_copy_interface },
+        { "list_parameter", nmo_lua_plan_list_parameter },
+        { "move_node", nmo_lua_plan_move_node },
         { "add_io", nmo_lua_plan_add_io },
         { "rename_io", nmo_lua_plan_rename_io },
         { "remove_io", nmo_lua_plan_remove_io },

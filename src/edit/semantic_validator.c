@@ -3346,6 +3346,16 @@ static nmo_status_t semantic_validate_basic_edit_op(
             &env, op->primary_id, &op->data.copy_value.target_ref));
         return semantic_validate_parameter_end(&env, op->data.copy_value.source_id,
                                                &op->data.copy_value.source_ref);
+    case NMO_EDIT_OP_MOVE_NODE:
+        NMO_RETURN_IF_ERROR(semantic_check_behavior_parent(&env, op->primary_id,
+                                                           &op->data.copy_value.target_ref));
+        return semantic_check_behavior_parent(&env, op->data.copy_value.source_id,
+                                              &op->data.copy_value.source_ref);
+    case NMO_EDIT_OP_LIST_PARAMETER:
+        NMO_RETURN_IF_ERROR(semantic_check_behavior_parent(&env, op->primary_id,
+                                                           &op->data.copy_value.target_ref));
+        return semantic_validate_parameter_end(&env, op->data.copy_value.source_id,
+                                               &op->data.copy_value.source_ref);
     case NMO_EDIT_OP_COPY_ATTRIBUTES:
     case NMO_EDIT_OP_COPY_INTERFACE:
         /* a behavior or an input: its kind is checked when the step runs */
