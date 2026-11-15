@@ -203,6 +203,53 @@ static nmo_status_t nmo_interface_copy_body(
     NMO_RETURN_OK();
 }
 
+static void nmo_interface_body_map_ids(nmo_interface_body_t *body,
+                                       nmo_object_id_t (*map)(nmo_object_id_t, void *),
+                                       void *user)
+{
+    for (size_t i = 0; i < body->link_count; ++i) {
+        body->links[i].link_id = map(body->links[i].link_id, user);
+        body->links[i].start.id = map(body->links[i].start.id, user);
+        body->links[i].end.id = map(body->links[i].end.id, user);
+    }
+    for (size_t i = 0; i < body->operation_count; ++i) {
+        body->operations[i].id = map(body->operations[i].id, user);
+    }
+    nmo_interface_param_t *lists[2] = {body->params.locals, body->params.shared};
+    size_t counts[2] = {body->params.local_count, body->params.shared_count};
+    for (int l = 0; l < 2; ++l) {
+        for (size_t i = 0; i < counts[l]; ++i) {
+            lists[l][i].source_id = map(lists[l][i].source_id, user);
+            lists[l][i].mapping_tag0 = map(lists[l][i].mapping_tag0, user);
+            lists[l][i].mapping_tag1 = map(lists[l][i].mapping_tag1, user);
+        }
+    }
+}
+
+void nmo_interface_data_map_ids(nmo_interface_data_t *data,
+                                nmo_object_id_t (*map)(nmo_object_id_t id, void *user),
+                                void *user)
+{
+    if (data == NULL || map == NULL) {
+        return;
+    }
+    data->script.behavior_id = map(data->script.behavior_id, user);
+    nmo_interface_body_map_ids(&data->script.body, map, user);
+    for (size_t i = 0; i < data->sub_count; ++i) {
+        data->subs[i].behavior_id = map(data->subs[i].behavior_id, user);
+        nmo_interface_body_map_ids(&data->subs[i].body, map, user);
+    }
+    for (size_t i = 0; i < data->extra.entry_count; ++i) {
+        nmo_interface_extra_entry_t *entry = &data->extra.entries[i];
+        entry->id1 = map(entry->id1, user);
+        entry->id2 = map(entry->id2, user);
+        for (size_t j = 0; j < entry->sub_count; ++j) {
+            entry->sub_entries[j].id1 = map(entry->sub_entries[j].id1, user);
+            entry->sub_entries[j].id2 = map(entry->sub_entries[j].id2, user);
+        }
+    }
+}
+
 nmo_status_t nmo_interface_data_copy(
     nmo_arena_t *arena,
     nmo_interface_data_t **dst,

@@ -1036,6 +1036,19 @@ nmo_status_t nmo_behavior_deserialize(
     return NMO_OK;
 }
 
+/* An id the save maps, or none: a layout entry naming an object since
+   removed is dropped, as Virtools Dev's own stale entries are harmless */
+static nmo_object_id_t interface_keep_saved_id(nmo_object_id_t id, void *user)
+{
+    const nmo_id_remap_t *runtime_to_file = (const nmo_id_remap_t *)user;
+    nmo_object_id_t file_index = 0;
+    if (id == 0u || id == NMO_OBJECT_ID_INVALID ||
+        nmo_id_remap_lookup_id(runtime_to_file, id, &file_index) == NMO_OK) {
+        return id;
+    }
+    return 0u;
+}
+
 static nmo_status_t build_interface_file_index_remap(
     nmo_arena_t *arena,
     nmo_object_repository_t *repo,
@@ -1190,9 +1203,17 @@ static nmo_status_t nmo_behavior_serialize_internal(
             /* Use scratch arena for interface temporaries when available */
             nmo_arena_t *temp_arena = (ser_ctx && ser_ctx->scratch)
                 ? ser_ctx->scratch : out_chunk->arena;
+            const nmo_interface_data_t *interface_data = in_state->interface_data;
             if (out_chunk->file_context != NULL &&
                 out_chunk->file_context->runtime_to_file != NULL) {
                 if (in_state->interface_ids_are_runtime) {
+                    nmo_interface_data_t *kept = NULL;
+                    result = nmo_interface_data_copy(temp_arena, &kept, interface_data);
+                    if (result != NMO_OK) return result;
+                    nmo_interface_data_map_ids(
+                        kept, interface_keep_saved_id,
+                        (void *)out_chunk->file_context->runtime_to_file);
+                    interface_data = kept;
                     nmo_chunk_set_file_context(interface_out, out_chunk->file_context);
                 } else if (repo != NULL) {
                     nmo_id_remap_t *interface_remap = NULL;
@@ -1224,7 +1245,7 @@ static nmo_status_t nmo_behavior_serialize_internal(
                 }
             }
             result = nmo_interface_chunk_write(interface_out,
-                                               in_state->interface_data,
+                                               interface_data,
                                                NULL);
             if (result != NMO_OK) return result;
             result = nmo_chunk_write_sub_chunk(out_chunk, interface_out);
@@ -1241,7 +1262,10 @@ static nmo_status_t nmo_behavior_serialize_internal(
                 NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                                  "Cannot copy InterfaceChunk for output");
             }
-            result = nmo_chunk_remap_object_ids(layout, out_chunk->file_context->runtime_to_file);
+            /* a layout naming an object since removed drops it, as a
+               stale layout entry of Virtools Dev's is harmless */
+            result = nmo_chunk_remap_object_ids_or(layout, out_chunk->file_context->runtime_to_file,
+                                                   NMO_OBJECT_ID_INVALID, temp_arena);
             if (result != NMO_OK) return result;
             nmo_chunk_set_file_context(layout, NULL);
             layout->chunk_options |= NMO_CHUNK_OPTION_FILE;

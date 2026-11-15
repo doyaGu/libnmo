@@ -373,6 +373,15 @@ NMO_API nmo_status_t nmo_interface_data_copy(
     const nmo_interface_data_t *src);
 
 /**
+ * @brief Replace every object id the interface data names by what `map`
+ * returns for it (behaviors, links, operations, parameters, extra entries).
+ */
+NMO_API void nmo_interface_data_map_ids(
+    nmo_interface_data_t *data,
+    nmo_object_id_t (*map)(nmo_object_id_t id, void *user),
+    void *user);
+
+/**
  * @brief Serialize structured interface data into an InterfaceChunk.
  *
  * Writes from nmo_interface_data_t only.  This function must not copy a

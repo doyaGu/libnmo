@@ -1447,6 +1447,15 @@ NMO_API nmo_status_t nmo_chunk_remap_object_ids_ex(nmo_chunk_t *chunk,
                                                     const nmo_id_remap_t *remap,
                                                     nmo_arena_t *scratch);
 
+/**
+ * @brief As nmo_chunk_remap_object_ids_ex(), an id the table does not hold
+ * becoming `unmapped` (a reference to an object that is gone, dropped).
+ */
+NMO_API nmo_status_t nmo_chunk_remap_object_ids_or(nmo_chunk_t *chunk,
+                                                   const nmo_id_remap_t *remap,
+                                                   nmo_object_id_t unmapped,
+                                                   nmo_arena_t *scratch);
+
 // =============================================================================
 // BITMAP OPERATIONS
 // =============================================================================

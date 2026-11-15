@@ -6,6 +6,7 @@
 #include "format/nmo_id_remap.h"
 #include "core/nmo_utils.h"
 
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -42,18 +43,28 @@ static int dword_range_fits(size_t start, size_t count, size_t total) {
     return start <= total && count <= total - start;
 }
 
-static int remap_single_id(nmo_object_id_t *id_ref, const nmo_id_remap_t *remap) {
+/* The table, and what an id it does not hold becomes (kept when !drop) */
+typedef struct chunk_remap_ctx {
+    const nmo_id_remap_t *table;
+    bool drop;
+    nmo_object_id_t unmapped;
+} chunk_remap_ctx_t;
+
+static int remap_single_id(nmo_object_id_t *id_ref, const chunk_remap_ctx_t *remap) {
     if (!id_ref) return 0;
 
     nmo_object_id_t old_id = *id_ref;
     nmo_object_id_t new_id;
 
-    nmo_status_t result = nmo_id_remap_lookup_id(remap, old_id, &new_id);
+    nmo_status_t result = nmo_id_remap_lookup_id(remap->table, old_id, &new_id);
     if (result == NMO_OK) {
         if (new_id != 0 && new_id != old_id) {
             *id_ref = new_id;
             return 1;
         }
+    } else if (remap->drop && old_id != 0 && old_id != remap->unmapped) {
+        *id_ref = remap->unmapped;
+        return 1;
     }
 
     return 0;
@@ -63,7 +74,7 @@ static nmo_status_t remap_chunk_data_recursive(uint32_t *chunk_data,
                                                size_t data_size,
                                                uint32_t *ids,
                                                size_t id_count,
-                                               const nmo_id_remap_t *remap,
+                                               const chunk_remap_ctx_t *remap,
                                                int *remapped_count) {
     if (!chunk_data || !remap || !remapped_count) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
@@ -126,7 +137,7 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
                                                        size_t header_pos,
                                                        uint32_t parent_chunk_version,
                                                        int file_mode,
-                                                       const nmo_id_remap_t *remap,
+                                                       const chunk_remap_ctx_t *remap,
                                                        int *remapped_count) {
     if (!parent_data || !remap || !remapped_count) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
@@ -271,7 +282,7 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
 }
 
 static nmo_status_t remap_object_ids_recursive(nmo_chunk_t *chunk,
-                                               const nmo_id_remap_t *remap,
+                                               const chunk_remap_ctx_t *remap,
                                                int *remapped_count) {
     if (!chunk || !remap || !remapped_count) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
@@ -418,9 +429,34 @@ static nmo_status_t remap_object_ids_recursive(nmo_chunk_t *chunk,
 // ID Remapping
 // =============================================================================
 
+static nmo_status_t chunk_remap_object_ids(nmo_chunk_t *chunk,
+                                           const chunk_remap_ctx_t *remap,
+                                           nmo_arena_t *scratch);
+
 nmo_status_t nmo_chunk_remap_object_ids_ex(nmo_chunk_t *chunk,
                                             const nmo_id_remap_t *remap,
                                             nmo_arena_t *scratch) {
+    if (!chunk || !remap) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
+    }
+    const chunk_remap_ctx_t ctx = {.table = remap, .drop = false, .unmapped = 0};
+    return chunk_remap_object_ids(chunk, &ctx, scratch);
+}
+
+nmo_status_t nmo_chunk_remap_object_ids_or(nmo_chunk_t *chunk,
+                                           const nmo_id_remap_t *remap,
+                                           nmo_object_id_t unmapped,
+                                           nmo_arena_t *scratch) {
+    if (!chunk || !remap) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
+    }
+    const chunk_remap_ctx_t ctx = {.table = remap, .drop = true, .unmapped = unmapped};
+    return chunk_remap_object_ids(chunk, &ctx, scratch);
+}
+
+static nmo_status_t chunk_remap_object_ids(nmo_chunk_t *chunk,
+                                           const chunk_remap_ctx_t *remap,
+                                           nmo_arena_t *scratch) {
     if (!chunk || !remap) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
     }
