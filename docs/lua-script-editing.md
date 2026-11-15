@@ -145,7 +145,7 @@ ball_off.lua:15: Get Cell[1] has no input parameter Row (it has: Row Index, Colu
 |--------------------------------|------------------------------------------------------------|
 | `e:link(from, to, delay, graph)` | Activate `to` from `from`, `delay` frames later (default 0). The graph defaults to the one both ends are in. |
 | `e:connect(source, target)`    | Make input `target` read `source`; or, from an output to a local or an output, make the output write it too (as a block's output writes a local of its graph). |
-| `e:set(target, value, options)` | Write a Lua value into a parameter. `options.manager_entry = { policy = "create_missing" }` lets a message name or other manager entry the file does not have be made (the default, `"require_existing"`, rejects it). |
+| `e:set(target, value, options)` | Write a Lua value into a parameter. `options.manager_entry = { policy = "create_missing" }` lets a message name or other manager entry the file does not have be made (the default, `"require_existing"`, rejects it). A new node, graph, IO or parameter (a step) as `value` makes a parameter that holds an object hold it (a `set_parameter_object` step); the object's class must be one the parameter's type holds. |
 | `e:set_bytes(target, bytes)`   | Write raw bytes (a model parameter's `bytes`) into a parameter, resizing it. |
 | `e:copy_value(target, source)` | Give a parameter the value another holds, as stored: bytes, an object, a message, or a value a Lua value cannot carry (a 2D curve, a collection). |
 | `e:copy_attributes(target, source)` | Give a block or graph the flags, priority, compatible class and block version another has; or an input the other's enabled state. |
@@ -207,6 +207,9 @@ gave come too, and so do disabled inputs. Every copied behavior gets its origina
 layout (a `copy_interface` step), naming the copies where the original named its own objects, so
 Virtools Dev shows the copy laid out as the original is.
 
+A value naming an object copied with it (a parameter of type Script holding a graph inside,
+say) names the copy.
+
 An input the original reads from something copied reads the copy; one with a value of its own
 gets that value; one reading nothing reads nothing; any other reads what the original reads. An
 output writes the copies of what its original writes, or the same parameters. The links between
@@ -224,8 +227,11 @@ local copies = e:copy(blocks, nil, " Copy")
 
 `e:replace(originals, made)` puts copies in place of their originals (a node or a list, `made`
 the second table of the e:copy() that copied them): what links to and from an original, and what
-outside reads or writes a parameter of it or of a node in it, goes to the copy; each copy takes
-its original's place in its graph (the order nodes run in a frame); the originals are removed. A
+outside reads or writes a parameter of it or of a node in it, goes to the copy; a parameter
+outside holding an original (a graph, an IO, a parameter) as its value holds the copy; each copy
+takes its original's place in its graph (the order nodes run in a frame); the originals are
+removed. Only parameters are moved so: a group, an array cell or an attribute naming a graph
+inside an original keeps naming it (none of the Ballance files has one). A
 mod that rebuilds a graph copies it, changes what the copy's steps made, and replaces it:
 
 ```lua
@@ -247,7 +253,9 @@ An input a block shares with its graph's interface (one parameter both list, as 
 saves an exported parameter) is shared by the copies the same way (a `list_parameter` step), and a
 graph's "This" is copied as one. A copy's editor layout naming another node copied in the same
 e:copy() names that node's copy only when that node was copied first; a layout entry naming an
-object since removed is dropped when the file is saved.
+object since removed is dropped when the file is saved. A file libnmo saved keeps a layout
+naming file indices, without the table of where its ids are; its copy is made from the parsed
+layout, so a file can be copied from as often as it is saved.
 
 ### Several passes
 
@@ -472,8 +480,10 @@ apart; a parameter's `"parameter"`; an IO's `"io"`; an operation's `"in1"`, `"in
 So a graph `plan.add_graph(p, parent, name)` made (its `"node"`) takes IOs, parameters, nodes,
 operations and links the same way. `plan.set_parameter_type(p, parameter, type_guid)` gives a
 parameter another type, `plan.copy_parameter_value(p, target, source)` copies a stored value,
-`plan.list_parameter(p, behavior, parameter)` lists a parameter among a behavior's own too, and
-`plan.move_node(p, node, before)` puts a node before another in its graph's order.
+`plan.list_parameter(p, behavior, parameter)` lists a parameter among a behavior's own too,
+`plan.move_node(p, node, before)` puts a node before another in its graph's order, and
+`plan.set_parameter_object(p, parameter, object)` makes a parameter that holds an object hold
+another (an id, or what an earlier step made).
 
 ```lua
 local plan = require("nmo.plan")

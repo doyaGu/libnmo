@@ -43,6 +43,11 @@ never tagged; the numbering restarted at 0.2.0.
   (`nmo_edit_plan_add_rewire_behavior_link_ex()`), so a link moved to a copy keeps its place. A
   saved editor layout drops entries naming objects since removed.
   `nmo_chunk_remap_object_ids_or()`, `nmo_interface_data_map_ids()`.
+- Values naming a graph, an IO or a parameter follow copies: `e:copy()` points a copy's values
+  at what was copied with it, and `e:replace()` points parameters outside the graphs replaced
+  at the copies. `e:set()` takes a new node, IO or parameter, through the
+  `set_parameter_object` step (`nmo_edit_plan_add_set_parameter_object()`,
+  `nmo_script_edit_set_parameter_object()`, `plan.set_parameter_object()`).
 - Copies keep what a field-by-field comparison of every Ballance graph found: block flags,
   priority, compatible class and version and disabled inputs (the `copy_attributes` step), the
   values outputs last gave, operations in their saved order, and each behavior's editor layout
@@ -108,6 +113,16 @@ never tagged; the numbering restarted at 0.2.0.
   restored the whole parameter over the write's own undo. It restores only the fields it
   changed.
 - A remove of a parameter that is a block's target clears the target.
+- Copying a graph with an editor layout from a file libnmo had saved failed ("point count out
+  of range"): such a file keeps layouts naming file indices, without the table of where its ids
+  are, and the copy kept the indices. The copy is made from the parsed layout.
+- Rolling back an edit could free memory twice or restore freed memory where an undo saved a
+  whole struct holding an array another step grew with its own undo: an output's destinations
+  (its value's buffer), a scene's environment or camera (its list of objects), an object's
+  state before a script was bound to it (its scripts), and an imported object whose later
+  field failed (each array the import replaced). Destinations and scene settings undo only the
+  fields they change; storage an edit outgrows or an import replaces stays alive until the edit
+  ends.
 
 ## [0.3.0] - 2026-11-13
 
