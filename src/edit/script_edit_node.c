@@ -7,6 +7,7 @@
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_id_remap.h"
+#include "format/nmo_interface_chunk.h"
 
 #include "extension/nmo_behavior_registry.h"
 #include "edit/nmo_behavior_edit.h"
@@ -721,10 +722,25 @@ static nmo_status_t script_edit_pair_copy(nmo_script_edit_tx_t *tx, nmo_object_i
     return NMO_OK;
 }
 
-/* Give each behavior of the copy the editor layout of its original */
+/* An id of a layout: the one `user` (a remap) maps it to, or itself */
+static nmo_object_id_t script_edit_layout_map_id(nmo_object_id_t id, void *user)
+{
+    nmo_object_id_t mapped = 0u;
+    if (id != 0u && id != NMO_OBJECT_ID_INVALID &&
+        nmo_id_remap_lookup_id((const nmo_id_remap_t *)user, id, &mapped) == NMO_OK &&
+        mapped != 0u) {
+        return mapped;
+    }
+    return id;
+}
+
+/* Give each behavior of the copy the editor layout of its original:
+   `authored` maps the file's authored ids, `pairs` the original's runtime
+   ids, to the ids the copy's layout names */
 static nmo_status_t script_edit_copy_layouts(nmo_script_edit_tx_t *tx, nmo_object_id_t source_id,
                                              nmo_object_id_t target_id,
-                                             const nmo_id_remap_t *authored)
+                                             const nmo_id_remap_t *authored,
+                                             const nmo_id_remap_t *pairs)
 {
     const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
     nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
@@ -735,7 +751,21 @@ static nmo_status_t script_edit_copy_layouts(nmo_script_edit_tx_t *tx, nmo_objec
     if (from == NULL || to == NULL) {
         return NMO_OK;
     }
-    if (from->has_interface || from->interface_chunk != NULL) {
+    if (from->interface_data != NULL &&
+        (from->interface_chunk == NULL || from->interface_chunk->ids.count == 0u)) {
+        /* a layout without an id table (as a file saves one, naming file
+           indices): its parsed form, its ids the copy's */
+        nmo_interface_data_t *layout = NULL;
+        NMO_RETURN_IF_ERROR(nmo_interface_data_copy(
+            nmo_workspace_internal_document_arena(tx->workspace), &layout, from->interface_data));
+        nmo_interface_data_map_ids(layout, script_edit_layout_map_id,
+                                   (void *)(from->interface_ids_are_runtime ? pairs : authored));
+        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_behavior_state(tx->edit, to));
+        to->has_interface = true;
+        to->interface_chunk = NULL;
+        to->interface_data = layout;
+        to->interface_ids_are_runtime = true;
+    } else if (from->has_interface || from->interface_chunk != NULL) {
         nmo_chunk_t *layout = NULL;
         if (from->interface_chunk != NULL) {
             layout = nmo_chunk_clone(from->interface_chunk,
@@ -759,7 +789,7 @@ static nmo_status_t script_edit_copy_layouts(nmo_script_edit_tx_t *tx, nmo_objec
     for (size_t i = 0; i < subs; ++i) {
         NMO_RETURN_IF_ERROR(script_edit_copy_layouts(
             tx, nmo_behavior_ref_array_get_id(&from->sub_behaviors, i),
-            nmo_behavior_ref_array_get_id(&to->sub_behaviors, i), authored));
+            nmo_behavior_ref_array_get_id(&to->sub_behaviors, i), authored, pairs));
     }
     return NMO_OK;
 }
@@ -875,7 +905,7 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface(
         }
         NMO_RETURN_IF_ERROR(nmo_id_remap_add(authored, object->file_id, runtime_id));
     }
-    NMO_RETURN_IF_ERROR(script_edit_copy_layouts(tx, source_id, target_id, authored));
+    NMO_RETURN_IF_ERROR(script_edit_copy_layouts(tx, source_id, target_id, authored, pairs));
     nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return script_edit_note_changed_id(tx, target_id);
 }
