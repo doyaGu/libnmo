@@ -52,8 +52,9 @@ never tagged; the numbering restarted at 0.2.0.
   an object given) with its flags, priority and activation, and a replacement takes the
   original's place among its owner's scripts. `add_graph` with an object as the parent makes a
   script of it, `remove_node` with a script's owner as the parent removes it, and `move_node`
-  moves a script among its owner's scripts; `copy_attributes` also copies a behavior's
-  activation and an IO's active state. `nmo_object_edit_unbind_script()`,
+  moves a script among its owner's scripts; `add_graph` and `remove_node` without a parent make
+  and remove a script of no object, as a behavior file holds one; `copy_attributes` also
+  copies a behavior's activation and an IO's active state. `nmo_object_edit_unbind_script()`,
   `nmo_object_edit_move_script()`, `nmo_object_edit_find_script_owner()`.
 - Copies keep what a field-by-field comparison of every Ballance graph found: block flags,
   priority, compatible class and version and disabled inputs (the `copy_attributes` step), the

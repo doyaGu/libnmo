@@ -115,7 +115,7 @@ table), a step, or a port. Arguments that name a value take a Lua value.
 | Method                                   | Makes                                                     |
 |------------------------------------------|-----------------------------------------------------------|
 | `e:bb(graph, block, name, values, options)` | A building block in `graph`. `block` is a prototype name (`"Get Cell"`), a GUID, or a catalog entry; `name` defaults to the prototype's. `values` gives inputs a value or a source: `{ ["Row Index"] = 0, target = array_local }`. `options.no_defaults` leaves its inputs reading nothing (no local for each prototype default); `options.plain_settings` makes its settings plain locals, as most blocks of Ballance's files have them. |
-| `e:graph(parent, name)`                  | An empty behavior graph in `parent` (a graph of the file or a new one), to which IOs, parameters, blocks, graphs, operations and links are then added. With an object that has scripts as `parent` (a level, a group, an entity ...), a new script of it. |
+| `e:graph(parent, name)`                  | An empty behavior graph in `parent` (a graph of the file or a new one), to which IOs, parameters, blocks, graphs, operations and links are then added. With an object that has scripts as `parent` (a level, a group, an entity ...), a new script of it; with `nil`, a script of no object, as a behavior file holds one. |
 | `e:io(graph, kind, name)`                | A behavior input or output (`"input"`, `"output"`) of a graph. |
 | `e:param(owner, type, name, value, kind)` | A local parameter of `owner` (a graph or block of the file, or a new graph), of type `type` (`"Integer"`, `"Float"`, a GUID), set to `value` when given. `kind` `"input"` or `"output"` makes a graph's input or output parameter instead, `"setting"` a local flagged as a setting, `"this"` a graph's "This" (no type: its script's owner). |
 | `e:op(graph, operation, a, b, result, inputs)` | A parameter operation (`"Subtraction"`) in `graph` with inputs `a` and `b`. Its result is the step itself. An input may be a literal, `{ value = 200 }`: a new local of `graph` holds it, named `name` (default `"Value"`), of type `type` (default from the value: integer, float, string, boolean). `result` picks the signature by the type it gives, where the inputs fit several (`Convert` from an Integer gives a Float or a String); `inputs`, a list of two types, types its input slots (a file may type Get Name's input as a 3D Entity, though its signature takes any object). |
@@ -196,7 +196,7 @@ a node or a list) into `graph` (default each one's own), named as the original p
 script's copy is a script of `graph` when given (an object with scripts), else of its
 original's owner, with its original's flags, priority and activation (whether it starts active,
 how its scene activates it, the input that starts it); a script saved without an owner (a
-behavior file's) needs one given. It returns
+behavior file's) copies as a script of no object. It returns
 a table from each original node to its copy (a step), and a second one from every node, IO and
 parameter copied to its copy.
 
