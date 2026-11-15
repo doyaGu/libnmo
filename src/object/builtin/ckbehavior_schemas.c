@@ -1223,6 +1223,16 @@ static nmo_status_t nmo_behavior_serialize_internal(
                         out_chunk->file_context->runtime_to_file,
                         &interface_remap);
                     if (result != NMO_OK) return result;
+                    if (interface_remap != NULL) {
+                        /* an entry naming an object since removed (one of
+                           another script, say) is dropped, as for an edit's */
+                        nmo_interface_data_t *kept = NULL;
+                        result = nmo_interface_data_copy(temp_arena, &kept, interface_data);
+                        if (result != NMO_OK) return result;
+                        nmo_interface_data_map_ids(kept, interface_keep_saved_id,
+                                                   (void *)interface_remap);
+                        interface_data = kept;
+                    }
 
                     nmo_chunk_file_context_t *interface_file_ctx =
                         (nmo_chunk_file_context_t *)nmo_arena_alloc(
