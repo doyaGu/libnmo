@@ -105,7 +105,11 @@ never tagged; the numbering restarted at 0.2.0.
 - A new Message or Attribute parameter starts as a manager entry (zero), as CK starts one; a
   retype may change a parameter between a value and an object type.
 - Patches keep the bytes of names that are not UTF-8 (Virtools saves names in the system code
-  page); before, writing a patch naming one failed with "Out of memory".
+  page) and stay strict JSON: such a name, value or anchor path is an object,
+  `{"text": ..., "raw_hex": ..., "raw_len": ...}` (its bytes read as Latin-1, and the bytes),
+  the form `nmo` JSON exports already use for such text; a patch reader takes it, and older
+  patches holding the raw bytes, back as the bytes. Before, writing a patch naming one failed
+  with "Out of memory". `nmo_json_make_text_lossless()`, `nmo_json_read_lossless()`.
 
 ### Fixed
 

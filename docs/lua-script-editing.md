@@ -313,6 +313,14 @@ assert(report.ok)
 steps, and **anchors**. A step names the objects of the input by id and what earlier steps
 made by step number and port.
 
+A patch is strict JSON. Virtools saves names in the system code page, not UTF-8, so a name,
+value or path that is not UTF-8 is an object instead of a string: its bytes read as Latin-1 for
+people, and the bytes themselves, which a replay uses.
+
+```json
+"name": { "text": "Up ´n Down", "raw_hex": "557020B46E20446F776E", "raw_len": 10 }
+```
+
 `nmo patch diff` shows each step by name:
 
 ```
