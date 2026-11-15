@@ -1475,9 +1475,26 @@ nmo_status_t nmo_project_executor_execute_to_file(
     const char *output_path,
     nmo_project_report_t *report)
 {
-    if (!plan || !output_path || !report) {
+    nmo_context_desc_t desc = {0};
+    nmo_context_t *ctx = nmo_context_create(&desc);
+    if (!ctx) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "failed to create project execution context");
+    }
+    nmo_status_t status = nmo_project_executor_execute_to_file_in(ctx, plan, output_path, report);
+    nmo_context_release(ctx);
+    return status;
+}
+
+nmo_status_t nmo_project_executor_execute_to_file_in(
+    nmo_context_t *ctx,
+    const nmo_project_plan_t *plan,
+    const char *output_path,
+    nmo_project_report_t *report)
+{
+    if (!ctx || !plan || !output_path || !report) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "plan, output_path, and report are required");
+                         "context, plan, output_path, and report are required");
     }
 
     NMO_RETURN_IF_ERROR(project_report_reset_for_execute(report));
@@ -1492,12 +1509,7 @@ nmo_status_t nmo_project_executor_execute_to_file(
         return status;
     }
 
-    nmo_context_desc_t desc = {0};
-    nmo_context_t *ctx = nmo_context_create(&desc);
-    if (!ctx) {
-        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                         "failed to create project execution context");
-    }
+    nmo_context_retain(ctx); /* released with the rest below */
 
     nmo_document_t *document = nmo_document_create(ctx);
     if (!document) {

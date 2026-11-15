@@ -12,6 +12,7 @@
 #include "../nmo_cli_write.h"
 #include "../nmo_opt.h"
 #include "../nmo_patch_anchor.h"
+#include "../nmo_tool_session.h"
 
 #include "edit/nmo_edit_plan.h"
 #include "edit/nmo_edit_plan_json.h"
@@ -1636,12 +1637,25 @@ static int patch_apply_project_manifest(
 
     nmo_project_report_t report;
     nmo_project_report_init(&report);
+    /* the catalogs found as every command finds them, not only through $NMO_DATA_DIR */
+    nmo_context_t *project_ctx = NULL;
+    if (!args->dry_run && !nmo_tool_open_context(&project_ctx, NULL)) {
+        fprintf(stderr, "Error: Failed to create libnmo context\n");
+        free(resolved_manifest_output);
+        free(manifest_base_dir);
+        nmo_project_manifest_dispose(&manifest);
+        return nmo_cmd_ctx_done(&ctx, NMO_CLI_EXIT_INTERNAL_ERROR);
+    }
     st = args->dry_run
         ? nmo_project_executor_execute_dry_run(manifest.plan, &report)
-        : nmo_project_executor_execute_to_file(
+        : nmo_project_executor_execute_to_file_in(
+              project_ctx,
               manifest.plan,
               output_path,
               &report);
+    if (project_ctx != NULL) {
+        nmo_context_release(project_ctx);
+    }
     if (st != NMO_OK) {
         int exit_code = st == NMO_ERR_INVALID_ARGUMENT ||
                                 st == NMO_ERR_VALIDATION_FAILED ||

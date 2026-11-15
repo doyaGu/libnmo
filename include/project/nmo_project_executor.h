@@ -3,6 +3,7 @@
 
 #include "core/nmo_error.h"
 #include "nmo_types.h"
+#include "object/nmo_context.h"
 #include "project/nmo_project_validator.h"
 
 #include <stdbool.h>
@@ -207,6 +208,16 @@ NMO_API nmo_status_t nmo_project_executor_execute_dry_run(
     nmo_project_report_t *report);
 
 NMO_API nmo_status_t nmo_project_executor_execute_to_file(
+    const nmo_project_plan_t *plan,
+    const char *output_path,
+    nmo_project_report_t *report);
+
+/* As nmo_project_executor_execute_to_file(), in context `ctx`: its type, block
+ * and operation catalogs, as the caller opened it (with its data directory).
+ * nmo_project_executor_execute_to_file() makes a context of its own, which
+ * finds the catalogs only through $NMO_DATA_DIR. */
+NMO_API nmo_status_t nmo_project_executor_execute_to_file_in(
+    nmo_context_t *ctx,
     const nmo_project_plan_t *plan,
     const char *output_path,
     nmo_project_report_t *report);
