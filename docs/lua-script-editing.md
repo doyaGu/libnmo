@@ -195,7 +195,9 @@ e:set(test:pin("B"), 0)
 a node or a list) into `graph` (default each one's own), named as the original plus `suffix`. A
 script's copy is a script of `graph` when given (an object with scripts), else of its
 original's owner, with its original's flags, priority and activation (whether it starts active,
-how its scene activates it, the input that starts it); a script saved without an owner (a
+how its scene activates it, the input that starts it, and an entry in each scene its original is
+in, the level's own scene of a composition too, so a .cmo starts the copy as it starts the
+original); a script saved without an owner (a
 behavior file's) copies as a script of no object. It returns
 a table from each original node to its copy (a step), and a second one from every node, IO and
 parameter copied to its copy.

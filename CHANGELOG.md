@@ -54,7 +54,10 @@ never tagged; the numbering restarted at 0.2.0.
   script of it, `remove_node` with a script's owner as the parent removes it, and `move_node`
   moves a script among its owner's scripts; `add_graph` and `remove_node` without a parent make
   and remove a script of no object, as a behavior file holds one; `copy_attributes` also
-  copies a behavior's activation and an IO's active state. `nmo_object_edit_unbind_script()`,
+  copies a behavior's activation and an IO's active state, and puts a script in each scene its
+  original is in, as it is there, the level's own scene too, so a composition (`.cmo`) starts
+  the copy as it starts the original (`nmo_scene_edit_copy_membership()`,
+  `nmo_level_scene_add_like()`). `nmo_object_edit_unbind_script()`,
   `nmo_object_edit_move_script()`, `nmo_object_edit_find_script_owner()`.
 - Copies keep what a field-by-field comparison of every Ballance graph found: block flags,
   priority, compatible class and version and disabled inputs (the `copy_attributes` step), the
