@@ -128,6 +128,13 @@ nmo_status_t nmo_scene_edit_add_object(
         scene_flags |= CK_SCENEOBJECT_START_ACTIVATE;
     }
 
+    nmo_status_t reserve_result =
+        workspace_edit_array_reserve(edit, &scene_state->object_descs, 1u);
+    if (reserve_result != NMO_OK) {
+        return workspace_edit_abort_arena_status(
+            edit, checkpoint, reserve_result);
+    }
+
     nmo_scene_object_desc_t scene_desc = {0};
     scene_desc.ref = nmo_ref_from_id(object_id);
     scene_desc.flags = scene_flags;
@@ -142,6 +149,32 @@ nmo_status_t nmo_scene_edit_add_object(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+}
+
+/* Undo for the environment fields of a scene */
+static nmo_status_t workspace_edit_snapshot_scene_environment(
+    nmo_workspace_edit_t *edit,
+    nmo_scene_state_t *scene_state)
+{
+    void *const fields[] = {
+        &scene_state->background_color, &scene_state->ambient_light_color,
+        &scene_state->fog_mode,         &scene_state->fog_color,
+        &scene_state->fog_start,        &scene_state->fog_end,
+        &scene_state->fog_density,
+    };
+    const size_t sizes[] = {
+        sizeof(scene_state->background_color), sizeof(scene_state->ambient_light_color),
+        sizeof(scene_state->fog_mode),         sizeof(scene_state->fog_color),
+        sizeof(scene_state->fog_start),        sizeof(scene_state->fog_end),
+        sizeof(scene_state->fog_density),
+    };
+    for (size_t i = 0u; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+        nmo_status_t status = nmo_workspace_edit_snapshot_bytes(edit, fields[i], sizes[i]);
+        if (status != NMO_OK) {
+            return status;
+        }
+    }
+    return NMO_OK;
 }
 
 nmo_status_t nmo_scene_edit_set_environment(
@@ -175,8 +208,9 @@ nmo_status_t nmo_scene_edit_set_environment(
             : NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, scene_state, sizeof(*scene_state));
+    /* the fields set, not the whole state: its list of objects moves when an
+       add grows it, and that add keeps its own undo */
+    nmo_status_t status = workspace_edit_snapshot_scene_environment(edit, scene_state);
     if (status != NMO_OK) {
         return status;
     }
@@ -249,8 +283,8 @@ nmo_status_t nmo_scene_edit_set_active_camera(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, scene_state, sizeof(*scene_state));
+    nmo_status_t status = nmo_workspace_edit_snapshot_bytes(
+        edit, &scene_state->starting_camera, sizeof(scene_state->starting_camera));
     if (status != NMO_OK) {
         return status;
     }

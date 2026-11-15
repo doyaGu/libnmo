@@ -13,8 +13,11 @@
 #include "format/nmo_data.h"
 
 #include "workspace_edit_internal.h"
+#include "core/nmo_allocator.h"
+#include "core/nmo_utils.h"
 
 #include <stdio.h>
+#include <string.h>
 
 nmo_status_t workspace_edit_push_action(
     nmo_workspace_edit_t *edit,
@@ -143,6 +146,96 @@ nmo_status_t workspace_edit_push_bytes_snapshot(
     }
     return nmo_workspace_edit_journal_snapshot_bytes(
         &edit->journal, edit, target, size);
+}
+
+typedef struct array_storage_keep {
+    nmo_allocator_t allocator;
+    void *old_data; /* freed when the edit commits */
+    void *new_data; /* freed when it rolls back */
+    bool rolled_back;
+} array_storage_keep_t;
+
+static nmo_status_t rollback_array_storage(nmo_workspace_edit_t *edit, void *payload)
+{
+    (void)edit;
+    array_storage_keep_t *keep = (array_storage_keep_t *)payload;
+    if (keep == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (keep->new_data != NULL) {
+        nmo_free(&keep->allocator, keep->new_data);
+        keep->new_data = NULL;
+    }
+    keep->rolled_back = true;
+    return NMO_OK;
+}
+
+static nmo_status_t cleanup_array_storage(nmo_workspace_edit_t *edit, void *payload)
+{
+    (void)edit;
+    array_storage_keep_t *keep = (array_storage_keep_t *)payload;
+    if (keep == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (!keep->rolled_back && keep->old_data != NULL) {
+        nmo_free(&keep->allocator, keep->old_data);
+    }
+    keep->old_data = NULL;
+    return NMO_OK;
+}
+
+nmo_status_t workspace_edit_array_reserve(
+    nmo_workspace_edit_t *edit,
+    nmo_array_t *array,
+    size_t additional)
+{
+    if (edit == NULL || edit->finished || array == NULL || array->element_size == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    size_t required = 0u;
+    if (!nmo_safe_add_size(array->count, additional, &required)) {
+        return NMO_ERR_NOMEM;
+    }
+    if (required <= array->capacity) {
+        return NMO_OK;
+    }
+    if (array->lifecycle != NULL) {
+        /* elements with hooks move by them: the array grows as it does */
+        return nmo_array_ensure_space(array, additional);
+    }
+    size_t capacity = array->capacity == 0u ? 4u : array->capacity;
+    while (capacity < required) {
+        capacity = capacity > SIZE_MAX / 2u ? required : capacity * 2u;
+    }
+    size_t bytes = 0u;
+    if (!nmo_safe_mul_size(capacity, array->element_size, &bytes)) {
+        return NMO_ERR_NOMEM;
+    }
+
+    NMO_RETURN_IF_ERROR(workspace_edit_push_bytes_snapshot(edit, array, sizeof(*array)));
+    array_storage_keep_t *keep = (array_storage_keep_t *)nmo_workspace_edit_alloc(
+        edit, sizeof(*keep), _Alignof(array_storage_keep_t));
+    if (keep == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    void *data = nmo_alloc(&array->allocator, bytes, nmo_elem_alignment(array->element_size));
+    if (data == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    *keep = (array_storage_keep_t){.allocator = array->allocator, .new_data = data};
+    nmo_status_t status = nmo_workspace_edit_journal_push_rollback_cleanup(
+        &edit->journal, edit, rollback_array_storage, cleanup_array_storage, keep);
+    if (status != NMO_OK) {
+        nmo_free(&array->allocator, data);
+        return status;
+    }
+    keep->old_data = array->data; /* only now: a failed push cleans up what it holds */
+    if (array->data != NULL && array->count > 0u) {
+        memcpy(data, array->data, array->count * array->element_size);
+    }
+    array->data = data;
+    array->capacity = capacity;
+    return NMO_OK;
 }
 
 nmo_status_t workspace_edit_push_bytes_snapshot_or_abort(

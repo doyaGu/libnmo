@@ -6,6 +6,7 @@
 #include "session/nmo_session.h"
 #include "runtime/nmo_workspace.h"
 #include "object/nmo_object_edit.h"
+#include "object/nmo_entity_edit.h"
 #include "edit/nmo_behavior_edit.h"
 #include "behavior/nmo_behavior_analyze.h"
 #include "object/nmo_class_ids.h"
@@ -2206,6 +2207,55 @@ TEST(workspace_edit, bind_script_uses_explicit_object_types) {
     nmo_context_release(ctx);
 }
 
+/* A whole-state undo of an object (here its world matrix) and a script bound
+ * to it in the same edit: rolling back leaves its script list whole, though
+ * the bind moved the list's storage. */
+TEST(workspace_edit, rollback_of_state_and_bound_script_keeps_script_list) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_session_t *session = nmo_session_create(ctx);
+    ASSERT_NOT_NULL(session);
+
+    nmo_object_id_t owner_id = 0;
+    nmo_object_id_t behavior_ids[9] = {0};
+    ASSERT_EQ(NMO_OK, nmo_session_create_object(
+        session, 0, "Owner", CKPGUID_3DENTITY, &owner_id, NULL));
+    for (size_t i = 0; i < sizeof(behavior_ids) / sizeof(behavior_ids[0]); ++i) {
+        ASSERT_EQ(NMO_OK, nmo_session_create_object(
+            session, 0, "Script", CKPGUID_BEHAVIOR, &behavior_ids[i], NULL));
+    }
+
+    /* one script already: the list has storage a bind can move */
+    workspace_edit_scope_t edit_scope = {0};
+    nmo_workspace_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
+        ctx, session, "first script", &edit_scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_bind_script(edit, owner_id, behavior_ids[0]));
+    ASSERT_EQ(NMO_OK, commit_workspace_edit_scope(&edit_scope));
+
+    static const float moved[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1};
+    ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
+        ctx, session, "matrix then scripts", &edit_scope, &edit));
+    ASSERT_EQ(NMO_OK, nmo_entity_edit_set_world_matrix(edit, owner_id, moved));
+    for (size_t i = 1; i < sizeof(behavior_ids) / sizeof(behavior_ids[0]); ++i) {
+        ASSERT_EQ(NMO_OK, nmo_object_edit_bind_script(edit, owner_id, behavior_ids[i]));
+    }
+    rollback_workspace_edit_scope(&edit_scope);
+
+    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
+    nmo_object_t *owner = nmo_object_repository_find_by_id(repo, owner_id);
+    ASSERT_NOT_NULL(owner);
+    nmo_beobject_state_t *owner_state = (nmo_beobject_state_t *)
+        nmo_type_query_object_get_ancestor_state_by_guid(registry, owner, CKPGUID_BEOBJECT);
+    ASSERT_NOT_NULL(owner_state);
+    ASSERT_EQ(1u, owner_state->scripts.count);
+    ASSERT_EQ(behavior_ids[0], nmo_beobject_script_array_get_id(&owner_state->scripts, 0));
+
+    nmo_session_destroy(session);
+    nmo_context_release(ctx);
+}
+
 TEST(workspace_edit, add_group_member_commits_and_rolls_back) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
@@ -2531,6 +2581,7 @@ REGISTER_TEST(workspace_edit, dataarray_ref_graph_handles_missing_row_metadata);
 REGISTER_TEST(workspace_edit, dataarray_columns_rows_and_parameter_cells);
 REGISTER_TEST(workspace_edit, behavior_graph_flag_rebuilds_behavior_index);
 REGISTER_TEST(workspace_edit, bind_script_uses_explicit_object_types);
+REGISTER_TEST(workspace_edit, rollback_of_state_and_bound_script_keeps_script_list);
 REGISTER_TEST(workspace_edit, add_group_member_commits_and_rolls_back);
 REGISTER_TEST(workspace_edit, apply_edit_flags_accepts_known_flags_and_rejects_unknown);
 REGISTER_TEST(workspace_edit, failed_commit_rolls_back_mutation);

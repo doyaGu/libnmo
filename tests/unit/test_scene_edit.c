@@ -318,6 +318,81 @@ TEST(scene_edit, sets_active_camera)
     scene_edit_fixture_destroy(&fixture);
 }
 
+/* The environment and the camera are undone field by field: the scene's list
+ * of objects, which an add in the same edit may move, keeps its own undo. */
+TEST(scene_edit, rollback_after_settings_and_members_keeps_scene_intact)
+{
+    scene_edit_fixture_t fixture = {0};
+    scene_edit_fixture_create(&fixture);
+
+    nmo_object_id_t scene_id = 0;
+    nmo_object_id_t camera_id = 0;
+    nmo_object_id_t object_id = 0;
+    create_committed_scene_camera_and_object(&fixture, &scene_id, &camera_id, &object_id);
+    nmo_object_t *scene_object = find_one_or_null(fixture.document, scene_id);
+    ASSERT_NOT_NULL(scene_object);
+    nmo_scene_state_t *scene_state = (nmo_scene_state_t *)nmo_object_get_state(scene_object);
+    ASSERT_NOT_NULL(scene_state);
+    const uint32_t background = scene_state->background_color;
+
+    /* a member already: the list has storage an add can move */
+    nmo_workspace_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "first member", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene_id, object_id,
+                                                NMO_SCENE_MEMBERSHIP_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "settings then members", &edit));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_set_environment(
+                          edit, scene_id,
+                          &(nmo_scene_environment_settings_t){
+                              .has_background_color = true,
+                              .background_color = {0.1f, 0.2f, 0.3f, 1.0f},
+                          }));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_set_active_camera(edit, scene_id, camera_id));
+    /* enough members that the list grows past its first allocation */
+    for (int i = 0; i < 40; ++i) {
+        nmo_object_id_t member_id = 0;
+        ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+                              edit,
+                              &(nmo_object_create_desc_t){
+                                  .class_id = NMO_CID_3DENTITY,
+                                  .name = "Member",
+                                  .type_guid = NMO_GUID_NULL,
+                              },
+                              &member_id));
+        ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene_id, member_id,
+                                                    NMO_SCENE_MEMBERSHIP_ACTIVE));
+    }
+    nmo_workspace_edit_rollback(edit);
+
+    ASSERT_EQ(1u, nmo_array_size(&scene_state->object_descs));
+    nmo_scene_object_desc_t *desc =
+        NMO_ARRAY_GET(nmo_scene_object_desc_t, &scene_state->object_descs, 0);
+    ASSERT_NOT_NULL(desc);
+    ASSERT_EQ(object_id, nmo_ref_runtime_id(&desc->ref));
+    ASSERT_EQ(background, scene_state->background_color);
+    ASSERT_EQ(0u, nmo_ref_runtime_id(&scene_state->starting_camera));
+
+    /* the list is whole: an edit after it adds to it */
+    nmo_object_id_t later_id = 0;
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "add after rollback", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+                          edit,
+                          &(nmo_object_create_desc_t){
+                              .class_id = NMO_CID_3DENTITY,
+                              .name = "Later",
+                              .type_guid = NMO_GUID_NULL,
+                          },
+                          &later_id));
+    ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene_id, later_id,
+                                                NMO_SCENE_MEMBERSHIP_ACTIVE));
+    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(2u, nmo_array_size(&scene_state->object_descs));
+
+    scene_edit_fixture_destroy(&fixture);
+}
+
 TEST(scene_edit, edits_explicit_scene_types)
 {
     scene_edit_fixture_t fixture = {0};
@@ -407,5 +482,6 @@ REGISTER_TEST(scene_edit, rollback_removes_scene_membership);
 REGISTER_TEST(scene_edit, rejects_invalid_membership);
 REGISTER_TEST(scene_edit, sets_environment_preserving_unset_fields);
 REGISTER_TEST(scene_edit, sets_active_camera);
+REGISTER_TEST(scene_edit, rollback_after_settings_and_members_keeps_scene_intact);
 REGISTER_TEST(scene_edit, edits_explicit_scene_types);
 TEST_MAIN_END()

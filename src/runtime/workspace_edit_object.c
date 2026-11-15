@@ -172,6 +172,10 @@ nmo_status_t nmo_object_edit_bind_script(
     size_t existing_index = 0u;
     if (nmo_beobject_script_array_find(
             &owner_state->scripts, behavior_id, &existing_index) == 0) {
+        status = workspace_edit_array_reserve(edit, &owner_state->scripts, 1u);
+        if (status != NMO_OK) {
+            return workspace_edit_abort_arena_status(edit, checkpoint, status);
+        }
         status = nmo_beobject_script_array_append(
             &owner_state->scripts, behavior_id);
         if (status != NMO_OK) {
@@ -256,6 +260,10 @@ nmo_status_t nmo_object_edit_add_group_member(
        append can move its data. */
     status = nmo_workspace_edit_snapshot_bytes(
         edit, &group->has_group_data, sizeof(group->has_group_data));
+    if (status != NMO_OK) {
+        return workspace_edit_abort_arena_status(edit, checkpoint, status);
+    }
+    status = workspace_edit_array_reserve(edit, &group->object_ids, 1u);
     if (status != NMO_OK) {
         return workspace_edit_abort_arena_status(edit, checkpoint, status);
     }

@@ -82,6 +82,14 @@ nmo_status_t workspace_edit_push_bytes_snapshot_or_abort(
     void *target,
     size_t size);
 nmo_status_t workspace_edit_rollback_remove_array_id(nmo_workspace_edit_t *edit, void *payload);
+/* Make room in `array` for `additional` more elements. Storage it outgrows
+ * stays alive until the edit ends, freed only when it commits: an undo that
+ * restores a whole object state (a raw copy, pointer and all) then brings
+ * back storage that still exists. The array itself is undone too. */
+nmo_status_t workspace_edit_array_reserve(
+    nmo_workspace_edit_t *edit,
+    nmo_array_t *array,
+    size_t additional);
 /* Undo a removal: put the id back at its index (the end if the array shrank). */
 nmo_status_t workspace_edit_rollback_insert_array_id(nmo_workspace_edit_t *edit, void *payload);
 nmo_status_t workspace_edit_action_remove_object(nmo_workspace_edit_t *edit, void *payload);
