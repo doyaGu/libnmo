@@ -975,7 +975,18 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface(
     nmo_object_id_t target_id,
     nmo_object_id_t source_id)
 {
-    if (!tx || !tx->edit || target_id == 0u || source_id == 0u) {
+    return nmo_script_edit_copy_interface_ex(tx, target_id, source_id, NULL, 0u);
+}
+
+NMO_API nmo_status_t nmo_script_edit_copy_interface_ex(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    nmo_object_id_t source_id,
+    const nmo_object_id_t *others,
+    size_t other_count)
+{
+    if (!tx || !tx->edit || target_id == 0u || source_id == 0u ||
+        (other_count > 0u && others == NULL)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_arena_t *arena = nmo_workspace_internal_document_arena(tx->workspace);
@@ -983,6 +994,11 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface(
     nmo_id_remap_t *authored = nmo_id_remap_create(arena);
     if (pairs == NULL || authored == NULL) {
         return NMO_ERR_NOMEM;
+    }
+    /* the other subtrees first: this one's pairs win where they overlap */
+    for (size_t i = 0u; i < other_count; ++i) {
+        NMO_RETURN_IF_ERROR(script_edit_pair_copy(tx, others[2u * i + 1u], others[2u * i],
+                                                  pairs));
     }
     NMO_RETURN_IF_ERROR(script_edit_pair_copy(tx, source_id, target_id, pairs));
     /* every authored id of the file -> the runtime id the copy's layout names */

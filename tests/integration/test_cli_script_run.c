@@ -2790,6 +2790,77 @@ TEST(cli, script_run_copies_and_replaces_scripts) {
     remove_if_exists(replace_path);
 }
 
+/* Copied together, a layout naming an object of another script copied with
+ * it names that object's copy, whichever copy comes first: Extrapoint's
+ * "Shared" entries name locals of Gameplay_Energy. */
+TEST(cli, script_run_copied_layouts_name_copies_of_each_other) {
+    TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
+    const char *script = "test_cli_script_run_copy_two_scripts.lua";
+    const char *ids_script = "test_cli_script_run_extrapoint_ids.lua";
+    const char *output_path = "test_cli_script_run_copy_two_scripts.nmo";
+    char args[4096];
+    FILE *file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "e:copy({ e.model:find{ name = 'Gameplay_Tutorial' }[1],\n"
+          "         e.model:find{ name = 'Gameplay_Energy' }[1] }, nil, ' Copy')\n", file);
+    fclose(file);
+    file = fopen(ids_script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("for _, n in ipairs(models[1]:find{ name = 'Extrapoint' }) do\n"
+          "    local r = n; while r.parent do r = r.parent end\n"
+          "    print((r.name:match(' Copy$') and 'copy ' or 'original ') .. n.id)\n"
+          "end\n", file);
+    fclose(file);
+    remove_if_exists(output_path);
+    snprintf(args, sizeof(args), "script run \"%s\" \"%s\" -o \"%s\"", script,
+             NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"), output_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+
+    snprintf(args, sizeof(args), "script analyze \"%s\" \"%s\"", ids_script, output_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    unsigned original_id = 0u, copy_id = 0u;
+    const char *at = strstr(result.output, "original ");
+    ASSERT_NOT_NULL(at);
+    ASSERT_EQ(1, sscanf(at, "original %u", &original_id));
+    at = strstr(result.output, "copy ");
+    ASSERT_NOT_NULL(at);
+    ASSERT_EQ(1, sscanf(at, "copy %u", &copy_id));
+    free(result.output);
+
+    char *shared[2] = {NULL, NULL};
+    const unsigned ids[2] = {original_id, copy_id};
+    for (int i = 0; i < 2; ++i) {
+        snprintf(args, sizeof(args), "behavior interface show %u \"%s\"", ids[i], output_path);
+        result = run_cli_capture(args);
+        ASSERT_NOT_NULL(result.output);
+        const char *line = strstr(result.output, "Shared (6):");
+        ASSERT_NOT_NULL(line);
+        const char *end = strchr(line, '\n');
+        size_t length = end != NULL ? (size_t)(end - line) : strlen(line);
+        shared[i] = (char *)malloc(length + 1u);
+        ASSERT_NOT_NULL(shared[i]);
+        memcpy(shared[i], line, length);
+        shared[i][length] = '\0';
+        free(result.output);
+    }
+    /* every entry names an object, and the copy's name others than the original's */
+    size_t arrows = 0u;
+    for (const char *p = shared[1]; (p = strstr(p, "->")) != NULL; p += 2) {
+        arrows++;
+    }
+    ASSERT_EQ(6u, arrows);
+    ASSERT_TRUE(strcmp(shared[0], shared[1]) != 0);
+    free(shared[0]);
+    free(shared[1]);
+    remove_if_exists(script);
+    remove_if_exists(ids_script);
+    remove_if_exists(output_path);
+}
+
 /* An output that gets a destination, then a value that outgrows its buffer,
  * then a step that fails: the edit rolls back without freeing that buffer
  * twice (the destination's undo leaves the value alone). */
@@ -3022,6 +3093,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_replace_moves_values_naming_graphs);
     REGISTER_TEST(cli, script_run_rolls_back_output_destination_and_value);
     REGISTER_TEST(cli, script_run_copies_and_replaces_scripts);
+    REGISTER_TEST(cli, script_run_copied_layouts_name_copies_of_each_other);
     REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
 TEST_MAIN_END()
 

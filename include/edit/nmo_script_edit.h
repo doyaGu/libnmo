@@ -255,6 +255,18 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface(
     nmo_object_id_t source_id);
 
 /**
+ * As nmo_script_edit_copy_interface(), the layout also naming the copies of
+ * other subtrees copied with it: `others` holds `other_count` pairs, each a
+ * copy's id then its original's.
+ */
+NMO_API nmo_status_t nmo_script_edit_copy_interface_ex(
+    nmo_script_edit_tx_t *tx,
+    nmo_object_id_t target_id,
+    nmo_object_id_t source_id,
+    const nmo_object_id_t *others,
+    size_t other_count);
+
+/**
  * List input or output parameter `parameter_id` among behavior `behavior_id`'s
  * own too (its inputs or outputs, by its class): a block's input a graph
  * shows on its interface, one object both list.

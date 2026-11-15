@@ -133,6 +133,8 @@ static nmo_status_t edit_executor_resolve_handle_slots(
 
 typedef struct edit_apply_env_t {
     nmo_script_edit_tx_t *tx;
+    const nmo_edit_plan_t *plan; /* the plan the step is of, and its index in it */
+    size_t op_index;
     const nmo_edit_op_t *op;
     nmo_object_id_t *out_result_id;
     bool dry_run;
@@ -261,6 +263,53 @@ static nmo_status_t edit_apply_resolve_ref(const edit_apply_env_t *env,
                                               env->out_diagnostic_message);
 }
 
+/* Give a copy its original's layout, naming the copies the plan's other
+ * copy_interface steps pair (subtrees copied together), whichever step comes
+ * first: those whose copies exist by now */
+static nmo_status_t edit_apply_copy_interface(const edit_apply_env_t *env,
+                                              nmo_object_id_t target_id,
+                                              nmo_object_id_t source_id)
+{
+    size_t count = env->plan != NULL ? nmo_edit_plan_count(env->plan) : 0u;
+    nmo_object_id_t *others = count > 0u ? (nmo_object_id_t *)calloc(count * 2u,
+                                                                      sizeof(*others))
+                                         : NULL;
+    if (count > 0u && others == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    size_t other_count = 0u;
+    for (size_t i = 0u; i < count; ++i) {
+        const nmo_edit_op_t *other = nmo_edit_plan_get(env->plan, i);
+        if (i == env->op_index || other == NULL || other->kind != NMO_EDIT_OP_COPY_INTERFACE) {
+            continue;
+        }
+        nmo_object_id_t other_target = other->primary_id;
+        nmo_object_id_t other_source = other->data.copy_value.source_id;
+        const nmo_edit_handle_ref_t *refs[2] = {&other->data.copy_value.target_ref,
+                                                &other->data.copy_value.source_ref};
+        nmo_object_id_t *ids[2] = {&other_target, &other_source};
+        bool resolved = true;
+        for (size_t k = 0u; k < 2u && resolved; ++k) {
+            if (refs[k]->has_ref) {
+                /* only what a step already run made */
+                resolved = refs[k]->operation_index < env->op_index &&
+                           edit_report_resolve_operation_handle(
+                               env->report, refs[k]->operation_index, refs[k]->handle_name,
+                               ids[k]) == NMO_OK;
+            }
+        }
+        if (resolved && other_target != 0u && other_source != 0u) {
+            others[2u * other_count] = other_target;
+            others[2u * other_count + 1u] = other_source;
+            other_count++;
+        }
+    }
+    nmo_status_t status = nmo_script_edit_copy_interface_ex(env->tx, target_id, source_id,
+                                                            others, other_count);
+    free(others);
+    return status;
+}
+
 static nmo_status_t edit_apply_copy_parameter_value(const edit_apply_env_t *env)
 {
     const nmo_edit_op_t *op = env->op;
@@ -273,7 +322,7 @@ static nmo_status_t edit_apply_copy_parameter_value(const edit_apply_env_t *env)
         *env->out_result_id = target_id;
     }
     if (op->kind == NMO_EDIT_OP_COPY_INTERFACE) {
-        return nmo_script_edit_copy_interface(env->tx, target_id, source_id);
+        return edit_apply_copy_interface(env, target_id, source_id);
     }
     if (op->kind == NMO_EDIT_OP_LIST_PARAMETER) {
         return nmo_script_edit_list_parameter(env->tx, target_id, source_id);
@@ -1228,6 +1277,8 @@ static nmo_status_t edit_apply_fold(const edit_apply_env_t *env)
 
 static nmo_status_t edit_executor_apply_op(
     nmo_script_edit_tx_t *tx,
+    const nmo_edit_plan_t *plan,
+    size_t op_index,
     const nmo_edit_op_t *op,
     nmo_object_id_t *out_result_id,
     bool dry_run,
@@ -1248,6 +1299,8 @@ static nmo_status_t edit_executor_apply_op(
     }
     const edit_apply_env_t env = {
         .tx = tx,
+        .plan = plan,
+        .op_index = op_index,
         .op = op,
         .out_result_id = out_result_id,
         .dry_run = dry_run,
@@ -1530,6 +1583,8 @@ nmo_status_t nmo_edit_executor_execute_transaction(
         const char *diagnostic_message = NULL;
         nmo_status_t op_rc = edit_executor_apply_op(
             tx,
+            plan,
+            i,
             op,
             &result_id,
             effective.dry_run,
