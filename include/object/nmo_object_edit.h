@@ -109,6 +109,27 @@ NMO_API nmo_status_t nmo_object_edit_bind_script(
     nmo_object_id_t object_id,
     nmo_object_id_t behavior_id);
 
+/* Take script `behavior_id` off the scripts of object `object_id` (the
+ * behavior itself stays; NMO_ERR_NOT_FOUND when it is not one of them). */
+NMO_API nmo_status_t nmo_object_edit_unbind_script(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t object_id,
+    nmo_object_id_t behavior_id);
+
+/* Put script `behavior_id` just before script `before_id` among the scripts
+ * of object `object_id`. */
+NMO_API nmo_status_t nmo_object_edit_move_script(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t object_id,
+    nmo_object_id_t behavior_id,
+    nmo_object_id_t before_id);
+
+/* The object whose scripts list `behavior_id`, or NMO_ERR_NOT_FOUND. */
+NMO_API nmo_status_t nmo_object_edit_find_script_owner(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t behavior_id,
+    nmo_object_id_t *out_object_id);
+
 /* Append a behavioral object to a CKGroup. Adding a member twice is a no-op. */
 NMO_API nmo_status_t nmo_object_edit_add_group_member(
     nmo_workspace_edit_t *edit,

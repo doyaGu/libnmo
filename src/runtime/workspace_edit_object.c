@@ -16,6 +16,8 @@
 
 #include "workspace_edit_internal.h"
 
+#include <string.h>
+
 typedef struct rename_object_action {
     nmo_object_id_t id;
     const char *name;
@@ -353,6 +355,148 @@ nmo_status_t nmo_object_edit_remove_group_member(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+}
+
+/* The scripts of object `object_id` (a BeObject) */
+static nmo_status_t workspace_edit_owner_scripts(nmo_workspace_edit_t *edit,
+                                                 nmo_object_id_t object_id,
+                                                 nmo_array_t **out_scripts)
+{
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    if (repo == NULL || registry == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    nmo_object_t *owner = nmo_object_repository_find_by_id(repo, object_id);
+    if (owner == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    if (!workspace_edit_session_object_derives(registry, owner, NMO_CID_BEOBJECT)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_beobject_state_t *state =
+        (nmo_beobject_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
+            registry, owner, CKPGUID_BEOBJECT);
+    if (state == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    *out_scripts = &state->scripts;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_object_edit_unbind_script(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t object_id,
+    nmo_object_id_t behavior_id)
+{
+    if (edit == NULL || edit->finished || object_id == 0u || behavior_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
+    nmo_array_t *scripts = NULL;
+    NMO_RETURN_IF_ERROR(workspace_edit_owner_scripts(edit, object_id, &scripts));
+    size_t index = 0u;
+    if (nmo_beobject_script_array_find(scripts, behavior_id, &index) == 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    nmo_status_t status = workspace_edit_checkpoint_mark_arena(edit, &checkpoint);
+    if (status != NMO_OK) {
+        return status;
+    }
+    array_id_action_t *rollback = NULL;
+    status = workspace_edit_make_array_id_action(edit, scripts, behavior_id, index, &rollback);
+    if (status != NMO_OK) {
+        return workspace_edit_abort_arena_status(edit, checkpoint, status);
+    }
+    status = nmo_array_remove(scripts, index, NULL);
+    if (status != NMO_OK) {
+        return workspace_edit_abort_arena_status(edit, checkpoint, status);
+    }
+    status = workspace_edit_push_rollback_or_abort(
+        edit, checkpoint, workspace_edit_rollback_insert_array_id, rollback);
+    if (status != NMO_OK) {
+        /* No rollback to undo it later: put the script back now. */
+        (void)workspace_edit_rollback_insert_array_id(edit, rollback);
+        return workspace_edit_abort_arena_status(edit, checkpoint, status);
+    }
+    nmo_workspace_edit_mark(
+        edit,
+        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
+            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+    return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+}
+
+nmo_status_t nmo_object_edit_move_script(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t object_id,
+    nmo_object_id_t behavior_id,
+    nmo_object_id_t before_id)
+{
+    if (edit == NULL || edit->finished || object_id == 0u || behavior_id == 0u ||
+        before_id == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_array_t *scripts = NULL;
+    NMO_RETURN_IF_ERROR(workspace_edit_owner_scripts(edit, object_id, &scripts));
+    size_t from = 0u, to = 0u;
+    if (nmo_beobject_script_array_find(scripts, behavior_id, &from) == 0 ||
+        nmo_beobject_script_array_find(scripts, before_id, &to) == 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    if (from == to || from + 1u == to) {
+        return NMO_OK;
+    }
+    if (scripts->element_size != sizeof(nmo_ref_t)) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    /* the elements only: a reorder keeps the storage where it is */
+    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+        edit, scripts->data, scripts->count * sizeof(nmo_ref_t)));
+    nmo_ref_t *items = (nmo_ref_t *)scripts->data;
+    nmo_ref_t moved = items[from];
+    if (from < to) {
+        memmove(&items[from], &items[from + 1u], (to - 1u - from) * sizeof(items[0]));
+        items[to - 1u] = moved;
+    } else {
+        memmove(&items[to + 1u], &items[to], (from - to) * sizeof(items[0]));
+        items[to] = moved;
+    }
+    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
+                                      NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_object_edit_find_script_owner(
+    nmo_workspace_edit_t *edit,
+    nmo_object_id_t behavior_id,
+    nmo_object_id_t *out_object_id)
+{
+    if (edit == NULL || edit->finished || behavior_id == 0u || out_object_id == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    *out_object_id = 0u;
+    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    if (repo == NULL || registry == NULL) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    size_t count = nmo_object_repository_get_count(repo);
+    for (size_t i = 0u; i < count; ++i) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        if (object == NULL ||
+            !workspace_edit_session_object_derives(registry, object, NMO_CID_BEOBJECT)) {
+            continue;
+        }
+        const nmo_beobject_state_t *state =
+            (const nmo_beobject_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
+                registry, object, CKPGUID_BEOBJECT);
+        if (state != NULL && nmo_beobject_script_array_find(&state->scripts, behavior_id,
+                                                            NULL) != 0) {
+            *out_object_id = nmo_object_get_id(object);
+            return NMO_OK;
+        }
+    }
+    return NMO_ERR_NOT_FOUND;
 }
 
 nmo_status_t nmo_object_edit_set_fields(
