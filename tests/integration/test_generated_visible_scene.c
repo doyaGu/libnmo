@@ -144,8 +144,37 @@ TEST(generated_visible_scene, creates_cube_mesh_and_material) {
     const nmo_mesh_state_t *mesh_state =
         (const nmo_mesh_state_t *)nmo_object_get_state(mesh_object);
     ASSERT_NOT_NULL(mesh_state);
-    ASSERT_EQ(8u, mesh_state->vertex_count);
+    /* four corners a side: each side its normal and the whole texture */
+    ASSERT_EQ(24u, mesh_state->vertex_count);
     ASSERT_EQ(12u, mesh_state->face_count);
+    ASSERT_NOT_NULL(mesh_state->vertices);
+    ASSERT_NOT_NULL(mesh_state->face_vertex_indices);
+    for (uint32_t v = 0; v < mesh_state->vertex_count; ++v) {
+        const nmo_vertex_t *vertex = &mesh_state->vertices[v];
+        const nmo_vertex_t *first = &mesh_state->vertices[v - v % 4u];
+        ASSERT_FLOAT_EQ(first->normal.x, vertex->normal.x, 0.0f);
+        ASSERT_FLOAT_EQ(first->normal.y, vertex->normal.y, 0.0f);
+        ASSERT_FLOAT_EQ(first->normal.z, vertex->normal.z, 0.0f);
+        /* on its side: half a unit out along the normal */
+        ASSERT_FLOAT_EQ(0.5f, vertex->position.x * vertex->normal.x +
+                                  vertex->position.y * vertex->normal.y +
+                                  vertex->position.z * vertex->normal.z, 0.0001f);
+        ASSERT_TRUE(vertex->uv.x == 0.0f || vertex->uv.x == 1.0f);
+        ASSERT_TRUE(vertex->uv.y == 0.0f || vertex->uv.y == 1.0f);
+    }
+    /* a side's two triangles face out */
+    for (uint32_t f = 0; f < mesh_state->face_count; ++f) {
+        const nmo_vector_t *a = &mesh_state->vertices[mesh_state->face_vertex_indices[f * 3u]].position;
+        const nmo_vector_t *b = &mesh_state->vertices[mesh_state->face_vertex_indices[f * 3u + 1u]].position;
+        const nmo_vector_t *c = &mesh_state->vertices[mesh_state->face_vertex_indices[f * 3u + 2u]].position;
+        const nmo_vector_t *n = &mesh_state->vertices[mesh_state->face_vertex_indices[f * 3u]].normal;
+        const float e1[3] = {b->x - a->x, b->y - a->y, b->z - a->z};
+        const float e2[3] = {c->x - a->x, c->y - a->y, c->z - a->z};
+        const float cross[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+                                e1[0] * e2[1] - e1[1] * e2[0]};
+        /* (b - a) x (c - a) points out of the side, as for the faces the engine draws */
+        ASSERT_TRUE(cross[0] * n->x + cross[1] * n->y + cross[2] * n->z > 0.0f);
+    }
     ASSERT_EQ(1u, mesh_state->material_group_count);
     ASSERT_NOT_NULL(mesh_state->material_groups);
     ASSERT_EQ(material_id, nmo_ref_runtime_id(

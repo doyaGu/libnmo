@@ -28,6 +28,9 @@
 /* RCKMesh::SetFaceCount gives every new face the channel mask 0xFFFF. */
 #define WORKSPACE_NEW_FACE_CHANNEL_MASK 0xFFFFu
 
+/* The cube primitive: four corners for each of its six sides */
+#define WORKSPACE_CUBE_VERTEX_COUNT 24u
+
 static nmo_status_t workspace_edit_alloc_cube_mesh(
     nmo_arena_t *arena,
     nmo_vertex_t **out_vertices,
@@ -45,7 +48,7 @@ static nmo_status_t workspace_edit_alloc_cube_mesh(
 
     nmo_vertex_t *vertices = (nmo_vertex_t *)nmo_arena_alloc(
         arena,
-        sizeof(*vertices) * 8u,
+        sizeof(*vertices) * WORKSPACE_CUBE_VERTEX_COUNT,
         _Alignof(nmo_vertex_t));
     nmo_face_t *faces = (nmo_face_t *)nmo_arena_alloc(
         arena,
@@ -57,11 +60,11 @@ static nmo_status_t workspace_edit_alloc_cube_mesh(
         _Alignof(uint16_t));
     uint32_t *vertex_colors = (uint32_t *)nmo_arena_alloc(
         arena,
-        sizeof(*vertex_colors) * 8u,
+        sizeof(*vertex_colors) * WORKSPACE_CUBE_VERTEX_COUNT,
         _Alignof(uint32_t));
     uint32_t *vertex_specular = (uint32_t *)nmo_arena_alloc(
         arena,
-        sizeof(*vertex_specular) * 8u,
+        sizeof(*vertex_specular) * WORKSPACE_CUBE_VERTEX_COUNT,
         _Alignof(uint32_t));
     nmo_material_group_t *groups = (nmo_material_group_t *)nmo_arena_alloc(
         arena,
@@ -72,39 +75,50 @@ static nmo_status_t workspace_edit_alloc_cube_mesh(
         return NMO_ERR_NOMEM;
     }
 
-    static const float coords[8][3] = {
-        {-0.5f, -0.5f, -0.5f},
-        { 0.5f, -0.5f, -0.5f},
-        { 0.5f,  0.5f, -0.5f},
-        {-0.5f,  0.5f, -0.5f},
-        {-0.5f, -0.5f,  0.5f},
-        { 0.5f, -0.5f,  0.5f},
-        { 0.5f,  0.5f,  0.5f},
-        {-0.5f,  0.5f,  0.5f},
+    /* Each side its own four corners, so a side has its own normal and the whole
+       texture: seen from outside, the side's normal toward the viewer, its corners
+       bottom left, top left, top right, bottom right (clockwise, the front face of
+       Direct3D), uv (0,1) (0,0) (1,0) (1,1). */
+    static const float sides[6][3][3] = {
+        /* normal, right, up */
+        {{ 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f,  0.0f}, {0.0f, 1.0f, 0.0f}},
+        {{ 0.0f,  0.0f,  1.0f}, {-1.0f, 0.0f,  0.0f}, {0.0f, 1.0f, 0.0f}},
+        {{ 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f,  1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{ 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f,  0.0f}, {0.0f, 0.0f, 1.0f}},
+        {{ 0.0f, -1.0f,  0.0f}, {-1.0f, 0.0f,  0.0f}, {0.0f, 0.0f, 1.0f}},
     };
-    static const uint16_t cube_indices[36] = {
-        0u, 2u, 1u, 0u, 3u, 2u,
-        4u, 5u, 6u, 4u, 6u, 7u,
-        0u, 1u, 5u, 0u, 5u, 4u,
-        3u, 6u, 2u, 3u, 7u, 6u,
-        1u, 2u, 6u, 1u, 6u, 5u,
-        0u, 4u, 7u, 0u, 7u, 3u,
+    static const float corners[4][4] = {
+        /* right, up, u, v */
+        {-0.5f, -0.5f, 0.0f, 1.0f},
+        {-0.5f,  0.5f, 0.0f, 0.0f},
+        { 0.5f,  0.5f, 1.0f, 0.0f},
+        { 0.5f, -0.5f, 1.0f, 1.0f},
     };
-
-    for (size_t i = 0; i < 8u; ++i) {
-        vertices[i].position.x = coords[i][0];
-        vertices[i].position.y = coords[i][1];
-        vertices[i].position.z = coords[i][2];
-        vertices[i].normal.x = coords[i][0] * 1.1547005f;
-        vertices[i].normal.y = coords[i][1] * 1.1547005f;
-        vertices[i].normal.z = coords[i][2] * 1.1547005f;
-        vertices[i].uv.x = 0.0f;
-        vertices[i].uv.y = 0.0f;
-        vertex_colors[i] = 0xFFFFFFFFu;
-        vertex_specular[i] = 0xFF000000u;
+    uint16_t cube_indices[36];
+    for (size_t side = 0; side < 6u; ++side) {
+        const float *n = sides[side][0], *r = sides[side][1], *u = sides[side][2];
+        for (size_t k = 0; k < 4u; ++k) {
+            nmo_vertex_t *v = &vertices[side * 4u + k];
+            v->position.x = 0.5f * n[0] + corners[k][0] * r[0] + corners[k][1] * u[0];
+            v->position.y = 0.5f * n[1] + corners[k][0] * r[1] + corners[k][1] * u[1];
+            v->position.z = 0.5f * n[2] + corners[k][0] * r[2] + corners[k][1] * u[2];
+            v->normal = (nmo_vector_t){n[0], n[1], n[2]};
+            v->uv.x = corners[k][2];
+            v->uv.y = corners[k][3];
+            vertex_colors[side * 4u + k] = 0xFFFFFFFFu;
+            vertex_specular[side * 4u + k] = 0xFF000000u;
+        }
+        const uint16_t base = (uint16_t)(side * 4u);
+        const uint16_t quad[6] = {0u, 1u, 2u, 0u, 2u, 3u};
+        for (size_t k = 0; k < 6u; ++k) {
+            cube_indices[side * 6u + k] = (uint16_t)(base + quad[k]);
+        }
     }
     memset(faces, 0, sizeof(*faces) * 12u);
     for (size_t face_index = 0; face_index < 12u; ++face_index) {
+        const float *n = sides[face_index / 2u][0];
+        faces[face_index].normal = (nmo_vector_t){n[0], n[1], n[2]};
         faces[face_index].channel_mask = WORKSPACE_NEW_FACE_CHANNEL_MASK;
     }
     memcpy(indices, cube_indices, sizeof(cube_indices));
@@ -1379,7 +1393,7 @@ nmo_status_t nmo_asset_edit_set_primitive_mesh(
     state->face_vertex_indices = indices;
     state->line_count = 0u;
     state->line_indices = NULL;
-    state->vertex_count = 8u;
+    state->vertex_count = WORKSPACE_CUBE_VERTEX_COUNT;
     state->vertices = vertices;
     state->vertex_colors = vertex_colors;
     state->vertex_specular = vertex_specular;
