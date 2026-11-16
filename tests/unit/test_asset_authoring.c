@@ -1,6 +1,7 @@
 #include "test_framework.h"
 
 #include "document/nmo_document_load.h"
+#include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
@@ -564,6 +565,67 @@ TEST(asset_authoring, executor_shares_external_textures) {
     remove(output_path);
 }
 
+/* An object can use another's mesh, as Virtools objects share one: one CKMesh,
+ * with its materials; an object using one has no material of its own to add. */
+TEST(asset_authoring, executor_shares_a_mesh_between_objects) {
+    const char *output_path = "test_asset_authoring_mesh_of.nmo";
+    remove(output_path);
+    nmo_project_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_document_name(plan, "MeshOf"));
+    uint32_t handles[3] = {0u, 0u, 0u};
+    const char *names[3] = {"A", "B", "C"};
+    for (size_t i = 0u; i < 3u; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_project_plan_add_object(
+                              plan,
+                              &(nmo_project_object_spec_t){.class_id = NMO_CID_3DOBJECT,
+                                                           .name = names[i]},
+                              &handles[i]));
+    }
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_primitive_mesh(plan, handles[0], NMO_PRIMITIVE_CUBE));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_material_color(plan, handles[0], 1.0f, 0.0f, 0.0f, 1.0f));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_object_mesh_of(plan, handles[1], handles[0]));
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_primitive_mesh(plan, handles[2], NMO_PRIMITIVE_CUBE));
+    ASSERT_NE(NMO_OK, nmo_project_plan_set_object_mesh_of(plan, handles[2], handles[0]));
+
+    nmo_project_report_t report;
+    nmo_project_report_init(&report);
+    ASSERT_EQ(NMO_OK, nmo_project_executor_execute_to_file(plan, output_path, &report));
+    ASSERT_TRUE(report.ok);
+    nmo_project_report_dispose(&report);
+
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *doc = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
+    size_t mesh_count = 0u;
+    ASSERT_EQ(NMO_OK, nmo_object_query_count(
+                          doc, &(nmo_object_query_t){.class_id = NMO_CID_MESH}, &mesh_count));
+    ASSERT_EQ(2u, mesh_count);
+    nmo_object_id_t meshes[3] = {0u, 0u, 0u};
+    for (size_t i = 0u; i < 3u; ++i) {
+        nmo_object_t *entity = find_named(doc, NMO_CID_3DOBJECT, names[i]);
+        ASSERT_NOT_NULL(entity);
+        const nmo_3dentity_state_t *state =
+            (const nmo_3dentity_state_t *)nmo_object_get_state(entity);
+        ASSERT_NOT_NULL(state);
+        ASSERT_EQ(1u, state->mesh_count);
+        meshes[i] = nmo_ref_runtime_id(&state->mesh_ids[0]);
+    }
+    ASSERT_EQ(meshes[0], meshes[1]);
+    ASSERT_NE(meshes[0], meshes[2]);
+    nmo_document_destroy(doc);
+    nmo_context_release(ctx);
+
+    /* a material of its own on an object using another's mesh is refused */
+    ASSERT_EQ(NMO_OK, nmo_project_plan_set_material_color(plan, handles[1], 0.0f, 1.0f, 0.0f, 1.0f));
+    nmo_project_report_init(&report);
+    ASSERT_NE(NMO_OK, nmo_project_executor_execute_to_file(plan, output_path, &report));
+    nmo_project_report_dispose(&report);
+    nmo_project_plan_destroy(plan);
+    remove(output_path);
+}
+
 TEST(asset_authoring, executor_binds_shared_materials) {
     const char *obj_path = "test_asset_authoring_shared.obj";
     const char *output_path = "test_asset_authoring_shared.nmo";
@@ -725,5 +787,6 @@ REGISTER_TEST(asset_authoring, stores_named_obj_material_texture_slots);
 REGISTER_TEST(asset_authoring, clones_named_obj_material_specs);
 REGISTER_TEST(asset_authoring, stores_camera_and_light_specs);
 REGISTER_TEST(asset_authoring, executor_shares_external_textures);
+REGISTER_TEST(asset_authoring, executor_shares_a_mesh_between_objects);
 REGISTER_TEST(asset_authoring, executor_binds_shared_materials);
 TEST_MAIN_END()

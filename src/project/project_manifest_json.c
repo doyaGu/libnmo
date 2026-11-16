@@ -855,7 +855,7 @@ static nmo_status_t manifest_parse_mesh(
     nmo_primitive_mesh_t *out_primitive,
     const char **out_obj_path)
 {
-    static const char *const allowed[] = {"primitive", "obj", NULL};
+    static const char *const allowed[] = {"primitive", "obj", "of", NULL};
     const char *primitive = NULL;
     const char *obj_path = NULL;
     NMO_RETURN_IF_ERROR(manifest_reject_unknown_fields(mesh, "mesh", allowed));
@@ -868,9 +868,14 @@ static nmo_status_t manifest_parse_mesh(
 
     yyjson_val *primitive_value = yyjson_obj_get(mesh, "primitive");
     yyjson_val *obj_value = yyjson_obj_get(mesh, "obj");
-    if ((primitive_value && obj_value) || (!primitive_value && !obj_value)) {
+    yyjson_val *of_value = yyjson_obj_get(mesh, "of");
+    if ((primitive_value != NULL) + (obj_value != NULL) + (of_value != NULL) != 1) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
-                         "manifest mesh requires exactly one of primitive or obj");
+                         "manifest mesh requires exactly one of primitive, obj, or of "
+                         "(the object whose mesh it uses)");
+    }
+    if (of_value != NULL) {
+        NMO_RETURN_OK(); /* an object reference, resolved by the caller */
     }
 
     if (primitive_value) {
@@ -2188,7 +2193,28 @@ static nmo_status_t manifest_parse_object_details(
     }
 
     yyjson_val *mesh = yyjson_obj_get(object, "mesh");
-    if (mesh) {
+    yyjson_val *mesh_of = mesh != NULL ? yyjson_obj_get(mesh, "of") : NULL;
+    if (mesh_of != NULL) {
+        /* the mesh of another object, its materials with it (a mesh's own, in CK) */
+        NMO_RETURN_IF_ERROR(manifest_parse_mesh(mesh, &(bool){false},
+                                                &(nmo_primitive_mesh_t){NMO_PRIMITIVE_CUBE},
+                                                &(const char *){NULL}));
+        if (!yyjson_is_str(mesh_of)) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest mesh.of must name an object (its id or name)");
+        }
+        if (yyjson_obj_get(object, "material") != NULL ||
+            yyjson_obj_get(object, "materials") != NULL) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "manifest object with mesh.of takes that mesh's materials: "
+                             "give the material to the object '%s'", yyjson_get_str(mesh_of));
+        }
+        uint32_t of_handle = 0u;
+        NMO_RETURN_IF_ERROR(manifest_resolve_object_ref(ctx, yyjson_get_str(mesh_of),
+                                                        &of_handle));
+        NMO_RETURN_IF_ERROR(nmo_project_plan_set_object_mesh_of(ctx->plan, object_handle,
+                                                                of_handle));
+    } else if (mesh) {
         bool has_primitive = false;
         nmo_primitive_mesh_t primitive = NMO_PRIMITIVE_CUBE;
         const char *obj_path = NULL;

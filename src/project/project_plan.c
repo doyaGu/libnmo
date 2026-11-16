@@ -86,6 +86,7 @@ typedef struct project_object_record {
 
 typedef struct project_asset_record {
     uint32_t object_handle;
+    uint32_t mesh_of_handle; /* the object whose mesh this one uses, or 0 */
     bool has_primitive_mesh;
     nmo_primitive_mesh_t primitive_mesh;
     bool has_external_mesh;
@@ -1838,6 +1839,25 @@ nmo_status_t nmo_project_plan_set_primitive_mesh(
     NMO_RETURN_OK();
 }
 
+nmo_status_t nmo_project_plan_set_object_mesh_of(
+    nmo_project_plan_t *plan,
+    uint32_t object_handle,
+    uint32_t of_object_handle)
+{
+    if (of_object_handle == 0u || of_object_handle == object_handle) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "an object uses the mesh of another object");
+    }
+    project_asset_record_t *asset = NULL;
+    NMO_RETURN_IF_ERROR(project_plan_find_or_add_asset(plan, object_handle, &asset));
+    if (asset->has_primitive_mesh || asset->has_external_mesh) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "an object has a mesh of its own or uses another's, not both");
+    }
+    asset->mesh_of_handle = of_object_handle;
+    NMO_RETURN_OK();
+}
+
 nmo_status_t nmo_project_plan_set_material_color(
     nmo_project_plan_t *plan,
     uint32_t object_handle,
@@ -2595,6 +2615,7 @@ nmo_status_t nmo_project_plan_get_asset(
 
     const project_asset_record_t *asset = &plan->assets[index];
     out_asset->object_handle = asset->object_handle;
+    out_asset->mesh_of_handle = asset->mesh_of_handle;
     out_asset->has_primitive_mesh = asset->has_primitive_mesh;
     out_asset->primitive_mesh = asset->primitive_mesh;
     out_asset->has_external_mesh = asset->has_external_mesh;

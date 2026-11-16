@@ -487,6 +487,62 @@ static nmo_object_id_t project_authoring_find_shared_material(
     return 0;
 }
 
+static nmo_status_t project_authoring_asset(
+    nmo_workspace_edit_t *edit,
+    const nmo_project_plan_t *plan,
+    const nmo_project_runtime_object_t *objects,
+    size_t object_count,
+    project_external_textures_t *external_textures,
+    const nmo_asset_mesh_material_binding_t *shared_materials,
+    size_t shared_material_count,
+    size_t i,
+    nmo_object_id_t *out_mesh_id);
+
+/* An object that uses the mesh of another (`asset->mesh_of_handle`): the mesh
+ * that object's asset made, materials and all, since a mesh's materials are
+ * its own in CK. The object has no material of its own to put on it. */
+static nmo_status_t project_authoring_shared_mesh(
+    nmo_workspace_edit_t *edit,
+    const nmo_project_plan_t *plan,
+    const nmo_project_runtime_object_t *objects,
+    size_t object_count,
+    const nmo_project_asset_desc_t *asset,
+    const nmo_object_id_t *mesh_ids,
+    size_t asset_count)
+{
+    nmo_project_object_desc_t object = {0};
+    nmo_project_object_desc_t owner = {0};
+    NMO_RETURN_IF_ERROR(project_authoring_get_object_desc(plan, asset->object_handle, &object));
+    NMO_RETURN_IF_ERROR(project_authoring_get_object_desc(plan, asset->mesh_of_handle, &owner));
+    if (project_authoring_asset_has_material(asset) || asset->shared_material_name != NULL ||
+        asset->has_material_texture ||
+        nmo_project_plan_obj_material_count(plan, asset->object_handle) > 0u) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "object '%s' uses the mesh of '%s', whose materials it takes: "
+                         "give the material to '%s'", object.name, owner.name, owner.name);
+    }
+    nmo_object_id_t mesh_id = 0u;
+    for (size_t k = 0; k < asset_count && mesh_id == 0u; ++k) {
+        nmo_project_asset_desc_t other = {0};
+        NMO_RETURN_IF_ERROR(nmo_project_plan_get_asset(plan, k, &other));
+        if (other.object_handle == asset->mesh_of_handle && other.mesh_of_handle == 0u) {
+            mesh_id = mesh_ids[k];
+        }
+    }
+    if (mesh_id == 0u) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "object '%s' uses the mesh of '%s', which has no mesh of its own",
+                         object.name, owner.name);
+    }
+    nmo_object_id_t object_id =
+        project_authoring_find_object_id(objects, object_count, asset->object_handle);
+    if (object_id == 0u) {
+        NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR,
+                         "asset target object was not generated");
+    }
+    return nmo_asset_edit_bind_entity_mesh(edit, object_id, mesh_id);
+}
+
 static nmo_status_t project_authoring_assets(
     nmo_workspace_edit_t *edit,
     const nmo_project_plan_t *plan,
@@ -502,272 +558,316 @@ static nmo_status_t project_authoring_assets(
     }
 
     size_t asset_count = nmo_project_plan_asset_count(plan);
-    for (size_t i = 0; i < asset_count; ++i) {
+    nmo_object_id_t *mesh_ids = asset_count > 0u
+        ? (nmo_object_id_t *)calloc(asset_count, sizeof(*mesh_ids))
+        : NULL;
+    if (asset_count > 0u && mesh_ids == NULL) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "failed to allocate the asset mesh list");
+    }
+    /* the objects' own meshes, then the objects that use another's */
+    nmo_status_t status = NMO_OK;
+    for (size_t i = 0; i < asset_count && status == NMO_OK; ++i) {
         nmo_project_asset_desc_t asset = {0};
-        NMO_RETURN_IF_ERROR(nmo_project_plan_get_asset(plan, i, &asset));
+        status = nmo_project_plan_get_asset(plan, i, &asset);
+        if (status == NMO_OK && asset.mesh_of_handle == 0u) {
+            status = project_authoring_asset(
+                edit, plan, objects, object_count, external_textures, shared_materials,
+                shared_material_count, i, &mesh_ids[i]);
+        }
+    }
+    for (size_t i = 0; i < asset_count && status == NMO_OK; ++i) {
+        nmo_project_asset_desc_t asset = {0};
+        status = nmo_project_plan_get_asset(plan, i, &asset);
+        if (status != NMO_OK || asset.mesh_of_handle == 0u) {
+            continue;
+        }
+        status = project_authoring_shared_mesh(
+            edit, plan, objects, object_count, &asset, mesh_ids, asset_count);
+    }
+    free(mesh_ids);
+    return status;
+}
 
-        nmo_object_id_t object_id =
-            project_authoring_find_object_id(objects, object_count, asset.object_handle);
-        if (object_id == 0) {
+/* Asset `i` of the plan: its material, textures and mesh, a mesh of an earlier
+ * asset when they can share one */
+static nmo_status_t project_authoring_asset(
+    nmo_workspace_edit_t *edit,
+    const nmo_project_plan_t *plan,
+    const nmo_project_runtime_object_t *objects,
+    size_t object_count,
+    project_external_textures_t *external_textures,
+    const nmo_asset_mesh_material_binding_t *shared_materials,
+    size_t shared_material_count,
+    size_t i,
+    nmo_object_id_t *out_mesh_id)
+{
+    nmo_project_asset_desc_t asset = {0};
+    NMO_RETURN_IF_ERROR(nmo_project_plan_get_asset(plan, i, &asset));
+
+    nmo_object_id_t object_id =
+        project_authoring_find_object_id(objects, object_count, asset.object_handle);
+    if (object_id == 0) {
+        NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR,
+                         "asset target object was not generated");
+    }
+
+    nmo_project_object_desc_t object = {0};
+    NMO_RETURN_IF_ERROR(project_authoring_get_object_desc(
+        plan, asset.object_handle, &object));
+
+    char material_name[256];
+    char mesh_name[256];
+    int material_len = snprintf(material_name, sizeof(material_name), "%s_Material", object.name);
+    int mesh_len = snprintf(mesh_name, sizeof(mesh_name), "%s_Mesh", object.name);
+    if (material_len < 0 || mesh_len < 0 ||
+        (size_t)material_len >= sizeof(material_name) ||
+        (size_t)mesh_len >= sizeof(mesh_name)) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                         "generated asset name is too long");
+    }
+
+    nmo_object_id_t material_id = 0;
+    if (asset.shared_material_name) {
+        material_id = project_authoring_find_shared_material(
+            shared_materials,
+            shared_material_count,
+            asset.shared_material_name);
+        if (material_id == 0) {
             NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR,
-                             "asset target object was not generated");
+                             "shared material '%s' is not defined",
+                             asset.shared_material_name);
         }
+    } else if (project_authoring_asset_has_material(&asset)) {
+        project_material_authoring_desc_t material =
+            project_authoring_material_from_asset(&asset);
+        NMO_RETURN_IF_ERROR(project_authoring_create_material(
+            edit,
+            material_name,
+            &material,
+            &material_id));
+    }
 
-        nmo_project_object_desc_t object = {0};
-        NMO_RETURN_IF_ERROR(project_authoring_get_object_desc(
-            plan, asset.object_handle, &object));
-
-        char material_name[256];
-        char mesh_name[256];
-        int material_len = snprintf(material_name, sizeof(material_name), "%s_Material", object.name);
-        int mesh_len = snprintf(mesh_name, sizeof(mesh_name), "%s_Mesh", object.name);
-        if (material_len < 0 || mesh_len < 0 ||
-            (size_t)material_len >= sizeof(material_name) ||
-            (size_t)mesh_len >= sizeof(mesh_name)) {
-            NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                             "generated asset name is too long");
-        }
-
-        nmo_object_id_t material_id = 0;
-        if (asset.shared_material_name) {
-            material_id = project_authoring_find_shared_material(
-                shared_materials,
-                shared_material_count,
-                asset.shared_material_name);
-            if (material_id == 0) {
-                NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR,
-                                 "shared material '%s' is not defined",
-                                 asset.shared_material_name);
+    if (asset.has_material_texture) {
+        for (uint32_t slot = 0u; slot < 4u; ++slot) {
+            const char *texture_path = asset.has_material_texture_slots[slot]
+                ? asset.material_texture_paths[slot]
+                : NULL;
+            if (!texture_path && slot == 0u && asset.material_texture_path) {
+                texture_path = asset.material_texture_path;
             }
-        } else if (project_authoring_asset_has_material(&asset)) {
-            project_material_authoring_desc_t material =
-                project_authoring_material_from_asset(&asset);
-            NMO_RETURN_IF_ERROR(project_authoring_create_material(
+            if (!texture_path) {
+                continue;
+            }
+            char texture_name[256];
+            NMO_RETURN_IF_ERROR(project_authoring_texture_name(
+                object.name,
+                slot,
+                texture_name,
+                sizeof(texture_name)));
+            NMO_RETURN_IF_ERROR(project_authoring_bind_texture_slot(
                 edit,
-                material_name,
-                &material,
-                &material_id));
+                material_id,
+                texture_name,
+                texture_path,
+                asset.material_texture_external ? external_textures : NULL,
+                asset.has_material_texture_format
+                    ? asset.material_texture_format
+                    : UNKNOWN_PF,
+                slot));
+        }
+    }
+
+    size_t obj_material_count =
+        nmo_project_plan_obj_material_count(plan, asset.object_handle);
+    /* The object's own OBJ materials first: the import takes the first
+       binding of a name, so they win over shared ones of the same name. */
+    size_t binding_count = asset.has_external_mesh
+        ? obj_material_count + shared_material_count
+        : obj_material_count;
+    nmo_asset_mesh_material_binding_t *obj_material_bindings = NULL;
+    if (binding_count > 0u) {
+        obj_material_bindings =
+            (nmo_asset_mesh_material_binding_t *)calloc(
+                binding_count,
+                sizeof(*obj_material_bindings));
+        if (!obj_material_bindings) {
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "failed to allocate OBJ material bindings");
+        }
+    }
+    for (size_t material_index = 0u;
+         material_index < obj_material_count;
+         ++material_index) {
+        nmo_project_material_spec_t obj_material = {0};
+        nmo_status_t status = nmo_project_plan_get_obj_material(
+            plan,
+            asset.object_handle,
+            material_index,
+            &obj_material);
+        if (status != NMO_OK) {
+            free(obj_material_bindings);
+            return status;
         }
 
-        if (asset.has_material_texture) {
+        char obj_material_name[256];
+        int obj_material_len = snprintf(
+            obj_material_name,
+            sizeof(obj_material_name),
+            "%s_%s_Material",
+            object.name,
+            obj_material.obj_material_name);
+        if (obj_material_len < 0 ||
+            (size_t)obj_material_len >= sizeof(obj_material_name)) {
+            free(obj_material_bindings);
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                             "generated OBJ material asset name is too long");
+        }
+
+        nmo_object_id_t obj_material_id = 0;
+        project_material_authoring_desc_t obj_material_desc =
+            project_authoring_material_from_obj(&obj_material);
+        status = project_authoring_create_material(
+            edit,
+            obj_material_name,
+            &obj_material_desc,
+            &obj_material_id);
+        if (status != NMO_OK) {
+            free(obj_material_bindings);
+            return status;
+        }
+
+        bool obj_material_has_texture = obj_material.has_texture;
+        for (uint32_t slot = 0u; slot < 4u; ++slot) {
+            obj_material_has_texture =
+                obj_material_has_texture || obj_material.has_texture_slots[slot];
+        }
+        if (obj_material_has_texture) {
+            char obj_texture_base[256];
+            int obj_texture_base_len = snprintf(
+                obj_texture_base,
+                sizeof(obj_texture_base),
+                "%s_%s",
+                object.name,
+                obj_material.obj_material_name);
+            if (obj_texture_base_len < 0 ||
+                (size_t)obj_texture_base_len >= sizeof(obj_texture_base)) {
+                free(obj_material_bindings);
+                NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
+                                 "generated OBJ material texture asset name is too long");
+            }
             for (uint32_t slot = 0u; slot < 4u; ++slot) {
-                const char *texture_path = asset.has_material_texture_slots[slot]
-                    ? asset.material_texture_paths[slot]
+                const char *texture_path = obj_material.has_texture_slots[slot]
+                    ? obj_material.texture_paths[slot]
                     : NULL;
-                if (!texture_path && slot == 0u && asset.material_texture_path) {
-                    texture_path = asset.material_texture_path;
+                if (!texture_path && slot == 0u && obj_material.texture_path) {
+                    texture_path = obj_material.texture_path;
                 }
                 if (!texture_path) {
                     continue;
                 }
-                char texture_name[256];
-                NMO_RETURN_IF_ERROR(project_authoring_texture_name(
-                    object.name,
-                    slot,
-                    texture_name,
-                    sizeof(texture_name)));
-                NMO_RETURN_IF_ERROR(project_authoring_bind_texture_slot(
-                    edit,
-                    material_id,
-                    texture_name,
-                    texture_path,
-                    asset.material_texture_external ? external_textures : NULL,
-                    asset.has_material_texture_format
-                        ? asset.material_texture_format
-                        : UNKNOWN_PF,
-                    slot));
-            }
-        }
-
-        size_t obj_material_count =
-            nmo_project_plan_obj_material_count(plan, asset.object_handle);
-        /* The object's own OBJ materials first: the import takes the first
-           binding of a name, so they win over shared ones of the same name. */
-        size_t binding_count = asset.has_external_mesh
-            ? obj_material_count + shared_material_count
-            : obj_material_count;
-        nmo_asset_mesh_material_binding_t *obj_material_bindings = NULL;
-        if (binding_count > 0u) {
-            obj_material_bindings =
-                (nmo_asset_mesh_material_binding_t *)calloc(
-                    binding_count,
-                    sizeof(*obj_material_bindings));
-            if (!obj_material_bindings) {
-                NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                                 "failed to allocate OBJ material bindings");
-            }
-        }
-        for (size_t material_index = 0u;
-             material_index < obj_material_count;
-             ++material_index) {
-            nmo_project_material_spec_t obj_material = {0};
-            nmo_status_t status = nmo_project_plan_get_obj_material(
-                plan,
-                asset.object_handle,
-                material_index,
-                &obj_material);
-            if (status != NMO_OK) {
-                free(obj_material_bindings);
-                return status;
-            }
-
-            char obj_material_name[256];
-            int obj_material_len = snprintf(
-                obj_material_name,
-                sizeof(obj_material_name),
-                "%s_%s_Material",
-                object.name,
-                obj_material.obj_material_name);
-            if (obj_material_len < 0 ||
-                (size_t)obj_material_len >= sizeof(obj_material_name)) {
-                free(obj_material_bindings);
-                NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                                 "generated OBJ material asset name is too long");
-            }
-
-            nmo_object_id_t obj_material_id = 0;
-            project_material_authoring_desc_t obj_material_desc =
-                project_authoring_material_from_obj(&obj_material);
-            status = project_authoring_create_material(
-                edit,
-                obj_material_name,
-                &obj_material_desc,
-                &obj_material_id);
-            if (status != NMO_OK) {
-                free(obj_material_bindings);
-                return status;
-            }
-
-            bool obj_material_has_texture = obj_material.has_texture;
-            for (uint32_t slot = 0u; slot < 4u; ++slot) {
-                obj_material_has_texture =
-                    obj_material_has_texture || obj_material.has_texture_slots[slot];
-            }
-            if (obj_material_has_texture) {
-                char obj_texture_base[256];
-                int obj_texture_base_len = snprintf(
+                char obj_texture_name[256];
+                status = project_authoring_texture_name(
                     obj_texture_base,
-                    sizeof(obj_texture_base),
-                    "%s_%s",
-                    object.name,
-                    obj_material.obj_material_name);
-                if (obj_texture_base_len < 0 ||
-                    (size_t)obj_texture_base_len >= sizeof(obj_texture_base)) {
+                    slot,
+                    obj_texture_name,
+                    sizeof(obj_texture_name));
+                if (status != NMO_OK) {
                     free(obj_material_bindings);
-                    NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                                     "generated OBJ material texture asset name is too long");
+                    return status;
                 }
-                for (uint32_t slot = 0u; slot < 4u; ++slot) {
-                    const char *texture_path = obj_material.has_texture_slots[slot]
-                        ? obj_material.texture_paths[slot]
-                        : NULL;
-                    if (!texture_path && slot == 0u && obj_material.texture_path) {
-                        texture_path = obj_material.texture_path;
-                    }
-                    if (!texture_path) {
-                        continue;
-                    }
-                    char obj_texture_name[256];
-                    status = project_authoring_texture_name(
-                        obj_texture_base,
-                        slot,
-                        obj_texture_name,
-                        sizeof(obj_texture_name));
-                    if (status != NMO_OK) {
-                        free(obj_material_bindings);
-                        return status;
-                    }
-                    status = project_authoring_bind_texture_slot(
-                        edit,
-                        obj_material_id,
-                        obj_texture_name,
-                        texture_path,
-                        obj_material.texture_external ? external_textures : NULL,
-                        obj_material.has_texture_format
-                            ? obj_material.texture_format
-                            : UNKNOWN_PF,
-                        slot);
-                    if (status != NMO_OK) {
-                        free(obj_material_bindings);
-                        return status;
-                    }
+                status = project_authoring_bind_texture_slot(
+                    edit,
+                    obj_material_id,
+                    obj_texture_name,
+                    texture_path,
+                    obj_material.texture_external ? external_textures : NULL,
+                    obj_material.has_texture_format
+                        ? obj_material.texture_format
+                        : UNKNOWN_PF,
+                    slot);
+                if (status != NMO_OK) {
+                    free(obj_material_bindings);
+                    return status;
                 }
             }
-
-            obj_material_bindings[material_index].name =
-                obj_material.obj_material_name;
-            obj_material_bindings[material_index].material_id =
-                obj_material_id;
-        }
-        for (size_t k = obj_material_count; k < binding_count; ++k) {
-            obj_material_bindings[k] = shared_materials[k - obj_material_count];
         }
 
-        if (asset.has_primitive_mesh) {
-            nmo_object_id_t mesh_id = 0;
-            nmo_status_t status = nmo_object_edit_create(
-                edit,
-                &(nmo_object_create_desc_t){
-                    .class_id = NMO_CID_MESH,
-                    .name = mesh_name,
-                    .type_guid = NMO_GUID_NULL,
-                },
-                &mesh_id);
-            if (status != NMO_OK) {
-                free(obj_material_bindings);
-                return status;
-            }
-            status = nmo_asset_edit_set_primitive_mesh(
-                edit,
-                mesh_id,
-                asset.primitive_mesh,
-                material_id);
-            if (status != NMO_OK) {
-                free(obj_material_bindings);
-                return status;
-            }
-            status = nmo_asset_edit_bind_entity_mesh(edit, object_id, mesh_id);
-            if (status != NMO_OK) {
-                free(obj_material_bindings);
-                return status;
-            }
-        }
-
-        if (asset.has_external_mesh) {
-            nmo_object_id_t mesh_id = 0;
-            nmo_status_t status = nmo_object_edit_create(
-                edit,
-                &(nmo_object_create_desc_t){
-                    .class_id = NMO_CID_MESH,
-                    .name = mesh_name,
-                    .type_guid = NMO_GUID_NULL,
-                },
-                &mesh_id);
-            if (status != NMO_OK) {
-                free(obj_material_bindings);
-                return status;
-            }
-            status = nmo_asset_edit_set_obj_mesh_from_file(
-                edit,
-                mesh_id,
-                asset.external_mesh_path,
-                &(nmo_asset_mesh_import_options_t){
-                    .default_material_id = material_id,
-                    .materials = obj_material_bindings,
-                    .material_count = binding_count,
-                });
-            if (status != NMO_OK) {
-                free(obj_material_bindings);
-                return asset_authoring_mesh_error(status, object.name, asset.external_mesh_path);
-            }
-            status = nmo_asset_edit_bind_entity_mesh(edit, object_id, mesh_id);
-            if (status != NMO_OK) {
-                free(obj_material_bindings);
-                return status;
-            }
-        }
-        free(obj_material_bindings);
+        obj_material_bindings[material_index].name =
+            obj_material.obj_material_name;
+        obj_material_bindings[material_index].material_id =
+            obj_material_id;
     }
+    for (size_t k = obj_material_count; k < binding_count; ++k) {
+        obj_material_bindings[k] = shared_materials[k - obj_material_count];
+    }
+
+    if (asset.has_primitive_mesh) {
+        nmo_object_id_t mesh_id = 0;
+        nmo_status_t status = nmo_object_edit_create(
+            edit,
+            &(nmo_object_create_desc_t){
+                .class_id = NMO_CID_MESH,
+                .name = mesh_name,
+                .type_guid = NMO_GUID_NULL,
+            },
+            &mesh_id);
+        if (status != NMO_OK) {
+            free(obj_material_bindings);
+            return status;
+        }
+        status = nmo_asset_edit_set_primitive_mesh(
+            edit,
+            mesh_id,
+            asset.primitive_mesh,
+            material_id);
+        if (status != NMO_OK) {
+            free(obj_material_bindings);
+            return status;
+        }
+        *out_mesh_id = mesh_id;
+        status = nmo_asset_edit_bind_entity_mesh(edit, object_id, mesh_id);
+        if (status != NMO_OK) {
+            free(obj_material_bindings);
+            return status;
+        }
+    }
+
+    if (asset.has_external_mesh) {
+        nmo_object_id_t mesh_id = 0;
+        nmo_status_t status = nmo_object_edit_create(
+            edit,
+            &(nmo_object_create_desc_t){
+                .class_id = NMO_CID_MESH,
+                .name = mesh_name,
+                .type_guid = NMO_GUID_NULL,
+            },
+            &mesh_id);
+        if (status != NMO_OK) {
+            free(obj_material_bindings);
+            return status;
+        }
+        status = nmo_asset_edit_set_obj_mesh_from_file(
+            edit,
+            mesh_id,
+            asset.external_mesh_path,
+            &(nmo_asset_mesh_import_options_t){
+                .default_material_id = material_id,
+                .materials = obj_material_bindings,
+                .material_count = binding_count,
+            });
+        if (status != NMO_OK) {
+            free(obj_material_bindings);
+            return asset_authoring_mesh_error(status, object.name, asset.external_mesh_path);
+        }
+        *out_mesh_id = mesh_id;
+        status = nmo_asset_edit_bind_entity_mesh(edit, object_id, mesh_id);
+        if (status != NMO_OK) {
+            free(obj_material_bindings);
+            return status;
+        }
+    }
+    free(obj_material_bindings);
 
     NMO_RETURN_OK();
 }

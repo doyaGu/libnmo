@@ -879,6 +879,42 @@ TEST(project_manifest_json, takes_camera_degrees_and_a_light_without_range)
     nmo_project_plan_destroy(plan);
 }
 
+/* mesh.of: the mesh of another object, by its name or id; not with a mesh of
+ * its own, nor with a material, which the mesh carries */
+TEST(project_manifest_json, parses_a_mesh_of_another_object)
+{
+    const char *json =
+        "{\"version\":1,\"document\":{\"name\":\"Gems\"},\"scenes\":[{\"name\":\"Level\","
+        "\"objects\":[{\"name\":\"Gem 1\",\"class\":\"CK3dEntity\",\"mesh\":{\"primitive\":\"cube\"}},"
+        "{\"name\":\"Gem 2\",\"class\":\"CK3dEntity\",\"mesh\":{\"of\":\"Gem 1\"}}]}]}";
+    nmo_project_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_manifest_json_read(json, strlen(json), &plan));
+    nmo_project_object_desc_t first = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_object(plan, 0u, &first));
+    nmo_project_asset_desc_t second = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_asset(plan, 1u, &second));
+    ASSERT_EQ(first.handle, second.mesh_of_handle);
+    ASSERT_FALSE(second.has_primitive_mesh);
+    nmo_project_plan_destroy(plan);
+
+    static const char *const refused[] = {
+        "{\"of\":\"Gem 1\",\"primitive\":\"cube\"}",
+        "{\"of\":\"Gem 1\"},\"material\":{\"color\":[1,0,0,1]}",
+        "{\"of\":\"No Such Gem\"}",
+    };
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        char bad[512];
+        snprintf(bad, sizeof(bad),
+                 "{\"version\":1,\"document\":{\"name\":\"Gems\"},\"scenes\":[{\"name\":\"Level\","
+                 "\"objects\":[{\"name\":\"Gem 1\",\"class\":\"CK3dEntity\",\"mesh\":{\"primitive\":\"cube\"}},"
+                 "{\"name\":\"Gem 2\",\"class\":\"CK3dEntity\",\"mesh\":%s}]}]}",
+                 refused[i]);
+        plan = NULL;
+        ASSERT_NE(NMO_OK, nmo_project_manifest_json_read(bad, strlen(bad), &plan));
+        ASSERT_NULL(plan);
+    }
+}
+
 /* 60 radians, or both units at once, is no field of view */
 TEST(project_manifest_json, rejects_a_field_of_view_out_of_range)
 {
@@ -1447,6 +1483,7 @@ REGISTER_TEST(project_manifest_json, parses_scene_script_template);
 REGISTER_TEST(project_manifest_json, parses_script_template_v2_names);
 REGISTER_TEST(project_manifest_json, takes_camera_degrees_and_a_light_without_range);
 REGISTER_TEST(project_manifest_json, rejects_a_field_of_view_out_of_range);
+REGISTER_TEST(project_manifest_json, parses_a_mesh_of_another_object);
 REGISTER_TEST(project_manifest_json, rejects_unknown_fields);
 REGISTER_TEST(project_manifest_json, rejects_unknown_transform_fields);
 REGISTER_TEST(project_manifest_json, parses_parent_by_prior_object_name);

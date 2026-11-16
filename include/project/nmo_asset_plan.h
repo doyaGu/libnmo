@@ -43,6 +43,8 @@ typedef struct nmo_project_material_render_flags {
 
 typedef struct nmo_project_asset_desc {
     uint32_t object_handle;
+    /* The object whose mesh this one uses (and so its materials), or 0 */
+    uint32_t mesh_of_handle;
     bool has_primitive_mesh;
     nmo_primitive_mesh_t primitive_mesh;
     bool has_external_mesh;
@@ -108,6 +110,13 @@ NMO_API nmo_status_t nmo_project_plan_set_primitive_mesh(
     nmo_project_plan_t *plan,
     uint32_t object_handle,
     nmo_primitive_mesh_t primitive);
+
+/* The object uses the mesh of object `of_object_handle`, as Virtools objects
+   share a mesh: one CKMesh, with its materials, for both. */
+NMO_API nmo_status_t nmo_project_plan_set_object_mesh_of(
+    nmo_project_plan_t *plan,
+    uint32_t object_handle,
+    uint32_t of_object_handle);
 
 NMO_API nmo_status_t nmo_project_plan_set_material_color(
     nmo_project_plan_t *plan,
