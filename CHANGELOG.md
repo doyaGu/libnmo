@@ -36,6 +36,11 @@ never tagged; the numbering restarted at 0.2.0.
   says how to give one.
 - Manifests: a camera takes `fov_deg` (degrees) or `fov` (radians), between 0 and 180
   degrees; a light's `range` is optional (CKLight's 5000).
+- The cube primitive has four corners a side: each side its own normal and the whole
+  texture, so it shades flat and takes a texture (its eight shared corners had neither).
+- `"mesh": {"of": "<object>"}` gives an object another's mesh, materials with it, as Virtools
+  objects share one (`nmo_project_plan_set_object_mesh_of()`); an object keeps a mesh of its
+  own otherwise, since a mesh modifier or an edit of a shared mesh changes every object on it.
 
 ### Fixed - Text Display colors
 
