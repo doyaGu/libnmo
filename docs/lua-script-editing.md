@@ -115,7 +115,7 @@ table), a step, or a port. Arguments that name a value take a Lua value.
 
 | Method                                   | Makes                                                     |
 |------------------------------------------|-----------------------------------------------------------|
-| `e:bb(graph, block, name, values, options)` | A building block in `graph`. `block` is a prototype name (`"Get Cell"`), a GUID, or a catalog entry; `name` defaults to the prototype's. `values` gives inputs a value or a source: `{ ["Row Index"] = 0, target = array_local }`. `options.no_defaults` leaves its inputs reading nothing (no local for each prototype default); `options.plain_settings` makes its settings plain locals, as most blocks of Ballance's files have them. A targetable block given no `target` acts on its script's owner, as one Virtools Dev makes does. |
+| `e:bb(graph, block, name, values, options)` | A building block in `graph`. `block` is a prototype name (`"Get Cell"`), a GUID, or a catalog entry; `name` defaults to the prototype's. `values` gives inputs a value or a source: `{ ["Row Index"] = 0, target = array_local }`. `options.no_defaults` leaves its inputs reading nothing (no local for each prototype default); `options.plain_settings` makes its settings plain locals, as most blocks of Ballance's files have them. A targetable block given no `target` acts on its script's owner, as one Virtools Dev makes does. A Message input a later step gives its message has no default to look up: a Send Message can be added to a file without the prototype's "OnClick". |
 | `e:graph(parent, name)`                  | An empty behavior graph in `parent` (a graph of the file or a new one), to which IOs, parameters, blocks, graphs, operations and links are then added. With an object that has scripts as `parent` (a level, a group, an entity ...), a new script of it; with `nil`, a script of no object, as a behavior file holds one. A new script has its `Start` input, `script.start`, which the engine activates when the script starts: link it to the first blocks. A script of an object joins the scenes the object is in, the level's own scene too, starting active. |
 | `e:io(graph, kind, name)`                | A behavior input or output (`"input"`, `"output"`) of a graph. |
 | `e:param(owner, type, name, value, kind)` | A local parameter of `owner` (a graph or block of the file, or a new graph), of type `type` (`"Integer"`, `"Float"`, a GUID), set to `value` when given. `kind` `"input"` or `"output"` makes a graph's input or output parameter instead, `"setting"` a local flagged as a setting, `"this"` a graph's "This" (no type: its script's owner). A Message or Attribute parameter given no value holds entry 0 of its manager, as CK starts one: whatever message or attribute has index 0 when the game runs, not "none"; give the name. |
@@ -159,7 +159,9 @@ ball_off.lua:15: Get Cell[1] has no input parameter Row (it has: Row Index, Colu
 
 Values are written as the type parses text: integers and floats as numbers, booleans as
 `true`/`false`, an object (a model object table, an array say) as `#id`, and a list of numbers
-as `x,y,z`.
+as values print, `(x, y, z)`: a color's channels go from 0 to 1, `{ 1, 0.85, 0.2, 1 }`, and a
+box is a list of two vectors. A text is parsed as the type reads it: a Keyboard Key from its
+name (`"Up"`, `"Space"`) or its scan code, a color in CK's bare `"255,216,50,255"` in bytes.
 
 An input a new block gets a value for has it in a local of the graph holding the block, named
 as the input, as Virtools Dev keeps it. Connecting such an input to something else removes that

@@ -26,6 +26,16 @@ never tagged; the numbering restarted at 0.2.0.
 - `m:object(name, class)` finds any object of the file by name.
 - `e:bb()` of a targetable block given no target acts on its script's owner, as `e:copy()`
   already made such blocks: the Target input `add_node` makes is dropped.
+- Values go in as they print. A Keyboard Key reads its name ("Up", "Space"; "1" is the key
+  1, as CK reads it) as well as its scan code, in every setter. Lua writes a list as
+  `(x, y, z)`, so a color is 0 to 1 as it prints and as manifests give it (CK's bare
+  "255,0,0,255" stays bytes), and a box is two vectors.
+- A message or attribute input that a later step of the plan gives a value has no default
+  to look up: a Send Message or Wait Message can be added to a file without "OnClick", and
+  no unused message is made. One no step gives a message is still rejected, and the error
+  says how to give one.
+- Manifests: a camera takes `fov_deg` (degrees) or `fov` (radians), between 0 and 180
+  degrees; a light's `range` is optional (CKLight's 5000).
 
 ### Fixed - Text Display colors
 
