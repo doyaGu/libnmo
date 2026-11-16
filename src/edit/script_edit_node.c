@@ -10,6 +10,7 @@
 #include "format/nmo_interface_chunk.h"
 
 #include "extension/nmo_behavior_registry.h"
+#include "type/nmo_param_guids.h"
 #include "edit/nmo_behavior_edit.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
@@ -414,6 +415,12 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
             }
             if (desc->default_value == NULL || (options != NULL && options->no_defaults)) {
                 continue;
+            }
+            if (options != NULL && options->given_inputs != NULL && i < options->given_input_count &&
+                options->given_inputs[i] &&
+                (nmo_guid_equals(desc->type_guid, CKPGUID_MESSAGE) ||
+                 nmo_guid_equals(desc->type_guid, CKPGUID_ATTRIBUTE))) {
+                continue; /* its value comes later: the default names nothing to find */
             }
             /* The default value, where Virtools Dev keeps it: a local of the
              * graph holding the block, named as the input. */

@@ -418,20 +418,39 @@ static nmo_status_t edit_apply_add_node(const edit_apply_env_t *env)
     NMO_RETURN_IF_ERROR(edit_apply_resolve_ref(
         env, op->data.add_node.parent_behavior_id, &op->data.add_node.parent_ref, &parent_id));
 
-    return nmo_script_edit_add_node_ex(
+    nmo_script_edit_add_node_options_t options = {
+        .manager_entry = op->data.add_node.has_options
+            ? op->data.add_node.options.manager_entry
+            : nmo_manager_entry_options_default(),
+        .no_defaults = op->data.add_node.has_options && op->data.add_node.options.no_defaults,
+        .plain_settings =
+            op->data.add_node.has_options && op->data.add_node.options.plain_settings,
+    };
+    /* the inputs later steps give a value: their defaults are not looked up */
+    const nmo_behavior_proto_t *proto = nmo_behavior_registry_find(
+        nmo_context_get_bb_registry(nmo_workspace_internal_context(nmo_script_edit_workspace(tx))),
+        op->data.add_node.bb_guid);
+    bool *given = NULL;
+    if (proto != NULL && proto->input_param_count > 0u) {
+        given = (bool *)calloc(proto->input_param_count, sizeof(*given));
+        if (given == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        for (uint32_t i = 0; i < proto->input_param_count; ++i) {
+            given[i] = edit_plan_gives_node_input(env->plan, env->op_index, proto, i);
+        }
+        options.given_inputs = given;
+        options.given_input_count = proto->input_param_count;
+    }
+    nmo_status_t status = nmo_script_edit_add_node_ex(
         tx,
         parent_id,
         op->data.add_node.bb_guid,
         op->data.add_node.name,
-        op->data.add_node.has_options
-            ? &(nmo_script_edit_add_node_options_t){
-                  .manager_entry =
-                      op->data.add_node.options.manager_entry,
-                  .no_defaults = op->data.add_node.options.no_defaults,
-                  .plain_settings = op->data.add_node.options.plain_settings,
-              }
-            : NULL,
+        &options,
         out_result_id);
+    free(given);
+    return status;
 }
 
 static nmo_status_t edit_apply_remove_node(const edit_apply_env_t *env)

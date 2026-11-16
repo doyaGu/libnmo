@@ -3303,6 +3303,68 @@ TEST(cli, script_run_new_script_runs_in_a_generated_level) {
     remove_if_exists(output_path);
 }
 
+/* Values go in as they print: a key by its name, a color from 0 to 1, a box as
+ * two vectors. A message block in a file with no messages takes the message a
+ * later step gives it; one no step gives a message is rejected, saying how. */
+TEST(cli, script_run_values_go_in_as_they_print) {
+    const char *manifest = "test_cli_script_run_values.json";
+    const char *script = "test_cli_script_run_values.lua";
+    const char *unset_script = "test_cli_script_run_values_unset.lua";
+    const char *level_path = "test_cli_script_run_values.cmo";
+    char args[4096];
+    FILE *file = fopen(manifest, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("{\"version\":1,\"document\":{\"name\":\"Values\"},\"scenes\":[{\"name\":\"Level\","
+          "\"objects\":[{\"name\":\"Box\",\"class\":\"CK3dEntity\"}]}]}", file);
+    fclose(file);
+    file = fopen(script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "local s = e:graph(e.model:object('Box'), 'Values')\n"
+          "e:set(e:param(s, 'Keyboard Key', 'Key'), 'Up')\n"
+          "e:set(e:param(s, 'Keyboard Key', 'Digit'), '1')\n"
+          "e:set(e:param(s, 'Color', 'Gold'), { 1, 0.85, 0.2, 1 })\n"
+          "e:set(e:param(s, 'Box', 'Bounds'), { { 0, 0, 0 }, { 1, 2, 3 } })\n"
+          "local send = e:bb(s, 'Send Message', nil, { Dest = e.model:object('Box') })\n"
+          "e:set(send:pin('Message'), 'Ping', { manager_entry = { policy = 'create_missing' } })\n"
+          "local m = e:commit()\n"
+          "for _, l in ipairs(m:find{ name = 'Values' }[1].locals) do print(l.name .. ' = ' .. l.text) end\n",
+          file);
+    fclose(file);
+    file = fopen(unset_script, "wb");
+    ASSERT_NOT_NULL(file);
+    fputs("local e = require('nmo._executor').edit()\n"
+          "e:bb(e:graph(e.model:object('Box'), 'Values'), 'Send Message')\n", file);
+    fclose(file);
+    remove_if_exists(level_path);
+    snprintf(args, sizeof(args), "patch apply --project \"%s\" -o \"%s\"", manifest, level_path);
+    cli_run_result_t result = run_cli_capture(args);
+    free(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+
+    snprintf(args, sizeof(args), "script run --dry-run \"%s\" \"%s\"", script, level_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_STR_CONTAINS(result.output, "Key = \"Up\" (200)\n");
+    ASSERT_STR_CONTAINS(result.output, "Digit = \"1\" (2)\n");
+    ASSERT_STR_CONTAINS(result.output, "Gold = (1, 0.85, 0.2, 1)\n");
+    ASSERT_STR_CONTAINS(result.output, "Bounds = ((0, 0, 0), (1, 2, 3))\n");
+    ASSERT_STR_CONTAINS(result.output, "Message = \"Ping\"\n");
+    free(result.output);
+
+    snprintf(args, sizeof(args), "script run --dry-run \"%s\" \"%s\"", unset_script, level_path);
+    result = run_cli_capture(args);
+    ASSERT_NOT_NULL(result.output);
+    ASSERT_TRUE(result.exit_code != NMO_CLI_EXIT_SUCCESS);
+    ASSERT_STR_CONTAINS(result.output, "give the input a message");
+    free(result.output);
+    remove(manifest);
+    remove(script);
+    remove(unset_script);
+    remove_if_exists(level_path);
+}
+
 /* A manifest's script template starts with its level: from its script's Start */
 TEST(cli, script_run_manifest_script_starts_with_its_level) {
     const char *manifest = "test_cli_script_run_template.json";
@@ -3391,5 +3453,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(cli, script_run_edit_api_literal_operation_inputs);
     REGISTER_TEST(cli, script_run_new_script_runs_in_a_generated_level);
     REGISTER_TEST(cli, script_run_manifest_script_starts_with_its_level);
+    REGISTER_TEST(cli, script_run_values_go_in_as_they_print);
 TEST_MAIN_END()
 

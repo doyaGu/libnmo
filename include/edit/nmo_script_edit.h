@@ -83,6 +83,11 @@ typedef struct nmo_script_edit_add_node_options {
     nmo_manager_entry_options_t manager_entry;
     bool no_defaults; /* no local holding each prototype default */
     bool plain_settings; /* settings without the setting flag */
+    /* Inputs something gives a value later (given_inputs[i] for input parameter i):
+       a message or attribute default of theirs gets no local, so it is never
+       looked up in its manager; NULL for none */
+    const bool *given_inputs;
+    uint32_t given_input_count;
 } nmo_script_edit_add_node_options_t;
 
 NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,

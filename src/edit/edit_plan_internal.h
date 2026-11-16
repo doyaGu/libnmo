@@ -9,6 +9,7 @@
 #include "edit/nmo_edit_plan.h"
 
 #include "edit_op_kind_internal.h"
+#include "extension/nmo_behavior_registry.h"
 
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
@@ -394,5 +395,13 @@ nmo_status_t edit_report_resolve_operation_handle(
     size_t operation_index,
     const char *handle_name,
     nmo_object_id_t *out_id);
+
+/* Whether a step after `node_op`, the step adding a block of `proto`, gives the
+ * block's input parameter `index` a value: sets it, connects it or copies one in.
+ * A default such an input would hold is never looked up. */
+bool edit_plan_gives_node_input(const nmo_edit_plan_t *plan,
+                                size_t node_op,
+                                const nmo_behavior_proto_t *proto,
+                                uint32_t index);
 
 #endif /* NMO_EDIT_PLAN_INTERNAL_H */

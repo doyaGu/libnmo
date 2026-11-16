@@ -1325,3 +1325,69 @@ nmo_status_t nmo_edit_plan_add_replace_bb(
     plan->count++;
     return NMO_OK;
 }
+
+/* Whether handle `handle_name` names input parameter `index` of a block of
+ * `proto`: by its position, or by its name (the first input of that name) */
+static bool edit_plan_handle_names_input(const char *handle_name,
+                                        const nmo_behavior_proto_t *proto,
+                                        uint32_t index)
+{
+    static const char *const prefixes[] = {"input_param", "input_param_source"};
+    for (size_t p = 0; p < sizeof(prefixes) / sizeof(prefixes[0]); ++p) {
+        size_t prefix_len = strlen(prefixes[p]);
+        if (handle_name == NULL || strncmp(handle_name, prefixes[p], prefix_len) != 0) {
+            continue;
+        }
+        if (handle_name[prefix_len] == '#') {
+            char *end = NULL;
+            unsigned long position = strtoul(handle_name + prefix_len + 1u, &end, 10);
+            if (end != NULL && *end == '\0' && position == (unsigned long)index + 1u) {
+                return true;
+            }
+            continue;
+        }
+        if (handle_name[prefix_len] != ':') {
+            continue;
+        }
+        const char *name = handle_name + prefix_len + 1u;
+        for (uint32_t i = 0; i < proto->input_param_count; ++i) {
+            const char *param_name = proto->input_params[i].name;
+            if (param_name != NULL && strcmp(param_name, name) == 0) {
+                return i == index;
+            }
+        }
+    }
+    return false;
+}
+
+/* Whether a step after `node_op`, the step adding a block of `proto`, gives the
+ * block's input parameter `index` a value: sets it, connects it or copies one in */
+bool edit_plan_gives_node_input(const nmo_edit_plan_t *plan,
+                                size_t node_op,
+                                const nmo_behavior_proto_t *proto,
+                                uint32_t index)
+{
+    size_t count = plan != NULL ? nmo_edit_plan_count(plan) : 0u;
+    for (size_t i = node_op + 1u; i < count; ++i) {
+        const nmo_edit_op_t *op = nmo_edit_plan_get(plan, i);
+        const nmo_edit_handle_ref_t *ref = NULL;
+        switch (op != NULL ? op->kind : (nmo_edit_op_kind_t)0) {
+        case NMO_EDIT_OP_SET_PARAMETER_VALUE:
+            ref = &op->data.set_value.parameter_ref;
+            break;
+        case NMO_EDIT_OP_CONNECT_PARAMETER:
+            ref = &op->data.connect_parameter.target_parameter_ref;
+            break;
+        case NMO_EDIT_OP_COPY_PARAMETER_VALUE:
+            ref = &op->data.copy_value.target_ref;
+            break;
+        default:
+            break;
+        }
+        if (ref != NULL && ref->has_ref && ref->operation_index == node_op &&
+            edit_plan_handle_names_input(ref->handle_name, proto, index)) {
+            return true;
+        }
+    }
+    return false;
+}

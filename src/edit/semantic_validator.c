@@ -1,6 +1,7 @@
 #include "edit/nmo_semantic_validator.h"
 
 #include "edit_op_kind_internal.h"
+#include "edit_plan_internal.h"
 
 #include "edit/nmo_behavior_edit.h"
 #include "extension/nmo_behavior_registry.h"
@@ -1931,6 +1932,8 @@ static nmo_status_t semantic_add_manager_guid_mismatch_risk(
 static nmo_status_t semantic_add_manager_default_risks(
     nmo_workspace_t *workspace,
     nmo_context_t *ctx,
+    const nmo_edit_plan_t *plan,
+    size_t op_index,
     nmo_behavior_semantic_risk_t **risks,
     size_t *risk_count,
     nmo_object_id_t parent_behavior_id,
@@ -1995,6 +1998,10 @@ static nmo_status_t semantic_add_manager_default_risks(
             !nmo_guid_equals(param->type_guid, CKPGUID_MESSAGE)) {
             continue;
         }
+        /* a default a later step replaces is never looked up */
+        if (edit_plan_gives_node_input(plan, op_index, proto, i)) {
+            continue;
+        }
         if (!semantic_message_manager_has_name(
                 workspace, param->default_value)) {
             NMO_RETURN_IF_ERROR(semantic_add_risk(
@@ -2002,7 +2009,9 @@ static nmo_status_t semantic_add_manager_default_risks(
                 risk_count,
                 NMO_BEHAVIOR_SEMANTIC_RISK_REJECT,
                 "message_entry_missing",
-                "Building-block default references a missing message manager entry",
+                "Building-block default references a missing message manager entry: "
+                "give the input a message, or let the default be made (manager_entry "
+                "policy create_missing)",
                 parent_behavior_id));
             return semantic_add_risk(
                 risks,
@@ -2349,6 +2358,8 @@ static nmo_status_t semantic_validate_add_node(const semantic_op_env_t *env)
     return semantic_add_manager_default_risks(
         workspace,
         ctx,
+        env->plan,
+        env->op_index,
         risks,
         risk_count,
         op->data.add_node.parent_behavior_id,
