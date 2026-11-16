@@ -828,11 +828,13 @@ local function value_text(v)
     elseif kind == "table" and v.id ~= nil then
         return "#" .. v.id -- an object (an array, an entity, ...)
     elseif kind == "table" then
+        -- as values print: "(1, 0, 0, 1)", a color's channels from 0 to 1, a box
+        -- "((0, 0, 0), (1, 1, 1))" (CK's bare "255,0,0,255" is a color in bytes)
         local parts = {}
         for i, n in ipairs(v) do
             parts[i] = value_text(n)
         end
-        return table.concat(parts, ",") -- a vector, a color, ...
+        return "(" .. table.concat(parts, ", ") .. ")" -- a vector, a color, ...
     end
     fail("cannot write " .. tostring(v) .. " as a parameter value")
 end
