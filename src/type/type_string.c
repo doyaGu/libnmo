@@ -10,6 +10,10 @@
 #include "core/nmo_error.h"
 #include "core/nmo_string.h"
 #include "core/nmo_color.h"
+#include "type/nmo_type_keyboard.h"
+#include "type/nmo_param_guids.h"
+
+#include <string.h>
 
 enum { NMO_TYPE_STRING_MAX_DEPTH = 6 };
 
@@ -65,6 +69,22 @@ nmo_status_t nmo_type_value_from_string(
     if (!type->vtable || !type->vtable->from_string) {
         NMO_RETURN_ERROR(NMO_ERR_NOT_IMPLEMENTED, NMO_SEVERITY_ERROR,
                          "Type has no from_string vtable handler");
+    }
+
+    /* A Keyboard Key reads the name its value is shown by ("Up", "Space", "1": the
+       key, as CKKeyStringFunc reads it), else a number, its scan code */
+    if (nmo_guid_equals(type->guid, CKPGUID_KEY) && type->size == sizeof(uint32_t)) {
+        uint32_t key = nmo_type_keyboard_key_from_name(string);
+        if (key != 0u) {
+            memcpy(value, &key, sizeof(key));
+            NMO_RETURN_OK();
+        }
+        if (type->vtable->from_string(value, type, registry, string) != NMO_OK) {
+            NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                             "\"%s\" is no key name (\"Up\", \"Space\", \"F1\") or scan code",
+                             string);
+        }
+        NMO_RETURN_OK();
     }
 
     return type->vtable->from_string(value, type, registry, string);
