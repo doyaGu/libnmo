@@ -1356,21 +1356,35 @@ static nmo_status_t manifest_parse_camera(
     float *out_near,
     float *out_far)
 {
-    static const char *const allowed[] = {"fov", "near", "far", "target", NULL};
+    static const char *const allowed[] = {"fov", "fov_deg", "near", "far", "target", NULL};
     NMO_RETURN_IF_ERROR(manifest_reject_unknown_fields(camera, "camera", allowed));
     if (!out_fov || !out_near || !out_far) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "camera output arguments are required");
     }
 
+    /* the angle in radians, as CKCamera keeps it, or in degrees, as rotations are */
     yyjson_val *fov = yyjson_obj_get(camera, "fov");
+    yyjson_val *fov_deg = yyjson_obj_get(camera, "fov_deg");
     yyjson_val *near_plane = yyjson_obj_get(camera, "near");
     yyjson_val *far_plane = yyjson_obj_get(camera, "far");
-    if (!yyjson_is_num(fov) || !yyjson_is_num(near_plane) || !yyjson_is_num(far_plane)) {
+    if ((fov != NULL) == (fov_deg != NULL) || !yyjson_is_num(fov != NULL ? fov : fov_deg) ||
+        !yyjson_is_num(near_plane) || !yyjson_is_num(far_plane)) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
-                         "manifest camera requires numeric fov, near, and far");
+                         "manifest camera requires numeric near, far, and one of fov "
+                         "(radians) or fov_deg (degrees)");
     }
-    *out_fov = (float)manifest_get_number(fov);
+    const double pi = 3.14159265358979323846;
+    double angle = fov != NULL ? manifest_get_number(fov)
+                               : manifest_get_number(fov_deg) * pi / 180.0;
+    if (!(angle > 0.0 && angle < pi)) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                         "manifest camera.%s %g is no field of view: it is between 0 and %s",
+                         fov != NULL ? "fov" : "fov_deg",
+                         manifest_get_number(fov != NULL ? fov : fov_deg),
+                         fov != NULL ? "pi (radians; fov_deg takes degrees)" : "180");
+    }
+    *out_fov = (float)angle;
     *out_near = (float)manifest_get_number(near_plane);
     *out_far = (float)manifest_get_number(far_plane);
     NMO_RETURN_OK();
@@ -1413,12 +1427,13 @@ static nmo_status_t manifest_parse_light(
     yyjson_val *diffuse = yyjson_obj_get(light, "diffuse");
     yyjson_val *range = yyjson_obj_get(light, "range");
     yyjson_val *type = yyjson_obj_get(light, "type");
-    if (!diffuse || !yyjson_is_num(range) || !yyjson_is_str(type)) {
+    if (!diffuse || (range != NULL && !yyjson_is_num(range)) || !yyjson_is_str(type)) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
-                         "manifest light requires diffuse, range, and type");
+                         "manifest light requires diffuse and type (range is a number)");
     }
     NMO_RETURN_IF_ERROR(manifest_parse_vec4(diffuse, "light.diffuse", out_diffuse));
-    *out_range = (float)manifest_get_number(range);
+    /* CKLight's own range when none is given (a directional light has no use for one) */
+    *out_range = range != NULL ? (float)manifest_get_number(range) : 5000.0f;
     NMO_RETURN_IF_ERROR(manifest_parse_light_type(yyjson_get_str(type), out_type));
     NMO_RETURN_OK();
 }

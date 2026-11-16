@@ -857,6 +857,48 @@ TEST(project_manifest_json, parses_script_template_v2_names)
     nmo_project_plan_destroy(plan);
 }
 
+/* A field of view in degrees, as rotations are, or in radians, as CKCamera keeps it;
+ * no light needs a range */
+TEST(project_manifest_json, takes_camera_degrees_and_a_light_without_range)
+{
+    const char *json =
+        "{\"version\":1,\"document\":{\"name\":\"Units\"},\"scenes\":[{\"name\":\"Level\","
+        "\"objects\":[{\"name\":\"Camera\",\"class\":\"CKCamera\","
+        "\"camera\":{\"fov_deg\":90,\"near\":1,\"far\":100}},"
+        "{\"name\":\"Sun\",\"class\":\"CKLight\","
+        "\"light\":{\"type\":\"directional\",\"diffuse\":[1,1,1,1]}}]}]}";
+    nmo_project_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_project_manifest_json_read(json, strlen(json), &plan));
+    nmo_project_object_desc_t camera = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_object(plan, 0u, &camera));
+    ASSERT_FLOAT_EQ(1.5707963f, camera.camera_fov, 0.0001f);
+    nmo_project_object_desc_t sun = {0};
+    ASSERT_EQ(NMO_OK, nmo_project_plan_get_object(plan, 1u, &sun));
+    ASSERT_TRUE(sun.has_light);
+    ASSERT_FLOAT_EQ(5000.0f, sun.light_range, 0.0f); /* CKLight's own */
+    nmo_project_plan_destroy(plan);
+}
+
+/* 60 radians, or both units at once, is no field of view */
+TEST(project_manifest_json, rejects_a_field_of_view_out_of_range)
+{
+    static const char *const cameras[] = {
+        "\"fov\":60,\"near\":1,\"far\":100",
+        "\"fov_deg\":180,\"near\":1,\"far\":100",
+        "\"fov\":1,\"fov_deg\":60,\"near\":1,\"far\":100",
+    };
+    for (size_t i = 0; i < sizeof(cameras) / sizeof(cameras[0]); i++) {
+        char json[512];
+        snprintf(json, sizeof(json),
+                 "{\"version\":1,\"document\":{\"name\":\"Units\"},\"scenes\":[{\"name\":\"Level\","
+                 "\"objects\":[{\"name\":\"Camera\",\"class\":\"CKCamera\",\"camera\":{%s}}]}]}",
+                 cameras[i]);
+        nmo_project_plan_t *plan = NULL;
+        ASSERT_NE(NMO_OK, nmo_project_manifest_json_read(json, strlen(json), &plan));
+        ASSERT_NULL(plan);
+    }
+}
+
 TEST(project_manifest_json, rejects_unknown_fields)
 {
     const char *json =
@@ -1403,6 +1445,8 @@ REGISTER_TEST(project_manifest_json, maps_fields_and_scripts_to_project_plan);
 REGISTER_TEST(project_manifest_json, parses_script_template);
 REGISTER_TEST(project_manifest_json, parses_scene_script_template);
 REGISTER_TEST(project_manifest_json, parses_script_template_v2_names);
+REGISTER_TEST(project_manifest_json, takes_camera_degrees_and_a_light_without_range);
+REGISTER_TEST(project_manifest_json, rejects_a_field_of_view_out_of_range);
 REGISTER_TEST(project_manifest_json, rejects_unknown_fields);
 REGISTER_TEST(project_manifest_json, rejects_unknown_transform_fields);
 REGISTER_TEST(project_manifest_json, parses_parent_by_prior_object_name);
