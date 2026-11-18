@@ -33,6 +33,7 @@ set(NMO_ENGINE_SOURCES
     core/grid.c
     core/kinematic.c
     core/keyed_animation.c
+    core/lifecycle.c
     core/morph.c
     core/media.c
     core/movie.c

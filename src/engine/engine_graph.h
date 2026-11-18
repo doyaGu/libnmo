@@ -73,6 +73,7 @@ typedef struct eng_block_entry {
     void *callback_arg;
 } eng_block_entry_t;
 
+void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message);
 uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count);
 
 typedef struct eng_node {

@@ -284,6 +284,37 @@ TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_ne
     fixture_end(&f);
 }
 
+TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag)
+{
+    for (unsigned mode = 0; mode < 3; mode++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        place(&f, f.owner_id, 7, 0);
+        nmo_chunk_t *ic = NULL;
+        save_entity_ic(&f, f.owner_id, 3, 0, true, &ic);
+        const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+        nmo_chunk_t *ics[] = {ic, NULL};
+        uint32_t flags = CK_SCENEOBJECT_START_ACTIVATE | (mode == 1 ? 0 : CK_SCENEOBJECT_START_RESET);
+        install_scene_with_flags(&f, ids, ics, 2, NULL, flags);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+        float world[16];
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
+        world[12] = 9;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, world, true));
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, f.owner_id, false));
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_object_ex(f.engine, f.owner_id, true, mode != 0));
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
+        ASSERT_FLOAT_EQ(mode == 2 ? 3 : 9, world[12], 0);
+        world[12] = 11;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, world, true));
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_object_ex(f.engine, f.owner_id, true, true));
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
+        ASSERT_FLOAT_EQ(11, world[12], 0); /* already active: no additional reset */
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_scene, attach_copy_respects_destination_membership_with_both_activation_options)
 {
     for (unsigned mode = 0; mode < 4; mode++) {
@@ -527,6 +558,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner);
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
+    REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);
     REGISTER_TEST(engine_scene, attach_copy_respects_destination_membership_with_both_activation_options);
 REGISTER_TEST(engine_scene, launch_and_restore_use_the_saved_initial_value);
 REGISTER_TEST(engine_scene, partial_initial_value_keeps_unsaved_transform_members);

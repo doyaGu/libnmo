@@ -181,6 +181,13 @@ NMO_API void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, 
  */
 NMO_API nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode);
 
+/** Pause/resume an already started engine. Transitions notify behavior callbacks;
+ * repeated calls do not notify again. Paused step calls leave frame state intact.
+ * These do not implement CKContext Reset or noncurrent-scene operations. */
+NMO_API nmo_status_t nmo_engine_pause(nmo_engine_t *engine);
+NMO_API nmo_status_t nmo_engine_play(nmo_engine_t *engine);
+NMO_API bool nmo_engine_is_playing(const nmo_engine_t *engine);
+
 /**
  * Activate or deactivate script `script_id` from the next frame on, as
  * CKScene::ActivateScript does; a reset clears its graph and activates its
@@ -201,6 +208,10 @@ NMO_API nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine,
 NMO_API nmo_status_t nmo_engine_activate_object(nmo_engine_t *engine,
                                                 nmo_object_id_t object_id,
                                                 bool active);
+/** As above, additionally restoring the scene initial condition on an inactive
+ * to active transition when reset and the descriptor's START_RESET are set. */
+NMO_API nmo_status_t nmo_engine_activate_object_ex(nmo_engine_t *engine,
+    nmo_object_id_t object_id, bool active, bool reset);
 NMO_API bool nmo_engine_object_is_active(const nmo_engine_t *engine, nmo_object_id_t object_id);
 
 /* ---- Loading files ----

@@ -268,6 +268,8 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     eng_sort_listed(engine);
     eng_warn_new_scene(engine);
     eng_midi_play(engine); /* MidiManager::OnCKPlay */
+    engine->playing = true;
+    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESUME);
     return NMO_OK;
 }
 
@@ -397,15 +399,28 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
     return NMO_OK;
 }
 
-nmo_status_t nmo_engine_activate_object(nmo_engine_t *engine, nmo_object_id_t object_id,
-                                        bool active)
+nmo_status_t nmo_engine_activate_object_ex(nmo_engine_t *engine, nmo_object_id_t object_id,
+                                          bool active, bool reset)
 {
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (!eng_in_scene(engine, object_id)) return NMO_OK;
+    if (eng_map_get(&engine->destroyed, object_id) >= 0) return NMO_ERR_NOT_FOUND;
+    eng_scene_entry_t key = {.id = object_id};
+    eng_scene_entry_t *desc = engine->scene_entry_count > 0
+        ? bsearch(&key, engine->scene_entries, engine->scene_entry_count,
+                  sizeof(*engine->scene_entries), eng_scene_entry_compare) : NULL;
+    bool was_active = desc != NULL ? (desc->flags & CK_SCENEOBJECT_ACTIVE) != 0
+                                   : nmo_engine_object_is_active(engine, object_id);
+    if (desc != NULL) desc->flags = active ? desc->flags | CK_SCENEOBJECT_ACTIVE
+                                         : desc->flags & ~(uint32_t)CK_SCENEOBJECT_ACTIVE;
     int32_t entity = eng_entity_index(engine,object_id);
     if (entity >= 0) engine->entities.data[entity].scene_active = active;
+    if (active && !was_active && reset && desc != NULL &&
+        (desc->flags & CK_SCENEOBJECT_START_RESET) != 0 && desc->has_ic) {
+        eng_restore_ic(engine, object_id);
+    }
     int32_t index = eng_map_get(&engine->object_map, object_id);
     if (index < 0) {
         return NMO_OK; /* An entity without scripts still has scene activity. */
@@ -423,6 +438,11 @@ nmo_status_t nmo_engine_activate_object(nmo_engine_t *engine, nmo_object_id_t ob
         }
     }
     return NMO_OK;
+}
+
+nmo_status_t nmo_engine_activate_object(nmo_engine_t *engine, nmo_object_id_t object_id, bool active)
+{
+    return nmo_engine_activate_object_ex(engine, object_id, active, false);
 }
 
 bool nmo_engine_object_is_active(const nmo_engine_t *engine, nmo_object_id_t object_id)
@@ -678,6 +698,7 @@ nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
     if (!engine->started) {
         return NMO_ERR_INVALID_STATE;
     }
+    if (!engine->playing) return NMO_OK;
     if (engine->failed) {
         return NMO_ERR_VALIDATION_FAILED;
     }

@@ -534,6 +534,13 @@ static int observe_lifecycle(nmo_engine_block_t *block, uint32_t message)
     return message == NMO_ENGINE_MSG_SETTINGSEDITED ? 123 : NMO_ENGINE_BR_OK;
 }
 
+static int keep_running(nmo_engine_block_t *block)
+{
+    lifecycle_log_t *log = nmo_engine_block_user_data(block);
+    log->calls++;
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
 TEST(engine, callback_mask_argument_and_settings_notification_are_independent)
 {
     engine_fixture_t f;
@@ -565,6 +572,41 @@ TEST(engine, callback_mask_argument_and_settings_notification_are_independent)
     ASSERT_EQ(1u, log.messages[NMO_ENGINE_MSG_RESET]);
     ASSERT_EQ(0u, log.messages[NMO_ENGINE_MSG_RESUME]);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_configure_block_callback(f.engine, GUID_NOP, 0, NULL));
+    fixture_end(&f);
+}
+
+TEST(engine, pause_resume_are_idempotent_and_preserve_pending_behavior_state)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t child = fixture_block(&f, GUID_NOP, "Running");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, child, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    lifecycle_log_t log = {0};
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Running",
+        .function = keep_running, .callback = observe_lifecycle, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_pause(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_is_playing(f.engine));
+    ASSERT_EQ(1u, log.messages[NMO_ENGINE_MSG_RESUME]);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, log.calls);
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+    ASSERT_EQ(1u, log.messages[NMO_ENGINE_MSG_PAUSE]);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 500));
+    ASSERT_EQ(1u, log.calls);
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
+    ASSERT_FLOAT_EQ(16, nmo_engine_time(f.engine), 0);
+    ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, child));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_EQ(2u, log.messages[NMO_ENGINE_MSG_RESUME]);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 4));
+    ASSERT_EQ(2u, log.calls);
+    ASSERT_FLOAT_EQ(20, nmo_engine_time(f.engine), 0);
     fixture_end(&f);
 }
 
@@ -969,6 +1011,7 @@ REGISTER_TEST(engine, graph_role_with_function_mode_calls_the_registered_functio
 REGISTER_TEST(engine, deep_graphs_keep_every_descendant_and_ancestor_relationship);
 REGISTER_TEST(engine, registered_null_function_preserves_activation_on_error);
 REGISTER_TEST(engine, callback_mask_argument_and_settings_notification_are_independent);
+REGISTER_TEST(engine, pause_resume_are_idempotent_and_preserve_pending_behavior_state);
 REGISTER_TEST(engine, iteration_limit_stops_an_infinite_loop);
 REGISTER_TEST(engine, saved_iteration_budget_and_explicit_override_keep_the_exact_boundary);
 REGISTER_TEST(engine, destroyed_children_leave_the_schedule_and_destroyed_scripts_cannot_reactivate);
