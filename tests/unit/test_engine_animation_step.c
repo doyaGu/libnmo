@@ -221,9 +221,15 @@ TEST(engine_animation_step, global_keyed_sampling_resets_each_character_with_chi
     nmo_object_id_t a = channel(&g.f,"First Body Channel",bodies[0]), b = channel(&g.f,"Second Body Channel",bodies[1]);
     const nmo_object_id_t channels[] = {a,0,b,a,g.animation};
     nmo_object_id_t keyed = group(&g.f,channels,COUNT(channels)); ASSERT_TRUE(keyed != 0);
+    /* Enable before startup: a later deactivation must be a remove request,
+       not a same-frame add/remove pair whose accumulated request is zero. */
+    for (size_t i = 0; i < 2; i++) {
+        nmo_character_state_t *state = fixture_state(&g.f,actors[i]);
+        state->base.entity_flags |= CK_3DENTITY_CHARACTERDOPROCESS;
+    }
     fixture_input_int(&g.f,BLOCK_PIN(&g.f,g.block,0),(int32_t)keyed); commit(&g);
     for (size_t i = 0; i < 2; i++) {
-        ASSERT_TRUE(eng_character_set_automatic(g.f.engine,actors[i],true));
+        ASSERT_TRUE(eng_character_automatic(g.f.engine,actors[i]));
         /* Observe the manual pose before a later automatic root-motion pass. */
         ASSERT_EQ(NMO_OK,nmo_engine_activate_object(g.f.engine,actors[i],false));
     }

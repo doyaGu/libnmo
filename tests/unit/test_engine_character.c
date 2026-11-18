@@ -2,6 +2,7 @@
 #include "../../src/engine/engine_animation.h"
 #include "../../src/engine/engine_transform.h"
 #include "../../src/engine/engine_character.h"
+#include "../../src/engine/engine_internal.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_curve_schemas.h"
 #include "core/nmo_utils.h"
@@ -354,6 +355,75 @@ TEST(engine_character, automatic_scriptless_characters_run_each_frame_and_respec
     ASSERT_EQ(NMO_OK,nmo_engine_activate_object(f.engine,actor,true));
     ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,1));
     ASSERT_FLOAT_EQ(6,frame(f.engine,a),0);
+    fixture_end(&f);
+}
+
+TEST(engine_character, idle_characters_stay_in_the_behavior_manager)
+{
+    for (int is_character = 0; is_character < 2; is_character++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        if (is_character) {
+            nmo_object_id_t body;
+            f.owner_id = character(&f, &body);
+            nmo_character_state_t *state = fixture_state(&f, f.owner_id);
+            state->base.entity_flags &= ~(uint32_t)CK_3DENTITY_CHARACTERDOPROCESS;
+        }
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t nop = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Nop");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, nop, 0), 0);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        for (int step = 0; step < 3; step++) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        }
+        int32_t owner = eng_map_get(&f.engine->object_map, f.owner_id);
+        ASSERT_TRUE(owner >= 0);
+        ASSERT_EQ(is_character != 0, f.engine->objects.data[owner].listed);
+        ASSERT_EQ(1u, runs(&f, nop));
+        fixture_end(&f);
+    }
+}
+
+static int deactivate_character(nmo_engine_block_t *block)
+{
+    nmo_object_id_t actor = *(nmo_object_id_t *)nmo_engine_block_user_data(block);
+    nmo_engine_block_activate_input(block, 0, false);
+    nmo_engine_activate_object(nmo_engine_block_engine(block), actor, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_character, same_frame_deactivation_applies_after_listed_automatic_processing)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body, actor = character(&f, &body);
+    nmo_object_id_t animation = clip(&f, "Animation", actor, body, 10, 0, 10);
+    nmo_character_state_t *state = fixture_state(&f, actor);
+    state->base.entity_flags |= CK_3DENTITY_CHARACTERDOPROCESS;
+    state->active_animation = nmo_ref_from_id(animation);
+    nmo_beobject_state_t *owner = fixture_state(&f, f.owner_id);
+    owner->priority = 10;
+    f.script_id = fixture_add_script(&f, "Stop Actor", &f.script_in);
+    fixture_begin_edit(&f);
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    nmo_object_id_t stop = fixture_block(&f, guid, "Stop");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, stop, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    const nmo_engine_block_desc_t desc = {
+        .guid = guid, .name = "Stop", .function = deactivate_character, .user_data = &actor,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 2));
+    ASSERT_FALSE(nmo_engine_object_is_active(f.engine, actor));
+    ASSERT_FLOAT_EQ(2, frame(f.engine, animation), 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 3));
+    ASSERT_FLOAT_EQ(2, frame(f.engine, animation), 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, actor, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_FLOAT_EQ(3, frame(f.engine, animation), 0);
     fixture_end(&f);
 }
 
@@ -1881,6 +1951,8 @@ REGISTER_TEST(engine_character, queued_self_is_consumed_once_and_reverse_playbac
 REGISTER_TEST(engine_character, queued_entry_promotes_without_advancing_and_immediate_switch_preserves_world_position);
 REGISTER_TEST(engine_character, terminal_yaw_is_transferred_after_motion_in_the_old_world_basis);
 REGISTER_TEST(engine_character, automatic_scriptless_characters_run_each_frame_and_respect_object_activity);
+REGISTER_TEST(engine_character, idle_characters_stay_in_the_behavior_manager);
+REGISTER_TEST(engine_character, same_frame_deactivation_applies_after_listed_automatic_processing);
 REGISTER_TEST(engine_character, automatic_processing_precedes_the_characters_own_script);
 REGISTER_TEST(engine_character, copied_characters_remap_the_live_primary_and_keep_independent_clocks);
 REGISTER_TEST(engine_character, secondary_one_shots_hold_exact_endpoints_and_expire_without_a_forward_terminal_sample);

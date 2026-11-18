@@ -9,6 +9,7 @@
 
 #include "../engine_internal.h"
 
+#include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
 
 #include <stdlib.h>
@@ -481,7 +482,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
             engine->profile.frame.active_objects_executed++; /* CKBeObject::ExecuteBehaviors */
         }
         nmo_object_id_t owner = engine->objects.data[object_index].id;
-        if (engine->objects.data[object_index].active && eng_character_automatic(engine, owner)) {
+        if (eng_character_automatic(engine, owner)) {
             status = eng_character_process(engine, owner, engine->delta);
             if (status != NMO_OK) return status;
             executed = true;
@@ -498,7 +499,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
                 }
             }
         }
-        if (!executed) {
+        if (!executed && eng_object_class(engine, owner) != NMO_CID_CHARACTER) {
             eng_object_next_frame(engine, object_index, -1);
         }
     }
