@@ -396,6 +396,16 @@ void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id)
     }
 }
 
+void eng_remove_ic(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    int32_t index = eng_map_get(&engine->ics.map, id);
+    if (index >= 0) {
+        eng_ic_t *ic = &engine->ics.list.data[index];
+        eng_release_ic(ic);
+        memset(ic, 0, sizeof(*ic));
+    }
+}
+
 /* CKReadObjectState of a saved state (an IC, or Save State's) onto object `id` */
 static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_ic_t *ic)
 {
@@ -472,7 +482,7 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
 void eng_restore_ic(nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t index = eng_in_scene(engine, id) ? eng_map_get(&engine->ics.map, id) : -1;
-    if (index >= 0) {
+    if (index >= 0 && engine->ics.list.data[index].id == id) {
         eng_ic_t ic = engine->ics.list.data[index]; /* applying may store others */
         eng_apply_state(engine, id, &ic);
     }

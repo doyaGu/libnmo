@@ -304,6 +304,46 @@ TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_ne
     fixture_end(&f);
 }
 
+TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t in_scene = f.owner_id;
+    f.owner_id = fixture_create(&f, NMO_CID_3DENTITY, "Outside");
+    nmo_object_id_t outside = f.owner_id;
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    nmo_behavior_state_t *script = fixture_state(&f, f.script_id);
+    script->has_single_activity = true;
+    script->single_activity_flags = CK_SCENEOBJECT_START_DEACTIVATE | CK_SCENEOBJECT_START_RESET |
+                                    CK_SCENEOBJECT_INTERNAL_IC;
+    const nmo_object_id_t ids[] = {in_scene};
+    nmo_chunk_t *ics[] = {NULL};
+    install_scene(&f, ids, ics, 1, NULL);
+    fixture_begin_edit(&f);
+    nmo_object_id_t local = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   CKPGUID_INT, "Value", &local));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    int32_t value = 3;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, sizeof(value)));
+    ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, in_scene));
+    ASSERT_TRUE(eng_in_scene(f.engine, f.script_id));
+    ASSERT_FALSE(nmo_engine_parent_script_is_active(f.engine, f.script_id));
+    value = 9;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, sizeof(value)));
+    eng_launch_level_scene(f.engine, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    read_value(&f, local, &value, sizeof(value));
+    ASSERT_EQ(3, value);
+
+    ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, outside));
+    ASSERT_FALSE(eng_in_scene(f.engine, f.script_id));
+    int32_t saved = eng_map_get(&f.engine->ics.map, f.script_id);
+    ASSERT_TRUE(saved < 0 || f.engine->ics.list.data[saved].id == 0);
+    fixture_end(&f);
+}
+
 TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag)
 {
     for (unsigned mode = 0; mode < 3; mode++) {
@@ -648,6 +688,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner);
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
+    REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);
     REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);
     REGISTER_TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts);
     REGISTER_TEST(engine_scene, attach_copy_respects_template_and_destination_membership);

@@ -469,6 +469,29 @@ static void scene_transfer(CKContext *c) {
     c->GetBehaviorManager()->Execute(16); require(calls[child->GetID()] == 1, "new scene relaunch");
 }
 
+static void inherited_script_ic(CKContext *c) {
+    auto x = scene(c);
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *local = root->CreateLocalParameter(const_cast<char *>("Value"), CKPGUID_INT);
+    require(local != nullptr, "initial local");
+    CKStateChunk *activity = CreateCKStateChunk(CKCID_BEHAVIOR, nullptr);
+    activity->StartWrite();
+    activity->WriteIdentifier(CK_STATESAVE_BEHAVIORSINGLEACTIVITY);
+    activity->WriteDword(CK_SCENEOBJECT_START_DEACTIVATE | CK_SCENEOBJECT_START_RESET |
+                         CK_SCENEOBJECT_INTERNAL_IC);
+    activity->CloseChunk();
+    require(root->Load(activity, nullptr) == CK_OK, "register saved activity");
+    delete activity;
+    int value = 3; local->SetValue(&value);
+    require(x.owner->AddScript(root) == CK_OK && root->IsInScene(x.scene) &&
+            !root->IsActiveInCurrentScene(), "joins with inherited inactive descriptor");
+    require(x.scene->GetObjectInitialValue(root) != nullptr, "initial value captured");
+    value = 9; local->SetValue(&value);
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    local->GetValue(&value); require(value == 3, "launch restores captured local");
+    require(x.owner->RemoveScript(root->GetID()) == root && !root->IsInScene(x.scene) &&
+            x.scene->GetObjectInitialValue(root) == nullptr, "remove releases the descriptor's IC");
+}
 static CK_ID deferred_child_id;
 static int delete_later(const CKBehaviorContext &ctx) {
     nop(ctx); ctx.Behavior->ActivateOutput(0);
@@ -564,7 +587,8 @@ int main() {
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
         {"context_reset_then_play", context_reset_then_play},
-        {"scene_transfer", scene_transfer}, {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
+        {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
+        {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
     };
     unsigned failed = 0;
     for (const auto &test : cases) {

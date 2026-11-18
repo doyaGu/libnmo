@@ -98,6 +98,7 @@ int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t o
 /* core/scene.c */
 /* CKScene::SetObjectInitialValue: what the engine models of the object */
 void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_remove_ic(nmo_engine_t *engine, nmo_object_id_t id);
 /* Decode the object's non-file initial value without changing the document. */
 nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, struct nmo_chunk *chunk);
 /* CKReadObjectState of the object's initial value in the level scene, when it is in it and has one */

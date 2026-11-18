@@ -608,7 +608,10 @@ void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id)
     for (size_t i = 0; i < engine->scene_entry_count; i++) {
         if (engine->scene_entries[i].id != id) engine->scene_entries[kept++] = engine->scene_entries[i];
     }
+    if (kept != engine->scene_entry_count) eng_remove_ic(engine, id);
     engine->scene_entry_count = kept;
+    int32_t node = eng_map_get(&engine->node_map, id);
+    if (node >= 0 && engine->has_level_scene) engine->nodes.data[node].scene_active = false;
 }
 
 /* CKLevel::AddObject: the object is in the level scene from now on. */
