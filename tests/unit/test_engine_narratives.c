@@ -307,6 +307,43 @@ TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tr
     }
 }
 
+TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_rollback)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t receiver = fixture_create(&f, NMO_CID_BEOBJECT, "Receiver");
+    nmo_object_id_t myself = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "This");
+    nmo_parameterlocal_state_t *local = fixture_state(&f, myself);
+    local->is_myself = 1;
+    nmo_behavior_state_t *script = fixture_state(&f, f.script_id);
+    ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&script->local_parameters, myself, NULL));
+    nmo_object_id_t child = fixture_block(&f, GUID_NOP, "Child");
+    fixture_commit_bare(&f, NULL);
+    owner_callback_log_t log = {.next_owner = receiver, .reject_node = child,
+        .reject_message = NMO_ENGINE_MSG_ATTACH};
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Owner Observer",
+        .callback = observe_owner_change, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    int32_t root = eng_map_get(&f.engine->node_map, f.script_id);
+    int32_t param = eng_map_get(&f.engine->param_map, myself);
+    ASSERT_TRUE(root >= 0 && param >= 0);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_3DENTITY, f.engine->params.data[param].type));
+
+    ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, eng_set_behavior_owner(f.engine, root, receiver));
+    ASSERT_EQ(f.owner_id, f.engine->nodes.data[root].owner);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_BEOBJECT, f.engine->params.data[param].type));
+    nmo_object_id_t value = 0;
+    read_value(&f, myself, &value, sizeof(value));
+    ASSERT_EQ(receiver, value);
+
+    ASSERT_EQ(NMO_ENGINE_BR_OK, eng_set_behavior_owner(f.engine, root, 0));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_BEOBJECT, f.engine->params.data[param].type));
+    read_value(&f, myself, &value, sizeof(value));
+    ASSERT_EQ(0u, value);
+    fixture_end(&f);
+}
+
 static int log_script_order(nmo_engine_block_t *block)
 {
     script_order_log_t *log = nmo_engine_block_user_data(block);
@@ -481,6 +518,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_narratives, object_rename_and_attach_script);
     REGISTER_TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used);
     REGISTER_TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tree);
+    REGISTER_TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_rollback);
     REGISTER_TEST(engine_narratives, attaching_sorts_by_priority_and_preserves_equal_order);
     REGISTER_TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is_rejected);
     REGISTER_TEST(engine_narratives, launch_scene_resets_the_level_scene_and_objects_leave_it);

@@ -953,7 +953,9 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
      * after remapping their references. The callback cannot veto the copy. */
     for (size_t i = 0; i < n; i++) {
         int32_t index = eng_map_get(&engine->node_map, copies[i]);
-        if (index >= 0 && engine->nodes.data[index].owner != 0 &&
+        if (index < 0) continue;
+        eng_update_myself(engine, index);
+        if (engine->nodes.data[index].owner != 0 &&
             (engine->nodes.data[index].flags & CKBEHAVIOR_BUILDINGBLOCK) != 0) {
             eng_block_callback(engine, index, NMO_ENGINE_MSG_ATTACH);
         }

@@ -6,14 +6,28 @@
 #include "type/nmo_type_query.h"
 #include <string.h>
 
-static void update_myself(nmo_engine_t *engine, int32_t node)
+void eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t owner)
 {
-    for (size_t i = 0; i < engine->params.count; i++) {
-        eng_param_t *param = &engine->params.data[i];
-        if (!param->myself || param->myself_of != engine->nodes.data[node].id) continue;
-        if (param->size < sizeof(uint32_t) && !eng_param_resize(param, sizeof(uint32_t))) continue;
-        uint32_t owner = engine->nodes.data[node].owner;
-        memcpy(param->data, &owner, sizeof(owner));
+    const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(
+        engine->types, eng_object_class(engine, owner));
+    if (type == NULL) {
+        type = nmo_type_registry_find_by_guid(engine->types, CKPGUID_BEOBJECT);
+    }
+    if (!eng_param_resize(param, sizeof(uint32_t))) return;
+    param->type = type != NULL ? type->guid : CKPGUID_BEOBJECT;
+    param->type_desc = type;
+    uint32_t value = owner;
+    memcpy(param->data, &value, sizeof(value));
+}
+
+void eng_update_myself(nmo_engine_t *engine, int32_t index)
+{
+    const eng_node_t *node = &engine->nodes.data[index];
+    for (uint32_t i = 0; i < node->local_count; ++i) {
+        int32_t local = *eng_index(engine, node->first_local + i);
+        if (local >= 0 && engine->params.data[local].myself) {
+            eng_set_myself(engine, &engine->params.data[local], node->owner);
+        }
     }
 }
 
@@ -40,7 +54,7 @@ int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t o
         if (previous != 0) eng_block_callback(engine, node, NMO_ENGINE_MSG_ATTACH);
         return result;
     }
-    update_myself(engine, node);
+    eng_update_myself(engine, node);
     result = set_children_owner(engine, node, owner);
     if (result != NMO_ENGINE_BR_OK) {
         if (owner != 0) eng_block_callback(engine, node, NMO_ENGINE_MSG_DETACH);

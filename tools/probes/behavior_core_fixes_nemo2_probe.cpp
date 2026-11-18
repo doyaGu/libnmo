@@ -312,6 +312,27 @@ static void owner_rollback(CKContext *c) {
         a->SetCallbackFunction(nullptr); if (b) b->SetCallbackFunction(nullptr);
     }
 }
+static void myself_partial_rollback(CKContext *c) {
+    NativeLog log;
+    auto *owner = static_cast<CKBeObject *>(c->CreateObject(CKCID_3DENTITY));
+    auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *root = graph(c); auto *child = block(c); connect(c, root, child);
+    auto *local = root->CreateLocalParameter(const_cast<char *>("This"), CKPGUID_BEOBJECT);
+    require(local != nullptr, "Myself local");
+    local->SetAsMyselfParameter(TRUE);
+    require(root->SetOwner(owner, TRUE) == CK_OK, "initial owner");
+    require(local->GetGUID() == CKPGUID_3DENTITY && local->GetValueObject() == owner, "initial Myself");
+    log.reject = child->GetID(); log.destination = destination->GetID();
+    log.reject_message = CKM_BEHAVIORATTACH;
+    install_callback(child, &log);
+    require(root->SetOwner(destination, TRUE) != CK_OK && root->GetOwner() == owner,
+            "child veto restores root owner");
+    require(local->GetGUID() == CKPGUID_BEOBJECT && local->GetValueObject() == destination,
+            "root Myself keeps the migrated value and type");
+    require(root->SetOwner(nullptr, TRUE) == CK_OK && local->GetGUID() == CKPGUID_BEOBJECT &&
+            local->GetValueObject() == nullptr, "ownerless Myself");
+    child->SetCallbackFunction(nullptr);
+}
 static void deleted_child(CKContext *c) {
     for (bool nested : {false, true}) {
         auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -476,7 +497,7 @@ int main() {
         {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
         {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
-        {"copy_attach_callback", copy_attach_callback},
+        {"copy_attach_callback", copy_attach_callback}, {"myself_partial_rollback", myself_partial_rollback},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
         {"scene_transfer", scene_transfer}, {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},

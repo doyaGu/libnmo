@@ -554,19 +554,7 @@ static void eng_resolve_myself(nmo_engine_t *engine, size_t first_param)
         if (node < 0) {
             continue;
         }
-        uint32_t owner = (uint32_t)engine->nodes.data[node].owner;
-        if (param->type_desc == NULL && owner != 0) {
-            const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(
-                engine->types, (nmo_class_id_t)nmo_engine_object_class(engine, owner));
-            if (type != NULL) {
-                param->type = type->guid;
-                param->type_desc = type;
-            }
-        }
-        if (param->size < sizeof(uint32_t) && !eng_param_resize(param, sizeof(uint32_t))) {
-            continue;
-        }
-        memcpy(param->data, &owner, sizeof(owner));
+        eng_set_myself(engine, param, engine->nodes.data[node].owner);
     }
 }
 
