@@ -338,6 +338,7 @@ static void eng_relaunch_level_scene(nmo_engine_t *engine)
                 reset = false;
                 now_active = nmo_engine_behavior_is_active(engine, desc->id);
             }
+            engine->nodes.data[node].flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
             eng_behavior_activate(engine, node, now_active, reset);
             engine->nodes.data[node].scene_active = now_active;
             continue;

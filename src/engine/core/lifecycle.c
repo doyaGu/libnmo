@@ -4,7 +4,7 @@
 void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
 {
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        if (engine->nodes.data[i].uses_function &&
+        if (engine->nodes.data[i].uses_function && engine->nodes.data[i].owner != 0 &&
             eng_map_get(&engine->destroyed, engine->nodes.data[i].id) < 0) {
             eng_block_callback(engine, (int32_t)i, message);
         }

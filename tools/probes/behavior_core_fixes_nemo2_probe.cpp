@@ -293,11 +293,26 @@ static void deleted_child(CKContext *c) {
     }
 }
 static int native_running(const CKBehaviorContext &ctx) { nop(ctx); return CKBR_ACTIVATENEXTFRAME; }
+static void relaunch_script_requests(CKContext *c) {
+    auto x = scene(c); auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); connect(c, root, child);
+    require(x.owner->AddScript(root) == CK_OK, "attach relaunch script");
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_RESET);
+    x.scene->ActivateScript(root, FALSE, FALSE);
+    require((root->GetFlags() & CKBEHAVIOR_DEACTIVATENEXTFRAME) != 0, "queued deactivation");
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_DONOTHING);
+    require((root->GetFlags() & CKBEHAVIOR_DEACTIVATENEXTFRAME) == 0, "launch clears request");
+    c->GetBehaviorManager()->Execute(16);
+    require(calls[child->GetID()] == 1, "launch activation wins");
+}
 static void pause_resume(CKContext *c) {
     auto x = scene(c); auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
     auto *child = block(c); connect(c, root, child); child->SetFunction(native_running);
     require(x.owner->AddScript(root) == CK_OK, "running script");
     static NativeLog log; log = NativeLog{}; install_callback(child, &log); child->SetFunction(native_running);
+    auto *unowned = block(c);
+    NativeLog unownedLog;
+    install_callback(unowned, &unownedLog);
     x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_RESET);
     require(c->Play() == CK_OK, "play"); c->Process(); unsigned before = calls[child->GetID()];
     require(before == 1 && log.messages[6] == 1, "initial resume");
@@ -305,7 +320,9 @@ static void pause_resume(CKContext *c) {
     require(calls[child->GetID()] == before && log.messages[5] == 1 && child->IsActive(), "paused process retains state");
     c->Play(); c->Play(); c->Process();
     require(calls[child->GetID()] == before + 1 && log.messages[6] == 2, "resume once");
+    require(unownedLog.messages[5] == 0 && unownedLog.messages[6] == 0, "unowned block skipped");
     child->SetCallbackFunction(nullptr);
+    unowned->SetCallbackFunction(nullptr);
 }
 static void object_reset(CKContext *c) {
     auto x = scene(c);
@@ -413,6 +430,7 @@ int main() {
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
         {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
+        {"relaunch_script_requests", relaunch_script_requests},
         {"scene_transfer", scene_transfer}, {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
     };
     unsigned failed = 0;

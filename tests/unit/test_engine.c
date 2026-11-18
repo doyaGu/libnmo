@@ -581,6 +581,10 @@ TEST(engine, pause_resume_are_idempotent_and_preserve_pending_behavior_state)
     fixture_begin(&f);
     nmo_object_id_t child = fixture_block(&f, GUID_NOP, "Running");
     fixture_link(&f, f.script_in, BLOCK_IN(&f, child, 0), 0);
+    nmo_object_id_t unowned = fixture_create(&f, NMO_CID_BEHAVIOR, "Unowned");
+    nmo_behavior_state_t *unowned_state = fixture_state(&f, unowned);
+    unowned_state->flags |= CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION;
+    unowned_state->block_guid = GUID_NOP;
     fixture_commit_bare(&f, NULL);
     lifecycle_log_t log = {0};
     const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Running",

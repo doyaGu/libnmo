@@ -101,6 +101,26 @@ static int count_scene_activation(nmo_engine_block_t *block, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
+TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t child = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Child");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, child, 0), 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, false, false));
+    ASSERT_TRUE(nmo_engine_behavior_flags(f.engine, f.script_id) & CKBEHAVIOR_DEACTIVATENEXTFRAME);
+    eng_launch_level_scene(f.engine, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_DONOTHING);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, child));
+    fixture_end(&f);
+}
+
 TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks)
 {
     const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
@@ -553,6 +573,7 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
+    REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);
     REGISTER_TEST(engine_scene, activation_ignores_nonmembers_until_they_join);
     REGISTER_TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner);
