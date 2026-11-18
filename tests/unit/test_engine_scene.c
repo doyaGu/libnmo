@@ -335,6 +335,52 @@ TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag
     }
 }
 
+TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t state = fixture_create(&f, NMO_CID_STATE, "State");
+    nmo_object_id_t dynamic = fixture_create(&f, NMO_CID_BEOBJECT, "Dynamic");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    nmo_chunk_t *ic = NULL;
+    save_entity_ic(&f, f.owner_id, 3, 0, true, &ic);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {ic, NULL};
+    install_scene_with_flags(&f, ids, ics, 2, NULL,
+                             CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET);
+    fixture_begin_edit(&f);
+    nmo_object_id_t child = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Child");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, child, 0), 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, child));
+    float world[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
+    world[12] = 9;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, world, true));
+    eng_synchro(f.engine, state)->state_active = true;
+    eng_mark_dynamic(f.engine, dynamic);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+    ASSERT_FLOAT_EQ(0, nmo_engine_time(f.engine), 0);
+    ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+    ASSERT_TRUE(nmo_engine_parent_script_is_active(f.engine, f.script_id));
+    ASSERT_FALSE(eng_synchro(f.engine, state)->state_active);
+    ASSERT_TRUE(eng_find_object(f.engine, dynamic) == NULL);
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
+    ASSERT_FLOAT_EQ(3, world[12], 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, child));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, runs(&f, child));
+    fixture_end(&f);
+}
+
 TEST(engine_scene, attach_copy_respects_template_and_destination_membership)
 {
     for (unsigned mode = 0; mode < 8; mode++) {
@@ -603,6 +649,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
     REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);
+    REGISTER_TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts);
     REGISTER_TEST(engine_scene, attach_copy_respects_template_and_destination_membership);
 REGISTER_TEST(engine_scene, launch_and_restore_use_the_saved_initial_value);
 REGISTER_TEST(engine_scene, partial_initial_value_keeps_unsaved_transform_members);

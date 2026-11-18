@@ -1,5 +1,10 @@
 /** Host run state; graph activation and document construction stay independent. */
 #include "../engine_internal.h"
+#include "format/nmo_object.h"
+#include "object/nmo_class_ids.h"
+#include "object/nmo_object_repository.h"
+
+#include <stdlib.h>
 
 void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
 {
@@ -19,7 +24,7 @@ bool nmo_engine_is_playing(const nmo_engine_t *engine)
 nmo_status_t nmo_engine_pause(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!engine->started) return NMO_ERR_INVALID_STATE;
+    if (!engine->started || engine->resetting) return NMO_ERR_INVALID_STATE;
     if (engine->playing) {
         eng_lifecycle_notify(engine, NMO_ENGINE_MSG_PAUSE);
         engine->playing = false;
@@ -30,10 +35,67 @@ nmo_status_t nmo_engine_pause(nmo_engine_t *engine)
 nmo_status_t nmo_engine_play(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!engine->started) return NMO_ERR_INVALID_STATE;
+    if (!engine->started || engine->resetting) return NMO_ERR_INVALID_STATE;
     if (!engine->playing) {
+        if (engine->reset_pending) eng_activate_level_scripts(engine);
         engine->playing = true;
+        eng_midi_play(engine);
         eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESUME);
+        engine->reset_pending = false;
     }
+    return NMO_OK;
+}
+
+static void eng_reset_level_objects(nmo_engine_t *engine)
+{
+    for (size_t i = 0; i < engine->characters.entries.count; ++i) {
+        nmo_object_id_t id = engine->characters.entries.data[i].id;
+        if (eng_object_class(engine, id) == NMO_CID_CHARACTER) eng_character_flush_secondary(engine, id);
+    }
+    for (size_t i = 0; i < engine->modules.count; ++i) {
+        const eng_module_t *module = &engine->modules.data[i];
+        size_t count = 0;
+        nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);
+        for (size_t j = 0; objects != NULL && j < count; ++j) {
+            const nmo_object_t *object = objects[j];
+            nmo_class_id_t cls = nmo_object_get_class_id(object);
+            if (cls != NMO_CID_SYNCHRO && cls != NMO_CID_CRITICALSECTION && cls != NMO_CID_STATE) continue;
+            nmo_object_id_t id = nmo_object_get_id(object);
+            if (!eng_module_has(module, id)) continue;
+            id = eng_module_id(module, id);
+            if (eng_map_get(&engine->destroyed, id) >= 0) continue;
+            eng_synchro_t *state = eng_synchro(engine, id);
+            if (state == NULL) continue;
+            state->arrived.count = state->passed.count = 0;
+            state->in_section = 0;
+            state->state_active = false;
+        }
+    }
+}
+
+nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (!engine->started || engine->failed || engine->dynamic.defer || engine->resetting)
+        return NMO_ERR_INVALID_STATE;
+    if (!engine->has_level_scene) return NMO_ERR_NOT_SUPPORTED;
+
+    engine->resetting = true;
+    nmo_object_id_t *dynamic = engine->dynamic.objects.data;
+    size_t count = engine->dynamic.objects.count;
+    engine->dynamic.objects.data = NULL;
+    engine->dynamic.objects.count = engine->dynamic.objects.capacity = 0;
+    if (count > 0) eng_destroy_objects(engine, dynamic, (int32_t)count, NULL);
+    free(dynamic);
+    eng_reset_messages(engine);
+    eng_managers_reset(engine);
+    eng_midi_reset(engine);
+    engine->time = 0;
+    engine->playing = false;
+    engine->reset_pending = true;
+    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
+    eng_reset_level_objects(engine);
+    eng_reset_level_scene(engine);
+    engine->resetting = false;
     return NMO_OK;
 }

@@ -85,6 +85,8 @@ struct nmo_engine {
 
     bool started;
     bool playing;
+    bool reset_pending;
+    bool resetting;
     bool failed;
     nmo_engine_event_t failure;
     uint64_t frame;

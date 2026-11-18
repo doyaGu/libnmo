@@ -278,8 +278,8 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     engine->scene_entry_count = scene_count;
     eng_sort_listed(engine);
     eng_warn_new_scene(engine);
-    eng_midi_play(engine); /* MidiManager::OnCKPlay */
     engine->playing = true;
+    eng_midi_play(engine); /* MidiManager::OnCKPlay */
     eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESUME);
     return NMO_OK;
 }
@@ -300,6 +300,54 @@ void eng_launch_level_scene(nmo_engine_t *engine, int32_t activity, int32_t rese
     engine->scene_launch = true;
     engine->scene_launch_activity = activity;
     engine->scene_launch_reset = reset;
+}
+
+/* CKContext::Reset calls Scene::Launch, which updates descriptors and
+ * restores initial values, without structurally activating the scripts. */
+void eng_reset_level_scene(nmo_engine_t *engine)
+{
+    engine->scene_launch = false;
+    for (size_t i = 0; i < engine->scene_entry_count; ++i) {
+        eng_scene_entry_t *entry = &engine->scene_entries[i];
+        nmo_object_id_t id = entry->id;
+        if (eng_find_object(engine, id) == NULL) continue;
+        uint32_t flags = entry->flags;
+        bool listed = false;
+        if ((flags & CK_SCENEOBJECT_START_ACTIVATE) != 0) {
+            flags |= CK_SCENEOBJECT_ACTIVE;
+            listed = true;
+        } else if ((flags & CK_SCENEOBJECT_START_DEACTIVATE) != 0) {
+            flags &= ~(uint32_t)CK_SCENEOBJECT_ACTIVE;
+        } else if ((flags & CK_SCENEOBJECT_START_LEAVE) != 0) {
+            listed = (flags & CK_SCENEOBJECT_ACTIVE) != 0;
+        }
+        entry->flags = flags;
+        bool active = (flags & CK_SCENEOBJECT_ACTIVE) != 0;
+        int32_t node = eng_map_get(&engine->node_map, id);
+        int32_t entity = eng_entity_index(engine, id);
+        int32_t object = eng_map_get(&engine->object_map, id);
+        if (node >= 0) engine->nodes.data[node].scene_active = active;
+        if (entity >= 0) engine->entities.data[entity].scene_active = active;
+        if (object >= 0) {
+            engine->objects.data[object].active = active;
+            if (listed && engine->objects.data[object].script_count > 0) eng_list_object(engine, object);
+        }
+        if ((flags & CK_SCENEOBJECT_START_RESET) != 0 && entry->has_ic) eng_restore_ic(engine, id);
+    }
+    eng_sort_listed(engine);
+}
+
+void eng_activate_level_scripts(nmo_engine_t *engine)
+{
+    for (size_t i = 0; i < engine->objects.count; ++i) {
+        const eng_object_t *owner = &engine->objects.data[i];
+        if (owner->destroyed || !eng_in_scene(engine, owner->id)) continue;
+        for (uint32_t s = 0; s < owner->script_count; ++s) {
+            int32_t script = *eng_index(engine, owner->first_script + s);
+            if ((engine->nodes.data[script].flags & CKBEHAVIOR_SCRIPT) != 0)
+                eng_behavior_activate(engine, script, true, true);
+        }
+    }
 }
 
 /*
@@ -727,7 +775,7 @@ nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
     if (engine == NULL || delta_ms < 0.0f) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (!engine->started) {
+    if (!engine->started || engine->resetting) {
         return NMO_ERR_INVALID_STATE;
     }
     if (!engine->playing) return NMO_OK;

@@ -84,6 +84,8 @@ bool eng_copy_script_scene(nmo_engine_t *engine, nmo_object_id_t original, nmo_o
 /* CKLevel::SetNextActiveScene of the level scene: CKScene::Init with these
    CK_SCENEOBJECTACTIVITY_FLAGS and CK_SCENEOBJECTRESET_FLAGS at the next frame's start */
 void eng_launch_level_scene(nmo_engine_t *engine, int32_t activity, int32_t reset);
+void eng_reset_level_scene(nmo_engine_t *engine);
+void eng_activate_level_scripts(nmo_engine_t *engine);
 /* CKScene::RemoveObjectFromScene of the level scene */
 void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKBeObject::RemoveScript from its owner, then AddScript to `owner`: the script and its

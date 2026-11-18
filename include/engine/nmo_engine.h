@@ -182,11 +182,15 @@ NMO_API void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, 
 NMO_API nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode);
 
 /** Pause/resume an already started engine. Transitions notify behavior callbacks;
- * repeated calls do not notify again. Paused step calls leave frame state intact.
- * These do not implement CKContext Reset or noncurrent-scene operations. */
+ * repeated calls do not notify again. Paused step calls leave frame state intact. */
 NMO_API nmo_status_t nmo_engine_pause(nmo_engine_t *engine);
 NMO_API nmo_status_t nmo_engine_play(nmo_engine_t *engine);
 NMO_API bool nmo_engine_is_playing(const nmo_engine_t *engine);
+/** Reset a started engine with a loaded level scene and leave it paused.
+ * Restores scene initial values and resets the managers and objects modeled
+ * by the engine. The next play reactivates that level's scripts.
+ * A started engine without a level scene returns NMO_ERR_NOT_SUPPORTED. */
+NMO_API nmo_status_t nmo_engine_reset(nmo_engine_t *engine);
 
 /**
  * Activate or deactivate script `script_id` from the next frame on, as

@@ -423,6 +423,35 @@ static void object_reset(CKContext *c) {
         require(pos.x == 11, "active is not reset again");
     }
 }
+static void context_reset_then_play(CKContext *c) {
+    auto x = scene(c);
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); connect(c, root, child);
+    require(x.owner->AddScript(root) == CK_OK, "owned reset script");
+    auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
+    auto *state = static_cast<CKStateObject *>(c->CreateObject(CKCID_STATE));
+    auto *dynamic = c->CreateObject(CKCID_BEOBJECT, nullptr, CK_OBJECTCREATION_DYNAMIC);
+    require(actor && state && dynamic, "reset fixtures");
+    CK_ID dynamicId = dynamic->GetID();
+    x.scene->AddObject(actor);
+    VxVector pos(3,0,0); actor->SetPosition(&pos);
+    require(x.scene->SetObjectInitialValue(actor, CKSaveObjectState(actor)), "actor IC");
+    x.scene->ModifyObjectFlags(actor, CK_SCENEOBJECT_START_RESET, 0);
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_RESET);
+    require(c->Play() == CK_OK, "initial play"); c->Process();
+    require(calls[child->GetID()] == 1 && !root->IsActive(), "script completed first execution");
+    pos.x = 9; actor->SetPosition(&pos); state->EnterState();
+
+    require(c->Reset() == CK_OK && !c->IsPlaying() && c->IsReseted(), "reset pauses");
+    require(!root->IsActive() && root->IsActiveInCurrentScene(), "Launch only restores descriptor");
+    actor->GetPosition(&pos);
+    require(pos.x == 3 && !state->IsStateActive() && !c->GetObject(dynamicId), "IC, state and dynamic deletion");
+    c->Process();
+    require(calls[child->GetID()] == 1, "paused process");
+    require(c->Play() == CK_OK && root->IsActive() && !c->IsReseted(), "play resets and activates scripts");
+    c->Process();
+    require(calls[child->GetID()] == 2, "reactivated script");
+}
 static void scene_transfer(CKContext *c) {
     auto x = scene(c); auto *outside = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
     auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -531,6 +560,7 @@ int main() {
         {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
+        {"context_reset_then_play", context_reset_then_play},
         {"scene_transfer", scene_transfer}, {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
     };
     unsigned failed = 0;
