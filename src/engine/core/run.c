@@ -303,6 +303,11 @@ static void eng_relaunch_level_scene(nmo_engine_t *engine)
         engine->objects.data[engine->listed.data[k]].listed = false;
     }
     engine->listed.count = 0;
+    /* CKScene::Init empties the manager's pending activity table as well. */
+    for (size_t i = 0; i < engine->objects.count; i++) {
+        engine->objects.data[i].next_frame = 0;
+        engine->objects.data[i].next_frame_asked = false;
+    }
     for (size_t i = 0; i < engine->scene_entry_count; i++) {
         eng_scene_entry_t *desc = &engine->scene_entries[i];
         if (!eng_in_scene(engine, desc->id)) {
@@ -361,6 +366,7 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
     if (index < 0 || (engine->nodes.data[index].flags & CKBEHAVIOR_SCRIPT) == 0) {
         return NMO_ERR_NOT_FOUND;
     }
+    if (!eng_in_scene(engine, script_id)) return NMO_OK;
     eng_node_t *node = &engine->nodes.data[index];
     int32_t object = eng_map_get(&engine->object_map, node->owner);
     /*
@@ -368,7 +374,8 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
      * there; the script's blocks hear of it when its activity in the scene changes.
      */
     if (active) {
-        if (object >= 0 && engine->objects.data[object].active &&
+        if (object >= 0 && (engine->objects.data[object].active ||
+                           eng_object_class(engine, node->owner) == NMO_CID_LEVEL) &&
             !engine->objects.data[object].destroyed) {
             eng_object_next_frame(engine, object, 1);
         }
@@ -395,6 +402,7 @@ nmo_status_t nmo_engine_activate_object(nmo_engine_t *engine, nmo_object_id_t ob
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    if (!eng_in_scene(engine, object_id)) return NMO_OK;
     int32_t entity = eng_entity_index(engine,object_id);
     if (entity >= 0) engine->entities.data[entity].scene_active = active;
     int32_t index = eng_map_get(&engine->object_map, object_id);
@@ -477,6 +485,23 @@ bool eng_in_scene(const nmo_engine_t *engine, nmo_object_id_t id)
     return !engine->has_level_scene || eng_map_get(&engine->scene_objects, id) >= 0;
 }
 
+void eng_scene_script_stopped(nmo_engine_t *engine, int32_t index)
+{
+    eng_node_t *node = &engine->nodes.data[index];
+    if (!engine->has_level_scene || !eng_in_scene(engine, node->id)) {
+        return;
+    }
+    node->scene_active = false;
+    eng_scene_entry_t key = {.id = node->id};
+    eng_scene_entry_t *desc = engine->scene_entry_count > 0
+        ? bsearch(&key, engine->scene_entries, engine->scene_entry_count,
+                  sizeof(*engine->scene_entries), eng_scene_entry_compare)
+        : NULL;
+    if (desc != NULL) {
+        desc->flags &= ~(uint32_t)CK_SCENEOBJECT_ACTIVE;
+    }
+}
+
 bool nmo_engine_parent_script_is_active(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     int32_t index = engine != NULL ? eng_map_get(&engine->node_map, behavior_id) : -1;
@@ -502,6 +527,11 @@ void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id)
     if (id != 0 && eng_map_get(&engine->scene_objects, id) >= 0) {
         eng_map_put(&engine->scene_objects, id, -1);
     }
+    size_t kept = 0;
+    for (size_t i = 0; i < engine->scene_entry_count; i++) {
+        if (engine->scene_entries[i].id != id) engine->scene_entries[kept++] = engine->scene_entries[i];
+    }
+    engine->scene_entry_count = kept;
 }
 
 /* CKLevel::AddObject: the object is in the level scene from now on. */
@@ -510,6 +540,33 @@ void eng_add_to_level_scene(nmo_engine_t *engine, nmo_object_id_t id)
     if (id != 0 && eng_map_get(&engine->scene_objects, id) < 0) {
         eng_map_put(&engine->scene_objects, id, 1);
     }
+}
+
+bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t owner)
+{
+    if (!engine->has_level_scene || !eng_in_scene(engine, owner) || eng_in_scene(engine, id)) {
+        return true;
+    }
+    int32_t node = eng_map_get(&engine->node_map, id);
+    if (node < 0 || (engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
+    eng_scene_entry_t *entries = realloc(engine->scene_entries,
+                                         (engine->scene_entry_count + 1u) * sizeof(*entries));
+    if (entries == NULL) return false;
+    engine->scene_entries = entries;
+    uint32_t flags = ENG_DEFAULT_SCENE_FLAGS;
+    bool inherited = eng_saved_activity(engine, id, &flags);
+    if (!inherited) flags = ENG_DEFAULT_SCENE_FLAGS;
+    bool has_ic = inherited && (flags & CK_SCENEOBJECT_INTERNAL_IC) != 0;
+    entries[engine->scene_entry_count++] = (eng_scene_entry_t){
+        .id = id, .flags = flags & ~(uint32_t)(CK_SCENEOBJECT_ACTIVE | CK_SCENEOBJECT_INTERNAL_IC),
+        .has_ic = has_ic,
+    };
+    qsort(entries, engine->scene_entry_count, sizeof(*entries), eng_scene_entry_compare);
+    if (!eng_map_put(&engine->scene_objects, id, 1)) return false;
+    engine->nodes.data[node].scene_active = false;
+    if (has_ic) eng_save_ic(engine, id);
+    if (inherited) eng_add_to_scene(engine, id, true);
+    return true;
 }
 
 void eng_add_module_to_level(nmo_engine_t *engine, int32_t module)

@@ -191,6 +191,203 @@ TEST(engine_narratives, object_rename_and_attach_script)
     fixture_end(&f);
 }
 
+TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used)
+{
+    for (int mode = 0; mode < 3; mode++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t receiver = fixture_create(&f, mode == 2 ? NMO_CID_CAMERA : NMO_CID_BEOBJECT, "Receiver");
+        nmo_behavior_state_t *state = fixture_state(&f, f.script_id);
+        state->compatible_class_id = NMO_CID_3DENTITY;
+        if (mode == 1) {
+            nmo_object_id_t target = fixture_create(&f, NMO_CID_PARAMETERIN, "Target");
+            ASSERT_TRUE(target != 0);
+            nmo_behavior_set_target_parameter_id(state, target);
+        }
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(mode != 0, eng_attach_script(f.engine, f.script_id, receiver));
+        int32_t node = eng_map_get(&f.engine->node_map, f.script_id);
+        ASSERT_EQ(mode ? receiver : f.owner_id, f.engine->nodes.data[node].owner);
+        int32_t original = eng_map_get(&f.engine->object_map, f.owner_id);
+        ASSERT_EQ(mode ? 0u : 1u, f.engine->objects.data[original].script_count);
+        int32_t destination = eng_map_get(&f.engine->object_map, receiver);
+        if (mode) {
+            ASSERT_TRUE(destination >= 0);
+            ASSERT_EQ(1u, f.engine->objects.data[destination].script_count);
+            ASSERT_FALSE(eng_attach_script(f.engine, f.script_id, receiver));
+            ASSERT_EQ(1u, f.engine->objects.data[destination].script_count);
+        } else {
+            ASSERT_TRUE(destination < 0);
+        }
+        fixture_end(&f);
+    }
+}
+
+typedef struct script_order_log {
+    nmo_object_id_t ids[4];
+    unsigned count;
+} script_order_log_t;
+
+typedef struct owner_callback_log {
+    nmo_object_id_t next_owner, reject_node;
+    uint32_t reject_message;
+    nmo_object_id_t nodes[16], owners[16];
+    uint32_t messages[16];
+    unsigned count;
+} owner_callback_log_t;
+
+static int observe_owner_change(nmo_engine_block_t *block, uint32_t message)
+{
+    owner_callback_log_t *log = nmo_engine_block_user_data(block);
+    if (message != NMO_ENGINE_MSG_ATTACH && message != NMO_ENGINE_MSG_DETACH) return NMO_ENGINE_BR_OK;
+    nmo_object_id_t node = nmo_engine_block_id(block), owner = nmo_engine_block_owner(block);
+    if (log->count < 16) {
+        unsigned i = log->count++;
+        log->nodes[i] = node; log->owners[i] = owner; log->messages[i] = message;
+    }
+    if (node == log->reject_node && message == log->reject_message &&
+        (message == NMO_ENGINE_MSG_DETACH || owner == log->next_owner)) return NMO_ENGINE_BR_GENERICERROR;
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tree)
+{
+    for (unsigned mode = 0; mode < 4; mode++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t receiver = fixture_create(&f, NMO_CID_3DENTITY, "Receiver");
+        nmo_object_id_t a, b = 0;
+        if (mode < 2) {
+            nmo_behavior_state_t *state = fixture_state(&f, f.script_id);
+            state->flags |= CKBEHAVIOR_USEFUNCTION;
+            state->block_guid = GUID_NOP;
+            a = f.script_id;
+        } else {
+            a = fixture_block(&f, GUID_NOP, "A");
+            b = fixture_block(&f, GUID_NOP, "B");
+        }
+        fixture_commit_bare(&f, NULL);
+        owner_callback_log_t log = {.next_owner = receiver, .reject_node = mode < 2 ? a : b,
+            .reject_message = mode == 0 ? NMO_ENGINE_MSG_DETACH : NMO_ENGINE_MSG_ATTACH};
+        if (mode == 3) log.reject_node = 0;
+        const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Owner Observer",
+            .callback = observe_owner_change, .user_data = &log};
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+        log.count = 0;
+        ASSERT_EQ(mode == 3, eng_attach_script(f.engine, f.script_id, receiver));
+        int32_t root = eng_map_get(&f.engine->node_map, f.script_id);
+        ASSERT_EQ(mode == 3 ? receiver : f.owner_id, f.engine->nodes.data[root].owner);
+        if (b != 0) {
+            ASSERT_EQ(mode == 3 ? receiver : f.owner_id, f.engine->nodes.data[eng_map_get(&f.engine->node_map, a)].owner);
+            ASSERT_EQ(mode == 3 ? receiver : f.owner_id, f.engine->nodes.data[eng_map_get(&f.engine->node_map, b)].owner);
+        }
+        const unsigned expected_count[] = {1, 3, 7, 4};
+        ASSERT_EQ(expected_count[mode], log.count);
+        ASSERT_EQ(NMO_ENGINE_MSG_DETACH, log.messages[0]);
+        ASSERT_EQ(f.owner_id, log.owners[0]);
+        if (mode > 0) {
+            ASSERT_EQ(NMO_ENGINE_MSG_ATTACH, log.messages[1]);
+            ASSERT_EQ(receiver, log.owners[1]);
+        }
+        if (mode == 1) ASSERT_EQ(f.owner_id, log.owners[2]);
+        if (mode == 2) {
+            const nmo_object_id_t expected_nodes[] = {a, a, b, b, b, a, a};
+            const uint32_t expected_messages[] = {4, 3, 4, 3, 3, 4, 3};
+            const nmo_object_id_t expected_owners[] = {f.owner_id, receiver, f.owner_id, receiver, f.owner_id, receiver, f.owner_id};
+            for (unsigned i = 0; i < 7; i++) {
+                ASSERT_EQ(expected_nodes[i], log.nodes[i]);
+                ASSERT_EQ(expected_messages[i], log.messages[i]);
+                ASSERT_EQ(expected_owners[i], log.owners[i]);
+            }
+        }
+        int32_t original = eng_map_get(&f.engine->object_map, f.owner_id);
+        ASSERT_EQ(mode == 3 ? 0u : 1u, f.engine->objects.data[original].script_count);
+        fixture_end(&f);
+    }
+}
+
+static int log_script_order(nmo_engine_block_t *block)
+{
+    script_order_log_t *log = nmo_engine_block_user_data(block);
+    if (log->count < 4) log->ids[log->count++] = nmo_engine_block_id(block);
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_narratives, attaching_sorts_by_priority_and_preserves_equal_order)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t original = f.owner_id;
+    nmo_object_id_t ids[4], input = 0;
+    const int32_t priorities[] = {-5, 0, 5, 0};
+    for (int i = 0; i < 4; i++) {
+        if (i == 3) f.owner_id = fixture_create(&f, NMO_CID_3DENTITY, "Source");
+        ids[i] = fixture_add_script(&f, "Function Script", &input);
+        ASSERT_TRUE(ids[i] != 0);
+        nmo_behavior_state_t *state = fixture_state(&f, ids[i]);
+        state->flags |= CKBEHAVIOR_USEFUNCTION;
+        state->block_guid = GUID_NOP;
+        state->priority = priorities[i];
+    }
+    fixture_begin_edit(&f);
+    fixture_commit_bare(&f, NULL);
+    script_order_log_t log = {0};
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Order", .function = log_script_order, .user_data = &log,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    int32_t owner = eng_map_get(&f.engine->object_map, original);
+    /* Loading preserves the saved order, even when it is not sorted. */
+    ASSERT_EQ(ids[0], f.engine->nodes.data[f.engine->indexes.data[f.engine->objects.data[owner].first_script]].id);
+    ASSERT_TRUE(eng_attach_script(f.engine, ids[3], original));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(4u, log.count);
+    const nmo_object_id_t expected[] = {ids[2], ids[1], ids[3], ids[0]};
+    for (int i = 0; i < 4; i++) ASSERT_EQ(expected[i], log.ids[i]);
+    fixture_end(&f);
+}
+
+TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is_rejected)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t main_owner = f.owner_id;
+    f.owner_id = fixture_create(&f, NMO_CID_CAMERA, "Template Owner");
+    nmo_object_id_t input = 0, template = fixture_add_script(&f, "Template", &input);
+    nmo_behavior_state_t *state = fixture_state(&f, template);
+    state->compatible_class_id = NMO_CID_CAMERA;
+    f.owner_id = main_owner;
+    f.script_id = fixture_add_script(&f, "Attach", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t attach = fixture_block(&f, GUID_ATTACH_SCRIPT, "Attach");
+    nmo_object_id_t continued = fixture_block(&f, GUID_NOP, "Continued");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, attach, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, attach, 0), BLOCK_IN(&f, continued, 0), 0);
+    target_of(&f, attach, main_owner); /* 3D Entity cannot host a Camera-only script */
+    fixture_input_int(&f, BLOCK_PIN(&f, attach, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, attach, 1), (int32_t)template);
+    fixture_input_int(&f, BLOCK_PIN(&f, attach, 2), 0);
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
+    fixture_commit(&f, &options);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    nmo_object_id_t copy = 0;
+    read_value(&f, BLOCK_POUT(&f, attach, 0), &copy, sizeof(copy));
+    ASSERT_TRUE(copy != 0 && copy != template);
+    int32_t node = eng_map_get(&f.engine->node_map, copy);
+    ASSERT_TRUE(node >= 0);
+    ASSERT_EQ(0u, f.engine->nodes.data[node].owner);
+    int32_t owner = eng_map_get(&f.engine->object_map, main_owner);
+    ASSERT_EQ(1u, f.engine->objects.data[owner].script_count);
+    ASSERT_EQ(1u, runs(&f, continued));
+    fixture_end(&f);
+}
+
 /* The owner's state at x, saved as a chunk (its initial value) */
 static nmo_chunk_t *entity_ic(engine_fixture_t *f, nmo_object_id_t id, float x)
 {
@@ -281,5 +478,9 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_narratives, global_states_enter_leave_and_test);
     REGISTER_TEST(engine_narratives, set_ic_save_state_and_read_state_bring_the_object_back);
     REGISTER_TEST(engine_narratives, object_rename_and_attach_script);
+    REGISTER_TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used);
+    REGISTER_TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tree);
+    REGISTER_TEST(engine_narratives, attaching_sorts_by_priority_and_preserves_equal_order);
+    REGISTER_TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is_rejected);
     REGISTER_TEST(engine_narratives, launch_scene_resets_the_level_scene_and_objects_leave_it);
 TEST_MAIN_END()

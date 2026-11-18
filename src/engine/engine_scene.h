@@ -70,19 +70,25 @@ typedef struct eng_dynamic {
     ENG_VEC(nmo_object_id_t) deferred;
 } eng_dynamic_t;
 
-/* core/schedule.c */
+/* core/run.c */
 /* CKLevel::AddObject for every object of document `module` (Object Load) */
 void eng_add_module_to_level(nmo_engine_t *engine, int32_t module);
 bool eng_in_scene(const nmo_engine_t *engine, nmo_object_id_t id);
+/* A graph script became idle: clear its current scene activity without callbacks. */
+void eng_scene_script_stopped(nmo_engine_t *engine, int32_t node);
 void eng_add_to_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
+/* AddScript's AddToSelfScenes, limited to the modeled level scene. */
+bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
 /* CKLevel::SetNextActiveScene of the level scene: CKScene::Init with these
    CK_SCENEOBJECTACTIVITY_FLAGS and CK_SCENEOBJECTRESET_FLAGS at the next frame's start */
 void eng_launch_level_scene(nmo_engine_t *engine, int32_t activity, int32_t reset);
 /* CKScene::RemoveObjectFromScene of the level scene */
 void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKBeObject::RemoveScript from its owner, then AddScript to `owner`: the script and its
-   sub-behaviors are the owner's. False when either is unknown or out of memory. */
+   sub-behaviors are the owner's. False for unknown/duplicate/incompatible objects or
+   allocation failure. Lifecycle callback veto/rollback is not modeled here yet. */
 bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
+int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner);
 
 /* core/scene.c */
 /* CKScene::SetObjectInitialValue: what the engine models of the object */

@@ -331,6 +331,9 @@ static void eng_check_activity(nmo_engine_t *engine, int32_t index)
             return;
         }
     }
+    if ((graph->flags & CKBEHAVIOR_SCRIPT) != 0) {
+        eng_scene_script_stopped(engine, index);
+    }
 }
 
 static int eng_execute(nmo_engine_t *engine, int32_t index)

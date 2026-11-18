@@ -740,7 +740,6 @@ static int bb_attach_script(blk_t *b)
     nmo_engine_block_set_output_value(b, 0, &copy, sizeof(copy));
     eng_attach_script(engine, copy, target);
     if (get_in_int(b, 2, 1) != 0) {
-        eng_add_to_level_scene(engine, copy);
         nmo_engine_activate_script(engine, copy, true, get_in_int(b, 3, 1) != 0);
         if (!nmo_engine_object_is_active(engine, target)) {
             nmo_engine_activate_object(engine, target, true);

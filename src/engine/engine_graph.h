@@ -73,12 +73,15 @@ typedef struct eng_block_entry {
     void *callback_arg;
 } eng_block_entry_t;
 
+uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count);
+
 typedef struct eng_node {
     nmo_object_id_t id;
     int32_t parent;
     uint32_t depth;
     uint32_t flags;         /* CKBEHAVIOR_* */
     int32_t priority;
+    uint32_t compatible_class_id;
     uint32_t version;
     nmo_guid_t prototype;
     nmo_object_id_t owner;  /* the object whose script holds it */

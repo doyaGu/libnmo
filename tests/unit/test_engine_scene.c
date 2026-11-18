@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "../../src/engine/engine_internal.h"
 
 #include "engine/nmo_engine_render.h"
 #include "document/nmo_document_load.h"
@@ -47,8 +48,8 @@ static void save_entity_ic(engine_fixture_t *f, nmo_object_id_t id, float x,
     save_ic(f, NMO_CID_3DENTITY, &saved, &nmo_3dentity_vtable, out);
 }
 
-static void install_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
-                           nmo_chunk_t *const *ics, size_t count)
+static void install_scene_with_flags(engine_fixture_t *f, const nmo_object_id_t *ids,
+    nmo_chunk_t *const *ics, size_t count, nmo_object_id_t *out_level, uint32_t flags)
 {
     nmo_object_id_t level_id = fixture_create(f, NMO_CID_LEVEL, "Level");
     nmo_level_state_t *level = fixture_state(f, level_id);
@@ -61,7 +62,7 @@ static void install_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
     ASSERT_EQ(NMO_OK, nmo_array_extend(&scene.object_descs, count, (void **)&descs));
     for (size_t i = 0; i < count; i++) {
         descs[i].ref = nmo_ref_from_id(ids[i]);
-        descs[i].flags = CK_SCENEOBJECT_START_ACTIVATE;
+        descs[i].flags = flags;
         descs[i].initial_value = ics[i];
         nmo_object_t *object = nmo_object_repository_find_by_id(f->repo, ids[i]);
         if (object != NULL && object->class_id == NMO_CID_CAMERA) scene.starting_camera = descs[i].ref;
@@ -77,6 +78,244 @@ static void install_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
     nmo_chunk_close(chunk);
     level->level_scene_chunk = chunk;
     nmo_scene_vtable.destroy(&scene, NULL, NULL);
+    if (out_level != NULL) *out_level = level_id;
+}
+
+static void install_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
+    nmo_chunk_t *const *ics, size_t count, nmo_object_id_t *out_level)
+{
+    install_scene_with_flags(f, ids, ics, count, out_level, CK_SCENEOBJECT_START_ACTIVATE);
+}
+
+static int finish_function(nmo_engine_block_t *block)
+{
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+static int count_scene_activation(nmo_engine_block_t *block, uint32_t message)
+{
+    unsigned *counts = nmo_engine_block_user_data(block);
+    if (message == NMO_ENGINE_MSG_ACTIVATESCRIPT) counts[0]++;
+    if (message == NMO_ENGINE_MSG_DEACTIVATESCRIPT) counts[1]++;
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks)
+{
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    for (int function_mode = 0; function_mode < 2; function_mode++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+        nmo_chunk_t *ics[] = {NULL, NULL};
+        install_scene(&f, ids, ics, 2, NULL);
+        nmo_object_id_t observer = f.script_id;
+        if (function_mode) {
+            nmo_behavior_state_t *script = fixture_state(&f, f.script_id);
+            script->flags |= CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION;
+            script->block_guid = guid;
+        } else {
+            observer = fixture_block(&f, guid, "Observer");
+            fixture_link(&f, f.script_in, BLOCK_IN(&f, observer, 0), 0);
+        }
+        fixture_commit_bare(&f, NULL);
+        unsigned counts[2] = {0};
+        const nmo_engine_block_desc_t desc = {
+            .guid = guid, .name = "Observer", .function = finish_function,
+            .callback = count_scene_activation, .user_data = counts,
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+        ASSERT_TRUE(nmo_engine_parent_script_is_active(f.engine, observer));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+        ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+        ASSERT_EQ(function_mode != 0,
+                  nmo_engine_parent_script_is_active(f.engine, observer));
+        ASSERT_EQ(0u, counts[0]);
+        ASSERT_EQ(0u, counts[1]);
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+        ASSERT_EQ(function_mode ? 0u : 1u, counts[0]);
+        ASSERT_EQ(0u, counts[1]);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+        ASSERT_EQ(2u, runs(&f, observer));
+        ASSERT_EQ(0u, counts[1]);
+        fixture_end(&f);
+    }
+}
+
+TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    nmo_object_id_t wait = fixture_block(&f, NMO_GUID(0x15d472a5, 0x3bea409f), "Wait");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, wait, 0), 0);
+    float duration = 32;
+    fixture_input_value(&f, BLOCK_PIN(&f, wait, 0), &duration, sizeof(duration));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_TRUE(nmo_engine_parent_script_is_active(f.engine, wait));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_FALSE(nmo_engine_parent_script_is_active(f.engine, wait));
+    fixture_end(&f);
+}
+
+TEST(engine_scene, activation_ignores_nonmembers_until_they_join)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t member = fixture_create(&f, NMO_CID_3DENTITY, "Member");
+    nmo_object_id_t observer = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Observer");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, observer, 0), 0);
+    const nmo_object_id_t ids[] = {member};
+    nmo_chunk_t *ics[] = {NULL};
+    install_scene(&f, ids, ics, 1, NULL);
+    fixture_commit_bare(&f, NULL);
+    unsigned counts[2] = {0};
+    const nmo_engine_block_desc_t desc = {
+        .guid = NMO_GUID(0x302561c4, 0x0d282980), .name = "Observer", .function = finish_function,
+        .callback = count_scene_activation, .user_data = counts,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    int32_t script = eng_map_get(&f.engine->node_map, f.script_id);
+    int32_t owner = eng_map_get(&f.engine->object_map, f.owner_id);
+    uint32_t flags = f.engine->nodes.data[script].flags;
+    for (int active = 0; active < 2; active++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, active != 0, true));
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, f.owner_id, active != 0));
+        ASSERT_EQ(flags, f.engine->nodes.data[script].flags);
+        ASSERT_FALSE(nmo_engine_parent_script_is_active(f.engine, observer));
+        ASSERT_FALSE(nmo_engine_object_is_active(f.engine, f.owner_id));
+        ASSERT_FALSE(f.engine->objects.data[owner].next_frame_asked);
+        ASSERT_EQ(0u, counts[0] + counts[1]);
+    }
+    eng_add_to_level_scene(f.engine, f.owner_id);
+    eng_add_to_level_scene(f.engine, f.script_id);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, f.owner_id, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_TRUE(nmo_engine_object_is_active(f.engine, f.owner_id));
+    ASSERT_EQ(2u, counts[0]); /* owner transition, then script transition */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, observer));
+    fixture_end(&f);
+}
+
+TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t observer = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Observer");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, observer, 0), 0);
+    const nmo_object_id_t ids[] = {f.script_id};
+    nmo_chunk_t *ics[] = {NULL};
+    nmo_object_id_t level = 0;
+    install_scene(&f, ids, ics, 1, &level);
+    nmo_beobject_state_t *old = fixture_state(&f, f.owner_id);
+    old->scripts.count = 0;
+    nmo_level_state_t *state = fixture_state(&f, level);
+    ASSERT_EQ(NMO_OK, nmo_beobject_script_array_append(&state->base.scripts, f.script_id));
+    nmo_behavior_set_owner_id(fixture_state(&f, f.script_id), level);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    eng_add_to_level_scene(f.engine, level);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, level, false));
+    ASSERT_FALSE(nmo_engine_object_is_active(f.engine, level));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, observer));
+    ASSERT_FALSE(nmo_engine_object_is_active(f.engine, level));
+    fixture_end(&f);
+}
+
+TEST(engine_scene, attach_inherits_membership_without_forcing_activity)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t receiver = fixture_create(&f, NMO_CID_3DENTITY, "Receiver");
+    nmo_object_id_t observer = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Observer");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, observer, 0), 0);
+    const nmo_object_id_t ids[] = {receiver};
+    nmo_chunk_t *ics[] = {NULL};
+    install_scene(&f, ids, ics, 1, NULL);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_FALSE(eng_in_scene(f.engine, f.script_id));
+    ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, receiver));
+    ASSERT_TRUE(eng_in_scene(f.engine, f.script_id));
+    ASSERT_FALSE(nmo_engine_parent_script_is_active(f.engine, observer));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, runs(&f, observer));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, observer));
+    eng_launch_level_scene(f.engine, 0, 0); /* new descriptor keeps default start flags */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, runs(&f, observer));
+    fixture_end(&f);
+}
+
+TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t outside = fixture_create(&f, NMO_CID_3DENTITY, "Outside");
+    nmo_object_id_t observer = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Observer");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, observer, 0), 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, outside));
+    ASSERT_FALSE(eng_in_scene(f.engine, f.script_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, runs(&f, observer));
+    ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, f.owner_id));
+    ASSERT_TRUE(eng_in_scene(f.engine, f.script_id));
+    eng_launch_level_scene(f.engine, 0, 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, observer));
+    fixture_end(&f);
+}
+
+TEST(engine_scene, attach_copy_respects_destination_membership_with_both_activation_options)
+{
+    for (unsigned mode = 0; mode < 4; mode++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t main_owner = f.owner_id;
+        f.owner_id = fixture_create(&f, NMO_CID_3DENTITY, "Template Owner");
+        nmo_object_id_t template = fixture_add_script(&f, "Template", NULL);
+        f.owner_id = main_owner;
+        f.script_id = fixture_add_script(&f, "Main", &f.script_in);
+        nmo_object_id_t receiver = fixture_create(&f, NMO_CID_3DENTITY, "Receiver");
+        bool inside = mode < 2, activate = (mode & 1u) != 0;
+        const nmo_object_id_t ids[] = {main_owner, f.script_id, receiver};
+        nmo_chunk_t *ics[] = {NULL, NULL, NULL};
+        install_scene(&f, ids, ics, inside ? 3 : 2, NULL);
+        fixture_begin_edit(&f);
+        nmo_object_id_t attach = fixture_block(&f, NMO_GUID(0x1dba5f4a, 0x14481212), "Attach");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, attach, 0), 0);
+        fixture_input_int(&f, fixture_target(&f, attach), (int32_t)receiver);
+        fixture_input_int(&f, BLOCK_PIN(&f, attach, 0), 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, attach, 1), (int32_t)template);
+        fixture_input_int(&f, BLOCK_PIN(&f, attach, 2), activate);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        nmo_object_id_t copy = 0;
+        read_value(&f, BLOCK_POUT(&f, attach, 0), &copy, sizeof(copy));
+        ASSERT_TRUE(copy != 0 && copy != template);
+        ASSERT_EQ(inside, eng_in_scene(f.engine, copy));
+        ASSERT_EQ(inside && activate, nmo_engine_parent_script_is_active(f.engine, copy));
+        fixture_end(&f);
+    }
 }
 
 TEST(engine_scene, launch_and_restore_use_the_saved_initial_value)
@@ -89,7 +328,7 @@ TEST(engine_scene, launch_and_restore_use_the_saved_initial_value)
     save_entity_ic(&f, f.owner_id, 3, 0, false, &ic);
     nmo_object_id_t ids[] = {f.owner_id, f.script_id};
     nmo_chunk_t *ics[] = {ic, NULL};
-    install_scene(&f, ids, ics, 2);
+    install_scene(&f, ids, ics, 2, NULL);
     fixture_begin_edit(&f);
     nmo_object_id_t restore = fixture_block(&f, GUID_RESTORE_IC, "Restore");
     ASSERT_TRUE(restore != 0);
@@ -130,7 +369,7 @@ TEST(engine_scene, partial_initial_value_keeps_unsaved_transform_members)
     nmo_chunk_close(ic);
     nmo_object_id_t ids[] = {f.owner_id, child, f.script_id};
     nmo_chunk_t *ics[] = {NULL, ic, NULL};
-    install_scene(&f, ids, ics, 3);
+    install_scene(&f, ids, ics, 3, NULL);
     fixture_begin_edit(&f);
     nmo_object_id_t restore = fixture_block(&f, GUID_RESTORE_IC, "Restore");
     fixture_input_int(&f, fixture_target(&f, restore), (int32_t)child);
@@ -165,7 +404,7 @@ TEST(engine_scene, malformed_initial_value_fails_start_without_changing_the_obje
     nmo_chunk_close(ic);
     nmo_object_id_t ids[] = {f.owner_id};
     nmo_chunk_t *ics[] = {ic};
-    install_scene(&f, ids, ics, 1);
+    install_scene(&f, ids, ics, 1, NULL);
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
     ASSERT_NE(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
@@ -224,7 +463,7 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     saved_light.flags |= NMO_LIGHT_FLAG_ACTIVE;
     saved_light.light_data.diffuse = (nmo_color_t){.r = 0, .g = 1, .b = 0, .a = 1};
     save_ic(&f, NMO_CID_LIGHT, &saved_light, &nmo_light_vtable, &ics[5]);
-    install_scene(&f, ids, ics, 6);
+    install_scene(&f, ids, ics, 6, NULL);
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_scene_initial_values.cmo");
@@ -282,6 +521,13 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
+    REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);
+    REGISTER_TEST(engine_scene, activation_ignores_nonmembers_until_they_join);
+    REGISTER_TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner);
+    REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
+    REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
+    REGISTER_TEST(engine_scene, attach_copy_respects_destination_membership_with_both_activation_options);
 REGISTER_TEST(engine_scene, launch_and_restore_use_the_saved_initial_value);
 REGISTER_TEST(engine_scene, partial_initial_value_keeps_unsaved_transform_members);
 REGISTER_TEST(engine_scene, malformed_initial_value_fails_start_without_changing_the_object);
