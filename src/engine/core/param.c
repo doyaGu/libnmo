@@ -82,7 +82,7 @@ static void eng_param_data_changed(nmo_engine_t *engine, eng_param_t *param, int
 static nmo_status_t eng_param_copy_at(nmo_engine_t *engine, eng_param_t *dest,
                                       eng_param_t *source, int depth)
 {
-    if (dest == NULL || source == NULL || dest->kind == ENG_PARAM_INPUT) {
+    if (dest == NULL || source == NULL || dest->kind == ENG_PARAM_INPUT || dest->myself) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (!eng_types_compatible(engine, dest, source)) {
@@ -103,6 +103,7 @@ static nmo_status_t eng_param_copy_at(nmo_engine_t *engine, eng_param_t *dest,
 nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t *source,
                             bool update_source)
 {
+    if (dest != NULL && dest->myself) return NMO_ERR_INVALID_ARGUMENT;
     if (update_source) {
         eng_param_update(engine, source);
     }
@@ -112,7 +113,7 @@ nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t
 nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const void *data,
                              size_t size)
 {
-    if (param == NULL || param->kind == ENG_PARAM_INPUT) {
+    if (param == NULL || param->kind == ENG_PARAM_INPUT || param->myself) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     /* CKParameter::SetValue keeps the size unless a size is given */

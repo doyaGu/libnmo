@@ -329,6 +329,9 @@ static void myself_partial_rollback(CKContext *c) {
             "child veto restores root owner");
     require(local->GetGUID() == CKPGUID_BEOBJECT && local->GetValueObject() == destination,
             "root Myself keeps the migrated value and type");
+    CK_ID previous = owner->GetID();
+    require(local->SetValue(&previous) == CKERR_INVALIDPARAMETER &&
+            local->GetValueObject() == destination, "ordinary writes to Myself rejected");
     require(root->SetOwner(nullptr, TRUE) == CK_OK && local->GetGUID() == CKPGUID_BEOBJECT &&
             local->GetValueObject() == nullptr, "ownerless Myself");
     child->SetCallbackFunction(nullptr);

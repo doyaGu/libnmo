@@ -336,6 +336,10 @@ TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_ro
     nmo_object_id_t value = 0;
     read_value(&f, myself, &value, sizeof(value));
     ASSERT_EQ(receiver, value);
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
+              nmo_engine_set_param_value(f.engine, myself, &f.owner_id, sizeof(f.owner_id)));
+    read_value(&f, myself, &value, sizeof(value));
+    ASSERT_EQ(receiver, value);
 
     ASSERT_EQ(NMO_ENGINE_BR_OK, eng_set_behavior_owner(f.engine, root, 0));
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_BEOBJECT, f.engine->params.data[param].type));
