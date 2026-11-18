@@ -16,6 +16,9 @@
 
 #include "core/nmo_arena.h"
 #include "format/nmo_object.h"
+#include "format/nmo_chunk_api.h"
+#include "format/nmo_data.h"
+#include "object/nmo_manager_guids.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -157,6 +160,26 @@ nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine)
     return last + 1u;
 }
 
+/* CKFile calls LoadData only for manager records actually present in the file. */
+static nmo_status_t module_load_behavior_budget(nmo_engine_t *engine, nmo_workspace_t *workspace)
+{
+    if (engine->iteration_budget_override) return NMO_OK;
+    const nmo_file_state_t *file = nmo_document_internal_file_state(nmo_workspace_get_document(workspace));
+    for (uint32_t i = 0; file != NULL && i < file->manager_data_count; i++) {
+        const nmo_manager_data_t *manager = &file->manager_data[i];
+        if (!nmo_guid_equals(manager->guid, NMO_MANAGER_GUID_BEHAVIOR)) continue;
+        int32_t budget = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
+        if (manager->chunk != NULL) {
+            nmo_chunk_t chunk = *manager->chunk;
+            if (nmo_chunk_start_read(&chunk) != NMO_OK ||
+                nmo_chunk_seek_identifier(&chunk, 0x58d621aeu) != NMO_OK ||
+                nmo_chunk_read_int(&chunk, &budget) != NMO_OK) return NMO_ERR_INVALID_FORMAT;
+        }
+        engine->options.max_iterations = budget;
+    }
+    return NMO_OK;
+}
+
 nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
                              nmo_session_t *session, nmo_document_t *document,
                              int32_t *out_module)
@@ -198,6 +221,7 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
     if (status == NMO_OK) {
         status = module_map_attributes(engine, &engine->modules.data[index], first);
     }
+    if (status == NMO_OK) status = module_load_behavior_budget(engine, workspace);
     if (out_module != NULL) {
         *out_module = index;
     }

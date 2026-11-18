@@ -1853,7 +1853,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "Building blocks without a function: stop or pass (default: stop)"},
         {"--strict", NULL, NMO_OPT_FLAG,
          "Exit with code 3 on an unknown block, execution error or iteration limit"},
-        {"--max-iterations", NULL, NMO_OPT_UINT, "Iterations per graph and frame (default: 8000)"},
+        {"--max-iterations", NULL, NMO_OPT_UINT, "Override iterations per graph (default: file budget, otherwise 8000)"},
         {"--seed", NULL, NMO_OPT_UINT, "Random seed (default: 1)"},
         {"--trace", "-t", NMO_OPT_FLAG, "Show links, operations and graphs too"},
         {"--keys", "-k", NMO_OPT_STRING,
@@ -1985,7 +1985,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     out->delta_ms = nmo_opt_float_or(&vals[OPT_DELTA], 1000.0f / 60.0f);
     out->real_time = out->window && out->shots == NULL && !vals[OPT_DELTA].present;
     out->script_id = nmo_opt_uint_or(&vals[OPT_SCRIPT], 0u);
-    out->max_iterations = nmo_opt_uint_or(&vals[OPT_MAX_ITER], NMO_ENGINE_DEFAULT_MAX_ITERATIONS);
+    out->max_iterations = nmo_opt_uint_or(&vals[OPT_MAX_ITER], 0u);
     out->seed = nmo_opt_uint_or(&vals[OPT_SEED], 1u);
     out->trace = nmo_opt_flag(&vals[OPT_TRACE]);
     out->strict = nmo_opt_flag(&vals[OPT_STRICT]) || (c->global != NULL && c->global->strict_mode);

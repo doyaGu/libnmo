@@ -136,6 +136,26 @@ static inline void fixture_install_messages(engine_fixture_t *f, const char *con
 }
 
 /* Context, session and owner; add scripts, then fixture_begin_edit(). */
+static inline void fixture_install_behavior_budget(engine_fixture_t *f, int32_t budget, bool with_data)
+{
+    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_chunk_t *chunk = NULL;
+    if (with_data) {
+        chunk = nmo_chunk_create(arena);
+        ASSERT_NOT_NULL(chunk);
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(chunk, 0x58d621aeu));
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_int(chunk, budget));
+        nmo_chunk_close(chunk);
+    }
+    nmo_manager_data_t *manager = nmo_arena_alloc(arena, sizeof(*manager), _Alignof(nmo_manager_data_t));
+    ASSERT_NOT_NULL(manager);
+    *manager = (nmo_manager_data_t){.guid = NMO_MANAGER_GUID_BEHAVIOR, .chunk = chunk,
+        .data_size = chunk != NULL ? (uint32_t)nmo_chunk_get_size(chunk) : 0};
+    nmo_session_set_manager_data(f->session, manager, 1);
+}
+
+/* Context, session and owner; add scripts, then fixture_begin_edit(). */
 static inline void fixture_begin_document(engine_fixture_t *f)
 {
     memset(f, 0, sizeof(*f));

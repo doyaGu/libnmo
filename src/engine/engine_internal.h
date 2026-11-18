@@ -44,6 +44,7 @@ struct nmo_engine {
     nmo_operation_registry_t *operations_registry;
     ENG_VEC(eng_op_lookup_t) op_lookups;
     nmo_engine_options_t options;
+    bool iteration_budget_override;
 
     /* The behavior graphs and their owners */
     ENG_VEC(eng_node_t) nodes;

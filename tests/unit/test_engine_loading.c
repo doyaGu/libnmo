@@ -24,6 +24,49 @@ static const char *resolve_scratch(void *user_data, const char *name)
     return length > 0 && (size_t)length < sizeof(path) ? path : NULL;
 }
 
+static void save_budget_file(const char *name, int32_t budget, int mode)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    if (mode != 0) fixture_install_behavior_budget(&f, budget, mode == 1);
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f.session, &f.document));
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", NMO_TEST_SCRATCH_DIR, name);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(f.document, path, NULL));
+    fixture_end(&f);
+}
+
+TEST(engine_loading, manager_budget_records_override_in_load_order_and_absence_preserves_it)
+{
+    const char *names[] = {"budget2.nmo", "budget4.nmo", "budget_absent.nmo", "budget_null.nmo"};
+    save_budget_file(names[0], 2, 1);
+    save_budget_file(names[1], 4, 1);
+    save_budget_file(names[2], 0, 0);
+    save_budget_file(names[3], 0, 2);
+    for (unsigned override = 0; override < 2; override++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t loop = fixture_block(&f, GUID_NOP, "Loop");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, loop, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, loop, 0), BLOCK_IN(&f, loop, 0), 0);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        if (override) options.max_iterations = 5;
+        fixture_commit(&f, &options);
+        nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        const uint64_t expected[] = {3, 5, 5, 8001};
+        for (unsigned i = 0; i < 4; i++) {
+            int32_t module = -1;
+            ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, names[i], false, &module));
+            ASSERT_TRUE(module >= 0);
+            uint64_t before = runs(&f, loop);
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+            ASSERT_EQ(override ? 6u : expected[i], runs(&f, loop) - before);
+        }
+        fixture_end(&f);
+    }
+}
+
 /*
  * Save "loaded.nmo": an entity "Loaded" saved to start active, with a
  * script "Loaded Script" saved to start active and reset, and one block.
@@ -308,6 +351,7 @@ TEST(engine_loading, objects_created_after_a_load_get_later_ids)
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_loading, manager_budget_records_override_in_load_order_and_absence_preserves_it);
 REGISTER_TEST(engine_loading, object_load_adds_the_file_to_the_level);
 REGISTER_TEST(engine_loading, level_scene_says_what_starts_active);
 REGISTER_TEST(engine_loading, object_create_and_add_to_group);

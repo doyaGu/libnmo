@@ -170,7 +170,7 @@ nmo_engine_options_t nmo_engine_options_default(void)
     nmo_engine_options_t options;
     memset(&options, 0, sizeof(options));
     options.struct_size = sizeof(options);
-    options.max_iterations = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
+    options.max_iterations = 0; /* file budget, otherwise CK's initial 8000 */
     options.unknown_block = NMO_ENGINE_UNKNOWN_BLOCK_STOP;
     options.random_seed = 1u;
     return options;
@@ -205,7 +205,8 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
         memcpy(&engine->options, options, size);
         engine->options.struct_size = sizeof(engine->options);
     }
-    if (engine->options.max_iterations <= 0) {
+    engine->iteration_budget_override = engine->options.max_iterations > 0;
+    if (!engine->iteration_budget_override) {
         engine->options.max_iterations = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
     }
     engine->random_state = (uint64_t)engine->options.random_seed * 0x9E3779B97F4A7C15ull + 1u;

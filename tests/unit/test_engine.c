@@ -621,6 +621,30 @@ TEST(engine, iteration_limit_stops_an_infinite_loop)
     fixture_end(&f);
 }
 
+TEST(engine, saved_iteration_budget_and_explicit_override_keep_the_exact_boundary)
+{
+    const int32_t budgets[] = {2, 0, -1, 2};
+    const uint64_t expected[] = {3, 1, 0, 6};
+    for (unsigned i = 0; i < 4; i++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        fixture_install_behavior_budget(&f, budgets[i], true);
+        nmo_object_id_t a = fixture_block(&f, GUID_NOP, "Loop");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, a, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, a, 0), BLOCK_IN(&f, a, 0), 0);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        if (i == 3) options.max_iterations = 5;
+        fixture_commit(&f, i == 0 ? NULL : &options);
+        event_log_t log = {0};
+        nmo_engine_set_trace(f.engine, log_event, &log);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(expected[i], runs(&f, a));
+        ASSERT_EQ(1u, log.infinite_loops);
+        fixture_end(&f);
+    }
+}
+
 TEST(engine, scripts_start_only_when_asked)
 {
     engine_fixture_t f;
@@ -885,6 +909,7 @@ REGISTER_TEST(engine, deep_graphs_keep_every_descendant_and_ancestor_relationshi
 REGISTER_TEST(engine, registered_null_function_preserves_activation_on_error);
 REGISTER_TEST(engine, callback_mask_argument_and_settings_notification_are_independent);
 REGISTER_TEST(engine, iteration_limit_stops_an_infinite_loop);
+REGISTER_TEST(engine, saved_iteration_budget_and_explicit_override_keep_the_exact_boundary);
 REGISTER_TEST(engine, scripts_start_only_when_asked);
 REGISTER_TEST(engine, strict_unknown_stops_flow_and_other_scripts_without_a_trace);
 REGISTER_TEST(engine, strict_block_results_keep_success_and_fail_on_errors);

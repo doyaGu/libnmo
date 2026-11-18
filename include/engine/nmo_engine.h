@@ -93,7 +93,8 @@ typedef enum nmo_engine_unknown_block {
 
 typedef struct nmo_engine_options {
     size_t struct_size;
-    /* Iterations a graph may run in one frame; 0 for the default. */
+    /* Positive values override the file's BehaviorManager budget. 0 selects
+       the saved budget (8000 initially when no record is present). */
     int32_t max_iterations;
     nmo_engine_unknown_block_t unknown_block;
     /* Seed of the engine's random numbers (Random, Random Switch, ...). */
