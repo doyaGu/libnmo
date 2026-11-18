@@ -344,6 +344,67 @@ TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_ro
     fixture_end(&f);
 }
 
+typedef struct state_log {
+    nmo_object_id_t graph_local;
+    int32_t graph_value, block_value;
+    unsigned reads;
+} state_log_t;
+
+static int observe_read_state(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_READSTATE) {
+        state_log_t *log = nmo_engine_block_user_data(block);
+        nmo_engine_t *engine = nmo_engine_block_engine(block);
+        const void *data = NULL;
+        size_t size = 0;
+        if (nmo_engine_param_value(engine, log->graph_local, &data, &size, NULL) == NMO_OK &&
+            size == sizeof(log->graph_value)) {
+            memcpy(&log->graph_value, data, size);
+        }
+        nmo_engine_block_get_local_value(block, 0, &log->block_value, sizeof(log->block_value));
+        log->reads++;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_narratives, reading_behavior_state_notifies_children_before_restoring_graph_locals)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t child = fixture_block(&f, GUID_NOP, "Observer");
+    nmo_object_id_t graph_local = 0, block_local = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   CKPGUID_INT, "Graph Value", &graph_local));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, child, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   CKPGUID_INT, "Block Value", &block_local));
+    fixture_commit_bare(&f, NULL);
+    state_log_t log = {.graph_local = graph_local};
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Observer",
+        .callback = observe_read_state, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_configure_block_callback(f.engine, GUID_NOP,
+                                                        NMO_ENGINE_CB_READSTATE, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    int32_t value = 3;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, graph_local, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, block_local, &value, sizeof(value)));
+    uint32_t state = eng_save_state(f.engine, f.script_id, 0);
+    ASSERT_TRUE(state != 0);
+    value = 9;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, graph_local, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, block_local, &value, sizeof(value)));
+    ASSERT_TRUE(eng_read_state(f.engine, f.script_id, state));
+    ASSERT_EQ(1u, log.reads);
+    ASSERT_EQ(9, log.graph_value);
+    ASSERT_EQ(9, log.block_value);
+    read_value(&f, graph_local, &value, sizeof(value));
+    ASSERT_EQ(3, value);
+    read_value(&f, block_local, &value, sizeof(value));
+    ASSERT_EQ(9, value);
+    fixture_end(&f);
+}
+
 static int log_script_order(nmo_engine_block_t *block)
 {
     script_order_log_t *log = nmo_engine_block_user_data(block);
@@ -519,6 +580,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used);
     REGISTER_TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tree);
     REGISTER_TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_rollback);
+    REGISTER_TEST(engine_narratives, reading_behavior_state_notifies_children_before_restoring_graph_locals);
     REGISTER_TEST(engine_narratives, attaching_sorts_by_priority_and_preserves_equal_order);
     REGISTER_TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is_rejected);
     REGISTER_TEST(engine_narratives, launch_scene_resets_the_level_scene_and_objects_leave_it);

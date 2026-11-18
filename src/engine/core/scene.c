@@ -33,8 +33,108 @@
  * Initial conditions (CKScene::SetObjectInitialValue, GetObjectInitialValue)
  * ============================================================================ */
 
+typedef struct eng_saved_local {
+    nmo_object_id_t id;
+    nmo_guid_t type;
+    uint32_t size;
+    uint8_t *data;
+} eng_saved_local_t;
+
+typedef struct eng_behavior_snapshot {
+    nmo_object_id_t id;
+    int32_t visibility;
+    unsigned refs;
+    uint32_t child_count, local_count;
+    struct eng_behavior_snapshot **children;
+    eng_saved_local_t *locals;
+} eng_behavior_snapshot_t;
+
+static void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
+{
+    if (saved == NULL || --saved->refs != 0) return;
+    for (uint32_t i = 0; i < saved->child_count; ++i) {
+        eng_release_behavior_snapshot(saved->children[i]);
+    }
+    for (uint32_t i = 0; i < saved->local_count; ++i) free(saved->locals[i].data);
+    free(saved->children);
+    free(saved->locals);
+    free(saved);
+}
+
+static eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
+{
+    const eng_node_t *node = &engine->nodes.data[index];
+    eng_behavior_snapshot_t *saved = calloc(1, sizeof(*saved));
+    if (saved == NULL) return NULL;
+    saved->id = node->id;
+    saved->visibility = eng_object_visibility(engine, node->id);
+    saved->refs = 1;
+    if (node->child_count != 0) {
+        saved->children = calloc(node->child_count, sizeof(*saved->children));
+        if (saved->children == NULL) goto failed;
+        for (uint32_t i = 0; i < node->child_count; ++i) {
+            int32_t child = *eng_index(engine, node->first_child + i);
+            saved->children[i] = eng_capture_behavior(engine, child);
+            if (saved->children[i] == NULL) goto failed;
+            saved->child_count++;
+        }
+    }
+    /* CKBehavior::Save(non-file) saves graph locals, but skips BB locals. */
+    if ((node->flags & CKBEHAVIOR_BUILDINGBLOCK) == 0 && node->local_count != 0) {
+        saved->locals = calloc(node->local_count, sizeof(*saved->locals));
+        if (saved->locals == NULL) goto failed;
+        for (uint32_t i = 0; i < node->local_count; ++i) {
+            int32_t local = *eng_index(engine, node->first_local + i);
+            if (local < 0) continue;
+            const eng_param_t *param = &engine->params.data[local];
+            eng_saved_local_t *entry = &saved->locals[saved->local_count++];
+            entry->id = param->id;
+            entry->type = param->type;
+            if (!param->myself && param->size != 0) {
+                entry->size = param->size;
+                entry->data = malloc(entry->size);
+                if (entry->data == NULL) goto failed;
+                memcpy(entry->data, param->data, entry->size);
+            }
+        }
+    }
+    return saved;
+
+failed:
+    eng_release_behavior_snapshot(saved);
+    return NULL;
+}
+
+static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
+                                const eng_behavior_snapshot_t *saved)
+{
+    int32_t node = eng_map_get(&engine->node_map, id);
+    if (node < 0 || eng_map_get(&engine->destroyed, id) >= 0) return;
+    eng_set_object_visibility(engine, id, saved->visibility);
+    for (uint32_t i = 0; i < saved->child_count; ++i) {
+        eng_apply_behavior(engine, saved->children[i]->id, saved->children[i]);
+    }
+    for (uint32_t i = 0; i < saved->local_count; ++i) {
+        const eng_saved_local_t *entry = &saved->locals[i];
+        if (eng_map_get(&engine->destroyed, entry->id) >= 0) continue;
+        int32_t local = eng_map_get(&engine->param_map, entry->id);
+        if (local < 0) continue;
+        eng_param_t *param = &engine->params.data[local];
+        if (param->myself) {
+            int32_t owner = eng_map_get(&engine->node_map, param->myself_of);
+            eng_set_myself(engine, param, owner >= 0 ? engine->nodes.data[owner].owner : 0);
+        } else if (eng_param_resize(param, entry->size)) {
+            param->type = entry->type;
+            param->type_desc = nmo_type_registry_find_by_guid(engine->types, entry->type);
+            if (entry->size != 0) memcpy(param->data, entry->data, entry->size);
+        }
+    }
+    eng_block_callback(engine, node, NMO_ENGINE_MSG_READSTATE);
+}
+
 static void eng_release_ic(eng_ic_t *ic)
 {
+    eng_release_behavior_snapshot(ic->behavior);
     if (ic->has_array) eng_array_release(&ic->array);
     free(ic->curve_points.ids);
 }
@@ -215,6 +315,13 @@ nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, nmo_chunk_t *
    nothing of it (or is out of memory) */
 static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t *out)
 {
+    int32_t node = eng_map_get(&engine->node_map, id);
+    if (node >= 0 && eng_map_get(&engine->destroyed, id) < 0) {
+        memset(out, 0, sizeof(*out));
+        out->id = id;
+        out->behavior = eng_capture_behavior(engine, node);
+        return out->behavior != NULL;
+    }
     const eng_array_t *array = eng_find_array(engine, id);
     float world[16];
     bool has_matrix = nmo_engine_entity_world_matrix(engine, id, world);
@@ -292,6 +399,14 @@ void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id)
 /* CKReadObjectState of a saved state (an IC, or Save State's) onto object `id` */
 static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_ic_t *ic)
 {
+    if (ic->behavior != NULL) {
+        eng_behavior_snapshot_t *saved = ic->behavior;
+        /* A callback can replace the slot while its previous snapshot is read. */
+        saved->refs++;
+        eng_apply_behavior(engine, id, saved);
+        eng_release_behavior_snapshot(saved);
+        return;
+    }
     eng_array_t *array = ic->has_array ? eng_find_array(engine, id) : NULL;
     eng_array_t copy;
     memset(&copy, 0, sizeof(copy));

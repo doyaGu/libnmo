@@ -333,6 +333,36 @@ static void myself_partial_rollback(CKContext *c) {
             local->GetValueObject() == nullptr, "ownerless Myself");
     child->SetCallbackFunction(nullptr);
 }
+struct StateLog { CKParameterLocal *graphLocal; int beforeGraph = 0, blockValue = 0; unsigned reads = 0; };
+static CKERROR observe_read_state(const CKBehaviorContext &ctx) {
+    auto *log = static_cast<StateLog *>(ctx.CallbackArg);
+    if (ctx.CallbackMessage == CKM_BEHAVIORREADSTATE) {
+        log->graphLocal->GetValue(&log->beforeGraph);
+        ctx.Behavior->GetLocalParameterValue(0, &log->blockValue);
+        ++log->reads;
+    }
+    return CK_OK;
+}
+static void behavior_read_state(CKContext *c) {
+    auto *root = graph(c); auto *child = block(c); connect(c, root, child);
+    auto *graphLocal = root->CreateLocalParameter(const_cast<char *>("Graph Value"), CKPGUID_INT);
+    auto *blockLocal = child->CreateLocalParameter(const_cast<char *>("Block Value"), CKPGUID_INT);
+    require(graphLocal && blockLocal, "state locals");
+    StateLog log{graphLocal};
+    auto *p = CreateCKBehaviorPrototype(const_cast<char *>("State Observer"));
+    p->SetFunction(nop); p->SetBehaviorCallbackFct(observe_read_state, CKCB_BEHAVIORREADSTATE, &log);
+    require(child->InitFctPtrFromPrototype(p) == CK_OK, "read callback");
+    delete p;
+    int value = 3; graphLocal->SetValue(&value); blockLocal->SetValue(&value);
+    CKStateChunk *state = CKSaveObjectState(root);
+    value = 9; graphLocal->SetValue(&value); blockLocal->SetValue(&value);
+    require(CKReadObjectState(root, state) == CK_OK, "read behavior state");
+    delete state;
+    require(log.reads == 1 && log.beforeGraph == 9 && log.blockValue == 9, "child callback before graph locals");
+    graphLocal->GetValue(&value); require(value == 3, "graph local restored");
+    blockLocal->GetValue(&value); require(value == 9, "block local unchanged");
+    child->SetCallbackFunction(nullptr);
+}
 static void deleted_child(CKContext *c) {
     for (bool nested : {false, true}) {
         auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -498,6 +528,7 @@ int main() {
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
         {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
         {"copy_attach_callback", copy_attach_callback}, {"myself_partial_rollback", myself_partial_rollback},
+        {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
         {"scene_transfer", scene_transfer}, {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},

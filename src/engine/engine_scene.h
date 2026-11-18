@@ -18,6 +18,7 @@
  */
 typedef struct eng_ic {
     nmo_object_id_t id;
+    struct eng_behavior_snapshot *behavior;
     bool has_array;
     eng_array_t array;
     bool has_matrix;
