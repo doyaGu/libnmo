@@ -94,8 +94,13 @@ int eng_block_call(nmo_engine_t *engine, int32_t node, nmo_engine_block_fn fn)
 
 int eng_block_callback(nmo_engine_t *engine, int32_t node, uint32_t message)
 {
+    static const uint32_t masks[] = {
+        0, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0, 0x1000, 0x100, 0x200,
+        0x400, 0x800, 0x1000, 0x2000, 0x4000, 0x8000, 0x10000,
+    };
     eng_node_t *n = eng_node(engine, node);
-    if (n->block == NULL || n->block->desc.callback == NULL) {
+    if (message >= sizeof(masks) / sizeof(masks[0]) || n->block == NULL ||
+        n->block->desc.callback == NULL || (n->block->callback_mask & masks[message]) == 0) {
         return NMO_ENGINE_BR_OK;
     }
     nmo_engine_block_t block = {.engine = engine, .node = node};

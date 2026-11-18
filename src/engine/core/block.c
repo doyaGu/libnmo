@@ -51,7 +51,27 @@ nmo_status_t nmo_engine_register_block(nmo_engine_t *engine, const nmo_engine_bl
     entry->desc = *desc;
     entry->name = name;
     entry->desc.name = name;
+    entry->callback_mask = NMO_ENGINE_CB_ALL;
+    entry->callback_arg = NULL;
     return NMO_OK;
+}
+
+nmo_status_t nmo_engine_configure_block_callback(nmo_engine_t *engine, nmo_guid_t guid,
+    uint32_t mask, void *callback_arg)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine->started) return NMO_ERR_INVALID_STATE;
+    eng_block_entry_t *entry = eng_find_block(engine, guid);
+    if (entry == NULL) return NMO_ERR_NOT_FOUND;
+    entry->callback_mask = mask;
+    entry->callback_arg = callback_arg;
+    return NMO_OK;
+}
+
+void *nmo_engine_block_callback_arg(const nmo_engine_block_t *block)
+{
+    const eng_block_entry_t *entry = block->engine->nodes.data[block->node].block;
+    return entry != NULL ? entry->callback_arg : NULL;
 }
 
 bool nmo_engine_has_block(const nmo_engine_t *engine, nmo_guid_t guid)
@@ -59,8 +79,8 @@ bool nmo_engine_has_block(const nmo_engine_t *engine, nmo_guid_t guid)
     return engine != NULL && eng_find_block(engine, guid) != NULL;
 }
 
-nmo_status_t nmo_engine_notify_behavior_edited(nmo_engine_t *engine,
-    nmo_object_id_t behavior_id, int32_t *out_result)
+static nmo_status_t notify_edition(nmo_engine_t *engine,
+    nmo_object_id_t behavior_id, uint32_t message, int32_t *out_result)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     int32_t index = eng_map_get(&engine->node_map,behavior_id);
@@ -68,9 +88,21 @@ nmo_status_t nmo_engine_notify_behavior_edited(nmo_engine_t *engine,
     eng_node_t *node = &engine->nodes.data[index];
     if (!engine->started) { node->block = eng_find_block(engine,node->prototype); node->fn = node->block != NULL ? node->block->desc.function : NULL; }
     if (node->block == NULL) return NMO_ERR_NOT_SUPPORTED;
-    int result = eng_block_callback(engine,index,NMO_ENGINE_MSG_EDITED);
+    int result = eng_block_callback(engine,index,message);
     if (out_result != NULL) *out_result = result;
     return NMO_OK;
+}
+
+nmo_status_t nmo_engine_notify_behavior_edited(nmo_engine_t *engine,
+    nmo_object_id_t behavior_id, int32_t *out_result)
+{
+    return notify_edition(engine, behavior_id, NMO_ENGINE_MSG_EDITED, out_result);
+}
+
+nmo_status_t nmo_engine_notify_behavior_settings_edited(nmo_engine_t *engine,
+    nmo_object_id_t behavior_id, int32_t *out_result)
+{
+    return notify_edition(engine, behavior_id, NMO_ENGINE_MSG_SETTINGSEDITED, out_result);
 }
 
 /* Give every building block the function registered for its prototype. */

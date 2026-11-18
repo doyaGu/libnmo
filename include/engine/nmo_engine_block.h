@@ -31,11 +31,16 @@ extern "C" {
 typedef struct nmo_engine_block nmo_engine_block_t;
 
 /* CKM_BEHAVIOR* messages a block callback receives. */
+#define NMO_ENGINE_MSG_DELETE 2u
+#define NMO_ENGINE_MSG_ATTACH 3u
+#define NMO_ENGINE_MSG_DETACH 4u
 #define NMO_ENGINE_MSG_PAUSE 5u
 #define NMO_ENGINE_MSG_RESUME 6u
 #define NMO_ENGINE_MSG_RESET 9u
 #define NMO_ENGINE_MSG_LOAD 11u
 #define NMO_ENGINE_MSG_EDITED 12u
+#define NMO_ENGINE_MSG_SETTINGSEDITED 13u
+#define NMO_ENGINE_MSG_READSTATE 14u
 #define NMO_ENGINE_MSG_NEWSCENE 15u
 #define NMO_ENGINE_MSG_ACTIVATESCRIPT 16u
 #define NMO_ENGINE_MSG_DEACTIVATESCRIPT 17u
@@ -57,6 +62,27 @@ typedef struct nmo_engine_block_desc {
  */
 NMO_API nmo_status_t nmo_engine_register_block(nmo_engine_t *engine,
                                                const nmo_engine_block_desc_t *desc);
+
+/* NeMo2 CKCB bits; RESET and READSTATE intentionally share 0x1000. */
+#define NMO_ENGINE_CB_ATTACH 0x00000004u
+#define NMO_ENGINE_CB_DETACH 0x00000008u
+#define NMO_ENGINE_CB_PAUSE 0x00000010u
+#define NMO_ENGINE_CB_RESUME 0x00000020u
+#define NMO_ENGINE_CB_LOAD 0x00000200u
+#define NMO_ENGINE_CB_EDITED 0x00000400u
+#define NMO_ENGINE_CB_SETTINGSEDITED 0x00000800u
+#define NMO_ENGINE_CB_RESET 0x00001000u
+#define NMO_ENGINE_CB_READSTATE 0x00001000u
+#define NMO_ENGINE_CB_ALL UINT32_MAX
+
+/** Configure a registered prototype before start. Registration defaults to all
+ * messages and a NULL argument; re-registering resets these options. A zero
+ * mask suppresses all callbacks. This does not change descriptor user_data. */
+NMO_API nmo_status_t nmo_engine_configure_block_callback(nmo_engine_t *engine,
+    nmo_guid_t guid, uint32_t mask, void *callback_arg);
+NMO_API void *nmo_engine_block_callback_arg(const nmo_engine_block_t *block);
+NMO_API nmo_status_t nmo_engine_notify_behavior_settings_edited(nmo_engine_t *engine,
+    nmo_object_id_t behavior_id, int32_t *out_result);
 
 /** True when the engine has registered the prototype, including callback-only blocks. */
 NMO_API bool nmo_engine_has_block(const nmo_engine_t *engine, nmo_guid_t guid);

@@ -69,6 +69,8 @@ typedef struct eng_operation {
 typedef struct eng_block_entry {
     nmo_engine_block_desc_t desc;
     char *name;
+    uint32_t callback_mask;
+    void *callback_arg;
 } eng_block_entry_t;
 
 typedef struct eng_node {

@@ -520,6 +520,54 @@ static int callback_only(nmo_engine_block_t *block, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
+typedef struct lifecycle_log {
+    unsigned messages[19], calls;
+    void *argument;
+    bool argument_matches;
+} lifecycle_log_t;
+
+static int observe_lifecycle(nmo_engine_block_t *block, uint32_t message)
+{
+    lifecycle_log_t *log = nmo_engine_block_user_data(block);
+    if (message < 19) log->messages[message]++;
+    log->argument_matches = nmo_engine_block_callback_arg(block) == log->argument;
+    return message == NMO_ENGINE_MSG_SETTINGSEDITED ? 123 : NMO_ENGINE_BR_OK;
+}
+
+TEST(engine, callback_mask_argument_and_settings_notification_are_independent)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t child = fixture_block(&f, GUID_NOP, "Observer");
+    fixture_commit_bare(&f, NULL);
+    int argument = 9;
+    lifecycle_log_t log = {.argument = &argument};
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Observer",
+        .callback = observe_lifecycle, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_configure_block_callback(f.engine, GUID_NOP, 0, NULL));
+    int32_t suppressed = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, child, &suppressed));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, suppressed);
+    ASSERT_EQ(0u, log.messages[NMO_ENGINE_MSG_SETTINGSEDITED]);
+    ASSERT_EQ(NMO_OK, nmo_engine_configure_block_callback(f.engine, GUID_NOP,
+        NMO_ENGINE_CB_LOAD | NMO_ENGINE_CB_RESET | NMO_ENGINE_CB_SETTINGSEDITED, &argument));
+    int32_t result = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, child, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(0u, log.messages[NMO_ENGINE_MSG_EDITED]);
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, child, &result));
+    ASSERT_EQ(123, result);
+    ASSERT_EQ(1u, log.messages[NMO_ENGINE_MSG_SETTINGSEDITED]);
+    ASSERT_TRUE(log.argument_matches);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(1u, log.messages[NMO_ENGINE_MSG_LOAD]);
+    ASSERT_EQ(1u, log.messages[NMO_ENGINE_MSG_RESET]);
+    ASSERT_EQ(0u, log.messages[NMO_ENGINE_MSG_RESUME]);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_configure_block_callback(f.engine, GUID_NOP, 0, NULL));
+    fixture_end(&f);
+}
+
 TEST(engine, registered_null_function_preserves_activation_on_error)
 {
     for (int strict = 0; strict < 2; strict++) {
@@ -835,6 +883,7 @@ REGISTER_TEST(engine, building_block_role_without_function_mode_executes_its_gra
 REGISTER_TEST(engine, graph_role_with_function_mode_calls_the_registered_function);
 REGISTER_TEST(engine, deep_graphs_keep_every_descendant_and_ancestor_relationship);
 REGISTER_TEST(engine, registered_null_function_preserves_activation_on_error);
+REGISTER_TEST(engine, callback_mask_argument_and_settings_notification_are_independent);
 REGISTER_TEST(engine, iteration_limit_stops_an_infinite_loop);
 REGISTER_TEST(engine, scripts_start_only_when_asked);
 REGISTER_TEST(engine, strict_unknown_stops_flow_and_other_scripts_without_a_trace);
