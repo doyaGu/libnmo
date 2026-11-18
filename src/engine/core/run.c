@@ -363,7 +363,8 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
         return NMO_ERR_INVALID_ARGUMENT;
     }
     int32_t index = eng_map_get(&engine->node_map, script_id);
-    if (index < 0 || (engine->nodes.data[index].flags & CKBEHAVIOR_SCRIPT) == 0) {
+    if (index < 0 || eng_map_get(&engine->destroyed, script_id) >= 0 ||
+        (engine->nodes.data[index].flags & CKBEHAVIOR_SCRIPT) == 0) {
         return NMO_ERR_NOT_FOUND;
     }
     if (!eng_in_scene(engine, script_id)) return NMO_OK;
@@ -506,7 +507,7 @@ bool nmo_engine_parent_script_is_active(const nmo_engine_t *engine, nmo_object_i
 {
     int32_t index = engine != NULL ? eng_map_get(&engine->node_map, behavior_id) : -1;
     const eng_node_t *node = index >= 0 ? &engine->nodes.data[index] : NULL;
-    if (node == NULL || node->owner == 0) {
+    if (node == NULL || eng_map_get(&engine->destroyed, behavior_id) >= 0 || node->owner == 0) {
         return false;
     }
     nmo_object_t *owner = eng_find_object(engine, node->owner);
@@ -596,7 +597,7 @@ void eng_add_module_to_level(nmo_engine_t *engine, int32_t module)
 
 void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (engine == NULL) {
+    if (engine == NULL || id == 0 || eng_map_get(&engine->destroyed, id) >= 0) {
         return;
     }
     if (engine->dynamic.defer) {
@@ -607,9 +608,6 @@ void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
         return;
     }
     eng_camera_forget_object(engine,id);
-    if (id != 0) {
-        eng_map_put(&engine->destroyed, id, 1);
-    }
     eng_curve_forget_object(engine, id);
     eng_portals_forget_object(engine, id);
     eng_entity_destroy(engine, id);
@@ -623,18 +621,16 @@ void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
         }
         object->active = false;
         object->destroyed = true;
-        for (uint32_t s = 0; s < object->script_count; s++) {
-            int32_t script = *eng_index(engine, object->first_script + s);
-            eng_behavior_activate(engine, script, false, false);
-            engine->nodes.data[script].flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
+        while (engine->objects.data[index].script_count > 0) {
+            int32_t script = *eng_index(engine, engine->objects.data[index].first_script);
+            nmo_engine_destroy_object(engine, engine->nodes.data[script].id);
         }
+        eng_map_put(&engine->destroyed, id, 1);
         return;
     }
     int32_t node = eng_map_get(&engine->node_map, id);
-    if (node >= 0 && (engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
-        eng_behavior_activate(engine, node, false, false);
-        engine->nodes.data[node].flags &= ~(uint32_t)ENG_NEXT_FRAME_FLAGS;
-    }
+    if (node >= 0) eng_retire_behavior(engine, node);
+    eng_map_put(&engine->destroyed, id, 1);
 }
 
 /*

@@ -65,6 +65,7 @@ void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
 void eng_behavior_activate(nmo_engine_t *engine, int32_t index, bool active, bool reset)
 {
     eng_node_t *node = eng_node(engine, index);
+    if (eng_map_get(&engine->destroyed, node->id) >= 0) return;
     if (reset || node->flags == 0) {
         eng_behavior_reset(engine, index);
     }
@@ -100,7 +101,8 @@ int eng_block_callback(nmo_engine_t *engine, int32_t node, uint32_t message)
         0x400, 0x800, 0x1000, 0x2000, 0x4000, 0x8000, 0x10000,
     };
     eng_node_t *n = eng_node(engine, node);
-    if (message >= sizeof(masks) / sizeof(masks[0]) || n->block == NULL ||
+    if (eng_map_get(&engine->destroyed, n->id) >= 0 ||
+        message >= sizeof(masks) / sizeof(masks[0]) || n->block == NULL ||
         n->block->desc.callback == NULL || (n->block->callback_mask & masks[message]) == 0) {
         return NMO_ENGINE_BR_OK;
     }
@@ -339,6 +341,7 @@ static void eng_check_activity(nmo_engine_t *engine, int32_t index)
 
 static int eng_execute(nmo_engine_t *engine, int32_t index)
 {
+    if (eng_map_get(&engine->destroyed, eng_node(engine, index)->id) >= 0) return NMO_ENGINE_BR_GENERICERROR;
     if (engine->failed) {
         return NMO_ENGINE_BR_BEHAVIORERROR;
     }
@@ -477,6 +480,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 
     for (size_t k = 0; k < engine->listed.count; k++) {
         int32_t object_index = engine->listed.data[k];
+        if (engine->objects.data[object_index].destroyed) continue;
         bool executed = false;
         if (engine->profile.enabled) {
             engine->profile.frame.active_objects_executed++; /* CKBeObject::ExecuteBehaviors */

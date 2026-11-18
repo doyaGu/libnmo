@@ -88,6 +88,7 @@ void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
    sub-behaviors are the owner's. False for unknown/duplicate/incompatible objects or
    allocation failure. Lifecycle callback veto/rollback is not modeled here yet. */
 bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
+void eng_retire_behavior(nmo_engine_t *engine, int32_t node);
 int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner);
 
 /* core/scene.c */

@@ -355,7 +355,7 @@ static const eng_node_t *eng_find_node(const nmo_engine_t *engine, nmo_object_id
 uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     const eng_node_t *node = eng_find_node(engine, behavior_id);
-    return node != NULL ? node->flags : 0u;
+    return node != NULL && eng_map_get(&engine->destroyed, behavior_id) < 0 ? node->flags : 0u;
 }
 
 /* Append text to buffer at *length, snprintf-style: *length counts what is needed */

@@ -645,6 +645,67 @@ TEST(engine, saved_iteration_budget_and_explicit_override_keep_the_exact_boundar
     }
 }
 
+TEST(engine, destroyed_children_leave_the_schedule_and_destroyed_scripts_cannot_reactivate)
+{
+    for (unsigned graph_mode = 0; graph_mode < 2; graph_mode++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t child = 0, leaf = 0, input = 0;
+        if (graph_mode) {
+            ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f.tx, f.script_id, "Child Graph", &child));
+            ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f.tx, child, NMO_SCRIPT_EDIT_IO_INPUT, "In", &input));
+            leaf = fixture_block_in(&f, child, GUID_NOP, "Leaf");
+            fixture_link_in(&f, child, input, BLOCK_IN(&f, leaf, 0), 0);
+        } else {
+            child = leaf = fixture_block(&f, GUID_NOP, "Child");
+            input = BLOCK_IN(&f, child, 0);
+        }
+        fixture_link(&f, f.script_in, input, 0);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        nmo_engine_destroy_object(f.engine, child);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(0u, runs(&f, child));
+        ASSERT_EQ(0u, runs(&f, leaf));
+        nmo_engine_destroy_object(f.engine, f.script_id);
+        ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+        fixture_end(&f);
+    }
+}
+
+static int request_child_deletion(nmo_engine_block_t *block)
+{
+    nmo_object_id_t child = *(nmo_object_id_t *)nmo_engine_block_user_data(block);
+    nmo_engine_destroy_object(nmo_engine_block_engine(block), child);
+    nmo_engine_block_activate_input(block, 0, false);
+    nmo_engine_block_activate_output(block, 0, true);
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine, child_deletion_requested_in_a_frame_takes_effect_at_postprocess)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t killer = fixture_block(&f, GUID_NOP, "Delete");
+    nmo_object_id_t child = fixture_block(&f, GUID_NOP, "Child");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, killer, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, killer, 0), BLOCK_IN(&f, child, 0), 0);
+    fixture_commit(&f, NULL);
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Delete",
+        .function = request_child_deletion, .user_data = &child};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, child)); /* a deferred request does not change this frame's flow */
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, runs(&f, child));
+    ASSERT_EQ(2u, runs(&f, killer));
+    fixture_end(&f);
+}
+
 TEST(engine, scripts_start_only_when_asked)
 {
     engine_fixture_t f;
@@ -910,6 +971,8 @@ REGISTER_TEST(engine, registered_null_function_preserves_activation_on_error);
 REGISTER_TEST(engine, callback_mask_argument_and_settings_notification_are_independent);
 REGISTER_TEST(engine, iteration_limit_stops_an_infinite_loop);
 REGISTER_TEST(engine, saved_iteration_budget_and_explicit_override_keep_the_exact_boundary);
+REGISTER_TEST(engine, destroyed_children_leave_the_schedule_and_destroyed_scripts_cannot_reactivate);
+REGISTER_TEST(engine, child_deletion_requested_in_a_frame_takes_effect_at_postprocess);
 REGISTER_TEST(engine, scripts_start_only_when_asked);
 REGISTER_TEST(engine, strict_unknown_stops_flow_and_other_scripts_without_a_trace);
 REGISTER_TEST(engine, strict_block_results_keep_success_and_fail_on_errors);

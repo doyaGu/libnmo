@@ -442,6 +442,7 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
 
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
 {
+    if (eng_map_get(&engine->destroyed, id) >= 0) return NULL;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
     return module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
