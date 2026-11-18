@@ -386,13 +386,20 @@ static void set_input(CKContext *c, CKParameterIn *pin, CKDWORD value) {
 }
 static void attach_copy_options(CKContext *c) {
     auto x = scene(c); bool valid = true;
-    for (unsigned mode = 0; mode < 4; ++mode) {
-        bool inside = mode < 2, activate = (mode & 1u) != 0;
+    for (unsigned mode = 0; mode < 8; ++mode) {
+        bool inside = (mode & 2u) == 0, activate = (mode & 1u) != 0;
+        bool templateInside = (mode & 4u) != 0;
         auto *holder = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
         auto *receiver = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
-        auto *source = graph(c); source->SetType(CKBEHAVIORTYPE_SCRIPT);
+        auto *source = templateInside ? block(c) : graph(c); source->SetType(CKBEHAVIORTYPE_SCRIPT);
         require(holder->AddScript(source) == CK_OK, "template owner");
         if (inside) x.scene->AddObject(receiver);
+        if (templateInside) {
+            x.scene->AddObject(holder);
+            x.scene->AddObject(source);
+            x.scene->ActivateBeObject(holder, TRUE, FALSE);
+            x.scene->ActivateScript(source, TRUE, TRUE);
+        }
         CKBehaviorPrototype *proto = nullptr; require(CreateAttachScriptProto(&proto) == CK_OK, "attach prototype");
         proto->SetApplyToClassID(CKCID_BEOBJECT);
         auto *attach = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
@@ -409,7 +416,8 @@ static void attach_copy_options(CKContext *c) {
         auto *copy = static_cast<CKBehavior *>(c->GetObject(id));
         require(copy && copy != source && copy->GetOwner() == receiver, "created copy");
         std::printf("COPY mode=%u member=%d active=%d\n", mode, int(copy->IsInScene(x.scene)), int(copy->IsActiveInCurrentScene()));
-        valid &= bool(copy->IsInScene(x.scene)) == inside && bool(copy->IsActiveInCurrentScene()) == (inside && activate);
+        valid &= bool(copy->IsInScene(x.scene)) == (inside || templateInside) &&
+                 bool(copy->IsActiveInCurrentScene()) == (templateInside || (inside && activate));
     }
     require(valid, "copy membership and activate option");
 }

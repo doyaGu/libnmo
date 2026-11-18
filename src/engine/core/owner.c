@@ -76,6 +76,7 @@ bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_obje
     if (eng_set_behavior_owner(engine, script, owner_id) != NMO_ENGINE_BR_OK) return false;
     /* Out of its owner's scripts */
     int32_t old = eng_map_get(&engine->object_map, previous_owner);
+    bool removed = false;
     if (old >= 0) {
         eng_object_t *object = &engine->objects.data[old];
         for (uint32_t s = 0; s < object->script_count; s++) {
@@ -84,6 +85,7 @@ bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_obje
                         &engine->indexes.data[object->first_script + s + 1],
                         (object->script_count - s - 1u) * sizeof(int32_t));
                 object->script_count--;
+                removed = true;
                 break;
             }
         }
@@ -126,7 +128,7 @@ bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_obje
         }
         engine->indexes.data[first + pos] = moving;
     }
-    if (old >= 0 && eng_in_scene(engine, engine->objects.data[old].id)) {
+    if (removed && eng_in_scene(engine, engine->objects.data[old].id)) {
         eng_remove_from_level_scene(engine, script_id);
     }
     return eng_inherit_script_scene(engine, script_id, owner_id);

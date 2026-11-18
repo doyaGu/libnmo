@@ -947,8 +947,15 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
         if (!eng_in_scene(engine, original)) {
             continue;
         }
-        eng_add_to_level_scene(engine, copy);
         uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, copy);
+        if (class_id == NMO_CID_BEHAVIOR && engine->has_level_scene) {
+            if (!eng_copy_script_scene(engine, original, copy)) {
+                status = NMO_ERR_NOMEM;
+                goto done;
+            }
+            continue;
+        }
+        eng_add_to_level_scene(engine, copy);
         if (class_id == NMO_CID_BEHAVIOR) {
             if (script_active(engine, original)) {
                 nmo_engine_activate_script(engine, copy, true, true);

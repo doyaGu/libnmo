@@ -79,6 +79,7 @@ void eng_scene_script_stopped(nmo_engine_t *engine, int32_t node);
 void eng_add_to_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 /* AddScript's AddToSelfScenes, limited to the modeled level scene. */
 bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
+bool eng_copy_script_scene(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* CKLevel::SetNextActiveScene of the level scene: CKScene::Init with these
    CK_SCENEOBJECTACTIVITY_FLAGS and CK_SCENEOBJECTRESET_FLAGS at the next frame's start */
 void eng_launch_level_scene(nmo_engine_t *engine, int32_t activity, int32_t reset);

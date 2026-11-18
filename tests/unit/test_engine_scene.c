@@ -335,21 +335,34 @@ TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag
     }
 }
 
-TEST(engine_scene, attach_copy_respects_destination_membership_with_both_activation_options)
+TEST(engine_scene, attach_copy_respects_template_and_destination_membership)
 {
-    for (unsigned mode = 0; mode < 4; mode++) {
+    for (unsigned mode = 0; mode < 8; mode++) {
         engine_fixture_t f;
         fixture_begin_document(&f);
         nmo_object_id_t main_owner = f.owner_id;
         f.owner_id = fixture_create(&f, NMO_CID_3DENTITY, "Template Owner");
+        nmo_object_id_t template_owner = f.owner_id;
         nmo_object_id_t template = fixture_add_script(&f, "Template", NULL);
+        bool template_inside = (mode & 4u) != 0;
+        if (template_inside) {
+            nmo_behavior_state_t *source = fixture_state(&f, template);
+            source->flags |= CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION;
+            source->block_guid = NMO_GUID(0x302561c4, 0x0d282980);
+        }
         f.owner_id = main_owner;
         f.script_id = fixture_add_script(&f, "Main", &f.script_in);
         nmo_object_id_t receiver = fixture_create(&f, NMO_CID_3DENTITY, "Receiver");
-        bool inside = mode < 2, activate = (mode & 1u) != 0;
-        const nmo_object_id_t ids[] = {main_owner, f.script_id, receiver};
-        nmo_chunk_t *ics[] = {NULL, NULL, NULL};
-        install_scene(&f, ids, ics, inside ? 3 : 2, NULL);
+        bool inside = (mode & 2u) == 0, activate = (mode & 1u) != 0;
+        nmo_object_id_t ids[5] = {main_owner, f.script_id};
+        nmo_chunk_t *ics[5] = {NULL};
+        size_t count = 2;
+        if (inside) ids[count++] = receiver;
+        if (template_inside) {
+            ids[count++] = template_owner;
+            ids[count++] = template;
+        }
+        install_scene(&f, ids, ics, count, NULL);
         fixture_begin_edit(&f);
         nmo_object_id_t attach = fixture_block(&f, NMO_GUID(0x1dba5f4a, 0x14481212), "Attach");
         fixture_link(&f, f.script_in, BLOCK_IN(&f, attach, 0), 0);
@@ -363,8 +376,18 @@ TEST(engine_scene, attach_copy_respects_destination_membership_with_both_activat
         nmo_object_id_t copy = 0;
         read_value(&f, BLOCK_POUT(&f, attach, 0), &copy, sizeof(copy));
         ASSERT_TRUE(copy != 0 && copy != template);
-        ASSERT_EQ(inside, eng_in_scene(f.engine, copy));
-        ASSERT_EQ(inside && activate, nmo_engine_parent_script_is_active(f.engine, copy));
+        int32_t node = eng_map_get(&f.engine->node_map, copy);
+        ASSERT_TRUE(node >= 0);
+        ASSERT_EQ(receiver, f.engine->nodes.data[node].owner);
+        ASSERT_EQ(inside || template_inside, eng_in_scene(f.engine, copy));
+        ASSERT_EQ(template_inside || (inside && activate), f.engine->nodes.data[node].scene_active);
+        if (inside && template_inside) {
+            ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, copy, false, false));
+            eng_launch_level_scene(f.engine, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                                   CK_SCENEOBJECTRESET_RESET);
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+            ASSERT_EQ(1u, runs(&f, copy));
+        }
         fixture_end(&f);
     }
 }
@@ -580,7 +603,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
     REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);
-    REGISTER_TEST(engine_scene, attach_copy_respects_destination_membership_with_both_activation_options);
+    REGISTER_TEST(engine_scene, attach_copy_respects_template_and_destination_membership);
 REGISTER_TEST(engine_scene, launch_and_restore_use_the_saved_initial_value);
 REGISTER_TEST(engine_scene, partial_initial_value_keeps_unsaved_transform_members);
 REGISTER_TEST(engine_scene, malformed_initial_value_fails_start_without_changing_the_object);
