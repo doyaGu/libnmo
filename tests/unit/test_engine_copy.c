@@ -663,8 +663,60 @@ TEST(engine_copy, initial_condition_restores_camera_planes)
     fixture_end(&f);
 }
 
+typedef struct copy_callback_log {
+    nmo_object_id_t attached, owner;
+    unsigned attaches, calls;
+} copy_callback_log_t;
+
+static int selected_copy_function(nmo_engine_block_t *block)
+{
+    copy_callback_log_t *log = nmo_engine_block_user_data(block);
+    log->calls++;
+    return NMO_ENGINE_BR_OK;
+}
+
+static int observe_copy_callbacks(nmo_engine_block_t *block, uint32_t message)
+{
+    copy_callback_log_t *log = nmo_engine_block_user_data(block);
+    if (message == NMO_ENGINE_MSG_LOAD) nmo_engine_block_set_function(block, selected_copy_function);
+    if (message == NMO_ENGINE_MSG_ATTACH) {
+        log->attached = nmo_engine_block_id(block);
+        log->owner = nmo_engine_block_owner(block);
+        log->attaches++;
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_copy, copied_block_preserves_its_selected_function_and_notifies_attach)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t child = fixture_block(&f, GUID_NOP, "Observer");
+    fixture_commit_bare(&f, NULL);
+    copy_callback_log_t log = {0};
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Observer",
+        .callback = observe_copy_callbacks, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(0u, log.attaches);
+
+    nmo_object_id_t copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &child, 1, false, &copy));
+    ASSERT_TRUE(copy != 0 && copy != child);
+    ASSERT_EQ(1u, log.attaches);
+    ASSERT_EQ(copy, log.attached);
+    ASSERT_EQ(f.owner_id, log.owner);
+    int32_t node = eng_map_get(&f.engine->node_map, copy);
+    ASSERT_TRUE(node >= 0);
+    ASSERT_EQ(NMO_ENGINE_BR_OK, eng_execute_behavior(f.engine, node));
+    ASSERT_EQ(1u, log.calls);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_copy, copies_take_scripts_children_and_the_original_state);
+REGISTER_TEST(engine_copy, copied_block_preserves_its_selected_function_and_notifies_attach);
 REGISTER_TEST(engine_copy, primary_document_copies_keep_runtime_state_and_leave_the_document_unchanged);
 REGISTER_TEST(engine_copy, copies_of_primary_copies_keep_shared_dependencies);
 REGISTER_TEST(engine_copy, object_copy_joins_groups_and_delete_leaves_them);

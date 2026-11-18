@@ -575,13 +575,21 @@ nmo_object_id_t eng_create_related_object(nmo_engine_t *engine, nmo_object_id_t 
 }
 
 /* CKBehavior::Copy and friends: the runtime state of the behaviors, IOs and links. */
-static void copy_behavior_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+static void copy_behavior_state(nmo_engine_t *engine, const copy_set_t *set,
+                                const nmo_object_id_t *copies,
+                                nmo_object_id_t original, nmo_object_id_t copy)
 {
     int32_t from = eng_map_get(&engine->node_map, original), to = eng_map_get(&engine->node_map, copy);
     if (from >= 0 && to >= 0) {
-        engine->nodes.data[to].flags =
-            engine->nodes.data[from].flags &
-            ~(uint32_t)(CKBEHAVIOR_RESERVED0 | CKBEHAVIOR_EXECUTEDLASTFRAME);
+        const eng_node_t *source = &engine->nodes.data[from];
+        eng_node_t *dest = &engine->nodes.data[to];
+        dest->flags = source->flags & ~(uint32_t)(CKBEHAVIOR_RESERVED0 | CKBEHAVIOR_EXECUTEDLASTFRAME);
+        nmo_object_id_t owner = copy_of(set, copies, source->owner);
+        dest->owner = owner != 0 ? owner : source->owner;
+        if (source->block != NULL) {
+            dest->block = source->block;
+            dest->fn = source->fn;
+        }
         return;
     }
     from = eng_map_get(&engine->io_map, original);
@@ -909,7 +917,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
     /* Each copy takes its original's state (Copy, then RemapDependencies) */
     for (size_t i = 0; i < n; i++) {
         nmo_object_id_t original = set.ids.data[i], copy = copies[i];
-        copy_behavior_state(engine, original, copy);
+        copy_behavior_state(engine, &set, copies, original, copy);
         copy_param_value(engine, &set, copies, original, copy);
         eng_copy_attributes(engine, original, copy);
         eng_copy_camera_state(engine, original, copy);
@@ -940,6 +948,16 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
     /* Target setters update entity flags after the copied entity state is in place. */
     for (size_t i = 0; i < n; i++) eng_copy_camera_target(engine,set.ids.data[i],copies[i],set.ids.data,copies,n);
     copy_links(engine, &set, copies, first_link);
+
+    /* CKBehavior::RemapDependencies sends ATTACH to owned building blocks
+     * after remapping their references. The callback cannot veto the copy. */
+    for (size_t i = 0; i < n; i++) {
+        int32_t index = eng_map_get(&engine->node_map, copies[i]);
+        if (index >= 0 && engine->nodes.data[index].owner != 0 &&
+            (engine->nodes.data[index].flags & CKBEHAVIOR_BUILDINGBLOCK) != 0) {
+            eng_block_callback(engine, index, NMO_ENGINE_MSG_ATTACH);
+        }
+    }
 
     /* The copies join the level scene with their originals, active as asked or as they were */
     for (size_t i = 0; i < n; i++) {

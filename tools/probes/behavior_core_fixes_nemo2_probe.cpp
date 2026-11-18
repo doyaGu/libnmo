@@ -252,6 +252,39 @@ static void callback_mask(CKContext *c) {
     install_callback(b, &log, 0); b->CallCallbackFunction(CKM_BEHAVIORLOAD);
     require(log.messages[11] == 1, "zero mask");
 }
+static CKERROR reject_copy_attach(const CKBehaviorContext &ctx) {
+    native_callback(ctx);
+    return ctx.CallbackMessage == CKM_BEHAVIORATTACH ? CKBR_GENERICERROR : CK_OK;
+}
+static void copy_attach_callback(CKContext *c) {
+    NativeLog log;
+    auto *owner = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); connect(c, root, child);
+    require(owner->AddScript(root) == CK_OK, "owned template");
+    auto *p = CreateCKBehaviorPrototype(const_cast<char *>("Copy Observer"));
+    p->SetFunction(nop);
+    p->SetBehaviorCallbackFct(reject_copy_attach, CKCB_BEHAVIORALL, &log);
+    auto *source = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(source->InitFromPrototype(p) == CK_OK, "initialize callback prototype");
+    require(log.messages[7] == 0, "creation sends no CREATE callback");
+    c->DestroyObject(source);
+    require(log.messages[2] == 0, "deletion sends no DELETE callback");
+    require(child->InitFctPtrFromPrototype(p) == CK_OK, "install copy callback");
+    delete p;
+    CKDependenciesContext deps(c);
+    deps.StartDependencies(nullptr);
+    CK_ID id = child->GetID();
+    deps.AddObjects(&id, 1);
+    deps.Copy();
+    auto *copy = static_cast<CKBehavior *>(deps.GetObjects(0));
+    require(copy && copy != child && copy->GetOwner() == owner, "copy succeeds despite callback return");
+    require(log.nodes == std::vector<CK_ID>{copy->GetID()} &&
+            log.owners == std::vector<CK_ID>{owner->GetID()}, "remap ATTACH sees copy and retained owner");
+    require(copy->GetFunction() == child->GetFunction(), "function copied");
+    child->SetCallbackFunction(nullptr);
+    copy->SetCallbackFunction(nullptr);
+}
 static void owner_rollback(CKContext *c) {
     for (unsigned mode = 0; mode < 4; ++mode) {
         auto *source = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
@@ -386,12 +419,14 @@ static void set_input(CKContext *c, CKParameterIn *pin, CKDWORD value) {
 }
 static void attach_copy_options(CKContext *c) {
     auto x = scene(c); bool valid = true;
-    for (unsigned mode = 0; mode < 8; ++mode) {
+    for (unsigned mode = 0; mode < 9; ++mode) {
         bool inside = (mode & 2u) == 0, activate = (mode & 1u) != 0;
         bool templateInside = (mode & 4u) != 0;
-        auto *holder = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        bool reject = mode == 8;
+        auto *holder = static_cast<CKBeObject *>(c->CreateObject(reject ? CKCID_3DENTITY : CKCID_BEOBJECT));
         auto *receiver = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
         auto *source = templateInside ? block(c) : graph(c); source->SetType(CKBEHAVIORTYPE_SCRIPT);
+        if (reject) source->SetCompatibleClassID(CKCID_3DENTITY);
         require(holder->AddScript(source) == CK_OK, "template owner");
         if (inside) x.scene->AddObject(receiver);
         if (templateInside) {
@@ -414,7 +449,11 @@ static void attach_copy_options(CKContext *c) {
         c->GetBehaviorManager()->Execute(16);
         CK_ID id = 0; attach->GetOutputParameterValue(0, &id);
         auto *copy = static_cast<CKBehavior *>(c->GetObject(id));
-        require(copy && copy != source && copy->GetOwner() == receiver, "created copy");
+        require(copy && copy != source && copy->GetOwner() == (reject ? holder : receiver), "created copy");
+        if (reject) {
+            require(receiver->GetScriptCount() == 0 && holder->GetScriptCount() == 1, "rejected copy not on either list");
+            continue;
+        }
         std::printf("COPY mode=%u member=%d active=%d\n", mode, int(copy->IsInScene(x.scene)), int(copy->IsActiveInCurrentScene()));
         valid &= bool(copy->IsInScene(x.scene)) == (inside || templateInside) &&
                  bool(copy->IsActiveInCurrentScene()) == (templateInside || (inside && activate));
@@ -437,6 +476,7 @@ int main() {
         {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
         {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
+        {"copy_attach_callback", copy_attach_callback},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
         {"scene_transfer", scene_transfer}, {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},

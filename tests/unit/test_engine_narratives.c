@@ -356,6 +356,7 @@ TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is
     fixture_begin_document(&f);
     nmo_object_id_t main_owner = f.owner_id;
     f.owner_id = fixture_create(&f, NMO_CID_CAMERA, "Template Owner");
+    nmo_object_id_t template_owner = f.owner_id;
     nmo_object_id_t input = 0, template = fixture_add_script(&f, "Template", &input);
     nmo_behavior_state_t *state = fixture_state(&f, template);
     state->compatible_class_id = NMO_CID_CAMERA;
@@ -381,7 +382,7 @@ TEST(engine_narratives, attach_block_keeps_created_output_and_flow_when_class_is
     ASSERT_TRUE(copy != 0 && copy != template);
     int32_t node = eng_map_get(&f.engine->node_map, copy);
     ASSERT_TRUE(node >= 0);
-    ASSERT_EQ(0u, f.engine->nodes.data[node].owner);
+    ASSERT_EQ(template_owner, f.engine->nodes.data[node].owner);
     int32_t owner = eng_map_get(&f.engine->object_map, main_owner);
     ASSERT_EQ(1u, f.engine->objects.data[owner].script_count);
     ASSERT_EQ(1u, runs(&f, continued));
