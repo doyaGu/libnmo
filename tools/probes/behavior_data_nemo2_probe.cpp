@@ -1,0 +1,186 @@
+// Actual NeMo2 data/string entry points; build outside both source trees.
+#include "CKAll.h"
+#include "DatabaseManager.h"
+#undef TERRATOOLS_GUID
+#include "InterfaceManager.h"
+#include <cstdio>
+#include <stdexcept>
+
+extern CKERROR CreateCutStringProto(CKBehaviorPrototype **);
+extern CKERROR CreateCreateStringProto(CKBehaviorPrototype **);
+extern CKERROR CreateSetDatabasePropertiesProto(CKBehaviorPrototype **);
+extern int RestartCMO(const CKBehaviorContext &);
+extern int ReadArray(const CKBehaviorContext &);
+extern int SetTaskSwitchHandler(const CKBehaviorContext &);
+static int updates;
+static void require(bool ok, const char *why) { if (!ok) throw std::runtime_error(why); }
+static void observer(CKContext *, CKParameterOut *out, CKParameterIn *, CKParameterIn *) {
+    ++updates;
+    float value = 3;
+    out->SetValue(&value);
+}
+static CKBehavior *behavior(CKContext *c, CKERROR (*creator)(CKBehaviorPrototype **)) {
+    CKBehaviorPrototype *p = nullptr;
+    require(creator(&p) == CK_OK && p, "prototype");
+    auto *b = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(b && b->InitFromPrototype(p) == CK_OK, "initialize behavior");
+    delete p;
+    return b;
+}
+static void input(CKContext *c, CKBehavior *b, int i, CKGUID type, const void *data, int size) {
+    auto *p = c->CreateCKParameterLocal(nullptr, type);
+    require(p != nullptr, "input source");
+    p->SetValue(data, size);
+    b->GetInputParameter(i)->SetGUID(type, FALSE, FALSE);
+    require(b->GetInputParameter(i)->SetDirectSource(p) == CK_OK, "connect source");
+}
+static void transform_zero(CKContext *c) {
+    auto *a = static_cast<CKDataArray *>(c->CreateObject(CKCID_DATAARRAY));
+    a->InsertColumn(-1, CKARRAYTYPE_INT, const_cast<char *>("x"));
+    a->AddRow();
+    int value = 7;
+    a->SetElementValue(0, 0, &value);
+    a->ColumnTransform(0, CKDIV, 0);
+    int result = 0;
+    a->GetElementValue(0, 0, &result);
+    std::printf("COLUMN_TRANSFORM_ZERO value=%d\n", result);
+    require(result == 7, "division by zero preserves cell");
+}
+static void shortcut_alias(CKContext *c) {
+    auto *a = static_cast<CKDataArray *>(c->CreateObject(CKCID_DATAARRAY));
+    a->InsertColumn(-1, CKARRAYTYPE_PARAMETER, const_cast<char *>("x"), CKPGUID_FLOAT);
+    a->AddRow();
+    auto *source = c->CreateCKParameterLocal(nullptr, CKPGUID_FLOAT);
+    float value = 9;
+    source->SetValue(&value);
+    require(a->PasteShortcut(0, 0, source), "paste shortcut");
+    value = 42;
+    source->SetValue(&value);
+    float result = 0;
+    a->GetElementValue(0, 0, &result);
+    std::printf("PARAMETER_CELL_ALIAS value=%g\n", result);
+    require(result == 42, "parameter cell keeps external identity");
+}
+static void substring_capacity(CKContext *c) {
+    auto *b = behavior(c, CreateCutStringProto);
+    int start = 0, length = 1;
+    input(c, b, 0, CKPGUID_STRING, "abc", 4);
+    input(c, b, 1, CKPGUID_INT, &start, 4);
+    input(c, b, 2, CKPGUID_INT, &length, 4);
+    char seed[64] = "seed";
+    b->GetOutputParameter(0)->SetValue(seed, sizeof(seed));
+    b->ActivateInput(0);
+    b->Execute(16);
+    int size = b->GetOutputParameter(0)->GetDataSize();
+    std::printf("SUBSTRING_CAPACITY size=%d\n", size);
+    require(size == 64, "substring preserves sufficient allocation");
+}
+static void bool_cell_text(CKContext *c) {
+    auto *a = static_cast<CKDataArray *>(c->CreateObject(CKCID_DATAARRAY));
+    a->InsertColumn(-1, CKARRAYTYPE_STRING, const_cast<char *>("x"));
+    a->AddRow();
+    auto *p = c->CreateCKParameterLocal(nullptr, CKPGUID_BOOL);
+    CKBOOL value = TRUE;
+    p->SetValue(&value);
+    require(a->SetElementValueFromParameter(0, 0, p), "write bool as text");
+    const char *text = nullptr;
+    require(a->GetElementValue(0, 0, &text) && text, "read string cell");
+    std::printf("BOOL_CELL_TEXT value=%s\n", text);
+    require(std::strcmp(text, "TRUE") == 0, "string column uses bool formatter");
+}
+static void database_empty_filename(CKContext *c) {
+    new DatabaseManager(c);
+    auto *b = behavior(c, CreateSetDatabasePropertiesProto);
+    CKBOOL crypted = FALSE;
+    input(c, b, 0, CKPGUID_STRING, "", 1);
+    input(c, b, 1, CKPGUID_BOOL, &crypted, 4);
+    b->ActivateInput(0); b->Execute(16);
+    std::printf("DATABASE_EMPTY_FILENAME ok=%d error=%d\n", !!b->IsOutputActive(0), !!b->IsOutputActive(1));
+    require(b->IsOutputActive(0) && !b->IsOutputActive(1), "empty non-null filename follows OK branch");
+}
+static CKBehavior *simple(CKContext *c, int (*fn)(const CKBehaviorContext &)) {
+    auto *b = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(b != nullptr, "behavior");
+    b->UseFunction(); b->SetFunction(fn);
+    b->AddInput(const_cast<char *>("In")); b->AddOutput(const_cast<char *>("Out"));
+    return b;
+}
+static void restart_without_game_info(CKContext *c) {
+    auto *m = new InterfaceManager(c);
+    auto *b = simple(c, RestartCMO); b->ActivateInput(0); b->Execute(16);
+    TTPlayerCommand command;
+    bool queued = m->PollPlayerCommand(command);
+    std::printf("TT_RESTART_NO_GAMEINFO out=%d queued=%d\n", !!b->IsOutputActive(0), queued);
+    require(b->IsOutputActive(0) && queued && command.type == TT_PLAYER_COMMAND_CMO_RESTART, "restart posts without game info");
+}
+static void read_array_consumes_input(CKContext *c) {
+    new InterfaceManager(c);
+    auto *b = simple(c, ReadArray);
+    auto *array = static_cast<CKDataArray *>(c->CreateObject(CKCID_DATAARRAY));
+    CK_ID id = array->GetID();
+    b->CreateInputParameter(const_cast<char *>("Array"), CKPGUID_DATAARRAY);
+    b->CreateInputParameter(const_cast<char *>("CMO"), CKPGUID_STRING);
+    input(c, b, 0, CKPGUID_DATAARRAY, &id, 4);
+    input(c, b, 1, CKPGUID_STRING, "test", 5);
+    b->ActivateInput(0); b->Execute(16);
+    std::printf("TT_READ_ARRAY_INPUT active=%d\n", !!b->IsInputActive(0));
+    require(!b->IsInputActive(0), "read array consumes In even on cache miss");
+}
+static void task_switch_bool(CKContext *c) {
+    auto *m = new InterfaceManager(c);
+    CGameInfo info; m->SetGameInfo(&info);
+    auto *b = simple(c, SetTaskSwitchHandler);
+    b->CreateInputParameter(const_cast<char *>("Enable"), CKPGUID_BOOL);
+    CKBOOL value = 2; input(c, b, 0, CKPGUID_BOOL, &value, 4);
+    b->ActivateInput(0); b->Execute(16);
+    std::printf("TT_TASK_SWITCH_BOOL2 enabled=%d\n", m->IsTaskSwitchEnabled());
+    require(!m->IsTaskSwitchEnabled(), "task switch compares BOOL to exact TRUE");
+    m->SetGameInfo(nullptr);
+}
+static void unformatted_string(CKContext *c) {
+    auto *b = behavior(c, CreateCreateStringProto);
+    input(c, b, 0, CKPGUID_STRING, "", 1);
+    require(b->CreateInputParameter(const_cast<char *>("Value"), CKPGUID_FLOAT) != nullptr, "value input");
+    auto *local = b->CreateLocalParameter(const_cast<char *>("Format"), CKPGUID_STRING);
+    require(local != nullptr, "format local");
+    local->SetValue("", 1);
+    CKGUID guid(0x6A0DA001, 0x1245ABCD);
+    c->GetParameterManager()->RegisterOperationType(guid, const_cast<char *>("Read observer"));
+    c->GetParameterManager()->RegisterOperationFunction(guid, CKPGUID_FLOAT, CKPGUID_NONE, CKPGUID_NONE, observer);
+    auto *op = static_cast<CKParameterOperation *>(c->CreateObject(CKCID_PARAMETEROPERATION));
+    op->Reconstruct(nullptr, guid, CKPGUID_FLOAT, CKPGUID_NONE, CKPGUID_NONE);
+    float old = 42;
+    op->GetOutParameter()->SetValue(&old);
+    require(b->GetInputParameter(1)->SetDirectSource(op->GetOutParameter()) == CK_OK, "operation source");
+    updates = 0;
+    b->ActivateInput(0);
+    b->Execute(16);
+    std::printf("CREATE_STRING_UNFORMATTED updates=%d\n", updates);
+    require(updates == 1, "unformatted output text updates operation once");
+}
+int main() {
+    std::setbuf(stdout, nullptr);
+    CKStartUp();
+    int passed = 0, failed = 0;
+    const struct { const char *name; void (*fn)(CKContext *); } cases[] = {
+        {"column_transform_zero", transform_zero}, {"shortcut_alias", shortcut_alias},
+        {"substring_capacity", substring_capacity}, {"unformatted_string", unformatted_string},
+        {"bool_cell_text", bool_cell_text},
+        {"database_empty_filename", database_empty_filename},
+        {"restart_without_game_info", restart_without_game_info},
+        {"read_array_consumes_input", read_array_consumes_input}, {"task_switch_bool", task_switch_bool},
+    };
+    for (auto &test : cases) {
+        CKContext *c = nullptr;
+        try {
+            require(CKCreateContext(&c, nullptr, 0, 0) == CK_OK && c, "context");
+            test.fn(c); ++passed; std::printf("PASS %s\n", test.name);
+        } catch (const std::exception &e) {
+            ++failed; std::printf("FAIL %s: %s\n", test.name, e.what());
+        }
+        if (c) CKCloseContext(c);
+    }
+    CKShutdown();
+    std::printf("%d passed, %d failed\n", passed, failed);
+    return failed ? 1 : 0;
+}

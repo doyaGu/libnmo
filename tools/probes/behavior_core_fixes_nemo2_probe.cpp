@@ -1,0 +1,428 @@
+// Actual NeMo2 CK2 + RenderEngine contracts for the core repair batches.
+#include "CKAll.h"
+#include "RCKRenderObject.h"
+#include "RCK3dEntity.h"
+#include "RCKCharacter.h"
+#include "RCKAnimation.h"
+#include "RCKRenderManager.h"
+#include <cstdio>
+#include <map>
+#include <stdexcept>
+#include <vector>
+
+extern void SetProcessorSpecific_FunctionsPtr();
+static std::map<CK_ID, unsigned> calls;
+static unsigned activated, deactivated;
+static CKBeObject *stop_target;
+static void require(bool value, const char *why) { if (!value) throw std::runtime_error(why); }
+static int nop(const CKBehaviorContext &ctx) {
+    ++calls[ctx.Behavior->GetID()];
+    ctx.Behavior->ActivateInput(0, FALSE);
+    return CKBR_OK;
+}
+static CKERROR observe(const CKBehaviorContext &ctx) {
+    activated += ctx.CallbackMessage == CKM_BEHAVIORACTIVATESCRIPT;
+    deactivated += ctx.CallbackMessage == CKM_BEHAVIORDEACTIVATESCRIPT;
+    return CKBR_OK;
+}
+static CKBehavior *graph(CKContext *c) {
+    auto *b = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(b != nullptr, "graph");
+    b->UseGraph(); b->AddInput(const_cast<char *>("In"));
+    return b;
+}
+static CKBehavior *block(CKContext *c) {
+    auto *p = CreateCKBehaviorPrototype(const_cast<char *>("Observer"));
+    require(p != nullptr, "prototype");
+    p->DeclareInput(const_cast<char *>("In")); p->SetFunction(nop);
+    p->SetApplyToClassID(CKCID_BEOBJECT);
+    p->SetBehaviorCallbackFct(observe);
+    auto *b = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(b && b->InitFromPrototype(p) == CK_OK, "initialize function");
+    delete p; return b;
+}
+static void connect(CKContext *c, CKBehavior *g, CKBehavior *child) {
+    require(g->AddSubBehavior(child) == CK_OK, "child");
+    auto *l = static_cast<CKBehaviorLink *>(c->CreateObject(CKCID_BEHAVIORLINK));
+    require(l && l->SetInBehaviorIO(g->GetInput(0)) == CK_OK &&
+            l->SetOutBehaviorIO(child->GetInput(0)) == CK_OK, "link");
+    l->SetActivationDelay(0); l->SetInitialActivationDelay(0);
+    require(g->AddSubBehaviorLink(l) == CK_OK, "add link");
+}
+static void function_script(CKContext *c) {
+    auto *b = block(c); b->SetType(CKBEHAVIORTYPE_SCRIPT);
+    require(b->IsUsingFunction(), "script function mode");
+    b->Activate(TRUE, TRUE); require(b->Execute(16) == CKBR_OK, "execute");
+    require(calls[b->GetID()] == 1 && !b->IsActive(), "function script result");
+}
+static void graph_role_function(CKContext *c) {
+    auto *b = block(c); b->ModifyFlags(0, CKBEHAVIOR_BUILDINGBLOCK);
+    require(b->GetType() == CKBEHAVIORTYPE_BEHAVIOR && b->IsUsingFunction(), "graph role function mode");
+    b->Activate(TRUE, TRUE); b->Execute(16);
+    require(calls[b->GetID()] == 1, "graph role calls function");
+}
+static void block_role_graph(CKContext *c) {
+    auto *g = graph(c); g->ModifyFlags(CKBEHAVIOR_BUILDINGBLOCK, 0);
+    auto *child = block(c); connect(c, g, child);
+    require(!g->IsUsingFunction() && g->GetType() == CKBEHAVIORTYPE_BASE, "graph mode");
+    g->Activate(TRUE, TRUE); g->ActivateInput(0, TRUE); g->Execute(16);
+    require(calls[child->GetID()] == 1, "block role executes graph");
+}
+static void null_function(CKContext *c) {
+    auto *b = block(c); b->SetFunction(nullptr); b->Activate(TRUE, TRUE);
+    require(b->Execute(16) == CKBR_GENERICERROR && b->IsActive(), "null function retains active");
+}
+struct Scene { CKLevel *level; CKScene *scene; CKBeObject *owner; };
+static Scene scene(CKContext *c) {
+    Scene x{}; x.level = static_cast<CKLevel *>(c->CreateObject(CKCID_LEVEL));
+    require(x.level != nullptr, "level"); c->SetCurrentLevel(x.level);
+    x.scene = x.level->GetLevelScene();
+    x.owner = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    require(x.owner && x.level->AddObject(x.owner) == CK_OK, "owner"); return x;
+}
+static void graph_scene_activity(CKContext *c) {
+    auto x = scene(c);
+    for (bool use_function : {false, true}) {
+        auto *root = use_function ? block(c) : graph(c);
+        root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        if (!use_function) connect(c, root, block(c));
+        require(x.owner->AddScript(root) == CK_OK, "attach script");
+        require(x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE,
+                CK_SCENEOBJECTRESET_RESET) == CK_OK, "launch");
+        activated = deactivated = 0;
+        require(root->Execute(16) == CKBR_OK && !root->IsActive(), "finished script");
+        require(bool(x.scene->IsObjectActive(root)) == use_function, "graph-only scene clearing");
+        require(activated == 0 && deactivated == 0, "natural completion has no callback");
+        x.scene->ActivateScript(root, TRUE, TRUE);
+        require(activated == (use_function ? 0u : 1u), "reactivation callback");
+    }
+}
+static void idle_character(CKContext *c) {
+    auto *actor = static_cast<CKCharacter *>(c->CreateObject(CKCID_CHARACTER));
+    require(actor != nullptr, "character"); actor->SetAutomaticProcess(FALSE);
+    auto *manager = c->GetBehaviorManager();
+    require(manager->AddObject(actor) == CK_OK, "list character");
+    for (int i = 0; i < 3; i++) manager->Execute(16);
+    require(manager->GetObjectsCount() == 1 && manager->GetObject(0) == actor, "idle retained");
+}
+static int stop(const CKBehaviorContext &ctx) {
+    ctx.CurrentScene->ActivateBeObject(stop_target, FALSE, FALSE); return nop(ctx);
+}
+static void same_frame_character(CKContext *c) {
+    auto x = scene(c);
+    auto *actor = static_cast<CKCharacter *>(c->CreateObject(CKCID_CHARACTER));
+    auto *animation = static_cast<CKAnimation *>(c->CreateObject(CKCID_ANIMATION));
+    require(actor && animation && x.level->AddObject(actor) == CK_OK, "actor and animation");
+    animation->SetLength(10); animation->LinkToFrameRate(TRUE, 1000); animation->SetFrame(0);
+    require(actor->AddAnimation(animation) == CK_OK && actor->SetActiveAnimation(animation) == CK_OK, "active animation");
+    actor->SetAutomaticProcess(TRUE); x.owner->SetPriority(10); actor->SetPriority(0);
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); child->SetFunction(stop); connect(c, root, child);
+    require(x.owner->AddScript(root) == CK_OK, "owner script");
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_RESET);
+    auto *manager = c->GetBehaviorManager();
+    require(manager->AddObject(actor) == CK_OK && manager->AddObject(x.owner) == CK_OK, "list actors");
+    manager->SortObjects(); stop_target = actor;
+    manager->Execute(2);
+    require(!x.scene->IsObjectActive(actor) && animation->GetFrame() == 2, "same-frame processing");
+    manager->Execute(3); require(animation->GetFrame() == 2, "removed next frame");
+    stop_target = nullptr;
+}
+static void attach_class(CKContext *c) {
+    for (int mode = 0; mode < 3; ++mode) {
+        auto *source = static_cast<CKBeObject *>(c->CreateObject(CKCID_3DENTITY));
+        auto *receiver = static_cast<CKBeObject *>(c->CreateObject(mode == 2 ? CKCID_CHARACTER : CKCID_BEOBJECT));
+        auto *b = block(c); b->SetType(CKBEHAVIORTYPE_SCRIPT); b->SetCompatibleClassID(CKCID_3DENTITY);
+        if (mode == 1) { b->SetAsTargetable(TRUE); require(b->UseTarget(TRUE) == CK_OK, "use target"); }
+        require(source->AddScript(b) == CK_OK, "source attach");
+        CKERROR result = receiver->AddScript(b);
+        if (mode == 0) {
+            require(result == CKERR_INCOMPATIBLECLASSID && b->GetOwner() == source &&
+                    receiver->GetScriptCount() == 0 && source->GetScriptCount() == 1, "incompatible unchanged");
+        } else {
+            require(result == CK_OK && b->GetOwner() == receiver && receiver->GetScriptCount() == 1, "compatible or target");
+            require(receiver->AddScript(b) == CKERR_ALREADYPRESENT && receiver->GetScriptCount() == 1, "duplicate rejected");
+        }
+    }
+}
+static void attach_priority(CKContext *c) {
+    auto *owner = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    CKBehavior *scripts[4]; const int priorities[] = {-5, 0, 5, 0};
+    for (int i = 0; i < 4; ++i) {
+        scripts[i] = block(c); scripts[i]->SetType(CKBEHAVIORTYPE_SCRIPT);
+        scripts[i]->SetPriority(priorities[i]); require(owner->AddScript(scripts[i]) == CK_OK, "add ordered script");
+    }
+    const int order[] = {2, 1, 3, 0};
+    for (int i = 0; i < 4; ++i) require(owner->GetScript(i) == scripts[order[i]], "stable descending priority");
+}
+static void scene_nonmembers(CKContext *c) {
+    auto x = scene(c);
+    auto *outside = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *root = block(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    require(outside->AddScript(root) == CK_OK, "outside script");
+    CKDWORD flags = root->GetFlags(); activated = deactivated = 0;
+    for (bool active : {false, true}) {
+        x.scene->ActivateScript(root, active, TRUE); x.scene->ActivateBeObject(outside, active, FALSE);
+        require(root->GetFlags() == flags && !root->IsActiveInCurrentScene() &&
+                !outside->IsActiveInCurrentScene() && activated == 0 && deactivated == 0, "outside activation ignored");
+    }
+    x.scene->AddObject(outside); x.scene->AddObject(root);
+    x.scene->ActivateBeObject(outside, TRUE, FALSE); x.scene->ActivateScript(root, TRUE, TRUE);
+    require(activated == 2, "member callbacks"); c->GetBehaviorManager()->Execute(16);
+    require(calls[root->GetID()] == 1, "member execution");
+}
+static void scene_level_script(CKContext *c) {
+    auto x = scene(c); auto *root = block(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    require(x.level->AddScript(root) == CK_OK, "level script");
+    x.scene->AddObject(x.level); x.scene->ActivateBeObject(x.level, TRUE, FALSE);
+    c->GetBehaviorManager()->RemoveAllObjects();
+    require(c->GetBehaviorManager()->AddObject(x.level) == CK_OK, "listed level");
+    x.scene->ActivateBeObject(x.level, FALSE, FALSE);
+    require(!x.level->IsActiveInCurrentScene(), "level inactive");
+    x.scene->ActivateScript(root, TRUE, TRUE); c->GetBehaviorManager()->Execute(16);
+    require(calls[root->GetID()] == 1 && !x.level->IsActiveInCurrentScene(), "level exception executes");
+}
+static void attach_scene_inheritance(CKContext *c) {
+    auto x = scene(c); x.scene->ActivateBeObject(x.owner, TRUE, FALSE); auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); connect(c, root, child);
+    require(!root->IsInScene(x.scene), "initially outside");
+    require(x.owner->AddScript(root) == CK_OK && root->IsInScene(x.scene), "inherits scene");
+    require(!root->IsActiveInCurrentScene(), "membership alone inactive");
+    c->GetBehaviorManager()->Execute(16); require(calls[child->GetID()] == 0, "no forced execution");
+    x.scene->ActivateScript(root, TRUE, TRUE); c->GetBehaviorManager()->Execute(16);
+    require(calls[child->GetID()] == 1, "activation after attach");
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    c->GetBehaviorManager()->Execute(16); require(calls[child->GetID()] == 2, "new descriptor default flags");
+}
+static void deep_graph(CKContext *c) {
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT); auto *parent = root;
+    for (int i = 0; i < 520; ++i) { auto *nested = graph(c); connect(c, parent, nested); parent = nested; }
+    auto *child = block(c); connect(c, parent, child); root->Activate(TRUE, TRUE);
+    require(root->Execute(16) == CKBR_OK && calls[child->GetID()] == 1 && !root->IsActive(), "deep leaf executes");
+}
+
+static void saved_budget(CKContext *c) {
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); connect(c, root, child);
+    auto *loop = static_cast<CKBehaviorLink *>(c->CreateObject(CKCID_BEHAVIORLINK));
+    child->AddOutput(const_cast<char *>("Out"));
+    require(loop && loop->SetInBehaviorIO(child->GetOutput(0)) == CK_OK &&
+            loop->SetOutBehaviorIO(child->GetInput(0)) == CK_OK && root->AddSubBehaviorLink(loop) == CK_OK, "loop");
+    loop->SetActivationDelay(0); loop->SetInitialActivationDelay(0);
+    child->SetFunction([](const CKBehaviorContext &ctx) -> int {
+        nop(ctx); ctx.Behavior->ActivateOutput(0); return CKBR_OK;
+    });
+    for (int budget : {2, 0, -1}) {
+        CKStateChunk *chunk = CreateCKStateChunk(0, nullptr); chunk->StartWrite();
+        chunk->WriteIdentifier(0x58d621ae); chunk->WriteInt(budget); chunk->CloseChunk();
+        require(c->GetBehaviorManager()->LoadData(chunk, nullptr) == CK_OK, "load budget"); delete chunk;
+        unsigned before = calls[child->GetID()]; root->Activate(TRUE, TRUE);
+        require(root->Execute(16) == CKBR_INFINITELOOP, "budget result");
+        require(calls[child->GetID()] - before == unsigned(budget + 1), "max plus one");
+    }
+    c->GetBehaviorManager()->LoadData(nullptr, nullptr);
+    require(c->GetBehaviorManager()->GetBehaviorMaxIteration() == 8000, "null resets default");
+}
+struct NativeLog { unsigned messages[19]{}; std::vector<CK_ID> nodes, owners; std::vector<unsigned> events;
+    CK_ID reject = 0, destination = 0; unsigned reject_message = 0; };
+static CKERROR native_callback(const CKBehaviorContext &ctx) {
+    auto *log = static_cast<NativeLog *>(ctx.CallbackArg); require(log != nullptr, "callback argument");
+    if (ctx.CallbackMessage < 19) ++log->messages[ctx.CallbackMessage];
+    if (ctx.CallbackMessage == CKM_BEHAVIORATTACH || ctx.CallbackMessage == CKM_BEHAVIORDETACH) {
+        CK_ID owner = ctx.Behavior->GetOwner() ? ctx.Behavior->GetOwner()->GetID() : 0;
+        log->nodes.push_back(ctx.Behavior->GetID()); log->owners.push_back(owner); log->events.push_back(ctx.CallbackMessage);
+        if (log->reject == ctx.Behavior->GetID() && log->reject_message == ctx.CallbackMessage &&
+            (ctx.CallbackMessage == CKM_BEHAVIORDETACH || owner == log->destination)) return CKBR_GENERICERROR;
+    }
+    return ctx.CallbackMessage == CKM_BEHAVIORSETTINGSEDITED ? 123 : CK_OK;
+}
+static void install_callback(CKBehavior *b, NativeLog *log, CKDWORD mask = CKCB_BEHAVIORALL) {
+    auto *p = CreateCKBehaviorPrototype(const_cast<char *>("Callback"));
+    p->SetFunction(nop); p->SetBehaviorCallbackFct(native_callback, mask, log);
+    require(b->InitFctPtrFromPrototype(p) == CK_OK, "callback binding"); delete p;
+}
+static void callback_mask(CKContext *c) {
+    NativeLog log; auto *b = block(c);
+    install_callback(b, &log, CKCB_BEHAVIORLOAD | CKCB_BEHAVIORRESET | CKCB_BEHAVIORSETTINGSEDITED);
+    require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && log.messages[12] == 0, "mask suppresses edited");
+    require(b->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED) == 123, "callback result");
+    b->CallCallbackFunction(CKM_BEHAVIORLOAD); b->CallCallbackFunction(CKM_BEHAVIORRESET);
+    b->CallCallbackFunction(CKM_BEHAVIORREADSTATE);
+    require(log.messages[11] == 1 && log.messages[9] == 1 && log.messages[14] == 1, "reset and readstate alias");
+    install_callback(b, &log, 0); b->CallCallbackFunction(CKM_BEHAVIORLOAD);
+    require(log.messages[11] == 1, "zero mask");
+}
+static void owner_rollback(CKContext *c) {
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        auto *source = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *root = mode < 2 ? block(c) : graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        auto *a = mode < 2 ? root : block(c); CKBehavior *b = nullptr;
+        if (mode >= 2) { b = block(c); require(root->AddSubBehavior(a) == CK_OK && root->AddSubBehavior(b) == CK_OK, "children"); }
+        require(source->AddScript(root) == CK_OK, "initial owner");
+        NativeLog log; log.destination = destination->GetID(); log.reject = mode < 2 ? a->GetID() : b->GetID();
+        log.reject_message = mode == 0 ? CKM_BEHAVIORDETACH : CKM_BEHAVIORATTACH;
+        if (mode == 3) log.reject = 0;
+        install_callback(a, &log); if (b) install_callback(b, &log);
+        CKERROR result = root->SetOwner(destination, TRUE);
+        require((result == CK_OK) == (mode == 3), "veto result");
+        CKBeObject *expected = mode == 3 ? destination : source;
+        require(root->GetOwner() == expected && a->GetOwner() == expected && (!b || b->GetOwner() == expected), "rollback owners");
+        const unsigned counts[] = {1, 3, 7, 4}; require(log.events.size() == counts[mode], "callback count");
+        if (mode == 2) {
+            std::vector<CK_ID> nodes = {a->GetID(),a->GetID(),b->GetID(),b->GetID(),b->GetID(),a->GetID(),a->GetID()};
+            std::vector<unsigned> messages = {4,3,4,3,3,4,3};
+            std::vector<CK_ID> owners = {source->GetID(),destination->GetID(),source->GetID(),destination->GetID(),source->GetID(),destination->GetID(),source->GetID()};
+            require(log.nodes == nodes && log.events == messages && log.owners == owners, "rollback trace");
+        }
+        log.reject = 0; // callback argument must outlive any deletion notifications
+        a->SetCallbackFunction(nullptr); if (b) b->SetCallbackFunction(nullptr);
+    }
+}
+static void deleted_child(CKContext *c) {
+    for (bool nested : {false, true}) {
+        auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        auto *child = nested ? graph(c) : block(c); connect(c, root, child);
+        CKBehavior *leaf = child;
+        if (nested) { leaf = block(c); connect(c, child, leaf); }
+        CK_ID child_id = child->GetID(), leaf_id = leaf->GetID();
+        require(c->DestroyObject(child) == CK_OK, "destroy child");
+        require(c->GetObject(child_id) == nullptr && root->GetSubBehaviorCount() == 0, "identity and parent removal");
+        root->Activate(TRUE, TRUE); root->Execute(16);
+        require(calls[leaf_id] == 0, "deleted leaf not scheduled");
+    }
+}
+static int native_running(const CKBehaviorContext &ctx) { nop(ctx); return CKBR_ACTIVATENEXTFRAME; }
+static void pause_resume(CKContext *c) {
+    auto x = scene(c); auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); connect(c, root, child); child->SetFunction(native_running);
+    require(x.owner->AddScript(root) == CK_OK, "running script");
+    static NativeLog log; log = NativeLog{}; install_callback(child, &log); child->SetFunction(native_running);
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_RESET);
+    require(c->Play() == CK_OK, "play"); c->Process(); unsigned before = calls[child->GetID()];
+    require(before == 1 && log.messages[6] == 1, "initial resume");
+    c->Pause(); c->Pause(); c->Process();
+    require(calls[child->GetID()] == before && log.messages[5] == 1 && child->IsActive(), "paused process retains state");
+    c->Play(); c->Play(); c->Process();
+    require(calls[child->GetID()] == before + 1 && log.messages[6] == 2, "resume once");
+    child->SetCallbackFunction(nullptr);
+}
+static void object_reset(CKContext *c) {
+    auto x = scene(c);
+    auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
+    x.scene->AddObject(actor);
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        VxVector pos(3,0,0); actor->SetPosition(&pos);
+        require(x.scene->SetObjectInitialValue(actor, CKSaveObjectState(actor)), "save object ic");
+        x.scene->ModifyObjectFlags(actor, mode == 1 ? 0 : CK_SCENEOBJECT_START_RESET, mode == 1 ? CK_SCENEOBJECT_START_RESET : 0);
+        pos.x = 9; actor->SetPosition(&pos); x.scene->ActivateBeObject(actor, FALSE, FALSE);
+        x.scene->ActivateBeObject(actor, TRUE, mode != 0); actor->GetPosition(&pos);
+        require(pos.x == (mode == 2 ? 3 : 9), "reset transition and flags");
+        pos.x = 11; actor->SetPosition(&pos); x.scene->ActivateBeObject(actor, TRUE, TRUE); actor->GetPosition(&pos);
+        require(pos.x == 11, "active is not reset again");
+    }
+}
+static void scene_transfer(CKContext *c) {
+    auto x = scene(c); auto *outside = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); connect(c, root, child); require(x.owner->AddScript(root) == CK_OK, "original script");
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_RESET);
+    CK_ID id = root->GetID(); require(x.owner->RemoveScript(id) == root && outside->AddScript(root) == CK_OK, "transfer out");
+    require(!root->IsInScene(x.scene), "old scene removed");
+    x.scene->ActivateScript(root, TRUE, TRUE); c->GetBehaviorManager()->Execute(16);
+    require(calls[child->GetID()] == 0, "outside activation ignored");
+    require(outside->RemoveScript(id) == root && x.owner->AddScript(root) == CK_OK, "transfer in");
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    c->GetBehaviorManager()->Execute(16); require(calls[child->GetID()] == 1, "new scene relaunch");
+}
+
+static CK_ID deferred_child_id;
+static int delete_later(const CKBehaviorContext &ctx) {
+    nop(ctx); ctx.Behavior->ActivateOutput(0);
+    CKObject *child = ctx.Context->GetObject(deferred_child_id);
+    if (child) ctx.Context->DestroyObject(child);
+    return CKBR_OK;
+}
+static void deferred_child(CKContext *c) {
+    auto x = scene(c); auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *killer = block(c), *child = block(c); killer->AddOutput(const_cast<char *>("Out"));
+    connect(c, root, killer); require(root->AddSubBehavior(child) == CK_OK, "victim");
+    auto *link = static_cast<CKBehaviorLink *>(c->CreateObject(CKCID_BEHAVIORLINK));
+    link->SetInBehaviorIO(killer->GetOutput(0)); link->SetOutBehaviorIO(child->GetInput(0));
+    link->SetActivationDelay(0); link->SetInitialActivationDelay(0); root->AddSubBehaviorLink(link);
+    deferred_child_id = child->GetID(); killer->SetFunction(delete_later);
+    require(x.owner->AddScript(root) == CK_OK, "deferred root");
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_RESET);
+    c->Play(); c->Process();
+    require(calls[deferred_child_id] == 1 && c->GetObject(deferred_child_id) == nullptr, "deferred through postprocess");
+    x.scene->ActivateScript(root, TRUE, TRUE); c->Process();
+    require(calls[deferred_child_id] == 1 && calls[killer->GetID()] == 2, "retired next frame");
+    CK_ID script_id = root->GetID(); c->DestroyObject(root);
+    require(c->GetObject(script_id) == nullptr && x.owner->GetScriptCount() == 0, "destroyed script unresolvable");
+    x.scene->ActivateScript(static_cast<CKBehavior *>(c->GetObject(script_id)), TRUE, TRUE);
+}
+extern CKERROR CreateAttachScriptProto(CKBehaviorPrototype **);
+static void set_input(CKContext *c, CKParameterIn *pin, CKDWORD value) {
+    require(pin != nullptr, "input pin");
+    auto *local = c->CreateCKParameterLocal(const_cast<char *>("Value"), pin->GetGUID());
+    require(local && local->SetValue(&value) == CK_OK && pin->SetDirectSource(local) == CK_OK, "input value");
+}
+static void attach_copy_options(CKContext *c) {
+    auto x = scene(c); bool valid = true;
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        bool inside = mode < 2, activate = (mode & 1u) != 0;
+        auto *holder = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *receiver = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *source = graph(c); source->SetType(CKBEHAVIORTYPE_SCRIPT);
+        require(holder->AddScript(source) == CK_OK, "template owner");
+        if (inside) x.scene->AddObject(receiver);
+        CKBehaviorPrototype *proto = nullptr; require(CreateAttachScriptProto(&proto) == CK_OK, "attach prototype");
+        proto->SetApplyToClassID(CKCID_BEOBJECT);
+        auto *attach = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+        require(attach->InitFromPrototype(proto) == CK_OK, "attach instance"); delete proto;
+        attach->SetOwner(x.owner, FALSE); require(attach->UseTarget(TRUE) == CK_OK, "target usage");
+        set_input(c, attach->GetTargetParameter(), receiver->GetID());
+        set_input(c, attach->GetInputParameter(0), FALSE); set_input(c, attach->GetInputParameter(1), source->GetID());
+        set_input(c, attach->GetInputParameter(2), activate); attach->ActivateInput(0);
+        auto *main = graph(c); main->SetType(CKBEHAVIORTYPE_SCRIPT); connect(c, main, attach);
+        require(x.owner->AddScript(main) == CK_OK, "attach driver");
+        x.scene->ActivateBeObject(x.owner, TRUE, FALSE); x.scene->ActivateScript(main, TRUE, TRUE);
+        c->GetBehaviorManager()->Execute(16);
+        CK_ID id = 0; attach->GetOutputParameterValue(0, &id);
+        auto *copy = static_cast<CKBehavior *>(c->GetObject(id));
+        require(copy && copy != source && copy->GetOwner() == receiver, "created copy");
+        std::printf("COPY mode=%u member=%d active=%d\n", mode, int(copy->IsInScene(x.scene)), int(copy->IsActiveInCurrentScene()));
+        valid &= bool(copy->IsInScene(x.scene)) == inside && bool(copy->IsActiveInCurrentScene()) == (inside && activate);
+    }
+    require(valid, "copy membership and activate option");
+}
+
+int main() {
+    SetProcessorSpecific_FunctionsPtr(); require(CKStartUp() == CK_OK, "startup");
+    CKCLASSREGISTERCID(RCKRenderObject, CKCID_BEOBJECT);
+    CKCLASSREGISTERCID(RCK3dEntity, CKCID_RENDEROBJECT);
+    CKCLASSREGISTERCID(RCKCharacter, CKCID_3DENTITY);
+    CKCLASSREGISTERCID(RCKAnimation, CKCID_SCENEOBJECT); CKBuildClassHierarchyTable();
+    const struct { const char *name; void (*run)(CKContext *); } cases[] = {
+        {"function_script", function_script}, {"graph_role_function", graph_role_function},
+        {"block_role_graph", block_role_graph}, {"null_function", null_function},
+        {"graph_scene_activity", graph_scene_activity}, {"idle_character", idle_character},
+        {"same_frame_character", same_frame_character},
+        {"attach_class", attach_class}, {"attach_priority", attach_priority},
+        {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},
+        {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
+        {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
+        {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
+        {"scene_transfer", scene_transfer}, {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
+    };
+    unsigned failed = 0;
+    for (const auto &test : cases) {
+        CKContext *c = nullptr; calls.clear(); activated = deactivated = 0;
+        try { require(CKCreateContext(&c, nullptr, 0, 0) == CK_OK, "context");
+            new RCKRenderManager(c); test.run(c); std::printf("PASS %s\n", test.name);
+        } catch (const std::exception &e) { ++failed; std::printf("FAIL %s: %s\n", test.name, e.what()); }
+        stop_target = nullptr; if (c) CKCloseContext(c);
+    }
+    CKShutdown(); std::printf("%u passed, %u failed\n", unsigned(sizeof(cases) / sizeof(*cases)) - failed, failed);
+    return failed != 0;
+}
