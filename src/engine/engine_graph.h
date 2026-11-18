@@ -80,7 +80,7 @@ typedef struct eng_node {
     uint32_t version;
     nmo_guid_t prototype;
     nmo_object_id_t owner;  /* the object whose script holds it */
-    bool is_block;
+    bool uses_function;
     bool unknown_reported;
     bool scene_active;      /* a script: CK_SCENEOBJECT_ACTIVE in the level scene */
     const eng_block_entry_t *block;

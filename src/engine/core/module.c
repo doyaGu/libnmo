@@ -623,7 +623,7 @@ nmo_status_t nmo_engine_load(nmo_engine_t *engine, const char *name, bool add_to
     if (engine->started) {
         /* CKFile sends CKM_BEHAVIORLOAD to the behaviors it loaded */
         for (size_t i = first_node; i < engine->nodes.count; i++) {
-            if (engine->nodes.data[i].is_block) {
+            if (engine->nodes.data[i].uses_function) {
                 eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_LOAD);
             }
         }

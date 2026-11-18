@@ -34,62 +34,49 @@
 #define CKBEHAVIOR_BUILDINGBLOCK   0x00008000u
 
 /* ============================================================================
- * Behavior tree walking (recursive)
+ * Behavior tree walking
  * ============================================================================ */
 
-static nmo_status_t walk_recursive(
+static nmo_status_t walk_iterative(
     const nmo_type_registry_t *registry,
     nmo_object_repository_t *repo,
     nmo_object_id_t behavior_id,
-    uint32_t depth,
     nmo_behavior_walk_visitor_fn visitor,
     void *user_data,
     nmo_array_t *visited)
 {
-    if (depth > 256) {
-        return NMO_OK; /* guard against infinite recursion */
-    }
-
-    const nmo_object_id_t *visited_ids = NMO_ARRAY_DATA(
-        nmo_object_id_t, visited);
-    for (size_t i = 0; visited_ids && i < visited->count; ++i) {
-        if (visited_ids[i] == behavior_id) return NMO_OK;
-    }
-    nmo_object_id_t *visited_slot = NULL;
-    NMO_RETURN_IF_ERROR(nmo_array_extend(visited, 1, (void **)&visited_slot));
-    *visited_slot = behavior_id;
-
-    nmo_object_t *obj = nmo_object_repository_find_by_id(repo, behavior_id);
-    if (!obj) return NMO_OK;
-    if (!nmo_type_query_object_is_derived_from_class(
-            registry, obj, NMO_CID_BEHAVIOR)) return NMO_OK;
-
-    const nmo_behavior_state_t *state = (const nmo_behavior_state_t *)
-        nmo_type_query_object_get_ancestor_state_by_guid(
+    typedef struct walk_frame { nmo_object_id_t id; uint32_t depth; } walk_frame_t;
+    nmo_array_t pending;
+    NMO_RETURN_IF_ERROR(nmo_array_init(&pending, sizeof(walk_frame_t), 32, NULL));
+    walk_frame_t *slot = NULL;
+    nmo_status_t status = nmo_array_extend(&pending, 1, (void **)&slot);
+    if (status == NMO_OK) *slot = (walk_frame_t){.id = behavior_id};
+    while (status == NMO_OK && pending.count > 0) {
+        walk_frame_t item = NMO_ARRAY_DATA(walk_frame_t, &pending)[--pending.count];
+        bool seen = false;
+        const nmo_object_id_t *ids = NMO_ARRAY_DATA(nmo_object_id_t, visited);
+        for (size_t i = 0; i < visited->count; i++) seen |= ids[i] == item.id;
+        if (seen) continue;
+        nmo_object_id_t *visited_slot = NULL;
+        status = nmo_array_extend(visited, 1, (void **)&visited_slot);
+        if (status != NMO_OK) break;
+        *visited_slot = item.id;
+        nmo_object_t *obj = nmo_object_repository_find_by_id(repo, item.id);
+        if (!obj || !nmo_type_query_object_is_derived_from_class(registry, obj, NMO_CID_BEHAVIOR)) continue;
+        const nmo_behavior_state_t *state = nmo_type_query_object_get_ancestor_state_by_guid(
             registry, obj, CKPGUID_BEHAVIOR);
-
-    bool is_bb = state && (state->flags & CKBEHAVIOR_BUILDINGBLOCK);
-
-    if (!visitor(behavior_id, state, depth, is_bb, user_data)) {
-        return NMO_OK; /* visitor requested stop */
-    }
-
-    /* Recurse into sub-behaviors (only for graph behaviors) */
-    if (state && !is_bb) {
-        size_t sub_count = state->sub_behaviors.count;
-
-        for (size_t i = 0; i < sub_count; ++i) {
-            nmo_object_id_t sub_id = nmo_behavior_ref_array_get_id(
-                &state->sub_behaviors, i);
-            if (sub_id == 0) continue;
-            nmo_status_t st = walk_recursive(
-                registry, repo, sub_id,
-                depth + 1, visitor, user_data, visited);
-            if (st != NMO_OK) return st;
+        bool is_bb = state && (state->flags & CKBEHAVIOR_BUILDINGBLOCK);
+        if (!visitor(item.id, state, item.depth, is_bb, user_data)) continue;
+        if (!state || is_bb) continue;
+        for (size_t i = state->sub_behaviors.count; status == NMO_OK && i > 0; i--) {
+            nmo_object_id_t child = nmo_behavior_ref_array_get_id(&state->sub_behaviors, i - 1u);
+            if (child == 0) continue;
+            status = nmo_array_extend(&pending, 1, (void **)&slot);
+            if (status == NMO_OK) *slot = (walk_frame_t){.id = child, .depth = item.depth + 1u};
         }
     }
-
-    return NMO_OK;
+    nmo_array_dispose(&pending);
+    return status;
 }
 
 nmo_status_t nmo_behavior_walk(
@@ -114,8 +101,8 @@ nmo_status_t nmo_behavior_walk(
     nmo_array_t visited;
     NMO_RETURN_IF_ERROR(nmo_array_init(
         &visited, sizeof(nmo_object_id_t), 32, NULL));
-    nmo_status_t status = walk_recursive(
-        registry, repo, root_behavior_id, 0, visitor, user_data, &visited);
+    nmo_status_t status = walk_iterative(
+        registry, repo, root_behavior_id, visitor, user_data, &visited);
     nmo_array_dispose(&visited);
     return status;
 }

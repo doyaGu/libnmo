@@ -165,6 +165,7 @@ struct nmo_script_model {
     nmo_object_repository_t *repo;
     const nmo_type_registry_t *registry;
     const nmo_behavior_registry_t *bb_registry;
+    nmo_status_t failure;
 
     model_vec_t nodes;      /* nmo_script_node_t */
     model_vec_t roots;      /* nmo_object_id_t */
@@ -395,8 +396,8 @@ static nmo_script_node_kind_t model_node_kind(const nmo_behavior_state_t *state)
                                                      : NMO_SCRIPT_NODE_GRAPH;
 }
 
-/* Add behavior `id` and, depth first, its sub-behaviors. */
-static bool model_add_node(nmo_script_model_t *model,
+/* Add one behavior's records; traversal owns the parent/depth state. */
+static bool model_add_node_data(nmo_script_model_t *model,
                            nmo_object_id_t id,
                            nmo_object_id_t parent_id,
                            nmo_object_id_t owner_object_id,
@@ -404,8 +405,16 @@ static bool model_add_node(nmo_script_model_t *model,
 {
     uint32_t existing;
     const nmo_behavior_state_t *state = model_behavior_state(model, id);
-    if (state == NULL || model_map_get(&model->node_map, id, &existing) || depth > 256u) {
+    if (state == NULL) {
         return true;
+    }
+    if (model_map_get(&model->node_map, id, &existing)) {
+        model->failure = NMO_ERR_VALIDATION_FAILED; /* a cycle or multiple parents */
+        return false;
+    }
+    if (model->nodes.count >= UINT32_MAX) {
+        model->failure = NMO_ERR_LIMIT_EXCEEDED;
+        return false;
     }
     nmo_script_node_t *node = (nmo_script_node_t *)model_vec_push(&model->nodes, sizeof(*node));
     if (node == NULL) {
@@ -425,7 +434,7 @@ static bool model_add_node(nmo_script_model_t *model,
     node->priority = state->priority;
     node->compatible_class_id = (uint32_t)state->compatible_class_id;
     node->block_version = state->block_version;
-    if (node->kind == NMO_SCRIPT_NODE_BUILDING_BLOCK) {
+    if ((state->flags & CKBEHAVIOR_USEFUNCTION) != 0) {
         node->prototype_guid = state->block_guid;
         node->prototype_name = nmo_guid_is_null(state->block_guid) || model->bb_registry == NULL
             ? NULL
@@ -492,14 +501,41 @@ static bool model_add_node(nmo_script_model_t *model,
         node->param_count++;
     }
 
-    size_t child_end = first_child + node->child_count;
-    for (size_t i = first_child; i < child_end; i++) {
-        nmo_object_id_t child_id = *MODEL_VEC_AT(model->children, nmo_object_id_t, i);
-        if (!model_add_node(model, child_id, id, 0, depth + 1u)) {
-            return false;
+    return true;
+}
+
+/* Keep depth-first order without tying legal graph depth to the C call stack. */
+static bool model_add_node(nmo_script_model_t *model, nmo_object_id_t id,
+                           nmo_object_id_t owner)
+{
+    typedef struct model_pending_node {
+        nmo_object_id_t id, parent, owner;
+        uint32_t depth;
+    } model_pending_node_t;
+    model_vec_t pending = {0};
+    model_pending_node_t *first = model_vec_push(&pending, sizeof(*first));
+    if (first == NULL) return false;
+    *first = (model_pending_node_t){.id = id, .owner = owner};
+    bool ok = true;
+    while (ok && pending.count > 0) {
+        model_pending_node_t item = *MODEL_VEC_AT(pending, model_pending_node_t, --pending.count);
+        size_t index = model->nodes.count;
+        ok = model_add_node_data(model, item.id, item.parent, item.owner, item.depth);
+        if (!ok || model->nodes.count == index) continue;
+        const nmo_script_node_t *node = MODEL_VEC_AT(model->nodes, nmo_script_node_t, index);
+        for (size_t i = node->child_count; ok && i > 0; i--) {
+            model_pending_node_t *child = model_vec_push(&pending, sizeof(*child));
+            ok = child != NULL;
+            if (ok) {
+                *child = (model_pending_node_t){
+                    .id = *MODEL_VEC_AT(model->children, nmo_object_id_t, node->first_child + i - 1u),
+                    .parent = item.id, .depth = item.depth + 1u,
+                };
+            }
         }
     }
-    return true;
+    free(pending.data);
+    return ok;
 }
 
 /* ============================================================================
@@ -527,7 +563,7 @@ bool nmo_script_model_is_ancestor(const nmo_script_model_t *model,
         return false;
     }
     nmo_object_id_t cur = model_parent_id(model, node_id);
-    for (uint32_t hops = 0; cur != 0 && hops < 512u; hops++) {
+    for (size_t hops = 0; cur != 0 && hops < model->nodes.count; hops++) {
         if (cur == ancestor_id) {
             return true;
         }
@@ -839,7 +875,17 @@ static bool model_build(nmo_script_model_t *model)
         ok = root != NULL;
         if (ok) {
             *root = id;
-            ok = model_add_node(model, id, 0, (nmo_object_id_t)owner, 0);
+            ok = model_add_node(model, id, (nmo_object_id_t)owner);
+        }
+    }
+    /* A rootless hierarchy cycle must not disappear as an apparently empty model. */
+    for (size_t i = 0; ok && i < object_count; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(model->repo, i);
+        nmo_object_id_t id = object != NULL ? nmo_object_get_id(object) : 0;
+        uint32_t index;
+        if (model_behavior_state(model, id) != NULL && !model_map_get(&model->node_map, id, &index)) {
+            model->failure = NMO_ERR_VALIDATION_FAILED;
+            ok = false;
         }
     }
     free(held.slots);
@@ -867,8 +913,9 @@ nmo_status_t nmo_script_model_build(nmo_workspace_t *workspace, nmo_script_model
         return NMO_ERR_INVALID_STATE;
     }
     if (!model_build(model)) {
+        nmo_status_t failure = model->failure != NMO_OK ? model->failure : NMO_ERR_NOMEM;
         nmo_script_model_destroy(model);
-        return NMO_ERR_NOMEM;
+        return failure;
     }
     *out_model = model;
     return NMO_OK;

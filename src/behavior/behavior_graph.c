@@ -220,28 +220,14 @@ static void set_node_depth(nmo_behavior_graph_node_t *nodes, size_t count,
 }
 
 /* ============================================================================
- * Recursive behavior contents builder
+ * Behavior contents builder
  * ============================================================================ */
 
-#define GRAPH_MAX_RECURSION 256
-
-static bool build_behavior_contents(graph_build_ctx_t *gc,
-                                    nmo_object_id_t behavior_id,
-                                    const nmo_behavior_state_t *state,
-                                    uint32_t depth)
+static bool build_behavior_contents_data(graph_build_ctx_t *gc,
+                                         nmo_object_id_t behavior_id,
+                                         const nmo_behavior_state_t *state,
+                                         uint32_t depth)
 {
-    if (depth > GRAPH_MAX_RECURSION) return true; /* guard against corrupt data */
-    if (has_id(gc->active_ids, gc->active_count, behavior_id)) {
-        gc->cycle_count++;
-        return true;
-    }
-    if (has_id(gc->visited_ids, gc->visited_count, behavior_id)) return true;
-    if (!add_unique_id(&gc->visited_ids, &gc->visited_count,
-                       &gc->visited_cap, behavior_id) ||
-        !add_unique_id(&gc->active_ids, &gc->active_count,
-                       &gc->active_cap, behavior_id)) {
-        return false;
-    }
     /* --- Sub-behaviors as nodes --- */
     for (size_t i = 0; i < state->sub_behaviors.count; ++i) {
         nmo_object_id_t sub_id = nmo_behavior_ref_array_get_id(
@@ -388,29 +374,56 @@ static bool build_behavior_contents(graph_build_ctx_t *gc,
         }
     }
 
-    /* --- Recurse into graph-type sub-behaviors --- */
-    if (depth < gc->max_depth) {
-        for (size_t i = 0; i < state->sub_behaviors.count; ++i) {
-            nmo_object_id_t sub_id = nmo_behavior_ref_array_get_id(
-                &state->sub_behaviors, i);
-            if (sub_id == 0) continue;
+    return true;
+}
 
-            nmo_object_t *sub_obj = nmo_object_repository_find_by_id(gc->repo, sub_id);
-            if (!sub_obj) continue;
-
-            const nmo_behavior_state_t *sub_state =
-                (const nmo_behavior_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                    gc->registry, sub_obj, CKPGUID_BEHAVIOR);
-            if (!sub_state) continue;
-            if (sub_state->flags & CKBEHAVIOR_BUILDINGBLOCK) continue;
-
-            if (!build_behavior_contents(gc, sub_id, sub_state, depth + 1))
-                return false;
+/* Explicit entry/exit frames preserve both depth-first order and cycle reporting. */
+static bool build_behavior_contents(graph_build_ctx_t *gc, nmo_object_id_t id,
+                                    const nmo_behavior_state_t *state, uint32_t depth)
+{
+    typedef struct graph_frame {
+        nmo_object_id_t id;
+        const nmo_behavior_state_t *state;
+        uint32_t depth;
+        bool exit;
+    } graph_frame_t;
+    nmo_array_t pending;
+    if (nmo_array_init(&pending, sizeof(graph_frame_t), 32, NULL) != NMO_OK) return false;
+    graph_frame_t *slot = NULL;
+    bool ok = nmo_array_extend(&pending, 1, (void **)&slot) == NMO_OK;
+    if (ok) *slot = (graph_frame_t){.id = id, .state = state, .depth = depth};
+    while (ok && pending.count > 0) {
+        graph_frame_t item = NMO_ARRAY_DATA(graph_frame_t, &pending)[--pending.count];
+        if (item.exit) {
+            if (gc->active_count > 0) gc->active_count--;
+            continue;
+        }
+        if (has_id(gc->active_ids, gc->active_count, item.id)) {
+            gc->cycle_count++;
+            continue;
+        }
+        if (has_id(gc->visited_ids, gc->visited_count, item.id)) continue;
+        ok = add_unique_id(&gc->visited_ids, &gc->visited_count, &gc->visited_cap, item.id) &&
+             add_unique_id(&gc->active_ids, &gc->active_count, &gc->active_cap, item.id) &&
+             build_behavior_contents_data(gc, item.id, item.state, item.depth);
+        if (!ok) break;
+        ok = nmo_array_extend(&pending, 1, (void **)&slot) == NMO_OK;
+        if (!ok) break;
+        *slot = item;
+        slot->exit = true;
+        if (item.depth >= gc->max_depth) continue;
+        for (size_t i = item.state->sub_behaviors.count; ok && i > 0; i--) {
+            nmo_object_id_t child = nmo_behavior_ref_array_get_id(&item.state->sub_behaviors, i - 1u);
+            nmo_object_t *object = nmo_object_repository_find_by_id(gc->repo, child);
+            const nmo_behavior_state_t *child_state = object != NULL
+                ? nmo_type_query_object_get_ancestor_state_by_guid(gc->registry, object, CKPGUID_BEHAVIOR) : NULL;
+            if (child_state == NULL || (child_state->flags & CKBEHAVIOR_BUILDINGBLOCK) != 0) continue;
+            ok = nmo_array_extend(&pending, 1, (void **)&slot) == NMO_OK;
+            if (ok) *slot = (graph_frame_t){.id = child, .state = child_state, .depth = item.depth + 1u};
         }
     }
-
-    if (gc->active_count > 0) gc->active_count--;
-    return true;
+    nmo_array_dispose(&pending);
+    return ok;
 }
 
 /* ============================================================================

@@ -14,6 +14,7 @@
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_workspace.h"
 #include "session/nmo_session.h"
+#include "type/nmo_param_guids.h"
 #include "../../src/runtime/runtime_internal.h"
 
 #include <stdint.h>
@@ -197,6 +198,78 @@ TEST(script_model, models_a_graph_no_script_holds) {
     nmo_document_destroy(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
+}
+
+TEST(script_model, separates_role_from_function_metadata) {
+    const uint32_t flags[] = {
+        CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION,
+        CKBEHAVIOR_USEFUNCTION,
+        CKBEHAVIOR_BUILDINGBLOCK,
+    };
+    const nmo_script_node_kind_t roles[] = {
+        NMO_SCRIPT_NODE_SCRIPT, NMO_SCRIPT_NODE_GRAPH, NMO_SCRIPT_NODE_BUILDING_BLOCK,
+    };
+    const nmo_guid_t prototype = NMO_GUID(0x302561c4, 0x0d282980);
+    for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++) {
+        nmo_context_t *ctx = nmo_context_create(NULL);
+        ASSERT_NOT_NULL(ctx);
+        nmo_session_t *session = nmo_session_create(ctx);
+        ASSERT_NOT_NULL(session);
+        nmo_object_id_t id = test_create_object(session, NMO_CID_BEHAVIOR, "Behavior");
+        nmo_behavior_state_t *state = test_state(session, id);
+        ASSERT_NOT_NULL(state);
+        state->flags = flags[i];
+        state->block_guid = prototype;
+        state->block_version = 0x00010000u;
+
+        nmo_document_t *document = NULL;
+        nmo_workspace_t *workspace = NULL;
+        nmo_script_model_t *model = NULL;
+        ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+        ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
+        ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+        const nmo_script_node_t *node = nmo_script_model_find_node(model, id);
+        ASSERT_NOT_NULL(node);
+        ASSERT_EQ(roles[i], node->kind);
+        ASSERT_EQ(flags[i], node->flags);
+        if ((flags[i] & CKBEHAVIOR_USEFUNCTION) != 0) {
+            ASSERT_TRUE(nmo_guid_equals(prototype, node->prototype_guid));
+        } else {
+            ASSERT_TRUE(nmo_guid_is_null(node->prototype_guid));
+        }
+        nmo_script_model_destroy(model);
+        test_close_workspace(ctx, session, document, workspace);
+    }
+}
+
+TEST(script_model, rejects_cyclic_and_multiple_parent_hierarchies) {
+    for (unsigned mode = 0; mode < 3; mode++) {
+        nmo_context_t *ctx = nmo_context_create(NULL);
+        ASSERT_NOT_NULL(ctx);
+        nmo_session_t *session = nmo_session_create(ctx);
+        ASSERT_NOT_NULL(session);
+        nmo_object_id_t a = test_create_object(session, NMO_CID_BEHAVIOR, "A");
+        nmo_object_id_t b = test_create_object(session, NMO_CID_BEHAVIOR, "B");
+        nmo_object_id_t c = test_create_object(session, NMO_CID_BEHAVIOR, "C");
+        nmo_behavior_state_t *sa = test_state(session, a), *sb = test_state(session, b);
+        test_append_id(&sa->sub_behaviors, b);
+        if (mode == 0) { /* no root */
+            test_append_id(&sb->sub_behaviors, a);
+        } else if (mode == 1) { /* a reachable cycle */
+            test_append_id(&sb->sub_behaviors, b);
+        } else { /* two parents */
+            nmo_behavior_state_t *sc = test_state(session, c);
+            test_append_id(&sc->sub_behaviors, b);
+        }
+        nmo_document_t *document = NULL;
+        nmo_workspace_t *workspace = NULL;
+        nmo_script_model_t *model = NULL;
+        ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+        ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_model_build(workspace, &model));
+        ASSERT_NULL(model);
+        test_close_workspace(ctx, session, document, workspace);
+    }
 }
 
 TEST(script_model, models_ballance_base_scripts) {
@@ -392,6 +465,41 @@ TEST(script_index, indexes_messages_arrays_and_scripts) {
     test_close_workspace(ctx, session, document, workspace);
 }
 
+TEST(script_index, indexes_function_scripts_without_changing_their_role) {
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_session_t *session = nmo_session_create(ctx);
+    ASSERT_NOT_NULL(session);
+    nmo_object_id_t id = test_create_object(session, NMO_CID_BEHAVIOR, "Function Script");
+    nmo_object_id_t input = test_create_object(session, NMO_CID_PARAMETERIN, "Message");
+    nmo_behavior_state_t *state = test_state(session, id);
+    nmo_parameterin_state_t *pin = test_state(session, input);
+    ASSERT_NOT_NULL(state);
+    ASSERT_NOT_NULL(pin);
+    state->flags = CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION;
+    state->block_guid = NMO_GUID(0x12345678, 0x87654321);
+    pin->type_guid = CKPGUID_MESSAGE;
+    nmo_parameterin_set_owner_id(pin, id);
+    test_append_id(&state->in_parameters, input);
+    nmo_document_t *document = NULL;
+    nmo_workspace_t *workspace = NULL;
+    nmo_script_model_t *model = NULL;
+    nmo_script_index_t *index = NULL;
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
+    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+    ASSERT_EQ(NMO_SCRIPT_NODE_SCRIPT, nmo_script_model_find_node(model, id)->kind);
+    ASSERT_EQ(NMO_OK, nmo_script_index_build(workspace, model, &index));
+    const nmo_script_use_t *use = test_find_use(index, id);
+    ASSERT_NOT_NULL(use);
+    ASSERT_EQ(NMO_SCRIPT_USE_MESSAGE_OTHER, use->kind);
+    ASSERT_EQ(id, use->root_id);
+    ASSERT_EQ(input, use->key_param_id);
+    nmo_script_index_destroy(index);
+    nmo_script_model_destroy(model);
+    test_close_workspace(ctx, session, document, workspace);
+}
+
 TEST(script_model, decodes_saved_values_as_data) {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
@@ -445,9 +553,12 @@ TEST(script_model, decodes_saved_values_as_data) {
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(script_model, separates_role_from_function_metadata);
+    REGISTER_TEST(script_model, rejects_cyclic_and_multiple_parent_hierarchies);
     REGISTER_TEST(script_model, models_a_graph_no_script_holds);
     REGISTER_TEST(script_model, models_ballance_base_scripts);
     REGISTER_TEST(script_model, names_the_holder_of_an_exported_input);
     REGISTER_TEST(script_model, decodes_saved_values_as_data);
     REGISTER_TEST(script_index, indexes_messages_arrays_and_scripts);
+    REGISTER_TEST(script_index, indexes_function_scripts_without_changing_their_role);
 TEST_MAIN_END()

@@ -11,6 +11,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_manager_guids.h"
 #include "object/nmo_object_repository.h"
+#include "object/nmo_object_enum_defs.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_query.h"
@@ -497,7 +498,7 @@ static bool index_add_use(const index_builder_t *b,
 
 static bool index_add_node(const index_builder_t *b, const nmo_script_node_t *node)
 {
-    if (node->kind != NMO_SCRIPT_NODE_BUILDING_BLOCK) {
+    if ((node->flags & CKBEHAVIOR_USEFUNCTION) == 0) {
         return true;
     }
     const bb_semantics_t *sem = bb_semantics_find(node->prototype_guid);

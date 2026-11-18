@@ -180,7 +180,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
 
     /* CKFile sends CKM_BEHAVIORLOAD after a load, CKContext::Reset CKM_BEHAVIORRESET */
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        if (engine->nodes.data[i].is_block) {
+        if (engine->nodes.data[i].uses_function) {
             eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_LOAD);
         }
     }
@@ -188,7 +188,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     eng_managers_reset(engine);
     eng_midi_reset(engine); /* MidiManager::OnCKReset */
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        if (engine->nodes.data[i].is_block) {
+        if (engine->nodes.data[i].uses_function) {
             eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_RESET);
         }
     }
@@ -276,7 +276,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
 static void eng_warn_new_scene(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        if (engine->nodes.data[i].is_block && engine->nodes.data[i].owner != 0) {
+        if (engine->nodes.data[i].uses_function && engine->nodes.data[i].owner != 0) {
             eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_NEWSCENE);
         }
     }

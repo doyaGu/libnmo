@@ -46,7 +46,7 @@ typedef enum nmo_script_node_kind {
     NMO_SCRIPT_NODE_BUILDING_BLOCK,
 } nmo_script_node_kind_t;
 
-/* A behavior: a script, a graph, or a building block. */
+/* A behavior's role; CKBEHAVIOR_USEFUNCTION in flags independently selects execution. */
 typedef struct nmo_script_node {
     nmo_object_id_t id;
     nmo_script_node_kind_t kind;
@@ -57,8 +57,8 @@ typedef struct nmo_script_node {
     uint32_t flags;                  /* CKBEHAVIOR_* */
     int32_t priority;
     uint32_t compatible_class_id;
-    uint32_t block_version;          /* building blocks: the version saved */
-    nmo_guid_t prototype_guid;       /* building blocks only */
+    uint32_t block_version;          /* the version saved for function execution */
+    nmo_guid_t prototype_guid;       /* USEFUNCTION, including function scripts */
     const char *prototype_name;      /* NULL when the prototype is unknown */
     nmo_guid_t operation_guid;       /* the operation an "Op" building block runs */
     const char *operation_name;      /* NULL unless it is an Op building block */

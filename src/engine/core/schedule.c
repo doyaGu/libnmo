@@ -33,7 +33,7 @@ static void eng_io_set(nmo_engine_t *engine, int32_t io, bool active)
 void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
 {
     eng_node_t *node = eng_node(engine, index);
-    if (!node->is_block) {
+    if (!node->uses_function) {
         for (uint32_t i = 0; i < node->link_count; i++) {
             eng_link_t *link = &engine->links.data[node->first_link + i];
             link->delay = link->initial_delay;
@@ -104,7 +104,7 @@ int eng_block_callback(nmo_engine_t *engine, int32_t node, uint32_t message)
 
 void eng_graph_callback(nmo_engine_t *engine, int32_t node, uint32_t message)
 {
-    if (eng_node(engine, node)->is_block) {
+    if (eng_node(engine, node)->uses_function) {
         eng_block_callback(engine, node, message);
         return;
     }
@@ -134,7 +134,6 @@ static int eng_execute_function(nmo_engine_t *engine, int32_t index)
     eng_node_t *node = eng_node(engine, index);
     if (node->fn == NULL) {
         if (node->block != NULL) {
-            node->flags &= ~(uint32_t)CKBEHAVIOR_ACTIVE;
             return NMO_ENGINE_BR_GENERICERROR; /* CKBehavior::ExecuteFunction has no function. */
         }
         return eng_execute_unknown(engine, index);
@@ -340,7 +339,7 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
     engine->profile.frame.behaviors_executed++;
 
     int result = NMO_ENGINE_BR_OK;
-    if (node->is_block) {
+    if (node->uses_function) {
         result = eng_execute_function(engine, index);
     } else {
         eng_check_ios_activation(engine, index);

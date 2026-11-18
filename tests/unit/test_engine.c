@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "behavior/nmo_behavior_analyze.h"
 
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"
@@ -351,6 +352,207 @@ TEST(engine, registered_block_replaces_the_builtin)
     fixture_end(&f);
 }
 
+typedef struct function_script_log {
+    unsigned loads, resets, edited, calls, unselected_calls;
+    nmo_object_id_t owner;
+    uint32_t version;
+} function_script_log_t;
+
+static int selected_script_function(nmo_engine_block_t *block)
+{
+    function_script_log_t *log = nmo_engine_block_user_data(block);
+    log->calls++;
+    log->owner = nmo_engine_block_owner(block);
+    log->version = nmo_engine_block_version(block);
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+static int unselected_script_function(nmo_engine_block_t *block)
+{
+    function_script_log_t *log = nmo_engine_block_user_data(block);
+    log->unselected_calls++;
+    return NMO_ENGINE_BR_OK;
+}
+
+static int function_script_callback(nmo_engine_block_t *block, uint32_t message)
+{
+    function_script_log_t *log = nmo_engine_block_user_data(block);
+    if (message == NMO_ENGINE_MSG_LOAD) {
+        log->loads++;
+        nmo_engine_block_set_function(block, selected_script_function);
+    } else if (message == NMO_ENGINE_MSG_RESET) {
+        log->resets++;
+    } else if (message == NMO_ENGINE_MSG_EDITED) {
+        log->edited++;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine, function_script_binds_callbacks_and_the_selected_function)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_behavior_state_t *script = fixture_state(&f, f.script_id);
+    script->flags |= CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION;
+    script->block_guid = GUID_NOP;
+    script->block_version = 0x00010001u;
+    fixture_commit_bare(&f, NULL);
+    function_script_log_t log = {0};
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Function Script", .function = unselected_script_function,
+        .callback = function_script_callback, .user_data = &log,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, f.script_id, NULL));
+    ASSERT_EQ(1u, log.edited);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(1u, log.loads);
+    ASSERT_EQ(1u, log.resets);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, log.calls);
+    ASSERT_EQ(0u, log.unselected_calls);
+    ASSERT_EQ(f.owner_id, log.owner);
+    ASSERT_EQ(0x00010001u, log.version);
+    ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, log.calls);
+    fixture_end(&f);
+}
+
+TEST(engine, building_block_role_without_function_mode_executes_its_graph)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t graph = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f.tx, f.script_id, "Graph", &graph));
+    nmo_object_id_t graph_in = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f.tx, graph, NMO_SCRIPT_EDIT_IO_INPUT, "In", &graph_in));
+    nmo_object_id_t child = fixture_block_in(&f, graph, GUID_NOP, "Child");
+    fixture_link(&f, f.script_in, graph_in, 0);
+    fixture_link_in(&f, graph, graph_in, BLOCK_IN(&f, child, 0), 0);
+    nmo_behavior_state_t *state = fixture_state(&f, graph);
+    state->flags |= CKBEHAVIOR_BUILDINGBLOCK;
+    state->flags &= ~(uint32_t)CKBEHAVIOR_USEFUNCTION;
+    state->block_guid = GUID_NOP;
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, runs(&f, child));
+    ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, graph));
+    fixture_end(&f);
+}
+
+TEST(engine, graph_role_with_function_mode_calls_the_registered_function)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Function");
+    nmo_behavior_state_t *state = fixture_state(&f, block);
+    state->flags &= ~(uint32_t)CKBEHAVIOR_BUILDINGBLOCK;
+    ASSERT_TRUE((state->flags & CKBEHAVIOR_USEFUNCTION) != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    custom_nop_calls = 0;
+    const nmo_engine_block_desc_t desc = {
+        .guid = GUID_NOP, .name = "Function", .function = custom_nop,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1, custom_nop_calls);
+    ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+    fixture_end(&f);
+}
+
+static bool count_deep_behavior(nmo_object_id_t id, const nmo_behavior_state_t *state,
+                                uint32_t depth, bool is_block, void *user)
+{
+    (void)id; (void)state; (void)depth; (void)is_block;
+    (*(unsigned *)user)++;
+    return true;
+}
+
+TEST(engine, deep_graphs_keep_every_descendant_and_ancestor_relationship)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t parent = f.script_id, input = f.script_in;
+    for (unsigned depth = 1; depth <= 520; depth++) {
+        nmo_object_id_t graph = 0, graph_in = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_graph(f.tx, parent, "Nested", &graph));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f.tx, graph, NMO_SCRIPT_EDIT_IO_INPUT, "In", &graph_in));
+        fixture_link_in(&f, parent, input, graph_in, 0);
+        parent = graph;
+        input = graph_in;
+    }
+    nmo_object_id_t child = fixture_block_in(&f, parent, GUID_NOP, "Leaf");
+    ASSERT_TRUE(child != 0);
+    fixture_link_in(&f, parent, input, BLOCK_IN(&f, child, 0), 0);
+    fixture_commit(&f, NULL);
+    nmo_script_model_t *model = NULL;
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(f.workspace, &model));
+    const nmo_script_node_t *leaf = nmo_script_model_find_node(model, child);
+    ASSERT_NOT_NULL(leaf);
+    ASSERT_EQ(521u, leaf->depth);
+    ASSERT_TRUE(nmo_script_model_is_ancestor(model, f.script_id, child));
+    unsigned visited = 0;
+    ASSERT_EQ(NMO_OK, nmo_behavior_walk(f.workspace, f.script_id, count_deep_behavior, &visited));
+    ASSERT_EQ(522u, visited);
+    nmo_behavior_graph_t graph;
+    ASSERT_TRUE(nmo_behavior_graph_build(f.workspace, f.script_id, 521, &graph));
+    unsigned links = 0;
+    for (size_t i = 0; i < graph.edge_count; i++) links += strcmp(graph.edges[i].kind, "behavior_link") == 0;
+    ASSERT_EQ(521u, links);
+    nmo_behavior_graph_free(&graph);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    nmo_script_model_destroy(model);
+    ASSERT_EQ(1u, runs(&f, child));
+    ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+    fixture_end(&f);
+}
+
+static int callback_only(nmo_engine_block_t *block, uint32_t message)
+{
+    (void)block;
+    (void)message;
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine, registered_null_function_preserves_activation_on_error)
+{
+    for (int strict = 0; strict < 2; strict++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Callback Only");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.fail_on = strict ? NMO_ENGINE_FAIL_BLOCK_ERROR : 0;
+        fixture_commit_bare(&f, &options);
+        const nmo_engine_block_desc_t desc = {
+            .guid = GUID_NOP, .name = "Callback Only", .callback = callback_only,
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(strict ? NMO_ERR_VALIDATION_FAILED : NMO_OK,
+                  nmo_engine_step(f.engine, 16.0f));
+        ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, block));
+        ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+        ASSERT_EQ(1u, runs(&f, block));
+        if (strict) {
+            nmo_engine_event_t failure;
+            ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));
+            ASSERT_EQ(block, failure.behavior_id);
+            ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, failure.result);
+        } else {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+            ASSERT_EQ(2u, runs(&f, block));
+        }
+        fixture_end(&f);
+    }
+}
+
 TEST(engine, iteration_limit_stops_an_infinite_loop)
 {
     engine_fixture_t f;
@@ -628,6 +830,11 @@ REGISTER_TEST(engine, effect_block_reports_its_target_and_continues);
 REGISTER_TEST(engine, calculator_blocks_compute_their_outputs);
 REGISTER_TEST(engine, threshold_picks_the_output_and_clamps);
 REGISTER_TEST(engine, registered_block_replaces_the_builtin);
+REGISTER_TEST(engine, function_script_binds_callbacks_and_the_selected_function);
+REGISTER_TEST(engine, building_block_role_without_function_mode_executes_its_graph);
+REGISTER_TEST(engine, graph_role_with_function_mode_calls_the_registered_function);
+REGISTER_TEST(engine, deep_graphs_keep_every_descendant_and_ancestor_relationship);
+REGISTER_TEST(engine, registered_null_function_preserves_activation_on_error);
 REGISTER_TEST(engine, iteration_limit_stops_an_infinite_loop);
 REGISTER_TEST(engine, scripts_start_only_when_asked);
 REGISTER_TEST(engine, strict_unknown_stops_flow_and_other_scripts_without_a_trace);

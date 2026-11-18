@@ -327,7 +327,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         node->id = B_ID(b, nodes[i].id);
         node->depth = nodes[i].depth;
         node->parent = -1;
-        node->is_block = nodes[i].kind == NMO_SCRIPT_NODE_BUILDING_BLOCK;
+        node->uses_function = (nodes[i].flags & CKBEHAVIOR_USEFUNCTION) != 0;
         node->prototype = nodes[i].prototype_guid;
         node->op_guid = nodes[i].operation_guid;
     }
