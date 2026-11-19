@@ -1607,6 +1607,46 @@ static void migration_late_heap_failures(CKContext *c) {
             "initial-condition failure leaves native membership and a missing snapshot");
 }
 
+static void migration_scene_membership_heap_failures(CKContext *c) {
+    auto x = scene(c);
+    for (bool bitset : {false, true}) {
+        if (bitset) {
+            for (int i = 0; i < 32; i++) require(c->CreateObject(CKCID_SCENE) != nullptr, "reserve scene indices");
+        }
+        auto *other = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE));
+        auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *existing = graph(c), *root = graph(c);
+        existing->SetType(CKBEHAVIORTYPE_SCRIPT);
+        root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        require(x.level->AddScene(other) == CK_OK && destination->AddScript(existing) == CK_OK, "reserve script list");
+        other->AddObject(destination);
+        if (!bitset) {
+            while (other->GetObjectCount() < 12) {
+                auto *entry = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+                require(entry != nullptr, "populate destination scene");
+                other->AddObject(entry);
+            }
+        }
+        require(x.owner->AddScript(root) == CK_OK && x.owner->RemoveScript(root->GetID()) == root, "detach old owner");
+        const int before_count = other->GetObjectCount();
+        const unsigned before = failed_new_calls;
+        fail_new_array = true;
+        fail_new_size = bitset ? 2 * sizeof(XDWORD) : 32 * sizeof(void *);
+        bool caught = false;
+        try { destination->AddScript(root); }
+        catch (const std::bad_alloc &) { caught = true; }
+        fail_new_array = false;
+        fail_new_size = 0;
+        require(caught && failed_new_calls == before + 1 && root->GetOwner() == destination &&
+                destination->GetScriptCount() == 2, "scene allocation fails after the script is listed");
+        require(!root->IsInScene(other) && !other->GetSceneObjectDesc(root), "script membership bit is absent");
+        require(other->GetObjectCount() == before_count + (bitset ? 1 : 0),
+                "scene records a descriptor before the bitset allocation, after bucket growth");
+        other->AddObject(root);
+        require(root->IsInScene(other) && other->GetSceneObjectDesc(root) &&
+                other->GetObjectCount() == before_count + 1, "retry publishes exactly one scene membership");
+    }
+}
 struct DeleteLog { unsigned calls = 0; bool live = false; };
 static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
     auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
@@ -1870,6 +1910,7 @@ int main(int argc, char **argv) {
         {"migration_alloc_failure_and_same_tree_reentry", migration_alloc_failure_and_same_tree_reentry},
         {"same_tree_detach_reentry", same_tree_detach_reentry},
         {"migration_late_heap_failures", migration_late_heap_failures},
+        {"migration_scene_membership_heap_failures", migration_scene_membership_heap_failures},
         {"secondary_scene_launch", secondary_scene_launch},
         {"saved_current_scene", saved_current_scene},
         {"manager_lifecycle", manager_lifecycle},

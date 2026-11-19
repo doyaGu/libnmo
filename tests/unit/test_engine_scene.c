@@ -1178,6 +1178,14 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
 
     size_t index_count = f.engine->indexes.count;
+    size_t object_count = f.engine->objects.count;
+    ASSERT_TRUE(eng_map_get(&f.engine->object_map, log.destination) < 0);
+    f.engine->objects.count = INT32_MAX;
+    bool host_reserved = eng_attach_script(f.engine, log.main_script, log.destination);
+    f.engine->objects.count = object_count;
+    ASSERT_FALSE(host_reserved);
+    ASSERT_EQ(index_count, f.engine->indexes.count);
+    ASSERT_EQ(0u, log.detaches);
     f.engine->indexes.count = UINT32_MAX; /* the next behavior index range cannot be allocated */
     bool moved = eng_attach_script(f.engine, log.main_script, log.destination);
     eng_attach_copied_script(f.engine, log.main_script, log.destination);

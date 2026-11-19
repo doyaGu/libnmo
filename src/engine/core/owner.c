@@ -119,24 +119,25 @@ static bool prepare_destination(nmo_engine_t *engine, nmo_object_id_t owner_id, 
 {
     int32_t index = eng_map_get(&engine->object_map, owner_id);
     uint32_t count = index >= 0 ? engine->objects.data[index].script_count : 0;
+    if (index < 0 &&
+        (engine->objects.count >= INT32_MAX ||
+         !eng_vec_reserve((void **)&engine->objects.data, &engine->objects.capacity,
+                          engine->objects.count + 1, sizeof(*engine->objects.data)) ||
+         !eng_map_put(&engine->object_map, owner_id, -1))) {
+        return false;
+    }
     uint32_t first = eng_alloc_indexes(engine, (size_t)count + 1);
     if (first == UINT32_MAX) return false;
     if (index < 0) {
         bool active = nmo_engine_object_is_active(engine, owner_id);
-        eng_object_t *object = NULL;
-        if (!ENG_VEC_PUSH(engine->objects, object)) return false;
-        if (!eng_map_put(&engine->object_map, owner_id, (int32_t)(engine->objects.count - 1u))) {
-            engine->objects.count--;
-            return false;
-        }
-        object->id = owner_id;
-        object->order = (uint32_t)(engine->objects.count - 1u);
-        object->active = active;
         nmo_object_t *owner = eng_find_object(engine, owner_id);
         const nmo_beobject_state_t *be = (const nmo_beobject_state_t *)
             nmo_type_query_object_get_ancestor_state_by_guid(engine->types, owner, CKPGUID_BEOBJECT);
-        object->priority = be != NULL ? be->priority : 0;
-        index = (int32_t)(engine->objects.count - 1u);
+        index = (int32_t)engine->objects.count++;
+        engine->objects.data[index] = (eng_object_t){.id = owner_id, .order = (uint32_t)index,
+                                                    .active = active, .priority = be != NULL ? be->priority : 0};
+        /* The placeholder above makes publishing this index allocation-free. */
+        eng_map_put(&engine->object_map, owner_id, index);
     }
     *dest = (script_destination_t){index, first, count + 1u};
     return true;
