@@ -711,9 +711,14 @@ static void unload_instance(
     }
 
     /* 2. Unregister contributions by GUID */
-    /* Unregister types first (derived-first would need type registry support) */
     for (size_t i = instance->type_guid_count; i > 0; i--) {
-        nmo_type_registry_unregister(registry->type_registry, instance->type_guids[i - 1]);
+        nmo_guid_t guid = instance->type_guids[i - 1];
+        const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(registry->type_registry, guid);
+        /* A cascade may have retired this contribution and freed the GUID
+         * for another provider. The old plugin must not remove its replacement. */
+        if (type == NULL || !nmo_guid_equals(type->creator_plugin_guid, instance->info.guid)) continue;
+        nmo_type_registry_unregister(registry->type_registry, guid);
+        nmo_type_registry_unregister_derived(registry->type_registry, guid);
     }
 
     /* Unregister managers */

@@ -428,107 +428,28 @@ nmo_status_t nmo_type_registry_set_creator_plugin(
  * Reference: CKParameterManager.cpp, lines 140-145
  * ============================================================================ */
 
-nmo_status_t nmo_type_registry_unregister_derived(
-    nmo_type_registry_t *registry,
-    nmo_guid_t base_guid) 
+static nmo_status_t unregister_type_children(nmo_type_registry_t *registry, nmo_guid_t parent,
+                                               nmo_guid_t root)
 {
-    if (!registry) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid registry pointer");
+    for (size_t i = 0; i < registry->types.count; i++) {
+        const nmo_type_descriptor_t *type = *(const nmo_type_descriptor_t **)nmo_arena_array_get(&registry->types, i);
+        if (type == NULL || !type->valid || !nmo_guid_equals(type->base_type, parent) ||
+            nmo_guid_equals(type->guid, root)) continue;
+
+        /* Remove this child before following its own children. The slots do
+         * not move, and walking the GUIDs needs no teardown allocation. */
+        nmo_guid_t guid = type->guid;
+        NMO_RETURN_IF_ERROR(nmo_type_registry_unregister(registry, guid));
+        NMO_RETURN_IF_ERROR(unregister_type_children(registry, guid, root));
     }
+    return NMO_OK;
+}
 
-    if (registry->finalized) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
-                         "Type registry is finalized; cannot unregister derived types");
-    }
-
-    const nmo_type_descriptor_t *base_type = nmo_type_registry_find_by_guid(registry, base_guid);
-    if (!base_type) {
-        /* Fallback: if the base type is not registered, scan for direct children. */
-        for (size_t i = 0; i < registry->types.count; i++) {
-            nmo_type_descriptor_t *type = *(nmo_type_descriptor_t **)nmo_arena_array_get((nmo_arena_array_t*)&registry->types, i);
-            if (!type || !type->valid) continue;
-
-            if (nmo_guid_equals(type->base_type, base_guid)) {
-                nmo_status_t result = nmo_type_registry_unregister_derived(registry, type->guid);
-                if (result != NMO_OK) {
-                    return result;
-                }
-
-                result = nmo_type_registry_unregister(registry, type->guid);
-                if (result != NMO_OK) {
-                    return result;
-                }
-            }
-        }
-
-        NMO_RETURN_OK();
-    }
-
-    nmo_type_id_t base_id = base_type->id;
-    nmo_type_registry_update_derivation_masks(registry);
-    if (base_id < 0 || (size_t)base_id >= registry->child_lists.count) {
-        NMO_RETURN_OK();
-    }
-
-    nmo_type_child_list_t *child_list =
-        (nmo_type_child_list_t *)nmo_arena_array_get(&registry->child_lists, (size_t)base_id);
-    if (!child_list || child_list->arr.count == 0 || !child_list->arr.data) {
-        /* Defensive fallback for registries that had unresolved base links. */
-        for (size_t i = 0; i < registry->types.count; i++) {
-            nmo_type_descriptor_t *type = *(nmo_type_descriptor_t **)nmo_arena_array_get((nmo_arena_array_t*)&registry->types, i);
-            if (!type || !type->valid) continue;
-            if (!nmo_guid_equals(type->base_type, base_guid)) continue;
-
-            nmo_status_t result = nmo_type_registry_unregister_derived(registry, type->guid);
-            if (result != NMO_OK) {
-                return result;
-            }
-
-            result = nmo_type_registry_unregister(registry, type->guid);
-            if (result != NMO_OK) {
-                return result;
-            }
-        }
-
-        NMO_RETURN_OK();
-    }
-
-    nmo_allocator_t alloc = nmo_allocator_default();
-    nmo_type_id_t *children = (nmo_type_id_t *)nmo_alloc(
-        &alloc,
-        child_list->arr.count * sizeof(nmo_type_id_t),
-        _Alignof(nmo_type_id_t));
-    if (!children) {
-        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
-                         "Failed to allocate child list snapshot");
-    }
-
-    memcpy(children, child_list->arr.data, child_list->arr.count * sizeof(nmo_type_id_t));
-    size_t child_count = child_list->arr.count;
-
-    for (size_t i = 0; i < child_count; i++) {
-        nmo_type_descriptor_t *child = (nmo_type_descriptor_t *)nmo_type_registry_get_by_id(registry, children[i]);
-        if (!child || !child->valid) {
-            continue;
-        }
-
-        nmo_guid_t child_guid = child->guid;
-        nmo_status_t result = nmo_type_registry_unregister_derived(registry, child_guid);
-        if (result != NMO_OK) {
-            nmo_free(&alloc, children);
-            return result;
-        }
-
-        result = nmo_type_registry_unregister(registry, child_guid);
-        if (result != NMO_OK) {
-            nmo_free(&alloc, children);
-            return result;
-        }
-    }
-
-    nmo_free(&alloc, children);
-
-    NMO_RETURN_OK();
+nmo_status_t nmo_type_registry_unregister_derived(nmo_type_registry_t *registry, nmo_guid_t base_guid)
+{
+    if (registry == NULL || nmo_guid_is_null(base_guid)) return NMO_ERR_INVALID_ARGUMENT;
+    if (registry->finalized || registry->active_callbacks != 0) return NMO_ERR_INVALID_STATE;
+    return unregister_type_children(registry, base_guid, base_guid);
 }
 
 /* ============================================================================
@@ -586,14 +507,13 @@ nmo_status_t nmo_type_registry_unregister_plugin_types(
 
     /* Second pass: unregister all collected types (with cascade deletion) */
     for (size_t i = 0; i < remove_count; i++) {
-        /* Unregister derived types first */
-        nmo_status_t result = nmo_type_registry_unregister_derived(registry, types_to_remove[i]);
+        if (nmo_type_registry_find_by_guid(registry, types_to_remove[i]) == NULL) continue;
+        nmo_status_t result = nmo_type_registry_unregister(registry, types_to_remove[i]);
         if (result != NMO_OK) {
             return result;
         }
 
-        /* Then unregister the type itself */
-        result = nmo_type_registry_unregister(registry, types_to_remove[i]);
+        result = nmo_type_registry_unregister_derived(registry, types_to_remove[i]);
         if (result != NMO_OK) {
             return result;
         }

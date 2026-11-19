@@ -1175,6 +1175,63 @@ static nmo_status_t unload_test_parameter_plugin(void *registry)
     return nmo_extension_registry_unload_by_guid(registry, TEST_PARAM_PLUGIN_GUID);
 }
 
+static const nmo_guid_t child_plugin = NMO_GUID_INIT(0x95c104f3, 0x78ab2903);
+static const nmo_guid_t child_type = NMO_GUID_INIT(0x95c104f3, 0x78ab2904);
+static const nmo_guid_t grandchild_type = NMO_GUID_INIT(0x95c104f3, 0x78ab2905);
+
+static nmo_status_t register_derived_plugin_types(const nmo_extension_host_t *host, void *user)
+{
+    const nmo_extension_type_desc_t types[] = {
+        {.guid = child_type, .parent_guid = TEST_PARAM_TYPE_GUID, .name = "Plugin Child",
+         .size = sizeof(uint32_t), .category = NMO_TYPE_CATEGORY_SCALAR},
+        {.guid = grandchild_type, .parent_guid = child_type, .name = "Plugin Grandchild",
+         .size = sizeof(uint32_t), .category = NMO_TYPE_CATEGORY_SCALAR},
+    };
+    return host->register_types(user, child_plugin, types, sizeof(types) / sizeof(types[0]));
+}
+
+TEST(engine_copy, unloading_a_base_plugin_retires_other_plugins_derived_parameters)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_extension_registry_t *registry = nmo_context_get_extension_registry(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_extension_registry_load_library(registry, NMO_TEST_PARAM_PLUGIN, NULL));
+    const nmo_extension_plugin_t plugin = {.abi_version = NMO_EXTENSION_ABI_VERSION,
+        .struct_size = sizeof(plugin), .guid = child_plugin, .category = NMO_PLUGIN_CUSTOM_DLL,
+        .name = "Derived Type Provider", .init = register_derived_plugin_types};
+    ASSERT_EQ(NMO_OK, nmo_extension_registry_register_static(registry, &plugin, 1));
+    nmo_object_id_t param;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   grandchild_type, "Derived", &param));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    const uint32_t value = 93;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, param, &value, sizeof(value)));
+
+    ASSERT_EQ(NMO_OK, unload_test_parameter_plugin(registry));
+    ASSERT_NOT_NULL(nmo_extension_registry_find(registry, child_plugin));
+    nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    ASSERT_NULL(nmo_type_registry_find_by_guid(types, child_type));
+    ASSERT_NULL(nmo_type_registry_find_by_guid(types, grandchild_type));
+    const void *bytes;
+    size_t size;
+    nmo_guid_t guid;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, param, &bytes, &size, &guid));
+    ASSERT_TRUE(nmo_guid_is_null(guid));
+    ASSERT_EQ(sizeof(value), size);
+    ASSERT_EQ(value, *(const uint32_t *)bytes);
+
+    /* A new registration with the old GUID belongs to its new provider. */
+    const nmo_type_descriptor_t replacement = {.guid = child_type, .name = "Replacement",
+        .size = sizeof(uint32_t), .category = NMO_TYPE_CATEGORY_SCALAR};
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &replacement));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+    ASSERT_EQ(NMO_OK, nmo_extension_registry_unload_by_guid(registry, child_plugin));
+    ASSERT_NOT_NULL(nmo_type_registry_find_by_guid(types, child_type));
+    fixture_end(&f);
+}
+
 TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
 {
     engine_fixture_t f;
@@ -1244,6 +1301,7 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
 
 TEST_MAIN_BEGIN()
 #ifdef NMO_TEST_PARAM_PLUGIN
+REGISTER_TEST(engine_copy, unloading_a_base_plugin_retires_other_plugins_derived_parameters);
 REGISTER_TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks);
 #endif
 REGISTER_TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameters);
