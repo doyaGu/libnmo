@@ -173,10 +173,16 @@ static void setting(curve_fixture_t *g, int pos, const char *value)
     ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(g->f.tx,parameter,value));
 }
 
-static void graph_commit(curve_fixture_t *g)
+static void graph_build(curve_fixture_t *g)
 {
     nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&g->f,&options);
-    ASSERT_TRUE(nmo_engine_has_block(g->f.engine,GUID_ADD)); ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_has_block(g->f.engine,GUID_ADD));
+}
+
+static void graph_commit(curve_fixture_t *g)
+{
+    graph_build(g);
+    ASSERT_EQ(NMO_OK,nmo_engine_start(g->f.engine,NMO_ENGINE_START_ALL));
 }
 
 static nmo_object_id_t added(curve_fixture_t *g)
@@ -302,17 +308,41 @@ TEST(engine_add_control_point, output_points_drive_properties_curve_following_an
     ASSERT_EQ(2u,runs(&g.f,remover)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,100)); ASSERT_EQ(2u,runs(&g.f,g.block)); fixture_end(&g.f);
 }
 
+typedef struct cleanup_observation {
+    curve_fixture_t *fixture;
+    nmo_object_id_t created;
+} cleanup_observation_t;
+
+static int observe_point_before_cleanup(nmo_engine_block_t *block)
+{
+    cleanup_observation_t *observation = nmo_engine_block_user_data(block);
+    observation->created = added(observation->fixture);
+    nmo_engine_block_activate_input(block, 0, false);
+    nmo_engine_block_activate_output(block, 0, true);
+    return NMO_ENGINE_BR_OK;
+}
+
 TEST(engine_add_control_point, deferred_dynamic_cleanup_removes_dynamic_points_and_preserves_static_points_after_curve_deletion)
 {
     for (int mode = 0; mode < 3; mode++) {
         curve_fixture_t g; graph_begin(&g); setting(&g,0,mode == 0 ? "TRUE" : "FALSE"); fixture_input_value(&g.f,BLOCK_PIN(&g.f,g.block,0),&(eng_vector_t){12,3,0},sizeof(eng_vector_t));
         nmo_object_id_t cleanup = fixture_block(&g.f,NMO_GUID(0x0cba3195,0x53440e4c),"Delete Dynamic Points"), getter = fixture_block(&g.f,NMO_GUID(0x1251adfa,0xaebec002),"Before Cleanup"); ASSERT_TRUE(cleanup != 0 && getter != 0);
         fixture_input_int(&g.f,fixture_target(&g.f,getter),(int32_t)g.curve); fixture_link(&g.f,BLOCK_OUT(&g.f,g.out,0),BLOCK_IN(&g.f,cleanup,0),0); fixture_link(&g.f,BLOCK_OUT(&g.f,cleanup,0),BLOCK_IN(&g.f,getter,0),0);
-        graph_commit(&g); if (mode == 2) eng_mark_dynamic(g.f.engine,g.curve);
+        graph_build(&g);
+        cleanup_observation_t observation = {.fixture = &g};
+        const nmo_engine_block_desc_t observer = {.guid = GUID_NOP, .name = "Observe Point Before Cleanup",
+            .function = observe_point_before_cleanup, .user_data = &observation};
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(g.f.engine, &observer));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(g.f.engine, NMO_ENGINE_START_ALL));
+        if (mode == 2) eng_mark_dynamic(g.f.engine, g.curve);
         float original_length = NAN; ASSERT_TRUE(eng_curve_length(g.f.engine,g.curve,&original_length)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0));
-        nmo_object_id_t point = added(&g); ASSERT_TRUE(point != 0); float before_cleanup = NAN; read_value(&g.f,BLOCK_POUT(&g.f,getter,3),&before_cleanup,sizeof(before_cleanup)); ASSERT_TRUE(isfinite(before_cleanup) && before_cleanup > original_length);
-        if (mode == 0) { ASSERT_TRUE(eng_entity_index(g.f.engine,point) < 0); points(g.f.engine,g.curve,g.points,3); }
-        else {
+        nmo_object_id_t point = observation.created; ASSERT_TRUE(point != 0); float before_cleanup = NAN; read_value(&g.f,BLOCK_POUT(&g.f,getter,3),&before_cleanup,sizeof(before_cleanup)); ASSERT_TRUE(isfinite(before_cleanup) && before_cleanup > original_length);
+        if (mode == 0) {
+            ASSERT_EQ(0u, added(&g));
+            ASSERT_TRUE(eng_entity_index(g.f.engine,point) < 0);
+            points(g.f.engine,g.curve,g.points,3);
+        } else {
+            ASSERT_EQ(point, added(&g));
             ASSERT_TRUE(eng_entity_index(g.f.engine,point) >= 0); vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,point),-1),(eng_vector_t){12,3,0});
             if (mode == 2) { ASSERT_TRUE(eng_entity_index(g.f.engine,g.curve) < 0); ASSERT_EQ(0u,nmo_engine_entity_parent(g.f.engine,point)); }
             else points(g.f.engine,g.curve,(nmo_object_id_t[]){g.points[0],g.points[1],g.points[2],point},4);

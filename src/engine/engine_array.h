@@ -87,6 +87,7 @@ void eng_array_create_group(nmo_engine_t *engine, nmo_object_id_t array_id, int3
                             int32_t ec);
 /* Deleting an object: groups drop it and object cells that held it hold none */
 void eng_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_prune_deleted_array_refs(nmo_engine_t *engine);
 size_t eng_type_size(const nmo_engine_t *engine, nmo_guid_t type);
 
 #endif /* NMO_ENGINE_ARRAY_H */

@@ -866,7 +866,66 @@ TEST(engine_copy, copies_preserve_delayed_queue_order_and_duplicate_entries)
     fixture_end(&f);
 }
 
+TEST(engine_copy, deletion_clears_object_values_and_disconnects_deleted_parameter_sources)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t gone = fixture_create(&f, NMO_CID_GROUP, "Gone");
+    nmo_object_id_t kept = fixture_create(&f, NMO_CID_GROUP, "Kept");
+    nmo_object_id_t table = fixture_create(&f, NMO_CID_DATAARRAY, "Object Refs");
+    nmo_object_id_t output = 0, local = 0, integer = 0, collection = 0, input = 0;
+    ASSERT_TRUE(gone != 0 && kept != 0 && table != 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_OUT,
+              CKPGUID_GROUP, "Object", &output));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+              CKPGUID_GROUP, "Destination", &local));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+              CKPGUID_INT, "Integer", &integer));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+              CKPGUID_OBJECTARRAY, "Object Array", &collection));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_IN,
+              CKPGUID_GROUP, "Input", &input));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, output, local));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, output, input));
+    fixture_commit(&f, NULL);
+
+    const nmo_object_id_t ids[] = {kept, gone, 0, gone};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, output, &gone, sizeof(gone)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &kept, sizeof(kept)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, integer, &gone, sizeof(gone)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, collection, ids, sizeof(ids)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, table, -1, CKARRAYTYPE_PARAMETER, CKPGUID_GROUP));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, table, -1, NULL));
+    nmo_engine_cell_t cell = {.type = CKARRAYTYPE_PARAMETER, .data = &gone, .size = sizeof(gone)};
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, table, 0, 0, &cell));
+    nmo_engine_destroy_object(f.engine, gone);
+
+    nmo_object_id_t value = 0, found[4];
+    read_value(&f, output, &value, sizeof(value));
+    ASSERT_EQ(0u, value);
+    read_value(&f, input, &value, sizeof(value));
+    ASSERT_EQ(0u, value);
+    read_value(&f, local, &value, sizeof(value));
+    ASSERT_EQ(kept, value);
+    read_value(&f, integer, &value, sizeof(value));
+    ASSERT_EQ(gone, value);
+    read_value(&f, collection, found, sizeof(found));
+    const nmo_object_id_t expected[] = {kept, 0, 0, 0};
+    ASSERT_EQ(0, memcmp(expected, found, sizeof(found)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, table, 0, 0, &cell));
+    ASSERT_EQ(sizeof(value), cell.size);
+    memcpy(&value, cell.data, sizeof(value));
+    ASSERT_EQ(0u, value);
+
+    nmo_engine_destroy_object(f.engine, output);
+    const void *bytes = NULL;
+    size_t size = 0;
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_param_value(f.engine, input, &bytes, &size, NULL));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, deletion_clears_object_values_and_disconnects_deleted_parameter_sources);
 REGISTER_TEST(engine_copy, copying_a_pending_graph_keeps_the_queue_but_clears_the_link_flags);
 REGISTER_TEST(engine_copy, copies_preserve_delayed_queue_order_and_duplicate_entries);
 REGISTER_TEST(engine_copy, deletion_notifies_owned_blocks_before_the_batch_disappears);

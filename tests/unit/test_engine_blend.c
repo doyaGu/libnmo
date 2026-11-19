@@ -365,7 +365,9 @@ TEST(engine_blend, obsolete_create_preserves_stale_outputs_for_missing_inputs_an
         else if (kind < 4) nmo_engine_destroy_object(g.f.engine,kind == 2 ? g.first : g.second);
         else if (kind == 4) ASSERT_TRUE(eng_animation_set_character(g.f.engine,g.first,0));
         else ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(g.f.engine,g.inputs[kind-5],&base,sizeof(base)));
-        ASSERT_EQ(kind < 4 ? sentinel : 0u,legacy_edit(&g)); ASSERT_EQ(0u,eng_character_animation_count(g.f.engine,g.f.owner_id)); fixture_end(&g.f);
+        /* The callback preserves its output on missing inputs. A delete
+           notification has already cleared the invalid output in cases 2 and 3. */
+        ASSERT_EQ(kind < 2 ? sentinel : 0u,legacy_edit(&g)); ASSERT_EQ(0u,eng_character_animation_count(g.f.engine,g.f.owner_id)); fixture_end(&g.f);
     }
 }
 

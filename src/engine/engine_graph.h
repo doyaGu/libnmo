@@ -187,6 +187,9 @@ eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param);
 void eng_param_update(nmo_engine_t *engine, eng_param_t *param);
 /* CKRemapObjectParameterValue for CKParameterOut and attribute parameters. */
 void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to);
+void eng_prune_deleted_parameter_refs(nmo_engine_t *engine);
+void eng_clear_dead_object_values(nmo_engine_t *engine, const nmo_type_descriptor_t *type,
+                                   uint8_t *data, size_t size);
 /* Store `size` bytes as `param`'s value, then copy it to its destinations (DataChanged). */
 nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const void *data,
                              size_t size);

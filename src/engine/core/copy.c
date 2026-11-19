@@ -1100,6 +1100,10 @@ static void finish_deletions(copy_set_t *set)
     for (size_t i = 0; i < set->ids.count; ++i) {
         eng_destroy_object_now(engine, set->ids.data[i]);
     }
+    if (set->ids.count != 0) {
+        eng_prune_deleted_parameter_refs(engine);
+        eng_prune_deleted_array_refs(engine);
+    }
     free(set->ids.data);
     free(set->index.slots);
 }

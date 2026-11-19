@@ -16,6 +16,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref.h"
+#include "type/nmo_object_guids.h"
 #include "../../runtime/runtime_internal.h"
 
 #include <math.h>
@@ -1534,6 +1535,27 @@ void eng_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
                 if (cell->value == id) {
                     cell->value = 0;
                 }
+            }
+        }
+    }
+}
+
+/* DataArray parameter cells have the same post-deletion checks as CKParameterOut. */
+void eng_prune_deleted_array_refs(nmo_engine_t *engine)
+{
+    for (size_t a = 0; a < engine->arrays.count; a++) {
+        eng_array_t *array = &engine->arrays.data[a];
+        if (eng_map_get(&engine->destroyed, array->id) >= 0) continue;
+        for (uint32_t c = 0; c < array->column_count; c++) {
+            const eng_column_t *column = &array->columns[c];
+            if (column->type != CKARRAYTYPE_PARAMETER) continue;
+            const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, column->param_type);
+            if (type == NULL || (type->object_class_id == 0 && !nmo_guid_equals(type->guid, CKPGUID_OBJECTARRAY))) {
+                continue;
+            }
+            for (size_t r = 0; r < array->row_count; r++) {
+                eng_cell_t *cell = eng_array_cell(array, r, c);
+                eng_clear_dead_object_values(engine, type, cell->data, cell->size);
             }
         }
     }

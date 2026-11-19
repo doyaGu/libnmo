@@ -5,6 +5,7 @@
 
 #include "../engine_internal.h"
 
+#include "type/nmo_object_guids.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdlib.h>
@@ -54,6 +55,55 @@ void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_ob
         eng_attribute_t *attribute = &engine->attributes.values.data[i];
         if (attribute->has_value && eng_map_get(&engine->destroyed, attribute->object) < 0) {
             remap_object_value(engine, &attribute->value, from, to);
+        }
+    }
+}
+
+/* CKParameter::CheckPostDeletion updates the buffer directly. An output's
+ * destinations are checked independently, without a DataChanged write. */
+void eng_clear_dead_object_values(nmo_engine_t *engine, const nmo_type_descriptor_t *type,
+                                   uint8_t *data, size_t size)
+{
+    if (type == NULL || data == NULL) return;
+    size_t count = 0;
+    if (nmo_guid_equals(type->guid, CKPGUID_OBJECTARRAY)) {
+        count = size / sizeof(nmo_object_id_t);
+    } else if (type->object_class_id != 0 && size == sizeof(nmo_object_id_t)) {
+        count = 1;
+    }
+    for (size_t i = 0; i < count; i++) {
+        uint8_t *bytes = data + i * sizeof(nmo_object_id_t);
+        nmo_object_id_t id;
+        memcpy(&id, bytes, sizeof(id));
+        if (id != 0 && eng_find_object(engine, id) == NULL) memset(bytes, 0, sizeof(id));
+    }
+}
+
+void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
+{
+    for (size_t i = 0; i < engine->params.count; i++) {
+        eng_param_t *param = &engine->params.data[i];
+        if (param->id == 0 || eng_map_get(&engine->destroyed, param->id) >= 0) continue;
+        if (param->source >= 0 &&
+            eng_map_get(&engine->destroyed, engine->params.data[param->source].id) >= 0) {
+            param->source = -1;
+        }
+        uint32_t kept = 0;
+        for (uint32_t j = 0; j < param->destination_count; j++) {
+            int32_t target = *eng_index(engine, param->first_destination + j);
+            if (target >= 0 && eng_map_get(&engine->destroyed, engine->params.data[target].id) < 0) {
+                *eng_index(engine, param->first_destination + kept++) = target;
+            }
+        }
+        param->destination_count = kept;
+        if (param->kind != ENG_PARAM_INPUT) {
+            eng_clear_dead_object_values(engine, param->type_desc, param->data, param->size);
+        }
+    }
+    for (size_t i = 0; i < engine->attributes.values.count; i++) {
+        eng_attribute_t *attr = &engine->attributes.values.data[i];
+        if (attr->has_value && eng_map_get(&engine->destroyed, attr->object) < 0) {
+            eng_clear_dead_object_values(engine, attr->value.type_desc, attr->value.data, attr->value.size);
         }
     }
 }
