@@ -1,6 +1,7 @@
 // NeMo2 baseline counterparts for behavior_lifetime_libnmo_probe.c.
 #include "CKAll.h"
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 
 static void require(bool ok,const char *s) { if(!ok) throw std::runtime_error(s); }
@@ -110,8 +111,98 @@ static void copied_pending_link(CKContext *c) {
   std::printf("COPY_PENDING native remaining=%d output=%d\n",copied->GetActivationDelay(),copy->IsOutputActive(0)!=FALSE);
   require(copied->GetActivationDelay()==0&&copy->IsOutputActive(0),"duplicated pending entry decrements twice");
 }
-int main() {
+
+static const char grown_shortcut_value[] = "The last value produced by DETACH";
+
+static int grow_shortcut_on_detach(const CKBehaviorContext &ctx) {
+  if (ctx.CallbackMessage != CKM_BEHAVIORDETACH) return CKBR_OK;
+  ++calls;
+  return ctx.Behavior->GetOutputParameter(0)->SetValue(grown_shortcut_value, sizeof(grown_shortcut_value));
+}
+
+static CKDataArray *paste_shortcuts(CKContext *ctx, CKParameterOut *source, int rows) {
+  auto *array = static_cast<CKDataArray *>(ctx->CreateObject(CKCID_DATAARRAY));
+  require(array != nullptr, "create array");
+  array->InsertColumn(-1, CKARRAYTYPE_PARAMETER, "Shared parameters", source->GetGUID());
+  for (int row = 0; row < rows; row++) {
+    array->AddRow();
+    require(array->PasteShortcut(row, 0, source), "paste shortcut");
+  }
+  return array;
+}
+
+static void shortcut_growth_during_detach(CKContext *ctx) {
+  auto *owner = static_cast<CKBeObject *>(ctx->CreateObject(CKCID_BEOBJECT));
+  auto *prototype = CreateCKBehaviorPrototype("Grow shared shortcut");
+  require(owner && prototype, "create owner and callback prototype");
+  prototype->SetFunction(selected);
+  prototype->SetBehaviorCallbackFct(grow_shortcut_on_detach, CKCB_BEHAVIORDETACH);
+  auto *behavior = static_cast<CKBehavior *>(ctx->CreateObject(CKCID_BEHAVIOR));
+  require(behavior && behavior->InitFromPrototype(prototype) == CK_OK, "initialize callback");
+  delete prototype;
+  behavior->SetType(CKBEHAVIORTYPE_SCRIPT);
+  behavior->SetCompatibleClassID(CKCID_BEOBJECT);
+  require(owner->AddScript(behavior) == CK_OK, "attach script");
+
+  auto *source = behavior->CreateOutputParameter("Value", CKPGUID_STRING);
+  require(source && source->SetValue("a", 2) == CK_OK, "set short source value");
+  CK_ID source_id = source->GetID();
+  auto *array = paste_shortcuts(ctx, source, 2);
+  require(ctx->DestroyObject(behavior) == CK_OK && !ctx->GetObject(source_id), "retire source");
+  require(calls == 1, "send DETACH once");
+  CK_ID replacements[2]{};
+  for (int row = 0; row < 2; row++) {
+    auto *copy = reinterpret_cast<CKParameterOut *>(*array->GetElement(row, 0));
+    require(copy && copy->GetOwner() == array && copy->GetID() != source_id, "own an independent copy");
+    require(copy->GetDataSize() == sizeof(grown_shortcut_value) &&
+            std::memcmp(copy->GetReadDataPtr(), grown_shortcut_value, sizeof(grown_shortcut_value)) == 0,
+            "copy all bytes written by DETACH");
+    replacements[row] = copy->GetID();
+  }
+  require(replacements[0] != replacements[1], "give each cell its own parameter ID");
+}
+
+static void observe_shortcut_delete(CKParameter *source) {
+  std::fprintf(stderr, "DeleteFunction parameter=%u type=%d bytes=%d\n",
+               source->GetID(), source->GetType(), source->GetDataSize());
+}
+
+static void shortcut_custom_type(CKContext *ctx, bool with_delete_hook) {
+  const CKGUID type(0x95c104f3, 0x158a8012);
+  CKParameterTypeDesc desc;
+  desc.TypeName = "Shortcut value";
+  desc.Guid = type;
+  desc.DefaultSize = sizeof(int);
+  if (with_delete_hook) desc.DeleteFunction = observe_shortcut_delete;
+  require(ctx->GetParameterManager()->RegisterParameterType(&desc) == CK_OK, "register custom type");
+  auto *source = ctx->CreateCKParameterOut(nullptr, type);
+  int value = 73;
+  require(source && source->SetValue(&value) == CK_OK, "write custom value");
+  CK_ID source_id = source->GetID();
+  auto *array = paste_shortcuts(ctx, source, 1);
+  if (with_delete_hook) std::fprintf(stderr, "Destroying shared parameter %u\n", source_id);
+  require(ctx->DestroyObject(source_id) == CK_OK && !ctx->GetObject(source_id), "retire custom source");
+  auto *copy = reinterpret_cast<CKParameterOut *>(*array->GetElement(0, 0));
+  require(copy && copy->GetOwner() == array && copy->GetID() != source_id, "own the custom copy");
+  require(copy->GetGUID() == type && copy->GetDataSize() == sizeof(value) &&
+          std::memcmp(copy->GetReadDataPtr(), &value, sizeof(value)) == 0, "copy custom type and value");
+}
+
+static void shortcut_custom_type_without_delete_hook(CKContext *ctx) {
+  shortcut_custom_type(ctx, false);
+}
+
+int main(int argc, char **argv) {
   require(CKStartUp()==CK_OK,"startup");
+  // Run this separately under a debugger. Some NeMo2 versions fault in CKParameter::CopyValue.
+  if (argc == 2 && std::strcmp(argv[1], "--shortcut-with-delete-hook") == 0) {
+    CKContext *ctx = nullptr;
+    require(CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK, "create context");
+    shortcut_custom_type(ctx, true);
+    CKCloseContext(ctx);
+    CKShutdown();
+    return 0;
+  }
   struct Case{const char *name;void(*run)(CKContext*);}cases[]={
     {"selected_function_copy",selected_copy},{"output_copy_no_external_publish",output_copy},
     {"layout_reference_remap",layout_copy},{"deleted_identity",deleted_identity},
@@ -119,6 +210,8 @@ int main() {
     {"deferred_dependency_time",deferred_dependencies},{"dynamic_static_boundary",dynamic_boundary},
     {"live_script_collection",live_scripts},
     {"copied_pending_link_retrigger",copied_pending_link},
+    {"shortcut_growth_during_detach",shortcut_growth_during_detach},
+    {"shortcut_custom_type_without_delete_hook",shortcut_custom_type_without_delete_hook},
   };
   int failed=0;
   for(auto &test:cases){CKContext *c=nullptr;calls=0;try{
