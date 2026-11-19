@@ -66,6 +66,9 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
 void eng_free_modules(nmo_engine_t *engine);
 /* Give a borrowed module an engine-owned repository before copying into it. */
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
+/* Object Load uses the loaded Level or the Add To Scene input to place objects. */
+nmo_status_t eng_load_object_file(nmo_engine_t *engine, const char *name, bool dynamic,
+                                   bool add_to_scene, int32_t *out_file);
 /* The document of engine ID `id`, and its ID there; NULL when none has it. */
 const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id,
                                   nmo_object_id_t *out_local);

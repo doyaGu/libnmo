@@ -72,24 +72,7 @@ static nmo_status_t eng_load_level_scene(nmo_engine_t *engine)
         }
     }
     if (level == NULL || level->level_scene_chunk == NULL) return NMO_OK;
-    nmo_chunk_t *chunk = level->level_scene_chunk;
-    nmo_scene_state_t scene = {0};
-    nmo_status_t status = nmo_scene_vtable.create(&scene, NULL, NULL);
-    if (status != NMO_OK) return status;
-    status = nmo_chunk_start_read(chunk);
-    if (status == NMO_OK) status = nmo_scene_deserialize(&scene, chunk, NULL, NULL);
-    bool file_ids = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
-    (void)nmo_chunk_start_read(chunk);
-    if (status == NMO_OK) {
-        engine->level_scene.id = nmo_ref_runtime_id(&level->level_scene);
-        status = eng_scene_import(&engine->level_scene, &scene, module,
-                                  file_ids ? ENG_SCENE_REFS_EMBEDDED_FILE_ID : ENG_SCENE_REFS_EMBEDDED_RUNTIME);
-    }
-    if (status == NMO_OK) status = eng_scene_prepare_ics(engine, &engine->level_scene);
-    for (size_t i = 0; i < engine->level_scene.members.count; i++) {
-        engine->level_scene.members.data[i].file_ic = NULL; /* the embedded chunk is temporary */
-    }
-    nmo_scene_vtable.destroy(&scene, NULL, NULL);
+    nmo_status_t status = eng_read_level_scene(engine, module, level, &engine->level_scene);
     if (status == NMO_OK) {
         nmo_object_id_t saved = eng_module_id(module, nmo_ref_runtime_id(&level->current_scene));
         eng_scene_t *current = eng_scene_by_id(engine, saved);

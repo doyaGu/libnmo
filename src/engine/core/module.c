@@ -618,8 +618,14 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     return eng_module_open(engine, workspace, session, document, out_module);
 }
 
-nmo_status_t nmo_engine_load(nmo_engine_t *engine, const char *name, bool add_to_level,
-                             int32_t *out_file)
+typedef enum file_placement {
+    FILE_KEEP_DETACHED,
+    FILE_ADD_TO_LEVEL,
+    FILE_PLACE_OBJECT_LOAD,
+} file_placement_t;
+
+static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_placement_t placement,
+                              bool dynamic, bool add_to_scene, int32_t *out_file)
 {
     if (out_file != NULL) {
         *out_file = -1;
@@ -653,6 +659,10 @@ nmo_status_t nmo_engine_load(nmo_engine_t *engine, const char *name, bool add_to
     for (size_t o = first_object; o < engine->objects.count; o++) {
         engine->objects.data[o].active = false;
     }
+    if (dynamic) {
+        int32_t count = nmo_engine_loaded_object_count(engine, module);
+        for (int32_t i = 0; i < count; i++) eng_mark_dynamic(engine, nmo_engine_loaded_object(engine, module, i));
+    }
     eng_bind_blocks(engine, first_node);
     if (engine->started) {
         /* CKFile sends CKM_BEHAVIORLOAD to the behaviors it loaded */
@@ -662,14 +672,33 @@ nmo_status_t nmo_engine_load(nmo_engine_t *engine, const char *name, bool add_to
             }
         }
     }
-    if (add_to_level) {
+    if (placement == FILE_PLACE_OBJECT_LOAD) {
+        status = eng_place_loaded_objects(engine, module, add_to_scene);
+    } else if (placement == FILE_ADD_TO_LEVEL) {
         eng_add_module_to_level(engine, module);
+    }
+    if (status != NMO_OK) {
+        eng_emit(engine, NMO_ENGINE_EVENT_FILE_LOADED, -1, 0, -1);
+        return status;
     }
     eng_emit(engine, NMO_ENGINE_EVENT_FILE_LOADED, -1, 0, module);
     if (out_file != NULL) {
         *out_file = module;
     }
     return NMO_OK;
+}
+
+nmo_status_t nmo_engine_load(nmo_engine_t *engine, const char *name, bool add_to_level,
+                             int32_t *out_file)
+{
+    return load_file(engine, name, add_to_level ? FILE_ADD_TO_LEVEL : FILE_KEEP_DETACHED,
+                     false, false, out_file);
+}
+
+nmo_status_t eng_load_object_file(nmo_engine_t *engine, const char *name, bool dynamic,
+                                   bool add_to_scene, int32_t *out_file)
+{
+    return load_file(engine, name, FILE_PLACE_OBJECT_LOAD, dynamic, add_to_scene, out_file);
 }
 
 /* The module's objects in repository order, made again when the repository or window changed */

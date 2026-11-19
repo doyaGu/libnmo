@@ -6,6 +6,7 @@
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/nmo_ref.h"
 #include "object/nmo_serialize_context.h"
+#include "../../src/engine/engine_internal.h"
 
 #include <stdio.h>
 
@@ -200,7 +201,7 @@ TEST(engine_loading, object_load_adds_the_file_to_the_level)
 
 /* The level scene of the document: `count` objects starting with `flags` */
 static void add_level_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
-                            const uint32_t *flags, size_t count)
+                            const uint32_t *flags, size_t count, nmo_object_id_t *out_level)
 {
     nmo_object_id_t level_id = fixture_create(f, NMO_CID_LEVEL, "Level");
     nmo_level_state_t *level = (nmo_level_state_t *)fixture_state(f, level_id);
@@ -227,6 +228,123 @@ static void add_level_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
     nmo_chunk_close(chunk);
     nmo_scene_vtable.destroy(&scene, NULL, NULL);
     level->level_scene_chunk = chunk;
+    if (out_level != NULL) *out_level = level_id;
+}
+
+static void make_secondary(engine_fixture_t *f, nmo_object_id_t level_id, const char *name,
+                           const nmo_object_id_t *ids, size_t count, nmo_object_id_t *out_scene)
+{
+    nmo_object_id_t id = fixture_create(f, NMO_CID_SCENE, name);
+    nmo_scene_state_t *scene = fixture_state(f, id);
+    nmo_level_state_t *level = fixture_state(f, level_id);
+    ASSERT_NOT_NULL(scene);
+    ASSERT_NOT_NULL(level);
+    scene->level = nmo_ref_from_id(level_id);
+    nmo_ref_t *scene_ref = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&level->scene_ids, 1, (void **)&scene_ref));
+    *scene_ref = nmo_ref_from_id(id);
+    nmo_scene_object_desc_t *members = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&scene->object_descs, count, (void **)&members));
+    for (size_t i = 0; i < count; i++) {
+        members[i].ref = nmo_ref_from_id(ids[i]);
+        members[i].flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+    }
+    if (out_scene != NULL) *out_scene = id;
+}
+
+static void add_loader(engine_fixture_t *f, const char *name, bool add_to_scene)
+{
+    nmo_object_id_t load = fixture_block(f, GUID_OBJECT_LOAD, "Load");
+    ASSERT_TRUE(load != 0);
+    fixture_link(f, f->script_in, BLOCK_IN(f, load, 0), 0);
+    fixture_input_value(f, BLOCK_PIN(f, load, 0), name, strlen(name) + 1);
+    fixture_input_int(f, BLOCK_PIN(f, load, 3), add_to_scene);
+}
+
+static void loader_host(engine_fixture_t *f, const char *name, bool add_to_scene,
+                        nmo_object_id_t *out_level)
+{
+    fixture_begin_document(f);
+    f->script_id = fixture_add_script(f, "Loader Script", &f->script_in);
+    nmo_object_id_t ids[] = {f->owner_id, f->script_id};
+    uint32_t flags[] = {CK_SCENEOBJECT_START_ACTIVATE, CK_SCENEOBJECT_START_ACTIVATE};
+    nmo_object_id_t level = 0, scene = 0;
+    add_level_scene(f, ids, flags, 2, &level);
+    make_secondary(f, level, "Current Secondary", ids, 2, &scene);
+    nmo_level_state_t *state = fixture_state(f, level);
+    state->current_scene = nmo_ref_from_id(scene);
+    fixture_begin_edit(f);
+    add_loader(f, name, add_to_scene);
+    fixture_commit(f, NULL);
+    nmo_engine_set_file_resolver(f->engine, resolve_scratch, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(scene, eng_current_scene_id(f->engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f->engine, 16));
+    ASSERT_TRUE(nmo_engine_loaded_file_name(f->engine, 1) != NULL);
+    if (out_level != NULL) *out_level = level;
+}
+
+TEST(engine_loading, object_load_joins_the_current_secondary_scene_only_when_requested)
+{
+    save_loaded_file();
+    for (unsigned add = 0; add < 2; add++) {
+        engine_fixture_t f;
+        loader_host(&f, "loaded.nmo", add != 0, NULL);
+        nmo_object_id_t object = nmo_engine_object_named(f.engine, "Loaded", NMO_CID_3DENTITY);
+        nmo_object_id_t script = script_named(&f, "Loaded Script");
+        ASSERT_TRUE(object != 0 && script != 0);
+        ASSERT_TRUE(eng_scene_contains(&f.engine->level_scene, object));
+        ASSERT_TRUE(eng_scene_contains(&f.engine->level_scene, script));
+        ASSERT_EQ(add != 0, eng_in_scene(f.engine, object));
+        ASSERT_EQ(add != 0, eng_in_scene(f.engine, script));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(add, runs(&f, script));
+        fixture_end(&f);
+    }
+}
+
+TEST(engine_loading, object_load_merges_a_level_without_flattening_secondary_scene_members)
+{
+    engine_fixture_t source;
+    fixture_begin_document(&source);
+    ASSERT_EQ(NMO_OK, nmo_object_set_name(nmo_object_repository_find_by_id(source.repo, source.owner_id), "Global"));
+    nmo_object_id_t global = source.owner_id;
+    nmo_object_id_t in_secondary = fixture_create(&source, NMO_CID_3DENTITY, "Secondary Only");
+    ASSERT_TRUE(fixture_create(&source, NMO_CID_3DENTITY, "Unlisted") != 0);
+    uint32_t flags = CK_SCENEOBJECT_START_DEACTIVATE;
+    nmo_object_id_t source_level = 0;
+    add_level_scene(&source, &global, &flags, 1, &source_level);
+    make_secondary(&source, source_level, "Imported Secondary", &in_secondary, 1, NULL);
+    source.owner_id = source_level;
+    ASSERT_TRUE(fixture_add_script(&source, "Loaded Level Script", NULL) != 0);
+    fixture_begin_edit(&source);
+    fixture_commit(&source, NULL);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(source.document, resolve_scratch(NULL, "merge-level.nmo"), NULL));
+    fixture_end(&source);
+
+    engine_fixture_t f;
+    nmo_object_id_t host_level = 0;
+    loader_host(&f, "merge-level.nmo", true, &host_level);
+    global = nmo_engine_object_named(f.engine, "Global", NMO_CID_3DENTITY);
+    in_secondary = nmo_engine_object_named(f.engine, "Secondary Only", NMO_CID_3DENTITY);
+    nmo_object_id_t unlisted = nmo_engine_object_named(f.engine, "Unlisted", NMO_CID_3DENTITY);
+    nmo_object_id_t scene = nmo_engine_object_named(f.engine, "Imported Secondary", NMO_CID_SCENE);
+    nmo_object_id_t script = nmo_engine_object_named(f.engine, "Loaded Level Script", NMO_CID_BEHAVIOR);
+    ASSERT_TRUE(global && in_secondary && unlisted && scene && script);
+    const eng_scene_member_t *desc = eng_find_scene_member(&f.engine->level_scene, global);
+    ASSERT_NOT_NULL(desc);
+    ASSERT_EQ(flags, desc->flags);
+    ASSERT_FALSE(eng_in_scene(f.engine, global));
+    ASSERT_FALSE(eng_scene_contains(&f.engine->level_scene, in_secondary));
+    ASSERT_FALSE(eng_scene_contains(&f.engine->level_scene, unlisted));
+    eng_scene_t *imported = eng_scene_by_id(f.engine, scene);
+    ASSERT_TRUE(eng_scene_contains(imported, in_secondary));
+    ASSERT_TRUE(eng_scene_contains(imported, host_level));
+    ASSERT_FALSE(eng_in_scene(f.engine, in_secondary));
+    int32_t node = eng_map_get(&f.engine->node_map, script);
+    ASSERT_TRUE(node >= 0);
+    ASSERT_EQ(host_level, f.engine->nodes.data[node].owner);
+    fixture_end(&f);
 }
 
 TEST(engine_loading, level_scene_says_what_starts_active)
@@ -249,7 +367,7 @@ TEST(engine_loading, level_scene_says_what_starts_active)
         CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET,
         CK_SCENEOBJECT_START_DEACTIVATE | CK_SCENEOBJECT_START_RESET,
     };
-    add_level_scene(&f, ids, flags, 3);
+    add_level_scene(&f, ids, flags, 3, NULL);
     fixture_begin_edit(&f);
     nmo_object_id_t scripts[3] = {starts, waits, elsewhere};
     nmo_object_id_t inputs[3] = {starts_in, waits_in, elsewhere_in};
@@ -399,6 +517,8 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset);
 REGISTER_TEST(engine_loading, manager_budget_records_override_in_load_order_and_absence_preserves_it);
 REGISTER_TEST(engine_loading, object_load_adds_the_file_to_the_level);
+REGISTER_TEST(engine_loading, object_load_joins_the_current_secondary_scene_only_when_requested);
+REGISTER_TEST(engine_loading, object_load_merges_a_level_without_flattening_secondary_scene_members);
 REGISTER_TEST(engine_loading, level_scene_says_what_starts_active);
 REGISTER_TEST(engine_loading, object_create_and_add_to_group);
 REGISTER_TEST(engine_loading, fill_group_by_class);

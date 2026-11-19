@@ -5,7 +5,9 @@
 
 #include "../engine_internal.h"
 
+#include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
+#include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -120,6 +122,37 @@ nmo_status_t eng_scene_prepare_ics(nmo_engine_t *engine, eng_scene_t *scene)
         if (status != NMO_OK) return status;
     }
     return NMO_OK;
+}
+
+nmo_status_t eng_read_level_scene(nmo_engine_t *engine, const eng_module_t *module,
+                                  const nmo_level_state_t *level, eng_scene_t *scene)
+{
+    scene->id = eng_module_id(module, nmo_ref_runtime_id(&level->level_scene));
+    nmo_chunk_t *chunk = level->level_scene_chunk;
+    if (chunk == NULL) {
+        nmo_object_t *object = eng_find_object(engine, scene->id);
+        const nmo_scene_state_t *state = nmo_object_get_state(object);
+        if (state == NULL || nmo_object_get_class_id(object) != NMO_CID_SCENE) return NMO_OK;
+        nmo_status_t status = eng_scene_import(scene, state, module, ENG_SCENE_REFS_DECODED);
+        return status == NMO_OK ? eng_scene_prepare_ics(engine, scene) : status;
+    }
+    nmo_scene_state_t state = {0};
+    nmo_status_t status = nmo_scene_vtable.create(&state, NULL, NULL);
+    if (status != NMO_OK) return status;
+    status = nmo_chunk_start_read(chunk);
+    if (status == NMO_OK) status = nmo_scene_deserialize(&state, chunk, NULL, NULL);
+    bool file_ids = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
+    (void)nmo_chunk_start_read(chunk);
+    if (status == NMO_OK) {
+        status = eng_scene_import(scene, &state, module,
+                                  file_ids ? ENG_SCENE_REFS_EMBEDDED_FILE_ID : ENG_SCENE_REFS_EMBEDDED_RUNTIME);
+    }
+    if (status == NMO_OK) status = eng_scene_prepare_ics(engine, scene);
+    for (size_t i = 0; i < scene->members.count; i++) {
+        scene->members.data[i].file_ic = NULL; /* owned by the temporary decoded scene */
+    }
+    nmo_scene_vtable.destroy(&state, NULL, NULL);
+    return status;
 }
 
 void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene)
@@ -281,6 +314,166 @@ bool eng_copy_related_script_scenes(nmo_engine_t *engine, nmo_object_id_t origin
         if (scene->id != engine->level_scene.id && !copy_script(engine, scene, original, copy)) return false;
     }
     return copy_script(engine, &engine->level_scene, original, copy);
+}
+
+/* CKScene::AddObject can inherit single-object activity and an initial value. */
+static nmo_status_t join_loaded_member(nmo_engine_t *engine, nmo_object_id_t scene_id,
+                                       nmo_object_id_t id, bool script)
+{
+    eng_scene_t *scene = eng_scene_by_id(engine, scene_id);
+    if (scene == NULL) return NMO_ERR_NOT_FOUND;
+    if (eng_scene_contains(scene, id)) return NMO_OK;
+    uint32_t saved = 0;
+    bool inherited = eng_saved_activity(engine, id, &saved);
+    uint32_t flags = inherited ? saved & ~(uint32_t)(CK_SCENEOBJECT_ACTIVE | CK_SCENEOBJECT_INTERNAL_IC)
+                               : CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+    bool current = scene == eng_current_scene(engine);
+    if (!current && inherited && (saved & CK_SCENEOBJECT_START_ACTIVATE) != 0) flags |= CK_SCENEOBJECT_ACTIVE;
+    if (!eng_scene_insert(scene, id, flags)) return NMO_ERR_NOMEM;
+    if ((saved & CK_SCENEOBJECT_INTERNAL_IC) != 0 && !eng_capture_scene_ic(engine, scene, id)) {
+        eng_scene_remove(scene, id);
+        return NMO_ERR_NOMEM;
+    }
+    if (current && inherited && (saved & (CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_DEACTIVATE))) {
+        bool active = (saved & CK_SCENEOBJECT_START_ACTIVATE) != 0;
+        bool reset = (saved & CK_SCENEOBJECT_START_RESET) != 0;
+        return script ? nmo_engine_activate_script(engine, id, active, reset)
+                      : nmo_engine_activate_object_ex(engine, id, active, reset);
+    }
+    return NMO_OK;
+}
+
+/* CKBeObject::AddToScene with dependencies joins its scripts after the owner. */
+static nmo_status_t join_loaded_object(nmo_engine_t *engine, nmo_object_id_t scene,
+                                       nmo_object_id_t owner)
+{
+    if (owner == 0) return NMO_OK;
+    nmo_status_t status = join_loaded_member(engine, scene, owner, false);
+    int32_t index = eng_map_get(&engine->object_map, owner);
+    for (uint32_t s = 0; status == NMO_OK && index >= 0 && s < engine->objects.data[index].script_count; s++) {
+        int32_t node = *eng_index(engine, engine->objects.data[index].first_script + s);
+        if ((engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
+            status = join_loaded_member(engine, scene, engine->nodes.data[node].id, true);
+        }
+    }
+    return status;
+}
+
+static nmo_status_t join_loaded_scene(nmo_engine_t *engine, nmo_object_id_t scene)
+{
+    if (scene == 0 || eng_scene_by_id(engine, scene) == NULL) return NMO_OK;
+    return join_loaded_object(engine, scene, engine->level_id);
+}
+
+static nmo_status_t move_loaded_scripts(nmo_engine_t *engine, nmo_object_id_t source,
+                                        nmo_object_id_t target)
+{
+    if (source == 0 || target == 0 || source == target || eng_find_object(engine, target) == NULL) return NMO_OK;
+    int32_t index = eng_map_get(&engine->object_map, source);
+    if (index < 0) return NMO_OK;
+    const eng_object_t *object = &engine->objects.data[index];
+    size_t count = object->script_count;
+    if (count == 0) return NMO_OK;
+    nmo_object_id_t *scripts = malloc(count * sizeof(*scripts));
+    if (scripts == NULL) return NMO_ERR_NOMEM;
+    for (size_t i = 0; i < count; i++) {
+        int32_t node = *eng_index(engine, object->first_script + (uint32_t)i);
+        scripts[i] = engine->nodes.data[node].id;
+    }
+    for (size_t i = 0; i < count; i++) {
+        int32_t node = eng_map_get(&engine->node_map, scripts[i]);
+        if (node >= 0 && engine->nodes.data[node].owner == source &&
+            !eng_attach_script(engine, scripts[i], target) && engine->nodes.data[node].owner == 0) {
+            eng_add_script(engine, scripts[i], source);
+        }
+    }
+    free(scripts);
+    return NMO_OK;
+}
+
+static void sync_merged_activity(nmo_engine_t *engine, const eng_scene_member_t *member)
+{
+    bool active = (member->flags & CK_SCENEOBJECT_ACTIVE) != 0;
+    int32_t index = eng_map_get(&engine->object_map, member->id);
+    if (index >= 0) engine->objects.data[index].active = active;
+    index = eng_entity_index(engine, member->id);
+    if (index >= 0) engine->entities.data[index].scene_active = active;
+    index = eng_map_get(&engine->node_map, member->id);
+    if (index >= 0) engine->nodes.data[index].scene_active = active;
+}
+
+static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo_object_id_t source)
+{
+    const nmo_level_state_t *level = nmo_object_get_state(eng_find_object(engine, source));
+    if (level == NULL) return NMO_ERR_INVALID_STATE;
+    eng_scene_t incoming = {0};
+    nmo_status_t status = eng_read_level_scene(engine, &engine->modules.data[module], level, &incoming);
+    eng_scene_t *target = &engine->level_scene;
+    if (status == NMO_OK) status = move_loaded_scripts(engine, source, engine->level_id);
+    if (status == NMO_OK) status = move_loaded_scripts(engine, incoming.id, target->id);
+    for (size_t i = 0; status == NMO_OK && i < incoming.members.count; i++) {
+        const eng_scene_member_t *member = &incoming.members.data[i];
+        if (member->id == incoming.id || member->id == source || eng_find_object(engine, member->id) == NULL) continue;
+        eng_scene_member_t *existing = eng_find_scene_member(target, member->id);
+        if (existing == NULL && !eng_scene_insert(target, member->id, member->flags)) {
+            status = NMO_ERR_NOMEM;
+            break;
+        }
+        /* The source descriptor can carry a script's initial value even when
+           moving its host has already provisioned a destination descriptor. */
+        if (existing != NULL) existing->flags = member->flags;
+        status = eng_move_scene_ic(&incoming, target, member->id);
+        if (status == NMO_OK && eng_current_scene(engine) == target) sync_merged_activity(engine, member);
+    }
+    if (status == NMO_OK) {
+        const nmo_ref_t *refs = level->scene_ids.data;
+        for (size_t i = 0; status == NMO_OK && i < level->scene_ids.count; i++) {
+            nmo_object_id_t scene = eng_module_id(&engine->modules.data[module], nmo_ref_runtime_id(&refs[i]));
+            if (scene != incoming.id) status = join_loaded_scene(engine, scene);
+        }
+        if (status == NMO_OK && incoming.id != 0 && incoming.id != target->id) {
+            nmo_engine_destroy_object(engine, incoming.id);
+        }
+    }
+    eng_free_scene(&incoming);
+    return status;
+}
+
+nmo_status_t eng_place_loaded_objects(nmo_engine_t *engine, int32_t module, bool add_to_scene)
+{
+    int32_t count = nmo_engine_loaded_object_count(engine, module);
+    nmo_object_id_t level = 0;
+    for (int32_t i = 0; i < count; i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(engine, module, i);
+        if (eng_object_class(engine, id) == NMO_CID_LEVEL) level = id;
+    }
+    if (level != 0) return merge_loaded_level(engine, module, level);
+
+    nmo_object_id_t current = eng_current_scene_id(engine);
+    nmo_object_id_t global = engine->level_scene.id;
+    for (int32_t i = 0; i < count; i++) {
+        nmo_object_id_t id = nmo_engine_loaded_object(engine, module, i);
+        nmo_class_id_t type = eng_object_class(engine, id);
+        nmo_status_t status = NMO_OK;
+        if (eng_is_child_class(engine, type, NMO_CID_SCENE)) {
+            status = join_loaded_scene(engine, id);
+        } else if (type == NMO_CID_BEHAVIOR) {
+            uint32_t flags = nmo_engine_behavior_flags(engine, id);
+            if ((flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_TOPMOST)) == 0) continue;
+            bool script = (flags & CKBEHAVIOR_SCRIPT) != 0;
+            status = join_loaded_member(engine, global, id, script);
+            if (status == NMO_OK && add_to_scene && current != global) {
+                status = join_loaded_member(engine, current, id, script);
+            }
+        } else if (eng_is_child_class(engine, type, NMO_CID_SCENEOBJECT)) {
+            status = join_loaded_object(engine, global, id);
+            if (status == NMO_OK && add_to_scene && current != global) {
+                status = join_loaded_object(engine, current, id);
+            }
+        }
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
 }
 
 static void remove_membership(nmo_engine_t *engine, eng_scene_t *scene,

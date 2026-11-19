@@ -103,6 +103,8 @@ typedef struct eng_dynamic {
 /* core/run.c */
 /* CKLevel::AddObject for every object of document `module` (Object Load) */
 void eng_add_module_to_level(nmo_engine_t *engine, int32_t module);
+/* Object Loader's scene placement after the file has been read. */
+nmo_status_t eng_place_loaded_objects(nmo_engine_t *engine, int32_t module, bool add_to_scene);
 bool eng_in_scene(const nmo_engine_t *engine, nmo_object_id_t id);
 /* A graph script became idle: clear its current scene activity without callbacks. */
 void eng_scene_script_stopped(nmo_engine_t *engine, int32_t node);
@@ -123,6 +125,7 @@ bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_
 /* core/scene_membership.c */
 struct eng_range;
 struct eng_module;
+struct nmo_level_state;
 struct nmo_scene_state;
 typedef enum eng_scene_refs {
     ENG_SCENE_REFS_DECODED,
@@ -137,6 +140,8 @@ eng_scene_member_t *eng_find_scene_member(const eng_scene_t *scene, nmo_object_i
 nmo_status_t eng_scene_import(eng_scene_t *scene, const struct nmo_scene_state *state,
                               const struct eng_module *module, eng_scene_refs_t refs);
 nmo_status_t eng_scene_prepare_ics(nmo_engine_t *engine, eng_scene_t *scene);
+nmo_status_t eng_read_level_scene(nmo_engine_t *engine, const struct eng_module *module,
+                                  const struct nmo_level_state *level, eng_scene_t *scene);
 void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene);
 bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags);
 bool eng_scene_contains(const eng_scene_t *scene, nmo_object_id_t id);
@@ -164,6 +169,7 @@ bool eng_reserve_scene_ic(eng_scene_t *scene, nmo_object_id_t id);
 bool eng_store_scene_behavior_ic(eng_scene_t *scene, nmo_object_id_t id,
                                   struct eng_behavior_snapshot *snapshot);
 bool eng_has_scene_ic(const eng_scene_t *scene, nmo_object_id_t id);
+nmo_status_t eng_move_scene_ic(eng_scene_t *source, eng_scene_t *target, nmo_object_id_t id);
 void eng_remove_ic(eng_ics_t *ics, nmo_object_id_t id);
 /* Decode the object's non-file initial value without changing the document. */
 nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_id_t id,

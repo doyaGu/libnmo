@@ -374,18 +374,14 @@ static int bb_object_load(blk_t *b)
         const char *name = input_string(b, 0);
         const char *master_name = input_string(b, 1);
         uint32_t filter = (uint32_t)get_in_int(b, 2, NMO_CID_3DOBJECT);
+        bool add_to_scene = get_in_int(b, 3, 1) != 0;
         int32_t file = -1;
-        if (name == NULL || nmo_engine_load(engine, name, true, &file) != NMO_OK) {
+        if (name == NULL || eng_load_object_file(engine, name, dynamic_setting(b), add_to_scene, &file) != NMO_OK) {
             nmo_engine_block_activate_output(b, 2, true);
             return NMO_ENGINE_BR_OK;
         }
         nmo_engine_block_activate_output(b, 0, true);
         int32_t count = nmo_engine_loaded_object_count(engine, file);
-        if (dynamic_setting(b)) {
-            for (int32_t i = 0; i < count; i++) {
-                eng_mark_dynamic(engine, nmo_engine_loaded_object(engine, file, i));
-            }
-        }
         uint32_t *ids = (uint32_t *)calloc(count > 0 ? (size_t)count : 1u, sizeof(uint32_t));
         if (ids == NULL) {
             return NMO_ENGINE_BR_GENERICERROR;

@@ -166,6 +166,16 @@ static nmo_status_t eng_store_ic(eng_ics_t *ics, const eng_ic_t *value)
     return NMO_OK;
 }
 
+nmo_status_t eng_move_scene_ic(eng_scene_t *source, eng_scene_t *target, nmo_object_id_t id)
+{
+    int32_t index = eng_map_get(&source->ics.map, id);
+    if (index < 0) return NMO_OK;
+    eng_ic_t *value = &source->ics.list.data[index];
+    nmo_status_t status = eng_store_ic(&target->ics, value);
+    if (status == NMO_OK) *value = (eng_ic_t){.id = id};
+    return status;
+}
+
 bool eng_reserve_scene_ic(eng_scene_t *scene, nmo_object_id_t id)
 {
     eng_ics_t *ics = &scene->ics;
