@@ -26,7 +26,8 @@ target_include_directories(nmo_ck2_bridge SYSTEM PRIVATE "${NMO_CK2_INCLUDE_DIR}
 target_include_directories(nmo_ck2_bridge PUBLIC
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(nmo_ck2_bridge PRIVATE nmo::engine "${NMO_CK2_LIBRARY}" "${NMO_VXMATH_LIBRARY}" Threads::Threads)
+target_link_libraries(nmo_ck2_bridge PRIVATE nmo::engine "${NMO_CK2_LIBRARY}" "${NMO_VXMATH_LIBRARY}"
+    Threads::Threads ${CMAKE_DL_LIBS})
 install(TARGETS nmo_ck2_bridge EXPORT libnmoTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

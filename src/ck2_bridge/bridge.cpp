@@ -243,7 +243,7 @@ nmo_status_t nmo_ck2_bridge_unload_plugin(nmo_ck2_bridge_t *bridge, const char *
         if (result != NMO_OK) return result;
         auto *plugins = CKGetPluginManager();
         int index = -1;
-        const auto *plugin = plugins->GetPluginDllInfo(file.data(), &index);
+        auto *plugin = plugins->GetPluginDllInfo(file.data(), &index);
         if (!plugin || !plugin->m_DllInstance || plugin->m_Static) return NMO_ERR_NOT_FOUND;
 
         // Keep the image mapped through ExitInstance and the final sweep.
@@ -255,6 +255,7 @@ nmo_status_t nmo_ck2_bridge_unload_plugin(nmo_ck2_bridge_t *bridge, const char *
         void *entry = nullptr;
         result = nmo_shared_library_get_symbol(library, "CKGetPluginInfo", &entry);
         if (result != NMO_OK) return result;
+        if (entry != plugin->GetFunctionPtr(const_cast<char *>("CKGetPluginInfo"))) return NMO_ERR_INVALID_STATE;
         const void *image = function_image(entry);
         if (!image) return NMO_ERR_NOT_SUPPORTED;
 
