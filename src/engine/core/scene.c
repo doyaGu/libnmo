@@ -53,7 +53,7 @@ typedef struct eng_behavior_snapshot {
     eng_saved_local_t *locals;
 } eng_behavior_snapshot_t;
 
-static void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
+void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
 {
     if (saved == NULL || --saved->refs != 0) return;
     for (uint32_t i = 0; i < saved->child_count; ++i) {
@@ -65,7 +65,7 @@ static void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
     free(saved);
 }
 
-static eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
+eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
 {
     const eng_node_t *node = &engine->nodes.data[index];
     eng_behavior_snapshot_t *saved = calloc(1, sizeof(*saved));

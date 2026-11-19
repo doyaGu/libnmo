@@ -578,6 +578,61 @@ static void inherited_script_ic(CKContext *c) {
     require(x.owner->RemoveScript(root->GetID()) == root && !root->IsInScene(x.scene) &&
             x.scene->GetObjectInitialValue(root) == nullptr, "remove releases the descriptor's IC");
 }
+
+static void independent_scene_transfer(CKContext *c) {
+    auto x = scene(c);
+    require(x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE,
+                                CK_SCENEOBJECTRESET_RESET) == CK_OK, "launch level scene");
+    auto make_scene = [&] {
+        auto *s = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE));
+        require(s != nullptr, "create secondary scene");
+        x.level->AddScene(s);
+        return s;
+    };
+    for (bool inherit : {false, true}) {
+        auto *target = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *old = make_scene(), *shared = make_scene(), *joined = make_scene(), *unrelated = make_scene();
+        old->AddObject(x.owner); shared->AddObject(x.owner);
+        shared->AddObject(target); joined->AddObject(target);
+        auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        auto *child = block(c); connect(c, root, child);
+        require(x.owner->AddScript(root) == CK_OK, "original script");
+        unrelated->AddObject(root);
+        auto oldFlags = static_cast<CK_SCENEOBJECT_FLAGS>(CK_SCENEOBJECT_START_DEACTIVATE |
+                                                        CK_SCENEOBJECT_ACTIVE);
+        for (auto *s : {old, shared, unrelated}) s->SetObjectFlags(root, oldFlags);
+        require(shared->SetObjectInitialValue(root, CKSaveObjectState(root)) &&
+                unrelated->SetObjectInitialValue(root, CKSaveObjectState(root)), "save original values");
+        auto *retained = unrelated->GetObjectInitialValue(root);
+        CKDWORD newFlags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+        if (inherit) c->m_ObjectManager->AddSingleObjectActivity(root, newFlags | CK_SCENEOBJECT_INTERNAL_IC);
+        activated = deactivated = 0;
+        require(x.owner->RemoveScript(root->GetID()) == root && target->AddScript(root) == CK_OK,
+                "transfer script");
+        require(!root->IsInScene(x.scene) && !root->IsInScene(old), "removed only from old owner scenes");
+        for (auto *s : {shared, joined}) {
+            require(root->IsInScene(s) && s->GetObjectFlags(root) ==
+                    (newFlags | (inherit ? CK_SCENEOBJECT_ACTIVE : 0)), "fresh flags");
+            require((s->GetObjectInitialValue(root) != nullptr) == inherit, "fresh initial value");
+        }
+        require(unrelated->GetObjectFlags(root) == oldFlags &&
+                unrelated->GetObjectInitialValue(root) == retained, "unrelated descriptor retained");
+        require(activated == 0 && deactivated == 0 && !root->IsActive(), "noncurrent scene never schedules");
+        for (int enabled : {0, 1}) {
+            CKDependencies deps;
+            deps.Resize(CKCID_SCENEOBJECT + 1);
+            for (int i = 0; i < deps.Size(); i++) deps[i] = 0;
+            deps.m_Flags = CK_DEPENDENCIES_CUSTOM;
+            deps[CKCID_SCENEOBJECT] = enabled ? CK_DEPENDENCIES_COPY_SCENEOBJECT_SCENES : 0;
+            auto *copy = static_cast<CKBehavior *>(c->CopyObject(root, &deps));
+            require(copy && bool(copy->IsInScene(unrelated)) == bool(enabled), "copy scene mask");
+            if (enabled) require(unrelated->GetObjectFlags(copy) == oldFlags &&
+                                 !unrelated->GetObjectInitialValue(copy), "copy flags, fresh IC slot");
+            c->DestroyObject(copy);
+        }
+        c->DestroyObject(root);
+    }
+}
 struct DeleteLog { unsigned calls = 0; bool live = false; };
 static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
     auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
@@ -703,6 +758,7 @@ int main() {
         {"long_destination_chain", long_destination_chain},
         {"nested_group_message", nested_group_message},
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
+        {"independent_scene_transfer", independent_scene_transfer},
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
         {"deletion_detach", deletion_detach},
     };

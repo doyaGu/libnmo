@@ -50,6 +50,7 @@
 #define DEPENDENCIES_CUSTOM 0u
 #define DEPENDENCIES_NONE 1u
 #define DEPENDENCIES_FULL 2u
+#define COPY_SCENEOBJECT_SCENES 1u
 
 /* The identifiers of a saved CKDependencies (CKDependenciesSaver) */
 #define DEPENDENCIES_CHUNK_NONE 0x12248766u
@@ -68,7 +69,7 @@ static const struct {
     uint32_t class_id;
     uint32_t mask;
 } default_copy_dependencies[] = {
-    {NMO_CID_OBJECT, 1u},       {NMO_CID_SCENEOBJECT, 1u},  {NMO_CID_BEOBJECT, 3u},
+    {NMO_CID_OBJECT, 1u},       {NMO_CID_SCENEOBJECT, COPY_SCENEOBJECT_SCENES}, {NMO_CID_BEOBJECT, 3u},
     {NMO_CID_DATAARRAY, 2u},    {NMO_CID_3DENTITY, 6u},     {NMO_CID_CHARACTER, 1u},
     {NMO_CID_GRID, 1u},         {NMO_CID_LAYER, 1u},        {NMO_CID_SPRITE3D, 1u},
     {NMO_CID_TARGETCAMERA, 1u}, {NMO_CID_TARGETLIGHT, 1u},  {NMO_CID_2DENTITY, 3u},
@@ -974,10 +975,16 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
     /* The copies join the level scene with their originals, active as asked or as they were */
     for (size_t i = 0; i < n; i++) {
         nmo_object_id_t original = set.ids.data[i], copy = copies[i];
+        uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, copy);
+        if (class_id == NMO_CID_BEHAVIOR && engine->has_level_scene &&
+            (deps->classes[NMO_CID_SCENEOBJECT] & COPY_SCENEOBJECT_SCENES) != 0 &&
+            !eng_copy_inactive_script_scenes(engine, original, copy)) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
         if (!eng_in_scene(engine, original)) {
             continue;
         }
-        uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, copy);
         if (class_id == NMO_CID_BEHAVIOR && engine->has_level_scene) {
             if (!eng_copy_script_scene(engine, original, copy)) {
                 status = NMO_ERR_NOMEM;

@@ -509,7 +509,7 @@ bool nmo_engine_object_is_active(const nmo_engine_t *engine, nmo_object_id_t obj
 }
 
 /* The activity flags an object or script was saved with; false when it has none. */
-static bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags)
+bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags)
 {
     nmo_object_t *object = eng_find_object(engine, id);
     if (object == NULL) {
@@ -628,6 +628,7 @@ static bool eng_insert_scene_entry(nmo_engine_t *engine, eng_scene_entry_t entry
 
 bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t owner)
 {
+    if (!eng_inherit_inactive_scenes(engine, id, owner)) return false;
     if (!engine->has_level_scene || !eng_in_scene(engine, owner) || eng_in_scene(engine, id)) {
         return true;
     }
@@ -705,6 +706,7 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     eng_entity_destroy(engine, id);
     eng_2d_destroy(engine, id);
     eng_forget_object(engine, id);
+    eng_remove_inactive_scene_memberships(engine, id, 0);
     int32_t index = eng_map_get(&engine->object_map, id);
     if (index >= 0) {
         eng_object_t *object = &engine->objects.data[index];

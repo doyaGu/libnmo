@@ -77,6 +77,7 @@ struct nmo_engine {
     /* The level scene's objects and their scene flags (CKSceneObjectDesc), sorted by ID */
     struct eng_scene_entry *scene_entries;
     size_t scene_entry_count;
+    ENG_VEC(eng_inactive_scene_t) inactive_scenes;
     /* CKLevel::SetNextActiveScene of the level scene: launched again at the next frame */
     bool scene_launch;
     int32_t scene_launch_activity, scene_launch_reset;

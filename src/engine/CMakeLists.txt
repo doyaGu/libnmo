@@ -52,6 +52,7 @@ set(NMO_ENGINE_SOURCES
     core/render.c
     core/run.c
     core/scene.c
+    core/scene_membership.c
     core/schedule.c
     core/synchro.c
     core/transform.c

@@ -305,6 +305,104 @@ TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_ne
     fixture_end(&f);
 }
 
+static void make_other_scene(engine_fixture_t *f, const nmo_object_id_t *ids, size_t count,
+                             uint32_t flags, nmo_chunk_t *ic, nmo_object_id_t *out)
+{
+    nmo_object_id_t id = fixture_create(f, NMO_CID_SCENE, "Other Scene");
+    nmo_scene_state_t *state = fixture_state(f, id);
+    nmo_scene_object_desc_t *descs = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&state->object_descs, count, (void **)&descs));
+    for (size_t i = 0; i < count; i++) {
+        descs[i].ref = nmo_ref_from_id(ids[i]);
+        descs[i].flags = flags;
+        descs[i].initial_value = i == count - 1 ? ic : NULL;
+    }
+    *out = id;
+}
+
+static const eng_scene_member_t *scene_member(const engine_fixture_t *f, nmo_object_id_t scene,
+                                               nmo_object_id_t object)
+{
+    for (size_t i = 0; i < f->engine->inactive_scenes.count; i++) {
+        const eng_inactive_scene_t *entry = &f->engine->inactive_scenes.data[i];
+        if (entry->id == scene) return eng_find_scene_member(entry, object);
+    }
+    return NULL;
+}
+
+TEST(engine_scene, transfer_preserves_independent_scene_descriptors)
+{
+    enum { old_flags = CK_SCENEOBJECT_START_DEACTIVATE | CK_SCENEOBJECT_ACTIVE };
+    const uint32_t new_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+    for (int inherit = 0; inherit < 2; inherit++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t target = fixture_create(&f, NMO_CID_3DENTITY, "New Owner");
+        nmo_behavior_state_t *script = fixture_state(&f, f.script_id);
+        script->has_single_activity = inherit != 0;
+        script->single_activity_flags = new_flags | CK_SCENEOBJECT_INTERNAL_IC;
+        nmo_chunk_t *saved = NULL;
+        nmo_chunk_t *retained = NULL;
+        save_ic(&f, NMO_CID_BEHAVIOR, script, &nmo_behavior_vtable, &saved);
+        save_ic(&f, NMO_CID_BEHAVIOR, script, &nmo_behavior_vtable, &retained);
+        const nmo_object_id_t old_ids[] = {f.owner_id, f.script_id};
+        const nmo_object_id_t shared_ids[] = {f.owner_id, target, f.script_id};
+        nmo_object_id_t old = 0, shared = 0, joined = 0, unrelated = 0;
+        make_other_scene(&f, old_ids, 2, old_flags, NULL, &old);
+        make_other_scene(&f, shared_ids, 3, old_flags, saved, &shared);
+        make_other_scene(&f, &target, 1, 0, NULL, &joined);
+        make_other_scene(&f, &f.script_id, 1, old_flags, retained, &unrelated);
+        nmo_chunk_t *level_ics[] = {NULL, NULL};
+        install_scene(&f, old_ids, level_ics, 2, NULL);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+        ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, target));
+        ASSERT_FALSE(eng_in_scene(f.engine, f.script_id));
+        ASSERT_FALSE(nmo_engine_parent_script_is_active(f.engine, f.script_id));
+        ASSERT_NULL(scene_member(&f, old, f.script_id));
+        const eng_scene_member_t *a = scene_member(&f, shared, f.script_id);
+        const eng_scene_member_t *b = scene_member(&f, joined, f.script_id);
+        const eng_scene_member_t *c = scene_member(&f, unrelated, f.script_id);
+        ASSERT_NOT_NULL(a);
+        ASSERT_NOT_NULL(b);
+        ASSERT_NOT_NULL(c);
+        uint32_t expected = new_flags | (inherit ? CK_SCENEOBJECT_ACTIVE : 0);
+        ASSERT_EQ(expected, a->flags);
+        ASSERT_EQ(expected, b->flags);
+        ASSERT_NULL(a->file_ic);
+        ASSERT_NULL(b->file_ic);
+        ASSERT_EQ(inherit != 0, a->behavior_ic != NULL);
+        ASSERT_EQ(inherit != 0, b->behavior_ic != NULL);
+        ASSERT_EQ(old_flags, c->flags);
+        ASSERT_NOT_NULL(c->file_ic);
+
+        for (int copy_scenes = 0; copy_scenes < 2; copy_scenes++) {
+            eng_dependencies_t deps;
+            eng_default_copy_dependencies(&deps);
+            deps.classes[NMO_CID_SCENEOBJECT] = (uint32_t)copy_scenes;
+            nmo_object_id_t copy = 0;
+            ASSERT_EQ(NMO_OK, eng_copy_objects(f.engine, &f.script_id, 1, &deps, false, false, &copy));
+            const eng_scene_member_t *copied = scene_member(&f, unrelated, copy);
+            if (copy_scenes) {
+                ASSERT_NOT_NULL(copied);
+                ASSERT_EQ(old_flags, copied->flags);
+                ASSERT_NULL(copied->file_ic);
+                ASSERT_NULL(copied->behavior_ic);
+                ASSERT_FALSE(nmo_engine_parent_script_is_active(f.engine, copy));
+            } else {
+                ASSERT_NULL(copied);
+            }
+            nmo_engine_destroy_object(f.engine, copy);
+            ASSERT_NULL(scene_member(&f, unrelated, copy));
+        }
+        nmo_engine_destroy_object(f.engine, f.script_id);
+        ASSERT_NULL(scene_member(&f, joined, f.script_id));
+        ASSERT_NULL(scene_member(&f, unrelated, f.script_id));
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal)
 {
     engine_fixture_t f;
@@ -795,6 +893,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner);
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
+    REGISTER_TEST(engine_scene, transfer_preserves_independent_scene_descriptors);
     REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);
     REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);
     REGISTER_TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts);

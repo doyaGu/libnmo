@@ -146,8 +146,9 @@ bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_obje
         }
         engine->indexes.data[first + pos] = moving;
     }
-    if (removed && eng_in_scene(engine, engine->objects.data[old].id)) {
-        eng_remove_from_level_scene(engine, script_id);
+    if (removed) {
+        eng_remove_inactive_scene_memberships(engine, script_id, previous_owner);
+        if (eng_in_scene(engine, previous_owner)) eng_remove_from_level_scene(engine, script_id);
     }
     return eng_inherit_script_scene(engine, script_id, owner_id);
 }
