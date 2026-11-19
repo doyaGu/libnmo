@@ -1647,6 +1647,80 @@ static void migration_scene_membership_heap_failures(CKContext *c) {
                 other->GetObjectCount() == before_count + 1, "retry publishes exactly one scene membership");
     }
 }
+
+struct LateAttachFailure {
+    CKBeObject *source, *destination;
+    CKBehavior *nested;
+    bool fail_array, veto;
+    bool nested_moved = false;
+    unsigned compensations = 0;
+};
+
+static CKERROR fail_after_native_nested_attach(const CKBehaviorContext &ctx) {
+    auto &state = *static_cast<LateAttachFailure *>(ctx.CallbackArg);
+    if (ctx.Behavior->GetOwner() != state.destination) return CK_OK;
+    if (ctx.CallbackMessage == CKM_BEHAVIORATTACH) {
+        state.nested_moved = state.source->RemoveScript(state.nested->GetID()) == state.nested &&
+                             state.destination->AddScript(state.nested) == CK_OK;
+        fail_new_array = state.fail_array;
+        fail_new_size = state.fail_array ? 4 * sizeof(CKObject *) : sizeof(CKStateChunk);
+    } else if (ctx.CallbackMessage == CKM_BEHAVIORDETACH) {
+        state.compensations++;
+        if (state.veto) return CKBR_GENERICERROR;
+    }
+    return CK_OK;
+}
+
+static void migration_nested_callbacks_and_late_heap_failure(CKContext *c) {
+    auto x = scene(c);
+    for (bool fail_array : {true, false}) {
+        auto *target_scene = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE));
+        auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *source = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *root = graph(c), *nested = graph(c), *existing = graph(c), *child = block(c);
+        root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        nested->SetType(CKBEHAVIORTYPE_SCRIPT);
+        existing->SetType(CKBEHAVIORTYPE_SCRIPT);
+        if (!fail_array) {
+            auto *activity = CreateCKStateChunk(CKCID_BEHAVIOR, nullptr);
+            activity->StartWrite();
+            activity->WriteIdentifier(CK_STATESAVE_BEHAVIORSINGLEACTIVITY);
+            activity->WriteDword(CK_SCENEOBJECT_START_RESET | CK_SCENEOBJECT_INTERNAL_IC);
+            activity->CloseChunk();
+            require(root->Load(activity, nullptr) == CK_OK, "capture initial conditions on attach");
+            delete activity;
+        }
+        require(x.level->AddScene(target_scene) == CK_OK, "target scene");
+        target_scene->AddObject(destination);
+        require((!fail_array || destination->AddScript(existing) == CK_OK) && source->AddScript(nested) == CK_OK &&
+                root->AddSubBehavior(child) == CK_OK && x.owner->AddScript(root) == CK_OK,
+                "source and destination lists");
+        LateAttachFailure state{source, destination, nested, fail_array, true};
+        auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Nested allocation failure"));
+        prototype->SetFunction(nop);
+        prototype->SetBehaviorCallbackFct(fail_after_native_nested_attach, CKCB_BEHAVIORATTACH | CKCB_BEHAVIORDETACH, &state);
+        require(child->InitFctPtrFromPrototype(prototype) == CK_OK, "install allocation observer");
+        delete prototype;
+        require(x.owner->RemoveScript(root->GetID()) == root, "detach outer tree");
+        unsigned before = failed_new_calls;
+        bool caught = false;
+        try { destination->AddScript(root); }
+        catch (const std::bad_alloc &) { caught = true; }
+        fail_new_size = 0;
+        fail_new_array = false;
+        require(caught && failed_new_calls == before + 1 && state.nested_moved &&
+                nested->GetOwner() == destination && nested->IsInScene(target_scene) &&
+                root->GetOwner() == destination && state.compensations == 0,
+                "allocation exception preserves nested attach and skips compensation");
+        require(bool(root->IsInScene(target_scene)) == !fail_array && destination->GetScriptCount() == 2,
+                "array failure and scene snapshot failure publish different state");
+        if (!fail_array) {
+            require(destination->RemoveScript(root->GetID()) == nullptr && state.compensations == 1 &&
+                    root->IsInScene(target_scene), "explicit cleanup honors the callback veto");
+        }
+        child->SetCallbackFunction(nullptr);
+    }
+}
 struct DeleteLog { unsigned calls = 0; bool live = false; };
 static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
     auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
@@ -1911,6 +1985,7 @@ int main(int argc, char **argv) {
         {"same_tree_detach_reentry", same_tree_detach_reentry},
         {"migration_late_heap_failures", migration_late_heap_failures},
         {"migration_scene_membership_heap_failures", migration_scene_membership_heap_failures},
+        {"migration_nested_callbacks_and_late_heap_failure", migration_nested_callbacks_and_late_heap_failure},
         {"secondary_scene_launch", secondary_scene_launch},
         {"saved_current_scene", saved_current_scene},
         {"manager_lifecycle", manager_lifecycle},

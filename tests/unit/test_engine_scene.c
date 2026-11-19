@@ -1226,6 +1226,96 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
     fixture_end(&f);
 }
 
+typedef struct late_attach_failure {
+    nmo_object_id_t destination, nested_script, scene;
+    size_t saved_count;
+    unsigned rollbacks;
+    bool fail_indexes, veto, armed, nested_moved;
+} late_attach_failure_t;
+
+static int fail_after_nested_attach(nmo_engine_block_t *block, uint32_t message)
+{
+    late_attach_failure_t *log = nmo_engine_block_user_data(block);
+    nmo_engine_t *engine = block->engine;
+    if (nmo_engine_block_owner(block) != log->destination) return NMO_ENGINE_BR_OK;
+    if (message == NMO_ENGINE_MSG_ATTACH && !log->armed) {
+        log->armed = true;
+        log->nested_moved = eng_attach_script(engine, log->nested_script, log->destination);
+        if (log->fail_indexes) {
+            log->saved_count = engine->indexes.count;
+            engine->indexes.count = UINT32_MAX;
+        } else {
+            eng_scene_t *scene = eng_scene_by_id(engine, log->scene);
+            log->saved_count = scene->members.count;
+            scene->members.count = SIZE_MAX / sizeof(*scene->members.data);
+        }
+    } else if (message == NMO_ENGINE_MSG_DETACH) {
+        log->rollbacks++;
+        return log->veto ? NMO_ENGINE_BR_GENERICERROR : NMO_ENGINE_BR_OK;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, late_attach_failures_restore_detached_tree_even_when_a_callback_vetoes)
+{
+    for (unsigned mode = 0; mode < 4; mode++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t old_owner = f.owner_id;
+        nmo_object_id_t script = fixture_add_script(&f, "Moving", &f.script_in);
+        nmo_object_id_t self = fixture_create(&f, NMO_CID_PARAMETERLOCAL, "Myself");
+        nmo_behavior_state_t *moving = fixture_state(&f, script);
+        nmo_parameterlocal_state_t *local = fixture_state(&f, self);
+        ASSERT_NOT_NULL(moving);
+        ASSERT_NOT_NULL(local);
+        local->is_myself = true;
+        ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&moving->local_parameters, self, NULL));
+        late_attach_failure_t log = {.fail_indexes = (mode & 1u) != 0, .veto = (mode & 2u) != 0};
+        log.destination = fixture_create(&f, NMO_CID_3DENTITY, "Destination");
+        f.owner_id = fixture_create(&f, NMO_CID_3DENTITY, "Nested source");
+        log.nested_script = fixture_add_script(&f, "Nested", NULL);
+        f.script_id = script;
+        nmo_object_id_t ids[] = {old_owner, script};
+        nmo_chunk_t *ics[] = {NULL, NULL};
+        install_scene(&f, ids, ics, 2, NULL);
+        make_other_scene(&f, &log.destination, 1, 0, NULL, &log.scene);
+        fixture_begin_edit(&f);
+        const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+        nmo_object_id_t child = fixture_block(&f, guid, "Nested migration observer");
+        ASSERT_TRUE(child != 0);
+        fixture_commit(&f, NULL);
+        nmo_engine_block_desc_t desc = {guid, "Nested migration observer", finish_function, fail_after_nested_attach, &log};
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+        bool moved = eng_attach_script(f.engine, script, log.destination);
+        eng_scene_t *scene = eng_scene_by_id(f.engine, log.scene);
+        if (log.fail_indexes) f.engine->indexes.count = log.saved_count;
+        else scene->members.count = log.saved_count;
+
+        ASSERT_FALSE(moved);
+        ASSERT_TRUE(log.armed && log.nested_moved);
+        ASSERT_EQ(1u, log.rollbacks);
+        ASSERT_EQ(0u, f.engine->nodes.data[eng_map_get(&f.engine->node_map, script)].owner);
+        ASSERT_EQ(0u, f.engine->nodes.data[eng_map_get(&f.engine->node_map, child)].owner);
+        uint32_t self_value = UINT32_MAX;
+        read_value(&f, self, &self_value, sizeof(self_value));
+        ASSERT_EQ(0u, self_value);
+        ASSERT_FALSE(eng_in_scene(f.engine, script));
+        ASSERT_FALSE(eng_scene_contains(scene, script));
+        ASSERT_TRUE(eng_scene_contains(scene, log.nested_script));
+        ASSERT_EQ(0u, f.engine->owner_change_depth);
+        const eng_object_t *destination = &f.engine->objects.data[eng_map_get(&f.engine->object_map, log.destination)];
+        ASSERT_EQ(1u, destination->script_count);
+        ASSERT_EQ(log.nested_script, f.engine->nodes.data[f.engine->indexes.data[destination->first_script]].id);
+
+        ASSERT_TRUE(eng_attach_script(f.engine, script, log.destination));
+        ASSERT_TRUE(eng_scene_contains(scene, script));
+        read_value(&f, self, &self_value, sizeof(self_value));
+        ASSERT_EQ(log.destination, self_value);
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal)
 {
     engine_fixture_t f;
@@ -1726,6 +1816,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks);
     REGISTER_TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership);
     REGISTER_TEST(engine_scene, single_script_detach_reentry_preserves_owner_after_veto);
+    REGISTER_TEST(engine_scene, late_attach_failures_restore_detached_tree_even_when_a_callback_vetoes);
     REGISTER_TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_values);
     REGISTER_TEST(engine_scene, file_saved_current_scene_is_selected_on_start);
     REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);

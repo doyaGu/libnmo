@@ -143,6 +143,25 @@ static bool prepare_destination(nmo_engine_t *engine, nmo_object_id_t owner_id, 
     return true;
 }
 
+static void restore_tree_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner)
+{
+    eng_node_t *item = &engine->nodes.data[node];
+    item->owner = owner;
+    eng_update_myself(engine, node);
+    for (uint32_t i = 0; i < item->child_count; i++) {
+        restore_tree_owner(engine, engine->indexes.data[item->first_child + i], owner);
+    }
+}
+
+static void abort_script_attach(nmo_engine_t *engine, int32_t script, nmo_object_id_t previous_owner)
+{
+    /* Offer the normal compensating callbacks. The destination has no complete
+     * script and scene entries, so a veto cannot retain that ownership. */
+    if (eng_set_behavior_owner(engine, script, previous_owner) != NMO_ENGINE_BR_OK) {
+        restore_tree_owner(engine, script, previous_owner);
+    }
+}
+
 static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t owner_id,
                        script_destination_t dest)
 {
@@ -156,7 +175,7 @@ static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t own
     /* A callback can have added another script to the same owner. */
     if (engine->objects.data[dest.owner_index].script_count >= dest.capacity &&
         !prepare_destination(engine, owner_id, &dest)) {
-        eng_set_behavior_owner(engine, script, previous_owner);
+        abort_script_attach(engine, script, previous_owner);
         return false;
     }
     eng_object_t *object = &engine->objects.data[dest.owner_index];
@@ -179,9 +198,8 @@ static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t own
         engine->indexes.data[first + pos] = moving;
     }
     if (eng_inherit_script_scene(engine, engine->nodes.data[script].id, owner_id)) return true;
-    if (eng_set_behavior_owner(engine, script, previous_owner) == NMO_ENGINE_BR_OK) {
-        remove_script_position(engine, dest.owner_index, script);
-    }
+    abort_script_attach(engine, script, previous_owner);
+    remove_script_position(engine, dest.owner_index, script);
     return false;
 }
 
