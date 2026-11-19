@@ -117,7 +117,8 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     uint32_t next = append_range(engine, *first, *count);
     if (next == UINT32_MAX) return false;
 
-    eng_param_t val = {.kind = kind, .type = type, .type_desc = desc, .source = -1, .operation = -1};
+    eng_param_t val = {.kind = kind, .type = type, .type_desc = desc,
+                       .source = -1, .owner_node = block->node, .operation = -1};
     if (kind != ENG_PARAM_INPUT && !eng_param_resize(&val, desc->size)) return false;
     val.id = eng_create_runtime_object(engine, class_id, name);
     eng_param_t *slot = NULL;
@@ -176,17 +177,12 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     eng_map_put(&engine->param_map, param->id, -1);
     free(param->runtime_name);
     free(param->data);
-    *param = (eng_param_t){.source = -1, .operation = -1};
+    *param = (eng_param_t){.source = -1, .owner_node = -1, .operation = -1};
 }
 
-bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
-                                nmo_guid_t type, const char *name)
+static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
+                             const nmo_type_descriptor_t *desc, const char *name)
 {
-    nmo_engine_t *engine = block->engine;
-    uint32_t *first = NULL, *count = NULL;
-    if (parameter_range(&engine->nodes.data[block->node], kind, &first, &count) == 0) return false;
-    eng_param_t *param = eng_node_param(engine, *first, *count, pos);
-    const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, type);
     if (param == NULL || desc == NULL) return false;
     char *renamed = name != NULL ? eng_text_printf("%s", name) : NULL;
     if (name != NULL && renamed == NULL) return false;
@@ -194,8 +190,8 @@ bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     /* CKParameterIn::SetGUID(..., FALSE) keeps its source. CKParameter::SetType
        keeps the old value for compatible storage with a compatible object class. */
     const nmo_type_descriptor_t *old = param->type_desc;
-    if (kind != ENG_PARAM_INPUT && desc != old &&
-        !(old != NULL && old->size == desc->size && nmo_type_guids_compatible(engine->types, type, param->type) &&
+    if (param->kind != ENG_PARAM_INPUT && desc != old &&
+        !(old != NULL && old->size == desc->size && nmo_type_guids_compatible(engine->types, desc->guid, param->type) &&
           (old->object_class_id == 0 || nmo_type_registry_is_class_derived_from(
               engine->types, old->object_class_id, desc->object_class_id)))) {
         if (!eng_param_resize(param, desc->size)) {
@@ -209,6 +205,39 @@ bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
         param->runtime_name = renamed;
     }
     param->type_desc = desc;
-    param->type = type;
+    param->type = desc->guid;
+    return true;
+}
+
+bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
+                                nmo_guid_t type, const char *name)
+{
+    nmo_engine_t *engine = block->engine;
+    uint32_t *first = NULL, *count = NULL;
+    if (parameter_range(&engine->nodes.data[block->node], kind, &first, &count) == 0) return false;
+    return retype_parameter(engine, eng_node_param(engine, *first, *count, pos),
+                            nmo_type_registry_find_by_guid(engine->types, type), name);
+}
+
+/* CKParameterIn::SetGUID(..., TRUE) walks toward the parent graphs. A direct
+ * source is changed only when it is a local owned by the immediate parent. */
+bool eng_block_retype_input_chain(nmo_engine_block_t *block, uint32_t pos, nmo_guid_t type, const char *name)
+{
+    nmo_engine_t *engine = block->engine;
+    const eng_node_t *node = &engine->nodes.data[block->node];
+    const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, type);
+    eng_param_t *param = eng_node_param(engine, node->first_pin, node->pin_count, pos);
+    if (!retype_parameter(engine, param, desc, name)) return false;
+    while (param->source >= 0 && param->owner_node >= 0) {
+        int32_t parent = engine->nodes.data[param->owner_node].parent;
+        eng_param_t *source = &engine->params.data[param->source];
+        if (source->owner_node != parent) break;
+        if (!param->shared) {
+            return source->kind != ENG_PARAM_LOCAL || retype_parameter(engine, source, desc, name);
+        }
+        if (parent < 0 || source->kind != ENG_PARAM_INPUT) break;
+        if (!retype_parameter(engine, source, desc, name)) return false;
+        param = source;
+    }
     return true;
 }

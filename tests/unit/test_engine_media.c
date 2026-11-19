@@ -1900,6 +1900,69 @@ TEST(engine_media, modify_component_preserves_retained_ports_and_resets_on_type_
     fixture_end(&f);
 }
 
+TEST(engine_media, material_effect_edits_update_the_owned_source_chain)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t material_effect = fixture_block(&f, NMO_GUID(0x3bd73009, 0x7aa01dac), "Effect");
+    ASSERT_TRUE(material_effect != 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, material_effect, 0), 1);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_block_t b = {f.engine, eng_map_get(&f.engine->node_map, material_effect)};
+    const eng_node_t *node = &f.engine->nodes.data[b.node];
+    int32_t result = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(5u, node->pin_count);
+    nmo_object_id_t fifth = eng_node_param(f.engine, node->first_pin, node->pin_count, 4)->id;
+    ASSERT_STR_EQ("TexGen Type", nmo_engine_object_name(f.engine, fifth));
+
+    nmo_engine_block_t graph = {f.engine, node->parent};
+    const eng_node_t *parent = &f.engine->nodes.data[graph.node];
+    ASSERT_TRUE(eng_block_append_parameter(&graph, ENG_PARAM_INPUT, CKPGUID_TEXGENEFFECT, "Shared Effect"));
+    ASSERT_TRUE(eng_block_append_parameter(&graph, ENG_PARAM_LOCAL, CKPGUID_TEXGENEFFECT, "Global Effect"));
+    int32_t shared = f.engine->indexes.data[parent->first_pin + parent->pin_count - 1];
+    int32_t local = f.engine->indexes.data[parent->first_local + parent->local_count - 1];
+    int32_t pin = eng_map_get(&f.engine->param_map, fifth);
+    f.engine->params.data[shared].source = local;
+    f.engine->params.data[pin].source = shared;
+    f.engine->params.data[pin].shared = true;
+    eng_param_t *selector = eng_param_real_source(f.engine, eng_node_param(f.engine, node->first_pin, node->pin_count, 0));
+    ASSERT_NOT_NULL(selector);
+    const nmo_guid_t types[] = {CKPGUID_TEXGENREFEFFECT, CKPGUID_BUMPMAPPARAM, CKPGUID_LIGHT,
+                                CKPGUID_COMBINE2TEX, CKPGUID_COMBINE3TEX};
+    const char *names[] = {"TexGen Params", "Params", "Light", "Params", "Params"};
+    for (int32_t effect = 2; effect <= 6; effect++) {
+        ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &effect, sizeof(effect)));
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+        ASSERT_EQ(fifth, eng_node_param(f.engine, node->first_pin, node->pin_count, 4)->id);
+        ASSERT_TRUE(nmo_guid_equals(types[effect - 2], f.engine->params.data[pin].type));
+        ASSERT_TRUE(nmo_guid_equals(types[effect - 2], f.engine->params.data[shared].type));
+        ASSERT_EQ(local, f.engine->params.data[shared].source); /* source belongs to this graph, not its parent */
+        ASSERT_TRUE(nmo_guid_equals(CKPGUID_TEXGENEFFECT, f.engine->params.data[local].type));
+        ASSERT_STR_EQ(names[effect - 2], nmo_engine_object_name(f.engine, fifth));
+    }
+    f.engine->params.data[pin].shared = false;
+    f.engine->params.data[pin].source = local;
+    int32_t effect = 2;
+    ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &effect, sizeof(effect)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_TEXGENREFEFFECT, f.engine->params.data[local].type));
+    ASSERT_STR_EQ("TexGen Params", nmo_engine_object_name(f.engine, f.engine->params.data[local].id));
+
+    effect = 0;
+    ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &effect, sizeof(effect)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(4u, node->pin_count);
+    ASSERT_NULL(eng_find_object(f.engine, fifth));
+    ASSERT_NOT_NULL(eng_find_object(f.engine, f.engine->params.data[local].id));
+    fixture_end(&f);
+}
+
 TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
 {
     static const struct {
@@ -1958,6 +2021,7 @@ REGISTER_TEST(engine_media, stock_settings_update_runtime_control_and_parameter_
 REGISTER_TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats);
 REGISTER_TEST(engine_media, create_string_load_exposes_authored_locals_as_runtime_settings);
 REGISTER_TEST(engine_media, modify_component_preserves_retained_ports_and_resets_on_type_change);
+REGISTER_TEST(engine_media, material_effect_edits_update_the_owned_source_chain);
 REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);

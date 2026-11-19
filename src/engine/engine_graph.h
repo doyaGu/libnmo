@@ -33,6 +33,7 @@ typedef struct eng_param {
     uint8_t *data;
     uint32_t size;
     int32_t source;             /* input: the parameter it reads, an input when shared */
+    int32_t owner_node;         /* behavior that owns this input or local */
     bool shared;
     bool disabled;              /* CKParameterIn/CKParameter editor enable flag */
     int32_t operation;          /* the operation whose output this is */
@@ -87,6 +88,8 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
 void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos);
 bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
                                 nmo_guid_t type, const char *name);
+bool eng_block_retype_input_chain(nmo_engine_block_t *block, uint32_t pos,
+                                 nmo_guid_t type, const char *name);
 
 typedef struct eng_node {
     nmo_object_id_t id;

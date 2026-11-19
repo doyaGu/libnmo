@@ -201,6 +201,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     int32_t index = (int32_t)(engine->params.count - 1u);
     param->id = B_ID(b, id);
     param->source = -1;
+    param->owner_node = -1;
     param->operation = -1;
     if (!eng_map_put(&engine->param_map, B_ID(b, id), index)) {
         return -2;
@@ -464,16 +465,23 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         node->pout_count = pout_count;
         node->first_local = first_local;
         node->local_count = local_count;
+        for (uint32_t k = 0; k < pin_count; k++) {
+            int32_t pin = engine->indexes.data[first_pin + k];
+            if (pin >= 0) engine->params.data[pin].owner_node = index;
+        }
         /* CKBehavior::SetOwner: the behavior owns the locals it lists, whatever they saved */
         for (uint32_t k = 0; k < local_count; k++) {
             int32_t local = engine->indexes.data[first_local + k];
-            if (local >= 0 && engine->params.data[local].myself &&
-                engine->params.data[local].myself_of == 0) {
-                engine->params.data[local].myself_of = B_ID(b, mnode->id);
+            if (local >= 0) {
+                engine->params.data[local].owner_node = index;
+                if (engine->params.data[local].myself && engine->params.data[local].myself_of == 0) {
+                    engine->params.data[local].myself_of = B_ID(b, mnode->id);
+                }
             }
         }
         nmo_object_id_t target_id = nmo_behavior_target_parameter_id(state);
         node->target = target_id != 0 ? eng_map_get(&engine->param_map, B_ID(b, target_id)) : -1;
+        if (node->target >= 0) engine->params.data[node->target].owner_node = index;
         node->first_child = first_child;
         node->child_count = (uint32_t)mnode->child_count;
         for (size_t k = 0; k < mnode->child_count; k++) {

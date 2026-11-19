@@ -623,6 +623,34 @@ static int bb_set_listener_properties(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+static int cb_set_material_effect(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    /* RCKRenderManager::RegisterDefaultEffects assigns these indices in order. */
+    static const struct {
+        nmo_guid_t type;
+        const char *name;
+    } effects[] = {
+        {NMO_GUID_INIT(0, 0), NULL},
+        {CKPGUID_TEXGENEFFECT_INIT, "TexGen Type"},
+        {CKPGUID_TEXGENREFEFFECT_INIT, "TexGen Params"},
+        {CKPGUID_BUMPMAPPARAM_INIT, "Params"},
+        {CKPGUID_LIGHT_INIT, "Light"},
+        {CKPGUID_COMBINE2TEX_INIT, "Params"},
+        {CKPGUID_COMBINE3TEX_INIT, "Params"},
+    };
+    uint32_t effect = (uint32_t)get_in_int(b, 0, 0);
+    if (effect >= sizeof(effects) / sizeof(effects[0])) return NMO_ENGINE_BR_PARAMETERERROR;
+    if (effect == 0) {
+        eng_block_remove_parameter(b, ENG_PARAM_INPUT, 4);
+        return NMO_ENGINE_BR_OK;
+    }
+    bool ok = nmo_engine_block_input_parameter_count(b) > 4
+        ? eng_block_retype_input_chain(b, 4, effects[effect].type, effects[effect].name)
+        : eng_block_append_parameter(b, ENG_PARAM_INPUT, effects[effect].type, effects[effect].name);
+    return ok ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
+}
+
 /*
  * Set Material Effect: the target material's effect (CKMaterial::SetEffect)
  * and, for a texture generation effect, the generation its parameter input
@@ -2405,7 +2433,7 @@ static const nmo_engine_block_desc_t eng_addons_blocks[] = {
     {NMO_GUID_INIT(0x18655b3f, 0x68291dc3), "Output To Console", bb_output_to_console, NULL, NULL},
     {NMO_GUID_INIT(0x1b241485, 0x1f572aac), "Hardware Level", bb_hardware_level, NULL, NULL},
     {NMO_GUID_INIT(0xbcfde546, 0xfeefd18b), "Set Listener Properties", bb_set_listener_properties, NULL, NULL},
-    {NMO_GUID_INIT(0x3bd73009, 0x7aa01dac), "Set Material Effect", bb_set_material_effect, NULL, NULL},
+    {NMO_GUID_INIT(0x3bd73009, 0x7aa01dac), "Set Material Effect", bb_set_material_effect, cb_set_material_effect, NULL},
     {NMO_GUID_INIT(0x6a777fc4, 0x1dc17b23), "Gauge", bb_gauge, NULL, NULL},
     {NMO_GUID_INIT(0x208f0030, 0x652f088e), "Replace Rendering", bb_replace_rendering, NULL, NULL},
     {NMO_GUID_INIT(0x62ea3812, 0x1ed661a6), "Synchro Recorder", bb_synchro_recorder, cb_synchro_recorder, NULL},

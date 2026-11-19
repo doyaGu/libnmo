@@ -5,6 +5,8 @@
 #include "RCKCharacter.h"
 #include "RCKAnimation.h"
 #include "RCKRenderManager.h"
+#include "RCKTexture.h"
+#include "RCKLight.h"
 #include "LODManager.h"
 #ifdef NMO_PROBE_SDL_SOUND
 #include "SdlSoundManager.h"
@@ -296,6 +298,64 @@ static void camera_orbit_masks(CKContext *c) {
 
 extern CKERROR CreateStatsProto(CKBehaviorPrototype **);
 extern CKERROR CreatePixelValueProto(CKBehaviorPrototype **);
+extern CKERROR CreateSetMaterialEffectProto(CKBehaviorPrototype **);
+static void material_effect_ports(CKContext *c) {
+    CKBehaviorPrototype *prototype = nullptr;
+    require(CreateSetMaterialEffectProto(&prototype) == CK_OK && prototype, "effect prototype");
+    auto *b = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(b && b->InitFromPrototype(prototype) == CK_OK, "initialize effect block");
+    delete prototype;
+    auto *parent = graph(c);
+    require(parent->AddSubBehavior(b) == CK_OK, "attach block to parent graph");
+    auto *effect = parent->CreateLocalParameter(const_cast<char *>("Effect"), CKPGUID_MATERIALEFFECT);
+    require(effect && b->GetInputParameter(0)->SetDirectSource(effect) == CK_OK, "wire selector");
+    int selection = 1;
+    require(effect->SetValue(&selection, sizeof(selection)) == CK_OK, "write native effect selector");
+    int read = 0;
+    if (b->GetInputParameterCount() != 4) {
+        throw std::runtime_error("material prototype input count: " + std::to_string(b->GetInputParameterCount()));
+    }
+    require(b->GetInputParameterValue(0, &read) == CK_OK && read == selection, "read native effect selector");
+    auto *renderer = c->GetRenderManager();
+    require(renderer && renderer->GetEffectCount() >= 7 &&
+            renderer->GetEffectDescription(selection).ParameterType == CKPGUID_TEXGENEFFECT,
+            "render manager advertises TexGen parameter type");
+    require(c->GetParameterManager()->ParameterGuidToType(CKPGUID_TEXGENEFFECT) >= 0,
+            "TexGen type registered with parameter manager");
+    require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && b->GetInputParameterCount() == 5,
+            "add effect-specific pin");
+    auto *pin = b->GetInputParameter(4);
+    require(pin->GetGUID() == CKPGUID_TEXGENEFFECT && strcmp(pin->GetName(), "TexGen Type") == 0,
+            "TexGen port description");
+    auto *shared = parent->CreateInputParameter(const_cast<char *>("Shared"), CKPGUID_TEXGENEFFECT);
+    auto *local = parent->CreateLocalParameter(const_cast<char *>("Local"), CKPGUID_TEXGENEFFECT);
+    require(shared && local && shared->SetDirectSource(local) == CK_OK && pin->ShareSourceWith(shared) == CK_OK,
+            "set shared chain");
+    const CKGUID types[] = {CKPGUID_TEXGENREFEFFECT, CKPGUID_BUMPMAPPARAM, CKPGUID_LIGHT,
+                            CKPGUID_COMBINE2TEX, CKPGUID_COMBINE3TEX};
+    const char *names[] = {"TexGen Params", "Params", "Light", "Params", "Params"};
+    for (selection = 2; selection <= 6; ++selection) {
+        effect->SetValue(&selection);
+        require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && b->GetInputParameter(4) == pin &&
+                pin->GetGUID() == types[selection - 2] && shared->GetGUID() == types[selection - 2] &&
+                strcmp(pin->GetName(), names[selection - 2]) == 0 && local->GetGUID() == CKPGUID_TEXGENEFFECT,
+                "retype shared input and stop at local not owned by its parent");
+    }
+    selection = 1;
+    effect->SetValue(&selection);
+    require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && pin->SetDirectSource(local) == CK_OK,
+            "wire parent local directly");
+    selection = 2;
+    effect->SetValue(&selection);
+    require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && local->GetGUID() == CKPGUID_TEXGENREFEFFECT &&
+            strcmp(local->GetName(), "TexGen Params") == 0, "retype parent local with input");
+    selection = 0;
+    effect->SetValue(&selection);
+    const auto removed = pin->GetID();
+    require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && b->GetInputParameterCount() == 4 &&
+            !c->GetObject(removed) && c->GetObject(local->GetID()) == local, "delete effect pin and retain source");
+}
+
 static void dynamic_pixel_ports(CKContext *c) {
     CKGUID addressMode(0x080d38d5, 0x02cf7a30);
     c->GetParameterManager()->RegisterNewEnum(addressMode, const_cast<char *>("Address Mode"),
@@ -1461,7 +1521,10 @@ int main() {
     CKCLASSREGISTERCID(RCKRenderObject, CKCID_BEOBJECT);
     CKCLASSREGISTERCID(RCK3dEntity, CKCID_RENDEROBJECT);
     CKCLASSREGISTERCID(RCKCharacter, CKCID_3DENTITY);
-    CKCLASSREGISTERCID(RCKAnimation, CKCID_SCENEOBJECT); CKBuildClassHierarchyTable();
+    CKCLASSREGISTERCID(RCKAnimation, CKCID_SCENEOBJECT);
+    CKCLASSREGISTERCID(RCKTexture, CKCID_BEOBJECT);
+    CKCLASSREGISTERCID(RCKLight, CKCID_3DENTITY);
+    CKBuildClassHierarchyTable();
     const struct { const char *name; void (*run)(CKContext *); } cases[] = {
         {"function_script", function_script}, {"graph_role_function", graph_role_function},
         {"block_role_graph", block_role_graph}, {"null_function", null_function},
@@ -1477,6 +1540,7 @@ int main() {
         {"camera_orbit_masks", camera_orbit_masks},
         {"builtin_callback_bodies", builtin_callback_bodies},
         {"dynamic_pixel_ports", dynamic_pixel_ports},
+        {"material_effect_ports", material_effect_ports},
         {"edited_copy_and_string_ports", edited_copy_and_string_ports},
         {"modify_component_ports", modify_component_ports},
         {"behavior_read_state", behavior_read_state},
