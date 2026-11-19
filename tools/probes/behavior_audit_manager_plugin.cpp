@@ -76,6 +76,8 @@ static CKERROR shutdown(CKContext *context) {
 
 PLUGIN_EXPORT int CKGetPluginInfoCount() { return 1; }
 
+PLUGIN_EXPORT int CK2AuditDirectBehavior(const CKBehaviorContext &) { return 73; }
+
 PLUGIN_EXPORT CKPluginInfo *CKGetPluginInfo(int index) {
     static CKPluginInfo info;
     if (index != 0) return nullptr;

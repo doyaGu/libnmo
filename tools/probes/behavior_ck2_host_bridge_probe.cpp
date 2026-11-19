@@ -1,4 +1,5 @@
 #include "CKAll.h"
+#include "core/nmo_shared_library.h"
 #include "document/nmo_document_load.h"
 #include "engine/nmo_engine.h"
 #include "extension/nmo_ck2_bridge.h"
@@ -99,6 +100,50 @@ static void exchange_arrays(nmo_ck2_bridge_t *bridge, const char *path) {
             "a destroyed engine object cannot exchange a retained cell");
 }
 
+struct DirectBehavior : CKBehavior {
+    static void enable_callback(CKBehavior &behavior) {
+        const auto member = &DirectBehavior::m_BlockData;
+        (behavior.*member)->m_CallbackMask = CKCB_BEHAVIORRESET;
+    }
+};
+
+static int host_callback(const CKBehaviorContext &) { return 91; }
+
+static void unload_direct_callbacks(nmo_ck2_bridge_t *bridge, const char *plugin) {
+    nmo_shared_library_t *library = nullptr;
+    require(nmo_shared_library_open(nullptr, plugin, &library) == NMO_OK, "open direct binding image");
+    void *entry = nullptr;
+    require(nmo_shared_library_get_symbol(library, "CK2AuditDirectBehavior", &entry) == NMO_OK,
+            "lookup native behavior entry");
+    auto direct = reinterpret_cast<CKBEHAVIORFCT>(entry);
+
+    auto *context = GetCKContext(0);
+    require(context != nullptr, "native context is live");
+    auto *external = static_cast<CKBehavior *>(context->CreateObject(CKCID_BEHAVIOR));
+    auto *host = static_cast<CKBehavior *>(context->CreateObject(CKCID_BEHAVIOR));
+    require(external != nullptr && host != nullptr, "allocate test behaviors");
+    external->UseFunction();
+    external->SetFunction(direct);
+    external->SetCallbackFunction(direct);
+    DirectBehavior::enable_callback(*external);
+    host->UseFunction();
+    host->SetFunction(host_callback);
+    host->SetCallbackFunction(host_callback);
+    DirectBehavior::enable_callback(*host);
+    require(external->GetFunction() == direct && external->CallCallbackFunction(CKM_BEHAVIORRESET) == 73,
+            "invoke a direct native binding before unload");
+    nmo_shared_library_close(library);
+
+    require(nmo_ck2_bridge_unload_plugin(bridge, plugin) == NMO_OK, "unload the native image");
+    require(external->GetFunction() == nullptr && external->CallCallbackFunction(CKM_BEHAVIORRESET) == CK_OK,
+            "clear both direct bindings before releasing the image");
+    require(host->GetFunction() == host_callback && host->CallCallbackFunction(CKM_BEHAVIORRESET) == 91,
+            "keep callbacks from other images");
+    require(nmo_ck2_bridge_unload_plugin(bridge, plugin) == NMO_ERR_NOT_FOUND,
+            "an unloaded plugin cannot be unloaded again");
+    require(nmo_ck2_bridge_step(bridge) == NMO_OK, "run a native frame after unloading");
+}
+
 int main(int argc, char **argv) {
     if (argc != 4) return 2;
     const char *modules[] = {argv[1], argv[1]};
@@ -157,6 +202,11 @@ int main(int argc, char **argv) {
         closed = nmo_ck2_bridge_close(bridge);
         bridge = nullptr;
         require(closed == NMO_OK, "close exchange context");
+        require(nmo_ck2_bridge_open(&options, &bridge) == NMO_OK, "open native unload scene");
+        unload_direct_callbacks(bridge, argv[1]);
+        closed = nmo_ck2_bridge_close(bridge);
+        bridge = nullptr;
+        require(closed == NMO_OK, "close context after dynamic unload");
         options.scene_path = nullptr;
         require(nmo_ck2_bridge_open(&options, &bridge) == NMO_OK && bridge && nmo_ck2_bridge_step(bridge) == NMO_OK,
                 "reopen with a generated native level");

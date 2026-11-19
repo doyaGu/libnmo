@@ -27,6 +27,10 @@ NMO_API nmo_status_t nmo_ck2_bridge_open(const nmo_ck2_bridge_options_t *options
  * must be followed by close before opening another context. */
 NMO_API nmo_status_t nmo_ck2_bridge_step(nmo_ck2_bridge_t *bridge);
 
+/* Unload a plugin opened by this bridge. Behavior functions and callbacks
+ * located in the module are cleared before the library is released. */
+NMO_API nmo_status_t nmo_ck2_bridge_unload_plugin(nmo_ck2_bridge_t *bridge, const char *path);
+
 typedef struct nmo_ck2_array_cell {
     nmo_object_id_t engine_array;
     const char *native_array;

@@ -1,4 +1,5 @@
 #include "extension/nmo_ck2_bridge.h"
+#include "core/nmo_shared_library.h"
 #include "engine/nmo_engine.h"
 
 #include "CKAll.h"
@@ -10,6 +11,12 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 struct nmo_ck2_bridge {
     CKContext *context = nullptr;
@@ -107,6 +114,45 @@ bool can_step(const nmo_ck2_bridge *bridge) {
     return bridge && bridge == active && bridge->thread == std::this_thread::get_id() && !bridge->failed;
 }
 
+const void *function_image(const void *address) {
+    if (!address) return nullptr;
+#if defined(_WIN32)
+    HMODULE module = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCSTR>(address), &module);
+    return module;
+#else
+    Dl_info information{};
+    return dladdr(address, &information) ? information.dli_fbase : nullptr;
+#endif
+}
+
+struct BehaviorDispatch : CKBehavior {
+    static const BehaviorBlockData *get(const CKBehavior &behavior) {
+        // The bridge is built against NeMo2's SDK, which exposes the callback
+        // slot as a protected member and supplies only a public setter.
+        const auto member = &BehaviorDispatch::m_BlockData;
+        return behavior.*member;
+    }
+};
+
+void clear_image_callbacks(CKContext &context, const void *image) {
+    const auto count = context.GetObjectsCountByClassID(CKCID_BEHAVIOR);
+    const CK_ID *ids = context.GetObjectsListByClassID(CKCID_BEHAVIOR);
+    for (int i = 0; i < count; i++) {
+        auto *behavior = static_cast<CKBehavior *>(context.GetObject(ids[i]));
+        if (!behavior) continue;
+        const auto *dispatch = BehaviorDispatch::get(*behavior);
+        if (!dispatch) continue;
+        if (function_image(reinterpret_cast<const void *>(dispatch->m_Function)) == image) {
+            behavior->SetFunction(nullptr);
+        }
+        if (function_image(reinterpret_cast<const void *>(dispatch->m_Callback)) == image) {
+            behavior->SetCallbackFunction(nullptr);
+        }
+    }
+}
+
 nmo_status_t step_native(nmo_ck2_bridge &bridge) {
     try {
         CKERROR result = bridge.context->Play();
@@ -186,6 +232,43 @@ nmo_status_t nmo_ck2_bridge_step(nmo_ck2_bridge_t *bridge) {
     NativeCall call;
     if (!call.acquired || !can_step(bridge)) return NMO_ERR_INVALID_STATE;
     return step_native(*bridge);
+}
+
+nmo_status_t nmo_ck2_bridge_unload_plugin(nmo_ck2_bridge_t *bridge, const char *path) {
+    NativeCall call;
+    if (!call.acquired || !can_step(bridge)) return NMO_ERR_INVALID_STATE;
+    try {
+        std::string file;
+        nmo_status_t result = resolve_path(path, file);
+        if (result != NMO_OK) return result;
+        auto *plugins = CKGetPluginManager();
+        int index = -1;
+        const auto *plugin = plugins->GetPluginDllInfo(file.data(), &index);
+        if (!plugin || !plugin->m_DllInstance || plugin->m_Static) return NMO_ERR_NOT_FOUND;
+
+        // Keep the image mapped through ExitInstance and the final sweep.
+        nmo_shared_library_t *library = nullptr;
+        result = nmo_shared_library_open(nullptr, file.c_str(), &library);
+        if (result != NMO_OK) return result;
+        const std::unique_ptr<nmo_shared_library_t, decltype(&nmo_shared_library_close)>
+            lease(library, nmo_shared_library_close);
+        void *entry = nullptr;
+        result = nmo_shared_library_get_symbol(library, "CKGetPluginInfo", &entry);
+        if (result != NMO_OK) return result;
+        const void *image = function_image(entry);
+        if (!image) return NMO_ERR_NOT_SUPPORTED;
+
+        clear_image_callbacks(*bridge->context, image);
+        result = status(plugins->UnLoadPluginDll(index));
+        clear_image_callbacks(*bridge->context, image);
+        return result;
+    } catch (const std::bad_alloc &) {
+        bridge->failed = true;
+        return NMO_ERR_NOMEM;
+    } catch (...) {
+        bridge->failed = true;
+        return NMO_ERR_INTERNAL;
+    }
 }
 
 nmo_status_t nmo_ck2_bridge_step_arrays(nmo_ck2_bridge_t *bridge, nmo_engine_t *engine,
