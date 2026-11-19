@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
 
 #include "engine/nmo_engine_render.h"
 #include "document/nmo_document_load.h"
@@ -680,7 +681,84 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     remove(path);
 }
 
+static int record_saved_behavior_read(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_READSTATE) {
+        unsigned *reads = nmo_engine_block_user_data(block);
+        ++*reads;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    nmo_object_id_t child = fixture_block(&f, guid, "Observer");
+    nmo_object_id_t local = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   CKPGUID_INT, "Saved Local", &local));
+    const int32_t live = 9, saved = 3;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(f.tx, local, (const uint8_t *)&live, sizeof(live)));
+    nmo_behavior_state_t snapshot = {0};
+    nmo_parameterlocal_state_t saved_local = {0};
+    ASSERT_EQ(NMO_OK, nmo_behavior_vtable.create(&snapshot, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_parameterlocal_vtable.create(&saved_local, NULL, NULL));
+    saved_local.base.type_guid = CKPGUID_INT;
+    saved_local.base.mode = CKPARAM_MODE_BUFFER;
+    saved_local.base.has_state = true;
+    void *bytes = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&saved_local.base.buffer_data, sizeof(saved), &bytes));
+    memcpy(bytes, &saved, sizeof(saved));
+    nmo_chunk_t *local_ic = NULL, *child_ic = NULL, *script_ic = NULL;
+    save_ic(&f, NMO_CID_PARAMETERLOCAL, &saved_local, &nmo_parameterlocal_vtable, &local_ic);
+    save_ic(&f, NMO_CID_BEHAVIOR, fixture_state(&f, child), &nmo_behavior_vtable, &child_ic);
+    ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&snapshot.sub_behaviors, child, child_ic));
+    ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&snapshot.local_parameters, local, local_ic));
+    save_ic(&f, NMO_CID_BEHAVIOR, &snapshot, &nmo_behavior_vtable, &script_ic);
+    nmo_parameterlocal_vtable.destroy(&saved_local, NULL, NULL);
+    nmo_behavior_vtable.destroy(&snapshot, NULL, NULL);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, script_ic};
+    install_scene_with_flags(&f, ids, ics, 2, NULL,
+                             CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET);
+    fixture_commit(&f, NULL);
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_scene_behavior_ic.cmo");
+    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    nmo_engine_destroy(f.engine);
+    nmo_workspace_destroy(f.workspace);
+    nmo_document_destroy(f.document);
+    f.engine = NULL;
+    f.workspace = NULL;
+    f.document = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, f.document, &f.workspace));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(f.workspace, NULL, &f.engine));
+    local = nmo_engine_object_named(f.engine, "Saved Local", NMO_CID_PARAMETERLOCAL);
+    ASSERT_TRUE(local != 0);
+    unsigned reads = 0;
+    const nmo_engine_block_desc_t desc = {.guid = guid, .name = "Observer",
+        .callback = record_saved_behavior_read, .user_data = &reads};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_configure_block_callback(f.engine, guid, NMO_ENGINE_CB_READSTATE, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    int32_t value = 0;
+    read_value(&f, local, &value, sizeof(value));
+    ASSERT_EQ(saved, value);
+    ASSERT_EQ(1u, reads);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &live, sizeof(live)));
+    eng_launch_level_scene(f.engine, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    read_value(&f, local, &value, sizeof(value));
+    ASSERT_EQ(saved, value);
+    ASSERT_EQ(2u, reads);
+    fixture_end(&f);
+    remove(path);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);

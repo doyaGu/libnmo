@@ -12,12 +12,14 @@
 #include "format/nmo_object.h"
 #include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_curve_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/builtin/nmo_light_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_object_schemas.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
 #include "object/builtin/nmo_targetcamera_schemas.h"
 #include "object/nmo_deserialize_context.h"
@@ -38,6 +40,8 @@ typedef struct eng_saved_local {
     nmo_guid_t type;
     uint32_t size;
     uint8_t *data;
+    bool myself;
+    bool has_value;
 } eng_saved_local_t;
 
 typedef struct eng_behavior_snapshot {
@@ -90,6 +94,8 @@ static eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32
             eng_saved_local_t *entry = &saved->locals[saved->local_count++];
             entry->id = param->id;
             entry->type = param->type;
+            entry->myself = param->myself;
+            entry->has_value = !param->myself;
             if (!param->myself && param->size != 0) {
                 entry->size = param->size;
                 entry->data = malloc(entry->size);
@@ -120,10 +126,11 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
         int32_t local = eng_map_get(&engine->param_map, entry->id);
         if (local < 0) continue;
         eng_param_t *param = &engine->params.data[local];
+        if (entry->myself) param->myself = true;
         if (param->myself) {
             int32_t owner = eng_map_get(&engine->node_map, param->myself_of);
             eng_set_myself(engine, param, owner >= 0 ? engine->nodes.data[owner].owner : 0);
-        } else if (eng_param_resize(param, entry->size)) {
+        } else if (entry->has_value && eng_param_resize(param, entry->size)) {
             param->type = entry->type;
             param->type_desc = nmo_type_registry_find_by_guid(engine->types, entry->type);
             if (entry->size != 0) memcpy(param->data, entry->data, entry->size);
@@ -167,8 +174,110 @@ static nmo_object_id_t eng_ic_ref(const eng_module_t *module, bool own_ids, cons
                    : eng_module_id(module, nmo_ref_runtime_id(ref));
 }
 
+static nmo_status_t eng_decode_ic_local(nmo_engine_t *engine, const eng_module_t *module,
+                                        nmo_chunk_t *chunk, nmo_deserialize_context_t *context,
+                                        eng_saved_local_t *entry)
+{
+    nmo_parameterlocal_state_t local = {0};
+    nmo_status_t status = nmo_parameterlocal_vtable.create(&local, NULL, context);
+    if (status != NMO_OK) return status;
+    bool own_ids = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
+    status = nmo_chunk_start_read(chunk);
+    if (status == NMO_OK)
+        status = nmo_parameterlocal_deserialize(&local, chunk, NULL, context);
+    if (status == NMO_OK) {
+        const nmo_parameter_state_t *base = &local.base;
+        const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, base->type_guid);
+        entry->type = base->type_guid;
+        entry->myself = local.is_myself != 0;
+        if (base->has_state && !entry->myself) {
+            if (base->mode == CKPARAM_MODE_OBJECT) {
+                uint32_t id = eng_ic_ref(module, own_ids, &base->object_ref);
+                entry->size = sizeof(id);
+                entry->data = malloc(entry->size);
+                if (entry->data != NULL) memcpy(entry->data, &id, entry->size);
+                else status = NMO_ERR_NOMEM;
+                entry->has_value = status == NMO_OK;
+            } else if ((base->mode == CKPARAM_MODE_BUFFER || base->mode == CKPARAM_MODE_MANAGER) &&
+                       !nmo_guid_equals(base->type_guid, CKPGUID_OBJECTARRAY)) {
+                entry->has_value = eng_parameter_state_bytes(module, base, type != NULL ? type->size : 0,
+                                                             &entry->data, &entry->size);
+                if (!entry->has_value) status = NMO_ERR_NOMEM;
+            }
+        }
+    }
+    nmo_parameterlocal_vtable.destroy(&local, NULL, context);
+    return status;
+}
+
+static nmo_status_t eng_decode_behavior_ic(nmo_engine_t *engine, const eng_module_t *module,
+                                           nmo_object_id_t id, nmo_chunk_t *chunk,
+                                           nmo_deserialize_context_t *context,
+                                           eng_behavior_snapshot_t **out)
+{
+    nmo_behavior_state_t decoded = {0};
+    nmo_status_t status = nmo_behavior_vtable.create(&decoded, NULL, context);
+    if (status != NMO_OK) return status;
+    bool own_ids = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
+    status = nmo_behavior_deserialize(&decoded, chunk, NULL, context);
+    eng_behavior_snapshot_t *saved = status == NMO_OK ? calloc(1, sizeof(*saved)) : NULL;
+    if (status == NMO_OK && saved == NULL) status = NMO_ERR_NOMEM;
+    if (saved != NULL) {
+        saved->id = id;
+        saved->refs = 1;
+        uint32_t visibility = decoded.base.base.visibility_flags;
+        if ((visibility & NMO_CKOBJECT_VISIBLE) != 0) saved->visibility |= CK_OBJECT_VISIBLE;
+        if ((visibility & NMO_CKOBJECT_HIERARCHICAL) != 0) saved->visibility |= CK_OBJECT_HIERACHICALHIDE;
+        const nmo_array_t *children = &decoded.sub_behaviors;
+        const nmo_array_t *locals = &decoded.local_parameters;
+        if (children->count > 0) saved->children = calloc(children->count, sizeof(*saved->children));
+        if (locals->count > 0) saved->locals = calloc(locals->count, sizeof(*saved->locals));
+        if ((children->count > 0 && saved->children == NULL) ||
+            (locals->count > 0 && saved->locals == NULL)) status = NMO_ERR_NOMEM;
+        const nmo_behavior_ref_t *refs = children->data;
+        for (size_t i = 0; status == NMO_OK && i < children->count; ++i) {
+            nmo_object_id_t child = eng_ic_ref(module, own_ids, &refs[i].ref);
+            if (refs[i].chunk == NULL || eng_map_get(&engine->node_map, child) < 0) continue;
+            status = eng_decode_behavior_ic(engine, module, child, refs[i].chunk, context,
+                                            &saved->children[saved->child_count]);
+            if (status == NMO_OK) saved->child_count++;
+        }
+        refs = locals->data;
+        for (size_t i = 0; status == NMO_OK && i < locals->count; ++i) {
+            nmo_object_id_t local = eng_ic_ref(module, own_ids, &refs[i].ref);
+            if (refs[i].chunk == NULL || eng_map_get(&engine->param_map, local) < 0) continue;
+            eng_saved_local_t *entry = &saved->locals[saved->local_count++];
+            entry->id = local;
+            status = eng_decode_ic_local(engine, module, refs[i].chunk, context, entry);
+        }
+    }
+    nmo_behavior_vtable.destroy(&decoded, NULL, context);
+    if (status == NMO_OK) *out = saved;
+    else eng_release_behavior_snapshot(saved);
+    return status;
+}
+
+static nmo_status_t eng_load_behavior_ic(nmo_engine_t *engine, nmo_object_id_t id,
+                                         const nmo_chunk_t *chunk)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    if (arena == NULL) return NMO_ERR_NOMEM;
+    const eng_module_t *module = eng_module_of(engine, id, NULL);
+    const nmo_type_runtime_t runtime = {.types = engine->types, .ops = engine->operations_registry};
+    nmo_deserialize_context_t context = nmo_deserialize_context_create(arena, module->repo, &runtime, 0);
+    nmo_chunk_t *saved = nmo_chunk_clone(chunk, arena);
+    eng_ic_t ic = {.id = id};
+    nmo_status_t status = saved != NULL
+        ? eng_decode_behavior_ic(engine, module, id, saved, &context, &ic.behavior) : NMO_ERR_NOMEM;
+    if (status == NMO_OK) status = eng_store_ic(engine, &ic);
+    if (status != NMO_OK) eng_release_ic(&ic);
+    nmo_arena_destroy(arena);
+    return status;
+}
+
 nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, nmo_chunk_t *chunk)
 {
+    if (eng_map_get(&engine->node_map, id) >= 0) return eng_load_behavior_ic(engine, id, chunk);
     nmo_object_t *object = eng_find_object(engine, id);
     if (object == NULL || (eng_entity_index(engine, id) < 0 &&
                           object->class_id != NMO_CID_DATAARRAY && object->class_id != NMO_CID_MATERIAL)) {
