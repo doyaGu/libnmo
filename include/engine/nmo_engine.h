@@ -283,6 +283,9 @@ NMO_API nmo_status_t nmo_engine_load(nmo_engine_t *engine,
                                      const char *name,
                                      bool add_to_level,
                                      int32_t *out_file);
+/** Load a file's Level into the active Level as an additional Scene (CKLevel::Merge asScene). */
+NMO_API nmo_status_t nmo_engine_load_level_as_scene(nmo_engine_t *engine,
+                                                    const char *name, int32_t *out_file);
 /** The name a loaded file was loaded by; NULL for the engine's own document. */
 NMO_API const char *nmo_engine_loaded_file_name(const nmo_engine_t *engine, int32_t file);
 /** The objects of a loaded file, in the file's order, by engine ID. */

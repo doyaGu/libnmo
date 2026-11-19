@@ -105,7 +105,7 @@ typedef struct eng_dynamic {
 /* CKLevel::AddObject for every object of document `module` (Object Load) */
 void eng_add_module_to_level(nmo_engine_t *engine, int32_t module);
 /* Object Loader's scene placement after the file has been read. */
-nmo_status_t eng_place_loaded_objects(nmo_engine_t *engine, int32_t module, bool add_to_scene);
+nmo_status_t eng_place_loaded_objects(nmo_engine_t *engine, int32_t module, bool add_to_scene, bool merge_as_scene);
 bool eng_in_scene(const nmo_engine_t *engine, nmo_object_id_t id);
 /* A graph script became idle: clear its current scene activity without callbacks. */
 void eng_scene_script_stopped(nmo_engine_t *engine, int32_t node);

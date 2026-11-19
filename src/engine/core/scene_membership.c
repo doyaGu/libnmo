@@ -411,6 +411,19 @@ static void sync_merged_activity(nmo_engine_t *engine, const eng_scene_member_t 
     if (index >= 0) engine->nodes.data[index].scene_active = active;
 }
 
+static nmo_status_t join_level_scenes(nmo_engine_t *engine, int32_t module,
+                                       const nmo_level_state_t *level, nmo_object_id_t default_scene)
+{
+    const nmo_ref_t *refs = level->scene_ids.data;
+    for (size_t i = 0; i < level->scene_ids.count; i++) {
+        nmo_object_id_t scene = eng_module_id(&engine->modules.data[module], nmo_ref_runtime_id(&refs[i]));
+        if (scene == default_scene) continue;
+        nmo_status_t status = join_loaded_scene(engine, scene);
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
+}
+
 static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo_object_id_t source)
 {
     const nmo_level_state_t *level = nmo_object_get_state(eng_find_object(engine, source));
@@ -443,21 +456,55 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo
         if (status == NMO_OK && eng_current_scene(engine) == target) sync_merged_activity(engine, member);
     }
     if (status == NMO_OK) {
-        eng_remap_object_outputs(engine, incoming.id, target->id);
+        eng_remap_object_outputs(engine, incoming.id, target->id, NMO_CID_OBJECT);
         if (incoming.id != 0 && incoming.id != target->id) nmo_engine_destroy_object(engine, incoming.id);
         eng_merge_attributes(engine, source, engine->level_id);
-        eng_remap_object_outputs(engine, source, engine->level_id);
-        const nmo_ref_t *refs = level->scene_ids.data;
-        for (size_t i = 0; status == NMO_OK && i < level->scene_ids.count; i++) {
-            nmo_object_id_t scene = eng_module_id(&engine->modules.data[module], nmo_ref_runtime_id(&refs[i]));
-            if (scene != incoming.id) status = join_loaded_scene(engine, scene);
-        }
+        eng_remap_object_outputs(engine, source, engine->level_id, NMO_CID_OBJECT);
+        status = join_level_scenes(engine, module, level, incoming.id);
     }
     eng_free_scene(&incoming);
     return status;
 }
 
-nmo_status_t eng_place_loaded_objects(nmo_engine_t *engine, int32_t module, bool add_to_scene)
+static nmo_status_t merge_level_as_scene(nmo_engine_t *engine, int32_t module, nmo_object_id_t source)
+{
+    const nmo_level_state_t *level = nmo_object_get_state(eng_find_object(engine, source));
+    if (level == NULL) return NMO_ERR_INVALID_STATE;
+    eng_scene_t incoming = {0};
+    nmo_status_t status = eng_read_level_scene(engine, source, level, &incoming);
+    if (status == NMO_OK) status = ensure_level_scene_object(engine, source, &incoming);
+    if (status == NMO_OK) status = move_loaded_scripts(engine, source, incoming.id);
+    nmo_object_id_t scene = incoming.id;
+    if (status == NMO_OK && eng_find_object(engine, scene) == NULL) status = NMO_ERR_INVALID_STATE;
+    if (status == NMO_OK && nmo_engine_object_name(engine, scene) == NULL) {
+        status = nmo_object_set_name(eng_find_object(engine, scene), "Merged Scene");
+    }
+    if (status == NMO_OK) {
+        eng_scene_t *retained = eng_scene_by_id(engine, scene);
+        if (retained != NULL) {
+            eng_free_scene(retained);
+        } else if (!ENG_VEC_PUSH(engine->additional_scenes, retained)) {
+            status = NMO_ERR_NOMEM;
+        }
+        if (status == NMO_OK) {
+            *retained = incoming;
+            incoming = (eng_scene_t){0};
+            eng_merge_attributes(engine, source, scene);
+            status = join_loaded_object(engine, scene, scene);
+            if (status == NMO_OK) status = join_loaded_scene(engine, scene);
+        }
+    }
+    if (status == NMO_OK) {
+        /* CKLevel::Merge(asScene) makes two passes over the output parameters. */
+        eng_remap_object_outputs(engine, source, engine->level_id, NMO_CID_LEVEL);
+        eng_remap_object_outputs(engine, source, scene, NMO_CID_OBJECT);
+        status = join_level_scenes(engine, module, level, scene);
+    }
+    eng_free_scene(&incoming);
+    return status;
+}
+
+nmo_status_t eng_place_loaded_objects(nmo_engine_t *engine, int32_t module, bool add_to_scene, bool merge_as_scene)
 {
     int32_t count = nmo_engine_loaded_object_count(engine, module);
     nmo_object_id_t level = 0;
@@ -465,7 +512,9 @@ nmo_status_t eng_place_loaded_objects(nmo_engine_t *engine, int32_t module, bool
         nmo_object_id_t id = nmo_engine_loaded_object(engine, module, i);
         if (eng_object_class(engine, id) == NMO_CID_LEVEL) level = id;
     }
-    if (level != 0) return merge_loaded_level(engine, module, level);
+    if (level != 0) return merge_as_scene ? merge_level_as_scene(engine, module, level)
+                                         : merge_loaded_level(engine, module, level);
+    if (merge_as_scene) return NMO_ERR_NOT_FOUND;
 
     nmo_object_id_t current = eng_current_scene_id(engine);
     nmo_object_id_t global = engine->level_scene.id;

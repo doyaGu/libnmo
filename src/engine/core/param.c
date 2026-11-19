@@ -31,9 +31,10 @@ void eng_param_update(nmo_engine_t *engine, eng_param_t *param)
 }
 
 static void remap_object_value(nmo_engine_t *engine, eng_param_t *param,
-                               nmo_object_id_t from, nmo_object_id_t to)
+                               nmo_object_id_t from, nmo_object_id_t to, nmo_class_id_t class_id)
 {
-    if (param->type_desc == NULL || param->type_desc->object_class_id == 0) return;
+    if (param->type_desc == NULL || param->type_desc->object_class_id == 0 ||
+        !eng_is_child_class(engine, param->type_desc->object_class_id, class_id)) return;
     eng_param_update(engine, param);
     if (param->size != sizeof(from) || param->data == NULL) return;
     nmo_object_id_t value;
@@ -41,20 +42,21 @@ static void remap_object_value(nmo_engine_t *engine, eng_param_t *param,
     if (value == from) eng_param_write(engine, param, &to, sizeof(to));
 }
 
-void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to)
+void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to,
+                               nmo_class_id_t class_id)
 {
     if (from == 0 || to == 0 || from == to) return;
     for (size_t i = 0; i < engine->params.count; i++) {
         eng_param_t *param = &engine->params.data[i];
         if (param->kind == ENG_PARAM_OUTPUT && eng_map_get(&engine->destroyed, param->id) < 0) {
-            remap_object_value(engine, param, from, to);
+            remap_object_value(engine, param, from, to, class_id);
         }
     }
     /* The engine stores a CKBeObject attribute's parameter alongside the attribute. */
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         eng_attribute_t *attribute = &engine->attributes.values.data[i];
         if (attribute->has_value && eng_map_get(&engine->destroyed, attribute->object) < 0) {
-            remap_object_value(engine, &attribute->value, from, to);
+            remap_object_value(engine, &attribute->value, from, to, class_id);
         }
     }
 }

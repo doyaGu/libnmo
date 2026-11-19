@@ -629,6 +629,7 @@ typedef enum file_placement {
     FILE_KEEP_DETACHED,
     FILE_ADD_TO_LEVEL,
     FILE_PLACE_OBJECT_LOAD,
+    FILE_MERGE_LEVEL_AS_SCENE,
 } file_placement_t;
 
 static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_placement_t placement,
@@ -639,6 +640,9 @@ static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_place
     }
     if (engine == NULL || name == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (placement == FILE_MERGE_LEVEL_AS_SCENE && engine->level_id == 0) {
+        return NMO_ERR_INVALID_STATE;
     }
     if (engine->host.resolve_file == NULL) {
         return NMO_ERR_NOT_SUPPORTED;
@@ -679,8 +683,8 @@ static nmo_status_t load_file(nmo_engine_t *engine, const char *name, file_place
             }
         }
     }
-    if (placement == FILE_PLACE_OBJECT_LOAD) {
-        status = eng_place_loaded_objects(engine, module, add_to_scene);
+    if (placement == FILE_PLACE_OBJECT_LOAD || placement == FILE_MERGE_LEVEL_AS_SCENE) {
+        status = eng_place_loaded_objects(engine, module, add_to_scene, placement == FILE_MERGE_LEVEL_AS_SCENE);
     } else if (placement == FILE_ADD_TO_LEVEL) {
         eng_add_module_to_level(engine, module);
     }
@@ -700,6 +704,11 @@ nmo_status_t nmo_engine_load(nmo_engine_t *engine, const char *name, bool add_to
 {
     return load_file(engine, name, add_to_level ? FILE_ADD_TO_LEVEL : FILE_KEEP_DETACHED,
                      false, false, out_file);
+}
+
+nmo_status_t nmo_engine_load_level_as_scene(nmo_engine_t *engine, const char *name, int32_t *out_file)
+{
+    return load_file(engine, name, FILE_MERGE_LEVEL_AS_SCENE, false, false, out_file);
 }
 
 nmo_status_t eng_load_object_file(nmo_engine_t *engine, const char *name, bool dynamic,

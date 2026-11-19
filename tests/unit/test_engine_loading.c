@@ -603,6 +603,83 @@ TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters
     fixture_end(&f);
 }
 
+TEST(engine_loading, merge_as_scene_preserves_scene_membership_and_routes_level_outputs_by_type)
+{
+    engine_fixture_t src;
+    fixture_begin_document(&src);
+    nmo_object_id_t level = 0;
+    const nmo_object_id_t group = fixture_create(&src, NMO_CID_GROUP, "Imported Group");
+    const nmo_object_id_t secondary_member = fixture_create(&src, NMO_CID_GROUP, "Secondary Group");
+    const nmo_object_id_t ids[] = {group, 0};
+    const uint32_t flags[] = {CK_SCENEOBJECT_START_DEACTIVATE, CK_SCENEOBJECT_START_ACTIVATE};
+    add_level_scene(&src, ids, flags, 2, &level);
+    nmo_object_id_t scene = fixture_create(&src, NMO_CID_SCENE, "Promoted Scene");
+    ASSERT_TRUE(level != 0 && scene != 0);
+    nmo_level_state_t *state = fixture_state(&src, level);
+    state->level_scene = nmo_ref_from_id(scene);
+    make_secondary(&src, level, "Imported Secondary", &secondary_member, 1, NULL);
+    src.owner_id = level;
+    src.script_id = fixture_add_script(&src, "Promoted Script", &src.script_in);
+    ASSERT_TRUE(src.script_id != 0);
+    fixture_begin_edit(&src);
+    add_merge_attribute(&src, &state->base, "Promoted Flag", 41);
+    nmo_object_id_t marker = fixture_block(&src, GUID_NOP, "Promoted Marker");
+    ASSERT_TRUE(marker != 0);
+    fixture_link(&src, src.script_in, BLOCK_IN(&src, marker, 0), 0);
+    nmo_object_id_t level_out = 0, object_out = 0, scene_out = 0;
+    add_merge_ref(&src, "Promoted Level Out", CKPGUID_LEVEL, NMO_SCRIPT_EDIT_PARAM_OUT, level, &level_out);
+    add_merge_ref(&src, "Promoted Object Out", CKPGUID_OBJECT, NMO_SCRIPT_EDIT_PARAM_OUT, level, &object_out);
+    add_merge_ref(&src, "Promoted Scene Out", CKPGUID_SCENE, NMO_SCRIPT_EDIT_PARAM_OUT, scene, &scene_out);
+    fixture_commit(&src, NULL);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(src.document, resolve_scratch(NULL, "merge-as-scene.nmo"), NULL));
+    fixture_end(&src);
+
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t host = 0;
+    add_level_scene(&f, &f.owner_id, flags, 1, &host);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+    int32_t file = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_load_level_as_scene(f.engine, "merge-as-scene.nmo", &file));
+    ASSERT_TRUE(file > 0);
+    scene = nmo_engine_object_named(f.engine, "Promoted Scene", NMO_CID_SCENE);
+    nmo_object_id_t member = nmo_engine_object_named(f.engine, "Imported Group", NMO_CID_GROUP);
+    nmo_object_id_t secondary = nmo_engine_object_named(f.engine, "Imported Secondary", NMO_CID_SCENE);
+    nmo_object_id_t script = nmo_engine_object_named(f.engine, "Promoted Script", NMO_CID_BEHAVIOR);
+    ASSERT_TRUE(scene != 0 && member != 0 && secondary != 0 && script != 0);
+    ASSERT_FALSE(eng_in_scene(f.engine, member));
+    eng_scene_t *promoted = eng_scene_by_id(f.engine, scene);
+    ASSERT_TRUE(eng_scene_contains(promoted, member));
+    ASSERT_TRUE(eng_scene_contains(promoted, script));
+    ASSERT_TRUE(eng_scene_contains(promoted, host));
+    ASSERT_TRUE(eng_scene_contains(eng_scene_by_id(f.engine, secondary), host));
+    int32_t node = eng_map_get(&f.engine->node_map, script);
+    ASSERT_TRUE(node >= 0);
+    ASSERT_EQ(scene, f.engine->nodes.data[node].owner);
+    expect_attribute(&f, scene, "Promoted Flag", 41);
+    ASSERT_FALSE(nmo_engine_object_has_attribute(f.engine, host, find_attribute_type(&f, "Promoted Flag")));
+    nmo_object_id_t result = 0;
+    read_value(&f, nmo_engine_object_named(f.engine, "Promoted Level Out", NMO_CID_PARAMETEROUT), &result, sizeof(result));
+    ASSERT_EQ(host, result);
+    read_value(&f, nmo_engine_object_named(f.engine, "Promoted Object Out", NMO_CID_PARAMETEROUT), &result, sizeof(result));
+    ASSERT_EQ(scene, result);
+    read_value(&f, nmo_engine_object_named(f.engine, "Promoted Scene Out", NMO_CID_PARAMETEROUT), &result, sizeof(result));
+    ASSERT_EQ(scene, result);
+
+    marker = nmo_engine_object_named(f.engine, "Promoted Marker", NMO_CID_BEHAVIOR);
+    ASSERT_TRUE(marker != 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, runs(&f, marker));
+    eng_request_scene(f.engine, scene, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(scene, eng_current_scene_id(f.engine));
+    ASSERT_EQ(1u, runs(&f, marker));
+    fixture_end(&f);
+}
+
 TEST(engine_loading, level_scene_says_what_starts_active)
 {
     engine_fixture_t f;
@@ -771,6 +848,7 @@ TEST(engine_loading, objects_created_after_a_load_get_later_ids)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters);
+REGISTER_TEST(engine_loading, merge_as_scene_preserves_scene_membership_and_routes_level_outputs_by_type);
 REGISTER_TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset);
 REGISTER_TEST(engine_loading, manager_budget_records_override_in_load_order_and_absence_preserves_it);
 REGISTER_TEST(engine_loading, object_load_adds_the_file_to_the_level);
