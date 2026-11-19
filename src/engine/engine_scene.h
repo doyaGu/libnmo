@@ -215,7 +215,8 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
                               const eng_dependencies_t *deps, bool activate, bool dynamic,
                               nmo_object_id_t *out_copies);
 /* What a copy takes of its original's run time state */
-void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to);
+void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to,
+                          const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t copy_count);
 void eng_copy_array(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to);
 void eng_copy_group(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to,
                     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);

@@ -1072,6 +1072,19 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
         ASSERT_EQ(sizeof(value), size);
         ASSERT_EQ(17, *(const int32_t *)bytes);
     }
+    nmo_object_id_t copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &other, 1, false, &copy));
+    ASSERT_TRUE(copy != 0);
+    const eng_attribute_t *copied = eng_attribute_find(f.engine, copy, type);
+    ASSERT_NOT_NULL(copied);
+    ASSERT_TRUE(copied->parameter != 0 && copied->parameter != parameter);
+    const int32_t independent = 41;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, copied->parameter, &independent, sizeof(independent)));
+    ASSERT_EQ(NMO_OK, nmo_engine_object_attribute_value(f.engine, copy, type, &bytes, &size, NULL));
+    ASSERT_EQ(41, *(const int32_t *)bytes);
+    ASSERT_EQ(NMO_OK, nmo_engine_object_attribute_value(f.engine, other, type, &bytes, &size, NULL));
+    ASSERT_EQ(17, *(const int32_t *)bytes);
+
     ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, array, 2));
     ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, parameter));
     ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, f.owner_id, type));

@@ -211,9 +211,10 @@ static void uc_rotate(blk_t *b, nmo_object_id_t owner)
 
 static int32_t uc_floor_setting(blk_t *b, const eng_attribute_t *attribute, uint32_t field, int32_t fallback)
 {
-    if (!nmo_guid_equals(attribute->value.type,CKPGUID_FLOOR) || attribute->value.size/4 <= field) return fallback;
+    const eng_param_t *value = eng_attribute_read_parameter(b->engine, attribute);
+    if (value == NULL || !nmo_guid_equals(value->type,CKPGUID_FLOOR) || value->size/4 <= field) return fallback;
     nmo_object_id_t local;
-    memcpy(&local,attribute->value.data+4*field,4);
+    memcpy(&local,value->data+4*field,4);
     const eng_module_t *module = eng_module_of(b->engine,attribute->object,NULL);
     nmo_object_id_t id = module != NULL ? eng_module_id(module,local) : 0;
     int32_t param = eng_map_get(&b->engine->param_map,id);

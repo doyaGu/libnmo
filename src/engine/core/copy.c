@@ -232,15 +232,16 @@ static void prepare_beobject(copy_set_t *set, nmo_object_t *object)
         }
     }
     if ((mask & 2u) || set->deleting) {
-        for (size_t a = 0; a < be->attributes.count; a++) {
-            const nmo_beobject_attribute_t *attribute =
-                &((const nmo_beobject_attribute_t *)be->attributes.data)[a];
-            int32_t type = eng_module_attribute_type(set->current, (int32_t)attribute->type_id);
+        nmo_object_id_t owner = eng_module_id(set->current, nmo_object_get_id(object));
+        for (size_t a = 0; a < engine->attributes.values.count; a++) {
+            const eng_attribute_t *attribute = &engine->attributes.values.data[a];
+            if (attribute->object != owner || attribute->parameter == 0) continue;
+            int32_t type = attribute->type;
             uint32_t flags = type >= 0 && (size_t)type < engine->attributes.types.count
                                  ? engine->attributes.types.data[type].flags
                                  : 0u;
             if ((flags & ATTRIBUTE_DO_NOT_COPY) == 0) {
-                prepare_ref(set, &attribute->parameter);
+                prepare(set, attribute->parameter);
             }
         }
     }
@@ -934,7 +935,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
         nmo_object_id_t original = set.ids.data[i], copy = copies[i];
         copy_behavior_state(engine, &set, copies, original, copy);
         copy_param_value(engine, &set, copies, original, copy);
-        eng_copy_attributes(engine, original, copy);
+        eng_copy_attributes(engine, original, copy, set.ids.data, copies, n);
         eng_copy_camera_state(engine, original, copy);
         eng_copy_sprite3d(engine, original, copy, set.ids.data, copies, n);
         eng_copy_curve_properties(engine, original, copy);

@@ -645,11 +645,12 @@ static int32_t particle_attribute(const nmo_engine_t *engine, const char *name)
 }
 
 /* GetAttributeParameter()->GetValue of a plain value: its first `size` bytes, zero when short */
-static void attribute_value(const eng_attribute_t *attribute, void *out, size_t size)
+static void attribute_value(nmo_engine_t *engine, const eng_attribute_t *attribute, void *out, size_t size)
 {
     memset(out, 0, size);
-    if (attribute->has_value && attribute->value.data != NULL) {
-        memcpy(out, attribute->value.data, attribute->value.size < size ? attribute->value.size : size);
+    const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
+    if (value != NULL && value->data != NULL) {
+        memcpy(out, value->data, value->size < size ? value->size : size);
     }
 }
 
@@ -658,8 +659,9 @@ static void attribute_field(nmo_engine_t *engine, const eng_attribute_t *attribu
                             uint32_t size)
 {
     memset(out, 0, size);
-    if (attribute->has_value) {
-        eng_struct_field_bytes(engine, attribute->object, attribute->value.data, attribute->value.size, field, out, size);
+    const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
+    if (value != NULL) {
+        eng_struct_field_bytes(engine, attribute->object, value->data, value->size, field, out, size);
     }
 }
 
@@ -698,7 +700,7 @@ static void manage_gravity(nmo_engine_t *engine, eng_emitter_t *e, float dt)
     int32_t type = particle_attribute(engine, "Particle Gravity");
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
         float g;
-        attribute_value(attribute, &g, sizeof(g));
+        attribute_value(engine, attribute, &g, sizeof(g));
         for (size_t i = 0; i < e->particles.count; i++) {
             eng_particle_t *p = &e->particles.data[i];
             p->dir[1] = g * p->weight * dt + p->dir[1];
@@ -712,7 +714,7 @@ static void manage_atmosphere(nmo_engine_t *engine, eng_emitter_t *e, float dt)
     int32_t type = particle_attribute(engine, "Particle Atmosphere");
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
         float f;
-        attribute_value(attribute, &f, sizeof(f));
+        attribute_value(engine, attribute, &f, sizeof(f));
         for (size_t i = 0; i < e->particles.count; i++) {
             eng_particle_t *p = &e->particles.data[i];
             for (int c = 0; c < 3; c++) {
@@ -728,7 +730,7 @@ static void manage_global_wind(nmo_engine_t *engine, eng_emitter_t *e, float dt)
     int32_t type = particle_attribute(engine, "Particle Global Wind : Force");
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
         float force;
-        attribute_value(attribute, &force, sizeof(force));
+        attribute_value(engine, attribute, &force, sizeof(force));
         eng_vector_t dir;
         eng_entity_orientation(engine, at, &dir, NULL, NULL, -1);
         for (size_t i = 0; i < e->particles.count; i++) {
@@ -746,7 +748,7 @@ static void manage_local_wind(nmo_engine_t *engine, eng_emitter_t *e, float dt)
     int32_t type = particle_attribute(engine, "Particle Local Wind : Force/Decay");
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
         float wind[2];
-        attribute_value(attribute, wind, sizeof(wind));
+        attribute_value(engine, attribute, wind, sizeof(wind));
         eng_vector_t dir;
         eng_entity_orientation(engine, at, &dir, NULL, NULL, -1);
         float radius = eng_entity_radius(engine, at);
@@ -769,7 +771,7 @@ static void manage_magnet(nmo_engine_t *engine, eng_emitter_t *e, float dt)
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
         float radius = eng_entity_radius(engine, at);
         float force;
-        attribute_value(attribute, &force, sizeof(force));
+        attribute_value(engine, attribute, &force, sizeof(force));
         eng_vector_t pos = eng_entity_position(engine, at, -1);
         for (size_t i = 0; i < e->particles.count; i++) {
             eng_particle_t *p = &e->particles.data[i];
@@ -799,7 +801,7 @@ static void manage_vortex(nmo_engine_t *engine, eng_emitter_t *e, float dt)
     int32_t type = particle_attribute(engine, "Particle Vortex");
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
         float angles[3];
-        attribute_value(attribute, angles, sizeof(angles));
+        attribute_value(engine, attribute, angles, sizeof(angles));
         for (size_t i = 0; i < e->particles.count; i++) {
             eng_particle_t *p = &e->particles.data[i];
             eng_vector_t local, pos = {p->pos[0], p->pos[1], p->pos[2]}, turned;
@@ -825,7 +827,7 @@ static void manage_disruption_box(nmo_engine_t *engine, eng_emitter_t *e, float 
     }
     FOR_EACH_INTERACTOR(engine, type, attribute, at) {
         float strength[3];
-        attribute_value(attribute, strength, sizeof(strength));
+        attribute_value(engine, attribute, strength, sizeof(strength));
         eng_vector_t min, max, emin, emax;
         world_box(engine, at, &min, &max);
         world_box(engine, emitter, &emin, &emax);
@@ -967,7 +969,7 @@ static void manage_projector(nmo_engine_t *engine, eng_emitter_t *e, float dt)
         eng_surface_t *surface = eng_texture_surface(engine, texture, -1);
         float size[2] = {sprite->max.x - sprite->min.x, sprite->max.y - sprite->min.y};
         float lens[3];
-        attribute_value(attribute, lens, sizeof(lens));
+        attribute_value(engine, attribute, lens, sizeof(lens));
         const float *diffuse = material->desc.diffuse;
         float half = lens[0] * 0.5f;
         float near_plane = 0.5f / tanf(half);

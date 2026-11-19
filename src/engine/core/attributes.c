@@ -285,10 +285,15 @@ eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t 
     return NULL;
 }
 
-eng_param_t *eng_attribute_parameter(const nmo_engine_t *engine, eng_attribute_t *attribute)
+const eng_param_t *eng_attribute_read_parameter(const nmo_engine_t *engine, const eng_attribute_t *attribute)
 {
     if (attribute == NULL || !attribute->has_value) return NULL;
     return attribute->parameter != 0 ? eng_live_value_parameter(engine, attribute->parameter) : &attribute->value;
+}
+
+eng_param_t *eng_attribute_parameter(const nmo_engine_t *engine, eng_attribute_t *attribute)
+{
+    return (eng_param_t *)eng_attribute_read_parameter(engine, attribute);
 }
 
 static void copy_attribute_value(nmo_engine_t *engine, size_t from)
@@ -296,7 +301,7 @@ static void copy_attribute_value(nmo_engine_t *engine, size_t from)
     eng_attribute_t *original = &engine->attributes.values.data[from];
     eng_attribute_t *copy = &engine->attributes.values.data[engine->attributes.values.count - 1u];
     eng_param_t *source = eng_attribute_parameter(engine, original);
-    if (source != NULL && copy->has_value) {
+    if (source != NULL && copy->has_value && copy->parameter == 0) {
         eng_param_copy(engine, &copy->value, source, false);
     }
     if (original->fields != NULL) {
@@ -325,14 +330,17 @@ void eng_merge_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object
  * CKBeObject::Copy at run time: `to` has `from`'s attributes, with the values
  * the engine has for them now, in place of the ones it was loaded with.
  */
-void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to)
+static bool remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, bool check_survivors);
+
+void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to,
+                          const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t copy_count)
 {
     if (from == to) {
         return;
     }
     for (size_t i = 0; i < engine->attributes.values.count;) {
         if (engine->attributes.values.data[i].object == to) {
-            nmo_engine_object_remove_attribute(engine, to, engine->attributes.values.data[i].type);
+            if (!remove_attribute(engine, &engine->attributes.values.data[i], false)) return;
         } else {
             i++;
         }
@@ -346,7 +354,14 @@ void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_
         int32_t type = original->type;
         eng_param_t *value = eng_attribute_parameter(engine, &engine->attributes.values.data[i]);
         nmo_guid_t value_type = value != NULL ? value->type : NMO_GUID_NULL;
-        if (attribute_add(engine, NULL, to, type, value_type, NULL, 0) != NMO_OK) {
+        nmo_object_id_t parameter = original->parameter;
+        for (size_t j = 0; parameter != 0 && j < copy_count; j++) {
+            if (originals[j] == parameter) {
+                parameter = copies[j];
+                break;
+            }
+        }
+        if (attribute_add(engine, NULL, to, type, value_type, NULL, parameter) != NMO_OK) {
             return;
         }
         copy_attribute_value(engine, i);
@@ -418,8 +433,8 @@ nmo_status_t nmo_engine_object_attribute_value(const nmo_engine_t *engine, nmo_o
                                                int32_t type, const void **out_data,
                                                size_t *out_size, nmo_guid_t *out_type)
 {
-    eng_param_t *value = engine != NULL
-        ? eng_attribute_parameter(engine, eng_attribute_find(engine, object, type)) : NULL;
+    const eng_param_t *value = engine != NULL
+        ? eng_attribute_read_parameter(engine, eng_attribute_find(engine, object, type)) : NULL;
     if (value == NULL) {
         return NMO_ERR_NOT_FOUND;
     }

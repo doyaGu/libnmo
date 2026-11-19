@@ -1919,18 +1919,19 @@ static int32_t lod_attribute(const nmo_engine_t *engine)
 static lod_options_t *lod_options(nmo_engine_t *engine, nmo_object_id_t entity)
 {
     eng_attribute_t *attribute = eng_attribute_find(engine, entity, lod_attribute(engine));
-    if (attribute == NULL) {
+    eng_param_t *value = eng_attribute_parameter(engine, attribute);
+    if (value == NULL) {
         return NULL;
     }
-    if (attribute->value.size < sizeof(lod_options_t) || attribute->value.data == NULL) {
+    if (value->size < sizeof(lod_options_t) || value->data == NULL) {
         /* LODOptionsParameterCreator's defaults */
         const lod_options_t initial = {0, 0.4f, 0.01f, 1.0f, 0.02f, 0.1f, 0.05f};
-        if (!eng_param_resize(&attribute->value, sizeof(lod_options_t))) {
+        if (!eng_param_resize(value, sizeof(lod_options_t))) {
             return NULL;
         }
-        memcpy(attribute->value.data, &initial, sizeof(initial));
+        memcpy(value->data, &initial, sizeof(initial));
     }
-    return (lod_options_t *)attribute->value.data;
+    return (lod_options_t *)value->data;
 }
 
 /* SetObjectLOD: the mesh of the nearest face count above the proportion (Multiple Meshes),

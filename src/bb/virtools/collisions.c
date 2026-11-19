@@ -2267,20 +2267,21 @@ static bool read_obstacle(nmo_engine_t *engine, nmo_object_id_t id, int32_t *pre
         }
         return true;
     }
-    if (!attribute->has_value || !nmo_guid_equals(attribute->value.type, CKPGUID_OBSTACLE)) {
+    const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
+    if (value == NULL || !nmo_guid_equals(value->type, CKPGUID_OBSTACLE)) {
         *precision = CKCOLLISION_BOX;
         *hierarchy = 0;
         return true;
     }
     uint32_t ids[2] = {0, 0};
-    memcpy(ids, attribute->value.data, attribute->value.size < sizeof(ids) ? attribute->value.size : sizeof(ids));
+    memcpy(ids, value->data, value->size < sizeof(ids) ? value->size : sizeof(ids));
     if (ids[0] == 0 && ids[1] == 0) { /* set at run time: the attribute's default, "2;TRUE" */
         *precision = CKCOLLISION_FACE;
         *hierarchy = 1;
         return true;
     }
     for (uint32_t i = 0; i < 2; i++) {
-        eng_struct_field(engine, id, attribute->value.data, attribute->value.size, i, fields[i]);
+        eng_struct_field(engine, id, value->data, value->size, i, fields[i]);
     }
     return true;
 }

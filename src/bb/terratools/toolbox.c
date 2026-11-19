@@ -4374,8 +4374,11 @@ static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type)
             continue;
         }
         int32_t fields[4] = {0, 0, 0, 0};
-        for (uint32_t f = 0; f < 4; f++) {
-            eng_struct_field(engine, attribute->object, attribute->value.data, attribute->value.size, f, &fields[f]);
+        const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
+        if (value != NULL) {
+            for (uint32_t f = 0; f < 4; f++) {
+                eng_struct_field(engine, attribute->object, value->data, value->size, f, &fields[f]);
+            }
         }
         stencil_caster_t *caster = &block->casters[block->caster_count];
         caster->object = attribute->object;

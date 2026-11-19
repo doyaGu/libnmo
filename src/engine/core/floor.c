@@ -86,15 +86,16 @@ bool eng_floor_read(nmo_engine_t *engine, nmo_object_id_t object, eng_floor_sett
         }
         return true;
     }
-    if (!attribute->has_value || !nmo_guid_equals(attribute->value.type, CKPGUID_FLOOR)) {
+    const eng_param_t *value = eng_attribute_read_parameter(engine, attribute);
+    if (value == NULL || !nmo_guid_equals(value->type, CKPGUID_FLOOR)) {
         return true;
     }
     /* Set at run time: CK makes the fields with the attribute's default, "0;TRUE;0;FALSE;TRUE" */
     bool made = true;
     for (uint32_t i = 0; i < 5 && made; i++) {
         uint32_t local = 0;
-        if (attribute->value.size >= 4u * (i + 1u)) {
-            memcpy(&local, attribute->value.data + 4u * i, 4);
+        if (value->size >= 4u * (i + 1u)) {
+            memcpy(&local, value->data + 4u * i, 4);
         }
         made = local == 0;
     }
@@ -104,7 +105,7 @@ bool eng_floor_read(nmo_engine_t *engine, nmo_object_id_t object, eng_floor_sett
         return true;
     }
     for (uint32_t i = 0; i < 5; i++) {
-        eng_struct_field(engine, object, attribute->value.data, attribute->value.size, i, fields[i]);
+        eng_struct_field(engine, object, value->data, value->size, i, fields[i]);
     }
     return true;
 }

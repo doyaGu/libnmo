@@ -51,6 +51,7 @@ void eng_free_attributes(nmo_engine_t *engine);
 eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t object,
                                     int32_t type);
 eng_param_t *eng_attribute_parameter(const nmo_engine_t *engine, eng_attribute_t *attribute);
+const eng_param_t *eng_attribute_read_parameter(const nmo_engine_t *engine, const eng_attribute_t *attribute);
 /* A field of a structure value (its sub-parameters' IDs, one a field, local to the module of
    `holder`): the int its parameter holds in `*out`; false when the field has no parameter */
 bool eng_struct_field(nmo_engine_t *engine, nmo_object_id_t holder, const uint8_t *data,
