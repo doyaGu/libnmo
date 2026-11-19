@@ -194,6 +194,7 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
         return NMO_ERR_NOMEM;
     }
     engine->workspace = workspace;
+    engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
     engine->operations_registry = nmo_context_get_operation_registry(ctx);
     engine->options = nmo_engine_options_default();
@@ -216,7 +217,10 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     eng_floors_init(engine);
     eng_grids_init(engine);
 
-    nmo_status_t status = eng_module_open(engine, workspace, NULL, NULL, NULL);
+    nmo_status_t status = eng_register_lifecycle_managers(engine);
+    if (status == NMO_OK) {
+        status = eng_module_open(engine, workspace, NULL, NULL, NULL);
+    }
     if (status == NMO_OK) {
         status = eng_load_range(engine, 0, 0u, 0u);
     }

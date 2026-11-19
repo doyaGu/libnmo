@@ -578,6 +578,100 @@ static void scene_transfer(CKContext *c) {
     c->GetBehaviorManager()->Execute(16); require(calls[child->GetID()] == 1, "new scene relaunch");
 }
 
+struct ManagerVisit {
+    char mark;
+    bool playing, reset;
+    float position;
+    bool operator==(const ManagerVisit &) const = default;
+};
+struct ManagerLog {
+    CK3dEntity *actor;
+    std::vector<ManagerVisit> visits;
+    void record(CKContext *context, char mark) {
+        VxVector pos;
+        actor->GetPosition(&pos);
+        visits.push_back({mark, bool(context->IsPlaying()), bool(context->IsReseted()), pos.x});
+    }
+};
+
+class LifecycleManager : public CKBaseManager {
+public:
+    LifecycleManager(CKContext *c, char mark, ManagerLog &log)
+        : CKBaseManager(c, CKGUID(0x3a7d2e88, mark), const_cast<char *>("Lifecycle Probe")),
+          context(c), mark(mark), log(log) {
+        require(c->RegisterNewManager(this) == CK_OK, "register lifecycle manager");
+    }
+    CKDWORD GetValidFunctionsMask() override {
+        return CKMANAGER_FUNC_OnCKReset | CKMANAGER_FUNC_OnCKPostReset |
+               CKMANAGER_FUNC_OnCKPause | CKMANAGER_FUNC_OnCKPlay;
+    }
+    int GetFunctionPriority(CKMANAGER_FUNCTIONS phase) override {
+        bool prefersA = phase == CKMANAGER_FUNC_OnCKReset || phase == CKMANAGER_FUNC_OnCKPause;
+        return prefersA == (mark == 'A') ? 10 : -10;
+    }
+    CKERROR OnCKReset() override { return record(); }
+    CKERROR OnCKPostReset() override { return record(); }
+    CKERROR OnCKPause() override { return record(); }
+    CKERROR OnCKPlay() override { return record(); }
+private:
+    CKERROR record() { log.record(context, mark); return CK_OK; }
+    CKContext *context;
+    char mark;
+    ManagerLog &log;
+};
+
+static CKERROR observe_manager_behavior(const CKBehaviorContext &ctx) {
+    auto message = ctx.CallbackMessage;
+    if (message == CKM_BEHAVIORRESET || message == CKM_BEHAVIORPAUSE || message == CKM_BEHAVIORRESUME)
+        static_cast<ManagerLog *>(ctx.CallbackArg)->record(ctx.Context, 's');
+    return CK_OK;
+}
+
+static void manager_lifecycle(CKContext *c) {
+    auto x = scene(c);
+    auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
+    require(actor && x.level->AddObject(actor) == CK_OK, "actor in Level");
+    VxVector position(3,0,0);
+    actor->SetPosition(&position);
+    require(x.scene->SetObjectInitialValue(actor, CKSaveObjectState(actor)), "actor initial value");
+    x.scene->SetObjectFlags(actor, static_cast<CK_SCENEOBJECT_FLAGS>(
+        CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET));
+    position.x = 7;
+    actor->SetPosition(&position);
+
+    ManagerLog log{actor, {}};
+    new LifecycleManager(c, 'A', log);
+    new LifecycleManager(c, 'B', log);
+    auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Lifecycle Observer"));
+    prototype->SetFunction(nop);
+    prototype->SetBehaviorCallbackFct(observe_manager_behavior, CKCB_BEHAVIORALL, &log);
+    auto *child = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(child && child->InitFromPrototype(prototype) == CK_OK, "initialize observer");
+    delete prototype;
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    require(root->AddSubBehavior(child) == CK_OK && actor->AddScript(root) == CK_OK, "attach observer");
+    require(c->Reset() == CK_OK && c->Play() == CK_OK, "initial reset and play");
+    require(log.visits == std::vector<ManagerVisit>{
+        {'A',0,1,7}, {'B',0,1,7}, {'s',0,1,7}, {'B',0,1,3}, {'A',0,1,3},
+        {'B',1,1,3}, {'s',1,1,3}, {'A',1,1,3}}, "startup order and state");
+
+    log.visits.clear();
+    require(c->Pause() == CK_OK && c->Pause() == CK_OK && !c->IsPlaying() &&
+            c->Play() == CK_OK && c->Play() == CK_OK, "pause and resume");
+    require(log.visits == std::vector<ManagerVisit>{
+        {'A',1,0,3}, {'s',1,0,3}, {'B',1,0,3}, {'B',1,0,3}, {'s',1,0,3}, {'A',1,0,3}},
+        "pause and resume order and state");
+
+    log.visits.clear();
+    position.x = 9;
+    actor->SetPosition(&position);
+    require(c->Reset() == CK_OK && !c->IsPlaying() && c->Play() == CK_OK, "reset and play");
+    require(log.visits == std::vector<ManagerVisit>{
+        {'A',1,0,9}, {'B',1,0,9}, {'s',0,1,9}, {'B',0,1,3}, {'A',0,1,3},
+        {'B',1,1,3}, {'s',1,1,3}, {'A',1,1,3}}, "reset order and state");
+    child->SetCallbackFunction(nullptr);
+}
+
 static void inherited_script_ic(CKContext *c) {
     auto x = scene(c);
     auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -783,6 +877,7 @@ int main() {
         {"nested_group_message", nested_group_message},
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
         {"independent_scene_transfer", independent_scene_transfer},
+        {"manager_lifecycle", manager_lifecycle},
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
         {"deletion_detach", deletion_detach},
     };

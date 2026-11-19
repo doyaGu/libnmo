@@ -64,12 +64,53 @@ bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6])
     return false;
 }
 
+static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_manager_phase_t phase)
+{
+    switch (phase) {
+    case ENG_MANAGER_RESET: return desc->reset;
+    case ENG_MANAGER_POST_RESET: return desc->post_reset;
+    case ENG_MANAGER_PAUSE: return desc->pause;
+    case ENG_MANAGER_PLAY: return desc->play;
+    default: return NULL;
+    }
+}
+
+void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
+{
+    /* CKContext builds a priority order per phase. Lifecycle dispatch is infrequent,
+       so select the next hook without allocation. Ties use registration order. */
+    size_t count = engine->managers.count;
+    size_t previous = count;
+    int previous_priority = 0;
+    for (;;) {
+        size_t next = count;
+        int next_priority = 0;
+        eng_manager_hook_t hook = NULL;
+        for (size_t i = 0; i < count; i++) {
+            const eng_manager_desc_t *desc = engine->managers.data[i].desc;
+            eng_manager_hook_t candidate = lifecycle_hook(desc, phase);
+            if (candidate == NULL) continue;
+            int priority = desc->lifecycle_priority[phase];
+            if (previous != count &&
+                (priority > previous_priority || (priority == previous_priority && i <= previous))) {
+                continue;
+            }
+            if (next == count || priority > next_priority) {
+                next = i;
+                next_priority = priority;
+                hook = candidate;
+            }
+        }
+        if (next == count) return;
+        previous = next;
+        previous_priority = next_priority;
+        hook(engine, engine->managers.data[next].state);
+    }
+}
+
 void eng_managers_reset(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->managers.count; i++) {
-        const eng_manager_t *manager = &engine->managers.data[i];
-        if (manager->desc->reset != NULL) manager->desc->reset(engine,manager->state);
-    }
+    eng_managers_lifecycle(engine, ENG_MANAGER_RESET);
 }
 
 void eng_managers_pre_process(nmo_engine_t *engine)

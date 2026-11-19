@@ -191,9 +191,8 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
             eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_LOAD);
         }
     }
-    eng_reset_messages(engine); /* CKMessageManager::OnCKReset */
     eng_managers_reset(engine);
-    eng_midi_reset(engine); /* MidiManager::OnCKReset */
+    engine->reset_pending = true;
     eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
 
     /*
@@ -270,9 +269,10 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     engine->scene_entry_count = scene_count;
     eng_sort_listed(engine);
     eng_warn_new_scene(engine);
+    eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
     engine->playing = true;
-    eng_midi_play(engine); /* MidiManager::OnCKPlay */
-    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESUME);
+    eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
+    engine->reset_pending = false;
     return NMO_OK;
 }
 

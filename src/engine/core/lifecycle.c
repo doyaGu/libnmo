@@ -16,6 +16,46 @@ void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
     }
 }
 
+static void core_reset(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    /* CKObjectManager, CKMessageManager and CKTimeManager all reset before
+       the context clears its playing flag and sends CKM_BEHAVIORRESET. */
+    nmo_object_id_t *dynamic = engine->dynamic.objects.data;
+    size_t count = engine->dynamic.objects.count;
+    engine->dynamic.objects.data = NULL;
+    engine->dynamic.objects.count = engine->dynamic.objects.capacity = 0;
+    if (count > 0) eng_destroy_objects(engine, dynamic, (int32_t)count, NULL);
+    free(dynamic);
+    eng_reset_messages(engine);
+    eng_midi_reset(engine);
+    engine->time = 0;
+}
+
+static void core_pause(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_PAUSE);
+}
+
+static void core_play(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    eng_midi_play(engine);
+    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESUME);
+}
+
+nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine)
+{
+    static const eng_manager_desc_t desc = {
+        .name = "Core lifecycle",
+        .reset = core_reset,
+        .pause = core_pause,
+        .play = core_play,
+    };
+    return eng_add_manager(engine, &desc, NULL);
+}
+
 bool nmo_engine_is_playing(const nmo_engine_t *engine)
 {
     return engine != NULL && engine->started && engine->playing;
@@ -26,7 +66,7 @@ nmo_status_t nmo_engine_pause(nmo_engine_t *engine)
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!engine->started || engine->resetting) return NMO_ERR_INVALID_STATE;
     if (engine->playing) {
-        eng_lifecycle_notify(engine, NMO_ENGINE_MSG_PAUSE);
+        eng_managers_lifecycle(engine, ENG_MANAGER_PAUSE);
         engine->playing = false;
     }
     return NMO_OK;
@@ -39,8 +79,7 @@ nmo_status_t nmo_engine_play(nmo_engine_t *engine)
     if (!engine->playing) {
         if (engine->reset_pending) eng_activate_level_scripts(engine);
         engine->playing = true;
-        eng_midi_play(engine);
-        eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESUME);
+        eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
         engine->reset_pending = false;
     }
     return NMO_OK;
@@ -81,21 +120,13 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
     if (!engine->has_level_scene) return NMO_ERR_NOT_SUPPORTED;
 
     engine->resetting = true;
-    nmo_object_id_t *dynamic = engine->dynamic.objects.data;
-    size_t count = engine->dynamic.objects.count;
-    engine->dynamic.objects.data = NULL;
-    engine->dynamic.objects.count = engine->dynamic.objects.capacity = 0;
-    if (count > 0) eng_destroy_objects(engine, dynamic, (int32_t)count, NULL);
-    free(dynamic);
-    eng_reset_messages(engine);
     eng_managers_reset(engine);
-    eng_midi_reset(engine);
-    engine->time = 0;
     engine->playing = false;
     engine->reset_pending = true;
     eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
     eng_reset_level_objects(engine);
     eng_reset_level_scene(engine);
+    eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
     engine->resetting = false;
     return NMO_OK;
 }

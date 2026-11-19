@@ -102,6 +102,120 @@ static int count_scene_activation(nmo_engine_block_t *block, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
+typedef struct lifecycle_entry {
+    char mark;
+    bool playing, reset;
+    float position;
+} lifecycle_entry_t;
+
+typedef struct lifecycle_log {
+    nmo_object_id_t owner;
+    lifecycle_entry_t entries[32];
+    size_t count;
+} lifecycle_log_t;
+
+typedef struct lifecycle_state {
+    lifecycle_log_t *log;
+    char mark;
+} lifecycle_state_t;
+
+static void record_lifecycle(nmo_engine_t *engine, lifecycle_log_t *log, char mark)
+{
+    float matrix[16];
+    ASSERT_TRUE(log->count < sizeof(log->entries) / sizeof(*log->entries));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(engine, log->owner, matrix));
+    log->entries[log->count++] = (lifecycle_entry_t){
+        mark, nmo_engine_is_playing(engine), engine->reset_pending, matrix[12],
+    };
+}
+
+static void record_manager(nmo_engine_t *engine, void *state)
+{
+    lifecycle_state_t *observer = state;
+    record_lifecycle(engine, observer->log, observer->mark);
+}
+
+static int record_behavior_lifecycle(nmo_engine_block_t *b, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_RESET || message == NMO_ENGINE_MSG_PAUSE || message == NMO_ENGINE_MSG_RESUME) {
+        record_lifecycle(b->engine, nmo_engine_block_user_data(b), 's');
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+static void expect_lifecycle(const lifecycle_log_t *log, const char *marks,
+                             const bool *playing, const bool *reset, const float *pos)
+{
+    ASSERT_EQ(strlen(marks), log->count);
+    for (size_t i = 0; i < log->count; i++) {
+        ASSERT_EQ(marks[i], log->entries[i].mark);
+        ASSERT_EQ(playing[i], log->entries[i].playing);
+        ASSERT_EQ(reset[i], log->entries[i].reset);
+        ASSERT_FLOAT_EQ(pos[i], log->entries[i].position, 0);
+    }
+}
+
+TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities)
+{
+    static const eng_manager_desc_t manager_a = {
+        .name = "Lifecycle A", .state_size = sizeof(lifecycle_state_t),
+        .reset = record_manager, .post_reset = record_manager,
+        .pause = record_manager, .play = record_manager,
+        .lifecycle_priority = {10, -10, 10, -10},
+    };
+    static const eng_manager_desc_t manager_b = {
+        .name = "Lifecycle B", .state_size = sizeof(lifecycle_state_t),
+        .reset = record_manager, .post_reset = record_manager,
+        .pause = record_manager, .play = record_manager,
+        .lifecycle_priority = {-10, 10, -10, 10},
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    nmo_object_id_t child = fixture_block(&f, guid, "Lifecycle");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, child, 0), 0);
+    place(&f, f.owner_id, 7, 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[2] = {NULL, NULL};
+    save_entity_ic(&f, f.owner_id, 3, 0, true, &ics[0]);
+    install_scene_with_flags(&f, ids, ics, 2, NULL,
+                             CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET);
+    lifecycle_log_t log = {.owner = f.owner_id};
+    fixture_commit(&f, NULL);
+    nmo_engine_block_desc_t block = {guid, "Lifecycle", finish_function, record_behavior_lifecycle, &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &block));
+    void *a = NULL, *b = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &manager_a, &a));
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &manager_b, &b));
+    *(lifecycle_state_t *)a = (lifecycle_state_t){&log, 'A'};
+    *(lifecycle_state_t *)b = (lifecycle_state_t){&log, 'B'};
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    expect_lifecycle(&log, "ABsBABsA", (bool[]){0,0,0,0,0,1,1,1},
+                     (bool[]){1,1,1,1,1,1,1,1}, (float[]){7,7,7,3,3,3,3,3});
+
+    log.count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    expect_lifecycle(&log, "AsBBsA", (bool[]){1,1,1,1,1,1},
+                     (bool[]){0,0,0,0,0,0}, (float[]){3,3,3,3,3,3});
+
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, matrix));
+    matrix[12] = 9;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, matrix, true));
+    log.count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    expect_lifecycle(&log, "ABsBABsA", (bool[]){1,1,0,0,0,1,1,1},
+                     (bool[]){0,0,1,1,1,1,1,1}, (float[]){9,9,9,3,3,3,3,3});
+    fixture_end(&f);
+}
+
 TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation)
 {
     engine_fixture_t f;
@@ -886,6 +1000,7 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
+    REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);

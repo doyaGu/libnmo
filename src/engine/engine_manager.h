@@ -4,8 +4,7 @@
  *        state each keeps and the points of a frame the engine calls it at.
  *
  * The engine's core never names a pack: a pack adds its managers when it is
- * registered, and the core calls them through these hooks, in the order
- * they were added.
+ * registered, and the core calls them through these hooks.
  */
 
 #ifndef NMO_ENGINE_MANAGER_H
@@ -33,6 +32,16 @@ typedef struct eng_render_args {
     bool pass;             /* drawing a render pass: the temporary callbacks stay for the frame */
 } eng_render_args_t;
 
+typedef enum eng_manager_phase {
+    ENG_MANAGER_RESET,
+    ENG_MANAGER_POST_RESET,
+    ENG_MANAGER_PAUSE,
+    ENG_MANAGER_PLAY,
+    ENG_MANAGER_PHASE_COUNT
+} eng_manager_phase_t;
+
+typedef void (*eng_manager_hook_t)(nmo_engine_t *engine, void *state);
+
 typedef struct eng_manager_desc {
     const char *name;
     size_t state_size; /* the zeroed state the engine keeps for it */
@@ -45,7 +54,13 @@ typedef struct eng_manager_desc {
     void (*render)(nmo_engine_t *engine, void *state, eng_render_stage_t stage,
                    const eng_render_args_t *args);
     /* CKBaseManager::OnCKReset, before the behaviors' reset callbacks. */
-    void (*reset)(nmo_engine_t *engine, void *state);
+    eng_manager_hook_t reset;
+    /* CKBaseManager::OnCKPostReset, after the scene restores initial values. */
+    eng_manager_hook_t post_reset;
+    eng_manager_hook_t pause;
+    eng_manager_hook_t play;
+    /* CKBaseManager::GetFunctionPriority for each lifecycle hook. Higher runs first. */
+    int lifecycle_priority[ENG_MANAGER_PHASE_COUNT];
     /* The font manager's (CKFontManager::GetFont(font)->m_FontCoordinates): font `font`'s 256
        characters as ustart, vstart, uwidth, uprewidth, upostwidth, vwidth; false for no font
        made. Only the font manager has it. */
@@ -65,6 +80,7 @@ void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *de
 /* core/manager.c: the hooks, for the core */
 void eng_managers_pre_process(nmo_engine_t *engine);
 void eng_managers_reset(nmo_engine_t *engine);
+void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
 void eng_managers_post_process(nmo_engine_t *engine);
 void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args);
 /* A font's character coordinates from the manager that has them, for the packs that cannot
@@ -72,5 +88,8 @@ void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const e
 bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6]);
 /* Destroy the managers, the last added first */
 void eng_free_managers(nmo_engine_t *engine);
+
+/* core/lifecycle.c: engine-owned lifecycle hooks. */
+nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine);
 
 #endif /* NMO_ENGINE_MANAGER_H */
