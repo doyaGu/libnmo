@@ -66,8 +66,9 @@ static void virtual_gamepad_reconnect(CKContext *context) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4) return 2;
-    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+    const bool system_audio = argc == 5 && std::strcmp(argv[4], "--system-audio") == 0;
+    if (argc != 4 && !system_audio) return 2;
+    if (!system_audio) SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
     CKContext *first = nullptr;
     CKContext *second = nullptr;
     CKContext *reloaded = nullptr;
@@ -76,7 +77,7 @@ int main(int argc, char **argv) {
     try {
         require(CKCreateContext(&first, nullptr, 0, 0) == CK_OK, "create context before loading");
         auto *plugins = CKGetPluginManager();
-        for (int i = 1; i < argc; i++) {
+        for (int i = 1; i < 4; i++) {
             if (plugins->RegisterPlugin(argv[i]) != CK_OK) throw std::runtime_error(argv[i]);
             require(plugins->RegisterPlugin(argv[i]) == CKERR_ALREADYPRESENT, "duplicate path is not loaded twice");
         }
@@ -93,6 +94,14 @@ int main(int argc, char **argv) {
         require(first->Play() == CK_OK && first->Process() == CK_OK && saw(first, "AuditPlugin.Frame") &&
                 !saw(second, "AuditPlugin.Frame"), "frame callback stays in its context");
         virtual_gamepad_reconnect(first);
+
+        auto *audio = static_cast<CKSoundManager *>(first->GetManagerByGuid(SOUND_MANAGER_GUID));
+        require(audio->IsInitialized(), "loaded sound manager has playback");
+        first->ActivateManager(audio, FALSE);
+        require(!audio->IsInitialized(), "deactivation closes the logical playback device");
+        first->ActivateManager(audio, TRUE);
+        require(audio->IsInitialized(), "reactivation opens playback again");
+        std::printf("PASS native playback reopens (%s)\n", SDL_GetCurrentAudioDriver());
 
         int index = -1;
         require(plugins->GetPluginDllInfo(argv[1], &index) && index >= 0, "find the external plugin");

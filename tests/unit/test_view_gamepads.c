@@ -1,5 +1,8 @@
 #include "engine_fixture.h"
 #include "../../src/view/view_gamepads.h"
+#include "../../src/view/view_audio.h"
+
+#include <stdlib.h>
 
 static SDL_JoystickID attach_pad(const char *name)
 {
@@ -75,6 +78,31 @@ TEST(view_gamepads, unplug_compacts_slots_and_reconnect_publishes_fresh_state)
     fixture_end(&f);
 }
 
+TEST(view_audio, removed_playback_reopens_with_the_requested_gain)
+{
+    if (getenv("NMO_AUDIT_SYSTEM_AUDIO") == NULL) {
+        ASSERT_TRUE(SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE));
+    }
+    view_audio_t *audio = view_audio_open();
+    ASSERT_NOT_NULL(audio);
+    SDL_AudioDeviceID first = view_audio_device_id(audio);
+    ASSERT_TRUE(first != 0);
+    view_audio_set_gain(audio, 0.25f);
+    SDL_AudioDeviceEvent event = {.type = SDL_EVENT_AUDIO_DEVICE_REMOVED, .which = first, .recording = true};
+    view_audio_device_event(audio, &event);
+    ASSERT_EQ(first, view_audio_device_id(audio));
+    event.recording = false;
+    view_audio_device_event(audio, &event);
+    SDL_AudioDeviceID recovered = view_audio_device_id(audio);
+    ASSERT_TRUE(recovered != 0 && recovered != first);
+    ASSERT_FLOAT_EQ(0.25f, SDL_GetAudioDeviceGain(recovered), 1e-5f);
+    event.type = SDL_EVENT_AUDIO_DEVICE_ADDED;
+    view_audio_device_event(audio, &event);
+    ASSERT_EQ(recovered, view_audio_device_id(audio));
+    view_audio_close(audio);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(view_gamepads, unplug_compacts_slots_and_reconnect_publishes_fresh_state);
+REGISTER_TEST(view_audio, removed_playback_reopens_with_the_requested_gain);
 TEST_MAIN_END()

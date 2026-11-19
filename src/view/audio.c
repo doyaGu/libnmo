@@ -37,11 +37,26 @@ typedef struct audio_voice {
 
 struct view_audio {
     SDL_AudioDeviceID device;
+    float gain;
     audio_wave_t **waves; /* each apart: voices keep pointers to them */
     size_t wave_count;
     audio_voice_t *voices;
     size_t voice_count, voice_capacity;
 };
+
+static void audio_open_default(view_audio_t *audio)
+{
+    audio->device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
+    if (audio->device != 0) SDL_SetAudioDeviceGain(audio->device, audio->gain);
+}
+
+static void audio_close_device(view_audio_t *audio)
+{
+    for (size_t i = 0; i < audio->voice_count; i++) SDL_DestroyAudioStream(audio->voices[i].stream);
+    audio->voice_count = 0;
+    if (audio->device != 0) SDL_CloseAudioDevice(audio->device);
+    audio->device = 0;
+}
 
 view_audio_t *view_audio_open(void)
 {
@@ -53,12 +68,8 @@ view_audio_t *view_audio_open(void)
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return NULL;
     }
-    audio->device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
-    if (audio->device == 0) {
-        free(audio);
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        return NULL;
-    }
+    audio->gain = 1.0f;
+    audio_open_default(audio);
     return audio;
 }
 
@@ -67,9 +78,7 @@ void view_audio_close(view_audio_t *audio)
     if (audio == NULL) {
         return;
     }
-    for (size_t i = 0; i < audio->voice_count; i++) {
-        SDL_DestroyAudioStream(audio->voices[i].stream);
-    }
+    audio_close_device(audio);
     free(audio->voices);
     for (size_t i = 0; i < audio->wave_count; i++) {
         free(audio->waves[i]->name);
@@ -77,15 +86,31 @@ void view_audio_close(view_audio_t *audio)
         free(audio->waves[i]);
     }
     free(audio->waves);
-    SDL_CloseAudioDevice(audio->device);
     free(audio);
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
+}
+
+SDL_AudioDeviceID view_audio_device_id(const view_audio_t *audio)
+{
+    return audio != NULL ? audio->device : 0;
+}
+
+void view_audio_device_event(view_audio_t *audio, const SDL_AudioDeviceEvent *event)
+{
+    if (audio == NULL || event->recording) return;
+    if (event->type == SDL_EVENT_AUDIO_DEVICE_REMOVED && audio->device != 0 && event->which == audio->device) {
+        audio_close_device(audio);
+        audio_open_default(audio);
+    } else if (event->type == SDL_EVENT_AUDIO_DEVICE_ADDED && audio->device == 0) {
+        audio_open_default(audio);
+    }
 }
 
 void view_audio_set_gain(view_audio_t *audio, float gain)
 {
     if (audio != NULL) {
-        SDL_SetAudioDeviceGain(audio->device, gain < 0.0f ? 0.0f : gain);
+        audio->gain = gain < 0.0f ? 0.0f : gain;
+        if (audio->device != 0) SDL_SetAudioDeviceGain(audio->device, audio->gain);
     }
 }
 
@@ -221,7 +246,7 @@ static void audio_feed(audio_voice_t *voice, const nmo_engine_voice_t *source)
 
 void view_audio_play(view_audio_t *audio, nmo_engine_t *engine)
 {
-    if (audio == NULL) {
+    if (view_audio_device_id(audio) == 0) {
         return;
     }
     for (size_t i = 0; i < audio->voice_count; i++) {

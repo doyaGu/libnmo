@@ -155,6 +155,10 @@ bool nmo_view_poll(nmo_view_t *view)
         case SDL_EVENT_GAMEPAD_REMOVED:
             refresh_gamepads = true;
             break;
+        case SDL_EVENT_AUDIO_DEVICE_ADDED:
+        case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+            view_audio_device_event(view->audio, &event.adevice);
+            break;
         default:
             break;
         }
