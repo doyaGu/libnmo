@@ -41,6 +41,7 @@ struct nmo_engine {
        engine was made for): made when first needed, gone with the engine */
     nmo_arena_t *arena;
     nmo_type_registry_t *types;
+    nmo_allocator_t *deletion_allocator;
     nmo_type_retirement_listener_t type_retirement;
     nmo_operation_registry_t *operations_registry;
     ENG_VEC(eng_op_lookup_t) op_lookups;

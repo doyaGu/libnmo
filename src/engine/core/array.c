@@ -299,8 +299,28 @@ void eng_array_release(eng_array_t *array)
     array->row_capacity = 0;
 }
 
-void eng_retire_array(nmo_engine_t *engine, eng_array_t *array)
+static bool reserve_array_retirements(nmo_engine_t *engine, const eng_array_t *array,
+                                      int32_t row, int32_t column)
 {
+    if (!engine->dynamic.defer || engine->param_delete_hooks.count == 0) return true;
+    size_t first_row = row >= 0 ? (size_t)row : 0;
+    size_t last_row = row >= 0 ? first_row + 1 : array->row_count;
+    size_t first_column = column >= 0 ? (size_t)column : 0;
+    size_t last_column = column >= 0 ? first_column + 1 : array->column_count;
+    size_t count = 0;
+    for (size_t c = first_column; c < last_column; c++) {
+        if (array->columns[c].type != CKARRAYTYPE_PARAMETER) continue;
+        for (size_t r = first_row; r < last_row; r++) {
+            const eng_cell_t *cell = eng_array_cell(array, r, c);
+            if (cell->parameter == 0 && eng_defer_parameter_retirement(engine, cell->param_type, true)) count++;
+        }
+    }
+    return eng_reserve_parameter_retirements(engine, count);
+}
+
+bool eng_retire_array(nmo_engine_t *engine, eng_array_t *array)
+{
+    if (!reserve_array_retirements(engine, array, -1, -1)) return false;
     for (size_t r = 0; r < array->row_count; r++) {
         for (uint32_t c = 0; c < array->column_count; c++) {
             eng_cell_retire(engine, &array->columns[c], eng_array_cell(array, r, c));
@@ -308,6 +328,7 @@ void eng_retire_array(nmo_engine_t *engine, eng_array_t *array)
     }
     array->row_count = 0;
     eng_array_release(array);
+    return true;
 }
 
 void eng_notify_array_deletions(nmo_engine_t *engine)
@@ -342,7 +363,10 @@ void eng_copy_array(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t 
     if (!eng_array_clone(engine, &copy, source)) {
         return;
     }
-    eng_retire_array(engine, dest);
+    if (!eng_retire_array(engine, dest)) {
+        eng_array_release(&copy);
+        return;
+    }
     copy.id = dest->id;
     *dest = copy;
 }
@@ -760,6 +784,7 @@ nmo_status_t nmo_engine_array_remove_row(nmo_engine_t *engine, nmo_object_id_t a
     if (row < 0 || (size_t)row >= array->row_count) {
         return NMO_ERR_OUT_OF_BOUNDS;
     }
+    if (!reserve_array_retirements(engine, array, row, -1)) return NMO_ERR_NOMEM;
     for (uint32_t c = 0; c < array->column_count; c++) {
         eng_cell_retire(engine, &array->columns[c], eng_array_cell(array, (size_t)row, c));
     }
@@ -777,6 +802,7 @@ nmo_status_t nmo_engine_array_clear(nmo_engine_t *engine, nmo_object_id_t array_
     if (array == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
+    if (!reserve_array_retirements(engine, array, -1, -1)) return NMO_ERR_NOMEM;
     size_t count = array->row_count * array->column_count;
     array->row_count = 0;
     for (size_t c = 0; c < count; c++) {
@@ -1331,6 +1357,7 @@ fail:
 static bool eng_array_relayout(nmo_engine_t *engine, eng_array_t *array, eng_column_t *columns,
                                uint32_t column_count, const int32_t *map, int32_t removed)
 {
+    if (removed >= 0 && !reserve_array_retirements(engine, array, -1, removed)) return false;
     size_t rows = array->row_count > array->row_capacity ? array->row_count : array->row_capacity;
     eng_cell_t *cells = NULL;
     if (column_count > 0 && rows > 0) {
@@ -1420,11 +1447,6 @@ nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_
     if (column < 0 || (uint32_t)column >= array->column_count) {
         return NMO_ERR_OUT_OF_BOUNDS;
     }
-    if (array->sorted && array->sort_column == column) {
-        array->sorted = false;
-    } else if (array->sorted && array->sort_column > column) {
-        array->sort_column--;
-    }
     uint32_t count = array->column_count - 1u;
     eng_column_t *columns = count > 0 ? (eng_column_t *)calloc(count, sizeof(eng_column_t)) : NULL;
     int32_t *map = count > 0 ? (int32_t *)malloc(count * sizeof(int32_t)) : NULL;
@@ -1446,6 +1468,11 @@ nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_
         return NMO_ERR_NOMEM;
     }
     free(removed_name);
+    if (array->sorted && array->sort_column == column) {
+        array->sorted = false;
+    } else if (array->sorted && array->sort_column > column) {
+        array->sort_column--;
+    }
     /* The key column follows its column; removing the key column leaves the index */
     if (array->key_column > column) {
         array->key_column--;

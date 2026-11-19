@@ -165,14 +165,41 @@ void eng_notify_value_delete(nmo_engine_t *engine, nmo_guid_t type, uint8_t *dat
     }
 }
 
+bool eng_defer_parameter_retirement(nmo_engine_t *engine, nmo_guid_t type, bool temporary)
+{
+    if (!engine->dynamic.defer) return false;
+    const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
+    return hooks != NULL && (hooks->delete_value != NULL || (temporary && hooks->check_references != NULL));
+}
+
+bool eng_reserve_parameter_retirements(nmo_engine_t *engine, size_t additional)
+{
+    if (additional == 0) return true;
+    eng_dynamic_t *dynamic = &engine->dynamic;
+    if (additional > SIZE_MAX / sizeof(*dynamic->retired_values.data) - dynamic->retired_values.count) return false;
+    size_t needed = dynamic->retired_values.count + additional;
+    if (needed <= dynamic->retired_values.capacity) return true;
+    size_t capacity = needed < 16 ? 16 : needed;
+    if (dynamic->retired_values.capacity <= SIZE_MAX / sizeof(*dynamic->retired_values.data) / 2u &&
+        capacity < dynamic->retired_values.capacity * 2u) capacity = dynamic->retired_values.capacity * 2u;
+    eng_retired_parameter_value_t *data = nmo_alloc(engine->deletion_allocator,
+        capacity * sizeof(*data), _Alignof(eng_retired_parameter_value_t));
+    if (data == NULL) return false;
+    if (dynamic->retired_values.count != 0) {
+        memcpy(data, dynamic->retired_values.data, dynamic->retired_values.count * sizeof(*data));
+    }
+    nmo_free(engine->deletion_allocator, dynamic->retired_values.data);
+    dynamic->retired_values.data = data;
+    dynamic->retired_values.capacity = capacity;
+    return true;
+}
+
 void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size,
                                   bool temporary)
 {
-    const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
-    eng_retired_parameter_value_t *retired = NULL;
-    if (hooks != NULL && (hooks->delete_value != NULL || (temporary && hooks->check_references != NULL)) &&
-        engine->dynamic.defer && ENG_VEC_PUSH(engine->dynamic.retired_values, retired)) {
-        *retired = (eng_retired_parameter_value_t){type, data, size, temporary};
+    if (eng_defer_parameter_retirement(engine, type, temporary)) {
+        size_t index = engine->dynamic.retired_values.count++;
+        engine->dynamic.retired_values.data[index] = (eng_retired_parameter_value_t){type, data, size, temporary};
         return;
     }
     eng_notify_value_delete(engine, type, data, size);

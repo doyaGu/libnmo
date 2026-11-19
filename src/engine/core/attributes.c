@@ -462,9 +462,14 @@ bool nmo_engine_object_set_attribute(nmo_engine_t *engine, nmo_object_id_t objec
     return attribute_add(engine, NULL, object, type, desc->parameter_type, NULL, 0) == NMO_OK;
 }
 
-static void remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, bool check_survivors)
+static bool remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, bool check_survivors)
 {
     eng_attribute_t removed = *attribute;
+    if (removed.has_value && removed.parameter == 0 &&
+        eng_defer_parameter_retirement(engine, removed.value.type, false) &&
+        !eng_reserve_parameter_retirements(engine, 1)) return false;
+    bool queued = check_survivors && removed.parameter != 0 && eng_should_defer_deletion(engine);
+    if (queued && eng_destroy_objects(engine, &removed.parameter, 1, NULL) != NMO_OK) return false;
     size_t index = (size_t)(attribute - engine->attributes.values.data);
     memmove(attribute, attribute + 1,
             (engine->attributes.values.count - index - 1u) * sizeof(eng_attribute_t));
@@ -474,11 +479,12 @@ static void remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
                                      false);
     }
     free(removed.fields);
-    if (check_survivors && removed.parameter != 0) {
+    if (check_survivors && removed.parameter != 0 && !queued) {
         eng_destroy_objects(engine, &removed.parameter, 1, NULL);
-    } else if (removed.has_value && check_survivors) {
+    } else if (check_survivors && removed.has_value && removed.parameter == 0) {
         eng_check_after_attribute_deletion(engine);
     }
+    return true;
 }
 
 bool nmo_engine_object_remove_attribute(nmo_engine_t *engine, nmo_object_id_t object,
@@ -486,8 +492,7 @@ bool nmo_engine_object_remove_attribute(nmo_engine_t *engine, nmo_object_id_t ob
 {
     eng_attribute_t *attribute = engine != NULL ? eng_attribute_find(engine, object, type) : NULL;
     if (attribute == NULL) return false;
-    remove_attribute(engine, attribute, true);
-    return true;
+    return remove_attribute(engine, attribute, true);
 }
 
 void eng_retire_object_attributes(nmo_engine_t *engine, nmo_object_id_t object)

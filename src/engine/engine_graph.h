@@ -197,6 +197,8 @@ void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_dat
 void eng_check_parameter_value(nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type,
                                 const nmo_type_descriptor_t *desc, uint8_t *data, size_t size);
 void eng_notify_value_delete(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size);
+bool eng_defer_parameter_retirement(nmo_engine_t *engine, nmo_guid_t type, bool temporary);
+bool eng_reserve_parameter_retirements(nmo_engine_t *engine, size_t additional);
 void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size,
                                   bool temporary);
 void eng_finish_parameter_storage_deletions(nmo_engine_t *engine);

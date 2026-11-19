@@ -1098,6 +1098,127 @@ typedef struct projected_hook_log {
     bool mixed_delete_observed_check;
 } projected_hook_log_t;
 
+typedef struct delete_queue_allocator {
+    nmo_allocator_t system;
+    bool armed;
+    unsigned allocations_before_failure;
+    unsigned failures;
+} delete_queue_allocator_t;
+
+static void *allocate_for_delete_test(void *user, size_t size, size_t alignment)
+{
+    delete_queue_allocator_t *allocator = user;
+    if (allocator->armed) {
+        if (allocator->allocations_before_failure == 0) {
+            allocator->failures++;
+            return NULL;
+        }
+        allocator->allocations_before_failure--;
+    }
+    return nmo_alloc(&allocator->system, size, alignment);
+}
+
+static void free_for_delete_test(void *user, void *ptr)
+{
+    delete_queue_allocator_t *allocator = user;
+    nmo_free(&allocator->system, ptr);
+}
+
+typedef struct failing_row_delete {
+    delete_queue_allocator_t *allocator;
+    nmo_object_id_t array;
+    nmo_object_id_t target;
+    nmo_status_t result;
+    unsigned callbacks;
+    unsigned callbacks_inside;
+    bool inject_failure;
+} failing_row_delete_t;
+
+static int remove_row_with_failed_queue(nmo_engine_block_t *block)
+{
+    failing_row_delete_t *log = nmo_engine_block_user_data(block);
+    log->allocator->armed = log->inject_failure;
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    if (log->target != 0) {
+        eng_dependencies_t dependencies;
+        eng_default_copy_dependencies(&dependencies);
+        log->result = eng_destroy_objects(engine, &log->target, 1, &dependencies);
+    } else {
+        log->result = nmo_engine_array_remove_row(engine, log->array, 0);
+    }
+    log->allocator->armed = false;
+    log->callbacks_inside = log->callbacks;
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+static void log_failed_row_callback(const nmo_engine_t *engine, nmo_object_id_t id,
+                                    void *data, size_t size, void *user)
+{
+    (void)engine; (void)id; (void)data; (void)size;
+    failing_row_delete_t *log = user;
+    log->callbacks++;
+}
+
+TEST(engine_copy, a_failed_retirement_reservation_keeps_the_cell_for_a_later_frame)
+{
+    delete_queue_allocator_t heap = {.system = nmo_allocator_default()};
+    const nmo_allocator_t allocator = {.alloc = allocate_for_delete_test, .free = free_for_delete_test,
+                                       .user_data = &heap};
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    f.script_id = fixture_add_script(&f, "Retry", &f.script_in);
+    ASSERT_TRUE(f.script_id != 0);
+    failing_row_delete_t log = {.allocator = &heap, .inject_failure = true,
+        .array = fixture_create(&f, NMO_CID_DATAARRAY, "Retry Array")};
+    nmo_object_id_t victim = fixture_create(&f, NMO_CID_GROUP, "Retry Object");
+    ASSERT_TRUE(log.array != 0 && victim != 0);
+    fixture_begin_edit(&f);
+    nmo_object_id_t remove = fixture_block(&f, GUID_NOP, "Remove Row");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, remove, 0), 0);
+    fixture_commit(&f, NULL);
+    const nmo_engine_param_delete_hooks_t hooks = {
+        .type = CKPGUID_INT, .delete_value = log_failed_row_callback, .user_data = &log};
+    const nmo_engine_block_desc_t block = {.guid = GUID_NOP, .name = "Remove Row",
+        .function = remove_row_with_failed_queue, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &block));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, log.array, -1, CKARRAYTYPE_PARAMETER, CKPGUID_INT));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, log.array, -1, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_ERR_NOMEM, log.result);
+    ASSERT_EQ(1u, heap.failures);
+    ASSERT_EQ(0u, log.callbacks);
+    ASSERT_EQ(1, nmo_engine_array_row_count(f.engine, log.array));
+
+    log.inject_failure = false;
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, log.result);
+    ASSERT_EQ(0u, log.callbacks_inside);
+    ASSERT_EQ(1u, log.callbacks);
+    ASSERT_EQ(0, nmo_engine_array_row_count(f.engine, log.array));
+
+    log.target = victim;
+    log.inject_failure = true;
+    for (unsigned allocation = 0; allocation < 2; allocation++) {
+        heap.allocations_before_failure = allocation;
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(NMO_ERR_NOMEM, log.result);
+        ASSERT_EQ(NMO_CID_GROUP, nmo_engine_object_class(f.engine, victim));
+    }
+    ASSERT_EQ(3u, heap.failures);
+    log.inject_failure = false;
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, log.result);
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, victim));
+    fixture_end(&f);
+    ASSERT_EQ(1u, log.callbacks);
+}
+
 static void check_projected_value(const nmo_engine_t *engine, nmo_object_id_t id,
                                     void *data, size_t size, void *user_data)
 {
@@ -1374,6 +1495,7 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
 #endif
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, a_failed_retirement_reservation_keeps_the_cell_for_a_later_frame);
 REGISTER_TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cells);
 #ifdef NMO_TEST_PARAM_PLUGIN
 REGISTER_TEST(engine_copy, unloading_a_base_plugin_retires_other_plugins_derived_parameters);

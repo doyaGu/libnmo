@@ -58,7 +58,7 @@ bool eng_array_clone(const nmo_engine_t *engine, eng_array_t *dest, const eng_ar
 nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *module,
                                    nmo_object_id_t id, const nmo_dataarray_state_t *state,
                                    eng_array_t *array);
-void eng_retire_array(nmo_engine_t *engine, eng_array_t *array);
+bool eng_retire_array(nmo_engine_t *engine, eng_array_t *array);
 void eng_notify_array_deletions(nmo_engine_t *engine);
 void eng_array_release(eng_array_t *array);
 nmo_status_t eng_load_groups(nmo_engine_t *engine, const eng_range_t *range);

@@ -156,16 +156,21 @@ static inline void fixture_install_behavior_budget(engine_fixture_t *f, int32_t 
 }
 
 /* Context, session and owner; add scripts, then fixture_begin_edit(). */
-static inline void fixture_begin_document(engine_fixture_t *f)
+static inline void fixture_begin_document_with_allocator(engine_fixture_t *f, const nmo_allocator_t *allocator)
 {
     memset(f, 0, sizeof(*f));
-    f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
+    f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR, .allocator = allocator});
     ASSERT_NOT_NULL(f->ctx);
     f->session = nmo_session_create(f->ctx);
     ASSERT_NOT_NULL(f->session);
     f->repo = nmo_session_get_repository(f->session);
     f->owner_id = fixture_create(f, NMO_CID_3DENTITY, "Owner");
     ASSERT_TRUE(f->owner_id != 0);
+}
+
+static inline void fixture_begin_document(engine_fixture_t *f)
+{
+    fixture_begin_document_with_allocator(f, NULL);
 }
 
 static inline void fixture_begin_edit(engine_fixture_t *f)

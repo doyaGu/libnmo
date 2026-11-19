@@ -86,9 +86,10 @@ typedef struct eng_dependencies {
 } eng_dependencies_t;
 
 typedef struct eng_delete_request {
-    nmo_object_id_t *ids;
+    struct eng_delete_request *next;
     int32_t count;
     eng_dependencies_t *deps; /* NULL selects the delete defaults */
+    nmo_object_id_t ids[];
 } eng_delete_request_t;
 
 typedef struct eng_retired_parameter_value {
@@ -108,7 +109,8 @@ typedef struct eng_dynamic {
     bool defer;
     bool preparing_delete;
     bool removed_attribute_parameter;
-    ENG_VEC(eng_delete_request_t) deferred;
+    eng_delete_request_t *first_deferred;
+    eng_delete_request_t *last_deferred;
     ENG_VEC(eng_retired_parameter_value_t) retired_values;
 } eng_dynamic_t;
 
@@ -202,8 +204,9 @@ void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id,
                                  eng_dependencies_t *deps);
 /* CKContext::DestroyObjects with the objects' dependencies: `deps` NULL for the delete mode's
    defaults (eng_copy_objects: the copy mode's) */
-void eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
-                         const eng_dependencies_t *deps);
+nmo_status_t eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
+                                 const eng_dependencies_t *deps);
+bool eng_should_defer_deletion(const nmo_engine_t *engine);
 void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_finish_deferred_deletions(nmo_engine_t *engine);
 void eng_check_after_attribute_deletion(nmo_engine_t *engine);

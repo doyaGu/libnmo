@@ -209,6 +209,7 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     engine->workspace = workspace;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
+    engine->deletion_allocator = nmo_context_get_allocator(ctx);
     engine->type_retirement = (nmo_type_retirement_listener_t){
         .retiring = eng_retire_parameter_type, .user_data = engine,
     };

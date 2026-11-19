@@ -1110,7 +1110,7 @@ void eng_finish_parameter_storage_deletions(nmo_engine_t *engine)
     eng_retired_parameter_value_t *values = take_retired_values(engine, &count);
     destroy_retired_values(engine, values, count, false);
     destroy_retired_values(engine, values, count, true);
-    free(values);
+    nmo_free(engine->deletion_allocator, values);
 }
 
 static void finish_deletions(copy_set_t *set)
@@ -1153,7 +1153,7 @@ static void finish_deletions(copy_set_t *set)
         }
     }
     destroy_retired_values(engine, values, value_count, true);
-    free(values);
+    nmo_free(engine->deletion_allocator, values);
     engine->dynamic.preparing_delete = false;
     free(set->ids.data);
     free(set->index.slots);
@@ -1168,65 +1168,86 @@ void eng_check_after_attribute_deletion(nmo_engine_t *engine)
     }
 }
 
-static void queue_deletion(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
-                           const eng_dependencies_t *deps)
+static nmo_status_t queue_deletion(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
+                                   const eng_dependencies_t *deps)
 {
-    nmo_object_id_t *roots = malloc((size_t)count * sizeof(*roots));
-    eng_dependencies_t *options = deps != NULL ? malloc(sizeof(*options)) : NULL;
-    eng_delete_request_t *request = NULL;
-    if (roots == NULL || (deps != NULL && options == NULL) ||
-        !ENG_VEC_PUSH(engine->dynamic.deferred, request)) {
-        free(roots);
-        free(options);
-        return;
+    if ((size_t)count > (SIZE_MAX - sizeof(eng_delete_request_t)) / sizeof(*ids)) return NMO_ERR_NOMEM;
+    size_t bytes = (size_t)count * sizeof(*ids);
+    eng_delete_request_t *request = nmo_alloc(engine->deletion_allocator,
+        sizeof(*request) + bytes, _Alignof(eng_delete_request_t));
+    if (request == NULL) return NMO_ERR_NOMEM;
+    eng_dependencies_t *options = NULL;
+    if (deps != NULL) {
+        options = nmo_alloc(engine->deletion_allocator, sizeof(*options), _Alignof(eng_dependencies_t));
+        if (options == NULL) {
+            nmo_free(engine->deletion_allocator, request);
+            return NMO_ERR_NOMEM;
+        }
+        *options = *deps;
     }
-    memcpy(roots, ids, (size_t)count * sizeof(*roots));
-    if (options != NULL) *options = *deps;
-    *request = (eng_delete_request_t){.ids = roots, .count = count, .deps = options};
+    request->next = NULL;
+    request->count = count;
+    request->deps = options;
+    memcpy(request->ids, ids, bytes);
+    if (engine->dynamic.last_deferred != NULL) {
+        engine->dynamic.last_deferred->next = request;
+    } else {
+        engine->dynamic.first_deferred = request;
+    }
+    engine->dynamic.last_deferred = request;
+    return NMO_OK;
 }
 
-void eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
-                         const eng_dependencies_t *deps)
+bool eng_should_defer_deletion(const nmo_engine_t *engine)
 {
-    if (engine == NULL || ids == NULL || count <= 0) return;
-    if (engine->dynamic.defer || engine->dynamic.preparing_delete || engine->owner_change_depth != 0) {
-        queue_deletion(engine, ids, count, deps);
-        return;
+    return engine->dynamic.defer || engine->dynamic.preparing_delete || engine->owner_change_depth != 0;
+}
+
+nmo_status_t eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
+                                 const eng_dependencies_t *deps)
+{
+    if (engine == NULL || ids == NULL || count <= 0) return NMO_ERR_INVALID_ARGUMENT;
+    if (eng_should_defer_deletion(engine)) {
+        return queue_deletion(engine, ids, count, deps);
     }
     copy_set_t set = {.engine = engine, .deleting = true};
     collect_deletions(&set, ids, count, deps);
     finish_deletions(&set);
+    return NMO_OK;
 }
 
-static void free_delete_requests(eng_delete_request_t *requests, size_t count)
+static void free_delete_request(nmo_engine_t *engine, eng_delete_request_t *request)
 {
-    for (size_t i = 0; i < count; ++i) {
-        free(requests[i].ids);
-        free(requests[i].deps);
-    }
-    free(requests);
+    nmo_free(engine->deletion_allocator, request->deps);
+    nmo_free(engine->deletion_allocator, request);
 }
 
 void eng_finish_deferred_deletions(nmo_engine_t *engine)
 {
     if (engine->owner_change_depth != 0 || engine->dynamic.preparing_delete) return;
-    size_t count = engine->dynamic.deferred.count;
-    if (count == 0 && engine->dynamic.retired_values.count == 0 &&
+    eng_delete_request_t *request = engine->dynamic.first_deferred;
+    if (request == NULL && engine->dynamic.retired_values.count == 0 &&
         !engine->dynamic.removed_attribute_parameter) return;
-    eng_delete_request_t *requests = engine->dynamic.deferred.data;
-    engine->dynamic.deferred.data = NULL;
-    engine->dynamic.deferred.count = engine->dynamic.deferred.capacity = 0;
+    engine->dynamic.first_deferred = engine->dynamic.last_deferred = NULL;
     copy_set_t set = {.engine = engine, .deleting = true};
-    for (size_t i = 0; i < count; ++i) {
-        collect_deletions(&set, requests[i].ids, requests[i].count, requests[i].deps);
+    while (request != NULL) {
+        collect_deletions(&set, request->ids, request->count, request->deps);
+        eng_delete_request_t *next = request->next;
+        free_delete_request(engine, request);
+        request = next;
     }
-    free_delete_requests(requests, count);
     finish_deletions(&set);
 }
 
 void eng_free_deferred_deletions(nmo_engine_t *engine)
 {
-    free_delete_requests(engine->dynamic.deferred.data, engine->dynamic.deferred.count);
+    eng_delete_request_t *request = engine->dynamic.first_deferred;
+    engine->dynamic.first_deferred = engine->dynamic.last_deferred = NULL;
+    while (request != NULL) {
+        eng_delete_request_t *next = request->next;
+        free_delete_request(engine, request);
+        request = next;
+    }
 }
 
 nmo_status_t nmo_engine_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids,

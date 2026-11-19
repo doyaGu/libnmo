@@ -733,9 +733,12 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
     eng_array_t copy;
     memset(&copy, 0, sizeof(copy));
     if (array != NULL && eng_array_clone(engine, &copy, &ic->array)) {
-        eng_retire_array(engine, array);
-        copy.id = array->id;
-        *array = copy;
+        if (eng_retire_array(engine, array)) {
+            copy.id = array->id;
+            *array = copy;
+        } else {
+            eng_array_release(&copy);
+        }
     }
     eng_set_object_visibility(engine, id, ic->visibility);
     int32_t entity_flags_index = ic->has_entity_flags ? eng_entity_index(engine,id) : -1;
