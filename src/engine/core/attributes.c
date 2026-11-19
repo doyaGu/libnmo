@@ -444,7 +444,8 @@ static void remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
             (engine->attributes.values.count - index - 1u) * sizeof(eng_attribute_t));
     engine->attributes.values.count--;
     if (removed.has_value) {
-        eng_retire_parameter_storage(engine, removed.value.type, removed.value.data, removed.value.size);
+        eng_retire_parameter_storage(engine, removed.value.type, removed.value.data, removed.value.size,
+                                     false);
     }
     free(removed.fields);
     if (removed.has_value && check_survivors) eng_check_after_attribute_deletion(engine);

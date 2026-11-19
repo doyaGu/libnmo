@@ -1017,9 +1017,11 @@ typedef struct projected_value {
 typedef struct projected_hook_log {
     nmo_object_id_t array;
     nmo_object_id_t attribute_owner;
+    nmo_object_id_t mixed_target;
     int32_t attribute_type;
     unsigned checked[4], deleted[4];
     bool observed_deferred;
+    bool mixed_delete_observed_check;
 } projected_hook_log_t;
 
 static void check_projected_value(const nmo_engine_t *engine, nmo_object_id_t id,
@@ -1040,6 +1042,9 @@ static void delete_projected_value(const nmo_engine_t *engine, nmo_object_id_t i
     if (id != 0 || size != sizeof(projected_value_t)) return;
     const projected_value_t *value = data;
     if (value->tag < 4) log->deleted[value->tag]++;
+    if (value->tag == 3 && log->mixed_target != 0) {
+        log->mixed_delete_observed_check = log->checked[3] == 1 && value->target == 0;
+    }
 }
 
 static int remove_projected_parameter(nmo_engine_block_t *block)
@@ -1050,8 +1055,10 @@ static int remove_projected_parameter(nmo_engine_block_t *block)
         bool removed = nmo_engine_object_remove_attribute(engine, log->attribute_owner, log->attribute_type);
         log->observed_deferred = removed && log->deleted[1] == 1 && log->checked[2] == 2;
     } else {
+        unsigned before = log->deleted[3];
         nmo_status_t status = nmo_engine_array_remove_row(engine, log->array, 1);
-        log->observed_deferred = status == NMO_OK && log->deleted[3] == 0;
+        if (log->mixed_target != 0) nmo_engine_destroy_object(engine, log->mixed_target);
+        log->observed_deferred = status == NMO_OK && log->deleted[3] == before;
     }
     nmo_engine_block_activate_input(block, 0, false);
     return NMO_ENGINE_BR_OK;
@@ -1070,8 +1077,9 @@ TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameter
     ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &type));
     ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
     nmo_object_id_t target = fixture_create(&f, NMO_CID_GROUP, "Referred Group");
+    nmo_object_id_t mixed_target = fixture_create(&f, NMO_CID_GROUP, "Deferred Referred Group");
     projected_hook_log_t log = {.array = fixture_create(&f, NMO_CID_DATAARRAY, "Parameter Cells")};
-    ASSERT_TRUE(target != 0 && log.array != 0);
+    ASSERT_TRUE(target != 0 && mixed_target != 0 && log.array != 0);
     const nmo_manager_entry_create_options_t options = {.category = "Custom", .enabled = true,
         .has_flags = true, .attribute_type_guid = guid, .has_compatible_class_id = true,
         .compatible_class_id = NMO_CID_BEOBJECT};
@@ -1139,12 +1147,26 @@ TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameter
     ASSERT_EQ(2u, log.deleted[1]);
     ASSERT_EQ(3u, log.checked[2]);
 
+    log.attribute_owner = 0;
+    log.mixed_target = mixed_target;
+    log.observed_deferred = false;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, log.array, -1, NULL));
+    const projected_value_t temporary = {mixed_target, 3};
+    const nmo_engine_cell_t pending = {.type = CKARRAYTYPE_PARAMETER, .data = &temporary, .size = sizeof(temporary)};
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, log.array, 1, 0, &pending));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(log.observed_deferred);
+    ASSERT_TRUE(log.mixed_delete_observed_check);
+    ASSERT_EQ(1u, log.checked[3]);
+    ASSERT_EQ(2u, log.deleted[3]);
+
     ASSERT_EQ(NMO_OK, nmo_engine_array_remove_column(f.engine, log.array, 0));
     ASSERT_EQ(1u, log.deleted[2]);
     fixture_end(&f);
     ASSERT_EQ(2u, log.deleted[1]);
     ASSERT_EQ(1u, log.deleted[2]);
-    ASSERT_EQ(1u, log.deleted[3]);
+    ASSERT_EQ(2u, log.deleted[3]);
 }
 
 #ifdef NMO_TEST_PARAM_PLUGIN

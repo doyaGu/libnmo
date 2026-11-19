@@ -53,7 +53,7 @@ static void eng_cell_clear(eng_cell_t *cell)
 static void eng_cell_retire(nmo_engine_t *engine, const eng_column_t *column, eng_cell_t *cell)
 {
     if (column->type == CKARRAYTYPE_PARAMETER) {
-        eng_retire_parameter_storage(engine, column->param_type, cell->data, cell->size);
+        eng_retire_parameter_storage(engine, column->param_type, cell->data, cell->size, true);
         cell->data = NULL;
     }
     eng_cell_clear(cell);

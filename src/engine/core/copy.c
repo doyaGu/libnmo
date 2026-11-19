@@ -1084,6 +1084,35 @@ static void collect_deletions(copy_set_t *set, const nmo_object_id_t *ids, int32
     set->deps = NULL;
 }
 
+static eng_retired_parameter_value_t *take_retired_values(nmo_engine_t *engine, size_t *count)
+{
+    eng_retired_parameter_value_t *values = engine->dynamic.retired_values.data;
+    *count = engine->dynamic.retired_values.count;
+    engine->dynamic.retired_values.data = NULL;
+    engine->dynamic.retired_values.count = engine->dynamic.retired_values.capacity = 0;
+    return values;
+}
+
+static void destroy_retired_values(nmo_engine_t *engine, eng_retired_parameter_value_t *values,
+                                   size_t count, bool temporary)
+{
+    for (size_t i = 0; i < count; i++) {
+        const eng_retired_parameter_value_t *value = &values[i];
+        if (value->temporary != temporary) continue;
+        eng_notify_value_delete(engine, value->type, value->data, value->size);
+        free(value->data);
+    }
+}
+
+void eng_finish_parameter_storage_deletions(nmo_engine_t *engine)
+{
+    size_t count;
+    eng_retired_parameter_value_t *values = take_retired_values(engine, &count);
+    destroy_retired_values(engine, values, count, false);
+    destroy_retired_values(engine, values, count, true);
+    free(values);
+}
+
 static void finish_deletions(copy_set_t *set)
 {
     nmo_engine_t *engine = set->engine;
@@ -1096,7 +1125,9 @@ static void finish_deletions(copy_set_t *set)
             eng_block_callback(engine, index, NMO_ENGINE_MSG_DETACH);
         }
     }
-    eng_finish_parameter_storage_deletions(engine);
+    size_t value_count;
+    eng_retired_parameter_value_t *values = take_retired_values(engine, &value_count);
+    destroy_retired_values(engine, values, value_count, false);
     for (size_t i = 0; i < set->ids.count; ++i) {
         nmo_object_id_t id = set->ids.data[i];
         eng_notify_parameter_delete(engine, id);
@@ -1111,7 +1142,17 @@ static void finish_deletions(copy_set_t *set)
         engine->dynamic.removed_attribute_parameter = false;
         eng_prune_deleted_parameter_refs(engine);
         eng_prune_deleted_array_refs(engine);
+        /* The object manager flushes notifying deletions before its temporary
+         * bucket. Detached DataArray parameters still take part in the checks. */
+        for (size_t i = 0; i < value_count; i++) {
+            const eng_retired_parameter_value_t *value = &values[i];
+            if (!value->temporary) continue;
+            const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, value->type);
+            eng_check_parameter_value(engine, 0, value->type, type, value->data, value->size);
+        }
     }
+    destroy_retired_values(engine, values, value_count, true);
+    free(values);
     engine->dynamic.preparing_delete = false;
     free(set->ids.data);
     free(set->index.slots);

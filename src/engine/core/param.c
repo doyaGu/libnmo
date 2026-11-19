@@ -156,31 +156,18 @@ void eng_notify_value_delete(nmo_engine_t *engine, nmo_guid_t type, uint8_t *dat
     }
 }
 
-void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size)
+void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size,
+                                  bool temporary)
 {
     const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
-    if (hooks != NULL && hooks->delete_value != NULL) {
-        eng_retired_parameter_value_t *retired = NULL;
-        if (engine->dynamic.defer && ENG_VEC_PUSH(engine->dynamic.retired_values, retired)) {
-            *retired = (eng_retired_parameter_value_t){type, data, size};
-            return;
-        }
-        eng_notify_value_delete(engine, type, data, size);
+    eng_retired_parameter_value_t *retired = NULL;
+    if (hooks != NULL && (hooks->delete_value != NULL || (temporary && hooks->check_references != NULL)) &&
+        engine->dynamic.defer && ENG_VEC_PUSH(engine->dynamic.retired_values, retired)) {
+        *retired = (eng_retired_parameter_value_t){type, data, size, temporary};
+        return;
     }
+    eng_notify_value_delete(engine, type, data, size);
     free(data);
-}
-
-void eng_finish_parameter_storage_deletions(nmo_engine_t *engine)
-{
-    size_t count = engine->dynamic.retired_values.count;
-    eng_retired_parameter_value_t *values = engine->dynamic.retired_values.data;
-    engine->dynamic.retired_values.data = NULL;
-    engine->dynamic.retired_values.count = engine->dynamic.retired_values.capacity = 0;
-    for (size_t i = 0; i < count; i++) {
-        eng_notify_value_delete(engine, values[i].type, values[i].data, values[i].size);
-        free(values[i].data);
-    }
-    free(values);
 }
 
 void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
