@@ -110,6 +110,7 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine);
 /* DX7SoundManager::PostProcess: CKWaveSound::UpdatePosition of each playing sound but a background one */
 void eng_sounds_end_frame(nmo_engine_t *engine);
 void eng_free_sounds(nmo_engine_t *engine);
+void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 /* The PCM data and format of the WAV file `name` names (through the file resolver), read the
    first time it is asked for; NULL when it is no readable WAV file */
 const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name);

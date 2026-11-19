@@ -165,11 +165,43 @@ static void sounds_reset(nmo_engine_t *engine, void *state)
     engine->media.instances_paused = false;
 }
 
+static void sounds_pre_launch(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    const eng_scene_t *next = eng_scene_by_id(engine, engine->scene_transition.next);
+    if (next == NULL) return;
+    for (size_t i = 0; i < engine->media.sounds.count; i++) {
+        eng_sound_t *sound = &engine->media.sounds.data[i];
+        if (sound->playing && !eng_scene_contains(next, sound->id)) sound->paused = true;
+    }
+    size_t kept = 0;
+    for (size_t i = 0; i < engine->media.instances.count; i++) {
+        eng_sound_instance_t instance = engine->media.instances.data[i];
+        if (eng_scene_contains(next, instance.sound)) engine->media.instances.data[kept++] = instance;
+    }
+    engine->media.instances.count = kept;
+}
+
+void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (size_t i = 0; i < engine->media.sounds.count; i++) {
+        eng_sound_t *sound = &engine->media.sounds.data[i];
+        if (sound->id == id) eng_sound_stop(sound, 0);
+    }
+    size_t kept = 0;
+    for (size_t i = 0; i < engine->media.instances.count; i++) {
+        eng_sound_instance_t instance = engine->media.instances.data[i];
+        if (instance.sound != id) engine->media.instances.data[kept++] = instance;
+    }
+    engine->media.instances.count = kept;
+}
+
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 {
     static const eng_manager_desc_t sound_manager = {
         .name = "Sound Manager", .guid = NMO_GUID_INIT(0xdce135f6, 0),
         .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
+        .pre_launch_scene = sounds_pre_launch,
     };
     return eng_add_manager(engine, &sound_manager, NULL);
 }

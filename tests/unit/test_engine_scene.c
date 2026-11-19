@@ -273,6 +273,8 @@ TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices)
     const nmo_object_id_t ids[] = {f.owner_id, f.script_id, sound_id};
     nmo_chunk_t *ics[] = {NULL, NULL, NULL};
     install_scene(&f, ids, ics, 3, NULL);
+    nmo_object_id_t other_scene = 0;
+    make_other_scene(&f, ids, 2, 0, NULL, &other_scene);
     fixture_commit(&f, NULL);
     eng_sound_t *sound = eng_sound(f.engine, sound_id);
     ASSERT_NOT_NULL(sound);
@@ -301,12 +303,26 @@ TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices)
     voices = nmo_engine_voices(f.engine, &count);
     ASSERT_EQ(2u, count);
     ASSERT_FALSE(voices[0].paused || voices[1].paused);
+    eng_request_scene(f.engine, other_scene, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                      CK_SCENEOBJECTRESET_DONOTHING);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    voices = nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_TRUE(voices[0].paused);
+    eng_request_scene(f.engine, 0, CK_SCENEOBJECTACTIVITY_DONOTHING, CK_SCENEOBJECTRESET_DONOTHING);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound_id));
     ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
     ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound_id));
     nmo_engine_voices(f.engine, &count);
     ASSERT_EQ(0u, count);
     ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
     ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, sound_id));
+    nmo_engine_destroy_object(f.engine, sound_id);
+    nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(0u, count);
     fixture_end(&f);
 }
 

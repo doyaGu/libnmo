@@ -930,8 +930,20 @@ static void sound_lifecycle(CKContext *c) {
     require(sound->IsPlaying() && !sound->IsPaused(), "started sound");
     require(c->Pause() == CK_OK && !sound->IsPlaying() && sound->IsPaused(), "pause sound");
     require(c->Play() == CK_OK && sound->IsPlaying() && !sound->IsPaused(), "resume sound");
+    auto *other = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE));
+    require(other && x.level->AddScene(other) == CK_OK, "secondary audio scene");
+    require(x.level->LaunchScene(other, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                                 CK_SCENEOBJECTRESET_DONOTHING) == CK_OK &&
+            !sound->IsPlaying() && sound->IsPaused(), "off-scene sound pauses");
+    require(x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                                 CK_SCENEOBJECTRESET_DONOTHING) == CK_OK &&
+            !sound->IsPlaying() && sound->IsPaused(), "returning alone does not resume the sound");
     require(c->Reset() == CK_OK && !sound->IsPlaying(), "reset stops sound");
     require(c->Play() == CK_OK && !sound->IsPlaying(), "play after reset leaves it stopped");
+    CK_ID id = sound->GetID();
+    sound->Play();
+    require(sound->IsPlaying() && c->DestroyObject(sound) == CK_OK && !c->GetObject(id),
+            "delete playing sound");
 }
 #endif
 

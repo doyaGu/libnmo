@@ -657,6 +657,7 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     eng_entity_destroy(engine, id);
     eng_2d_destroy(engine, id);
     eng_forget_object(engine, id);
+    eng_sound_forget_object(engine, id);
     eng_remove_scene_memberships(engine, id, 0);
     int32_t index = eng_map_get(&engine->object_map, id);
     if (index >= 0) {
