@@ -7,6 +7,42 @@
 
 #include <string.h>
 
+static void clear_input_buffers(eng_input_t *input)
+{
+    input->buffer_count = 0;
+    memset(input->keys, 0, sizeof(input->keys));
+    memset(input->next_keys, 0, sizeof(input->next_keys));
+    memset(input->buttons, 0, sizeof(input->buttons));
+    memset(input->last_buttons, 0, sizeof(input->last_buttons));
+    memset(input->next_buttons, 0, sizeof(input->next_buttons));
+    memset(input->relative, 0, sizeof(input->relative));
+    input->next_wheel = 0;
+    memcpy(input->mouse, input->next_mouse, sizeof(input->mouse));
+}
+
+static void input_reset(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    engine->input.cursor_hidden = false;
+    if (engine->input.has_played) clear_input_buffers(&engine->input);
+}
+
+static void input_play(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    if (engine->input.has_played) clear_input_buffers(&engine->input);
+    engine->input.has_played = true;
+}
+
+nmo_status_t eng_register_input_lifecycle(nmo_engine_t *engine)
+{
+    static const eng_manager_desc_t manager = {
+        .name = "Input Manager", .guid = NMO_GUID_INIT(0xf787c904, 0),
+        .reset = input_reset, .play = input_play,
+    };
+    return eng_add_manager(engine, &manager, NULL);
+}
+
 void nmo_engine_set_key(nmo_engine_t *engine, uint32_t key, bool down)
 {
     if (engine != NULL && key < ENG_KEY_COUNT) {

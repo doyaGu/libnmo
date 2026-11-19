@@ -9,6 +9,9 @@
 #ifdef NMO_PROBE_SDL_SOUND
 #include "SdlSoundManager.h"
 #endif
+#ifdef NMO_PROBE_SDL_INPUT
+#include "SdlInputManager.h"
+#endif
 #include <cstdio>
 #include <chrono>
 #include <filesystem>
@@ -887,6 +890,32 @@ static void manager_tie_order(CKContext *c) {
             "rehash reverses the surviving collision chain");
 }
 
+#ifdef NMO_PROBE_SDL_INPUT
+static void input_lifecycle(CKContext *c) {
+    scene(c);
+    auto *input = new SdlInputManager(c);
+    require(c->Reset() == CK_OK && c->Play() == CK_OK, "start input context");
+    auto key = [](SDL_Scancode scancode) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = scancode;
+        event.key.down = true;
+        require(SDL_PushEvent(&event), "push a key event");
+    };
+    key(SDL_SCANCODE_A);
+    require(c->Process() == CK_OK && input->GetNumberOfKeyInBuffer() == 1, "published key event");
+    input->ShowCursor(FALSE);
+    require(c->Pause() == CK_OK && !input->GetCursorVisibility(), "pause retains requested visibility");
+    key(SDL_SCANCODE_B);
+    require(c->Play() == CK_OK && !input->GetCursorVisibility(), "play uses requested visibility");
+    require(c->Process() == CK_OK && input->GetNumberOfKeyInBuffer() == 0, "queued pause event discarded");
+    key(SDL_SCANCODE_A);
+    require(c->Process() == CK_OK && input->GetNumberOfKeyInBuffer() == 1, "new input after resume");
+    require(c->Reset() == CK_OK && input->GetCursorVisibility() && input->GetNumberOfKeyInBuffer() == 0,
+            "reset clears input and restores logical cursor visibility");
+}
+#endif
+
 #ifdef NMO_PROBE_SDL_SOUND
 static void sound_lifecycle(CKContext *c) {
     auto x = scene(c);
@@ -1355,6 +1384,9 @@ int main() {
         {"lod_lifecycle", lod_lifecycle},
         {"manager_registration_lifecycle", manager_registration_lifecycle},
         {"manager_tie_order", manager_tie_order},
+#ifdef NMO_PROBE_SDL_INPUT
+        {"input_lifecycle", input_lifecycle},
+#endif
 #ifdef NMO_PROBE_SDL_SOUND
         {"sound_lifecycle", sound_lifecycle},
 #endif

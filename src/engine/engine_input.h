@@ -35,6 +35,7 @@ typedef struct eng_input {
     nmo_engine_joystick_state_t next_joysticks[NMO_ENGINE_JOYSTICK_COUNT];
     nmo_object_id_t under_mouse, next_under_mouse;
     bool cursor_hidden; /* CKInputManager::ShowCursor(FALSE); the cursor starts shown */
+    bool has_played; /* startup also accepts input supplied by the host before start */
     int32_t system_cursor; /* SetSystemCursor (VXCURSOR_POINTER); 0 until a block sets one */
     nmo_engine_pick_fn pick; /* the host's CKRenderContext::Pick; NULL for none */
     void *pick_user_data;
@@ -42,6 +43,7 @@ typedef struct eng_input {
 
 /* InputManager::PreProcess: the host's state becomes the frame's. */
 void eng_input_begin_frame(nmo_engine_t *engine);
+nmo_status_t eng_register_input_lifecycle(nmo_engine_t *engine);
 /* CKInputManager::IsMouseClicked: down this frame and not the last */
 bool eng_mouse_clicked(const nmo_engine_t *engine, int32_t button);
 

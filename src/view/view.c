@@ -160,7 +160,7 @@ bool nmo_view_poll(nmo_view_t *view)
     for (size_t i = 0; i < sizeof(arrows) / sizeof(arrows[0]); i++) {
         nmo_engine_set_key(view->engine, view_scan_code(arrows[i]), held[arrows[i]]);
     }
-    bool cursor = nmo_engine_cursor_is_visible(view->engine);
+    bool cursor = !nmo_engine_is_playing(view->engine) || nmo_engine_cursor_is_visible(view->engine);
     if (cursor != view->cursor_shown) {
         view->cursor_shown = cursor;
         if (cursor) {

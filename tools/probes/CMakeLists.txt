@@ -140,6 +140,15 @@ if(NEMO2_RENDER_AUDIT_BUILD_DIR)
         target_include_directories(behavior_core_fixes_nemo2_probe PRIVATE "${sound_manager_source}")
         target_compile_definitions(behavior_core_fixes_nemo2_probe PRIVATE NMO_PROBE_SDL_SOUND)
         target_link_libraries(behavior_core_fixes_nemo2_probe PRIVATE SDL3::SDL3)
+        set(input_manager_source "${NEMO2_SOURCE_DIR}/Source/Managers/SdlInputManager")
+        target_sources(behavior_core_fixes_nemo2_probe PRIVATE
+            "${input_manager_source}/SdlInputManager.cpp"
+            "${input_manager_source}/Cursor.cpp"
+            "${input_manager_source}/Gamepad.cpp"
+            "${input_manager_source}/Mouse.cpp"
+            "${input_manager_source}/Parameters.cpp")
+        target_include_directories(behavior_core_fixes_nemo2_probe PRIVATE "${input_manager_source}")
+        target_compile_definitions(behavior_core_fixes_nemo2_probe PRIVATE NMO_PROBE_SDL_INPUT)
     endif()
     add_test(NAME behavior_core_fixes_nemo2_probe COMMAND behavior_core_fixes_nemo2_probe)
 

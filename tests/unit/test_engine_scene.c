@@ -310,6 +310,46 @@ TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices)
     fixture_end(&f);
 }
 
+TEST(engine_scene, input_lifecycle_discards_old_events_and_restores_reset_cursor)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+    const uint32_t key = 30;
+    nmo_engine_set_key(f.engine, key, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1, nmo_engine_key_buffer_count(f.engine));
+    ASSERT_TRUE(nmo_engine_is_key_down(f.engine, key));
+    f.engine->input.cursor_hidden = true;
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    nmo_engine_set_key(f.engine, key + 1, true);
+    nmo_engine_set_mouse_button(f.engine, 0, true);
+    nmo_engine_add_mouse_wheel(f.engine, 120);
+    ASSERT_FALSE(nmo_engine_cursor_is_visible(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_FALSE(nmo_engine_cursor_is_visible(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0, nmo_engine_key_buffer_count(f.engine));
+    ASSERT_FALSE(nmo_engine_is_key_down(f.engine, key));
+    ASSERT_FALSE(nmo_engine_is_key_down(f.engine, key + 1));
+    ASSERT_FALSE(nmo_engine_is_mouse_button_down(f.engine, 0));
+    float wheel = -1;
+    nmo_engine_mouse_relative(f.engine, NULL, NULL, &wheel);
+    ASSERT_FLOAT_EQ(0, wheel, 0);
+    nmo_engine_set_key(f.engine, key, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1, nmo_engine_key_buffer_count(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_TRUE(nmo_engine_cursor_is_visible(f.engine));
+    ASSERT_EQ(0, nmo_engine_key_buffer_count(f.engine));
+    ASSERT_FALSE(nmo_engine_is_key_down(f.engine, key));
+    fixture_end(&f);
+}
+
 typedef struct manager_registration_log {
     char events[24];
     size_t count;
@@ -1514,6 +1554,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
     REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
     REGISTER_TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices);
+    REGISTER_TEST(engine_scene, input_lifecycle_discards_old_events_and_restores_reset_cursor);
     REGISTER_TEST(engine_scene, managers_initialize_and_end_around_scene_launch_phases);
     REGISTER_TEST(engine_scene, equal_manager_priorities_follow_native_buckets_and_rehash);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);

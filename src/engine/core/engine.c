@@ -232,6 +232,9 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
         status = eng_register_sound_lifecycle(engine);
     }
     if (status == NMO_OK) {
+        status = eng_register_input_lifecycle(engine);
+    }
+    if (status == NMO_OK) {
         status = eng_module_open(engine, workspace, NULL, NULL, NULL);
     }
     if (status == NMO_OK) {
