@@ -1096,7 +1096,9 @@ static void finish_deletions(copy_set_t *set)
             eng_block_callback(engine, index, NMO_ENGINE_MSG_DETACH);
         }
     }
-    engine->dynamic.preparing_delete = false;
+    for (size_t i = 0; i < set->ids.count; ++i) {
+        eng_notify_parameter_delete(engine, set->ids.data[i]);
+    }
     for (size_t i = 0; i < set->ids.count; ++i) {
         eng_destroy_object_now(engine, set->ids.data[i]);
     }
@@ -1104,6 +1106,7 @@ static void finish_deletions(copy_set_t *set)
         eng_prune_deleted_parameter_refs(engine);
         eng_prune_deleted_array_refs(engine);
     }
+    engine->dynamic.preparing_delete = false;
     free(set->ids.data);
     free(set->index.slots);
 }
@@ -1149,7 +1152,7 @@ static void free_delete_requests(eng_delete_request_t *requests, size_t count)
 
 void eng_finish_deferred_deletions(nmo_engine_t *engine)
 {
-    if (engine->owner_change_depth != 0) return;
+    if (engine->owner_change_depth != 0 || engine->dynamic.preparing_delete) return;
     size_t count = engine->dynamic.deferred.count;
     if (count == 0) return;
     eng_delete_request_t *requests = engine->dynamic.deferred.data;

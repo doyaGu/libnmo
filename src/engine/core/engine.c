@@ -260,6 +260,8 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_restore_inactive_managers(engine);
     eng_managers_lifecycle(engine, ENG_MANAGER_END);
     for (size_t i = 0; i < engine->params.count; i++) {
+        nmo_object_id_t id = engine->params.data[i].id;
+        if (id != 0 && eng_map_get(&engine->destroyed, id) < 0) eng_notify_parameter_delete(engine, id);
         free(engine->params.data[i].data);
         free(engine->params.data[i].runtime_name);
     }
@@ -279,6 +281,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     free(engine->ios.data);
     free(engine->links.data);
     free(engine->params.data);
+    free(engine->param_delete_hooks.data);
     free(engine->operations.data);
     free(engine->objects.data);
     free(engine->indexes.data);

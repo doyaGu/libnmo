@@ -510,6 +510,24 @@ NMO_API nmo_status_t nmo_engine_set_param_value(nmo_engine_t *engine,
                                                 const void *data,
                                                 size_t size);
 
+typedef void (*nmo_engine_param_delete_fn)(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                                            void *value, size_t size, void *user_data);
+
+typedef struct nmo_engine_param_delete_hooks {
+    nmo_guid_t type;
+    nmo_engine_param_delete_fn delete_value;
+    nmo_engine_param_delete_fn check_references;
+    void *user_data;
+} nmo_engine_param_delete_hooks_t;
+
+/* Register CKParameterTypeDesc-style hooks before starting the engine. The
+ * descriptor is copied. Keep the functions and user data available until the
+ * engine is destroyed. Callbacks borrow the value buffer for the call and
+ * can edit it in place. Delete runs once before retiring a value. Check runs
+ * on survivors after the entire deletion batch is retired. */
+NMO_API nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
+                                                            const nmo_engine_param_delete_hooks_t *hooks);
+
 /* ---- Messages ---- */
 
 /** Number of message types the file declares. */

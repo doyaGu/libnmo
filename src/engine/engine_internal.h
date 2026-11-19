@@ -51,6 +51,7 @@ struct nmo_engine {
     ENG_VEC(eng_io_t) ios;
     ENG_VEC(eng_link_t) links;
     ENG_VEC(eng_param_t) params;
+    ENG_VEC(nmo_engine_param_delete_hooks_t) param_delete_hooks;
     ENG_VEC(eng_operation_t) operations;
     ENG_VEC(eng_object_t) objects;
     ENG_VEC(int32_t) indexes;

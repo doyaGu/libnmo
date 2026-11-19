@@ -924,7 +924,87 @@ TEST(engine_copy, deletion_clears_object_values_and_disconnects_deleted_paramete
     fixture_end(&f);
 }
 
+typedef struct plugin_delete_log {
+    nmo_object_id_t retired, kept, first_target, second_target;
+    unsigned deleted, checked;
+    bool targets_live_during_delete, targets_gone_during_check;
+} plugin_delete_log_t;
+
+static void plugin_delete_value(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                                 void *value, size_t size, void *user_data)
+{
+    (void)value;
+    (void)size;
+    plugin_delete_log_t *log = user_data;
+    if (parameter == log->retired) {
+        log->targets_live_during_delete =
+            nmo_engine_object_class(engine, log->first_target) == NMO_CID_GROUP &&
+            nmo_engine_object_class(engine, log->second_target) == NMO_CID_GROUP;
+    }
+    log->deleted++;
+}
+
+static void plugin_check_refs(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                               void *value, size_t size, void *user_data)
+{
+    plugin_delete_log_t *log = user_data;
+    if (parameter != log->kept || size != 2 * sizeof(nmo_object_id_t)) return;
+    log->targets_gone_during_check =
+        nmo_engine_object_class(engine, log->first_target) == 0 &&
+        nmo_engine_object_class(engine, log->second_target) == 0;
+    nmo_object_id_t *ids = value;
+    for (unsigned i = 0; i < 2; i++) {
+        if (nmo_engine_object_class(engine, ids[i]) == 0) ids[i] = 0;
+    }
+    log->checked++;
+}
+
+TEST(engine_copy, registered_parameter_callbacks_bracket_complete_deletion_batches)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_guid_t guid = NMO_GUID(0x67cb6ca2, 0x416e87af);
+    const nmo_type_descriptor_t type = {.guid = guid, .name = "Plugin Object Pair",
+        .size = 2 * sizeof(nmo_object_id_t), .alignment = _Alignof(nmo_object_id_t),
+        .category = NMO_TYPE_CATEGORY_SCALAR, .valid = true};
+    nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &type));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+    plugin_delete_log_t log = {
+        .first_target = fixture_create(&f, NMO_CID_GROUP, "First Target"),
+        .second_target = fixture_create(&f, NMO_CID_GROUP, "Second Target"),
+    };
+    ASSERT_TRUE(log.first_target != 0 && log.second_target != 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   guid, "Retired", &log.retired));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   guid, "Kept", &log.kept));
+    fixture_commit(&f, NULL);
+    const nmo_engine_param_delete_hooks_t hooks = {.type = guid, .delete_value = plugin_delete_value,
+        .check_references = plugin_check_refs, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    const nmo_object_id_t targets[] = {log.first_target, log.second_target};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, log.kept, targets, sizeof(targets)));
+
+    const nmo_object_id_t batch[] = {log.first_target, log.retired, log.second_target, log.retired};
+    eng_destroy_objects(f.engine, batch, 4, NULL);
+    ASSERT_TRUE(log.targets_live_during_delete);
+    ASSERT_TRUE(log.targets_gone_during_check);
+    ASSERT_EQ(1u, log.deleted);
+    ASSERT_EQ(1u, log.checked);
+    nmo_object_id_t value[2];
+    read_value(&f, log.kept, value, sizeof(value));
+    ASSERT_EQ(0u, value[0]);
+    ASSERT_EQ(0u, value[1]);
+    fixture_end(&f);
+    ASSERT_EQ(2u, log.deleted);
+    ASSERT_EQ(1u, log.checked);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, registered_parameter_callbacks_bracket_complete_deletion_batches);
 REGISTER_TEST(engine_copy, deletion_clears_object_values_and_disconnects_deleted_parameter_sources);
 REGISTER_TEST(engine_copy, copying_a_pending_graph_keeps_the_queue_but_clears_the_link_flags);
 REGISTER_TEST(engine_copy, copies_preserve_delayed_queue_order_and_duplicate_entries);

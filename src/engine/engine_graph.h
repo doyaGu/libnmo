@@ -40,6 +40,7 @@ typedef struct eng_param {
     nmo_object_id_t myself_of;  /* a "myself" local: the behavior whose owner it holds */
     bool myself;
     bool setting;              /* CK_PARAMETEROUT_SETTINGS on a local */
+    bool delete_notified;
     uint32_t first_destination; /* output: the parameters it writes, in engine->indexes */
     uint32_t destination_count;
 } eng_param_t;
@@ -189,6 +190,7 @@ void eng_param_update(nmo_engine_t *engine, eng_param_t *param);
 void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to,
                                nmo_class_id_t class_id);
 void eng_prune_deleted_parameter_refs(nmo_engine_t *engine);
+void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_clear_dead_object_values(nmo_engine_t *engine, const nmo_type_descriptor_t *type,
                                    uint8_t *data, size_t size);
 /* Store `size` bytes as `param`'s value, then copy it to its destinations (DataChanged). */

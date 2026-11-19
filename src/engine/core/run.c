@@ -635,6 +635,7 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     if (engine == NULL || id == 0 || eng_map_get(&engine->destroyed, id) >= 0) {
         return;
     }
+    eng_notify_parameter_delete(engine, id);
     eng_camera_forget_object(engine,id);
     eng_curve_forget_object(engine, id);
     eng_portals_forget_object(engine, id);

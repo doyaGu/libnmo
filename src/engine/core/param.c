@@ -81,6 +81,41 @@ void eng_clear_dead_object_values(nmo_engine_t *engine, const nmo_type_descripto
     }
 }
 
+static nmo_engine_param_delete_hooks_t *parameter_delete_hooks(const nmo_engine_t *engine, nmo_guid_t type)
+{
+    for (size_t i = 0; i < engine->param_delete_hooks.count; i++) {
+        nmo_engine_param_delete_hooks_t *hooks = &engine->param_delete_hooks.data[i];
+        if (nmo_guid_equals(hooks->type, type)) return hooks;
+    }
+    return NULL;
+}
+
+nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
+                                                    const nmo_engine_param_delete_hooks_t *hooks)
+{
+    if (engine == NULL || hooks == NULL || nmo_guid_is_null(hooks->type) ||
+        (hooks->delete_value == NULL && hooks->check_references == NULL)) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine->started || engine->ending) return NMO_ERR_INVALID_STATE;
+    if (nmo_type_registry_find_by_guid(engine->types, hooks->type) == NULL) return NMO_ERR_NOT_FOUND;
+    nmo_engine_param_delete_hooks_t *registered = parameter_delete_hooks(engine, hooks->type);
+    if (registered == NULL && !ENG_VEC_PUSH(engine->param_delete_hooks, registered)) return NMO_ERR_NOMEM;
+    *registered = *hooks;
+    return NMO_OK;
+}
+
+void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (engine->param_delete_hooks.count == 0) return;
+    int32_t index = eng_map_get(&engine->param_map, id);
+    if (index < 0) return;
+    eng_param_t *param = &engine->params.data[index];
+    if (param->kind == ENG_PARAM_INPUT || param->delete_notified) return;
+    const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, param->type);
+    if (hooks == NULL || hooks->delete_value == NULL) return;
+    param->delete_notified = true;
+    hooks->delete_value(engine, id, param->data, param->size, hooks->user_data);
+}
+
 void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->params.count; i++) {
@@ -99,7 +134,12 @@ void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
         }
         param->destination_count = kept;
         if (param->kind != ENG_PARAM_INPUT) {
-            eng_clear_dead_object_values(engine, param->type_desc, param->data, param->size);
+            const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, param->type);
+            if (hooks != NULL && hooks->check_references != NULL) {
+                hooks->check_references(engine, param->id, param->data, param->size, hooks->user_data);
+            } else {
+                eng_clear_dead_object_values(engine, param->type_desc, param->data, param->size);
+            }
         }
     }
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
