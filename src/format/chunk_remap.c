@@ -180,7 +180,7 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
      * [size][class_id][version_info][data_size][file_flag][id_count][chunk_count][manager_count?]
      * followed by: data[data_size], ids[id_count], chunk_refs[chunk_count], managers[manager_count]
      */
-    if (!dword_range_fits(header_pos, header_dwords, parent_dwords)) {
+    if (!dword_range_fits(header_pos, 1u, parent_dwords)) {
         NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk header out of bounds");
     }
 
@@ -191,6 +191,15 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
         NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk payload out of bounds");
     }
     size_t layout_end = header_pos + total_dwords;
+
+    /* CKStateChunk::IterateAndDo skips the old compact embedded layout.
+     * Its payload has no reference tables, even when it contains legacy markers. */
+    if (payload_dwords >= 4 && parent_data[header_pos + 2] == payload_dwords - 4) {
+        NMO_RETURN_OK();
+    }
+    if (!dword_range_fits(header_pos, header_dwords, parent_dwords)) {
+        NMO_RETURN_ERROR(NMO_ERR_TRUNCATED_CHUNK, NMO_SEVERITY_ERROR, "Sub-chunk header out of bounds");
+    }
 
     uint32_t version_info = parent_data[header_pos + 2];
     uint32_t child_chunk_version = (version_info >> 16) & 0xFFFFu;

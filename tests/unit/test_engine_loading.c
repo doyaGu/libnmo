@@ -742,6 +742,7 @@ typedef enum custom_chunk_encoding {
     CUSTOM_TRACKED,
     CUSTOM_LEGACY_ROOT,
     CUSTOM_LEGACY_CHILD,
+    CUSTOM_COMPACT_CHILD,
     CUSTOM_UNMARKED,
 } custom_chunk_encoding_t;
 
@@ -808,12 +809,26 @@ static void check_merged_custom_initial_value(custom_chunk_encoding_t encoding)
         }
     } else {
         ASSERT_EQ(NMO_OK, nmo_chunk_start_write(child));
-        if (encoding == CUSTOM_LEGACY_CHILD) child->chunk_version = 3;
+        if (encoding == CUSTOM_LEGACY_CHILD || encoding == CUSTOM_COMPACT_CHILD) child->chunk_version = 3;
         ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(child, 0x52));
         ASSERT_EQ(NMO_OK, write_custom_id(child, src.owner_id, marked));
         ASSERT_EQ(NMO_OK, write_custom_id(child, scene, marked));
         nmo_chunk_close(child);
-        ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(payload, child));
+        if (encoding == CUSTOM_COMPACT_CHILD) {
+            uint32_t offset = (uint32_t)nmo_chunk_get_position(payload);
+            ASSERT_EQ(NMO_OK, nmo_chunk_array_append(&payload->chunk_refs, arena, sizeof(offset), &offset));
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, (uint32_t)child->data.count + 4));
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, child->class_id));
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, (uint32_t)child->data.count));
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, 0));
+            const uint32_t *words = child->data.data;
+            for (size_t i = 0; i < child->data.count; i++) {
+                ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, words[i]));
+            }
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, 0));
+        } else {
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(payload, child));
+        }
     }
     nmo_chunk_close(payload);
     const nmo_parameterlocal_state_t plugin_saved = {.base = {.type_guid = custom_ic_type,
@@ -865,8 +880,9 @@ static void check_merged_custom_initial_value(custom_chunk_encoding_t encoding)
         custom_ic_value_t value = {0};
         read_value(&f, local, &value, sizeof(value));
         ASSERT_EQ(marked ? scene : raw_scene, value.scene);
-        ASSERT_EQ(marked ? group : raw_group, value.group);
-        ASSERT_EQ(marked ? scene : raw_scene, value.nested_scene);
+        bool remap_child = marked && encoding != CUSTOM_COMPACT_CHILD;
+        ASSERT_EQ(remap_child ? group : raw_group, value.group);
+        ASSERT_EQ(remap_child ? scene : raw_scene, value.nested_scene);
         ASSERT_EQ(raw_scene, value.integer);
         ASSERT_EQ(restore, reads);
     }
@@ -882,6 +898,7 @@ TEST(engine_loading, custom_initial_values_remap_legacy_markers_and_keep_unmarke
 {
     check_merged_custom_initial_value(CUSTOM_LEGACY_ROOT);
     check_merged_custom_initial_value(CUSTOM_LEGACY_CHILD);
+    check_merged_custom_initial_value(CUSTOM_COMPACT_CHILD);
     check_merged_custom_initial_value(CUSTOM_UNMARKED);
 }
 
