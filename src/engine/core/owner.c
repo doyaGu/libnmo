@@ -76,17 +76,13 @@ static uint32_t script_position(const nmo_engine_t *engine, int32_t owner, int32
     return UINT32_MAX;
 }
 
-static bool can_add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t owner)
+static bool can_host_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t owner)
 {
-    if (script < 0 || eng_map_get(&engine->destroyed, engine->nodes.data[script].id) >= 0 ||
-        owner == 0 || eng_find_object(engine, owner) == NULL) return false;
+    if (owner == 0 || eng_find_object(engine, owner) == NULL) return false;
     const eng_node_t *node = &engine->nodes.data[script];
     nmo_class_id_t class_id = eng_object_class(engine, owner);
-    if (!eng_is_child_class(engine, class_id, NMO_CID_BEOBJECT) ||
-        (node->target < 0 && !eng_is_child_class(engine, class_id, (nmo_class_id_t)node->compatible_class_id))) {
-        return false;
-    }
-    return script_position(engine, eng_map_get(&engine->object_map, owner), script) == UINT32_MAX;
+    return eng_is_child_class(engine, class_id, NMO_CID_BEOBJECT) &&
+           (node->target >= 0 || eng_is_child_class(engine, class_id, (nmo_class_id_t)node->compatible_class_id));
 }
 
 static void remove_script_position(nmo_engine_t *engine, int32_t owner, int32_t script)
@@ -219,7 +215,8 @@ bool eng_remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_objec
 bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_id_t owner_id)
 {
     int32_t script = eng_map_get(&engine->node_map, script_id);
-    if (!can_add_script(engine, script, owner_id)) return false;
+    if (script < 0 || eng_map_get(&engine->destroyed, script_id) >= 0 || !can_host_script(engine, script, owner_id) ||
+        script_position(engine, eng_map_get(&engine->object_map, owner_id), script) != UINT32_MAX) return false;
     int32_t root = begin_owner_change(engine, script);
     if (root < 0) return false;
     script_destination_t dest;
@@ -229,23 +226,40 @@ bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_
     return added;
 }
 
-bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_id_t owner_id)
+static bool migrate_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_id_t owner_id, bool copied)
 {
     int32_t script = eng_map_get(&engine->node_map, script_id);
-    if (!can_add_script(engine, script, owner_id)) return false;
+    if (script < 0 || eng_map_get(&engine->destroyed, script_id) >= 0) return false;
+    nmo_object_id_t previous_owner = engine->nodes.data[script].owner;
+    bool already_listed = script_position(engine, eng_map_get(&engine->object_map, owner_id), script) != UINT32_MAX;
+    bool can_add = can_host_script(engine, script, owner_id) && (!already_listed || (copied && owner_id == previous_owner));
+    if (!can_add && !copied) return false;
     int32_t root = begin_owner_change(engine, script);
     if (root < 0) return false;
+
     script_destination_t dest;
-    bool ready = eng_reserve_script_scene_storage(engine, script_id, owner_id) &&
-                 prepare_destination(engine, owner_id, &dest);
+    bool ready = !can_add || (eng_reserve_script_scene_storage(engine, script_id, owner_id) &&
+                              prepare_destination(engine, owner_id, &dest));
+    bool added = false;
     if (ready) {
-        nmo_object_id_t previous_owner = engine->nodes.data[script].owner;
         int32_t previous = eng_map_get(&engine->object_map, previous_owner);
-        if (script_position(engine, previous, script) != UINT32_MAX) {
-            ready = remove_script(engine, previous_owner, script_id);
+        bool removed = script_position(engine, previous, script) == UINT32_MAX ||
+                       remove_script(engine, previous_owner, script_id);
+        /* Attach Script attempts AddScript even when the separate RemoveScript failed. */
+        if (can_add && (removed || (copied && !already_listed))) {
+            added = add_script(engine, script, owner_id, dest);
         }
     }
-    bool added = ready && add_script(engine, script, owner_id, dest);
     end_owner_change(engine, root);
     return added;
+}
+
+bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_id_t owner_id)
+{
+    return migrate_script(engine, script_id, owner_id, false);
+}
+
+void eng_attach_copied_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_id_t owner_id)
+{
+    migrate_script(engine, script_id, owner_id, true);
 }

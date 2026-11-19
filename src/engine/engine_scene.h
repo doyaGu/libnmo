@@ -150,6 +150,7 @@ void eng_free_scene_memberships(nmo_engine_t *engine);
 bool eng_remove_script(nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t script);
 bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
 bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
+void eng_attach_copied_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
 void eng_retire_behavior(nmo_engine_t *engine, int32_t node);
 int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner);
 
