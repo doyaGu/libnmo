@@ -101,6 +101,11 @@ static void exchange_arrays(nmo_ck2_bridge_t *bridge, const char *path) {
 }
 
 struct DirectBehavior : CKBehavior {
+    static CKBEHAVIORCALLBACKFCT callback(const CKBehavior &behavior) {
+        const auto member = &DirectBehavior::m_BlockData;
+        return (behavior.*member)->m_Callback;
+    }
+
     static void enable_callback(CKBehavior &behavior) {
         const auto member = &DirectBehavior::m_BlockData;
         (behavior.*member)->m_CallbackMask = CKCB_BEHAVIORRESET;
@@ -109,7 +114,7 @@ struct DirectBehavior : CKBehavior {
 
 static int host_callback(const CKBehaviorContext &) { return 91; }
 
-static void unload_direct_callbacks(nmo_ck2_bridge_t *bridge, const char *plugin) {
+static void unload_direct_callbacks(nmo_ck2_bridge_t *bridge, const char *plugin, bool through_bridge) {
     nmo_shared_library_t *library = nullptr;
     require(nmo_shared_library_open(nullptr, plugin, &library) == NMO_OK, "open direct binding image");
     void *entry = nullptr;
@@ -133,6 +138,24 @@ static void unload_direct_callbacks(nmo_ck2_bridge_t *bridge, const char *plugin
     require(external->GetFunction() == direct && external->CallCallbackFunction(CKM_BEHAVIORRESET) == 73,
             "invoke a direct native binding before unload");
     nmo_shared_library_close(library);
+
+    if (!through_bridge) {
+        auto path = std::filesystem::canonical(plugin).u8string();
+        auto *manager = CKGetPluginManager();
+        int index = -1;
+        require(manager->GetPluginDllInfo(path.data(), &index) != nullptr, "locate native plugin");
+        const CKERROR unloaded = manager->UnLoadPluginDll(index);
+        const auto *record = manager->GetPluginDllInfo(index);
+        const bool stale_function = external->GetFunction() == direct;
+        const bool stale_callback = DirectBehavior::callback(*external) == direct;
+        external->SetFunction(nullptr);
+        external->SetCallbackFunction(nullptr);
+        require(unloaded == CK_OK && record && !record->m_DllInstance, "unload via NeMo2 directly");
+        require(stale_function && stale_callback, "native unload keeps direct Behavior pointers installed");
+        require(host->CallCallbackFunction(CKM_BEHAVIORRESET) == 91, "host callback stays callable");
+        std::puts("PASS NeMo2 bypass leaves direct callback slots installed after DLL unload");
+        return;
+    }
 
     require(nmo_ck2_bridge_unload_plugin(bridge, plugin) == NMO_OK, "unload the native image");
     require(external->GetFunction() == nullptr && external->CallCallbackFunction(CKM_BEHAVIORRESET) == CK_OK,
@@ -203,10 +226,15 @@ int main(int argc, char **argv) {
         bridge = nullptr;
         require(closed == NMO_OK, "close exchange context");
         require(nmo_ck2_bridge_open(&options, &bridge) == NMO_OK, "open native unload scene");
-        unload_direct_callbacks(bridge, argv[1]);
+        unload_direct_callbacks(bridge, argv[1], true);
         closed = nmo_ck2_bridge_close(bridge);
         bridge = nullptr;
         require(closed == NMO_OK, "close context after dynamic unload");
+        require(nmo_ck2_bridge_open(&options, &bridge) == NMO_OK, "open native bypass scene");
+        unload_direct_callbacks(bridge, argv[1], false);
+        closed = nmo_ck2_bridge_close(bridge);
+        bridge = nullptr;
+        require(closed == NMO_OK, "close context after native bypass probe");
         options.scene_path = nullptr;
         require(nmo_ck2_bridge_open(&options, &bridge) == NMO_OK && bridge && nmo_ck2_bridge_step(bridge) == NMO_OK,
                 "reopen with a generated native level");
