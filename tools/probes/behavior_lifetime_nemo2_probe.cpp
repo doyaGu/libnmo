@@ -237,6 +237,43 @@ static void custom_copy_function(CKContext *ctx) {
   }
   require(replacements[0] != replacements[1], "copy callback shortcuts are independent");
 
+  int before = ctx->GetObjectsCountByClassID(CKCID_PARAMETEROUT);
+  auto *array_copy = static_cast<CKDataArray *>(ctx->CopyObject(array));
+  int after = ctx->GetObjectsCountByClassID(CKCID_PARAMETEROUT);
+  require(array_copy && after == before + 4 && copy_calls == 7,
+          "copy dependency and DataArray parameters");
+  CK_ID copied_cells[2]{};
+  for (int row = 0; row < 2; row++) {
+    auto *replacement = reinterpret_cast<CKParameterOut *>(*array_copy->GetElement(row, 0));
+    copied = 0;
+    require(replacement && replacement->GetValue(&copied) == CK_OK && copied == 43,
+            "copy callback transforms copied DataArray values");
+    copied_cells[row] = replacement->GetID();
+  }
+
+  CK_ID orphaned[2]{};
+  int orphan_count = 0;
+  CK_ID *ids = ctx->GetObjectsListByClassID(CKCID_PARAMETEROUT);
+  for (int i = 0; i < after; i++) {
+    CK_ID id = ids[i];
+    if (id == replacements[0] || id == replacements[1] ||
+        id == copied_cells[0] || id == copied_cells[1]) continue;
+    require(orphan_count < 2, "only two unreferenced DataArray copies");
+    auto *parameter = static_cast<CKParameterOut *>(ctx->GetObject(id));
+    require(parameter && parameter->GetOwner() == array_copy,
+            "unreferenced copy initially belongs to copied DataArray");
+    orphaned[orphan_count++] = id;
+  }
+  require(orphan_count == 2, "two unreferenced DataArray copies");
+
+  CK_ID array_copy_id = array_copy->GetID();
+  require(ctx->DestroyObject(array_copy_id) == CK_OK && !ctx->GetObject(array_copy_id),
+          "destroy copied DataArray");
+  require(!ctx->GetObject(copied_cells[0]) && !ctx->GetObject(copied_cells[1]),
+          "referenced DataArray copies retire with their owner");
+  require(ctx->GetObject(orphaned[0]) && ctx->GetObject(orphaned[1]) &&
+          ctx->GetObjectsCountByClassID(CKCID_PARAMETEROUT) == before + 2,
+          "unreferenced copies outlive their destroyed owner");
 }
 
 int main(int argc, char **argv) {
