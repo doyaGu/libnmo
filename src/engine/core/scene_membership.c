@@ -74,15 +74,8 @@ void eng_free_scene(eng_scene_t *scene)
     *scene = (eng_scene_t){0};
 }
 
-static nmo_object_id_t import_ref(const eng_module_t *module, eng_scene_refs_t refs, const nmo_ref_t *ref)
-{
-    if (refs == ENG_SCENE_REFS_EMBEDDED_FILE_ID) return eng_module_file_object(module, ref->raw_id);
-    if (refs == ENG_SCENE_REFS_EMBEDDED_RUNTIME) return eng_module_id(module, ref->raw_id);
-    return eng_module_id(module, nmo_ref_runtime_id(ref));
-}
-
 nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state,
-                              const eng_module_t *module, eng_scene_refs_t refs)
+                              const eng_module_t *module, eng_saved_refs_t refs)
 {
     if (!eng_vec_reserve((void **)&scene->members.data, &scene->members.capacity,
                          state->object_descs.count, sizeof(*scene->members.data))) {
@@ -90,7 +83,7 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
     }
     const nmo_scene_object_desc_t *descs = state->object_descs.data;
     for (size_t j = 0; j < state->object_descs.count; j++) {
-        nmo_object_id_t id = import_ref(module, refs, &descs[j].ref);
+        nmo_object_id_t id = eng_resolve_saved_ref(module, refs, &descs[j].ref);
         if (id == 0 || eng_map_get(&scene->objects, id) >= 0) continue;
         if (!eng_map_put(&scene->objects, id, 1)) return NMO_ERR_NOMEM;
         scene->members.data[scene->members.count++] = (eng_scene_member_t){
@@ -108,8 +101,8 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
     scene->fog_start = state->fog_start;
     scene->fog_end = state->fog_end;
     scene->fog_density = state->fog_density;
-    scene->background_texture = import_ref(module, refs, &state->background_texture);
-    scene->starting_camera = import_ref(module, refs, &state->starting_camera);
+    scene->background_texture = eng_resolve_saved_ref(module, refs, &state->background_texture);
+    scene->starting_camera = eng_resolve_saved_ref(module, refs, &state->starting_camera);
     return NMO_OK;
 }
 
@@ -124,16 +117,25 @@ nmo_status_t eng_scene_prepare_ics(nmo_engine_t *engine, eng_scene_t *scene)
     return NMO_OK;
 }
 
-nmo_status_t eng_read_level_scene(nmo_engine_t *engine, const eng_module_t *module,
+static nmo_status_t ensure_level_scene_object(nmo_engine_t *engine, nmo_object_id_t level,
+                                               eng_scene_t *scene)
+{
+    if (scene->id != 0) return NMO_OK;
+    scene->id = eng_create_runtime_object(engine, NMO_CID_SCENE, nmo_engine_object_name(engine, level));
+    return scene->id != 0 ? NMO_OK : NMO_ERR_NOMEM;
+}
+
+nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id,
                                   const nmo_level_state_t *level, eng_scene_t *scene)
 {
+    const eng_module_t *module = eng_module_of(engine, level_id, NULL);
     scene->id = eng_module_id(module, nmo_ref_runtime_id(&level->level_scene));
     nmo_chunk_t *chunk = level->level_scene_chunk;
     if (chunk == NULL) {
         nmo_object_t *object = eng_find_object(engine, scene->id);
         const nmo_scene_state_t *state = nmo_object_get_state(object);
         if (state == NULL || nmo_object_get_class_id(object) != NMO_CID_SCENE) return NMO_OK;
-        nmo_status_t status = eng_scene_import(scene, state, module, ENG_SCENE_REFS_DECODED);
+        nmo_status_t status = eng_scene_import(scene, state, module, ENG_SAVED_REFS_DECODED);
         return status == NMO_OK ? eng_scene_prepare_ics(engine, scene) : status;
     }
     nmo_scene_state_t state = {0};
@@ -141,15 +143,22 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, const eng_module_t *modu
     if (status != NMO_OK) return status;
     status = nmo_chunk_start_read(chunk);
     if (status == NMO_OK) status = nmo_scene_deserialize(&state, chunk, NULL, NULL);
-    bool file_ids = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
+    eng_saved_refs_t refs = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0
+        ? ENG_SAVED_REFS_EMBEDDED_FILE_ID : ENG_SAVED_REFS_EMBEDDED_RUNTIME;
     (void)nmo_chunk_start_read(chunk);
     if (status == NMO_OK) {
-        status = eng_scene_import(scene, &state, module,
-                                  file_ids ? ENG_SCENE_REFS_EMBEDDED_FILE_ID : ENG_SCENE_REFS_EMBEDDED_RUNTIME);
+        status = eng_scene_import(scene, &state, module, refs);
     }
     if (status == NMO_OK) status = eng_scene_prepare_ics(engine, scene);
     for (size_t i = 0; i < scene->members.count; i++) {
         scene->members.data[i].file_ic = NULL; /* owned by the temporary decoded scene */
+    }
+    if (status == NMO_OK && state.base.attributes.count != 0) {
+        status = ensure_level_scene_object(engine, level_id, scene);
+        if (status == NMO_OK) {
+            module = eng_module_of(engine, level_id, NULL);
+            status = eng_load_object_attributes(engine, module, scene->id, &state.base, refs);
+        }
     }
     nmo_scene_vtable.destroy(&state, NULL, NULL);
     return status;
@@ -174,7 +183,7 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
         const nmo_scene_state_t *state = nmo_object_get_state(objects[i]);
         if (state == NULL) continue;
         eng_scene_t scene = {.id = eng_module_id(module, local)};
-        nmo_status_t status = eng_scene_import(&scene, state, module, ENG_SCENE_REFS_DECODED);
+        nmo_status_t status = eng_scene_import(&scene, state, module, ENG_SAVED_REFS_DECODED);
         eng_scene_t *slot = NULL;
         if (status != NMO_OK || !ENG_VEC_PUSH(engine->additional_scenes, slot)) {
             eng_free_scene(&scene);
@@ -407,10 +416,12 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo
     const nmo_level_state_t *level = nmo_object_get_state(eng_find_object(engine, source));
     if (level == NULL) return NMO_ERR_INVALID_STATE;
     eng_scene_t incoming = {0};
-    nmo_status_t status = eng_read_level_scene(engine, &engine->modules.data[module], level, &incoming);
+    nmo_status_t status = eng_read_level_scene(engine, source, level, &incoming);
     eng_scene_t *target = &engine->level_scene;
+    if (status == NMO_OK && incoming.id != 0) status = ensure_level_scene_object(engine, engine->level_id, target);
     if (status == NMO_OK) status = move_loaded_scripts(engine, source, engine->level_id);
     if (status == NMO_OK) status = move_loaded_scripts(engine, incoming.id, target->id);
+    if (status == NMO_OK) eng_merge_attributes(engine, incoming.id, target->id);
     for (size_t i = 0; status == NMO_OK && i < incoming.members.count; i++) {
         const eng_scene_member_t *member = &incoming.members.data[i];
         if (member->id == incoming.id || member->id == source || eng_find_object(engine, member->id) == NULL) continue;
@@ -421,18 +432,25 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo
         }
         /* The source descriptor can carry a script's initial value even when
            moving its host has already provisioned a destination descriptor. */
-        if (existing != NULL) existing->flags = member->flags;
+        if (existing != NULL) {
+            existing->flags = member->flags;
+        } else {
+            /* CKScene::Merge remaps descriptors it adds. CKMoveScript has
+               already reserved the descriptors of scripts the Level moved. */
+            eng_remap_scene_ic(engine, &incoming, member->id, incoming.id, target->id);
+        }
         status = eng_move_scene_ic(&incoming, target, member->id);
         if (status == NMO_OK && eng_current_scene(engine) == target) sync_merged_activity(engine, member);
     }
     if (status == NMO_OK) {
+        eng_remap_object_outputs(engine, incoming.id, target->id);
+        if (incoming.id != 0 && incoming.id != target->id) nmo_engine_destroy_object(engine, incoming.id);
+        eng_merge_attributes(engine, source, engine->level_id);
+        eng_remap_object_outputs(engine, source, engine->level_id);
         const nmo_ref_t *refs = level->scene_ids.data;
         for (size_t i = 0; status == NMO_OK && i < level->scene_ids.count; i++) {
             nmo_object_id_t scene = eng_module_id(&engine->modules.data[module], nmo_ref_runtime_id(&refs[i]));
             if (scene != incoming.id) status = join_loaded_scene(engine, scene);
-        }
-        if (status == NMO_OK && incoming.id != 0 && incoming.id != target->id) {
-            nmo_engine_destroy_object(engine, incoming.id);
         }
     }
     eng_free_scene(&incoming);

@@ -176,6 +176,33 @@ nmo_status_t eng_move_scene_ic(eng_scene_t *source, eng_scene_t *target, nmo_obj
     return status;
 }
 
+static void remap_behavior_snapshot(nmo_engine_t *engine, eng_behavior_snapshot_t *snapshot,
+                                     nmo_object_id_t from, nmo_object_id_t to)
+{
+    for (uint32_t i = 0; i < snapshot->local_count; i++) {
+        eng_saved_local_t *local = &snapshot->locals[i];
+        if (!local->has_value || local->size != sizeof(from) || local->data == NULL) continue;
+        const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, local->type);
+        if (type == NULL || type->object_class_id == 0) continue;
+        nmo_object_id_t value;
+        memcpy(&value, local->data, sizeof(value));
+        if (value == from) memcpy(local->data, &to, sizeof(to));
+    }
+    for (uint32_t i = 0; i < snapshot->child_count; i++) {
+        remap_behavior_snapshot(engine, snapshot->children[i], from, to);
+    }
+}
+
+void eng_remap_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id,
+                        nmo_object_id_t from, nmo_object_id_t to)
+{
+    if (from == 0 || to == 0 || from == to) return;
+    int32_t index = eng_map_get(&scene->ics.map, id);
+    if (index < 0) return;
+    eng_behavior_snapshot_t *snapshot = scene->ics.list.data[index].behavior;
+    if (snapshot != NULL) remap_behavior_snapshot(engine, snapshot, from, to);
+}
+
 bool eng_reserve_scene_ic(eng_scene_t *scene, nmo_object_id_t id)
 {
     eng_ics_t *ics = &scene->ics;

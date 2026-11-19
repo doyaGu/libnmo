@@ -3,9 +3,12 @@
 #include "document/nmo_document_save.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_level_schemas.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/nmo_ref.h"
+#include "object/nmo_object_edit.h"
 #include "object/nmo_serialize_context.h"
+#include "type/nmo_object_guids.h"
 #include "../../src/engine/engine_internal.h"
 
 #include <stdio.h>
@@ -213,7 +216,7 @@ static void add_level_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
     nmo_scene_object_desc_t *descs = NULL;
     ASSERT_EQ(NMO_OK, nmo_array_extend(&scene.object_descs, count, (void **)&descs));
     for (size_t i = 0; i < count; i++) {
-        descs[i].ref = nmo_ref_from_id(ids[i]);
+        descs[i].ref = nmo_ref_from_id(ids[i] != 0 ? ids[i] : level_id);
         descs[i].flags = flags[i];
     }
     nmo_arena_t *arena = nmo_session_get_arena(f->session);
@@ -344,6 +347,208 @@ TEST(engine_loading, object_load_merges_a_level_without_flattening_secondary_sce
     int32_t node = eng_map_get(&f.engine->node_map, script);
     ASSERT_TRUE(node >= 0);
     ASSERT_EQ(host_level, f.engine->nodes.data[node].owner);
+    fixture_end(&f);
+}
+
+static void add_merge_attribute(engine_fixture_t *f, nmo_beobject_state_t *state,
+                                 const char *name, int32_t value)
+{
+    nmo_manager_entry_create_options_t options = {
+        .enabled = true, .attribute_type_guid = CKPGUID_INT, .has_flags = true,
+        .category = "Merge fixture", .has_compatible_class_id = true,
+        .compatible_class_id = NMO_CID_BEOBJECT,
+    };
+    uint32_t type = 0;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_workspace_edit(f->tx), name, &options, &type));
+    nmo_object_id_t parameter = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f->tx, f->script_id, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                   CKPGUID_INT, name, &parameter));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(f->tx, parameter, (const uint8_t *)&value, sizeof(value)));
+    nmo_beobject_attribute_t *attribute = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&state->attributes, 1, (void **)&attribute));
+    *attribute = (nmo_beobject_attribute_t){.parameter = nmo_ref_from_id(parameter), .type_id = type};
+    state->has_attributes_section = true;
+}
+
+static void add_merge_ref(engine_fixture_t *f, const char *name, nmo_guid_t type,
+                           nmo_script_edit_parameter_kind_t kind, nmo_object_id_t object,
+                           nmo_object_id_t *out)
+{
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f->tx, f->script_id, kind, type, name, out));
+    if (object != 0) ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_object(f->tx, *out, object));
+}
+
+static nmo_chunk_t *save_merge_ic(engine_fixture_t *f, nmo_class_id_t class_id,
+                                  const nmo_type_vtable_t *vtable, const void *state)
+{
+    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_chunk_t *chunk = nmo_chunk_create(arena);
+    if (chunk == NULL) return NULL;
+    chunk->class_id = class_id;
+    nmo_serialize_context_t context = nmo_serialize_context_create_nonfile(arena, f->repo, CK_STATESAVE_ALL);
+    if (nmo_chunk_start_write(chunk) != NMO_OK || vtable->serialize(state, chunk, NULL, &context) != NMO_OK) {
+        return NULL;
+    }
+    nmo_chunk_close(chunk);
+    return chunk;
+}
+
+static void set_saved_scene_local(engine_fixture_t *f, nmo_scene_state_t *scene,
+                                    nmo_object_id_t script, nmo_object_id_t local, nmo_object_id_t value)
+{
+    nmo_parameterlocal_state_t local_state = {0};
+    local_state.base.type_guid = CKPGUID_SCENE;
+    local_state.base.mode = CKPARAM_MODE_OBJECT;
+    local_state.base.has_state = true;
+    local_state.base.object_ref = nmo_ref_from_id(value);
+    nmo_chunk_t *saved_local = save_merge_ic(f, NMO_CID_PARAMETERLOCAL, &nmo_parameterlocal_vtable, &local_state);
+    ASSERT_NOT_NULL(saved_local);
+    nmo_behavior_state_t snapshot = {0};
+    ASSERT_EQ(NMO_OK, nmo_behavior_vtable.create(&snapshot, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(&snapshot.local_parameters, local, saved_local));
+    nmo_chunk_t *saved_script = save_merge_ic(f, NMO_CID_BEHAVIOR, &nmo_behavior_vtable, &snapshot);
+    nmo_behavior_vtable.destroy(&snapshot, NULL, NULL);
+    ASSERT_NOT_NULL(saved_script);
+    nmo_scene_object_desc_t *member = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&scene->object_descs, 1, (void **)&member));
+    *member = (nmo_scene_object_desc_t){.ref = nmo_ref_from_id(script), .initial_value = saved_script,
+        .flags = CK_SCENEOBJECT_START_DEACTIVATE | CK_SCENEOBJECT_START_RESET};
+}
+
+static int32_t find_attribute_type(const engine_fixture_t *f, const char *name)
+{
+    for (size_t i = 0; i < f->engine->attributes.types.count; i++) {
+        const eng_attribute_type_t *type = &f->engine->attributes.types.data[i];
+        if (type->present && type->name != NULL && strcmp(type->name, name) == 0) return (int32_t)i;
+    }
+    return -1;
+}
+
+static void expect_attribute(engine_fixture_t *f, nmo_object_id_t object, const char *name, int32_t expected)
+{
+    int32_t type = find_attribute_type(f, name);
+    ASSERT_TRUE(type >= 0);
+    const void *bytes = NULL;
+    size_t size = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_object_attribute_value(f->engine, object, type, &bytes, &size, NULL));
+    ASSERT_EQ(sizeof(expected), size);
+    int32_t value;
+    memcpy(&value, bytes, sizeof(value));
+    ASSERT_EQ(expected, value);
+}
+
+TEST(engine_loading, merged_level_and_default_scene_transfer_attributes_and_object_outputs)
+{
+    engine_fixture_t src;
+    fixture_begin_document(&src);
+    nmo_object_id_t level = 0;
+    add_level_scene(&src, NULL, NULL, 0, &level);
+    ASSERT_EQ(NMO_OK, nmo_object_set_name(nmo_object_repository_find_by_id(src.repo, level), "Imported Level"));
+    nmo_object_id_t scene = fixture_create(&src, NMO_CID_SCENE, "Imported Default");
+    ASSERT_TRUE(scene != 0);
+    nmo_level_state_t *level_state = fixture_state(&src, level);
+    level_state->level_scene = nmo_ref_from_id(scene);
+    nmo_object_id_t group = fixture_create(&src, NMO_CID_GROUP, "Reference Owner");
+    ASSERT_TRUE(group != 0);
+    src.owner_id = group;
+    nmo_object_id_t group_script = fixture_add_script(&src, "Group Script", NULL);
+    src.owner_id = level;
+    src.script_id = fixture_add_script(&src, "Level Script", &src.script_in);
+    ASSERT_TRUE(src.script_id != 0 && group_script != 0);
+    fixture_begin_edit(&src);
+    add_merge_attribute(&src, &level_state->base, "Copied Before Conflict", 17);
+    add_merge_attribute(&src, &level_state->base, "Conflict", 22);
+    add_merge_attribute(&src, &level_state->base, "Skipped After Conflict", 33);
+    nmo_scene_state_t embedded = {0};
+    ASSERT_EQ(NMO_OK, nmo_scene_vtable.create(&embedded, NULL, NULL));
+    embedded.level = nmo_ref_from_id(level);
+    nmo_scene_object_desc_t *owners = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&embedded.object_descs, 2, (void **)&owners));
+    owners[0].ref = nmo_ref_from_id(level);
+    owners[1].ref = nmo_ref_from_id(group);
+    add_merge_attribute(&src, &embedded.base, "Embedded Only", 44);
+    nmo_object_id_t level_out = 0, scene_out = 0, forwarded = 0, plain = 0, saved = 0, integer = 0;
+    add_merge_ref(&src, "Level Out", CKPGUID_LEVEL, NMO_SCRIPT_EDIT_PARAM_OUT, level, &level_out);
+    add_merge_ref(&src, "Scene Out", CKPGUID_SCENE, NMO_SCRIPT_EDIT_PARAM_OUT, scene, &scene_out);
+    add_merge_ref(&src, "Forwarded Scene", CKPGUID_SCENE, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &forwarded);
+    add_merge_ref(&src, "Local Level", CKPGUID_LEVEL, NMO_SCRIPT_EDIT_PARAM_LOCAL, level, &plain);
+    add_merge_ref(&src, "Integer Out", CKPGUID_INT, NMO_SCRIPT_EDIT_PARAM_OUT, 0, &integer);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(src.tx, integer, (const uint8_t *)&scene, sizeof(scene)));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(src.tx, scene_out, forwarded));
+
+    add_merge_ref(&src, "Level Script Scene", CKPGUID_SCENE, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &saved);
+    set_saved_scene_local(&src, &embedded, src.script_id, saved, scene);
+    src.script_id = group_script;
+    add_merge_ref(&src, "Group Script Scene", CKPGUID_SCENE, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &saved);
+    set_saved_scene_local(&src, &embedded, group_script, saved, scene);
+    ASSERT_EQ(NMO_OK, nmo_level_scene_set(level_state, nmo_session_get_arena(src.session), &embedded));
+    nmo_scene_vtable.destroy(&embedded, NULL, NULL);
+    fixture_commit(&src, NULL);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(src.document, resolve_scratch(NULL, "merge-refs.nmo"), NULL));
+    fixture_end(&src);
+
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "Loader", &f.script_in);
+    nmo_object_id_t host_level = 0;
+    /* A zero member in the fixture denotes the Level itself. */
+    nmo_object_id_t ids[] = {f.owner_id, f.script_id, 0};
+    uint32_t flags[] = {CK_SCENEOBJECT_START_ACTIVATE, CK_SCENEOBJECT_START_ACTIVATE, CK_SCENEOBJECT_START_ACTIVATE};
+    add_level_scene(&f, ids, flags, 3, &host_level);
+    fixture_begin_edit(&f);
+    nmo_level_state_t *host = fixture_state(&f, host_level);
+    add_merge_attribute(&f, &host->base, "Conflict", 91);
+    add_loader(&f, "merge-refs.nmo", true);
+    fixture_commit(&f, NULL);
+    nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+
+    expect_attribute(&f, host_level, "Conflict", 91);
+    expect_attribute(&f, host_level, "Copied Before Conflict", 17);
+    int32_t skipped = find_attribute_type(&f, "Skipped After Conflict");
+    ASSERT_TRUE(skipped >= 0);
+    ASSERT_FALSE(nmo_engine_object_has_attribute(f.engine, host_level, skipped));
+    nmo_object_id_t host_scene = f.engine->level_scene.id;
+    ASSERT_TRUE(host_scene != 0);
+    expect_attribute(&f, host_scene, "Embedded Only", 44);
+    nmo_object_id_t value = 0;
+    read_value(&f, nmo_engine_object_named(f.engine, "Level Out", NMO_CID_PARAMETEROUT), &value, sizeof(value));
+    ASSERT_EQ(host_level, value);
+    read_value(&f, nmo_engine_object_named(f.engine, "Scene Out", NMO_CID_PARAMETEROUT), &value, sizeof(value));
+    ASSERT_EQ(host_scene, value);
+    read_value(&f, nmo_engine_object_named(f.engine, "Forwarded Scene", NMO_CID_PARAMETERLOCAL), &value, sizeof(value));
+    ASSERT_EQ(host_scene, value);
+    read_value(&f, nmo_engine_object_named(f.engine, "Local Level", NMO_CID_PARAMETERLOCAL), &value, sizeof(value));
+    ASSERT_EQ(nmo_engine_object_named(f.engine, "Imported Level", NMO_CID_LEVEL), value);
+    read_value(&f, nmo_engine_object_named(f.engine, "Integer Out", NMO_CID_PARAMETEROUT), &value, sizeof(value));
+    ASSERT_EQ(scene, value);
+
+    nmo_object_id_t imported_script = nmo_engine_object_named(f.engine, "Group Script", NMO_CID_BEHAVIOR);
+    saved = nmo_engine_object_named(f.engine, "Group Script Scene", NMO_CID_PARAMETERLOCAL);
+    ASSERT_TRUE(imported_script != 0 && saved != 0);
+    ASSERT_TRUE(eng_has_scene_ic(&f.engine->level_scene, imported_script));
+    read_value(&f, saved, &value, sizeof(value));
+    ASSERT_EQ(0u, value);
+    eng_restore_ic(f.engine, imported_script);
+    read_value(&f, saved, &value, sizeof(value));
+    ASSERT_EQ(host_scene, value);
+
+    imported_script = nmo_engine_object_named(f.engine, "Level Script", NMO_CID_BEHAVIOR);
+    saved = nmo_engine_object_named(f.engine, "Level Script Scene", NMO_CID_PARAMETERLOCAL);
+    ASSERT_TRUE(imported_script != 0 && saved != 0);
+    ASSERT_TRUE(eng_has_scene_ic(&f.engine->level_scene, imported_script));
+    eng_restore_ic(f.engine, imported_script);
+    read_value(&f, saved, &value, sizeof(value));
+    /* CKMoveScript copies the descriptor without the Scene merge's remapping. */
+    nmo_object_id_t imported_level = nmo_engine_object_named(f.engine, "Imported Level", NMO_CID_LEVEL);
+    const nmo_level_state_t *imported = nmo_object_get_state(eng_find_object(f.engine, imported_level));
+    ASSERT_NOT_NULL(imported);
+    nmo_object_id_t old_scene = eng_module_id(eng_module_of(f.engine, imported_level, NULL),
+                                               nmo_ref_runtime_id(&imported->level_scene));
+    ASSERT_TRUE(old_scene != 0 && old_scene != host_scene);
+    ASSERT_EQ(old_scene, value);
     fixture_end(&f);
 }
 
@@ -519,6 +724,7 @@ REGISTER_TEST(engine_loading, manager_budget_records_override_in_load_order_and_
 REGISTER_TEST(engine_loading, object_load_adds_the_file_to_the_level);
 REGISTER_TEST(engine_loading, object_load_joins_the_current_secondary_scene_only_when_requested);
 REGISTER_TEST(engine_loading, object_load_merges_a_level_without_flattening_secondary_scene_members);
+REGISTER_TEST(engine_loading, merged_level_and_default_scene_transfer_attributes_and_object_outputs);
 REGISTER_TEST(engine_loading, level_scene_says_what_starts_active);
 REGISTER_TEST(engine_loading, object_create_and_add_to_group);
 REGISTER_TEST(engine_loading, fill_group_by_class);

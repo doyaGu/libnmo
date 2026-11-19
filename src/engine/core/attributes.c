@@ -65,6 +65,25 @@ static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *modu
     return NMO_OK;
 }
 
+nmo_status_t eng_load_object_attributes(nmo_engine_t *engine, const eng_module_t *module,
+                                       nmo_object_id_t object, const nmo_beobject_state_t *state,
+                                       eng_saved_refs_t refs)
+{
+    const nmo_beobject_attribute_t *attributes = state->attributes.data;
+    for (size_t i = 0; i < state->attributes.count; i++) {
+        const nmo_beobject_attribute_t *saved = &attributes[i];
+        int32_t type = eng_module_attribute_type(module, (int32_t)saved->type_id);
+        if (eng_attribute_find(engine, object, type) != NULL) continue;
+        nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, &saved->parameter);
+        const nmo_parameter_state_t *value = nmo_type_query_object_get_ancestor_state_by_guid(
+            engine->types, eng_find_object(engine, parameter), CKPGUID_PARAMETER);
+        nmo_status_t status = attribute_add(engine, module, object, type,
+                                           value != NULL ? value->type_guid : NMO_GUID(0u, 0u), value);
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
+}
+
 nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range)
 {
     const eng_module_t *owner = &engine->modules.data[range->module];
@@ -83,22 +102,8 @@ nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range)
             continue;
         }
         nmo_object_id_t id = eng_module_id(owner, nmo_object_get_id(objects[i]));
-        for (size_t a = 0; a < be->attributes.count; a++) {
-            const nmo_beobject_attribute_t *saved =
-                &((const nmo_beobject_attribute_t *)be->attributes.data)[a];
-            nmo_object_t *param = nmo_object_repository_find_by_id(
-                repo, nmo_ref_runtime_id(&saved->parameter));
-            const nmo_parameter_state_t *state =
-                param != NULL ? (const nmo_parameter_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                                    engine->types, param, CKPGUID_PARAMETER)
-                              : NULL;
-            nmo_status_t status = attribute_add(
-                engine, owner, id, eng_module_attribute_type(owner, (int32_t)saved->type_id),
-                state != NULL ? state->type_guid : NMO_GUID(0u, 0u), state);
-            if (status != NMO_OK) {
-                return status;
-            }
-        }
+        nmo_status_t status = eng_load_object_attributes(engine, owner, id, be, ENG_SAVED_REFS_DECODED);
+        if (status != NMO_OK) return status;
     }
     return NMO_OK;
 }
@@ -128,6 +133,35 @@ eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t 
     return NULL;
 }
 
+static void copy_attribute_value(nmo_engine_t *engine, size_t from)
+{
+    eng_attribute_t *original = &engine->attributes.values.data[from];
+    eng_attribute_t *copy = &engine->attributes.values.data[engine->attributes.values.count - 1u];
+    if (original->has_value && copy->has_value) {
+        eng_param_copy(engine, &copy->value, &original->value, false);
+    }
+    if (original->fields != NULL) {
+        copy->fields = malloc(original->field_count * sizeof(*copy->fields));
+        if (copy->fields != NULL) {
+            memcpy(copy->fields, original->fields, original->field_count * sizeof(*copy->fields));
+            copy->field_count = original->field_count;
+        }
+    }
+}
+
+/* CKCopyAllAttributes stops at the first duplicate or refused type. */
+void eng_merge_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to)
+{
+    if (from == 0 || to == 0 || from == to) return;
+    size_t count = engine->attributes.values.count;
+    for (size_t i = 0; i < count; i++) {
+        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+        if (attribute->object != from) continue;
+        if (!nmo_engine_object_set_attribute(engine, to, attribute->type)) return;
+        copy_attribute_value(engine, i);
+    }
+}
+
 /*
  * CKBeObject::Copy at run time: `to` has `from`'s attributes, with the values
  * the engine has for them now, in place of the ones it was loaded with.
@@ -155,18 +189,7 @@ void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_
         if (attribute_add(engine, NULL, to, type, value_type, NULL) != NMO_OK) {
             return;
         }
-        eng_attribute_t *copy = &engine->attributes.values.data[engine->attributes.values.count - 1u];
-        original = &engine->attributes.values.data[i];
-        if (original->has_value && copy->has_value) {
-            eng_param_copy(engine, &copy->value, (eng_param_t *)&original->value, false);
-        }
-        if (original->fields != NULL) {
-            copy->fields = (int32_t *)malloc(original->field_count * sizeof(int32_t));
-            if (copy->fields != NULL) {
-                memcpy(copy->fields, original->fields, original->field_count * sizeof(int32_t));
-                copy->field_count = original->field_count;
-            }
-        }
+        copy_attribute_value(engine, i);
     }
 }
 

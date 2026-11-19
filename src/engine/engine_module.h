@@ -105,6 +105,13 @@ static inline bool eng_module_has(const eng_module_t *module, nmo_object_id_t lo
 {
     return local >= module->first_local && local <= module->last_local;
 }
+typedef enum eng_saved_refs {
+    ENG_SAVED_REFS_DECODED,
+    ENG_SAVED_REFS_EMBEDDED_RUNTIME,
+    ENG_SAVED_REFS_EMBEDDED_FILE_ID,
+} eng_saved_refs_t;
+
+nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, eng_saved_refs_t refs, const nmo_ref_t *ref);
 nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine);
 /* The whole window of a module */
 eng_range_t eng_module_range(const nmo_engine_t *engine, int32_t module);

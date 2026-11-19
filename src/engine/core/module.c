@@ -348,6 +348,13 @@ nmo_object_id_t eng_module_file_object(const eng_module_t *module, nmo_object_id
     return eng_module_id(module, object != NULL ? object->id : file_id);
 }
 
+nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, eng_saved_refs_t refs, const nmo_ref_t *ref)
+{
+    if (refs == ENG_SAVED_REFS_EMBEDDED_FILE_ID) return eng_module_file_object(module, ref->raw_id);
+    if (refs == ENG_SAVED_REFS_EMBEDDED_RUNTIME) return eng_module_id(module, ref->raw_id);
+    return eng_module_id(module, nmo_ref_runtime_id(ref));
+}
+
 nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_t local)
 {
     const nmo_engine_t *engine = module->engine;

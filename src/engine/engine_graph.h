@@ -185,6 +185,8 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
 eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param);
 /* Run the operation `param` is the output of, if any (CKParameterOut::Update). */
 void eng_param_update(nmo_engine_t *engine, eng_param_t *param);
+/* CKRemapObjectParameterValue for CKParameterOut and attribute parameters. */
+void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to);
 /* Store `size` bytes as `param`'s value, then copy it to its destinations (DataChanged). */
 nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const void *data,
                              size_t size);
