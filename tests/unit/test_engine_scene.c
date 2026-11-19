@@ -625,6 +625,75 @@ TEST(engine_scene, transfer_preserves_independent_scene_descriptors)
     }
 }
 
+typedef struct migration_log {
+    nmo_object_id_t script, old_owner, new_owner, old_scene, new_scene;
+    nmo_object_id_t rejected_node, nodes[4], owners[4];
+    uint32_t reject_message, messages[4];
+    bool old_membership[4], new_membership[4];
+    uint32_t old_scripts[4], new_scripts[4];
+    size_t count;
+} migration_log_t;
+
+static int observe_migration(nmo_engine_block_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_DETACH && message != NMO_ENGINE_MSG_ATTACH) return NMO_ENGINE_BR_OK;
+    migration_log_t *log = nmo_engine_block_user_data(b);
+    if (log->count >= 4) return NMO_ENGINE_BR_GENERICERROR;
+    size_t i = log->count++;
+    log->nodes[i] = nmo_engine_block_id(b);
+    log->owners[i] = nmo_engine_block_owner(b);
+    log->messages[i] = message;
+    log->old_membership[i] = eng_find_scene_member(eng_scene_by_id(b->engine, log->old_scene), log->script) != NULL;
+    log->new_membership[i] = eng_find_scene_member(eng_scene_by_id(b->engine, log->new_scene), log->script) != NULL;
+    int32_t old = eng_map_get(&b->engine->object_map, log->old_owner);
+    int32_t next = eng_map_get(&b->engine->object_map, log->new_owner);
+    log->old_scripts[i] = old >= 0 ? b->engine->objects.data[old].script_count : 0;
+    log->new_scripts[i] = next >= 0 ? b->engine->objects.data[next].script_count : 0;
+    return log->nodes[i] == log->rejected_node && message == log->reject_message
+        ? NMO_ENGINE_BR_GENERICERROR : NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks)
+{
+    for (int mode = 0; mode < 3; mode++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t target = fixture_create(&f, NMO_CID_3DENTITY, "Target");
+        nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+        nmo_object_id_t first = fixture_block(&f, guid, "First");
+        nmo_object_id_t second = fixture_block(&f, guid, "Second");
+        ASSERT_TRUE(first != 0 && second != 0);
+        migration_log_t log = {.script = f.script_id, .old_owner = f.owner_id, .new_owner = target,
+                               .rejected_node = mode != 0 ? first : 0,
+                               .reject_message = mode == 1 ? NMO_ENGINE_MSG_DETACH : NMO_ENGINE_MSG_ATTACH};
+        const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+        make_other_scene(&f, ids, 2, 0, NULL, &log.old_scene);
+        make_other_scene(&f, &target, 1, 0, NULL, &log.new_scene);
+        fixture_commit(&f, NULL);
+        nmo_engine_block_desc_t desc = {guid, "Migration observer", finish_function, observe_migration, &log};
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+        ASSERT_EQ(mode == 0, eng_attach_script(f.engine, f.script_id, target));
+        const size_t counts[] = {4, 1, 3};
+        ASSERT_EQ(counts[mode], log.count);
+        for (size_t i = 0; i < log.count; i++) {
+            bool detach = i < 2;
+            ASSERT_EQ(i % 2 == 0 ? first : second, log.nodes[i]);
+            ASSERT_EQ(detach ? NMO_ENGINE_MSG_DETACH : NMO_ENGINE_MSG_ATTACH, log.messages[i]);
+            ASSERT_EQ(detach ? f.owner_id : target, log.owners[i]);
+            ASSERT_EQ(detach, log.old_membership[i]);
+            ASSERT_FALSE(log.new_membership[i]);
+            ASSERT_EQ(detach ? 1u : 0u, log.old_scripts[i]);
+            ASSERT_EQ(0u, log.new_scripts[i]);
+        }
+        int32_t script = eng_map_get(&f.engine->node_map, f.script_id);
+        ASSERT_EQ(mode == 0 ? target : mode == 1 ? f.owner_id : 0, f.engine->nodes.data[script].owner);
+        ASSERT_EQ(mode == 1, scene_member(&f, log.old_scene, f.script_id) != NULL);
+        ASSERT_EQ(mode == 0, scene_member(&f, log.new_scene, f.script_id) != NULL);
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal)
 {
     engine_fixture_t f;
@@ -1117,6 +1186,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
     REGISTER_TEST(engine_scene, transfer_preserves_independent_scene_descriptors);
+    REGISTER_TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks);
     REGISTER_TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_values);
     REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);
     REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);

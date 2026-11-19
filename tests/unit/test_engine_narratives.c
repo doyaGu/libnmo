@@ -281,7 +281,7 @@ TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tr
         ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
         log.count = 0;
-        ASSERT_EQ(mode == 3, eng_attach_script(f.engine, f.script_id, receiver));
+        ASSERT_EQ(mode == 3, eng_add_script(f.engine, f.script_id, receiver));
         int32_t root = eng_map_get(&f.engine->node_map, f.script_id);
         ASSERT_EQ(mode == 3 ? receiver : f.owner_id, f.engine->nodes.data[root].owner);
         if (b != 0) {
@@ -308,7 +308,7 @@ TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tr
             }
         }
         int32_t original = eng_map_get(&f.engine->object_map, f.owner_id);
-        ASSERT_EQ(mode == 3 ? 0u : 1u, f.engine->objects.data[original].script_count);
+        ASSERT_EQ(1u, f.engine->objects.data[original].script_count);
         fixture_end(&f);
     }
 }
@@ -327,7 +327,7 @@ TEST(engine_narratives, failed_attachment_retries_a_vetoed_child_rollback)
         .callback = observe_owner_change, .user_data = &log};
     ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
-    ASSERT_FALSE(eng_attach_script(f.engine, f.script_id, receiver));
+    ASSERT_FALSE(eng_add_script(f.engine, f.script_id, receiver));
     ASSERT_EQ(8u, log.count);
     for (unsigned i = 5; i < 8; i++) ASSERT_EQ(a, log.nodes[i]);
     ASSERT_EQ(NMO_ENGINE_MSG_DETACH, log.messages[5]);

@@ -140,9 +140,9 @@ bool eng_copy_related_script_scenes(nmo_engine_t *engine, nmo_object_id_t origin
 void eng_remove_scene_memberships(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t owner);
 void eng_free_scene(eng_scene_t *scene);
 void eng_free_scene_memberships(nmo_engine_t *engine);
-/* CKBeObject::RemoveScript from its owner, then AddScript to `owner`: the script and its
-   sub-behaviors are the owner's. False for unknown/duplicate/incompatible objects or
-   allocation failure. Lifecycle callback veto/rollback is not modeled here yet. */
+/* CKBeObject::RemoveScript and AddScript have separate callback and membership phases. */
+bool eng_remove_script(nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t script);
+bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
 bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
 void eng_retire_behavior(nmo_engine_t *engine, int32_t node);
 int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner);

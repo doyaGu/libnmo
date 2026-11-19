@@ -776,6 +776,71 @@ static void independent_scene_transfer(CKContext *c) {
         c->DestroyObject(root);
     }
 }
+
+struct MigrationLog {
+    CKBehavior *root;
+    CKBeObject *oldOwner, *newOwner;
+    CKScene *oldScene, *newScene;
+    CKBehavior *reject{};
+    CKDWORD veto{};
+    std::vector<CK_ID> nodes;
+    std::vector<CKDWORD> messages;
+};
+static CKERROR observe_migration(const CKBehaviorContext &ctx) {
+    if (ctx.CallbackMessage != CKM_BEHAVIORDETACH && ctx.CallbackMessage != CKM_BEHAVIORATTACH) return CK_OK;
+    auto &log = *static_cast<MigrationLog *>(ctx.CallbackArg);
+    bool detach = ctx.CallbackMessage == CKM_BEHAVIORDETACH;
+    require(ctx.Behavior->GetOwner() == (detach ? log.oldOwner : log.newOwner), "callback owner");
+    require(bool(log.root->IsInScene(log.oldScene)) == detach && !log.root->IsInScene(log.newScene),
+            "callback sees migration scene boundary");
+    require(log.oldOwner->GetScriptCount() == (detach ? 1 : 0) && log.newOwner->GetScriptCount() == 0,
+            "callback sees migration list boundary");
+    log.nodes.push_back(ctx.Behavior->GetID());
+    log.messages.push_back(ctx.CallbackMessage);
+    return ctx.Behavior == log.reject && ctx.CallbackMessage == log.veto ? CKBR_GENERICERROR : CK_OK;
+}
+static void migration_callbacks(CKContext *c) {
+    auto x = scene(c);
+    for (int mode = 0; mode < 3; mode++) {
+        MigrationLog log{
+            graph(c), static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT)),
+            static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT)),
+            static_cast<CKScene *>(c->CreateObject(CKCID_SCENE)),
+            static_cast<CKScene *>(c->CreateObject(CKCID_SCENE)),
+        };
+        require(x.level->AddScene(log.oldScene) == CK_OK && x.level->AddScene(log.newScene) == CK_OK,
+                "add migration scenes");
+        log.oldScene->AddObject(log.oldOwner);
+        log.newScene->AddObject(log.newOwner);
+        log.root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        auto *a = block(c), *b = block(c);
+        require(log.root->AddSubBehavior(a) == CK_OK && log.root->AddSubBehavior(b) == CK_OK &&
+                log.oldOwner->AddScript(log.root) == CK_OK, "original graph");
+        auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Migration Observer"));
+        prototype->SetFunction(nop);
+        prototype->SetBehaviorCallbackFct(observe_migration, CKCB_BEHAVIORALL, &log);
+        require(a->InitFctPtrFromPrototype(prototype) == CK_OK && b->InitFctPtrFromPrototype(prototype) == CK_OK,
+                "migration observers");
+        delete prototype;
+        if (mode != 0) log.reject = a;
+        log.veto = mode == 1 ? CKM_BEHAVIORDETACH : CKM_BEHAVIORATTACH;
+        bool removed = log.oldOwner->RemoveScript(log.root->GetID()) == log.root;
+        bool added = removed && log.newOwner->AddScript(log.root) == CK_OK;
+        a->SetCallbackFunction(nullptr);
+        b->SetCallbackFunction(nullptr);
+        require(removed == (mode != 1) && added == (mode == 0), "migration result");
+        const size_t counts[] = {4, 1, 3};
+        require(log.nodes.size() == counts[mode], "migration callback count");
+        for (size_t i = 0; i < log.nodes.size(); i++) {
+            require(log.nodes[i] == (i % 2 == 0 ? a : b)->GetID() &&
+                    log.messages[i] == (i < 2 ? CKM_BEHAVIORDETACH : CKM_BEHAVIORATTACH), "migration callback order");
+        }
+        require(log.root->GetOwner() == (mode == 0 ? log.newOwner : mode == 1 ? log.oldOwner : nullptr),
+                "owner after migration");
+        require(bool(log.root->IsInScene(log.oldScene)) == (mode == 1) &&
+                bool(log.root->IsInScene(log.newScene)) == (mode == 0), "memberships after migration");
+    }
+}
 struct DeleteLog { unsigned calls = 0; bool live = false; };
 static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
     auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
@@ -955,6 +1020,7 @@ int main() {
         {"nested_group_message", nested_group_message},
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
         {"independent_scene_transfer", independent_scene_transfer},
+        {"migration_callbacks", migration_callbacks},
         {"secondary_scene_launch", secondary_scene_launch},
         {"manager_lifecycle", manager_lifecycle},
         {"lod_lifecycle", lod_lifecycle},
