@@ -450,7 +450,8 @@ static nmo_status_t merge_loaded_level(nmo_engine_t *engine, int32_t module, nmo
         } else {
             /* CKScene::Merge remaps descriptors it adds. CKMoveScript has
                already reserved the descriptors of scripts the Level moved. */
-            eng_remap_scene_ic(engine, &incoming, member->id, incoming.id, target->id);
+            status = eng_remap_scene_ic(engine, &incoming, member->id, incoming.id, target->id);
+            if (status != NMO_OK) break;
         }
         status = eng_move_scene_ic(&incoming, target, member->id);
         if (status == NMO_OK && eng_current_scene(engine) == target) sync_merged_activity(engine, member);

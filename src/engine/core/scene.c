@@ -11,6 +11,7 @@
 
 #include "format/nmo_object.h"
 #include "format/nmo_chunk_api.h"
+#include "format/nmo_id_remap.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"
@@ -41,6 +42,7 @@ typedef struct eng_saved_local {
     nmo_guid_t type;
     uint32_t size;
     uint8_t *data;
+    nmo_chunk_t *custom;
     bool myself;
     bool has_value;
 } eng_saved_local_t;
@@ -60,7 +62,11 @@ void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
     for (uint32_t i = 0; i < saved->child_count; ++i) {
         eng_release_behavior_snapshot(saved->children[i]);
     }
-    for (uint32_t i = 0; i < saved->local_count; ++i) free(saved->locals[i].data);
+    for (uint32_t i = 0; i < saved->local_count; ++i) {
+        eng_saved_local_t *local = &saved->locals[i];
+        free(local->data);
+        if (local->custom != NULL) nmo_arena_destroy(local->custom->arena);
+    }
     free(saved->children);
     free(saved->locals);
     free(saved);
@@ -112,6 +118,37 @@ failed:
     return NULL;
 }
 
+/* A saver manager reads a private copy. Its cursor and writes belong to this
+ * reload, and its output is published only after successful deserialization. */
+static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *saved, int32_t index)
+{
+    const nmo_saver_manager_t *manager = nmo_type_registry_get_type_manager(engine->types, saved->type);
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, saved->type);
+    if (manager == NULL || manager->deserialize == NULL || type == NULL || type->size == 0) return;
+    uint8_t *bytes = calloc(1, type->size);
+    if (bytes == NULL) return;
+    const eng_param_t *previous = &engine->params.data[index];
+    if (previous->size == type->size && nmo_guid_equals(previous->type, saved->type)) {
+        memcpy(bytes, previous->data, type->size);
+    }
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(saved->custom, arena) : NULL;
+    if (chunk != NULL && nmo_chunk_start_read(chunk) == NMO_OK &&
+        manager->deserialize(bytes, chunk, manager->context) == NMO_OK &&
+        eng_map_get(&engine->destroyed, saved->id) < 0 &&
+        eng_map_get(&engine->param_map, saved->id) == index) {
+        eng_param_t *param = &engine->params.data[index];
+        param->type = saved->type;
+        param->type_desc = type;
+        free(param->data);
+        param->data = bytes;
+        param->size = type->size;
+        bytes = NULL;
+    }
+    nmo_arena_destroy(arena);
+    free(bytes);
+}
+
 static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
                                 const eng_behavior_snapshot_t *saved)
 {
@@ -131,6 +168,8 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
         if (param->myself) {
             int32_t owner = eng_map_get(&engine->node_map, param->myself_of);
             eng_set_myself(engine, param, owner >= 0 ? engine->nodes.data[owner].owner : 0);
+        } else if (entry->custom != NULL) {
+            apply_custom_local(engine, entry, local);
         } else if (entry->has_value && eng_param_resize(param, entry->size)) {
             param->type = entry->type;
             param->type_desc = nmo_type_registry_find_by_guid(engine->types, entry->type);
@@ -188,11 +227,17 @@ nmo_status_t eng_move_scene_ic(eng_scene_t *source, eng_scene_t *target, nmo_obj
     return status;
 }
 
-static void remap_behavior_snapshot(nmo_engine_t *engine, eng_behavior_snapshot_t *snapshot,
-                                     nmo_object_id_t from, nmo_object_id_t to)
+static nmo_status_t remap_behavior_snapshot(nmo_engine_t *engine, eng_behavior_snapshot_t *snapshot,
+                                             nmo_object_id_t from, nmo_object_id_t to)
 {
     for (uint32_t i = 0; i < snapshot->local_count; i++) {
         eng_saved_local_t *local = &snapshot->locals[i];
+        if (local->custom != NULL) {
+            nmo_id_remap_entry_t entry = {.old_id = from, .new_id = to};
+            const nmo_id_remap_t remap = {.entries = &entry, .count = 1, .needs_scan = 1};
+            nmo_status_t status = nmo_chunk_remap_object_ids(local->custom, &remap);
+            if (status != NMO_OK) return status;
+        }
         if (!local->has_value || local->data == NULL) continue;
         const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, local->type);
         bool collection = nmo_guid_equals(local->type, CKPGUID_OBJECTARRAY);
@@ -204,18 +249,20 @@ static void remap_behavior_snapshot(nmo_engine_t *engine, eng_behavior_snapshot_
         }
     }
     for (uint32_t i = 0; i < snapshot->child_count; i++) {
-        remap_behavior_snapshot(engine, snapshot->children[i], from, to);
+        nmo_status_t status = remap_behavior_snapshot(engine, snapshot->children[i], from, to);
+        if (status != NMO_OK) return status;
     }
+    return NMO_OK;
 }
 
-void eng_remap_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id,
-                        nmo_object_id_t from, nmo_object_id_t to)
+nmo_status_t eng_remap_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id,
+                                 nmo_object_id_t from, nmo_object_id_t to)
 {
-    if (from == 0 || to == 0 || from == to) return;
+    if (from == 0 || to == 0 || from == to) return NMO_OK;
     int32_t index = eng_map_get(&scene->ics.map, id);
-    if (index < 0) return;
+    if (index < 0) return NMO_OK;
     eng_behavior_snapshot_t *snapshot = scene->ics.list.data[index].behavior;
-    if (snapshot != NULL) remap_behavior_snapshot(engine, snapshot, from, to);
+    return snapshot != NULL ? remap_behavior_snapshot(engine, snapshot, from, to) : NMO_OK;
 }
 
 bool eng_reserve_scene_ic(eng_scene_t *scene, nmo_object_id_t id)
@@ -242,6 +289,36 @@ static nmo_object_id_t eng_ic_ref(const eng_module_t *module, bool own_ids, cons
 {
     return own_ids ? eng_module_file_object(module, ref->raw_id)
                    : eng_module_id(module, nmo_ref_runtime_id(ref));
+}
+
+/* Non-file parameter payloads name objects by their saved file IDs. Translate
+ * the tracked slots (including nested chunks) to the engine's ID namespace. */
+static nmo_status_t capture_custom_local(const eng_module_t *module, const nmo_chunk_t *payload,
+                                          nmo_chunk_t **out)
+{
+    if (payload == NULL || (payload->chunk_options & NMO_CHUNK_OPTION_FILE) != 0 ||
+        payload->chunk_version < NMO_CHUNK_VERSION1) return NMO_OK;
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    if (arena == NULL) return NMO_ERR_NOMEM;
+    nmo_chunk_t *copy = nmo_chunk_clone(payload, arena);
+    nmo_status_t status = copy != NULL ? NMO_OK : NMO_ERR_NOMEM;
+    size_t count = 0;
+    nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);
+    nmo_id_remap_entry_t *entries = count != 0 ? malloc(count * sizeof(*entries)) : NULL;
+    if (count != 0 && (objects == NULL || entries == NULL)) status = NMO_ERR_NOMEM;
+    if (status == NMO_OK) {
+        for (size_t i = 0; i < count; i++) {
+            const nmo_object_t *object = objects[i];
+            entries[i] = (nmo_id_remap_entry_t){.old_id = object->file_id != 0 ? object->file_id : object->id,
+                .new_id = eng_module_id(module, object->id)};
+        }
+        const nmo_id_remap_t remap = {.entries = entries, .count = count, .needs_scan = 1};
+        status = nmo_chunk_remap_object_ids(copy, &remap);
+    }
+    free(entries);
+    if (status == NMO_OK) *out = copy;
+    else nmo_arena_destroy(arena);
+    return status;
 }
 
 static nmo_status_t eng_decode_ic_local(nmo_engine_t *engine, const eng_module_t *module,
@@ -272,6 +349,9 @@ static nmo_status_t eng_decode_ic_local(nmo_engine_t *engine, const eng_module_t
                        (base->mode == CKPARAM_MODE_SUBCHUNK || base->mode == CKPARAM_MODE_BUFFER)) {
                 entry->has_value = eng_collection_state_bytes(module, base, own_ids, &entry->data, &entry->size);
                 if (!entry->has_value) status = NMO_ERR_NOMEM;
+            } else if (base->mode == CKPARAM_MODE_SUBCHUNK &&
+                       nmo_type_registry_get_type_manager(engine->types, base->type_guid) != NULL) {
+                status = capture_custom_local(module, base->subchunk, &entry->custom);
             } else if (base->mode == CKPARAM_MODE_BUFFER || base->mode == CKPARAM_MODE_MANAGER) {
                 entry->has_value = eng_parameter_state_bytes(module, base, type != NULL ? type->size : 0,
                                                              &entry->data, &entry->size);

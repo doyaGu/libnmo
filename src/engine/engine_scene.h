@@ -167,8 +167,8 @@ bool eng_store_scene_behavior_ic(eng_scene_t *scene, nmo_object_id_t id,
                                   struct eng_behavior_snapshot *snapshot);
 bool eng_has_scene_ic(const eng_scene_t *scene, nmo_object_id_t id);
 nmo_status_t eng_move_scene_ic(eng_scene_t *source, eng_scene_t *target, nmo_object_id_t id);
-void eng_remap_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id,
-                        nmo_object_id_t from, nmo_object_id_t to);
+nmo_status_t eng_remap_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id,
+                                 nmo_object_id_t from, nmo_object_id_t to);
 void eng_remove_ic(eng_ics_t *ics, nmo_object_id_t id);
 /* Decode the object's non-file initial value without changing the document. */
 nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_id_t id,

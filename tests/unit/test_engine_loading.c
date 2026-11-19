@@ -684,16 +684,66 @@ TEST(engine_loading, merge_as_scene_preserves_scene_membership_and_routes_level_
     fixture_end(&f);
 }
 
+static const nmo_guid_t custom_ic_type = NMO_GUID_INIT(0x4719282d, 0x91fe8210);
+static const nmo_guid_t custom_ic_manager = NMO_GUID_INIT(0x479f4e7b, 0x240158be);
+
+typedef struct custom_ic_value {
+    nmo_object_id_t scene, group, nested_scene;
+    uint32_t integer;
+} custom_ic_value_t;
+
+static nmo_status_t read_custom_ic(void *instance, nmo_chunk_t *chunk, void *user_data)
+{
+    unsigned *reads = user_data;
+    (*reads)++;
+    custom_ic_value_t *value = instance;
+    NMO_RETURN_IF_ERROR(nmo_chunk_seek_identifier(chunk, 0x51));
+    NMO_RETURN_IF_ERROR(nmo_chunk_read_object_id(chunk, &value->scene));
+    NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &value->integer));
+    nmo_chunk_t *child = NULL;
+    NMO_RETURN_IF_ERROR(nmo_chunk_read_sub_chunk(chunk, &child));
+    nmo_status_t status = nmo_chunk_seek_identifier(child, 0x52);
+    if (status == NMO_OK) status = nmo_chunk_read_object_id(child, &value->group);
+    if (status == NMO_OK) status = nmo_chunk_read_object_id(child, &value->nested_scene);
+    nmo_chunk_destroy(child);
+    return status;
+}
+
+static nmo_status_t write_custom_ic(const void *instance, nmo_chunk_t *chunk, void *user_data)
+{
+    (void)instance;
+    (void)chunk;
+    (void)user_data;
+    return NMO_ERR_NOT_SUPPORTED; /* The fixture authors the legacy initial chunk directly. */
+}
+
+static void register_custom_ic(engine_fixture_t *f, unsigned *reads)
+{
+    nmo_type_registry_t *types = nmo_context_get_type_registry(f->ctx);
+    const nmo_type_descriptor_t descriptor = {.guid = custom_ic_type, .name = "Test Plugin Value",
+        .size = sizeof(custom_ic_value_t), .alignment = _Alignof(custom_ic_value_t),
+        .category = NMO_TYPE_CATEGORY_SCALAR, .valid = true};
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &descriptor));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register_saver_manager(
+        types, custom_ic_manager, "Test Plugin Saver", write_custom_ic, read_custom_ic, reads));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_set_type_manager(types, custom_ic_type, custom_ic_manager));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+}
+
 TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_initial_value)
 {
     engine_fixture_t src;
     fixture_begin_document(&src);
+    unsigned reads = 0;
+    register_custom_ic(&src, &reads);
     nmo_object_id_t level = fixture_create(&src, NMO_CID_LEVEL, "Collection Level");
     nmo_object_id_t scene = fixture_create(&src, NMO_CID_SCENE, "Collection Scene");
     src.owner_id = fixture_create(&src, NMO_CID_GROUP, "Collection Owner");
     ASSERT_TRUE(level != 0 && scene != 0 && src.owner_id != 0);
     src.script_id = fixture_add_script(&src, "Saved Collection Script", &src.script_in);
-    ASSERT_TRUE(src.script_id != 0);
+    nmo_object_id_t plugin_script = fixture_add_script(&src, "Saved Plugin Script", NULL);
+    ASSERT_TRUE(src.script_id != 0 && plugin_script != 0);
     fixture_begin_edit(&src);
     nmo_object_id_t local = 0;
     add_merge_ref(&src, "Saved Collection", CKPGUID_OBJECTARRAY, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &local);
@@ -715,6 +765,28 @@ TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_in
     ASSERT_EQ(NMO_OK, nmo_array_extend(&embedded.object_descs, 1, (void **)&owner));
     owner->ref = nmo_ref_from_id(src.owner_id);
     set_saved_local(&src, &embedded, src.script_id, local, &saved);
+
+    nmo_chunk_t *child = nmo_chunk_create(arena);
+    nmo_chunk_t *payload = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(child);
+    ASSERT_NOT_NULL(payload);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(child));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(child, 0x52));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(child, src.owner_id));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(child, scene));
+    nmo_chunk_close(child);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(payload));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(payload, 0x51));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(payload, scene));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, scene)); /* Numeric witness, not a reference. */
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(payload, child));
+    nmo_chunk_close(payload);
+    const nmo_parameterlocal_state_t plugin_saved = {.base = {.type_guid = custom_ic_type,
+        .has_state = true, .mode = CKPARAM_MODE_SUBCHUNK, .subchunk = payload}};
+    src.script_id = plugin_script;
+    add_merge_ref(&src, "Saved Plugin Value", custom_ic_type, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &local);
+    set_saved_local(&src, &embedded, plugin_script, local, &plugin_saved);
+    const uint32_t raw_scene = scene;
     nmo_level_state_t *state = fixture_state(&src, level);
     state->level_scene = nmo_ref_from_id(scene);
     ASSERT_EQ(NMO_OK, nmo_level_scene_set(state, arena, &embedded));
@@ -725,6 +797,7 @@ TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_in
 
     engine_fixture_t f;
     fixture_begin_document(&f);
+    register_custom_ic(&f, &reads);
     const nmo_object_id_t host_members[] = {f.owner_id, 0};
     const uint32_t host_flags[] = {CK_SCENEOBJECT_START_ACTIVATE, CK_SCENEOBJECT_START_ACTIVATE};
     add_level_scene(&f, host_members, host_flags, 2, NULL);
@@ -745,6 +818,23 @@ TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_in
     read_value(&f, local, actual, sizeof(actual));
     const nmo_object_id_t expected[] = {scene, group, 0, scene};
     ASSERT_EQ(0, memcmp(expected, actual, sizeof(actual)));
+
+    plugin_script = nmo_engine_object_named(f.engine, "Saved Plugin Script", NMO_CID_BEHAVIOR);
+    local = nmo_engine_object_named(f.engine, "Saved Plugin Value", NMO_CID_PARAMETERLOCAL);
+    ASSERT_TRUE(plugin_script != 0 && local != 0);
+    ASSERT_EQ(0u, reads);
+    const custom_ic_value_t empty = {0};
+    for (unsigned restore = 1; restore <= 2; restore++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &empty, sizeof(empty)));
+        eng_restore_ic(f.engine, plugin_script);
+        custom_ic_value_t value = {0};
+        read_value(&f, local, &value, sizeof(value));
+        ASSERT_EQ(scene, value.scene);
+        ASSERT_EQ(group, value.group);
+        ASSERT_EQ(scene, value.nested_scene);
+        ASSERT_EQ(raw_scene, value.integer);
+        ASSERT_EQ(restore, reads);
+    }
     fixture_end(&f);
 }
 
