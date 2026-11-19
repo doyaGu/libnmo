@@ -1953,13 +1953,35 @@ TEST(engine_media, material_effect_edits_update_the_owned_source_chain)
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_TEXGENREFEFFECT, f.engine->params.data[local].type));
     ASSERT_STR_EQ("TexGen Params", nmo_engine_object_name(f.engine, f.engine->params.data[local].id));
 
-    effect = 0;
+    char gain_name[] = "Gain";
+    int32_t gain = -1, empty = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_material_effect_port(f.engine, CKPGUID_FLOAT, gain_name, &gain));
+    ASSERT_EQ(NMO_OK, nmo_engine_register_material_effect_port(f.engine, NMO_GUID(0, 0), NULL, &empty));
+    ASSERT_EQ(7, gain);
+    ASSERT_EQ(8, empty);
+    gain_name[0] = 'X';
+    ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &gain, sizeof(gain)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(fifth, eng_node_param(f.engine, node->first_pin, node->pin_count, 4)->id);
+    ASSERT_EQ(local, f.engine->params.data[pin].source);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, f.engine->params.data[pin].type));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, f.engine->params.data[local].type));
+    ASSERT_STR_EQ("Gain", nmo_engine_object_name(f.engine, fifth));
+
+    effect = empty;
     ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &effect, sizeof(effect)));
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
     ASSERT_EQ(4u, node->pin_count);
     ASSERT_NULL(eng_find_object(f.engine, fifth));
     ASSERT_NOT_NULL(eng_find_object(f.engine, f.engine->params.data[local].id));
+
+    ASSERT_EQ(NMO_OK, eng_param_write(f.engine, selector, &gain, sizeof(gain)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, material_effect, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(5u, node->pin_count);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, nmo_engine_block_input_parameter_type(&b, 4)));
     fixture_end(&f);
 }
 

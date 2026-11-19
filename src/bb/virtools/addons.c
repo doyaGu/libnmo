@@ -626,28 +626,15 @@ static int bb_set_listener_properties(blk_t *b)
 static int cb_set_material_effect(blk_t *b, uint32_t message)
 {
     if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
-    /* RCKRenderManager::RegisterDefaultEffects assigns these indices in order. */
-    static const struct {
-        nmo_guid_t type;
-        const char *name;
-    } effects[] = {
-        {NMO_GUID_INIT(0, 0), NULL},
-        {CKPGUID_TEXGENEFFECT_INIT, "TexGen Type"},
-        {CKPGUID_TEXGENREFEFFECT_INIT, "TexGen Params"},
-        {CKPGUID_BUMPMAPPARAM_INIT, "Params"},
-        {CKPGUID_LIGHT_INIT, "Light"},
-        {CKPGUID_COMBINE2TEX_INIT, "Params"},
-        {CKPGUID_COMBINE3TEX_INIT, "Params"},
-    };
-    uint32_t effect = (uint32_t)get_in_int(b, 0, 0);
-    if (effect >= sizeof(effects) / sizeof(effects[0])) return NMO_ENGINE_BR_PARAMETERERROR;
-    if (effect == 0) {
+    const eng_effect_port_t *port = eng_material_effect_port(b->engine, get_in_int(b, 0, 0));
+    if (port == NULL) return NMO_ENGINE_BR_PARAMETERERROR;
+    if (nmo_guid_is_null(port->type)) {
         eng_block_remove_parameter(b, ENG_PARAM_INPUT, 4);
         return NMO_ENGINE_BR_OK;
     }
     bool ok = nmo_engine_block_input_parameter_count(b) > 4
-        ? eng_block_retype_input_chain(b, 4, effects[effect].type, effects[effect].name)
-        : eng_block_append_parameter(b, ENG_PARAM_INPUT, effects[effect].type, effects[effect].name);
+        ? eng_block_retype_input_chain(b, 4, port->type, port->name)
+        : eng_block_append_parameter(b, ENG_PARAM_INPUT, port->type, port->name);
     return ok ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
 }
 

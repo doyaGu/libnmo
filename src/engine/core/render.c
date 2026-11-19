@@ -34,6 +34,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_spritetext_schemas.h"
 #include "type/nmo_object_guids.h"
+#include "type/nmo_param_guids.h"
 #include "type/nmo_type_query.h"
 
 #include <math.h>
@@ -50,9 +51,54 @@
 #define VXCHANNEL_NOTLIT 0x01000000u
 #define SHOW_HIERARCHICAL_HIDE 2
 
+/* RCKRenderManager::RegisterDefaultEffects assigns these indices in order. */
+static const eng_effect_port_t builtin_effect_ports[] = {
+    {NMO_GUID_INIT(0, 0), NULL},
+    {CKPGUID_TEXGENEFFECT_INIT, "TexGen Type"},
+    {CKPGUID_TEXGENREFEFFECT_INIT, "TexGen Params"},
+    {CKPGUID_BUMPMAPPARAM_INIT, "Params"},
+    {CKPGUID_LIGHT_INIT, "Light"},
+    {CKPGUID_COMBINE2TEX_INIT, "Params"},
+    {CKPGUID_COMBINE3TEX_INIT, "Params"},
+};
+
+const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, int32_t index)
+{
+    const size_t builtin_count = sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
+    if (index < 0) return NULL;
+    if ((size_t)index < builtin_count) return &builtin_effect_ports[index];
+    size_t custom = (size_t)index - builtin_count;
+    return custom < engine->render.custom_effect_ports.count ? &engine->render.custom_effect_ports.data[custom] : NULL;
+}
+
+nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_guid_t type,
+                                                      const char *name, int32_t *index)
+{
+    if (engine == NULL || index == NULL || (!nmo_guid_is_null(type) && name == NULL)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    if (engine->ending) return NMO_ERR_INVALID_STATE;
+    size_t next = engine->render.custom_effect_ports.count + sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
+    if (next > INT32_MAX) return NMO_ERR_NOMEM;
+    char *copy = !nmo_guid_is_null(type) ? eng_text_printf("%s", name) : NULL;
+    if (!nmo_guid_is_null(type) && copy == NULL) return NMO_ERR_NOMEM;
+    eng_effect_port_t *slot = NULL;
+    if (!ENG_VEC_PUSH(engine->render.custom_effect_ports, slot)) {
+        free(copy);
+        return NMO_ERR_NOMEM;
+    }
+    *slot = (eng_effect_port_t){type, copy};
+    *index = (int32_t)next;
+    return NMO_OK;
+}
+
 void eng_free_render(nmo_engine_t *engine)
 {
     eng_render_t *render = &engine->render;
+    for (size_t i = 0; i < render->custom_effect_ports.count; i++) {
+        free((char *)render->custom_effect_ports.data[i].name);
+    }
+    free(render->custom_effect_ports.data);
     free(render->shown.slots);
     free(render->materials.data);
     free(render->material_map.slots);

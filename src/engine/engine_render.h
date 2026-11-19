@@ -197,7 +197,13 @@ typedef struct eng_sprite_text_owned {
     char *text;
 } eng_sprite_text_owned_t;
 
+typedef struct eng_effect_port {
+    nmo_guid_t type;
+    const char *name;
+} eng_effect_port_t;
+
 typedef struct eng_render {
+    ENG_VEC(eng_effect_port_t) custom_effect_ports;
     int32_t screen_mode;      /* the render context's mode, of the engine's driver's list */
     /* The eye's world matrix of the scene being drawn, for render callbacks that turn things to it;
        NULL outside eng_draw_scene */
@@ -285,6 +291,7 @@ void eng_render_apply_scene(nmo_engine_t *engine, uint32_t background_color,
                             int32_t fog_mode, uint32_t fog_color, float fog_start,
                             float fog_end, float fog_density, nmo_object_id_t camera);
 void eng_free_render(nmo_engine_t *engine);
+const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, int32_t index);
 /* The render context's render options and global render mode, CK's defaults the first time
    (CK_RENDER_DEFAULTSETTINGS, Gouraud shading, textures, no wireframe) */
 eng_render_t *eng_render_settings(nmo_engine_t *engine);

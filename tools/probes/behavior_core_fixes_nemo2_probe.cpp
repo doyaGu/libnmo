@@ -368,11 +368,30 @@ static void material_effect_ports(CKContext *c) {
     effect->SetValue(&selection);
     require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && local->GetGUID() == CKPGUID_TEXGENREFEFFECT &&
             strcmp(local->GetName(), "TexGen Params") == 0, "retype parent local with input");
-    selection = 0;
+    VxEffectDescription withParameter;
+    withParameter.Summary = "External typed effect";
+    withParameter.ParameterType = CKPGUID_FLOAT;
+    withParameter.ParameterDescription = "Gain";
+    const int gain = renderer->AddEffect(withParameter);
+    VxEffectDescription withoutParameter;
+    withoutParameter.Summary = "External empty effect";
+    const int empty = renderer->AddEffect(withoutParameter);
+    require(gain == 7 && empty == 8, "appended selector indices");
+    selection = gain;
+    effect->SetValue(&selection);
+    require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && b->GetInputParameter(4) == pin &&
+            pin->GetGUID() == CKPGUID_FLOAT && pin->GetDirectSource() == local &&
+            local->GetGUID() == CKPGUID_FLOAT && strcmp(pin->GetName(), "Gain") == 0,
+            "custom effect retypes the same pin and its parent local");
+    selection = empty;
     effect->SetValue(&selection);
     const auto removed = pin->GetID();
     require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && b->GetInputParameterCount() == 4 &&
             !c->GetObject(removed) && c->GetObject(local->GetID()) == local, "delete effect pin and retain source");
+    selection = gain;
+    effect->SetValue(&selection);
+    require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && b->GetInputParameterCount() == 5 &&
+            b->GetInputParameter(4)->GetGUID() == CKPGUID_FLOAT, "recreate custom typed pin");
 }
 
 static void dynamic_pixel_ports(CKContext *c) {

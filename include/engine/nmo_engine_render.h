@@ -31,6 +31,13 @@
 extern "C" {
 #endif
 
+/** Append a material-effect parameter description and return its selector index.
+ * Built-in indices precede custom registrations. A null type removes the
+ * effect-specific input. The engine owns a copy of the parameter name.
+ * Registers port metadata for Set Material Effect. */
+NMO_API nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_guid_t type,
+                                                              const char *name, int32_t *index);
+
 typedef enum nmo_engine_draw_kind {
     NMO_ENGINE_DRAW_MESH = 0,     /* a 3D entity's current mesh, at its world matrix */
     NMO_ENGINE_DRAW_QUAD = 1,     /* a 2D entity, or a character of text */
