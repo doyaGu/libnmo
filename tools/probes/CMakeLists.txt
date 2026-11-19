@@ -112,6 +112,9 @@ if(NEMO2_RENDER_AUDIT_BUILD_DIR)
     add_executable(behavior_core_fixes_nemo2_probe behavior_core_fixes_nemo2_probe.cpp
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Logics/Behaviors/CreateString.cpp"
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Logics/Behaviors/ModifyComponent.cpp"
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Logics/Behaviors/ModifyComponent_Base.cpp"
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Logics/Behaviors/ModifyComponent_Functions.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/CameraMouseOrbit.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/GeneralCameraOrbit.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/GenericCameraOrbit.cpp"

@@ -864,33 +864,124 @@ static int bb_set_component(blk_t *b)
 typedef struct component_part {
     uint32_t flag;
     int offset, count; /* floats into the value */
+    const char *name;
 } component_part_t;
 
 typedef struct component_kind {
     uint32_t type;
     int floats;
+    nmo_guid_t value_type, part_type, settings_type;
     component_part_t parts[4];
 } component_kind_t;
 
 static const component_kind_t component_kinds[] = {
-    {0x10000000u, 2, {{1, 0, 1}, {4, 1, 1}}},                       /* 2D vector: X, Y */
-    {0x20000000u, 6, {{1, 3, 3}, {4, 0, 3}}},                       /* box: Min, Max (VxBbox: Max first) */
-    {0x30000000u, 4, {{1, 0, 1}, {4, 1, 1}, {16, 2, 1}, {64, 3, 1}}}, /* color: R, G, B, Alpha */
-    {0x40000000u, 3, {{1, 0, 1}, {4, 1, 1}, {16, 2, 1}}},           /* Euler angles */
-    {0x50000000u, 4, {{1, 0, 1}, {4, 1, 1}, {16, 2, 1}, {64, 3, 1}}}, /* quaternion: X, Y, Z, W */
-    {0x60000000u, 4, {{1, 0, 2}, {4, 2, 2}}},                       /* rectangle: TopLeft, BottomRight */
-    {0x70000000u, 3, {{1, 0, 1}, {4, 1, 1}, {16, 2, 1}}},           /* vector: X, Y, Z */
+    {0x10000000u, 2, CKPGUID_2DVECTOR_INIT, CKPGUID_FLOAT_INIT, NMO_GUID_INIT(0x741f6152, 0x574d1dc0),
+     {{1, 0, 1, "X"}, {4, 1, 1, "Y"}}},
+    {0x20000000u, 6, CKPGUID_BOX_INIT, CKPGUID_VECTOR_INIT, NMO_GUID_INIT(0x741f6152, 0x574d1dc1),
+     {{1, 3, 3, "Min"}, {4, 0, 3, "Max"}}}, /* VxBbox: Max first */
+    {0x30000000u, 4, CKPGUID_COLOR_INIT, CKPGUID_FLOAT_INIT, NMO_GUID_INIT(0x741f6152, 0x574d1dc2),
+     {{1, 0, 1, "R"}, {4, 1, 1, "G"}, {16, 2, 1, "B"}, {64, 3, 1, "Alpha"}}},
+    {0x40000000u, 3, CKPGUID_EULERANGLES_INIT, CKPGUID_ANGLE_INIT, NMO_GUID_INIT(0x741f6152, 0x574d1dc3),
+     {{1, 0, 1, "Angle 1"}, {4, 1, 1, "Angle 2"}, {16, 2, 1, "Angle 3"}}},
+    {0x50000000u, 4, CKPGUID_QUATERNION_INIT, CKPGUID_FLOAT_INIT, NMO_GUID_INIT(0x741f6152, 0x574d1dc4),
+     {{1, 0, 1, "X"}, {4, 1, 1, "Y"}, {16, 2, 1, "Z"}, {64, 3, 1, "W"}}},
+    {0x60000000u, 4, CKPGUID_RECT_INIT, CKPGUID_2DVECTOR_INIT, NMO_GUID_INIT(0x741f6152, 0x574d1dc5),
+     {{1, 0, 2, "TopLeft"}, {4, 2, 2, "BottomRight"}}},
+    {0x70000000u, 3, CKPGUID_VECTOR_INIT, CKPGUID_FLOAT_INIT, NMO_GUID_INIT(0x741f6152, 0x574d1dc6),
+     {{1, 0, 1, "X"}, {4, 1, 1, "Y"}, {16, 2, 1, "Z"}}},
 };
+
+static const component_kind_t *component_from_flags(uint32_t flags)
+{
+    uint32_t kind = (flags >> 28);
+    if (kind == 0) kind = 7; /* CK uses Vector when the type bits are unset. */
+    return kind <= sizeof(component_kinds) / sizeof(component_kinds[0]) ? &component_kinds[kind - 1] : NULL;
+}
+
+static uint32_t component_pin_by_name(blk_t *b, const char *name)
+{
+    const eng_node_t *node = block_node(b);
+    for (uint32_t i = 0; i < node->pin_count; i++) {
+        const eng_param_t *pin = eng_node_param(b->engine, node->first_pin, node->pin_count, i);
+        const char *current = pin != NULL ? nmo_engine_object_name(b->engine, pin->id) : NULL;
+        if (current != NULL && strcmp(current, name) == 0) return i;
+    }
+    return UINT32_MAX;
+}
+
+static int update_component_ports(blk_t *b, const component_kind_t *kind, uint32_t flags)
+{
+    const eng_node_t *node = block_node(b);
+    uint32_t pos = 1;
+    for (size_t i = 0; i < sizeof(kind->parts) / sizeof(kind->parts[0]) && kind->parts[i].name != NULL; i++) {
+        const component_part_t *part = &kind->parts[i];
+        uint32_t existing = component_pin_by_name(b, part->name);
+        if ((flags & part->flag) == 0) {
+            if (existing != UINT32_MAX) eng_block_remove_parameter(b, ENG_PARAM_INPUT, existing);
+            continue;
+        }
+        if (existing == UINT32_MAX) {
+            if (!eng_block_insert_parameter(b, ENG_PARAM_INPUT, pos, kind->part_type, part->name)) {
+                return NMO_ENGINE_BR_GENERICERROR;
+            }
+        } else if (existing == pos &&
+                   !eng_block_retype_parameter(b, ENG_PARAM_INPUT, pos, kind->part_type, NULL)) {
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+        pos++;
+    }
+    while (node->pin_count > pos) eng_block_remove_parameter(b, ENG_PARAM_INPUT, pos);
+    while (node->pout_count > 1) eng_block_remove_parameter(b, ENG_PARAM_OUTPUT, 1);
+    return NMO_ENGINE_BR_OK;
+}
+
+static int cb_modify_component(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_CREATE && message != NMO_ENGINE_MSG_EDITED &&
+        message != NMO_ENGINE_MSG_SETTINGSEDITED) return NMO_ENGINE_BR_OK;
+    uint32_t flags = (uint32_t)get_local_int(b, 0, 0);
+    const component_kind_t *kind = component_from_flags(flags);
+    if (kind == NULL) return NMO_ENGINE_BR_PARAMETERERROR;
+    if (message == NMO_ENGINE_MSG_SETTINGSEDITED) return update_component_ports(b, kind, flags);
+    if ((flags & 0xf0000000u) == 0) {
+        flags |= kind->type;
+        if (nmo_engine_block_set_local_value(b, 0, &flags, sizeof(flags)) != NMO_OK) {
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+    }
+    if (message == NMO_ENGINE_MSG_CREATE) return NMO_ENGINE_BR_OK;
+
+    nmo_guid_t vin = nmo_engine_block_input_parameter_type(b, 0);
+    const component_kind_t *next = NULL;
+    for (size_t i = 0; i < sizeof(component_kinds) / sizeof(component_kinds[0]); i++) {
+        if (nmo_guid_equals(component_kinds[i].value_type, vin)) {
+            next = &component_kinds[i];
+            break;
+        }
+    }
+    if (next == NULL) {
+        next = component_from_flags(0);
+        if (!eng_block_retype_parameter(b, ENG_PARAM_INPUT, 0, next->value_type, NULL)) {
+            return NMO_ENGINE_BR_PARAMETERERROR;
+        }
+    }
+    if (kind == next) return update_component_ports(b, next, flags);
+
+    const eng_node_t *node = block_node(b);
+    while (node->pin_count > 1) eng_block_remove_parameter(b, ENG_PARAM_INPUT, 1);
+    while (node->pout_count > 1) eng_block_remove_parameter(b, ENG_PARAM_OUTPUT, 1);
+    if (!eng_block_retype_parameter(b, ENG_PARAM_OUTPUT, 0, next->value_type, NULL) ||
+        !eng_block_retype_parameter(b, ENG_PARAM_LOCAL, 0, next->settings_type, NULL) ||
+        nmo_engine_block_set_local_value(b, 0, &next->type, sizeof(next->type)) != NMO_OK) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    return NMO_ENGINE_BR_OK;
+}
 
 static int bb_modify_component(blk_t *b)
 {
     uint32_t flags = (uint32_t)get_local_int(b, 0, 0);
-    const component_kind_t *kind = NULL;
-    for (size_t k = 0; k < sizeof(component_kinds) / sizeof(component_kinds[0]); k++) {
-        if (component_kinds[k].type == (flags & 0xf0000000u)) {
-            kind = &component_kinds[k];
-        }
-    }
+    const component_kind_t *kind = component_from_flags(flags);
     if (kind != NULL) {
         float value[6] = {0};
         nmo_engine_block_get_input_value(b, 0, value, (size_t)kind->floats * sizeof(float));
@@ -922,7 +1013,7 @@ static const nmo_engine_block_desc_t eng_logics_calculator_blocks[] = {
     {NMO_GUID_INIT(0x6d433e1b, 0x191954b4), "Bezier Transform", bb_bezier_transform, NULL, NULL},
     {NMO_GUID_INIT(0x655e6af4, 0x08c0596f), "Threshold", bb_threshold, NULL, NULL},
     {NMO_GUID_INIT(0x6e800755, 0x57b64acb), "Set Component", bb_set_component, NULL, NULL},
-    {NMO_GUID_INIT(0xe5b234f3, 0x35fbacf7), "Modify Component", bb_modify_component, NULL, NULL},
+    {NMO_GUID_INIT(0xe5b234f3, 0x35fbacf7), "Modify Component", bb_modify_component, cb_modify_component, NULL},
 };
 
 nmo_status_t eng_register_logics_calculator(nmo_engine_t *engine)

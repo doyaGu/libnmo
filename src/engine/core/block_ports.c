@@ -105,7 +105,7 @@ static uint32_t parameter_range(eng_node_t *node, eng_param_kind_t kind, uint32_
     }
 }
 
-bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind,
+bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
                                 nmo_guid_t type, const char *name)
 {
     nmo_engine_t *engine = block->engine;
@@ -113,6 +113,7 @@ bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     uint32_t class_id = parameter_range(&engine->nodes.data[block->node], kind, &first, &count);
     const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, type);
     if (class_id == 0 || desc == NULL) return false;
+    if (pos > *count) pos = *count;
     uint32_t next = append_range(engine, *first, *count);
     if (next == UINT32_MAX) return false;
 
@@ -133,9 +134,18 @@ bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
         return false;
     }
     *slot = val;
-    engine->indexes.data[next + (*count)++] = index;
+    int32_t *list = &engine->indexes.data[next];
+    memmove(&list[pos + 1], &list[pos], (*count - pos) * sizeof(*list));
+    list[pos] = index;
+    (*count)++;
     *first = next;
     return true;
+}
+
+bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind,
+                                nmo_guid_t type, const char *name)
+{
+    return eng_block_insert_parameter(block, kind, UINT32_MAX, type, name);
 }
 
 void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos)

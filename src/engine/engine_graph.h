@@ -82,6 +82,8 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy);
 bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind,
                                 nmo_guid_t type, const char *name);
+bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
+                                nmo_guid_t type, const char *name);
 void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos);
 bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
                                 nmo_guid_t type, const char *name);

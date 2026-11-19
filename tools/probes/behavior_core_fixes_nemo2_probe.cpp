@@ -328,6 +328,50 @@ static void dynamic_pixel_ports(CKContext *c) {
 
 extern CKERROR CreateObjectCopierProto(CKBehaviorPrototype **);
 extern CKERROR CreateCreateStringProto(CKBehaviorPrototype **);
+extern CKERROR CreateModifyComponentProto(CKBehaviorPrototype **);
+extern void InitializeModifyComponent(CKContext *);
+extern void DestroyModifyComponent(CKContext *);
+static void modify_component_ports(CKContext *c) {
+    InitializeModifyComponent(c);
+    CKBehaviorPrototype *prototype = nullptr;
+    require(CreateModifyComponentProto(&prototype) == CK_OK && prototype, "modify prototype");
+    auto *b = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(b && b->InitFromPrototype(prototype) == CK_OK, "initialize modify block");
+    delete prototype;
+    CKDWORD flags = 0;
+    b->SetLocalParameterValue(0, &flags);
+    require(b->CallCallbackFunction(CKM_BEHAVIORCREATE) == CK_OK, "create chooses vector");
+    b->GetLocalParameterValue(0, &flags);
+    require(flags == 0x70000000u, "vector tag");
+    flags |= 4;
+    b->SetLocalParameterValue(0, &flags);
+    require(b->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED) == CK_OK &&
+            b->GetInputParameterCount() == 2, "add Y");
+    auto *y = b->GetInputParameter(1);
+    auto y_id = y->GetID();
+    flags |= 1;
+    b->SetLocalParameterValue(0, &flags);
+    require(b->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED) == CK_OK &&
+            b->GetInputParameterCount() == 3 && b->GetInputParameter(2) == y &&
+            strcmp(b->GetInputParameter(1)->GetName(), "X") == 0, "insert X before retained Y");
+    auto x_id = b->GetInputParameter(1)->GetID();
+    auto *out = b->GetOutputParameter(0);
+    b->GetInputParameter(0)->SetGUID(CKPGUID_EULERANGLES);
+    require(b->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK &&
+            b->GetInputParameterCount() == 1 && !c->GetObject(x_id) && !c->GetObject(y_id) &&
+            b->GetOutputParameter(0) == out && out->GetGUID() == CKPGUID_EULERANGLES &&
+            b->GetLocalParameter(0)->GetGUID() == CKGUID(0x741f6152, 0x574d1dc3), "retarget output and settings");
+    b->GetLocalParameterValue(0, &flags);
+    require(flags == 0x40000000u, "reset flags to Euler angles");
+    flags |= 16;
+    b->SetLocalParameterValue(0, &flags);
+    require(b->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED) == CK_OK &&
+            b->GetInputParameterCount() == 2 && b->GetInputParameter(1)->GetGUID() == CKPGUID_ANGLE &&
+            strcmp(b->GetInputParameter(1)->GetName(), "Angle 3") == 0, "use Angle type and name");
+    c->DestroyObject(b);
+    DestroyModifyComponent(c);
+}
+
 static void edited_copy_and_string_ports(CKContext *c) {
     auto make = [c](CKERROR (*create)(CKBehaviorPrototype **)) {
         CKBehaviorPrototype *prototype = nullptr;
@@ -1434,6 +1478,7 @@ int main() {
         {"builtin_callback_bodies", builtin_callback_bodies},
         {"dynamic_pixel_ports", dynamic_pixel_ports},
         {"edited_copy_and_string_ports", edited_copy_and_string_ports},
+        {"modify_component_ports", modify_component_ports},
         {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
