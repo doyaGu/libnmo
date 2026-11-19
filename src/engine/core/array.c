@@ -50,6 +50,15 @@ static void eng_cell_clear(eng_cell_t *cell)
     memset(cell, 0, sizeof(*cell));
 }
 
+static void eng_cell_retire(nmo_engine_t *engine, const eng_column_t *column, eng_cell_t *cell)
+{
+    if (column->type == CKARRAYTYPE_PARAMETER) {
+        eng_retire_parameter_storage(engine, column->param_type, cell->data, cell->size);
+        cell->data = NULL;
+    }
+    eng_cell_clear(cell);
+}
+
 /* An empty cell of `column`: zero, no string, or a zeroed value of the parameter type. */
 static bool eng_cell_init(const nmo_engine_t *engine, const eng_column_t *column, eng_cell_t *cell)
 {
@@ -280,6 +289,33 @@ void eng_array_release(eng_array_t *array)
     array->row_capacity = 0;
 }
 
+void eng_retire_array(nmo_engine_t *engine, eng_array_t *array)
+{
+    for (size_t r = 0; r < array->row_count; r++) {
+        for (uint32_t c = 0; c < array->column_count; c++) {
+            eng_cell_retire(engine, &array->columns[c], eng_array_cell(array, r, c));
+        }
+    }
+    array->row_count = 0;
+    eng_array_release(array);
+}
+
+void eng_notify_array_deletions(nmo_engine_t *engine)
+{
+    if (engine->param_delete_hooks.count == 0) return;
+    for (size_t a = 0; a < engine->arrays.count; a++) {
+        const eng_array_t *array = &engine->arrays.data[a];
+        for (uint32_t c = 0; c < array->column_count; c++) {
+            const eng_column_t *column = &array->columns[c];
+            if (column->type != CKARRAYTYPE_PARAMETER) continue;
+            for (size_t r = 0; r < array->row_count; r++) {
+                const eng_cell_t *cell = eng_array_cell(array, r, c);
+                eng_notify_value_delete(engine, column->param_type, cell->data, cell->size);
+            }
+        }
+    }
+}
+
 /*
  * CKDataArray::Copy at run time: `to` gets `from`'s columns, cells, key
  * column and sort as the engine has them now.
@@ -296,7 +332,7 @@ void eng_copy_array(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t 
     if (!eng_array_clone(&copy, source)) {
         return;
     }
-    eng_array_release(dest);
+    eng_retire_array(engine, dest);
     copy.id = dest->id;
     *dest = copy;
 }
@@ -708,7 +744,7 @@ nmo_status_t nmo_engine_array_remove_row(nmo_engine_t *engine, nmo_object_id_t a
         return NMO_ERR_OUT_OF_BOUNDS;
     }
     for (uint32_t c = 0; c < array->column_count; c++) {
-        eng_cell_clear(eng_array_cell(array, (size_t)row, c));
+        eng_cell_retire(engine, &array->columns[c], eng_array_cell(array, (size_t)row, c));
     }
     if (array->column_count > 0) {
         memmove(eng_array_cell(array, (size_t)row, 0), eng_array_cell(array, (size_t)row + 1u, 0),
@@ -724,10 +760,11 @@ nmo_status_t nmo_engine_array_clear(nmo_engine_t *engine, nmo_object_id_t array_
     if (array == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    for (size_t c = 0; c < array->row_count * array->column_count; c++) {
-        eng_cell_clear(&array->cells[c]);
-    }
+    size_t count = array->row_count * array->column_count;
     array->row_count = 0;
+    for (size_t c = 0; c < count; c++) {
+        eng_cell_retire(engine, &array->columns[c % array->column_count], &array->cells[c]);
+    }
     return NMO_OK;
 }
 
@@ -1270,7 +1307,7 @@ fail:
 
 /* The cells laid out again for `columns` columns; `map[c]` is the old column of new column c, or -1. */
 static bool eng_array_relayout(nmo_engine_t *engine, eng_array_t *array, eng_column_t *columns,
-                               uint32_t column_count, const int32_t *map)
+                               uint32_t column_count, const int32_t *map, int32_t removed)
 {
     size_t rows = array->row_count > array->row_capacity ? array->row_count : array->row_capacity;
     eng_cell_t *cells = NULL;
@@ -1294,6 +1331,12 @@ static bool eng_array_relayout(nmo_engine_t *engine, eng_array_t *array, eng_col
                 free(cells);
                 return false;
             }
+        }
+    }
+    if (removed >= 0) {
+        const eng_column_t *column = &array->columns[removed];
+        for (size_t r = 0; r < array->row_count; r++) {
+            eng_cell_retire(engine, column, eng_array_cell(array, r, (size_t)removed));
         }
     }
     free(array->cells);
@@ -1336,7 +1379,7 @@ nmo_status_t nmo_engine_array_insert_column(nmo_engine_t *engine, nmo_object_id_
             map[c] = (int32_t)old;
         }
     }
-    bool ok = eng_array_relayout(engine, array, columns, count, map);
+    bool ok = eng_array_relayout(engine, array, columns, count, map, -1);
     free(map);
     if (!ok) {
         free(columns);
@@ -1373,11 +1416,8 @@ nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_
         columns[c] = array->columns[old];
         map[c] = (int32_t)old;
     }
-    for (size_t r = 0; r < array->row_count; r++) {
-        eng_cell_clear(eng_array_cell(array, r, (size_t)column));
-    }
     char *removed_name = array->columns[column].name;
-    bool ok = eng_array_relayout(engine, array, columns, count, map);
+    bool ok = eng_array_relayout(engine, array, columns, count, map, column);
     free(map);
     if (!ok) {
         free(columns);
@@ -1550,12 +1590,9 @@ void eng_prune_deleted_array_refs(nmo_engine_t *engine)
             const eng_column_t *column = &array->columns[c];
             if (column->type != CKARRAYTYPE_PARAMETER) continue;
             const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, column->param_type);
-            if (type == NULL || (type->object_class_id == 0 && !nmo_guid_equals(type->guid, CKPGUID_OBJECTARRAY))) {
-                continue;
-            }
             for (size_t r = 0; r < array->row_count; r++) {
                 eng_cell_t *cell = eng_array_cell(array, r, c);
-                eng_clear_dead_object_values(engine, type, cell->data, cell->size);
+                eng_check_parameter_value(engine, 0, column->param_type, type, cell->data, cell->size);
             }
         }
     }

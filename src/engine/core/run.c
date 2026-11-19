@@ -636,6 +636,9 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
         return;
     }
     eng_notify_parameter_delete(engine, id);
+    eng_retire_object_attributes(engine, id);
+    eng_array_t *array = eng_find_array(engine, id);
+    if (array != NULL) eng_retire_array(engine, array);
     eng_camera_forget_object(engine,id);
     eng_curve_forget_object(engine, id);
     eng_portals_forget_object(engine, id);

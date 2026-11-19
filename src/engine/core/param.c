@@ -63,7 +63,7 @@ void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_ob
 
 /* CKParameter::CheckPostDeletion updates the buffer directly. An output's
  * destinations are checked independently, without a DataChanged write. */
-void eng_clear_dead_object_values(nmo_engine_t *engine, const nmo_type_descriptor_t *type,
+static void clear_dead_object_values(nmo_engine_t *engine, const nmo_type_descriptor_t *type,
                                    uint8_t *data, size_t size)
 {
     if (type == NULL || data == NULL) return;
@@ -103,6 +103,50 @@ nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
     return NMO_OK;
 }
 
+void eng_check_parameter_value(nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type,
+                                const nmo_type_descriptor_t *desc, uint8_t *data, size_t size)
+{
+    const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
+    if (hooks != NULL && hooks->check_references != NULL) {
+        hooks->check_references(engine, id, data, size, hooks->user_data);
+    } else {
+        clear_dead_object_values(engine, desc, data, size);
+    }
+}
+
+void eng_notify_value_delete(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size)
+{
+    const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
+    if (hooks != NULL && hooks->delete_value != NULL) hooks->delete_value(engine, 0, data, size, hooks->user_data);
+}
+
+void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size)
+{
+    const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
+    if (hooks != NULL && hooks->delete_value != NULL) {
+        eng_retired_parameter_value_t *retired = NULL;
+        if (engine->dynamic.defer && ENG_VEC_PUSH(engine->dynamic.retired_values, retired)) {
+            *retired = (eng_retired_parameter_value_t){type, data, size};
+            return;
+        }
+        eng_notify_value_delete(engine, type, data, size);
+    }
+    free(data);
+}
+
+void eng_finish_parameter_storage_deletions(nmo_engine_t *engine)
+{
+    size_t count = engine->dynamic.retired_values.count;
+    eng_retired_parameter_value_t *values = engine->dynamic.retired_values.data;
+    engine->dynamic.retired_values.data = NULL;
+    engine->dynamic.retired_values.count = engine->dynamic.retired_values.capacity = 0;
+    for (size_t i = 0; i < count; i++) {
+        eng_notify_value_delete(engine, values[i].type, values[i].data, values[i].size);
+        free(values[i].data);
+    }
+    free(values);
+}
+
 void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (engine->param_delete_hooks.count == 0) return;
@@ -134,18 +178,14 @@ void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
         }
         param->destination_count = kept;
         if (param->kind != ENG_PARAM_INPUT) {
-            const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, param->type);
-            if (hooks != NULL && hooks->check_references != NULL) {
-                hooks->check_references(engine, param->id, param->data, param->size, hooks->user_data);
-            } else {
-                eng_clear_dead_object_values(engine, param->type_desc, param->data, param->size);
-            }
+            eng_check_parameter_value(engine, param->id, param->type, param->type_desc, param->data, param->size);
         }
     }
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         eng_attribute_t *attr = &engine->attributes.values.data[i];
         if (attr->has_value && eng_map_get(&engine->destroyed, attr->object) < 0) {
-            eng_clear_dead_object_values(engine, attr->value.type_desc, attr->value.data, attr->value.size);
+            eng_check_parameter_value(engine, 0, attr->value.type, attr->value.type_desc,
+                                      attr->value.data, attr->value.size);
         }
     }
 }

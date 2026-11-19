@@ -91,6 +91,12 @@ typedef struct eng_delete_request {
     eng_dependencies_t *deps; /* NULL selects the delete defaults */
 } eng_delete_request_t;
 
+typedef struct eng_retired_parameter_value {
+    nmo_guid_t type;
+    uint8_t *data;
+    size_t size;
+} eng_retired_parameter_value_t;
+
 /* CKObjectManager's dynamic objects and deferred deletions */
 typedef struct eng_dynamic {
     /* The objects created or loaded as dynamic (CK_OBJECTCREATION_DYNAMIC), in that order */
@@ -100,7 +106,9 @@ typedef struct eng_dynamic {
        end of the frame (CKObjectManager::PostProcess) */
     bool defer;
     bool preparing_delete;
+    bool removed_attribute_parameter;
     ENG_VEC(eng_delete_request_t) deferred;
+    ENG_VEC(eng_retired_parameter_value_t) retired_values;
 } eng_dynamic_t;
 
 /* core/run.c */
@@ -197,6 +205,7 @@ void eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32
                          const eng_dependencies_t *deps);
 void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_finish_deferred_deletions(nmo_engine_t *engine);
+void eng_check_after_attribute_deletion(nmo_engine_t *engine);
 void eng_free_deferred_deletions(nmo_engine_t *engine);
 nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
                               const eng_dependencies_t *deps, bool activate, bool dynamic,

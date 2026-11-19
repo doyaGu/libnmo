@@ -729,7 +729,7 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
     eng_array_t copy;
     memset(&copy, 0, sizeof(copy));
     if (array != NULL && eng_array_clone(&copy, &ic->array)) {
-        eng_array_release(array);
+        eng_retire_array(engine, array);
         copy.id = array->id;
         *array = copy;
     }

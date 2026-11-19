@@ -43,6 +43,8 @@ nmo_status_t eng_load_object_attributes(nmo_engine_t *engine, const eng_module_t
                                        nmo_object_id_t object, const struct nmo_beobject_state *state,
                                        eng_saved_refs_t refs);
 void eng_merge_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to);
+void eng_notify_attribute_deletions(nmo_engine_t *engine);
+void eng_retire_object_attributes(nmo_engine_t *engine, nmo_object_id_t object);
 void eng_free_attributes(nmo_engine_t *engine);
 /* The attribute of that type the object has; NULL when it has none */
 eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t object,

@@ -8,6 +8,7 @@
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/nmo_object_edit.h"
 #include "object/nmo_ref.h"
 #include "type/nmo_object_guids.h"
 
@@ -1003,7 +1004,146 @@ TEST(engine_copy, registered_parameter_callbacks_bracket_complete_deletion_batch
     ASSERT_EQ(1u, log.checked);
 }
 
+typedef struct projected_value {
+    nmo_object_id_t target;
+    uint32_t tag;
+} projected_value_t;
+
+typedef struct projected_hook_log {
+    nmo_object_id_t array;
+    nmo_object_id_t attribute_owner;
+    int32_t attribute_type;
+    unsigned checked[4], deleted[4];
+    bool observed_deferred;
+} projected_hook_log_t;
+
+static void check_projected_value(const nmo_engine_t *engine, nmo_object_id_t id,
+                                    void *data, size_t size, void *user_data)
+{
+    projected_hook_log_t *log = user_data;
+    if (id != 0 || size != sizeof(projected_value_t)) return;
+    projected_value_t *value = data;
+    if (value->tag < 4) log->checked[value->tag]++;
+    if (nmo_engine_object_class(engine, value->target) == 0) value->target = 0;
+}
+
+static void delete_projected_value(const nmo_engine_t *engine, nmo_object_id_t id,
+                                     void *data, size_t size, void *user_data)
+{
+    (void)engine;
+    projected_hook_log_t *log = user_data;
+    if (id != 0 || size != sizeof(projected_value_t)) return;
+    const projected_value_t *value = data;
+    if (value->tag < 4) log->deleted[value->tag]++;
+}
+
+static int remove_projected_parameter(nmo_engine_block_t *block)
+{
+    projected_hook_log_t *log = nmo_engine_block_user_data(block);
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    if (log->attribute_owner != 0) {
+        bool removed = nmo_engine_object_remove_attribute(engine, log->attribute_owner, log->attribute_type);
+        log->observed_deferred = removed && log->deleted[1] == 1 && log->checked[2] == 2;
+    } else {
+        nmo_status_t status = nmo_engine_array_remove_row(engine, log->array, 1);
+        log->observed_deferred = status == NMO_OK && log->deleted[3] == 0;
+    }
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameters)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_guid_t guid = NMO_GUID(0x27c71688, 0x385a19b6);
+    const nmo_type_descriptor_t type = {.guid = guid, .name = "Plugin Tagged Reference",
+        .size = sizeof(projected_value_t), .alignment = _Alignof(projected_value_t),
+        .category = NMO_TYPE_CATEGORY_SCALAR, .valid = true};
+    nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &type));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+    nmo_object_id_t target = fixture_create(&f, NMO_CID_GROUP, "Referred Group");
+    projected_hook_log_t log = {.array = fixture_create(&f, NMO_CID_DATAARRAY, "Parameter Cells")};
+    ASSERT_TRUE(target != 0 && log.array != 0);
+    const nmo_manager_entry_create_options_t options = {.category = "Custom", .enabled = true,
+        .has_flags = true, .attribute_type_guid = guid, .has_compatible_class_id = true,
+        .compatible_class_id = NMO_CID_BEOBJECT};
+    uint32_t attribute = 0;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_workspace_edit(f.tx), "Referenced Object", &options, &attribute));
+
+    nmo_object_id_t remover = fixture_block(&f, GUID_NOP, "Remove Last Row");
+    ASSERT_TRUE(remover != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, remover, 0), 0);
+    fixture_commit(&f, NULL);
+    const nmo_engine_param_delete_hooks_t hooks = {.type = guid, .delete_value = delete_projected_value,
+        .check_references = check_projected_value, .user_data = &log};
+    const nmo_engine_block_desc_t block = {.guid = GUID_NOP, .name = "Remove Last Row",
+        .function = remove_projected_parameter, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &block));
+    ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, f.owner_id, (int32_t)attribute));
+    eng_attribute_t *attr = eng_attribute_find(f.engine, f.owner_id, (int32_t)attribute);
+    ASSERT_NOT_NULL(attr);
+    const projected_value_t saved = {target, 1};
+    ASSERT_EQ(NMO_OK, eng_param_write(f.engine, &attr->value, &saved, sizeof(saved)));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, log.array, -1, CKARRAYTYPE_PARAMETER, guid));
+    for (int32_t row = 0; row < 2; row++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, log.array, -1, NULL));
+        const projected_value_t value = {target, (uint32_t)row + 2u};
+        const nmo_engine_cell_t cell = {.type = CKARRAYTYPE_PARAMETER, .data = &value, .size = sizeof(value)};
+        ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, log.array, row, 0, &cell));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(log.observed_deferred);
+    ASSERT_EQ(1u, log.deleted[3]);
+    ASSERT_EQ(0u, log.checked[1]);
+    ASSERT_EQ(0u, log.checked[2]);
+
+    nmo_engine_destroy_object(f.engine, target);
+    ASSERT_EQ(1u, log.checked[1]);
+    ASSERT_EQ(1u, log.checked[2]);
+    const void *data = NULL;
+    size_t size = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_object_attribute_value(f.engine, f.owner_id, (int32_t)attribute, &data, &size, NULL));
+    ASSERT_EQ(sizeof(projected_value_t), size);
+    ASSERT_EQ(0u, ((const projected_value_t *)data)->target);
+    nmo_engine_cell_t cell;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, log.array, 0, 0, &cell));
+    ASSERT_EQ(0u, ((const projected_value_t *)cell.data)->target);
+
+    ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, f.owner_id, (int32_t)attribute));
+    ASSERT_EQ(1u, log.checked[1]);
+    ASSERT_EQ(2u, log.checked[2]);
+    ASSERT_EQ(1u, log.deleted[1]);
+
+    ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, f.owner_id, (int32_t)attribute));
+    attr = eng_attribute_find(f.engine, f.owner_id, (int32_t)attribute);
+    ASSERT_NOT_NULL(attr);
+    ASSERT_EQ(NMO_OK, eng_param_write(f.engine, &attr->value, &saved, sizeof(saved)));
+    log.attribute_owner = f.owner_id;
+    log.attribute_type = (int32_t)attribute;
+    log.observed_deferred = false;
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(log.observed_deferred);
+    ASSERT_EQ(2u, log.deleted[1]);
+    ASSERT_EQ(3u, log.checked[2]);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_array_remove_column(f.engine, log.array, 0));
+    ASSERT_EQ(1u, log.deleted[2]);
+    fixture_end(&f);
+    ASSERT_EQ(2u, log.deleted[1]);
+    ASSERT_EQ(1u, log.deleted[2]);
+    ASSERT_EQ(1u, log.deleted[3]);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameters);
 REGISTER_TEST(engine_copy, registered_parameter_callbacks_bracket_complete_deletion_batches);
 REGISTER_TEST(engine_copy, deletion_clears_object_values_and_disconnects_deleted_parameter_sources);
 REGISTER_TEST(engine_copy, copying_a_pending_graph_keeps_the_queue_but_clears_the_link_flags);

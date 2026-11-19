@@ -1096,19 +1096,34 @@ static void finish_deletions(copy_set_t *set)
             eng_block_callback(engine, index, NMO_ENGINE_MSG_DETACH);
         }
     }
+    eng_finish_parameter_storage_deletions(engine);
     for (size_t i = 0; i < set->ids.count; ++i) {
-        eng_notify_parameter_delete(engine, set->ids.data[i]);
+        nmo_object_id_t id = set->ids.data[i];
+        eng_notify_parameter_delete(engine, id);
+        eng_retire_object_attributes(engine, id);
+        eng_array_t *array = eng_find_array(engine, id);
+        if (array != NULL) eng_retire_array(engine, array);
     }
     for (size_t i = 0; i < set->ids.count; ++i) {
         eng_destroy_object_now(engine, set->ids.data[i]);
     }
-    if (set->ids.count != 0) {
+    if (set->ids.count != 0 || engine->dynamic.removed_attribute_parameter) {
+        engine->dynamic.removed_attribute_parameter = false;
         eng_prune_deleted_parameter_refs(engine);
         eng_prune_deleted_array_refs(engine);
     }
     engine->dynamic.preparing_delete = false;
     free(set->ids.data);
     free(set->index.slots);
+}
+
+void eng_check_after_attribute_deletion(nmo_engine_t *engine)
+{
+    engine->dynamic.removed_attribute_parameter = true;
+    if (!engine->dynamic.defer && !engine->dynamic.preparing_delete && engine->owner_change_depth == 0) {
+        copy_set_t set = {.engine = engine, .deleting = true};
+        finish_deletions(&set);
+    }
 }
 
 static void queue_deletion(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
@@ -1154,7 +1169,8 @@ void eng_finish_deferred_deletions(nmo_engine_t *engine)
 {
     if (engine->owner_change_depth != 0 || engine->dynamic.preparing_delete) return;
     size_t count = engine->dynamic.deferred.count;
-    if (count == 0) return;
+    if (count == 0 && engine->dynamic.retired_values.count == 0 &&
+        !engine->dynamic.removed_attribute_parameter) return;
     eng_delete_request_t *requests = engine->dynamic.deferred.data;
     engine->dynamic.deferred.data = NULL;
     engine->dynamic.deferred.count = engine->dynamic.deferred.capacity = 0;

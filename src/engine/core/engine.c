@@ -259,6 +259,9 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     engine->ending = true;
     eng_restore_inactive_managers(engine);
     eng_managers_lifecycle(engine, ENG_MANAGER_END);
+    eng_finish_parameter_storage_deletions(engine);
+    eng_notify_attribute_deletions(engine);
+    eng_notify_array_deletions(engine);
     for (size_t i = 0; i < engine->params.count; i++) {
         nmo_object_id_t id = engine->params.data[i].id;
         if (id != 0 && eng_map_get(&engine->destroyed, id) < 0) eng_notify_parameter_delete(engine, id);
