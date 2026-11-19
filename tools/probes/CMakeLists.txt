@@ -48,6 +48,22 @@ if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
         "$<TARGET_FILE:behavior_audit_manager_plugin>"
         "${nemo2_shared_lib}/${CMAKE_SHARED_LIBRARY_PREFIX}SdlInputManager${CMAKE_SHARED_LIBRARY_SUFFIX}"
         "${nemo2_shared_lib}/${CMAKE_SHARED_LIBRARY_PREFIX}SdlSoundManager${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    if(NMO_CK2_BRIDGE_AUDIT_BUILD_DIR)
+        find_package(Threads REQUIRED)
+        set(ck2_bridge "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}/src/ck2_bridge/${CMAKE_SHARED_LIBRARY_PREFIX}nmo_ck2_bridge${CMAKE_SHARED_LIBRARY_SUFFIX}")
+        add_executable(behavior_ck2_host_bridge_probe behavior_ck2_host_bridge_probe.cpp)
+        target_compile_features(behavior_ck2_host_bridge_probe PRIVATE cxx_std_17)
+        target_include_directories(behavior_ck2_host_bridge_probe PRIVATE "${audit_repo}/include"
+            "${NEMO2_SOURCE_DIR}/Source/CK2/include" "${NEMO2_SOURCE_DIR}/Source/VxMath/include")
+        target_link_libraries(behavior_ck2_host_bridge_probe PRIVATE "${ck2_bridge}"
+            "${nemo2_shared_ck2}" "${nemo2_shared_vxmath}" Threads::Threads)
+        add_test(NAME behavior_ck2_host_bridge_probe COMMAND "${CMAKE_COMMAND}" -E env
+            "NMO_CK2_PROBE_TRACE=${CMAKE_CURRENT_BINARY_DIR}/ck2-host-bridge.trace"
+            "$<TARGET_FILE:behavior_ck2_host_bridge_probe>"
+            "$<TARGET_FILE:behavior_audit_manager_plugin>"
+            "${CMAKE_CURRENT_BINARY_DIR}/ck2-host-bridge.cmo"
+            "${CMAKE_CURRENT_BINARY_DIR}/ck2-host-bridge.trace")
+    endif()
     if(LIBNMO_AUDIT_BUILD_DIR)
         add_library(behavior_ck2_abi_audit_bridge SHARED behavior_ck2_abi_audit_bridge.cpp)
         target_compile_features(behavior_ck2_abi_audit_bridge PRIVATE cxx_std_20)

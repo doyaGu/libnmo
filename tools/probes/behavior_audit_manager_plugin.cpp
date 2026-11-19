@@ -1,5 +1,10 @@
 #include "CKAll.h"
 
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+
 static const CKGUID manager_guid(0x722b0c51, 0x17a348fa);
 
 class AuditManager : public CKBaseManager {
@@ -10,12 +15,33 @@ public:
     CKDWORD GetValidFunctionsMask() override {
         return CKMANAGER_FUNC_OnCKInit | CKMANAGER_FUNC_OnCKEnd | CKMANAGER_FUNC_PreProcess;
     }
-    CKERROR OnCKInit() override { record("AuditPlugin.Init"); return CK_OK; }
-    CKERROR PreProcess() override { record("AuditPlugin.Frame"); return CK_OK; }
+    CKERROR OnCKInit() override {
+        record("AuditPlugin.Init");
+        if (std::getenv("NMO_CK2_PROBE_FAIL_INIT")) throw std::bad_alloc();
+        return CK_OK;
+    }
+    CKERROR PreProcess() override {
+        record("AuditPlugin.Frame");
+        if (std::getenv("NMO_CK2_PROBE_FAIL_FRAME")) throw std::bad_alloc();
+        return CK_OK;
+    }
     CKERROR OnCKEnd() override { record("AuditPlugin.End"); return CK_OK; }
 
 private:
-    void record(const char *name) { context->GetMessageManager()->AddMessageType(const_cast<char *>(name)); }
+    void record(const char *name) {
+        context->GetMessageManager()->AddMessageType(const_cast<char *>(name));
+        const char *path = std::getenv("NMO_CK2_PROBE_TRACE");
+        if (!path) return;
+        if (std::FILE *trace = std::fopen(path, "a")) {
+            auto *level = context->GetCurrentLevel();
+            if (level && std::strcmp(name, "AuditPlugin.Frame") == 0) {
+                std::fprintf(trace, "%s %s\n", name, level->GetName());
+            } else {
+                std::fprintf(trace, "%s\n", name);
+            }
+            std::fclose(trace);
+        }
+    }
     CKContext *context;
 };
 

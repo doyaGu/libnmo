@@ -1,0 +1,176 @@
+#include "extension/nmo_ck2_bridge.h"
+
+#include "CKAll.h"
+
+#include <atomic>
+#include <filesystem>
+#include <memory>
+#include <new>
+#include <string>
+#include <thread>
+#include <vector>
+
+struct nmo_ck2_bridge {
+    CKContext *context = nullptr;
+    std::thread::id thread = std::this_thread::get_id();
+    bool failed = false;
+};
+
+namespace {
+
+std::atomic_flag native_in_use = ATOMIC_FLAG_INIT;
+nmo_ck2_bridge *active = nullptr;
+
+class NativeCall {
+public:
+    NativeCall() : acquired(!native_in_use.test_and_set(std::memory_order_acquire)) {}
+    ~NativeCall() { if (acquired) native_in_use.clear(std::memory_order_release); }
+    const bool acquired;
+};
+
+nmo_status_t status(CKERROR result) {
+    switch (result) {
+    case CK_OK: return NMO_OK;
+    case CKERR_OUTOFMEMORY: return NMO_ERR_NOMEM;
+    case CKERR_ALREADYPRESENT: return NMO_ERR_ALREADY_EXISTS;
+    case CKERR_INVALIDPLUGIN: return NMO_ERR_NOT_SUPPORTED;
+    default: return NMO_ERR_INVALID_STATE;
+    }
+}
+
+nmo_status_t resolve_path(const char *path, std::string &resolved) {
+    if (!path || !*path) return NMO_ERR_INVALID_ARGUMENT;
+    std::error_code error;
+    auto canonical = std::filesystem::canonical(std::filesystem::u8path(path), error);
+    if (error || !std::filesystem::is_regular_file(canonical, error)) return NMO_ERR_FILE_NOT_FOUND;
+    resolved = canonical.u8string();
+    return NMO_OK;
+}
+
+nmo_status_t close_runtime() noexcept {
+    try {
+        nmo_status_t closed = NMO_OK;
+        // CKCreateContext publishes the native context before running plugin init.
+        while (CKContext *context = GetCKContext(0)) {
+            nmo_status_t result = status(CKCloseContext(context));
+            if (closed == NMO_OK) closed = result;
+        }
+        nmo_status_t stopped = status(CKShutdown());
+        return closed != NMO_OK ? closed : stopped;
+    } catch (const std::bad_alloc &) {
+        return NMO_ERR_NOMEM;
+    } catch (...) {
+        return NMO_ERR_INTERNAL;
+    }
+}
+
+nmo_status_t choose_level(CKContext *context, std::string &scene) {
+    CKLevel *level = nullptr;
+    if (scene.empty()) {
+        level = static_cast<CKLevel *>(context->CreateObject(CKCID_LEVEL));
+        if (!level) return NMO_ERR_NOMEM;
+    } else {
+        CKFile file(context);
+        CKObjectArray objects;
+        if (file.Load(scene.data(), &objects) != CK_OK) return NMO_ERR_INVALID_FORMAT;
+        level = context->GetCurrentLevel();
+        if (!level) {
+            for (objects.Reset(); !objects.EndOfList(); objects.Next()) {
+                CKObject *object = objects.GetData(context);
+                if (CKIsChildClassOf(object, CKCID_LEVEL)) {
+                    level = static_cast<CKLevel *>(object);
+                    break;
+                }
+            }
+        }
+        if (!level) return NMO_ERR_NOT_FOUND;
+    }
+    context->SetCurrentLevel(level);
+    return status(context->Reset());
+}
+
+nmo_status_t start(nmo_ck2_bridge &bridge, std::vector<std::string> &modules, std::string &scene) {
+    CKERROR result = CKStartUp();
+    if (result != CK_OK) return status(result);
+    for (auto &module : modules) {
+        result = CKGetPluginManager()->RegisterPlugin(module.data());
+        if (result != CK_OK) return status(result);
+    }
+    result = CKCreateContext(&bridge.context, nullptr, 0, 0);
+    if (result != CK_OK) return status(result);
+    if (!bridge.context) return NMO_ERR_INVALID_STATE;
+    return choose_level(bridge.context, scene);
+}
+
+} // namespace
+
+nmo_status_t nmo_ck2_bridge_open(const nmo_ck2_bridge_options_t *options, nmo_ck2_bridge_t **out_bridge) {
+    if (!out_bridge) return NMO_ERR_INVALID_ARGUMENT;
+    *out_bridge = nullptr;
+    if (!options || (options->plugin_count && !options->plugin_paths)) return NMO_ERR_INVALID_ARGUMENT;
+    NativeCall call;
+    if (!call.acquired || active || GetCKContext(0) || CKGetPluginManager()->GetCategoryCount() != 0) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    std::unique_ptr<nmo_ck2_bridge> bridge;
+    bool started = false;
+    nmo_status_t result;
+    try {
+        std::vector<std::string> modules(options->plugin_count);
+        for (size_t i = 0; i < modules.size(); i++) {
+            result = resolve_path(options->plugin_paths[i], modules[i]);
+            if (result != NMO_OK) return result;
+        }
+        std::string scene;
+        if (options->scene_path) {
+            result = resolve_path(options->scene_path, scene);
+            if (result != NMO_OK) return result;
+        }
+        bridge = std::make_unique<nmo_ck2_bridge>();
+        started = true;
+        result = start(*bridge, modules, scene);
+        if (result == NMO_OK) {
+            *out_bridge = active = bridge.release();
+            return NMO_OK;
+        }
+    } catch (const std::bad_alloc &) {
+        result = NMO_ERR_NOMEM;
+    } catch (...) {
+        result = NMO_ERR_INTERNAL;
+    }
+    if (started) {
+        nmo_status_t closed = close_runtime();
+        if (closed != NMO_OK) return closed;
+    }
+    return result;
+}
+
+nmo_status_t nmo_ck2_bridge_step(nmo_ck2_bridge_t *bridge) {
+    NativeCall call;
+    if (!call.acquired || !bridge || bridge != active || bridge->thread != std::this_thread::get_id() || bridge->failed) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    try {
+        CKERROR result = bridge->context->Play();
+        if (result == CK_OK) result = bridge->context->Process();
+        bridge->failed = result != CK_OK;
+        return status(result);
+    } catch (const std::bad_alloc &) {
+        bridge->failed = true;
+        return NMO_ERR_NOMEM;
+    } catch (...) {
+        bridge->failed = true;
+        return NMO_ERR_INTERNAL;
+    }
+}
+
+nmo_status_t nmo_ck2_bridge_close(nmo_ck2_bridge_t *bridge) {
+    NativeCall call;
+    if (!call.acquired || !bridge || bridge != active || bridge->thread != std::this_thread::get_id()) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    nmo_status_t result = close_runtime();
+    active = nullptr;
+    delete bridge;
+    return result;
+}

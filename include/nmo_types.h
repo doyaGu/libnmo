@@ -5,7 +5,9 @@
 
 /* Maximum fundamental alignment. MSVC does not provide max_align_t when
  * compiling C, so fall back to the 16-byte alignment its allocator gives. */
-#if defined(_MSC_VER) && !defined(__cplusplus)
+#if defined(__cplusplus)
+#define NMO_MAX_ALIGN alignof(max_align_t)
+#elif defined(_MSC_VER)
 #define NMO_MAX_ALIGN ((size_t)16)
 #else
 #define NMO_MAX_ALIGN _Alignof(max_align_t)
@@ -13,7 +15,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#ifndef alignof
+#if !defined(__cplusplus) && !defined(alignof)
 #define alignof _Alignof
 #endif
 
