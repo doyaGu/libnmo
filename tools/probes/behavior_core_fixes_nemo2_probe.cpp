@@ -441,6 +441,7 @@ static void object_reset(CKContext *c) {
     auto x = scene(c);
     auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
     x.scene->AddObject(actor);
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_DONOTHING);
     for (unsigned mode = 0; mode < 3; ++mode) {
         VxVector pos(3,0,0); actor->SetPosition(&pos);
         require(x.scene->SetObjectInitialValue(actor, CKSaveObjectState(actor)), "save object ic");
@@ -451,6 +452,9 @@ static void object_reset(CKContext *c) {
         pos.x = 11; actor->SetPosition(&pos); x.scene->ActivateBeObject(actor, TRUE, TRUE); actor->GetPosition(&pos);
         require(pos.x == 11, "active is not reset again");
     }
+    x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    VxVector pos; actor->GetPosition(&pos);
+    require(pos.x == 3, "relaunch uses a runtime-saved IC");
 }
 static void long_destination_chain(CKContext *c) {
     CKParameterOut *first = nullptr, *previous = nullptr;

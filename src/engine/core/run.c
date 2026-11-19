@@ -59,7 +59,6 @@ static bool eng_object_starts_active(nmo_engine_t *engine, nmo_object_id_t id)
 typedef struct eng_scene_entry {
     nmo_object_id_t id;
     uint32_t flags; /* CK_SCENEOBJECT_FLAGS, ACTIVE as the scene has it */
-    bool has_ic;    /* the scene keeps an initial value for it */
 } eng_scene_entry_t;
 
 static int eng_scene_entry_compare(const void *a, const void *b)
@@ -123,8 +122,7 @@ static bool eng_level_scene(nmo_engine_t *engine, eng_scene_entry_t **out_entrie
         for (size_t i = 0; i < scene.object_descs.count; i++) {
             entries[i].id = own_ids ? eng_module_file_object(module, descs[i].ref.raw_id) : descs[i].ref.raw_id;
             entries[i].flags = descs[i].flags;
-            entries[i].has_ic = descs[i].initial_value != NULL;
-            if (entries[i].has_ic) {
+            if (descs[i].initial_value != NULL) {
                 *out_status = eng_load_ic(engine, entries[i].id, descs[i].initial_value);
                 if (*out_status != NMO_OK) break;
             }
@@ -154,7 +152,7 @@ static bool eng_level_scene(nmo_engine_t *engine, eng_scene_entry_t **out_entrie
 static bool eng_scene_starts_active(const eng_scene_entry_t *entries, size_t count,
                                     nmo_object_id_t id)
 {
-    eng_scene_entry_t key = {id, 0u, false};
+    eng_scene_entry_t key = {.id = id};
     const eng_scene_entry_t *entry = entries != NULL
         ? (const eng_scene_entry_t *)bsearch(&key, entries, count, sizeof(*entries), eng_scene_entry_compare)
         : NULL;
@@ -215,10 +213,8 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     }
     for (size_t i = 0; i < scene_count; i++) {
         eng_add_to_level_scene(engine, scene[i].id);
-        if (scene[i].has_ic) {
-            eng_restore_ic(engine, scene[i].id);
-        }
     }
+    for (size_t i = 0; i < scene_count; i++) eng_restore_ic(engine, scene[i].id);
     bool has_scene = mode == NMO_ENGINE_START_SCENE_DEFAULT && engine->has_level_scene;
     for (size_t i = 0; i < engine->entities.count; i++) {
         eng_entity_t *entity = &engine->entities.data[i];
@@ -328,7 +324,7 @@ void eng_reset_level_scene(nmo_engine_t *engine)
             engine->objects.data[object].active = active;
             if (listed && engine->objects.data[object].script_count > 0) eng_list_object(engine, object);
         }
-        if ((flags & CK_SCENEOBJECT_START_RESET) != 0 && entry->has_ic) eng_restore_ic(engine, id);
+        if ((flags & CK_SCENEOBJECT_START_RESET) != 0) eng_restore_ic(engine, id);
     }
     eng_sort_listed(engine);
 }
@@ -380,7 +376,7 @@ static void eng_relaunch_level_scene(nmo_engine_t *engine)
             active = (desc->flags & CK_SCENEOBJECT_START_ACTIVATE) != 0;
             nothing = (desc->flags & CK_SCENEOBJECT_START_LEAVE) != 0;
         }
-        if (reset && desc->has_ic) {
+        if (reset) {
             eng_restore_ic(engine, desc->id);
         }
         if (!nothing) {
@@ -474,7 +470,7 @@ nmo_status_t nmo_engine_activate_object_ex(nmo_engine_t *engine, nmo_object_id_t
     int32_t entity = eng_entity_index(engine,object_id);
     if (entity >= 0) engine->entities.data[entity].scene_active = active;
     if (active && !was_active && reset && desc != NULL &&
-        (desc->flags & CK_SCENEOBJECT_START_RESET) != 0 && desc->has_ic) {
+        (desc->flags & CK_SCENEOBJECT_START_RESET) != 0) {
         eng_restore_ic(engine, object_id);
     }
     int32_t index = eng_map_get(&engine->object_map, object_id);
@@ -643,7 +639,6 @@ bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t id, nmo_obje
     bool has_ic = inherited && (flags & CK_SCENEOBJECT_INTERNAL_IC) != 0;
     if (!eng_insert_scene_entry(engine, (eng_scene_entry_t){
         .id = id, .flags = flags & ~(uint32_t)(CK_SCENEOBJECT_ACTIVE | CK_SCENEOBJECT_INTERNAL_IC),
-        .has_ic = has_ic,
     })) return false;
     engine->nodes.data[node].scene_active = false;
     if (has_ic) eng_save_ic(engine, id);

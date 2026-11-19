@@ -376,6 +376,35 @@ TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag
     }
 }
 
+TEST(engine_scene, runtime_saved_ic_is_available_to_activation_and_relaunch)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    place(&f, f.owner_id, 3, 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene_with_flags(&f, ids, ics, 2, NULL,
+                             CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    eng_save_ic(f.engine, f.owner_id);
+    float world[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
+    world[12] = 9;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, world, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, f.owner_id, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_object_ex(f.engine, f.owner_id, true, true));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
+    ASSERT_FLOAT_EQ(3, world[12], 0);
+    world[12] = 11;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, world, true));
+    eng_launch_level_scene(f.engine, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, world));
+    ASSERT_FLOAT_EQ(3, world[12], 0);
+    fixture_end(&f);
+}
+
 TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts)
 {
     engine_fixture_t f;
@@ -769,6 +798,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);
     REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);
     REGISTER_TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts);
+    REGISTER_TEST(engine_scene, runtime_saved_ic_is_available_to_activation_and_relaunch);
     REGISTER_TEST(engine_scene, attach_copy_respects_template_and_destination_membership);
 REGISTER_TEST(engine_scene, launch_and_restore_use_the_saved_initial_value);
 REGISTER_TEST(engine_scene, partial_initial_value_keeps_unsaved_transform_members);
