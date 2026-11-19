@@ -19,6 +19,7 @@
 #include "render/nmo_render_gl3.h"
 #endif
 #include "view_audio.h"
+#include "view_gamepads.h"
 
 #include <SDL3/SDL.h>
 
@@ -37,6 +38,8 @@ struct nmo_view {
     uint64_t start;
     bool cursor_shown;
     view_audio_t *audio; /* NULL when there is no audio device */
+    view_gamepads_t gamepads;
+    bool gamepads_initialized;
 };
 
 /* ============================================================================
@@ -112,6 +115,7 @@ bool nmo_view_poll(nmo_view_t *view)
 {
     SDL_Event event;
     bool open = true;
+    bool refresh_gamepads = false;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
         case SDL_EVENT_QUIT:
@@ -147,9 +151,17 @@ bool nmo_view_poll(nmo_view_t *view)
         case SDL_EVENT_MOUSE_WHEEL:
             nmo_engine_add_mouse_wheel(view->engine, event.wheel.y * 120.0f);
             break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            refresh_gamepads = true;
+            break;
         default:
             break;
         }
+    }
+    if (view->gamepads_initialized) {
+        if (refresh_gamepads) view_gamepads_refresh(&view->gamepads);
+        view_gamepads_poll(&view->gamepads, view->engine);
     }
     /* Steering temporarily overrides the arrows in the engine. Refresh
        their physical state even without a new key-down event, so a key
@@ -471,6 +483,8 @@ nmo_status_t nmo_view_open_with(nmo_engine_t *engine, const char *title, int sca
         return status;
     }
     view->audio = view_audio_open();
+    view->gamepads_initialized = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    if (view->gamepads_initialized) view_gamepads_refresh(&view->gamepads);
     view->start = SDL_GetTicksNS();
     view->cursor_shown = true;
     *out_view = view;
@@ -512,6 +526,10 @@ void nmo_view_close(nmo_view_t *view)
     }
     nmo_render_destroy(view->render); /* with its context current, or its device there */
     view_audio_close(view->audio);
+    if (view->gamepads_initialized) {
+        view_gamepads_close(&view->gamepads, view->engine);
+        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    }
     if (view->texture != NULL) {
         SDL_DestroyTexture(view->texture);
     }
