@@ -10,9 +10,11 @@
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_camera_schemas.h"
+#include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameterout_schemas.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_ref.h"
 #include "type/nmo_object_guids.h"
@@ -1014,6 +1016,78 @@ typedef struct projected_value {
     uint32_t tag;
 } projected_value_t;
 
+TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cells)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t other = fixture_create(&f, NMO_CID_GROUP, "Other Attribute Holder");
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Shortcuts");
+    nmo_object_id_t parameter = fixture_create(&f, NMO_CID_PARAMETEROUT, "External Value");
+    ASSERT_TRUE(other != 0 && array != 0 && parameter != 0);
+    nmo_parameterout_state_t *p = fixture_state(&f, parameter);
+    p->base.type_guid = CKPGUID_INT;
+
+    const nmo_manager_entry_create_options_t attribute = {.category = "Custom", .enabled = true,
+        .has_flags = true, .attribute_type_guid = CKPGUID_INT, .has_compatible_class_id = true,
+        .compatible_class_id = NMO_CID_BEOBJECT};
+    uint32_t type;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_workspace_edit(f.tx), "Shared Value", &attribute, &type));
+    const nmo_object_id_t holders[] = {f.owner_id, other};
+    for (size_t i = 0; i < sizeof(holders) / sizeof(holders[0]); i++) {
+        nmo_group_state_t *group = fixture_state(&f, holders[i]);
+        nmo_beobject_attribute_t *slot;
+        ASSERT_EQ(NMO_OK, nmo_array_extend(&group->base.attributes, 1, (void **)&slot));
+        *slot = (nmo_beobject_attribute_t){.type_id = type, .parameter = nmo_ref_from_id(parameter)};
+    }
+
+    nmo_arena_t *arena = nmo_session_get_arena(f.session);
+    nmo_dataarray_state_t *table = fixture_state(&f, array);
+    table->column_count = 1;
+    table->row_count = 3;
+    table->column_formats = nmo_arena_alloc(arena, sizeof(*table->column_formats),
+                                            _Alignof(nmo_dataarray_column_format_t));
+    table->rows = nmo_arena_alloc(arena, 3 * sizeof(*table->rows), _Alignof(nmo_dataarray_row_t));
+    ASSERT_NOT_NULL(table->column_formats);
+    ASSERT_NOT_NULL(table->rows);
+    table->column_formats[0] = (nmo_dataarray_column_format_t){
+        .type = CKARRAYTYPE_PARAMETER, .parameter_type_guid = CKPGUID_INT};
+    for (uint32_t r = 0; r < table->row_count; r++) {
+        nmo_dataarray_cell_t *cell = nmo_arena_alloc(arena, sizeof(*cell), _Alignof(nmo_dataarray_cell_t));
+        ASSERT_NOT_NULL(cell);
+        *cell = (nmo_dataarray_cell_t){0};
+        cell->parameter.ref = nmo_ref_from_id(parameter);
+        table->rows[r] = (nmo_dataarray_row_t){.column_count = 1, .cells = cell};
+    }
+
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    int32_t value = 17;
+    nmo_engine_cell_t cell = {.type = CKARRAYTYPE_PARAMETER, .data = &value, .size = sizeof(value)};
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 1, 0, &cell));
+    const void *bytes;
+    size_t size;
+    for (size_t i = 0; i < sizeof(holders) / sizeof(holders[0]); i++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_object_attribute_value(f.engine, holders[i], type, &bytes, &size, NULL));
+        ASSERT_EQ(sizeof(value), size);
+        ASSERT_EQ(17, *(const int32_t *)bytes);
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, array, 2));
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, parameter));
+    ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, f.owner_id, type));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, parameter));
+    ASSERT_TRUE(nmo_engine_object_has_attribute(f.engine, other, type));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_object_attribute_value(f.engine, other, type, &bytes, NULL, NULL));
+    nmo_engine_cell_t found;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 0, &found));
+    ASSERT_EQ(17, *(const int32_t *)found.data);
+    value = 31;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 0, &cell));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 1, 0, &found));
+    ASSERT_EQ(17, *(const int32_t *)found.data);
+    fixture_end(&f);
+}
+
 typedef struct projected_hook_log {
     nmo_object_id_t array;
     nmo_object_id_t attribute_owner;
@@ -1300,6 +1374,7 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
 #endif
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cells);
 #ifdef NMO_TEST_PARAM_PLUGIN
 REGISTER_TEST(engine_copy, unloading_a_base_plugin_retires_other_plugins_derived_parameters);
 REGISTER_TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks);

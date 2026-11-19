@@ -284,6 +284,17 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     return index;
 }
 
+nmo_status_t eng_load_parameter_object(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    nmo_object_id_t local;
+    const eng_module_t *module = eng_module_of(engine, id, &local);
+    if (module == NULL) return NMO_ERR_NOT_FOUND;
+    eng_builder_t builder = {.engine = engine, .module = module, .repo = module->repo};
+    int32_t index = eng_load_param(&builder, local);
+    if (index == -2) return NMO_ERR_NOMEM;
+    return index >= 0 && eng_live_value_parameter(engine, id) != NULL ? NMO_OK : NMO_ERR_NOT_FOUND;
+}
+
 /* Load the parameters of a reference array into index slots; false on OOM. */
 static bool eng_load_param_array(eng_builder_t *b, const nmo_array_t *array, uint32_t *out_first,
                                  uint32_t *out_count)

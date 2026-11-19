@@ -1127,6 +1127,7 @@ static void finish_deletions(copy_set_t *set)
     }
     size_t value_count;
     eng_retired_parameter_value_t *values = take_retired_values(engine, &value_count);
+    eng_preserve_array_shortcuts(engine, &set->index);
     destroy_retired_values(engine, values, value_count, false);
     for (size_t i = 0; i < set->ids.count; ++i) {
         nmo_object_id_t id = set->ids.data[i];

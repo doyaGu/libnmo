@@ -34,8 +34,9 @@ static int bb_has_attribute(blk_t *b)
     }
     OUT_ON(b, 0);
     eng_param_t *out = block_output(b, 0);
-    if (out != NULL && attribute->has_value) {
-        eng_param_copy(b->engine, out, &attribute->value, false);
+    eng_param_t *value = eng_attribute_parameter(b->engine, attribute);
+    if (out != NULL && value != NULL) {
+        eng_param_copy(b->engine, out, value, false);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -52,14 +53,15 @@ static int bb_set_attribute(blk_t *b)
     int32_t type = attribute_input(b);
     nmo_engine_object_set_attribute(b->engine, target, type);
     eng_attribute_t *attribute = eng_attribute_find(b->engine, target, type);
-    if (attribute == NULL || !attribute->has_value) {
+    eng_param_t *value = eng_attribute_parameter(b->engine, attribute);
+    if (value == NULL) {
         return NMO_ENGINE_BR_OK;
     }
     const eng_node_t *node = &b->engine->nodes.data[b->node];
     eng_param_t *source = eng_param_real_source(
         b->engine, eng_node_param(b->engine, node->first_pin, node->pin_count, 1));
     if (source != NULL) {
-        eng_param_copy(b->engine, &attribute->value, source, true);
+        eng_param_copy(b->engine, value, source, true);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -118,8 +120,9 @@ static int bb_objects_with_attribute(blk_t *b)
     nmo_engine_block_set_output_value(b, 0, &id, sizeof(id));
     nmo_engine_block_set_local_value(b, 0, &index, sizeof(index));
     eng_param_t *out = block_output(b, 1);
-    if (out != NULL && attribute->has_value) {
-        eng_param_copy(b->engine, out, &attribute->value, false);
+    eng_param_t *value = eng_attribute_parameter(b->engine, attribute);
+    if (out != NULL && value != NULL) {
+        eng_param_copy(b->engine, out, value, false);
     }
     OUT_ON(b, 1);
     return NMO_ENGINE_BR_OK;
@@ -149,8 +152,9 @@ static int bb_has_attribute_old(blk_t *b)
     }
     OUT_ON(b, 0);
     eng_param_t *out = block_output(b, 0);
-    if (out != NULL && attribute->has_value) {
-        eng_param_copy(b->engine, out, &attribute->value, false);
+    eng_param_t *value = eng_attribute_parameter(b->engine, attribute);
+    if (out != NULL && value != NULL) {
+        eng_param_copy(b->engine, out, value, false);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -167,12 +171,13 @@ static int bb_set_attribute_old(blk_t *b)
     int32_t type = get_in_int(b, 1, -1);
     nmo_engine_object_set_attribute(b->engine, object, type);
     eng_attribute_t *attribute = eng_attribute_find(b->engine, object, type);
-    if (attribute == NULL || !attribute->has_value) {
+    eng_param_t *value = eng_attribute_parameter(b->engine, attribute);
+    if (value == NULL) {
         return NMO_ENGINE_BR_OK;
     }
     eng_param_t *source = input_source(b, 2, false);
     if (source != NULL) {
-        eng_param_copy(b->engine, &attribute->value, source, true);
+        eng_param_copy(b->engine, value, source, true);
     }
     return NMO_ENGINE_BR_OK;
 }

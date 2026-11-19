@@ -574,12 +574,14 @@ TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters
     nmo_object_id_t group = fixture_create(&src, NMO_CID_GROUP, "Old Group");
     nmo_object_id_t older = fixture_create(&src, NMO_CID_GROUP, "Older Group");
     ASSERT_TRUE(group != 0 && older != 0);
-    nmo_object_id_t first = 0, second = 0;
+    nmo_object_id_t first = 0, second = 0, very_old = 0;
     add_merge_ref(&src, "First", CKPGUID_INT, NMO_SCRIPT_EDIT_PARAM_OUT, 0, &first);
     add_merge_ref(&src, "Second", CKPGUID_INT, NMO_SCRIPT_EDIT_PARAM_OUT, 0, &second);
+    add_merge_ref(&src, "Very Old Value", CKPGUID_INT, NMO_SCRIPT_EDIT_PARAM_OUT, 0, &very_old);
     const int32_t first_value = 17, second_value = 29;
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(src.tx, first, (const uint8_t *)&first_value, sizeof(first_value)));
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(src.tx, second, (const uint8_t *)&second_value, sizeof(second_value)));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(src.tx, very_old, (const uint8_t *)&first_value, sizeof(first_value)));
     nmo_group_state_t *state = fixture_state(&src, group);
     append_legacy_attribute(&state->base, "Shared Old", NMO_CID_GROUP, first);
     append_legacy_attribute(&state->base, "Shared Old", NMO_CID_GROUP, second);
@@ -587,7 +589,7 @@ TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters
     append_legacy_attribute(&state->base, "Restricted Old", NMO_CID_LEVEL, first);
     state = fixture_state(&src, older);
     state->base.legacy_attr_old_version = true;
-    append_legacy_attribute(&state->base, "Very Old", 0, first);
+    append_legacy_attribute(&state->base, "Very Old", 0, very_old);
     fixture_commit(&src, NULL);
     ASSERT_EQ(NMO_OK, nmo_document_save_file(src.document, resolve_scratch(NULL, "legacy-engine.nmo"), NULL));
     fixture_end(&src);
@@ -601,6 +603,7 @@ TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters
     older = nmo_engine_object_named(f.engine, "Older Group", NMO_CID_GROUP);
     ASSERT_TRUE(group != 0 && older != 0);
     expect_attribute(&f, group, "Shared Old", 29);
+    ASSERT_EQ(0u, nmo_engine_object_named(f.engine, "First", NMO_CID_PARAMETEROUT));
     expect_attribute(&f, group, "Default Old", 0);
     expect_attribute(&f, older, "Very Old", 17);
     ASSERT_FALSE(nmo_engine_object_has_attribute(f.engine, group, find_attribute_type(&f, "Restricted Old")));

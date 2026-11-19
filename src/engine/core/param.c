@@ -55,10 +55,19 @@ void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_ob
     /* The engine stores a CKBeObject attribute's parameter alongside the attribute. */
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         eng_attribute_t *attribute = &engine->attributes.values.data[i];
-        if (attribute->has_value && eng_map_get(&engine->destroyed, attribute->object) < 0) {
+        if (attribute->has_value && attribute->parameter == 0 &&
+            eng_map_get(&engine->destroyed, attribute->object) < 0) {
             remap_object_value(engine, &attribute->value, from, to, class_id);
         }
     }
+}
+
+eng_param_t *eng_live_value_parameter(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (id == 0 || eng_map_get(&engine->destroyed, id) >= 0) return NULL;
+    int32_t index = eng_map_get(&engine->param_map, id);
+    if (index < 0 || engine->params.data[index].kind == ENG_PARAM_INPUT) return NULL;
+    return &engine->params.data[index];
 }
 
 /* CKParameter::CheckPostDeletion updates the buffer directly. An output's
@@ -206,7 +215,7 @@ void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)
     }
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         eng_attribute_t *attr = &engine->attributes.values.data[i];
-        if (attr->has_value && eng_map_get(&engine->destroyed, attr->object) < 0) {
+        if (attr->has_value && attr->parameter == 0 && eng_map_get(&engine->destroyed, attr->object) < 0) {
             eng_check_parameter_value(engine, 0, attr->value.type, attr->value.type_desc,
                                       attr->value.data, attr->value.size);
         }

@@ -49,18 +49,24 @@ static bool attribute_value_init(nmo_engine_t *engine, const eng_module_t *modul
 
 static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *module,
                                   nmo_object_id_t object, int32_t type, nmo_guid_t value_type,
-                                  const nmo_parameter_state_t *state)
+                                  const nmo_parameter_state_t *state, nmo_object_id_t parameter)
 {
+    if (parameter != 0) {
+        nmo_status_t status = eng_load_parameter_object(engine, parameter);
+        if (status == NMO_ERR_NOMEM) return status;
+        if (status != NMO_OK) parameter = 0;
+    }
     eng_attribute_t *attribute = NULL;
     if (!ENG_VEC_PUSH(engine->attributes.values, attribute)) {
         return NMO_ERR_NOMEM;
     }
     attribute->object = object;
     attribute->type = type;
+    attribute->parameter = parameter;
     attribute->fields = NULL;
     attribute->field_count = 0;
-    attribute->has_value = !nmo_guid_is_null(value_type);
-    if (attribute->has_value &&
+    attribute->has_value = parameter != 0 || !nmo_guid_is_null(value_type);
+    if (parameter == 0 && attribute->has_value &&
         !attribute_value_init(engine, module, &attribute->value, value_type, state)) {
         engine->attributes.values.count--;
         return NMO_ERR_NOMEM;
@@ -128,21 +134,21 @@ static nmo_status_t apply_legacy_attribute_chunk(nmo_engine_t *engine, const eng
             if (state.mode == CKPARAM_MODE_OBJECT && replacement.size == sizeof(target)) {
                 memcpy(replacement.data, &target, sizeof(target));
             }
-            if (attribute->has_value) free(attribute->value.data);
-            attribute->value = replacement;
-            attribute->has_value = true;
-
             /* A saved parameter ID can resolve to a live CKParameterOut.
              * Loading that parameter also makes its connected value visible. */
-            int32_t index = eng_map_get(&engine->param_map, parameter);
-            if (index >= 0 && eng_map_get(&engine->destroyed, parameter) < 0) {
-                eng_param_t *live = &engine->params.data[index];
-                if (live->kind != ENG_PARAM_INPUT && !live->myself &&
-                    eng_param_resize(live, replacement.size)) {
-                    live->type = replacement.type;
-                    live->type_desc = replacement.type_desc;
-                    eng_param_write(engine, live, replacement.data, replacement.size);
-                }
+            eng_param_t *live = eng_live_value_parameter(engine,
+                attribute->parameter != 0 ? attribute->parameter : parameter);
+            if (live != NULL && !live->myself) {
+                live->type = replacement.type;
+                live->type_desc = replacement.type_desc;
+                status = eng_param_write(engine, live, replacement.data, replacement.size);
+            }
+            if (attribute->parameter != 0) {
+                free(replacement.data);
+            } else {
+                free(attribute->value.data);
+                attribute->value = replacement;
+                attribute->has_value = true;
             }
         }
     }
@@ -167,23 +173,31 @@ static nmo_status_t load_legacy_attributes(nmo_engine_t *engine, const eng_modul
         if (type < 0) return NMO_ERR_NOMEM;
         const eng_attribute_type_t *registered = &engine->attributes.types.data[type];
         const nmo_parameter_state_t *value = attribute_parameter_state(engine, module, refs, &saved->parameter);
+        nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, &saved->parameter);
         eng_attribute_t *existing = eng_attribute_find(engine, object, type);
         if (existing == NULL) {
             if (!nmo_type_registry_is_class_derived_from(
                     engine->types, eng_object_class(engine, object), registered->compatible_class_id)) continue;
             nmo_status_t status = attribute_add(engine, module, object, type,
-                value != NULL ? value->type_guid : registered->parameter_type, value);
+                value != NULL ? value->type_guid : registered->parameter_type, value, parameter);
             if (status != NMO_OK) return status;
             existing = &engine->attributes.values.data[engine->attributes.values.count - 1u];
-        } else if (value != NULL) {
-            eng_param_t replacement;
-            if (!attribute_value_init(engine, module, &replacement, value->type_guid, value)) return NMO_ERR_NOMEM;
-            if (existing->has_value) free(existing->value.data);
-            existing->value = replacement;
-            existing->has_value = true;
+        } else if (value != NULL && parameter != existing->parameter) {
+            nmo_status_t status = eng_load_parameter_object(engine, parameter);
+            if (status == NMO_ERR_NOMEM) return status;
+            if (status == NMO_OK) {
+                nmo_object_id_t previous = existing->parameter;
+                free(existing->value.data);
+                existing->value = (eng_param_t){0};
+                existing->parameter = parameter;
+                existing->has_value = true;
+                if (previous != 0) {
+                    eng_destroy_objects(engine, &previous, 1, NULL);
+                    existing = eng_attribute_find(engine, object, type);
+                }
+            }
         }
-        if (saved->chunk != NULL && existing->has_value) {
-            nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, &saved->parameter);
+        if (saved->chunk != NULL && existing != NULL && existing->has_value) {
             nmo_status_t status = apply_legacy_attribute_chunk(engine, module, refs, existing, saved->chunk, parameter);
             if (status != NMO_OK) return status;
         }
@@ -205,7 +219,8 @@ nmo_status_t eng_load_object_attributes(nmo_engine_t *engine, const eng_module_t
         if (eng_attribute_find(engine, object, type) != NULL) continue;
         const nmo_parameter_state_t *value = attribute_parameter_state(engine, module, refs, &saved->parameter);
         nmo_status_t status = attribute_add(engine, module, object, type,
-                                           value != NULL ? value->type_guid : NMO_GUID(0u, 0u), value);
+                                           value != NULL ? value->type_guid : NMO_GUID_NULL, value,
+                                           eng_resolve_saved_ref(module, refs, &saved->parameter));
         if (status != NMO_OK) return status;
     }
     return NMO_OK;
@@ -239,7 +254,9 @@ void eng_notify_attribute_deletions(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         const eng_attribute_t *attr = &engine->attributes.values.data[i];
-        if (attr->has_value) eng_notify_value_delete(engine, attr->value.type, attr->value.data, attr->value.size);
+        if (attr->has_value && attr->parameter == 0) {
+            eng_notify_value_delete(engine, attr->value.type, attr->value.data, attr->value.size);
+        }
     }
 }
 
@@ -268,12 +285,19 @@ eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t 
     return NULL;
 }
 
+eng_param_t *eng_attribute_parameter(const nmo_engine_t *engine, eng_attribute_t *attribute)
+{
+    if (attribute == NULL || !attribute->has_value) return NULL;
+    return attribute->parameter != 0 ? eng_live_value_parameter(engine, attribute->parameter) : &attribute->value;
+}
+
 static void copy_attribute_value(nmo_engine_t *engine, size_t from)
 {
     eng_attribute_t *original = &engine->attributes.values.data[from];
     eng_attribute_t *copy = &engine->attributes.values.data[engine->attributes.values.count - 1u];
-    if (original->has_value && copy->has_value) {
-        eng_param_copy(engine, &copy->value, &original->value, false);
+    eng_param_t *source = eng_attribute_parameter(engine, original);
+    if (source != NULL && copy->has_value) {
+        eng_param_copy(engine, &copy->value, source, false);
     }
     if (original->fields != NULL) {
         copy->fields = malloc(original->field_count * sizeof(*copy->fields));
@@ -320,8 +344,9 @@ void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_
             continue;
         }
         int32_t type = original->type;
-        nmo_guid_t value_type = original->has_value ? original->value.type : NMO_GUID(0u, 0u);
-        if (attribute_add(engine, NULL, to, type, value_type, NULL) != NMO_OK) {
+        eng_param_t *value = eng_attribute_parameter(engine, &engine->attributes.values.data[i]);
+        nmo_guid_t value_type = value != NULL ? value->type : NMO_GUID_NULL;
+        if (attribute_add(engine, NULL, to, type, value_type, NULL, 0) != NMO_OK) {
             return;
         }
         copy_attribute_value(engine, i);
@@ -393,18 +418,19 @@ nmo_status_t nmo_engine_object_attribute_value(const nmo_engine_t *engine, nmo_o
                                                int32_t type, const void **out_data,
                                                size_t *out_size, nmo_guid_t *out_type)
 {
-    const eng_attribute_t *attribute = engine != NULL ? eng_attribute_find(engine, object, type) : NULL;
-    if (attribute == NULL || !attribute->has_value) {
+    eng_param_t *value = engine != NULL
+        ? eng_attribute_parameter(engine, eng_attribute_find(engine, object, type)) : NULL;
+    if (value == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
     if (out_data != NULL) {
-        *out_data = attribute->value.data;
+        *out_data = value->data;
     }
     if (out_size != NULL) {
-        *out_size = attribute->value.size;
+        *out_size = value->size;
     }
     if (out_type != NULL) {
-        *out_type = attribute->value.type;
+        *out_type = value->type;
     }
     return NMO_OK;
 }
@@ -433,7 +459,7 @@ bool nmo_engine_object_set_attribute(nmo_engine_t *engine, nmo_object_id_t objec
                                                  (uint32_t)desc->compatible_class_id)) {
         return false;
     }
-    return attribute_add(engine, NULL, object, type, desc->parameter_type, NULL) == NMO_OK;
+    return attribute_add(engine, NULL, object, type, desc->parameter_type, NULL, 0) == NMO_OK;
 }
 
 static void remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, bool check_survivors)
@@ -443,12 +469,16 @@ static void remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
     memmove(attribute, attribute + 1,
             (engine->attributes.values.count - index - 1u) * sizeof(eng_attribute_t));
     engine->attributes.values.count--;
-    if (removed.has_value) {
+    if (removed.has_value && removed.parameter == 0) {
         eng_retire_parameter_storage(engine, removed.value.type, removed.value.data, removed.value.size,
                                      false);
     }
     free(removed.fields);
-    if (removed.has_value && check_survivors) eng_check_after_attribute_deletion(engine);
+    if (check_survivors && removed.parameter != 0) {
+        eng_destroy_objects(engine, &removed.parameter, 1, NULL);
+    } else if (removed.has_value && check_survivors) {
+        eng_check_after_attribute_deletion(engine);
+    }
 }
 
 bool nmo_engine_object_remove_attribute(nmo_engine_t *engine, nmo_object_id_t object,

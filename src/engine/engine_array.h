@@ -19,6 +19,8 @@ typedef struct eng_cell {
     char *text;     /* STRING; NULL for no string */
     uint8_t *data;  /* PARAMETER */
     uint32_t size;
+    nmo_object_id_t parameter; /* a shared parameter object */
+    nmo_guid_t param_type; /* actual type of an owned inline parameter */
 } eng_cell_t;
 
 typedef struct eng_column {
@@ -52,7 +54,7 @@ nmo_status_t eng_load_arrays(nmo_engine_t *engine, const eng_range_t *range);
 void eng_free_arrays(nmo_engine_t *engine);
 eng_array_t *eng_find_array(const nmo_engine_t *engine, nmo_object_id_t id);
 nmo_status_t eng_add_array(nmo_engine_t *engine, nmo_object_id_t id);
-bool eng_array_clone(eng_array_t *dest, const eng_array_t *source);
+bool eng_array_clone(const nmo_engine_t *engine, eng_array_t *dest, const eng_array_t *source);
 nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *module,
                                    nmo_object_id_t id, const nmo_dataarray_state_t *state,
                                    eng_array_t *array);
@@ -90,6 +92,7 @@ void eng_array_create_group(nmo_engine_t *engine, nmo_object_id_t array_id, int3
 /* Deleting an object: groups drop it and object cells that held it hold none */
 void eng_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_prune_deleted_array_refs(nmo_engine_t *engine);
+void eng_preserve_array_shortcuts(nmo_engine_t *engine, const eng_map_t *deleting);
 size_t eng_type_size(const nmo_engine_t *engine, nmo_guid_t type);
 
 #endif /* NMO_ENGINE_ARRAY_H */
