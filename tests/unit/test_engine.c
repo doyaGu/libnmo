@@ -623,6 +623,7 @@ TEST(engine, pause_resume_are_idempotent_and_preserve_pending_behavior_state)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_TRUE(nmo_engine_is_playing(f.engine));
     ASSERT_EQ(1u, log.messages[NMO_ENGINE_MSG_RESUME]);
+    ASSERT_EQ(1u, log.messages[NMO_ENGINE_MSG_RESET]); /* the unowned block is not warned */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_EQ(1u, log.calls);
     ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));

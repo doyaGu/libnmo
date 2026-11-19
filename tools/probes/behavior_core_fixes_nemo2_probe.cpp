@@ -421,7 +421,7 @@ static void pause_resume(CKContext *c) {
     require(x.owner->AddScript(root) == CK_OK, "running script");
     static NativeLog log; log = NativeLog{}; install_callback(child, &log); child->SetFunction(native_running);
     auto *unowned = block(c);
-    NativeLog unownedLog;
+    static NativeLog unownedLog; unownedLog = NativeLog{};
     install_callback(unowned, &unownedLog);
     x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_ACTIVATE, CK_SCENEOBJECTRESET_RESET);
     require(c->Play() == CK_OK, "play"); c->Process(); unsigned before = calls[child->GetID()];
@@ -431,6 +431,9 @@ static void pause_resume(CKContext *c) {
     c->Play(); c->Play(); c->Process();
     require(calls[child->GetID()] == before + 1 && log.messages[6] == 2, "resume once");
     require(unownedLog.messages[5] == 0 && unownedLog.messages[6] == 0, "unowned block skipped");
+    unsigned beforeReset = log.messages[9];
+    require(c->Reset() == CK_OK && log.messages[9] == beforeReset + 1 && unownedLog.messages[9] == 0,
+            "reset only warns owned behaviors");
     child->SetCallbackFunction(nullptr);
     unowned->SetCallbackFunction(nullptr);
 }
