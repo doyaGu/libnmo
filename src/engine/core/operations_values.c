@@ -137,7 +137,7 @@ static nmo_status_t op_atan2(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
 
 static nmo_status_t op_f_add_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, (float)((double)read_int(b) + read_float(a)));
+    return write_float(e, o, read_float(a) + (float)read_int(b));
 }
 
 static nmo_status_t op_f_sub_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
@@ -187,7 +187,8 @@ static nmo_status_t op_f_min_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 
 static nmo_status_t op_i_add_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, read_int(a) + to_int(read_float(b)));
+    float sum = (float)read_int(a) + read_float(b);
+    return write_dword(e, o, to_int(sum));
 }
 
 static nmo_status_t op_i_sub_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)

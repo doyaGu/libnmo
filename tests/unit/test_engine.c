@@ -235,6 +235,45 @@ TEST(engine, operation_output_is_computed_when_read)
     fixture_end(&f);
 }
 
+TEST(engine, mixed_addition_rounds_integer_operand_before_float_arithmetic)
+{
+    for (unsigned integer_result = 0; integer_result < 2; integer_result++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t identity = fixture_block(&f, GUID_IDENTITY, "Read sum");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, identity, 0), 0);
+        nmo_guid_t result_type = integer_result ? CKPGUID_INT : CKPGUID_FLOAT;
+        if (integer_result) {
+            ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_PIN(&f, identity, 0), result_type));
+            ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_POUT(&f, identity, 0), result_type));
+        }
+        nmo_object_id_t integer = 0, real = 0, op = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                       CKPGUID_INT, "Integer", &integer));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                       CKPGUID_FLOAT, "Float", &real));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(
+            f.tx, f.script_id, NMO_OP_GUID_ADD, result_type,
+            integer_result ? CKPGUID_INT : CKPGUID_FLOAT, integer_result ? CKPGUID_FLOAT : CKPGUID_INT,
+            integer_result ? integer : real, integer_result ? real : integer, 0, &op));
+        const nmo_parameteroperation_state_t *state = fixture_state(&f, op);
+        ASSERT_NOT_NULL(state);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(
+            f.tx, nmo_parameteroperation_out_id(state), BLOCK_PIN(&f, identity, 0)));
+        fixture_commit(&f, NULL);
+        const int32_t input_int = integer_result ? 1 : 16777217;
+        const float input_float = integer_result ? -0.75f : -16777216.0f;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, integer, &input_int, sizeof(input_int)));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, real, &input_float, sizeof(input_float)));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        uint32_t result = UINT32_MAX;
+        read_value(&f, BLOCK_POUT(&f, identity, 0), &result, sizeof(result));
+        ASSERT_EQ(0u, result);
+        fixture_end(&f);
+    }
+}
+
 TEST(engine, unknown_block_stops_or_passes_the_flow)
 {
     nmo_engine_options_t options = nmo_engine_options_default();
@@ -1034,6 +1073,7 @@ REGISTER_TEST(engine, immediate_loop_runs_within_one_frame);
 REGISTER_TEST(engine, binary_switch_follows_its_condition);
 REGISTER_TEST(engine, delayer_waits_for_its_time);
 REGISTER_TEST(engine, operation_output_is_computed_when_read);
+REGISTER_TEST(engine, mixed_addition_rounds_integer_operand_before_float_arithmetic);
 REGISTER_TEST(engine, output_writes_reach_the_end_of_a_long_destination_chain);
 REGISTER_TEST(engine, unknown_block_stops_or_passes_the_flow);
 REGISTER_TEST(engine, effect_block_reports_its_target_and_continues);
