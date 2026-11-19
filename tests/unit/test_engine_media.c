@@ -1796,7 +1796,11 @@ TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
     ASSERT_TRUE(eng_block_append_parameter(&s, ENG_PARAM_INPUT, CKPGUID_INT, "Count"));
     ASSERT_TRUE(eng_block_append_parameter(&s, ENG_PARAM_INPUT, CKPGUID_FLOAT, "Weight"));
     ASSERT_TRUE(eng_block_append_parameter(&s, ENG_PARAM_INPUT, CKPGUID_STRING, "Name"));
+    /* Force the first format local to grow the parameter table. */
+    size_t before = f.engine->params.count;
+    f.engine->params.capacity = before;
     ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, string, &result));
+    ASSERT_TRUE(f.engine->params.capacity > before);
     ASSERT_EQ(NMO_ENGINE_BR_OK, result);
     const eng_node_t *string_node = &f.engine->nodes.data[s.node];
     ASSERT_EQ(3u, string_node->local_count);

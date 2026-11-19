@@ -125,13 +125,14 @@ static int cb_create_string(blk_t *b, uint32_t message)
             }
             continue;
         }
+        const char *format = "%s";
+        if (nmo_guid_equals(pin->type, CKPGUID_INT)) format = "%d";
+        if (nmo_guid_equals(pin->type, CKPGUID_FLOAT)) format = "%g";
+        /* Appending can relocate the table containing pin. */
         if (!eng_block_append_parameter(b, ENG_PARAM_LOCAL, CKPGUID_STRING, name)) {
             return NMO_ENGINE_BR_GENERICERROR;
         }
         eng_node_param(b->engine, node->first_local, node->local_count, i - 1)->setting = true;
-        const char *format = "%s";
-        if (nmo_guid_equals(pin->type, CKPGUID_INT)) format = "%d";
-        if (nmo_guid_equals(pin->type, CKPGUID_FLOAT)) format = "%g";
         if (nmo_engine_block_set_local_value(b, (int)i - 1, format, 3) != NMO_OK) {
             eng_block_remove_parameter(b, ENG_PARAM_LOCAL, i - 1);
             return NMO_ENGINE_BR_GENERICERROR;
