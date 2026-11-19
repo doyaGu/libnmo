@@ -17,6 +17,7 @@
 #include "format/nmo_object.h"
 #include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_behavior_schemas.h"
+#include "object/builtin/nmo_behaviorio_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
@@ -36,7 +37,7 @@
 
 /* The flags the engine keeps from a file: runtime bits start cleared, as after a load. */
 #define ENG_RUNTIME_FLAGS                                                                   \
-    (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE | CKBEHAVIOR_RESERVED0 |                 \
+    (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_RESERVED0 |                                             \
      CKBEHAVIOR_EXECUTEDLASTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME |                        \
      CKBEHAVIOR_RESETNEXTFRAME | CKBEHAVIOR_ACTIVATENEXTFRAME)
 
@@ -349,6 +350,10 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         io->id = B_ID(b, ios[i].id);
         io->node = eng_map_get(&engine->node_map, B_ID(b, ios[i].node_id));
         io->is_output = ios[i].is_output;
+        nmo_object_t *object = nmo_object_repository_find_by_id(b->repo, ios[i].id);
+        const nmo_behaviorio_state_t *state = nmo_object_get_class_id(object) == NMO_CID_BEHAVIORIO
+                                                  ? nmo_object_get_state(object) : NULL;
+        io->active = state != NULL && (state->old_flags & NMO_BEHAVIORIO_OLD_ACTIVE) != 0;
     }
     /* The engine index of each model link (a graph's links are built together) */
     int32_t *link_index = link_count > 0 ? (int32_t *)malloc(link_count * sizeof(int32_t)) : NULL;
@@ -526,31 +531,44 @@ static void eng_sort_children(nmo_engine_t *engine, size_t first_node)
 }
 
 /* The links leaving each new IO, in the order of their graphs' link lists. */
-static nmo_status_t eng_build_io_links(nmo_engine_t *engine, size_t first_io, size_t first_link)
+static nmo_status_t eng_build_io_links(const eng_builder_t *b)
 {
-    for (size_t i = first_link; i < engine->links.count; i++) {
-        int32_t source = engine->links.data[i].source;
-        if (source >= 0) {
-            engine->ios.data[source].link_count++;
+    nmo_engine_t *engine = b->engine;
+    eng_map_t links = {0};
+    nmo_status_t status = NMO_OK;
+    for (size_t i = b->link_base; i < engine->links.count; i++) {
+        const eng_link_t *link = &engine->links.data[i];
+        if (link->source < 0 || (size_t)link->source < b->io_base) continue;
+        if (!eng_map_put(&links, link->id, (int32_t)i)) {
+            status = NMO_ERR_NOMEM;
+            goto done;
         }
+        engine->ios.data[link->source].link_count++;
     }
-    for (size_t i = first_io; i < engine->ios.count; i++) {
+    for (size_t i = b->io_base; i < engine->ios.count; i++) {
         eng_io_t *io = &engine->ios.data[i];
         uint32_t first = eng_alloc_indexes(engine, io->link_count);
         if (first == UINT32_MAX) {
-            return NMO_ERR_NOMEM;
+            status = NMO_ERR_NOMEM;
+            goto done;
         }
         io->first_link = first;
         io->link_count = 0;
     }
-    for (size_t i = first_link; i < engine->links.count; i++) {
-        int32_t source = engine->links.data[i].source;
-        if (source >= 0) {
-            eng_io_t *io = &engine->ios.data[source];
-            engine->indexes.data[io->first_link + io->link_count++] = (int32_t)i;
-        }
+    /* CKBehaviorLink::PostLoad registers each link in file object order.
+       A graph's own link array is still used for its entry scan. */
+    for (size_t i = 0, count = nmo_object_repository_get_count(b->repo); i < count; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(b->repo, i);
+        nmo_object_id_t id = nmo_object_get_id(object);
+        if (!B_IN(b, id)) continue;
+        int32_t link = eng_map_get(&links, B_ID(b, id));
+        if (link < 0) continue;
+        eng_io_t *io = &engine->ios.data[engine->links.data[link].source];
+        engine->indexes.data[io->first_link + io->link_count++] = link;
     }
-    return NMO_OK;
+done:
+    free(links.slots);
+    return status;
 }
 
 /*
@@ -668,7 +686,7 @@ nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range)
     }
     nmo_status_t status = eng_build_nodes(&b);
     if (status == NMO_OK) {
-        status = eng_build_io_links(engine, b.io_base, b.link_base);
+        status = eng_build_io_links(&b);
     }
     if (status == NMO_OK) {
         status = eng_build_objects(&b);

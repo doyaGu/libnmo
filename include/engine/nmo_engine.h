@@ -475,6 +475,9 @@ NMO_API bool nmo_engine_behavior_is_active(const nmo_engine_t *engine,
 NMO_API bool nmo_engine_parent_script_is_active(const nmo_engine_t *engine,
                                                 nmo_object_id_t behavior_id);
 NMO_API bool nmo_engine_io_is_active(const nmo_engine_t *engine, nmo_object_id_t io_id);
+/** Move one outgoing link within an IO. The graph's own link order is unchanged. */
+NMO_API nmo_status_t nmo_engine_move_io_link(nmo_engine_t *engine, nmo_object_id_t io_id,
+                                            uint32_t from, uint32_t to);
 /** Executions of a behavior since start. */
 NMO_API uint64_t nmo_engine_behavior_execution_count(const nmo_engine_t *engine,
                                                      nmo_object_id_t behavior_id);

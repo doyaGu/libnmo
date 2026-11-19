@@ -479,6 +479,25 @@ bool nmo_engine_io_is_active(const nmo_engine_t *engine, nmo_object_id_t io_id)
     return index >= 0 && engine->ios.data[index].active;
 }
 
+nmo_status_t nmo_engine_move_io_link(nmo_engine_t *engine, nmo_object_id_t io_id,
+                                     uint32_t from, uint32_t to)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_map_get(&engine->io_map, io_id);
+    if (index < 0 || eng_map_get(&engine->destroyed, io_id) >= 0) return NMO_ERR_NOT_FOUND;
+    const eng_io_t *io = &engine->ios.data[index];
+    if (from >= io->link_count || to >= io->link_count) return NMO_ERR_OUT_OF_BOUNDS;
+    int32_t *links = &engine->indexes.data[io->first_link];
+    int32_t link = links[from];
+    if (from < to) {
+        memmove(links + from, links + from + 1, (to - from) * sizeof(*links));
+    } else if (from > to) {
+        memmove(links + to + 1, links + to, (from - to) * sizeof(*links));
+    }
+    links[to] = link;
+    return NMO_OK;
+}
+
 nmo_status_t nmo_engine_param_value(const nmo_engine_t *engine,
                                     nmo_object_id_t param_id,
                                     const void **out_data,

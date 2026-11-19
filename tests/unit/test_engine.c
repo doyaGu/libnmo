@@ -114,6 +114,57 @@ TEST(engine, immediate_loop_runs_within_one_frame)
     fixture_end(&f);
 }
 
+typedef struct execution_order {
+    nmo_object_id_t first, second;
+    nmo_object_id_t done[2];
+    unsigned count;
+} execution_order_t;
+
+static void record_execution_order(const nmo_engine_event_t *event, void *user_data)
+{
+    execution_order_t *order = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_EXECUTE && order->count < 2 &&
+        (event->behavior_id == order->first || event->behavior_id == order->second)) {
+        order->done[order->count++] = event->behavior_id;
+    }
+}
+
+TEST(engine, output_links_have_an_order_independent_of_the_graph)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t source = fixture_block(&f, GUID_NOP, "Source");
+    execution_order_t order = {fixture_block(&f, GUID_NOP, "First"),
+                               fixture_block(&f, GUID_NOP, "Second"), {0}, 0};
+    nmo_object_id_t output = BLOCK_OUT(&f, source, 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, source, 0), 0);
+    fixture_link(&f, output, BLOCK_IN(&f, order.first, 0), 0);
+    fixture_link(&f, output, BLOCK_IN(&f, order.second, 0), 0);
+    nmo_behavior_state_t *script = fixture_state(&f, f.script_id);
+    ASSERT_NOT_NULL(script);
+    ASSERT_EQ(3u, script->sub_behavior_links.count);
+    nmo_behavior_ref_t *links = script->sub_behavior_links.data;
+    nmo_behavior_ref_t first = links[1];
+    links[1] = links[2];
+    links[2] = first;
+    fixture_commit(&f, NULL);
+    nmo_engine_set_trace(f.engine, record_execution_order, &order);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, order.count);
+    ASSERT_EQ(order.second, order.done[0]);
+    ASSERT_EQ(order.first, order.done[1]);
+    order.count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_move_io_link(f.engine, output, 1, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, order.count);
+    ASSERT_EQ(order.first, order.done[0]);
+    ASSERT_EQ(order.second, order.done[1]);
+    fixture_end(&f);
+}
+
 TEST(engine, binary_switch_follows_its_condition)
 {
     engine_fixture_t f;
@@ -1070,6 +1121,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
 REGISTER_TEST(engine, delayed_link_activates_its_target_after_the_delay);
 REGISTER_TEST(engine, immediate_loop_runs_within_one_frame);
+REGISTER_TEST(engine, output_links_have_an_order_independent_of_the_graph);
 REGISTER_TEST(engine, binary_switch_follows_its_condition);
 REGISTER_TEST(engine, delayer_waits_for_its_time);
 REGISTER_TEST(engine, operation_output_is_computed_when_read);

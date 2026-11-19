@@ -24,6 +24,51 @@ static const char *resolve_scratch(void *user_data, const char *name)
     return length > 0 && (size_t)length < sizeof(path) ? path : NULL;
 }
 
+TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset)
+{
+    engine_fixture_t source;
+    fixture_begin(&source);
+    nmo_beobject_state_t *owner = fixture_state(&source, source.owner_id);
+    ASSERT_NOT_NULL(owner);
+    owner->has_single_activity = true;
+    owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
+    nmo_object_id_t waiter = fixture_block(&source, GUID_NOP, "Saved Waiter");
+    ASSERT_TRUE(waiter != 0);
+    fixture_link(&source, source.script_in, BLOCK_IN(&source, waiter, 0), 0);
+    nmo_behaviorio_state_t *input = fixture_state(&source, source.script_in);
+    nmo_behavior_state_t *child = fixture_state(&source, waiter);
+    ASSERT_NOT_NULL(input);
+    ASSERT_NOT_NULL(child);
+    input->old_flags |= NMO_BEHAVIORIO_OLD_ACTIVE;
+    child->flags |= CKBEHAVIOR_WAITSFORMESSAGE;
+    fixture_commit(&source, NULL);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(source.document, resolve_scratch(NULL, "saved-io.nmo"), NULL));
+    fixture_end(&source);
+
+    engine_fixture_t host;
+    fixture_begin_document(&host);
+    fixture_begin_edit(&host);
+    fixture_commit(&host, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(host.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_set_file_resolver(host.engine, resolve_scratch, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_load(host.engine, "saved-io.nmo", true, NULL));
+    nmo_object_id_t script = nmo_engine_object_named(host.engine, "Script", NMO_CID_BEHAVIOR);
+    ASSERT_TRUE(script != 0 && script != host.script_id);
+    waiter = nmo_engine_object_named(host.engine, "Saved Waiter", NMO_CID_BEHAVIOR);
+    nmo_object_id_t port = nmo_engine_object_named(host.engine, "Start", NMO_CID_BEHAVIORIO);
+    ASSERT_TRUE(nmo_engine_io_is_active(host.engine, port));
+    ASSERT_TRUE((nmo_engine_behavior_flags(host.engine, waiter) & CKBEHAVIOR_WAITSFORMESSAGE) != 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(host.engine, script, true, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(host.engine, 16));
+    ASSERT_EQ(1u, runs(&host, waiter));
+    ASSERT_TRUE(nmo_engine_behavior_is_active(host.engine, script));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(host.engine, script, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(host.engine, 16));
+    ASSERT_EQ(2u, runs(&host, waiter));
+    ASSERT_FALSE(nmo_engine_behavior_is_active(host.engine, script));
+    fixture_end(&host);
+}
+
 static void save_budget_file(const char *name, int32_t budget, int mode)
 {
     engine_fixture_t f;
@@ -351,6 +396,7 @@ TEST(engine_loading, objects_created_after_a_load_get_later_ids)
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset);
 REGISTER_TEST(engine_loading, manager_budget_records_override_in_load_order_and_absence_preserves_it);
 REGISTER_TEST(engine_loading, object_load_adds_the_file_to_the_level);
 REGISTER_TEST(engine_loading, level_scene_says_what_starts_active);
