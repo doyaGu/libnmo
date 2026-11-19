@@ -926,6 +926,70 @@ TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks)
     }
 }
 
+typedef struct nested_migration {
+    nmo_object_id_t main_script, main_owner, destination, other_script, other_destination, victim;
+    unsigned detaches;
+    bool same_rejected, other_moved, deletion_deferred;
+} nested_migration_t;
+
+static int reenter_migration(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_DETACH) return NMO_ENGINE_BR_OK;
+    nested_migration_t *log = nmo_engine_block_user_data(block);
+    if (log->detaches++ != 0) return NMO_ENGINE_BR_OK;
+    nmo_engine_t *engine = block->engine;
+    log->same_rejected = !eng_remove_script(engine, log->main_owner, log->main_script) &&
+                         !eng_add_script(engine, log->main_script, log->destination);
+    log->other_moved = eng_attach_script(engine, log->other_script, log->other_destination);
+    nmo_engine_destroy_object(engine, log->victim);
+    log->deletion_deferred = eng_find_object(engine, log->victim) != NULL;
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nested_migration_t log = {.main_owner = f.owner_id};
+    log.main_script = fixture_add_script(&f, "Main", &f.script_in);
+    log.destination = fixture_create(&f, NMO_CID_3DENTITY, "Destination");
+    log.other_destination = fixture_create(&f, NMO_CID_3DENTITY, "Nested destination");
+    log.victim = fixture_create(&f, NMO_CID_3DENTITY, "Victim");
+    f.owner_id = fixture_create(&f, NMO_CID_3DENTITY, "Other");
+    log.other_script = fixture_add_script(&f, "Other", NULL);
+    f.script_id = log.main_script;
+    const nmo_object_id_t ids[] = {log.main_owner, log.main_script};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_begin_edit(&f);
+    nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    ASSERT_TRUE(fixture_block(&f, guid, "Reentry") != 0);
+    fixture_commit(&f, NULL);
+    nmo_engine_block_desc_t desc = {guid, "Reentry", finish_function, reenter_migration, &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    size_t index_count = f.engine->indexes.count;
+    f.engine->indexes.count = UINT32_MAX; /* the next behavior index range cannot be allocated */
+    bool moved = eng_attach_script(f.engine, log.main_script, log.destination);
+    f.engine->indexes.count = index_count;
+    ASSERT_FALSE(moved);
+    ASSERT_EQ(0u, log.detaches);
+    ASSERT_TRUE(eng_in_scene(f.engine, log.main_script));
+    int32_t main = eng_map_get(&f.engine->node_map, log.main_script);
+    ASSERT_EQ(log.main_owner, f.engine->nodes.data[main].owner);
+
+    ASSERT_TRUE(eng_attach_script(f.engine, log.main_script, log.destination));
+    ASSERT_TRUE(log.same_rejected && log.other_moved && log.deletion_deferred);
+    ASSERT_EQ(1u, log.detaches);
+    ASSERT_EQ(log.destination, f.engine->nodes.data[main].owner);
+    int32_t other = eng_map_get(&f.engine->node_map, log.other_script);
+    ASSERT_EQ(log.other_destination, f.engine->nodes.data[other].owner);
+    ASSERT_NULL(eng_find_object(f.engine, log.victim));
+    ASSERT_EQ(0u, f.engine->owner_change_depth);
+    fixture_end(&f);
+}
+
 TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal)
 {
     engine_fixture_t f;
@@ -1421,6 +1485,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
     REGISTER_TEST(engine_scene, transfer_preserves_independent_scene_descriptors);
     REGISTER_TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks);
+    REGISTER_TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership);
     REGISTER_TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_values);
     REGISTER_TEST(engine_scene, file_saved_current_scene_is_selected_on_start);
     REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);

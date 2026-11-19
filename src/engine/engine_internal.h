@@ -90,6 +90,7 @@ struct nmo_engine {
     bool playing;
     bool reset_pending;
     bool resetting;
+    size_t owner_change_depth;
     bool ending;
     bool failed;
     nmo_engine_event_t failure;

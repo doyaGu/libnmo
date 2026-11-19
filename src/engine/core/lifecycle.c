@@ -118,7 +118,8 @@ static void eng_reset_level_objects(nmo_engine_t *engine)
 nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!engine->started || engine->failed || engine->dynamic.defer || engine->resetting)
+    if (!engine->started || engine->failed || engine->dynamic.defer || engine->resetting ||
+        engine->owner_change_depth != 0)
         return NMO_ERR_INVALID_STATE;
     if (!engine->has_level_scene) return NMO_ERR_NOT_SUPPORTED;
 

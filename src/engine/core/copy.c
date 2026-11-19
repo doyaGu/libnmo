@@ -1120,7 +1120,7 @@ void eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32
                          const eng_dependencies_t *deps)
 {
     if (engine == NULL || ids == NULL || count <= 0) return;
-    if (engine->dynamic.defer || engine->dynamic.preparing_delete) {
+    if (engine->dynamic.defer || engine->dynamic.preparing_delete || engine->owner_change_depth != 0) {
         queue_deletion(engine, ids, count, deps);
         return;
     }
@@ -1140,6 +1140,7 @@ static void free_delete_requests(eng_delete_request_t *requests, size_t count)
 
 void eng_finish_deferred_deletions(nmo_engine_t *engine)
 {
+    if (engine->owner_change_depth != 0) return;
     size_t count = engine->dynamic.deferred.count;
     if (count == 0) return;
     eng_delete_request_t *requests = engine->dynamic.deferred.data;

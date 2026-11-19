@@ -707,7 +707,7 @@ nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
     if (engine == NULL || delta_ms < 0.0f) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (!engine->started || engine->resetting) {
+    if (!engine->started || engine->resetting || engine->owner_change_depth != 0) {
         return NMO_ERR_INVALID_STATE;
     }
     if (!engine->playing) return NMO_OK;

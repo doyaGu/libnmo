@@ -998,6 +998,43 @@ static void migration_callbacks(CKContext *c) {
                 bool(log.root->IsInScene(log.newScene)) == (mode == 0), "memberships after migration");
     }
 }
+struct NestedMigration {
+    CKBehavior *script;
+    CKBeObject *from, *to;
+    unsigned calls = 0;
+};
+static CKERROR observe_nested_migration(const CKBehaviorContext &ctx) {
+    if (ctx.CallbackMessage != CKM_BEHAVIORDETACH) return CK_OK;
+    auto &nested = *static_cast<NestedMigration *>(ctx.CallbackArg);
+    ++nested.calls;
+    require(nested.from->RemoveScript(nested.script->GetID()) == nested.script &&
+            nested.to->AddScript(nested.script) == CK_OK, "migrate independent script during detach");
+    return CK_OK;
+}
+static void disjoint_migration_reentry(CKContext *c) {
+    auto x = scene(c);
+    auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *nestedOwner = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *nestedDestination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *outer = graph(c), *inner = graph(c), *child = block(c);
+    outer->SetType(CKBEHAVIORTYPE_SCRIPT);
+    inner->SetType(CKBEHAVIORTYPE_SCRIPT);
+    require(outer->AddSubBehavior(child) == CK_OK && x.owner->AddScript(outer) == CK_OK &&
+            nestedOwner->AddScript(inner) == CK_OK, "owned independent scripts");
+    NestedMigration nested{inner, nestedOwner, nestedDestination};
+    auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Nested Migration"));
+    prototype->SetFunction(nop);
+    prototype->SetBehaviorCallbackFct(observe_nested_migration, CKCB_BEHAVIORDETACH, &nested);
+    require(child->InitFctPtrFromPrototype(prototype) == CK_OK, "nested migration observer");
+    delete prototype;
+    require(x.owner->RemoveScript(outer->GetID()) == outer && destination->AddScript(outer) == CK_OK,
+            "complete outer migration");
+    child->SetCallbackFunction(nullptr);
+    require(nested.calls == 1 && outer->GetOwner() == destination && inner->GetOwner() == nestedDestination &&
+            x.owner->GetScriptCount() == 0 && nestedOwner->GetScriptCount() == 0 &&
+            destination->GetScriptCount() == 1 && nestedDestination->GetScriptCount() == 1,
+            "reentry preserves both sets of ownership");
+}
 struct DeleteLog { unsigned calls = 0; bool live = false; };
 static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
     auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
@@ -1247,6 +1284,7 @@ int main() {
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
         {"independent_scene_transfer", independent_scene_transfer},
         {"migration_callbacks", migration_callbacks},
+        {"disjoint_migration_reentry", disjoint_migration_reentry},
         {"secondary_scene_launch", secondary_scene_launch},
         {"saved_current_scene", saved_current_scene},
         {"manager_lifecycle", manager_lifecycle},

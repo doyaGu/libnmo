@@ -90,6 +90,7 @@ typedef struct eng_node {
     bool uses_function;
     bool unknown_reported;
     bool scene_active;      /* a script: CK_SCENEOBJECT_ACTIVE in the level scene */
+    bool changing_owner;    /* the root of a tree receiving ownership callbacks */
     const eng_block_entry_t *block;
     nmo_engine_block_fn fn;
     nmo_guid_t op_guid;     /* an Op building block's operation */

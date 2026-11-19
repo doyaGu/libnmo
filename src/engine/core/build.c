@@ -58,6 +58,7 @@ typedef struct eng_builder {
 uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count)
 {
     size_t first = engine->indexes.count;
+    if (first >= UINT32_MAX || count > UINT32_MAX - first) return UINT32_MAX;
     if (!eng_vec_reserve((void **)&engine->indexes.data, &engine->indexes.capacity,
                          first + count, sizeof(int32_t))) {
         return UINT32_MAX;

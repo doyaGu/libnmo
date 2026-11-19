@@ -89,7 +89,7 @@ static bool can_add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t
     return script_position(engine, eng_map_get(&engine->object_map, owner), script) == UINT32_MAX;
 }
 
-bool eng_remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_object_id_t script_id)
+static bool remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_object_id_t script_id)
 {
     int32_t script = eng_map_get(&engine->node_map, script_id);
     int32_t owner = eng_map_get(&engine->object_map, owner_id);
@@ -110,24 +110,23 @@ bool eng_remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_objec
     return true;
 }
 
-bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_id_t owner_id)
+typedef struct script_destination {
+    int32_t owner_index;
+    uint32_t first, capacity;
+} script_destination_t;
+
+static bool prepare_destination(nmo_engine_t *engine, nmo_object_id_t owner_id, script_destination_t *dest)
 {
-    int32_t script = eng_map_get(&engine->node_map, script_id);
-    if (!can_add_script(engine, script, owner_id)) return false;
-    nmo_object_id_t previous_owner = engine->nodes.data[script].owner;
-    if (!engine->started) eng_bind_blocks(engine, 0);
-    if (eng_set_behavior_owner(engine, script, owner_id) != NMO_ENGINE_BR_OK) {
-        /* AddScript retries restoring the tree even if SetOwner already tried. */
-        eng_set_behavior_owner(engine, script, previous_owner);
-        return false;
-    }
     int32_t index = eng_map_get(&engine->object_map, owner_id);
-    /* The new owner's, at the end of its scripts (a range of its own) */
+    uint32_t count = index >= 0 ? engine->objects.data[index].script_count : 0;
+    uint32_t first = eng_alloc_indexes(engine, (size_t)count + 1);
+    if (first == UINT32_MAX) return false;
     if (index < 0) {
         bool active = nmo_engine_object_is_active(engine, owner_id);
         eng_object_t *object = NULL;
-        if (!ENG_VEC_PUSH(engine->objects, object) ||
-            !eng_map_put(&engine->object_map, owner_id, (int32_t)(engine->objects.count - 1u))) {
+        if (!ENG_VEC_PUSH(engine->objects, object)) return false;
+        if (!eng_map_put(&engine->object_map, owner_id, (int32_t)(engine->objects.count - 1u))) {
+            engine->objects.count--;
             return false;
         }
         object->id = owner_id;
@@ -139,13 +138,31 @@ bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_
         object->priority = be != NULL ? be->priority : 0;
         index = (int32_t)(engine->objects.count - 1u);
     }
-    uint32_t count = engine->objects.data[index].script_count;
-    uint32_t first = eng_alloc_indexes(engine, count + 1u);
-    if (first == UINT32_MAX) {
+    *dest = (script_destination_t){index, first, count + 1u};
+    return true;
+}
+
+static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t owner_id,
+                       script_destination_t dest)
+{
+    nmo_object_id_t previous_owner = engine->nodes.data[script].owner;
+    if (!engine->started) eng_bind_blocks(engine, 0);
+    if (eng_set_behavior_owner(engine, script, owner_id) != NMO_ENGINE_BR_OK) {
+        /* AddScript retries restoring the tree even if SetOwner already tried. */
+        eng_set_behavior_owner(engine, script, previous_owner);
         return false;
     }
-    eng_object_t *object = &engine->objects.data[index];
-    memcpy(&engine->indexes.data[first], &engine->indexes.data[object->first_script], count * sizeof(int32_t));
+    /* A callback can have added another script to the same owner. */
+    if (engine->objects.data[dest.owner_index].script_count >= dest.capacity &&
+        !prepare_destination(engine, owner_id, &dest)) {
+        eng_set_behavior_owner(engine, script, previous_owner);
+        return false;
+    }
+    eng_object_t *object = &engine->objects.data[dest.owner_index];
+    uint32_t first = dest.first, count = object->script_count;
+    if (count != 0) {
+        memcpy(&engine->indexes.data[first], &engine->indexes.data[object->first_script], count * sizeof(int32_t));
+    }
     engine->indexes.data[first + count] = script;
     object->first_script = first;
     object->script_count = count + 1u;
@@ -160,16 +177,65 @@ bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_
         }
         engine->indexes.data[first + pos] = moving;
     }
-    return eng_inherit_script_scene(engine, script_id, owner_id);
+    return eng_inherit_script_scene(engine, engine->nodes.data[script].id, owner_id);
+}
+
+static int32_t begin_owner_change(nmo_engine_t *engine, int32_t node)
+{
+    if (node < 0) return -1;
+    while (engine->nodes.data[node].parent >= 0) node = engine->nodes.data[node].parent;
+    if (engine->nodes.data[node].changing_owner) return -1;
+    engine->nodes.data[node].changing_owner = true;
+    engine->owner_change_depth++;
+    return node;
+}
+
+static void end_owner_change(nmo_engine_t *engine, int32_t root)
+{
+    engine->nodes.data[root].changing_owner = false;
+    engine->owner_change_depth--;
+    if (engine->owner_change_depth == 0 && !engine->dynamic.defer && !engine->dynamic.preparing_delete) {
+        eng_finish_deferred_deletions(engine);
+    }
+}
+
+bool eng_remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_object_id_t script_id)
+{
+    int32_t root = begin_owner_change(engine, eng_map_get(&engine->node_map, script_id));
+    if (root < 0) return false;
+    bool removed = remove_script(engine, owner_id, script_id);
+    end_owner_change(engine, root);
+    return removed;
+}
+
+bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_id_t owner_id)
+{
+    int32_t script = eng_map_get(&engine->node_map, script_id);
+    if (!can_add_script(engine, script, owner_id)) return false;
+    int32_t root = begin_owner_change(engine, script);
+    if (root < 0) return false;
+    script_destination_t dest;
+    bool added = prepare_destination(engine, owner_id, &dest) && add_script(engine, script, owner_id, dest);
+    end_owner_change(engine, root);
+    return added;
 }
 
 bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_id_t owner_id)
 {
     int32_t script = eng_map_get(&engine->node_map, script_id);
     if (!can_add_script(engine, script, owner_id)) return false;
-    nmo_object_id_t previous_owner = engine->nodes.data[script].owner;
-    int32_t previous = eng_map_get(&engine->object_map, previous_owner);
-    if (script_position(engine, previous, script) != UINT32_MAX &&
-        !eng_remove_script(engine, previous_owner, script_id)) return false;
-    return eng_add_script(engine, script_id, owner_id);
+    int32_t root = begin_owner_change(engine, script);
+    if (root < 0) return false;
+    script_destination_t dest;
+    bool ready = prepare_destination(engine, owner_id, &dest);
+    if (ready) {
+        nmo_object_id_t previous_owner = engine->nodes.data[script].owner;
+        int32_t previous = eng_map_get(&engine->object_map, previous_owner);
+        if (script_position(engine, previous, script) != UINT32_MAX) {
+            ready = remove_script(engine, previous_owner, script_id);
+        }
+    }
+    bool added = ready && add_script(engine, script, owner_id, dest);
+    end_owner_change(engine, root);
+    return added;
 }
