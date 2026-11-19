@@ -26,10 +26,11 @@
 
 /* Fail exactly the selected heap allocation in this probe process. */
 static thread_local size_t fail_new_size;
+static thread_local bool fail_new_array;
 static thread_local unsigned failed_new_calls;
 
-void *operator new(size_t size) {
-    if (fail_new_size != 0 && size == fail_new_size) {
+static void *probe_allocate(size_t size, bool array) {
+    if (fail_new_size != 0 && size == fail_new_size && array == fail_new_array) {
         fail_new_size = 0;
         ++failed_new_calls;
         throw std::bad_alloc();
@@ -38,8 +39,12 @@ void *operator new(size_t size) {
     throw std::bad_alloc();
 }
 
+void *operator new(size_t size) { return probe_allocate(size, false); }
+void *operator new[](size_t size) { return probe_allocate(size, true); }
 void operator delete(void *ptr) noexcept { std::free(ptr); }
 void operator delete(void *ptr, size_t) noexcept { std::free(ptr); }
+void operator delete[](void *ptr) noexcept { std::free(ptr); }
+void operator delete[](void *ptr, size_t) noexcept { std::free(ptr); }
 
 extern void SetProcessorSpecific_FunctionsPtr();
 static std::map<CK_ID, unsigned> calls;
@@ -1451,6 +1456,89 @@ static void migration_alloc_failure_and_same_tree_reentry(CKContext *c) {
         }
     }
 }
+
+struct DetachReentry {
+    CKBeObject *owner;
+    CKBehavior *root;
+    unsigned calls = 0;
+    bool nested_removed = false;
+};
+
+static CKERROR remove_during_detach(const CKBehaviorContext &ctx) {
+    auto &state = *static_cast<DetachReentry *>(ctx.CallbackArg);
+    if (ctx.CallbackMessage == CKM_BEHAVIORDETACH && state.calls++ == 0) {
+        state.nested_removed = state.owner->RemoveScript(state.root->GetID()) == state.root;
+    }
+    return CK_OK;
+}
+
+static void same_tree_detach_reentry(CKContext *c) {
+    auto x = scene(c);
+    auto *root = graph(c), *sibling = graph(c), *child = block(c);
+    root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    sibling->SetType(CKBEHAVIORTYPE_SCRIPT);
+    require(root->AddSubBehavior(child) == CK_OK && x.owner->AddScript(root) == CK_OK &&
+            x.owner->AddScript(sibling) == CK_OK && x.owner->GetScript(0) == root,
+            "the migrating script precedes its sibling in the owner list");
+    DetachReentry state{x.owner, root};
+    auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Reentrant Detach"));
+    prototype->SetFunction(nop);
+    prototype->SetBehaviorCallbackFct(remove_during_detach, CKCB_BEHAVIORDETACH, &state);
+    require(child->InitFctPtrFromPrototype(prototype) == CK_OK, "detach observer");
+    delete prototype;
+    auto *removed = x.owner->RemoveScript(root->GetID());
+    child->SetCallbackFunction(nullptr);
+    require(removed == root && state.calls == 2 && state.nested_removed && !root->GetOwner(),
+            "both removals accept the same tree");
+    require(x.owner->GetScriptCount() == 0 && sibling->GetOwner() == x.owner && sibling->IsInScene(x.scene),
+            "outer removal loses the shifted sibling entry while its owner and scene survive");
+}
+
+static void migration_late_heap_failures(CKContext *c) {
+    auto x = scene(c);
+    auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *other = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE));
+    require(x.level->AddScene(other) == CK_OK, "destination scene");
+    other->AddObject(destination);
+    for (int i = 0; i < 2; ++i) {
+        auto *existing = graph(c);
+        existing->SetType(CKBEHAVIORTYPE_SCRIPT);
+        require(destination->AddScript(existing) == CK_OK, "fill the destination script array");
+    }
+    auto transfer = [&](CKBehavior *root, size_t size, bool array) {
+        require(x.owner->AddScript(root) == CK_OK && x.owner->RemoveScript(root->GetID()) == root,
+                "detach freshly attached root");
+        unsigned before = failed_new_calls;
+        fail_new_array = array;
+        fail_new_size = size;
+        bool caught = false;
+        try { destination->AddScript(root); }
+        catch (const std::bad_alloc &) { caught = true; }
+        fail_new_array = false;
+        fail_new_size = 0;
+        require(caught && failed_new_calls == before + 1 && root->GetOwner() == destination,
+                "allocation fails after owner assignment");
+    };
+    auto *growth = graph(c);
+    growth->SetType(CKBEHAVIORTYPE_SCRIPT);
+    transfer(growth, 4 * sizeof(CKObject *), true);
+    require(destination->GetScriptCount() == 2 && !growth->IsInScene(other),
+            "array growth failure preserves earlier scripts and leaves no new scene membership");
+    require(destination->AddScript(growth) == CK_OK, "retry array growth");
+
+    auto *snapshot = graph(c);
+    snapshot->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *activity = CreateCKStateChunk(CKCID_BEHAVIOR, nullptr);
+    activity->StartWrite();
+    activity->WriteIdentifier(CK_STATESAVE_BEHAVIORSINGLEACTIVITY);
+    activity->WriteDword(CK_SCENEOBJECT_START_RESET | CK_SCENEOBJECT_INTERNAL_IC);
+    activity->CloseChunk();
+    require(snapshot->Load(activity, nullptr) == CK_OK, "inherit initial-condition creation");
+    delete activity;
+    transfer(snapshot, sizeof(CKStateChunk), false);
+    require(destination->GetScriptCount() == 4 && snapshot->IsInScene(other) && !other->GetObjectInitialValue(snapshot),
+            "initial-condition failure leaves native membership and a missing snapshot");
+}
 struct DeleteLog { unsigned calls = 0; bool live = false; };
 static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
     auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
@@ -1709,6 +1797,8 @@ int main() {
         {"migration_callbacks", migration_callbacks},
         {"disjoint_migration_reentry", disjoint_migration_reentry},
         {"migration_alloc_failure_and_same_tree_reentry", migration_alloc_failure_and_same_tree_reentry},
+        {"same_tree_detach_reentry", same_tree_detach_reentry},
+        {"migration_late_heap_failures", migration_late_heap_failures},
         {"secondary_scene_launch", secondary_scene_launch},
         {"saved_current_scene", saved_current_scene},
         {"manager_lifecycle", manager_lifecycle},
