@@ -97,6 +97,7 @@ typedef struct eng_media {
     ENG_VEC(eng_wave_t) waves;
     ENG_VEC(eng_sound_t) sounds;
     ENG_VEC(eng_sound_instance_t) instances;
+    bool instances_paused;
     uint32_t instance_keys;
     ENG_VEC(nmo_engine_voice_t) voices;
     ENG_VEC(eng_texture_t) textures;
@@ -105,6 +106,7 @@ typedef struct eng_media {
 /* core/media.c */
 /* The sounds move on by the frame time (the sound manager's frame). */
 void eng_sounds_begin_frame(nmo_engine_t *engine);
+nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine);
 /* DX7SoundManager::PostProcess: CKWaveSound::UpdatePosition of each playing sound but a background one */
 void eng_sounds_end_frame(nmo_engine_t *engine);
 void eng_free_sounds(nmo_engine_t *engine);

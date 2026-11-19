@@ -132,6 +132,47 @@ void eng_sounds_begin_frame(nmo_engine_t *engine)
     engine->media.instances.count = kept;
 }
 
+static void sounds_pause(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    for (size_t i = 0; i < engine->media.sounds.count; i++) {
+        eng_sound_t *sound = &engine->media.sounds.data[i];
+        if (sound->playing) sound->paused = true;
+    }
+    engine->media.instances_paused = true;
+}
+
+static void sounds_play(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    for (size_t i = 0; i < engine->media.sounds.count; i++) {
+        eng_sound_t *sound = &engine->media.sounds.data[i];
+        if (sound->playing) sound->paused = false;
+    }
+    engine->media.instances_paused = false;
+}
+
+static void sounds_reset(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    for (size_t i = 0; i < engine->media.sounds.count; i++) {
+        eng_sound_t *sound = &engine->media.sounds.data[i];
+        eng_sound_stop(sound, 0);
+        sound->paused = false;
+        sound->last_instance = -1;
+    }
+    engine->media.instances.count = 0;
+    engine->media.instances_paused = false;
+}
+
+nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
+{
+    static const eng_manager_desc_t sound_manager = {
+        .name = "Sound Manager", .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
+    };
+    return eng_add_manager(engine, &sound_manager, NULL);
+}
+
 void eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain)
 {
     double now = engine->time;
@@ -292,7 +333,8 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
         /* Instance keys count apart from object IDs: from the top of the range down */
         *voice = (nmo_engine_voice_t){.key = UINT32_MAX - instance->key, .sound = instance->sound,
                                       .file = file, .position = instance->position,
-                                      .gain = instance->gain, .pitch = sound->pitch, .pan = sound->pan};
+                                      .gain = instance->gain, .pitch = sound->pitch, .pan = sound->pan,
+                                      .paused = engine->media.instances_paused};
         eng_voice_place(engine, sound, voice);
     }
     *out_count = engine->media.voices.count;

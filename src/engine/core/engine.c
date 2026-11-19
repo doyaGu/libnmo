@@ -219,6 +219,9 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
 
     nmo_status_t status = eng_register_lifecycle_managers(engine);
     if (status == NMO_OK) {
+        status = eng_register_sound_lifecycle(engine);
+    }
+    if (status == NMO_OK) {
         status = eng_module_open(engine, workspace, NULL, NULL, NULL);
     }
     if (status == NMO_OK) {

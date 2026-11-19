@@ -6,6 +6,9 @@
 #include "RCKAnimation.h"
 #include "RCKRenderManager.h"
 #include "LODManager.h"
+#ifdef NMO_PROBE_SDL_SOUND
+#include "SdlSoundManager.h"
+#endif
 #include <cstdio>
 #include <map>
 #include <stdexcept>
@@ -740,6 +743,25 @@ static void lod_lifecycle(CKContext *c) {
             "play after reset applies defaults");
 }
 
+#ifdef NMO_PROBE_SDL_SOUND
+static void sound_lifecycle(CKContext *c) {
+    auto x = scene(c);
+    auto *manager = new SdlSoundManager(c);
+    auto *sound = static_cast<CKWaveSound *>(c->CreateObject(CKCID_WAVESOUND));
+    require(manager->IsInitialized() && sound && x.level->AddObject(sound) == CK_OK, "dummy sound device");
+    CKWaveFormat format{1, 1, 44100, 88200, 2, 16, 0};
+    require(sound->Create(CK_WAVESOUND_BACKGROUND, &format, 88200) == CK_OK, "create PCM source");
+    require(c->Reset() == CK_OK && c->Play() == CK_OK, "start sound context");
+    sound->SetLoopMode(TRUE);
+    sound->Play();
+    require(sound->IsPlaying() && !sound->IsPaused(), "started sound");
+    require(c->Pause() == CK_OK && !sound->IsPlaying() && sound->IsPaused(), "pause sound");
+    require(c->Play() == CK_OK && sound->IsPlaying() && !sound->IsPaused(), "resume sound");
+    require(c->Reset() == CK_OK && !sound->IsPlaying(), "reset stops sound");
+    require(c->Play() == CK_OK && !sound->IsPlaying(), "play after reset leaves it stopped");
+}
+#endif
+
 static void inherited_script_ic(CKContext *c) {
     auto x = scene(c);
     auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -1036,6 +1058,9 @@ static void attach_copy_options(CKContext *c) {
 }
 
 int main() {
+#ifdef NMO_PROBE_SDL_SOUND
+    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+#endif
     SetProcessorSpecific_FunctionsPtr(); require(CKStartUp() == CK_OK, "startup");
     CKCLASSREGISTERCID(RCKRenderObject, CKCID_BEOBJECT);
     CKCLASSREGISTERCID(RCK3dEntity, CKCID_RENDEROBJECT);
@@ -1067,6 +1092,9 @@ int main() {
         {"secondary_scene_launch", secondary_scene_launch},
         {"manager_lifecycle", manager_lifecycle},
         {"lod_lifecycle", lod_lifecycle},
+#ifdef NMO_PROBE_SDL_SOUND
+        {"sound_lifecycle", sound_lifecycle},
+#endif
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
         {"deletion_detach", deletion_detach},
     };

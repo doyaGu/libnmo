@@ -257,6 +257,56 @@ TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step
     fixture_end(&f);
 }
 
+TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t sound_id = fixture_create(&f, NMO_CID_WAVESOUND, "Wave");
+    nmo_object_id_t player = fixture_block(&f, NMO_GUID(0x5bde0e45, 0x2e2107d5), "Player");
+    ASSERT_TRUE(sound_id && player);
+    fixture_input_int(&f, fixture_target(&f, player), (int32_t)sound_id);
+    fixture_input_int(&f, BLOCK_PIN(&f, player, 2), 1); /* Loop */
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, player, 0), 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id, sound_id};
+    nmo_chunk_t *ics[] = {NULL, NULL, NULL};
+    install_scene(&f, ids, ics, 3, NULL);
+    fixture_commit(&f, NULL);
+    eng_sound_t *sound = eng_sound(f.engine, sound_id);
+    ASSERT_NOT_NULL(sound);
+    sound->length = 1000;
+    eng_sound_set_file(sound, "wave.wav");
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, sound_id));
+    eng_sound_play_instance(f.engine, sound, 0, 1);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    size_t count = 0;
+    const nmo_engine_voice_t *voices = nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(2u, count);
+    float position = voices[0].position, instance_position = voices[1].position;
+
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 100));
+    voices = nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(2u, count);
+    ASSERT_TRUE(voices[0].paused && voices[1].paused);
+    ASSERT_FLOAT_EQ(position, voices[0].position, 0);
+    ASSERT_FLOAT_EQ(instance_position, voices[1].position, 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, sound_id));
+    voices = nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(2u, count);
+    ASSERT_FALSE(voices[0].paused || voices[1].paused);
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound_id));
+    nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(0u, count);
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound_id));
+    fixture_end(&f);
+}
+
 TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation)
 {
     engine_fixture_t f;
@@ -1178,6 +1228,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
     REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
+    REGISTER_TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);

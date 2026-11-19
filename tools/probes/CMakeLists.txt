@@ -131,6 +131,14 @@ if(NEMO2_RENDER_AUDIT_BUILD_DIR)
         "${NEMO2_RENDER_AUDIT_BUILD_DIR}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}CK2_3DStatic${CMAKE_STATIC_LIBRARY_SUFFIX}"
         "${NEMO2_RENDER_AUDIT_BUILD_DIR}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}CKRasterizerLib${CMAKE_STATIC_LIBRARY_SUFFIX}"
         CK2Static)
+    find_package(SDL3 CONFIG QUIET)
+    if(TARGET SDL3::SDL3)
+        set(sound_manager_source "${NEMO2_SOURCE_DIR}/Source/Managers/SdlSoundManager")
+        target_sources(behavior_core_fixes_nemo2_probe PRIVATE "${sound_manager_source}/SdlSoundManager.cpp")
+        target_include_directories(behavior_core_fixes_nemo2_probe PRIVATE "${sound_manager_source}")
+        target_compile_definitions(behavior_core_fixes_nemo2_probe PRIVATE NMO_PROBE_SDL_SOUND)
+        target_link_libraries(behavior_core_fixes_nemo2_probe PRIVATE SDL3::SDL3)
+    endif()
     add_test(NAME behavior_core_fixes_nemo2_probe COMMAND behavior_core_fixes_nemo2_probe)
 
     add_executable(behavior_render_resource_nemo2_probe behavior_render_resource_nemo2_probe.cpp)
