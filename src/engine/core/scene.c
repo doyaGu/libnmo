@@ -296,8 +296,7 @@ static nmo_object_id_t eng_ic_ref(const eng_module_t *module, bool own_ids, cons
 static nmo_status_t capture_custom_local(const eng_module_t *module, const nmo_chunk_t *payload,
                                           nmo_chunk_t **out)
 {
-    if (payload == NULL || (payload->chunk_options & NMO_CHUNK_OPTION_FILE) != 0 ||
-        payload->chunk_version < NMO_CHUNK_VERSION1) return NMO_OK;
+    if (payload == NULL || (payload->chunk_options & NMO_CHUNK_OPTION_FILE) != 0) return NMO_OK;
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
     if (arena == NULL) return NMO_ERR_NOMEM;
     nmo_chunk_t *copy = nmo_chunk_clone(payload, arena);

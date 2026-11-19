@@ -1420,8 +1420,7 @@ NMO_API nmo_status_t nmo_chunk_decompress(nmo_chunk_t *chunk);
  * @param remap ID remapping table (required)
  * @return NMO_OK on success, error code on failure
  *
- * @note Only works for chunks with version >= CHUNK_VERSION1 (4)
- * @note Legacy format (version < 4) with magic markers is not supported
+ * @note Modern chunks use reference offsets. Legacy chunks use in-band markers.
  */
 NMO_API nmo_status_t nmo_chunk_remap_object_ids(nmo_chunk_t *chunk,
                                                 const nmo_id_remap_t *remap);

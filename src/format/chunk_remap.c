@@ -70,6 +70,27 @@ static int remap_single_id(nmo_object_id_t *id_ref, const chunk_remap_ctx_t *rem
     return 0;
 }
 
+static int remap_legacy_markers(uint32_t *data, size_t size, const chunk_remap_ctx_t *remap)
+{
+    static const uint32_t scalar[] = {0xE32BC4C9u, 0x134212E3u, 0xFCBAE9DCu};
+    static const uint32_t sequence[] = {0xE192BD47u, 0x13246628u, 0x13EAB3CEu, 0x7891AEFCu, 0x13984562u};
+    int changed = 0;
+    for (size_t i = 3; i < size; i++) {
+        if (memcmp(data + i - 3, scalar, sizeof(scalar)) == 0) {
+            changed += remap_single_id(&data[i], remap);
+        }
+    }
+    for (size_t i = 5; i < size; i++) {
+        if (memcmp(data + i - 5, sequence, sizeof(sequence)) != 0) continue;
+        size_t count = data[i];
+        if (!dword_range_fits(i + 1, count, size)) continue;
+        for (size_t j = 0; j < count; j++) {
+            changed += remap_single_id(&data[i + 1 + j], remap);
+        }
+    }
+    return changed;
+}
+
 static nmo_status_t remap_chunk_data_recursive(uint32_t *chunk_data,
                                                size_t data_size,
                                                uint32_t *ids,
@@ -202,14 +223,18 @@ static nmo_status_t remap_embedded_subchunk_recursive(uint32_t *parent_data,
     /* In a file chunk, a sub-chunk written without a file (file_flag 0) does
        not hold file indices; CKStateChunk returns its object ids untouched. */
     const uint32_t file_flag = parent_data[header_pos + 4];
-    if (id_count > 0 && (file_flag != 0 || !file_mode)) {
-        nmo_status_t result = remap_chunk_data_recursive(&parent_data[data_start],
-                                                         (size_t)data_size,
-                                                         &parent_data[ids_start],
-                                                         (size_t)id_count,
-                                                         remap,
-                                                         remapped_count);
-        NMO_RETURN_IF_ERROR(result);
+    if (file_flag != 0 || !file_mode) {
+        if (child_chunk_version < NMO_CHUNK_VERSION1) {
+            *remapped_count += remap_legacy_markers(&parent_data[data_start], data_size, remap);
+        } else if (id_count > 0) {
+            nmo_status_t result = remap_chunk_data_recursive(&parent_data[data_start],
+                                                             data_size,
+                                                             &parent_data[ids_start],
+                                                             id_count,
+                                                             remap,
+                                                             remapped_count);
+            NMO_RETURN_IF_ERROR(result);
+        }
     }
 
     if (chunk_ref_count > 0) {
@@ -292,48 +317,7 @@ static nmo_status_t remap_object_ids_recursive(nmo_chunk_t *chunk,
     nmo_status_t result = NMO_OK;
 
     if (chunk->chunk_version < NMO_CHUNK_VERSION1) {
-        if (chunk->data.count > 0) {
-            uint32_t *chunk_data = NMO_ARENA_ARRAY_DATA(uint32_t, &chunk->data);
-            size_t data_size = chunk->data.count;
-
-            static const uint32_t obj_marker[3] = {0xE32BC4C9u, 0x134212E3u, 0xFCBAE9DCu};
-            static const uint32_t seq_marker[5] =
-                {0xE192BD47u, 0x13246628u, 0x13EAB3CEu, 0x7891AEFCu, 0x13984562u};
-
-            for (size_t pos = 3; pos < data_size; ++pos) {
-                if (chunk_data[pos - 3] == obj_marker[0] &&
-                    chunk_data[pos - 2] == obj_marker[1] &&
-                    chunk_data[pos - 1] == obj_marker[2]) {
-                    nmo_object_id_t *id_ref = (nmo_object_id_t *) &chunk_data[pos];
-                    local_count += remap_single_id(id_ref, remap);
-                }
-            }
-
-            if (data_size > 5) {
-                for (size_t pos = 2; pos + 2 < data_size; ++pos) {
-                    if (chunk_data[pos - 2] == seq_marker[0] &&
-                        chunk_data[pos - 1] == seq_marker[1] &&
-                        chunk_data[pos] == seq_marker[2] &&
-                        chunk_data[pos + 1] == seq_marker[3] &&
-                        chunk_data[pos + 2] == seq_marker[4]) {
-                        if (pos + 3 >= data_size) {
-                            continue;
-                        }
-
-                        uint32_t count = chunk_data[pos + 3];
-                        size_t first_entry = pos + 4;
-                        if (count > 0 && dword_range_fits(first_entry, (size_t) count, data_size)) {
-                            size_t last_entry = first_entry + (size_t) count;
-                            for (size_t cursor = first_entry; cursor < last_entry; ++cursor) {
-                                nmo_object_id_t *id_ref =
-                                    (nmo_object_id_t *) &chunk_data[cursor];
-                                local_count += remap_single_id(id_ref, remap);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        local_count += remap_legacy_markers(chunk->data.data, chunk->data.count, remap);
     } else {
         // Remap IDs in this chunk's data buffer
         if (chunk->ids.count > 0) {

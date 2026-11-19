@@ -700,6 +700,13 @@ static nmo_status_t read_custom_ic(void *instance, nmo_chunk_t *chunk, void *use
     NMO_RETURN_IF_ERROR(nmo_chunk_seek_identifier(chunk, 0x51));
     NMO_RETURN_IF_ERROR(nmo_chunk_read_object_id(chunk, &value->scene));
     NMO_RETURN_IF_ERROR(nmo_chunk_read_dword(chunk, &value->integer));
+    if (chunk->chunk_version < NMO_CHUNK_VERSION1) {
+        size_t count = 0;
+        NMO_RETURN_IF_ERROR(nmo_chunk_read_object_sequence_start(chunk, &count));
+        if (count != 2) return NMO_ERR_INVALID_FORMAT;
+        NMO_RETURN_IF_ERROR(nmo_chunk_read_object_sequence_item(chunk, &value->group));
+        return nmo_chunk_read_object_sequence_item(chunk, &value->nested_scene);
+    }
     nmo_chunk_t *child = NULL;
     NMO_RETURN_IF_ERROR(nmo_chunk_read_sub_chunk(chunk, &child));
     nmo_status_t status = nmo_chunk_seek_identifier(child, 0x52);
@@ -731,7 +738,24 @@ static void register_custom_ic(engine_fixture_t *f, unsigned *reads)
     ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
 }
 
-TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_initial_value)
+typedef enum custom_chunk_encoding {
+    CUSTOM_TRACKED,
+    CUSTOM_LEGACY_ROOT,
+    CUSTOM_LEGACY_CHILD,
+    CUSTOM_UNMARKED,
+} custom_chunk_encoding_t;
+
+static nmo_status_t write_custom_id(nmo_chunk_t *chunk, nmo_object_id_t id, bool marked)
+{
+    if (!marked) return nmo_chunk_write_dword(chunk, id);
+    if (chunk->chunk_version >= NMO_CHUNK_VERSION1) return nmo_chunk_write_object_id(chunk, id);
+    NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(chunk, 0xE32BC4C9u));
+    NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(chunk, 0x134212E3u));
+    NMO_RETURN_IF_ERROR(nmo_chunk_write_dword(chunk, 0xFCBAE9DCu));
+    return nmo_chunk_write_dword(chunk, id);
+}
+
+static void check_merged_custom_initial_value(custom_chunk_encoding_t encoding)
 {
     engine_fixture_t src;
     fixture_begin_document(&src);
@@ -770,23 +794,34 @@ TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_in
     nmo_chunk_t *payload = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(child);
     ASSERT_NOT_NULL(payload);
-    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(child));
-    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(child, 0x52));
-    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(child, src.owner_id));
-    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(child, scene));
-    nmo_chunk_close(child);
+    bool marked = encoding != CUSTOM_UNMARKED;
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(payload));
+    if (encoding == CUSTOM_LEGACY_ROOT) payload->chunk_version = 3;
     ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(payload, 0x51));
-    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id(payload, scene));
-    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, scene)); /* Numeric witness, not a reference. */
-    ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(payload, child));
+    ASSERT_EQ(NMO_OK, write_custom_id(payload, scene, marked));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, scene)); /* Same number, no reference marker. */
+    if (encoding == CUSTOM_LEGACY_ROOT) {
+        const uint32_t sequence[] = {0xE192BD47u, 0x13246628u, 0x13EAB3CEu, 0x7891AEFCu, 0x13984562u,
+                                     2, src.owner_id, scene};
+        for (size_t i = 0; i < sizeof(sequence) / sizeof(sequence[0]); i++) {
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(payload, sequence[i]));
+        }
+    } else {
+        ASSERT_EQ(NMO_OK, nmo_chunk_start_write(child));
+        if (encoding == CUSTOM_LEGACY_CHILD) child->chunk_version = 3;
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(child, 0x52));
+        ASSERT_EQ(NMO_OK, write_custom_id(child, src.owner_id, marked));
+        ASSERT_EQ(NMO_OK, write_custom_id(child, scene, marked));
+        nmo_chunk_close(child);
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(payload, child));
+    }
     nmo_chunk_close(payload);
     const nmo_parameterlocal_state_t plugin_saved = {.base = {.type_guid = custom_ic_type,
         .has_state = true, .mode = CKPARAM_MODE_SUBCHUNK, .subchunk = payload}};
     src.script_id = plugin_script;
     add_merge_ref(&src, "Saved Plugin Value", custom_ic_type, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &local);
     set_saved_local(&src, &embedded, plugin_script, local, &plugin_saved);
-    const uint32_t raw_scene = scene;
+    const uint32_t raw_scene = scene, raw_group = src.owner_id;
     nmo_level_state_t *state = fixture_state(&src, level);
     state->level_scene = nmo_ref_from_id(scene);
     ASSERT_EQ(NMO_OK, nmo_level_scene_set(state, arena, &embedded));
@@ -829,13 +864,25 @@ TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_in
         eng_restore_ic(f.engine, plugin_script);
         custom_ic_value_t value = {0};
         read_value(&f, local, &value, sizeof(value));
-        ASSERT_EQ(scene, value.scene);
-        ASSERT_EQ(group, value.group);
-        ASSERT_EQ(scene, value.nested_scene);
+        ASSERT_EQ(marked ? scene : raw_scene, value.scene);
+        ASSERT_EQ(marked ? group : raw_group, value.group);
+        ASSERT_EQ(marked ? scene : raw_scene, value.nested_scene);
         ASSERT_EQ(raw_scene, value.integer);
         ASSERT_EQ(restore, reads);
     }
     fixture_end(&f);
+}
+
+TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_initial_value)
+{
+    check_merged_custom_initial_value(CUSTOM_TRACKED);
+}
+
+TEST(engine_loading, custom_initial_values_remap_legacy_markers_and_keep_unmarked_data)
+{
+    check_merged_custom_initial_value(CUSTOM_LEGACY_ROOT);
+    check_merged_custom_initial_value(CUSTOM_LEGACY_CHILD);
+    check_merged_custom_initial_value(CUSTOM_UNMARKED);
 }
 
 TEST(engine_loading, level_scene_says_what_starts_active)
@@ -1006,6 +1053,7 @@ TEST(engine_loading, objects_created_after_a_load_get_later_ids)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_initial_value);
+REGISTER_TEST(engine_loading, custom_initial_values_remap_legacy_markers_and_keep_unmarked_data);
 REGISTER_TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters);
 REGISTER_TEST(engine_loading, merge_as_scene_preserves_scene_membership_and_routes_level_outputs_by_type);
 REGISTER_TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset);
