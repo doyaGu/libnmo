@@ -700,14 +700,12 @@ void eng_add_module_to_level(nmo_engine_t *engine, int32_t module)
 
 void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
+    eng_destroy_objects(engine, &id, 1, NULL);
+}
+
+void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
+{
     if (engine == NULL || id == 0 || eng_map_get(&engine->destroyed, id) >= 0) {
-        return;
-    }
-    if (engine->dynamic.defer) {
-        nmo_object_id_t *slot = NULL;
-        if (id != 0 && ENG_VEC_PUSH(engine->dynamic.deferred, slot)) {
-            *slot = id;
-        }
         return;
     }
     eng_camera_forget_object(engine,id);
@@ -726,7 +724,7 @@ void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
         object->destroyed = true;
         while (engine->objects.data[index].script_count > 0) {
             int32_t script = *eng_index(engine, engine->objects.data[index].first_script);
-            nmo_engine_destroy_object(engine, engine->nodes.data[script].id);
+            eng_destroy_object_now(engine, engine->nodes.data[script].id);
         }
         eng_map_put(&engine->destroyed, id, 1);
         return;
@@ -742,16 +740,7 @@ void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
  */
 static void eng_delete_dynamic_objects(nmo_engine_t *engine)
 {
-    nmo_object_id_t *deferred = engine->dynamic.deferred.data;
-    size_t deferred_count = engine->dynamic.deferred.count;
-    engine->dynamic.deferred.data = NULL;
-    engine->dynamic.deferred.count = engine->dynamic.deferred.capacity = 0;
-    for (size_t i = 0; i < deferred_count; i++) {
-        if (eng_map_get(&engine->destroyed, deferred[i]) < 0) {
-            nmo_engine_destroy_object(engine, deferred[i]);
-        }
-    }
-    free(deferred);
+    eng_finish_deferred_deletions(engine);
     if (!engine->dynamic.delete_all) {
         return;
     }
@@ -760,11 +749,7 @@ static void eng_delete_dynamic_objects(nmo_engine_t *engine)
     size_t count = engine->dynamic.objects.count;
     engine->dynamic.objects.data = NULL;
     engine->dynamic.objects.count = engine->dynamic.objects.capacity = 0;
-    for (size_t i = 0; i < count; i++) {
-        if (eng_map_get(&engine->destroyed, ids[i]) < 0) {
-            nmo_engine_destroy_object(engine, ids[i]);
-        }
-    }
+    if (count != 0) eng_destroy_objects(engine, ids, (int32_t)count, NULL);
     free(ids);
 }
 

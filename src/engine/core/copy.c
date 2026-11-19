@@ -206,7 +206,17 @@ static void prepare_beobject(copy_set_t *set, nmo_object_t *object)
         return;
     }
     uint32_t mask = class_dependencies(set->deps, NMO_CID_BEOBJECT);
-    if ((mask & 1u) || set->deleting) {
+    if (set->deleting) {
+        nmo_object_id_t owner = eng_module_id(set->current, nmo_object_get_id(object));
+        int32_t index = eng_map_get(&engine->object_map, owner);
+        if (index >= 0) {
+            const eng_object_t *entry = &engine->objects.data[index];
+            for (uint32_t i = 0; i < entry->script_count; ++i) {
+                int32_t script = *eng_index(engine, entry->first_script + i);
+                prepare(set, engine->nodes.data[script].id);
+            }
+        }
+    } else if (mask & 1u) {
         for (size_t i = 0; i < be->scripts.count; i++) {
             nmo_object_id_t local = nmo_beobject_script_array_get_id(&be->scripts, i);
             nmo_object_t *script = local != 0 ? nmo_object_repository_find_by_id(set->current->repo, local)
@@ -215,7 +225,7 @@ static void prepare_beobject(copy_set_t *set, nmo_object_t *object)
                 script != NULL && nmo_object_get_class_id(script) == NMO_CID_BEHAVIOR
                     ? (const nmo_behavior_state_t *)nmo_object_get_state(script)
                     : NULL;
-            if (state != NULL && (set->deleting || (state->flags & CKBEHAVIOR_LOCKED) == 0)) {
+            if (state != NULL && (state->flags & CKBEHAVIOR_LOCKED) == 0) {
                 prepare(set, eng_module_id(set->current, local));
             }
         }
@@ -1052,32 +1062,98 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
     return NMO_OK;
 }
 
-/*
- * CKContext::DestroyObject with dependencies: the objects, and what the
- * options delete with them (PrepareDependencies in CK_DEPENDENCIES_DELETE
- * mode), destroyed.
- */
-void eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
-                         const eng_dependencies_t *deps)
+static void collect_deletions(copy_set_t *set, const nmo_object_id_t *ids, int32_t count,
+                              const eng_dependencies_t *deps)
 {
     eng_dependencies_t defaults;
-    if (deps == NULL) { /* CKDependenciesContext::GetClassDependencies: the mode's defaults */
+    if (deps == NULL) {
         default_delete_dependencies(&defaults);
         deps = &defaults;
     }
-    copy_set_t set;
-    memset(&set, 0, sizeof(set));
-    set.engine = engine;
-    set.deps = deps;
-    set.deleting = true;
+    set->deps = deps;
     for (int32_t i = 0; i < count; i++) {
-        prepare(&set, ids[i]);
+        prepare(set, ids[i]);
     }
-    for (size_t i = 0; i < set.ids.count; i++) {
-        nmo_engine_destroy_object(engine, set.ids.data[i]);
+    set->deps = NULL;
+}
+
+static void finish_deletions(copy_set_t *set)
+{
+    nmo_engine_t *engine = set->engine;
+    /* CKBehavior::PrepareDependencies sends DETACH without honoring a veto.
+     * Every object in the batch is still live during these notifications. */
+    engine->dynamic.preparing_delete = true;
+    for (size_t i = 0; i < set->ids.count; ++i) {
+        int32_t index = eng_map_get(&engine->node_map, set->ids.data[i]);
+        if (index >= 0 && eng_find_object(engine, engine->nodes.data[index].owner) != NULL) {
+            eng_block_callback(engine, index, NMO_ENGINE_MSG_DETACH);
+        }
     }
-    free(set.ids.data);
-    free(set.index.slots);
+    engine->dynamic.preparing_delete = false;
+    for (size_t i = 0; i < set->ids.count; ++i) {
+        eng_destroy_object_now(engine, set->ids.data[i]);
+    }
+    free(set->ids.data);
+    free(set->index.slots);
+}
+
+static void queue_deletion(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
+                           const eng_dependencies_t *deps)
+{
+    nmo_object_id_t *roots = malloc((size_t)count * sizeof(*roots));
+    eng_dependencies_t *options = deps != NULL ? malloc(sizeof(*options)) : NULL;
+    eng_delete_request_t *request = NULL;
+    if (roots == NULL || (deps != NULL && options == NULL) ||
+        !ENG_VEC_PUSH(engine->dynamic.deferred, request)) {
+        free(roots);
+        free(options);
+        return;
+    }
+    memcpy(roots, ids, (size_t)count * sizeof(*roots));
+    if (options != NULL) *options = *deps;
+    *request = (eng_delete_request_t){.ids = roots, .count = count, .deps = options};
+}
+
+void eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
+                         const eng_dependencies_t *deps)
+{
+    if (engine == NULL || ids == NULL || count <= 0) return;
+    if (engine->dynamic.defer || engine->dynamic.preparing_delete) {
+        queue_deletion(engine, ids, count, deps);
+        return;
+    }
+    copy_set_t set = {.engine = engine, .deleting = true};
+    collect_deletions(&set, ids, count, deps);
+    finish_deletions(&set);
+}
+
+static void free_delete_requests(eng_delete_request_t *requests, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        free(requests[i].ids);
+        free(requests[i].deps);
+    }
+    free(requests);
+}
+
+void eng_finish_deferred_deletions(nmo_engine_t *engine)
+{
+    size_t count = engine->dynamic.deferred.count;
+    if (count == 0) return;
+    eng_delete_request_t *requests = engine->dynamic.deferred.data;
+    engine->dynamic.deferred.data = NULL;
+    engine->dynamic.deferred.count = engine->dynamic.deferred.capacity = 0;
+    copy_set_t set = {.engine = engine, .deleting = true};
+    for (size_t i = 0; i < count; ++i) {
+        collect_deletions(&set, requests[i].ids, requests[i].count, requests[i].deps);
+    }
+    free_delete_requests(requests, count);
+    finish_deletions(&set);
+}
+
+void eng_free_deferred_deletions(nmo_engine_t *engine)
+{
+    free_delete_requests(engine->dynamic.deferred.data, engine->dynamic.deferred.count);
 }
 
 nmo_status_t nmo_engine_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids,

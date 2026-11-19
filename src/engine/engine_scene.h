@@ -60,6 +60,19 @@ typedef struct eng_ics {
     ENG_VEC(eng_ic_t) states;
 } eng_ics_t;
 
+#define ENG_DEPENDENCY_CLASSES 128
+/* A CKDependencies: flags and each class's dependency mask. */
+typedef struct eng_dependencies {
+    uint32_t flags;
+    uint32_t classes[ENG_DEPENDENCY_CLASSES];
+} eng_dependencies_t;
+
+typedef struct eng_delete_request {
+    nmo_object_id_t *ids;
+    int32_t count;
+    eng_dependencies_t *deps; /* NULL selects the delete defaults */
+} eng_delete_request_t;
+
 /* CKObjectManager's dynamic objects and deferred deletions */
 typedef struct eng_dynamic {
     /* The objects created or loaded as dynamic (CK_OBJECTCREATION_DYNAMIC), in that order */
@@ -68,7 +81,8 @@ typedef struct eng_dynamic {
     /* While behaviors run (m_DeferDestroyObjects), destroyed objects wait here for the
        end of the frame (CKObjectManager::PostProcess) */
     bool defer;
-    ENG_VEC(nmo_object_id_t) deferred;
+    bool preparing_delete;
+    ENG_VEC(eng_delete_request_t) deferred;
 } eng_dynamic_t;
 
 /* core/run.c */
@@ -114,12 +128,6 @@ void eng_free_ics(nmo_engine_t *engine);
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id);
 
 /* core/copy.c */
-#define ENG_DEPENDENCY_CLASSES 128
-/* A CKDependencies: CK_DEPENDENCIES_FLAGS, and each class's dependency mask */
-typedef struct eng_dependencies {
-    uint32_t flags;
-    uint32_t classes[ENG_DEPENDENCY_CLASSES];
-} eng_dependencies_t;
 void eng_default_copy_dependencies(eng_dependencies_t *deps);
 void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id, bool deleting,
                                  eng_dependencies_t *deps);
@@ -127,6 +135,9 @@ void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id,
    defaults (eng_copy_objects: the copy mode's) */
 void eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
                          const eng_dependencies_t *deps);
+void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_finish_deferred_deletions(nmo_engine_t *engine);
+void eng_free_deferred_deletions(nmo_engine_t *engine);
 nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
                               const eng_dependencies_t *deps, bool activate, bool dynamic,
                               nmo_object_id_t *out_copies);

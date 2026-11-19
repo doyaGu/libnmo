@@ -552,6 +552,31 @@ static void inherited_script_ic(CKContext *c) {
     require(x.owner->RemoveScript(root->GetID()) == root && !root->IsInScene(x.scene) &&
             x.scene->GetObjectInitialValue(root) == nullptr, "remove releases the descriptor's IC");
 }
+struct DeleteLog { unsigned calls = 0; bool live = false; };
+static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
+    auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
+    if (ctx.CallbackMessage == CKM_BEHAVIORDETACH) {
+        ++log->calls;
+        log->live = ctx.Behavior->GetOwner() &&
+                    ctx.Context->GetObject(ctx.Behavior->GetID()) == ctx.Behavior;
+        return CKBR_GENERICERROR;
+    }
+    return CK_OK;
+}
+static void deletion_detach(CKContext *c) {
+    auto x = scene(c);
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *child = block(c); connect(c, root, child);
+    require(x.owner->AddScript(root) == CK_OK, "owned deletion target");
+    DeleteLog log;
+    auto *p = CreateCKBehaviorPrototype(const_cast<char *>("Delete Observer"));
+    p->SetFunction(nop); p->SetBehaviorCallbackFct(observe_delete_detach, CKCB_BEHAVIORDETACH, &log);
+    require(child->InitFctPtrFromPrototype(p) == CK_OK, "delete callback");
+    delete p;
+    CK_ID id = child->GetID();
+    c->DestroyObject(child);
+    require(log.calls == 1 && log.live && c->GetObject(id) == nullptr, "DETACH before deletion ignores veto");
+}
 static CK_ID deferred_child_id;
 static int delete_later(const CKBehaviorContext &ctx) {
     nop(ctx); ctx.Behavior->ActivateOutput(0);
@@ -652,6 +677,7 @@ int main() {
         {"nested_group_message", nested_group_message},
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
+        {"deletion_detach", deletion_detach},
     };
     unsigned failed = 0;
     for (const auto &test : cases) {

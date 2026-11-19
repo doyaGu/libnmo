@@ -19,7 +19,7 @@ void eng_retire_behavior(nmo_engine_t *engine, int32_t index)
     /* Destroying a graph also retires its contained behaviors. */
     while (engine->nodes.data[index].child_count > 0) {
         int32_t child = engine->indexes.data[engine->nodes.data[index].first_child];
-        nmo_engine_destroy_object(engine, engine->nodes.data[child].id);
+        eng_destroy_object_now(engine, engine->nodes.data[child].id);
     }
     for (size_t i = 0; i < engine->nodes.count; i++) {
         eng_node_t *graph = &engine->nodes.data[i];

@@ -714,7 +714,76 @@ TEST(engine_copy, copied_block_preserves_its_selected_function_and_notifies_atta
     fixture_end(&f);
 }
 
+typedef struct delete_callback_log {
+    nmo_object_id_t children[2];
+    nmo_object_id_t owner;
+    unsigned detaches;
+    bool queued_without_notification, alive_during_detach;
+} delete_callback_log_t;
+
+static int observe_delete_detach(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_DETACH) return NMO_ENGINE_BR_OK;
+    delete_callback_log_t *log = nmo_engine_block_user_data(block);
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    log->alive_during_detach &=
+        nmo_engine_block_id(block) == log->children[log->detaches % 2] &&
+        nmo_engine_block_owner(block) == log->owner &&
+        eng_find_object(engine, log->children[0]) != NULL &&
+        eng_find_object(engine, log->children[1]) != NULL;
+    log->detaches++;
+    return NMO_ENGINE_BR_GENERICERROR; /* deletion does not use SetOwner's veto */
+}
+
+static int queue_test_deletions(nmo_engine_block_t *block)
+{
+    delete_callback_log_t *log = nmo_engine_block_user_data(block);
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    nmo_engine_destroy_object(engine, log->children[0]);
+    eng_dependencies_t deps = {0};
+    eng_destroy_objects(engine, &log->children[1], 1, &deps);
+    nmo_engine_destroy_object(engine, log->children[0]);
+    log->queued_without_notification = log->detaches == 0 &&
+        eng_find_object(engine, log->children[0]) != NULL &&
+        eng_find_object(engine, log->children[1]) != NULL;
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_copy, deletion_notifies_owned_blocks_before_the_batch_disappears)
+{
+    for (int deferred = 0; deferred < 2; ++deferred) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        delete_callback_log_t log = {.owner = f.owner_id, .alive_during_detach = true};
+        log.children[0] = fixture_block(&f, GUID_NOP, "First");
+        log.children[1] = fixture_block(&f, GUID_NOP, "Second");
+        nmo_object_id_t driver = fixture_block(&f, GUID_OBJECT_DELETE, "Queue Delete");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, driver, 0), 0);
+        fixture_commit_bare(&f, NULL);
+        const nmo_engine_block_desc_t victim = {.guid = GUID_NOP, .name = "Observer",
+            .callback = observe_delete_detach, .user_data = &log};
+        const nmo_engine_block_desc_t request = {.guid = GUID_OBJECT_DELETE, .name = "Queue Delete",
+            .function = queue_test_deletions, .user_data = &log};
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &victim));
+        ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &request));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        if (deferred) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+            ASSERT_TRUE(log.queued_without_notification);
+        } else {
+            eng_destroy_objects(f.engine, log.children, 2, NULL);
+        }
+        ASSERT_EQ(2u, log.detaches);
+        ASSERT_TRUE(log.alive_during_detach);
+        ASSERT_TRUE(eng_find_object(f.engine, log.children[0]) == NULL);
+        ASSERT_TRUE(eng_find_object(f.engine, log.children[1]) == NULL);
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, deletion_notifies_owned_blocks_before_the_batch_disappears);
 REGISTER_TEST(engine_copy, copies_take_scripts_children_and_the_original_state);
 REGISTER_TEST(engine_copy, copied_block_preserves_its_selected_function_and_notifies_attach);
 REGISTER_TEST(engine_copy, primary_document_copies_keep_runtime_state_and_leave_the_document_unchanged);
