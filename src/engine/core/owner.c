@@ -89,6 +89,17 @@ static bool can_add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t
     return script_position(engine, eng_map_get(&engine->object_map, owner), script) == UINT32_MAX;
 }
 
+static void remove_script_position(nmo_engine_t *engine, int32_t owner, int32_t script)
+{
+    uint32_t pos = script_position(engine, owner, script);
+    if (pos == UINT32_MAX) return;
+    eng_object_t *object = &engine->objects.data[owner];
+    uint32_t first = object->first_script;
+    memmove(&engine->indexes.data[first + pos], &engine->indexes.data[first + pos + 1u],
+            (object->script_count - pos - 1u) * sizeof(int32_t));
+    object->script_count--;
+}
+
 static bool remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_object_id_t script_id)
 {
     int32_t script = eng_map_get(&engine->node_map, script_id);
@@ -99,14 +110,7 @@ static bool remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_ob
     if ((engine->nodes.data[script].flags & CKBEHAVIOR_SCRIPT) != 0) {
         eng_remove_scene_memberships(engine, script_id, owner_id);
     }
-    uint32_t pos = script_position(engine, owner, script);
-    if (pos != UINT32_MAX) {
-        eng_object_t *object = &engine->objects.data[owner];
-        uint32_t first = object->first_script;
-        memmove(&engine->indexes.data[first + pos], &engine->indexes.data[first + pos + 1u],
-                (object->script_count - pos - 1u) * sizeof(int32_t));
-        object->script_count--;
-    }
+    remove_script_position(engine, owner, script);
     return true;
 }
 
@@ -177,7 +181,11 @@ static bool add_script(nmo_engine_t *engine, int32_t script, nmo_object_id_t own
         }
         engine->indexes.data[first + pos] = moving;
     }
-    return eng_inherit_script_scene(engine, engine->nodes.data[script].id, owner_id);
+    if (eng_inherit_script_scene(engine, engine->nodes.data[script].id, owner_id)) return true;
+    if (eng_set_behavior_owner(engine, script, previous_owner) == NMO_ENGINE_BR_OK) {
+        remove_script_position(engine, dest.owner_index, script);
+    }
+    return false;
 }
 
 static int32_t begin_owner_change(nmo_engine_t *engine, int32_t node)
@@ -215,7 +223,8 @@ bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_object_
     int32_t root = begin_owner_change(engine, script);
     if (root < 0) return false;
     script_destination_t dest;
-    bool added = prepare_destination(engine, owner_id, &dest) && add_script(engine, script, owner_id, dest);
+    bool added = eng_reserve_script_scene_storage(engine, script_id, owner_id) &&
+                 prepare_destination(engine, owner_id, &dest) && add_script(engine, script, owner_id, dest);
     end_owner_change(engine, root);
     return added;
 }
@@ -227,7 +236,8 @@ bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_obje
     int32_t root = begin_owner_change(engine, script);
     if (root < 0) return false;
     script_destination_t dest;
-    bool ready = prepare_destination(engine, owner_id, &dest);
+    bool ready = eng_reserve_script_scene_storage(engine, script_id, owner_id) &&
+                 prepare_destination(engine, owner_id, &dest);
     if (ready) {
         nmo_object_id_t previous_owner = engine->nodes.data[script].owner;
         int32_t previous = eng_map_get(&engine->object_map, previous_owner);

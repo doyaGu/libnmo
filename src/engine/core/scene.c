@@ -53,7 +53,7 @@ typedef struct eng_behavior_snapshot {
     eng_saved_local_t *locals;
 } eng_behavior_snapshot_t;
 
-static void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
+void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
 {
     if (saved == NULL || --saved->refs != 0) return;
     for (uint32_t i = 0; i < saved->child_count; ++i) {
@@ -65,7 +65,7 @@ static void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
     free(saved);
 }
 
-static eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
+eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
 {
     const eng_node_t *node = &engine->nodes.data[index];
     eng_behavior_snapshot_t *saved = calloc(1, sizeof(*saved));
@@ -164,6 +164,24 @@ static nmo_status_t eng_store_ic(eng_ics_t *ics, const eng_ic_t *value)
     }
     *ic = *value;
     return NMO_OK;
+}
+
+bool eng_reserve_scene_ic(eng_scene_t *scene, nmo_object_id_t id)
+{
+    eng_ics_t *ics = &scene->ics;
+    int32_t index = eng_map_get(&ics->map, id);
+    return index >= 0 ||
+        (eng_vec_reserve((void **)&ics->list.data, &ics->list.capacity, ics->list.count + 1u,
+                          sizeof(*ics->list.data)) && eng_map_put(&ics->map, id, -1));
+}
+
+bool eng_store_scene_behavior_ic(eng_scene_t *scene, nmo_object_id_t id,
+                                  eng_behavior_snapshot_t *snapshot)
+{
+    eng_ic_t value = {.id = id, .behavior = snapshot};
+    if (eng_store_ic(&scene->ics, &value) != NMO_OK) return false;
+    snapshot->refs++;
+    return true;
 }
 
 /* An object an initial value names: one saved without the file's context names it by the ID it

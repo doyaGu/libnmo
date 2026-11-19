@@ -1056,6 +1056,8 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
     const nmo_object_id_t ids[] = {log.main_owner, log.main_script};
     nmo_chunk_t *ics[] = {NULL, NULL};
     install_scene(&f, ids, ics, 2, NULL);
+    nmo_object_id_t destination_scene = 0;
+    make_other_scene(&f, &log.destination, 1, 0, NULL, &destination_scene);
     fixture_begin_edit(&f);
     nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
     ASSERT_TRUE(fixture_block(&f, guid, "Reentry") != 0);
@@ -1074,10 +1076,21 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
     int32_t main = eng_map_get(&f.engine->node_map, log.main_script);
     ASSERT_EQ(log.main_owner, f.engine->nodes.data[main].owner);
 
+    eng_scene_t *scene = eng_scene_by_id(f.engine, destination_scene);
+    size_t member_count = scene->members.count;
+    scene->members.count = SIZE_MAX / sizeof(*scene->members.data);
+    moved = eng_attach_script(f.engine, log.main_script, log.destination);
+    scene->members.count = member_count;
+    ASSERT_FALSE(moved);
+    ASSERT_EQ(0u, log.detaches);
+    ASSERT_TRUE(eng_in_scene(f.engine, log.main_script));
+    ASSERT_EQ(log.main_owner, f.engine->nodes.data[main].owner);
+
     ASSERT_TRUE(eng_attach_script(f.engine, log.main_script, log.destination));
     ASSERT_TRUE(log.same_rejected && log.other_moved && log.deletion_deferred);
     ASSERT_EQ(1u, log.detaches);
     ASSERT_EQ(log.destination, f.engine->nodes.data[main].owner);
+    ASSERT_TRUE(eng_scene_contains(scene, log.main_script));
     int32_t other = eng_map_get(&f.engine->node_map, log.other_script);
     ASSERT_EQ(log.other_destination, f.engine->nodes.data[other].owner);
     ASSERT_NULL(eng_find_object(f.engine, log.victim));

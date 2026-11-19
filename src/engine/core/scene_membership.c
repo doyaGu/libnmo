@@ -179,29 +179,31 @@ void eng_scene_remove(eng_scene_t *scene, nmo_object_id_t id)
     }
 }
 
-static bool inherit_script(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t script,
-                           nmo_object_id_t owner, bool inherit, uint32_t activity)
+static eng_scene_t *script_scene(nmo_engine_t *engine, size_t index)
 {
-    if (!eng_scene_contains(scene, owner) || eng_scene_contains(scene, script)) return true;
-    uint32_t flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    if (inherit) flags = activity & ~(uint32_t)(CK_SCENEOBJECT_ACTIVE | CK_SCENEOBJECT_INTERNAL_IC);
-    if (!eng_scene_insert(scene, script, flags)) return false;
-    if (inherit && (activity & CK_SCENEOBJECT_INTERNAL_IC) != 0 &&
-        !eng_capture_scene_ic(engine, scene, script)) {
-        eng_scene_remove(scene, script);
-        return false;
+    if (index == engine->additional_scenes.count) {
+        return engine->has_level_scene ? &engine->level_scene : NULL;
     }
-    if (scene == eng_current_scene(engine)) {
-        int32_t node = eng_map_get(&engine->node_map, script);
-        engine->nodes.data[node].scene_active = false;
-        if (inherit && (activity & CK_SCENEOBJECT_START_ACTIVATE) != 0) {
-            nmo_engine_activate_script(engine, script, true, (activity & CK_SCENEOBJECT_START_RESET) != 0);
-        } else if (inherit && (activity & CK_SCENEOBJECT_START_DEACTIVATE) != 0) {
-            nmo_engine_activate_script(engine, script, false, false);
+    eng_scene_t *scene = &engine->additional_scenes.data[index];
+    return scene->id != engine->level_scene.id ? scene : NULL;
+}
+
+bool eng_reserve_script_scene_storage(nmo_engine_t *engine, nmo_object_id_t script,
+                                      nmo_object_id_t owner)
+{
+    int32_t node = eng_map_get(&engine->node_map, script);
+    if (node < 0 || (engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
+    uint32_t flags = 0;
+    bool capture = eng_saved_activity(engine, script, &flags) && (flags & CK_SCENEOBJECT_INTERNAL_IC) != 0;
+    for (size_t i = 0; i <= engine->additional_scenes.count; i++) {
+        eng_scene_t *scene = script_scene(engine, i);
+        if (scene == NULL || !eng_scene_contains(scene, owner)) continue;
+        if (!eng_vec_reserve((void **)&scene->members.data, &scene->members.capacity,
+                              scene->members.count + 1u, sizeof(*scene->members.data)) ||
+            !eng_map_put(&scene->objects, script, eng_map_get(&scene->objects, script)) ||
+            (capture && !eng_reserve_scene_ic(scene, script))) {
+            return false;
         }
-    } else if (inherit && (activity & CK_SCENEOBJECT_START_ACTIVATE) != 0) {
-        /* CKScene::ActivateScript only edits the descriptor in a noncurrent scene. */
-        eng_find_scene_member(scene, script)->flags |= CK_SCENEOBJECT_ACTIVE;
     }
     return true;
 }
@@ -212,13 +214,45 @@ bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t script, nmo_
     if (node < 0 || (engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) == 0) return true;
     uint32_t activity = 0;
     bool inherit = eng_saved_activity(engine, script, &activity);
-    for (size_t i = 0; i < engine->additional_scenes.count; i++) {
-        eng_scene_t *scene = &engine->additional_scenes.data[i];
-        if (scene->id != engine->level_scene.id && !inherit_script(engine, scene, script, owner, inherit, activity)) {
+    bool capture = inherit && (activity & CK_SCENEOBJECT_INTERNAL_IC) != 0;
+    uint32_t flags = inherit ? activity & ~(uint32_t)(CK_SCENEOBJECT_ACTIVE | CK_SCENEOBJECT_INTERNAL_IC)
+                             : CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+    if (!eng_reserve_script_scene_storage(engine, script, owner)) return false;
+
+    /* An attach callback may have changed graph locals. Capture their final
+       values before adding any new descriptors or publishing activation. */
+    struct eng_behavior_snapshot *snapshot = NULL;
+    bool activate_current = false;
+    for (size_t i = 0; i <= engine->additional_scenes.count; i++) {
+        eng_scene_t *scene = script_scene(engine, i);
+        if (scene == NULL || !eng_scene_contains(scene, owner) || eng_scene_contains(scene, script)) continue;
+        if (capture && snapshot == NULL) {
+            snapshot = eng_capture_behavior(engine, node);
+            if (snapshot == NULL) return false;
+        }
+        bool current = scene == eng_current_scene(engine);
+        uint32_t initial_flags = flags;
+        if (!current && inherit && (activity & CK_SCENEOBJECT_START_ACTIVATE) != 0) {
+            initial_flags |= CK_SCENEOBJECT_ACTIVE;
+        }
+        /* Reserved above. These operations do not reallocate or invoke callbacks. */
+        if (!eng_scene_insert(scene, script, initial_flags) ||
+            (snapshot != NULL && !eng_store_scene_behavior_ic(scene, script, snapshot))) {
+            eng_release_behavior_snapshot(snapshot);
             return false;
         }
+        if (current) activate_current = true;
     }
-    return !engine->has_level_scene || inherit_script(engine, &engine->level_scene, script, owner, inherit, activity);
+    eng_release_behavior_snapshot(snapshot);
+    if (activate_current) {
+        engine->nodes.data[node].scene_active = false;
+        if (inherit && (activity & CK_SCENEOBJECT_START_ACTIVATE) != 0) {
+            nmo_engine_activate_script(engine, script, true, (activity & CK_SCENEOBJECT_START_RESET) != 0);
+        } else if (inherit && (activity & CK_SCENEOBJECT_START_DEACTIVATE) != 0) {
+            nmo_engine_activate_script(engine, script, false, false);
+        }
+    }
+    return true;
 }
 
 static bool copy_script(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t original,

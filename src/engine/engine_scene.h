@@ -109,6 +109,7 @@ void eng_scene_script_stopped(nmo_engine_t *engine, int32_t node);
 void eng_add_to_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 /* AddScript's AddToSelfScenes, including noncurrent scenes. */
 bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
+bool eng_reserve_script_scene_storage(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
 /* CKLevel::SetNextActiveScene of the level scene: CKScene::Init with these
    CK_SCENEOBJECTACTIVITY_FLAGS and CK_SCENEOBJECTRESET_FLAGS at the next frame's start */
 void eng_launch_level_scene(nmo_engine_t *engine, int32_t activity, int32_t reset);
@@ -156,6 +157,11 @@ int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t o
 /* CKScene::SetObjectInitialValue: what the engine models of the object */
 void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_capture_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id);
+struct eng_behavior_snapshot *eng_capture_behavior(nmo_engine_t *engine, int32_t index);
+void eng_release_behavior_snapshot(struct eng_behavior_snapshot *snapshot);
+bool eng_reserve_scene_ic(eng_scene_t *scene, nmo_object_id_t id);
+bool eng_store_scene_behavior_ic(eng_scene_t *scene, nmo_object_id_t id,
+                                  struct eng_behavior_snapshot *snapshot);
 bool eng_has_scene_ic(const eng_scene_t *scene, nmo_object_id_t id);
 void eng_remove_ic(eng_ics_t *ics, nmo_object_id_t id);
 /* Decode the object's non-file initial value without changing the document. */

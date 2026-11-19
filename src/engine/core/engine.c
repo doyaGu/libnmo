@@ -23,13 +23,16 @@
 
 bool eng_vec_reserve(void **data, size_t *capacity, size_t needed, size_t item_size)
 {
+    if (item_size == 0 || needed > SIZE_MAX / item_size) return false;
     if (needed <= *capacity) {
         return true;
     }
-    size_t grown = *capacity ? *capacity * 2u : 16u;
+    size_t grown = *capacity <= (SIZE_MAX / item_size) / 2u
+        ? (*capacity ? *capacity * 2u : 16u) : needed;
     if (grown < needed) {
         grown = needed;
     }
+    if (grown > SIZE_MAX / item_size) grown = needed;
     void *resized = realloc(*data, grown * item_size);
     if (resized == NULL) {
         return false;
