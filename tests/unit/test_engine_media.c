@@ -8,6 +8,7 @@
 #include "object/builtin/nmo_animation_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameterlocal_schemas.h"
 #include "object/builtin/nmo_sound_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_object_enum_defs.h"
@@ -1803,6 +1804,7 @@ TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
     for (uint32_t i = 0; i < 3; i++) {
         eng_param_t *local = eng_node_param(f.engine, string_node->first_local, string_node->local_count, i);
         ASSERT_TRUE(nmo_guid_equals(CKPGUID_STRING, local->type));
+        ASSERT_TRUE(nmo_engine_block_local_is_setting(&s, (int)i));
         ASSERT_EQ(0, strcmp((const char *)local->data, formats[i]));
     }
     nmo_object_id_t format = eng_node_param(f.engine, string_node->first_local, string_node->local_count, 0)->id;
@@ -1817,6 +1819,27 @@ TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
     ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, format), "Score"));
     ASSERT_EQ(0, strcmp((const char *)local->data, "%d"));
     ASSERT_NULL(eng_find_object(f.engine, removed));
+    fixture_end(&f);
+}
+
+TEST(engine_media, create_string_load_exposes_authored_locals_as_runtime_settings)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t string = fixture_block(&f, NMO_GUID(0x4bcd2f9d, 0x382652e2), "String");
+    nmo_object_id_t local = 0;
+    ASSERT_TRUE(string != 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, string, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   CKPGUID_STRING, "Format", &local));
+    fixture_commit(&f, NULL);
+    nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, string)};
+    ASSERT_FALSE(nmo_engine_block_local_is_setting(&block, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_TRUE(nmo_engine_block_local_is_setting(&block, 0));
+    ASSERT_FALSE(nmo_engine_block_local_is_setting(&block, 1));
+    const nmo_parameterlocal_state_t *authored = fixture_state(&f, local);
+    ASSERT_NOT_NULL(authored);
+    ASSERT_FALSE(authored->is_setting);
     fixture_end(&f);
 }
 
@@ -1876,6 +1899,7 @@ REGISTER_TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_or
 REGISTER_TEST(engine_media, sound_load_reset_and_detach_cancel_pending_result);
 REGISTER_TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports);
 REGISTER_TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats);
+REGISTER_TEST(engine_media, create_string_load_exposes_authored_locals_as_runtime_settings);
 REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);

@@ -346,6 +346,12 @@ nmo_status_t nmo_engine_block_copy_input_to_output(nmo_engine_block_t *block, in
     return eng_param_copy(block->engine, dest, source, true);
 }
 
+bool nmo_engine_block_local_is_setting(const nmo_engine_block_t *block, int pos)
+{
+    const eng_param_t *param = eng_block_local(block, pos);
+    return param != NULL && param->setting;
+}
+
 nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *block, int pos,
                                               void *buffer, size_t size)
 {

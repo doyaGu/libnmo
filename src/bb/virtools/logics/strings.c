@@ -104,8 +104,15 @@ static char *create_string_element(blk_t *b, int pos)
 
 static int cb_create_string(blk_t *b, uint32_t message)
 {
-    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
     const eng_node_t *node = block_node(b);
+    if (message == NMO_ENGINE_MSG_LOAD) {
+        for (uint32_t i = 0; i < node->local_count; i++) {
+            eng_param_t *local = eng_node_param(b->engine, node->first_local, node->local_count, i);
+            if (local != NULL) local->setting = true;
+        }
+        return NMO_ENGINE_BR_OK;
+    }
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
     for (uint32_t i = 1; i < node->pin_count; i++) {
         const eng_param_t *pin = eng_node_param(b->engine, node->first_pin, node->pin_count, i);
         if (pin == NULL) continue;
@@ -121,6 +128,7 @@ static int cb_create_string(blk_t *b, uint32_t message)
         if (!eng_block_append_parameter(b, ENG_PARAM_LOCAL, CKPGUID_STRING, name)) {
             return NMO_ENGINE_BR_GENERICERROR;
         }
+        eng_node_param(b->engine, node->first_local, node->local_count, i - 1)->setting = true;
         const char *format = "%s";
         if (nmo_guid_equals(pin->type, CKPGUID_INT)) format = "%d";
         if (nmo_guid_equals(pin->type, CKPGUID_FLOAT)) format = "%g";

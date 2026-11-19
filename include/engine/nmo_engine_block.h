@@ -189,6 +189,8 @@ NMO_API nmo_status_t nmo_engine_block_copy_input_to_output(nmo_engine_block_t *b
                                                            int in_pos,
                                                            int out_pos);
 
+/** Whether a local is exposed as a behavior setting (CK_PARAMETEROUT_SETTINGS). */
+NMO_API bool nmo_engine_block_local_is_setting(const nmo_engine_block_t *block, int pos);
 NMO_API nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *block,
                                                       int pos,
                                                       void *buffer,

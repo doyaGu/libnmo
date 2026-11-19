@@ -616,14 +616,15 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
                              nmo_object_id_t copy)
 {
     int32_t from = eng_map_get(&engine->param_map, original), to = eng_map_get(&engine->param_map, copy);
-    if (from < 0 || to < 0 || engine->params.data[from].data == NULL) {
+    if (from < 0 || to < 0) {
         return;
     }
     eng_param_t *source = &engine->params.data[from];
-    if (eng_param_write(engine, &engine->params.data[to], source->data, source->size) != NMO_OK) {
+    eng_param_t *dest = &engine->params.data[to];
+    dest->setting = source->setting;
+    if (source->data == NULL || eng_param_write(engine, dest, source->data, source->size) != NMO_OK) {
         return;
     }
-    eng_param_t *dest = &engine->params.data[to];
     if (nmo_guid_equals(dest->type,CKPGUID_OBJECTARRAY)) {
         for (size_t i = 0; i < dest->size/4; i++) {
             nmo_object_id_t id;

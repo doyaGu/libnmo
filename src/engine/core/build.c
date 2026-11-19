@@ -233,6 +233,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     }
     if (class_id == NMO_CID_PARAMETERLOCAL) {
         const nmo_parameterlocal_state_t *local = (const nmo_parameterlocal_state_t *)state;
+        param->setting = local->is_setting || (object->flags & CK_PARAMETEROUT_SETTINGS) != 0;
         if (local->is_myself) {
             nmo_object_id_t owner = nmo_parameterlocal_owner_id(local);
             param->myself = true;

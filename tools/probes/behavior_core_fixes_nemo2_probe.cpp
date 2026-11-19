@@ -360,7 +360,7 @@ static void edited_copy_and_string_ports(CKContext *c) {
             "generate string format locals");
     for (int i = 0; i < 3; ++i) {
         auto *local = string->GetLocalParameter(i);
-        require(local->GetGUID() == CKPGUID_STRING &&
+        require((local->GetObjectFlags() & CK_PARAMETEROUT_SETTINGS) && local->GetGUID() == CKPGUID_STRING &&
                 strcmp(static_cast<const char *>(local->GetReadDataPtr()), formats[i]) == 0,
                 "default format for input type");
     }
@@ -373,6 +373,10 @@ static void edited_copy_and_string_ports(CKContext *c) {
             strcmp(first->GetName(), "Score") == 0 &&
             strcmp(static_cast<const char *>(first->GetReadDataPtr()), "%d") == 0 && !c->GetObject(removed),
             "retain and rename the previous format, destroying the surplus local");
+    first->ModifyObjectFlags(0, CK_PARAMETEROUT_SETTINGS);
+    require(!(first->GetObjectFlags() & CK_PARAMETEROUT_SETTINGS) &&
+            string->CallCallbackFunction(CKM_BEHAVIORLOAD) == CK_OK &&
+            (first->GetObjectFlags() & CK_PARAMETEROUT_SETTINGS), "LOAD marks existing locals as settings");
 }
 
 static void builtin_callback_bodies(CKContext *c) {
