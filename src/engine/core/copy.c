@@ -976,20 +976,15 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
     for (size_t i = 0; i < n; i++) {
         nmo_object_id_t original = set.ids.data[i], copy = copies[i];
         uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, copy);
-        if (class_id == NMO_CID_BEHAVIOR && engine->has_level_scene &&
-            (deps->classes[NMO_CID_SCENEOBJECT] & COPY_SCENEOBJECT_SCENES) != 0 &&
-            !eng_copy_inactive_script_scenes(engine, original, copy)) {
-            status = NMO_ERR_NOMEM;
-            goto done;
-        }
-        if (!eng_in_scene(engine, original)) {
-            continue;
-        }
         if (class_id == NMO_CID_BEHAVIOR && engine->has_level_scene) {
-            if (!eng_copy_script_scene(engine, original, copy)) {
+            bool include_additional = (deps->classes[NMO_CID_SCENEOBJECT] & COPY_SCENEOBJECT_SCENES) != 0;
+            if (!eng_copy_related_script_scenes(engine, original, copy, include_additional)) {
                 status = NMO_ERR_NOMEM;
                 goto done;
             }
+            continue;
+        }
+        if (!eng_scene_contains(&engine->level_scene, original) && engine->has_level_scene) {
             continue;
         }
         eng_add_to_level_scene(engine, copy);

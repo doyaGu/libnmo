@@ -263,7 +263,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     free(engine->listed.data);
     free(engine->scratch_io.data);
     eng_free_messages(engine);
-    eng_free_ics(engine);
+    eng_free_saved_states(engine);
     eng_free_arrays(engine);
     eng_free_entities(engine);
     eng_free_curves(engine);
@@ -281,8 +281,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     free(engine->param_map.slots);
     free(engine->operation_map.slots);
     free(engine->object_map.slots);
-    free(engine->scene_objects.slots);
-    free(engine->scene_entries);
     eng_free_scene_memberships(engine);
     free(engine->destroyed.slots);
     eng_free_render(engine);

@@ -1275,7 +1275,7 @@ static nmo_object_id_t current_mesh_of(nmo_engine_t *engine, nmo_object_id_t id)
 /* The object's initial value read back, a dynamic one's current mesh kept; false without one */
 static bool restore_dynamic(nmo_engine_t *engine, nmo_object_id_t id, bool keep_mesh)
 {
-    if (!eng_in_scene(engine, id) || eng_map_get(&engine->ics.map, id) < 0) {
+    if (!eng_in_scene(engine, id) || !eng_has_scene_ic(eng_current_scene(engine), id)) {
         return false;
     }
     nmo_object_id_t mesh = keep_mesh && is_dynamic(engine, id) ? current_mesh_of(engine, id) : 0;

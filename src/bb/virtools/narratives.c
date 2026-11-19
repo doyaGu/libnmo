@@ -756,16 +756,9 @@ static int bb_dummy0(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/*
- * The scene blocks. The engine runs the level scene only: a Scene input
- * naming another CKScene is one the engine never launches, and the blocks
- * leave it be.
- */
-
-/* Get Current Scene: none while the level scene is the current one */
 static int bb_get_current_scene(blk_t *b)
 {
-    nmo_object_id_t scene = 0;
+    nmo_object_id_t scene = eng_current_scene_id(b->engine);
     nmo_engine_block_set_output_value(b, 0, &scene, sizeof(scene));
     IN_OFF(b, 0);
     OUT_ON(b, 0);
@@ -829,9 +822,7 @@ static int bb_launch_scene(blk_t *b)
         activity = get_in_int(b, 1, 0);
         reset = get_in_int(b, 2, 0);
     }
-    if (nmo_engine_block_get_input_object(b, 0) == 0 && reset == 1) {
-        eng_launch_level_scene(b->engine, activity, reset);
-    }
+    eng_request_scene(b->engine, nmo_engine_block_get_input_object(b, 0), activity, reset);
     return NMO_ENGINE_BR_OK;
 }
 

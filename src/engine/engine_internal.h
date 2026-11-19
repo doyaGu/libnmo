@@ -70,18 +70,17 @@ struct nmo_engine {
     eng_characters_t characters;
     eng_kinematics_t kinematics;
     eng_map_t array_map, group_map, entity_map;
-    /* The objects in the level scene (CKBeObject::IsInScene); every object without one */
-    eng_map_t scene_objects;
     eng_map_t destroyed; /* the objects nmo_engine_destroy_object() deleted */
     bool has_level_scene;
-    /* The level scene's objects and their scene flags (CKSceneObjectDesc), sorted by ID */
-    struct eng_scene_entry *scene_entries;
-    size_t scene_entry_count;
-    ENG_VEC(eng_inactive_scene_t) inactive_scenes;
-    /* CKLevel::SetNextActiveScene of the level scene: launched again at the next frame */
+    eng_scene_t level_scene;
+    ENG_VEC(eng_scene_t) additional_scenes;
+    nmo_object_id_t level_id;
+    nmo_object_id_t current_scene; /* 0 selects the embedded Level scene */
+    /* CKLevel::SetNextActiveScene: launch at the next frame boundary. */
     bool scene_launch;
+    nmo_object_id_t scene_launch_id;
     int32_t scene_launch_activity, scene_launch_reset;
-    eng_ics_t ics;
+    ENG_VEC(eng_ic_t) saved_states;
     eng_dynamic_t dynamic;
 
     bool started;

@@ -53,7 +53,7 @@ typedef struct eng_behavior_snapshot {
     eng_saved_local_t *locals;
 } eng_behavior_snapshot_t;
 
-void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
+static void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
 {
     if (saved == NULL || --saved->refs != 0) return;
     for (uint32_t i = 0; i < saved->child_count; ++i) {
@@ -65,7 +65,7 @@ void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
     free(saved);
 }
 
-eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
+static eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
 {
     const eng_node_t *node = &engine->nodes.data[index];
     eng_behavior_snapshot_t *saved = calloc(1, sizeof(*saved));
@@ -147,16 +147,16 @@ static void eng_release_ic(eng_ic_t *ic)
 }
 
 /* Take ownership of the value only after its replacement can be stored. */
-static nmo_status_t eng_store_ic(nmo_engine_t *engine, const eng_ic_t *value)
+static nmo_status_t eng_store_ic(eng_ics_t *ics, const eng_ic_t *value)
 {
-    int32_t index = eng_map_get(&engine->ics.map, value->id);
+    int32_t index = eng_map_get(&ics->map, value->id);
     eng_ic_t *ic = NULL;
     if (index >= 0) {
-        ic = &engine->ics.list.data[index];
+        ic = &ics->list.data[index];
         eng_release_ic(ic);
-    } else if (ENG_VEC_PUSH(engine->ics.list, ic)) {
-        if (!eng_map_put(&engine->ics.map, value->id, (int32_t)(engine->ics.list.count - 1u))) {
-            engine->ics.list.count--;
+    } else if (ENG_VEC_PUSH(ics->list, ic)) {
+        if (!eng_map_put(&ics->map, value->id, (int32_t)(ics->list.count - 1u))) {
+            ics->list.count--;
             return NMO_ERR_NOMEM;
         }
     } else {
@@ -257,7 +257,7 @@ static nmo_status_t eng_decode_behavior_ic(nmo_engine_t *engine, const eng_modul
     return status;
 }
 
-static nmo_status_t eng_load_behavior_ic(nmo_engine_t *engine, nmo_object_id_t id,
+static nmo_status_t eng_load_behavior_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_id_t id,
                                          const nmo_chunk_t *chunk)
 {
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
@@ -269,15 +269,16 @@ static nmo_status_t eng_load_behavior_ic(nmo_engine_t *engine, nmo_object_id_t i
     eng_ic_t ic = {.id = id};
     nmo_status_t status = saved != NULL
         ? eng_decode_behavior_ic(engine, module, id, saved, &context, &ic.behavior) : NMO_ERR_NOMEM;
-    if (status == NMO_OK) status = eng_store_ic(engine, &ic);
+    if (status == NMO_OK) status = eng_store_ic(ics, &ic);
     if (status != NMO_OK) eng_release_ic(&ic);
     nmo_arena_destroy(arena);
     return status;
 }
 
-nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, nmo_chunk_t *chunk)
+nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_id_t id,
+                               const nmo_chunk_t *chunk)
 {
-    if (eng_map_get(&engine->node_map, id) >= 0) return eng_load_behavior_ic(engine, id, chunk);
+    if (eng_map_get(&engine->node_map, id) >= 0) return eng_load_behavior_ic(engine, ics, id, chunk);
     nmo_object_t *object = eng_find_object(engine, id);
     if (object == NULL || (eng_entity_index(engine, id) < 0 &&
                           object->class_id != NMO_CID_DATAARRAY && object->class_id != NMO_CID_MATERIAL)) {
@@ -412,12 +413,17 @@ nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, nmo_chunk_t *
             ic.has_array = true;
             status = eng_array_from_state(engine, module, id, decoded.state, &ic.array);
         }
-        if (status == NMO_OK) status = eng_store_ic(engine, &ic);
+        if (status == NMO_OK) status = eng_store_ic(ics, &ic);
     }
     if (status != NMO_OK) eng_release_ic(&ic);
     if (created && type->vtable->destroy != NULL) type->vtable->destroy(decoded.state, type, &context);
     nmo_arena_destroy(arena);
     return status;
+}
+
+nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, const nmo_chunk_t *chunk)
+{
+    return eng_load_scene_ic(engine, &eng_current_scene(engine)->ics, id, chunk);
 }
 
 /* CKSaveObjectState: what the engine models of the object, into `value`; false when it models
@@ -496,20 +502,31 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
     return true;
 }
 
-/* CKSaveObjectState into the level scene's initial value: what the engine models of the object */
-void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id)
+bool eng_capture_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id)
 {
     eng_ic_t value;
-    if (eng_capture_state(engine, id, &value) && eng_store_ic(engine, &value) != NMO_OK) {
-        eng_release_ic(&value);
-    }
+    if (!eng_capture_state(engine, id, &value)) return false;
+    if (eng_store_ic(&scene->ics, &value) == NMO_OK) return true;
+    eng_release_ic(&value);
+    return false;
 }
 
-void eng_remove_ic(nmo_engine_t *engine, nmo_object_id_t id)
+void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = eng_map_get(&engine->ics.map, id);
+    eng_capture_scene_ic(engine, eng_current_scene(engine), id);
+}
+
+bool eng_has_scene_ic(const eng_scene_t *scene, nmo_object_id_t id)
+{
+    int32_t index = eng_map_get(&scene->ics.map, id);
+    return index >= 0 && scene->ics.list.data[index].id == id;
+}
+
+void eng_remove_ic(eng_ics_t *ics, nmo_object_id_t id)
+{
+    int32_t index = eng_map_get(&ics->map, id);
     if (index >= 0) {
-        eng_ic_t *ic = &engine->ics.list.data[index];
+        eng_ic_t *ic = &ics->list.data[index];
         eng_release_ic(ic);
         memset(ic, 0, sizeof(*ic));
     }
@@ -587,12 +604,12 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
     }
 }
 
-/* CKReadObjectState of the object's initial value in the level scene, when it is in it and has one */
 void eng_restore_ic(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t index = eng_in_scene(engine, id) ? eng_map_get(&engine->ics.map, id) : -1;
-    if (index >= 0 && engine->ics.list.data[index].id == id) {
-        eng_ic_t ic = engine->ics.list.data[index]; /* applying may store others */
+    const eng_scene_t *scene = eng_current_scene(engine);
+    if (eng_in_scene(engine, id) && eng_has_scene_ic(scene, id)) {
+        int32_t index = eng_map_get(&scene->ics.map, id);
+        eng_ic_t ic = scene->ics.list.data[index]; /* applying may store others */
         eng_apply_state(engine, id, &ic);
     }
 }
@@ -604,11 +621,11 @@ uint32_t eng_save_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handl
         memset(&value, 0, sizeof(value));
         value.id = id;
     }
-    eng_ic_t *slot = handle != 0 && handle <= engine->ics.states.count ? &engine->ics.states.data[handle - 1] : NULL;
+    eng_ic_t *slot = handle != 0 && handle <= engine->saved_states.count ? &engine->saved_states.data[handle - 1] : NULL;
     if (slot != NULL) {
         eng_release_ic(slot);
-    } else if (ENG_VEC_PUSH(engine->ics.states, slot)) {
-        handle = (uint32_t)engine->ics.states.count;
+    } else if (ENG_VEC_PUSH(engine->saved_states, slot)) {
+        handle = (uint32_t)engine->saved_states.count;
     } else {
         eng_release_ic(&value);
         return 0;
@@ -619,23 +636,27 @@ uint32_t eng_save_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handl
 
 bool eng_read_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handle)
 {
-    if (handle == 0 || handle > engine->ics.states.count) {
+    if (handle == 0 || handle > engine->saved_states.count) {
         return false;
     }
-    eng_ic_t state = engine->ics.states.data[handle - 1];
+    eng_ic_t state = engine->saved_states.data[handle - 1];
     eng_apply_state(engine, id, &state);
     return true;
 }
 
-void eng_free_ics(nmo_engine_t *engine)
+void eng_free_ics(eng_ics_t *ics)
 {
-    for (size_t i = 0; i < engine->ics.list.count; i++) {
-        eng_release_ic(&engine->ics.list.data[i]);
+    for (size_t i = 0; i < ics->list.count; i++) {
+        eng_release_ic(&ics->list.data[i]);
     }
-    free(engine->ics.list.data);
-    free(engine->ics.map.slots);
-    for (size_t i = 0; i < engine->ics.states.count; i++) {
-        eng_release_ic(&engine->ics.states.data[i]);
+    free(ics->list.data);
+    free(ics->map.slots);
+}
+
+void eng_free_saved_states(nmo_engine_t *engine)
+{
+    for (size_t i = 0; i < engine->saved_states.count; i++) {
+        eng_release_ic(&engine->saved_states.data[i]);
     }
-    free(engine->ics.states.data);
+    free(engine->saved_states.data);
 }

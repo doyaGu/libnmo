@@ -478,11 +478,78 @@ static void make_other_scene(engine_fixture_t *f, const nmo_object_id_t *ids, si
 static const eng_scene_member_t *scene_member(const engine_fixture_t *f, nmo_object_id_t scene,
                                                nmo_object_id_t object)
 {
-    for (size_t i = 0; i < f->engine->inactive_scenes.count; i++) {
-        const eng_inactive_scene_t *entry = &f->engine->inactive_scenes.data[i];
-        if (entry->id == scene) return eng_find_scene_member(entry, object);
-    }
-    return NULL;
+    const eng_scene_t *entry = eng_scene_by_id(f->engine, scene);
+    return entry != NULL ? eng_find_scene_member(entry, object) : NULL;
+}
+
+TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_values)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t level_owner = f.owner_id;
+    nmo_object_id_t level_script = fixture_add_script(&f, "Level driver", &f.script_in);
+    nmo_object_id_t level_in = f.script_in;
+    nmo_object_id_t actor = fixture_create(&f, NMO_CID_3DENTITY, "Shared actor");
+    nmo_object_id_t other_owner = fixture_create(&f, NMO_CID_3DENTITY, "Secondary owner");
+    f.owner_id = other_owner;
+    f.script_id = fixture_add_script(&f, "Secondary script", &f.script_in);
+    place(&f, actor, 1, 0);
+    nmo_chunk_t *level_ic = NULL, *secondary_ic = NULL;
+    save_entity_ic(&f, actor, 3, 0, true, &level_ic);
+    save_entity_ic(&f, actor, 8, 0, true, &secondary_ic);
+    const nmo_object_id_t level_ids[] = {level_owner, level_script, actor};
+    nmo_chunk_t *level_ics[] = {NULL, NULL, level_ic};
+    const uint32_t flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+    install_scene_with_flags(&f, level_ids, level_ics, 3, NULL, flags);
+    const nmo_object_id_t secondary_ids[] = {other_owner, f.script_id, actor};
+    nmo_object_id_t secondary = 0;
+    make_other_scene(&f, secondary_ids, 3, flags, secondary_ic, &secondary);
+    fixture_begin_edit(&f);
+    nmo_guid_t launch_guid = NMO_GUID(0x188d6d43, 0x169613dd);
+    nmo_object_id_t launch = fixture_block_in(&f, level_script, launch_guid, "Switch");
+    nmo_object_id_t current = fixture_block(&f, NMO_GUID(0x00dc125f, 0x592b00a8), "Current");
+    ASSERT_TRUE(launch != 0 && current != 0);
+    fixture_link_in(&f, level_script, level_in, BLOCK_IN(&f, launch, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, launch, 0), (int32_t)secondary);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, current, 0), 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+
+    float world[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, actor, world));
+    ASSERT_FLOAT_EQ(3, world[12], 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, eng_current_scene_id(f.engine));
+    ASSERT_EQ(0u, runs(&f, current));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    nmo_object_id_t reported = 0;
+    read_value(&f, BLOCK_POUT(&f, current, 0), &reported, sizeof(reported));
+    ASSERT_EQ(secondary, reported);
+    ASSERT_FALSE(eng_in_scene(f.engine, level_owner));
+    ASSERT_TRUE(eng_in_scene(f.engine, other_owner));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, actor, world));
+    ASSERT_FLOAT_EQ(8, world[12], 0);
+
+    world[12] = 12;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, actor, world, true));
+    eng_save_ic(f.engine, actor);
+    world[12] = 99;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, actor, world, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_EQ(secondary, eng_current_scene_id(f.engine));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, actor, world));
+    ASSERT_FLOAT_EQ(12, world[12], 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    eng_request_scene(f.engine, 0, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(0u, eng_current_scene_id(f.engine));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, actor, world));
+    ASSERT_FLOAT_EQ(3, world[12], 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(secondary, eng_current_scene_id(f.engine));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, actor, world));
+    ASSERT_FLOAT_EQ(12, world[12], 0);
+    fixture_end(&f);
 }
 
 TEST(engine_scene, transfer_preserves_independent_scene_descriptors)
@@ -527,8 +594,8 @@ TEST(engine_scene, transfer_preserves_independent_scene_descriptors)
         ASSERT_EQ(expected, b->flags);
         ASSERT_NULL(a->file_ic);
         ASSERT_NULL(b->file_ic);
-        ASSERT_EQ(inherit != 0, a->behavior_ic != NULL);
-        ASSERT_EQ(inherit != 0, b->behavior_ic != NULL);
+        ASSERT_EQ(inherit != 0, eng_has_scene_ic(eng_scene_by_id(f.engine, shared), f.script_id));
+        ASSERT_EQ(inherit != 0, eng_has_scene_ic(eng_scene_by_id(f.engine, joined), f.script_id));
         ASSERT_EQ(old_flags, c->flags);
         ASSERT_NOT_NULL(c->file_ic);
 
@@ -543,7 +610,7 @@ TEST(engine_scene, transfer_preserves_independent_scene_descriptors)
                 ASSERT_NOT_NULL(copied);
                 ASSERT_EQ(old_flags, copied->flags);
                 ASSERT_NULL(copied->file_ic);
-                ASSERT_NULL(copied->behavior_ic);
+                ASSERT_FALSE(eng_has_scene_ic(eng_scene_by_id(f.engine, unrelated), copy));
                 ASSERT_FALSE(nmo_engine_parent_script_is_active(f.engine, copy));
             } else {
                 ASSERT_NULL(copied);
@@ -593,8 +660,7 @@ TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_remov
 
     ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, outside));
     ASSERT_FALSE(eng_in_scene(f.engine, f.script_id));
-    int32_t saved = eng_map_get(&f.engine->ics.map, f.script_id);
-    ASSERT_TRUE(saved < 0 || f.engine->ics.list.data[saved].id == 0);
+    ASSERT_FALSE(eng_has_scene_ic(eng_current_scene(f.engine), f.script_id));
     fixture_end(&f);
 }
 
@@ -1051,6 +1117,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
     REGISTER_TEST(engine_scene, transfer_preserves_independent_scene_descriptors);
+    REGISTER_TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_values);
     REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);
     REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);
     REGISTER_TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts);

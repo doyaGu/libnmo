@@ -52,25 +52,28 @@ typedef struct eng_ic {
     int32_t visibility; /* CK_OBJECT_VISIBLE and HIERACHICALHIDE, which CKObject::Load restores */
 } eng_ic_t;
 
-/* The initial conditions of the level scene's objects */
+/* A scene's initial conditions, independent of Save State handles. */
 typedef struct eng_ics {
     ENG_VEC(eng_ic_t) list;
     eng_map_t map; /* object -> index in list */
-    /* Save State's states (CKSaveObjectState), a parameter holding one's number from 1 */
-    ENG_VEC(eng_ic_t) states;
 } eng_ics_t;
 
 typedef struct eng_scene_member {
     nmo_object_id_t id;
     uint32_t flags;
     const struct nmo_chunk *file_ic; /* owned by the scene's source module */
-    struct eng_behavior_snapshot *behavior_ic;
 } eng_scene_member_t;
 
-typedef struct eng_inactive_scene {
+typedef struct eng_scene {
     nmo_object_id_t id;
     ENG_VEC(eng_scene_member_t) members;
-} eng_inactive_scene_t;
+    eng_map_t objects;
+    eng_ics_t ics;
+    uint32_t environment_settings, background_color, ambient_color, fog_color;
+    int32_t fog_mode;
+    float fog_start, fog_end, fog_density;
+    nmo_object_id_t background_texture, starting_camera;
+} eng_scene_t;
 
 #define ENG_DEPENDENCY_CLASSES 128
 /* A CKDependencies: flags and each class's dependency mask. */
@@ -106,24 +109,36 @@ void eng_scene_script_stopped(nmo_engine_t *engine, int32_t node);
 void eng_add_to_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 /* AddScript's AddToSelfScenes, including noncurrent scenes. */
 bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
-bool eng_copy_script_scene(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* CKLevel::SetNextActiveScene of the level scene: CKScene::Init with these
    CK_SCENEOBJECTACTIVITY_FLAGS and CK_SCENEOBJECTRESET_FLAGS at the next frame's start */
 void eng_launch_level_scene(nmo_engine_t *engine, int32_t activity, int32_t reset);
-void eng_reset_level_scene(nmo_engine_t *engine);
+void eng_request_scene(nmo_engine_t *engine, nmo_object_id_t scene, int32_t activity, int32_t reset);
+void eng_reset_current_scene(nmo_engine_t *engine);
 void eng_activate_level_scripts(nmo_engine_t *engine);
 /* CKScene::RemoveObjectFromScene of the level scene */
 void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags);
 
-/* core/scene_membership.c: scene descriptors that do not drive execution. */
+/* core/scene_membership.c */
 struct eng_range;
+struct eng_module;
+struct nmo_scene_state;
 nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const struct eng_range *range);
-const eng_scene_member_t *eng_find_scene_member(const eng_inactive_scene_t *scene, nmo_object_id_t id);
-bool eng_inherit_inactive_scenes(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
-bool eng_copy_inactive_script_scenes(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
-void eng_remove_inactive_scene_memberships(nmo_engine_t *engine, nmo_object_id_t id,
-                                            nmo_object_id_t owner);
+eng_scene_t *eng_scene_by_id(nmo_engine_t *engine, nmo_object_id_t id);
+eng_scene_t *eng_current_scene(nmo_engine_t *engine);
+nmo_object_id_t eng_current_scene_id(const nmo_engine_t *engine);
+eng_scene_member_t *eng_find_scene_member(const eng_scene_t *scene, nmo_object_id_t id);
+nmo_status_t eng_scene_import(eng_scene_t *scene, const struct nmo_scene_state *state,
+                              const struct eng_module *module, bool file_ids);
+nmo_status_t eng_scene_prepare_ics(nmo_engine_t *engine, eng_scene_t *scene);
+void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene);
+bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags);
+bool eng_scene_contains(const eng_scene_t *scene, nmo_object_id_t id);
+void eng_scene_remove(eng_scene_t *scene, nmo_object_id_t id);
+bool eng_copy_related_script_scenes(nmo_engine_t *engine, nmo_object_id_t original,
+                                    nmo_object_id_t copy, bool include_additional);
+void eng_remove_scene_memberships(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t owner);
+void eng_free_scene(eng_scene_t *scene);
 void eng_free_scene_memberships(nmo_engine_t *engine);
 /* CKBeObject::RemoveScript from its owner, then AddScript to `owner`: the script and its
    sub-behaviors are the owner's. False for unknown/duplicate/incompatible objects or
@@ -133,20 +148,23 @@ void eng_retire_behavior(nmo_engine_t *engine, int32_t node);
 int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner);
 
 /* core/scene.c */
-struct eng_behavior_snapshot *eng_capture_behavior(nmo_engine_t *engine, int32_t index);
-void eng_release_behavior_snapshot(struct eng_behavior_snapshot *snapshot);
 /* CKScene::SetObjectInitialValue: what the engine models of the object */
 void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id);
-void eng_remove_ic(nmo_engine_t *engine, nmo_object_id_t id);
+bool eng_capture_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id);
+bool eng_has_scene_ic(const eng_scene_t *scene, nmo_object_id_t id);
+void eng_remove_ic(eng_ics_t *ics, nmo_object_id_t id);
 /* Decode the object's non-file initial value without changing the document. */
-nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, struct nmo_chunk *chunk);
-/* CKReadObjectState of the object's initial value in the level scene, when it is in it and has one */
+nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_id_t id,
+                               const struct nmo_chunk *chunk);
+nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, const struct nmo_chunk *chunk);
+/* CKReadObjectState of the object's initial value in the current scene. */
 void eng_restore_ic(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKSaveObjectState into state `handle` (from 1; 0 for a new one); its number, 0 without memory */
 uint32_t eng_save_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handle);
 /* CKReadObjectState of state `handle` onto object `id`; false for no such state */
 bool eng_read_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handle);
-void eng_free_ics(nmo_engine_t *engine);
+void eng_free_ics(eng_ics_t *ics);
+void eng_free_saved_states(nmo_engine_t *engine);
 
 /* core/module.c */
 /* Count `id` among the dynamic objects (CK_OBJECTCREATION_DYNAMIC) */

@@ -832,6 +832,58 @@ static void set_input(CKContext *c, CKParameterIn *pin, CKDWORD value) {
     auto *local = c->CreateCKParameterLocal(const_cast<char *>("Value"), pin->GetGUID());
     require(local && local->SetValue(&value) == CK_OK && pin->SetDirectSource(local) == CK_OK, "input value");
 }
+extern CKERROR CreateLaunchSceneProto(CKBehaviorPrototype **);
+static void secondary_scene_launch(CKContext *c) {
+    auto x = scene(c);
+    auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
+    auto *otherOwner = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *other = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE));
+    require(actor && otherOwner && other && x.level->AddObject(actor) == CK_OK &&
+            x.level->AddScene(other) == CK_OK, "scene objects");
+    auto *script = block(c); script->SetType(CKBEHAVIORTYPE_SCRIPT);
+    other->AddObject(otherOwner);
+    require(otherOwner->AddScript(script) == CK_OK && script->IsInScene(other), "secondary script");
+    other->AddObject(actor);
+    auto save = [&](CKScene *s, float px) {
+        VxVector pos(px, 0, 0);
+        actor->SetPosition(&pos);
+        require(s->SetObjectInitialValue(actor, CKSaveObjectState(actor)), "save scene IC");
+    };
+    auto position = [&] { VxVector pos; actor->GetPosition(&pos); return pos.x; };
+    save(x.scene, 3);
+    save(other, 8);
+    require(c->Reset() == CK_OK && c->Play() == CK_OK && position() == 3, "initial Level scene");
+
+    CKBehaviorPrototype *prototype = nullptr;
+    require(CreateLaunchSceneProto(&prototype) == CK_OK && prototype, "launch prototype");
+    auto *launch = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(launch && launch->InitFromPrototype(prototype) == CK_OK, "launch behavior");
+    delete prototype;
+    set_input(c, launch->GetInputParameter(0), other->GetID());
+    set_input(c, launch->GetInputParameter(1), CK_SCENEOBJECTACTIVITY_SCENEDEFAULT);
+    set_input(c, launch->GetInputParameter(2), CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    launch->ActivateInput(0);
+    require(launch->Execute(0) == CKBR_OK && c->GetCurrentScene() == x.scene &&
+            position() == 3 && calls[script->GetID()] == 0, "launch only queues the transition");
+    require(c->Process() == CK_OK && c->GetCurrentScene() == other &&
+            position() == 8 && calls[script->GetID()] == 1, "next frame restores and runs secondary scene");
+
+    save(other, 12);
+    VxVector edited(99, 0, 0);
+    actor->SetPosition(&edited);
+    require(c->Reset() == CK_OK && c->GetCurrentScene() == other && position() == 12,
+            "Reset restores current scene without switching");
+    require(c->Play() == CK_OK, "resume after Reset");
+    set_input(c, launch->GetInputParameter(0), 0);
+    launch->ActivateInput(0);
+    require(launch->Execute(0) == CKBR_OK && c->Process() == CK_OK &&
+            c->GetCurrentScene() == x.scene && position() == 3, "empty target goes back to Level");
+    set_input(c, launch->GetInputParameter(0), other->GetID());
+    launch->ActivateInput(0);
+    require(launch->Execute(0) == CKBR_OK && c->Process() == CK_OK &&
+            c->GetCurrentScene() == other && position() == 12, "secondary scene kept its own runtime IC");
+}
+
 static void attach_copy_options(CKContext *c) {
     auto x = scene(c); bool valid = true;
     for (unsigned mode = 0; mode < 9; ++mode) {
@@ -903,6 +955,7 @@ int main() {
         {"nested_group_message", nested_group_message},
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
         {"independent_scene_transfer", independent_scene_transfer},
+        {"secondary_scene_launch", secondary_scene_launch},
         {"manager_lifecycle", manager_lifecycle},
         {"lod_lifecycle", lod_lifecycle},
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},

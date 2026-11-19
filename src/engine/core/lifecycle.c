@@ -125,7 +125,7 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
     engine->reset_pending = true;
     eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
     eng_reset_level_objects(engine);
-    eng_reset_level_scene(engine);
+    eng_reset_current_scene(engine);
     eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
     engine->resetting = false;
     return NMO_OK;
