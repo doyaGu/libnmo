@@ -15,6 +15,9 @@
 
 #define GUID_RESTORE_IC NMO_GUID(0x766e4e44, 0x4fac6d52)
 
+static void make_other_scene(engine_fixture_t *f, const nmo_object_id_t *ids, size_t count,
+                             uint32_t flags, nmo_chunk_t *ic, nmo_object_id_t *out);
+
 static void place(engine_fixture_t *f, nmo_object_id_t id, float x, nmo_object_id_t parent)
 {
     nmo_3dentity_state_t *state = fixture_state(f, id);
@@ -305,6 +308,113 @@ TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices)
     ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
     ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sound_id));
     fixture_end(&f);
+}
+
+typedef struct manager_registration_log {
+    char events[24];
+    size_t count;
+    nmo_object_id_t owner, secondary;
+} manager_registration_log_t;
+
+static manager_registration_log_t registration_log;
+
+static void manager_registration_event(char event)
+{
+    ASSERT_TRUE(registration_log.count + 1 < sizeof(registration_log.events));
+    registration_log.events[registration_log.count++] = event;
+}
+
+static void manager_init(nmo_engine_t *engine, void *state)
+{
+    ASSERT_EQ(0, *(int *)state);
+    ASSERT_NOT_NULL(eng_find_object(engine, registration_log.owner));
+    *(int *)state = 3;
+    manager_registration_event('I');
+}
+
+static void manager_init_late(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    ASSERT_TRUE(nmo_engine_is_playing(engine));
+    manager_registration_event('J');
+}
+
+static void manager_post_reset(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    (void)state;
+    manager_registration_event('R');
+}
+
+static void manager_pre_launch(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    ASSERT_EQ(engine->scene_transition.previous, eng_current_scene_id(engine));
+    manager_registration_event(engine->scene_transition.next == registration_log.secondary ? 'p' : 'P');
+}
+
+static void manager_post_launch(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    ASSERT_EQ(engine->scene_transition.next, eng_current_scene_id(engine));
+    manager_registration_event(engine->scene_transition.next == registration_log.secondary ? 'q' : 'Q');
+}
+
+static void manager_end(nmo_engine_t *engine, void *state)
+{
+    ASSERT_EQ(3, *(int *)state);
+    ASSERT_NULL(nmo_engine_object_name(engine, registration_log.owner));
+    manager_registration_event('a');
+}
+
+static void manager_end_late(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    (void)state;
+    manager_registration_event('b');
+}
+
+static void manager_destroy(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    ASSERT_EQ(3, *(int *)state);
+    manager_registration_event('d');
+}
+
+TEST(engine_scene, managers_initialize_and_end_around_scene_launch_phases)
+{
+    static const eng_manager_desc_t observer = {
+        .name = "Observer", .state_size = sizeof(int), .init = manager_init,
+        .post_reset = manager_post_reset, .pre_launch_scene = manager_pre_launch,
+        .post_launch_scene = manager_post_launch, .end = manager_end, .destroy = manager_destroy,
+    };
+    static const eng_manager_desc_t late = {
+        .name = "Late observer", .init = manager_init_late, .end = manager_end_late,
+        .lifecycle_priority = {[ENG_MANAGER_END] = 10},
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    registration_log = (manager_registration_log_t){.owner = f.owner_id};
+    make_other_scene(&f, ids, 2, 0, NULL, &registration_log.secondary);
+    fixture_commit(&f, NULL);
+    void *state = NULL, *again = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &observer, &state));
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &observer, &again));
+    ASSERT_TRUE(state == again);
+    ASSERT_EQ(1u, registration_log.count);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &late, NULL));
+    eng_request_scene(f.engine, registration_log.secondary, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                      CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    fixture_end(&f);
+    ASSERT_EQ(13u, registration_log.count);
+    ASSERT_EQ(0, strcmp(registration_log.events, "IRPQJpqRpqbad"));
 }
 
 TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation)
@@ -1213,13 +1323,13 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
     int32_t value = 0;
     read_value(&f, local, &value, sizeof(value));
     ASSERT_EQ(saved, value);
-    ASSERT_EQ(1u, reads);
+    ASSERT_EQ(2u, reads); /* Reset and the subsequent forced launch each restore the saved state. */
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &live, sizeof(live)));
     eng_launch_level_scene(f.engine, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     read_value(&f, local, &value, sizeof(value));
     ASSERT_EQ(saved, value);
-    ASSERT_EQ(2u, reads);
+    ASSERT_EQ(3u, reads);
     fixture_end(&f);
     remove(path);
 }
@@ -1229,6 +1339,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
     REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
     REGISTER_TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices);
+    REGISTER_TEST(engine_scene, managers_initialize_and_end_around_scene_launch_phases);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);

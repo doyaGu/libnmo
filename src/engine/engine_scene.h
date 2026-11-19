@@ -114,7 +114,7 @@ bool eng_inherit_script_scene(nmo_engine_t *engine, nmo_object_id_t script, nmo_
 void eng_launch_level_scene(nmo_engine_t *engine, int32_t activity, int32_t reset);
 void eng_request_scene(nmo_engine_t *engine, nmo_object_id_t scene, int32_t activity, int32_t reset);
 void eng_reset_current_scene(nmo_engine_t *engine);
-void eng_activate_level_scripts(nmo_engine_t *engine);
+nmo_status_t eng_activate_level_scripts(nmo_engine_t *engine);
 /* CKScene::RemoveObjectFromScene of the level scene */
 void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags);

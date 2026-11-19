@@ -445,7 +445,7 @@ size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_
 
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (eng_map_get(&engine->destroyed, id) >= 0) return NULL;
+    if (engine->ending || eng_map_get(&engine->destroyed, id) >= 0) return NULL;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
     return module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
@@ -453,7 +453,7 @@ nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
 
 nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, uint32_t class_id)
 {
-    for (size_t m = 0; engine != NULL && name != NULL && m < engine->modules.count; m++) {
+    for (size_t m = 0; engine != NULL && !engine->ending && name != NULL && m < engine->modules.count; m++) {
         const eng_module_t *module = &engine->modules.data[m];
         size_t count = 0;
         nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);

@@ -237,9 +237,11 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
 
 void nmo_engine_destroy(nmo_engine_t *engine)
 {
-    if (engine == NULL) {
+    if (engine == NULL || engine->ending) {
         return;
     }
+    engine->ending = true;
+    eng_managers_lifecycle(engine, ENG_MANAGER_END);
     for (size_t i = 0; i < engine->params.count; i++) {
         free(engine->params.data[i].data);
     }

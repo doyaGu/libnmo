@@ -11,6 +11,7 @@
 #endif
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -475,6 +476,13 @@ static void behavior_read_state(CKContext *c) {
     require(log.reads == 1 && log.beforeGraph == 9 && log.blockValue == 9, "child callback before graph locals");
     graphLocal->GetValue(&value); require(value == 3, "graph local restored");
     blockLocal->GetValue(&value); require(value == 9, "block local unchanged");
+    auto x = scene(c);
+    root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    require(x.owner->AddScript(root) == CK_OK && x.scene->SetObjectInitialValue(root, CKSaveObjectState(root)),
+            "store script IC");
+    log.reads = 0;
+    require(c->Reset() == CK_OK && log.reads == 1, "Reset restores the script IC once");
+    require(c->Play() == CK_OK && log.reads == 2, "Play force-replays the script IC");
     child->SetCallbackFunction(nullptr);
 }
 static void deleted_child(CKContext *c) {
@@ -741,6 +749,77 @@ static void lod_lifecycle(CKContext *c) {
             "post-reset disables LOD");
     require(c->Play() == CK_OK && callback_present() && lod->GetGlobalLODFactor() == 1.0f,
             "play after reset applies defaults");
+}
+
+struct RegistrationLog {
+    CK_ID owner, secondary;
+    std::string events;
+    bool endSawNoObject = false;
+};
+class RegistrationManager : public CKBaseManager {
+public:
+    RegistrationManager(CKContext *c, RegistrationLog &log, bool late)
+        : CKBaseManager(c, CKGUID(0x63a49f22, late ? 1 : 2), const_cast<char *>("Registration Probe")),
+          context(c), log(log), late(late) {
+        require(c->RegisterNewManager(this) == CK_OK, "register lifecycle observer");
+    }
+    ~RegistrationManager() override {
+        if (!late) log.events += 'd';
+    }
+    CKDWORD GetValidFunctionsMask() override {
+        CKDWORD common = CKMANAGER_FUNC_OnCKInit | CKMANAGER_FUNC_OnCKEnd;
+        return late ? common : common | CKMANAGER_FUNC_OnCKPostReset |
+            CKMANAGER_FUNC_PreLaunchScene | CKMANAGER_FUNC_PostLaunchScene;
+    }
+    int GetFunctionPriority(CKMANAGER_FUNCTIONS phase) override {
+        return phase == CKMANAGER_FUNC_OnCKEnd && late ? 10 : 0;
+    }
+    CKERROR OnCKInit() override {
+        log.events += late ? 'J' : 'I';
+        return CK_OK;
+    }
+    CKERROR OnCKEnd() override {
+        if (!late) log.endSawNoObject = !context->GetObject(log.owner);
+        log.events += late ? 'b' : 'a';
+        return CK_OK;
+    }
+    CKERROR OnCKPostReset() override { log.events += 'R'; return CK_OK; }
+    CKERROR PreLaunchScene(CKScene *old, CKScene *next) override {
+        require(old == context->GetCurrentScene(), "prelaunch still sees previous scene");
+        log.events += next->GetID() == log.secondary ? 'p' : 'P';
+        return CK_OK;
+    }
+    CKERROR PostLaunchScene(CKScene *, CKScene *next) override {
+        require(next == context->GetCurrentScene(), "postlaunch sees new scene");
+        log.events += next->GetID() == log.secondary ? 'q' : 'Q';
+        return CK_OK;
+    }
+private:
+    CKContext *context;
+    RegistrationLog &log;
+    bool late;
+};
+
+static void manager_registration_lifecycle(CKContext *) {
+    RegistrationLog log{};
+    CKContext *c = nullptr;
+    require(CKCreateContext(&c, nullptr, 0, 0) == CK_OK, "secondary context");
+    auto close = [](CKContext *context) { CKCloseContext(context); };
+    std::unique_ptr<CKContext, decltype(close)> guard(c, close);
+    auto x = scene(c);
+    auto *other = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE));
+    require(other && x.level->AddScene(other) == CK_OK, "registration probe scene");
+    log.owner = x.owner->GetID();
+    log.secondary = other->GetID();
+    new RegistrationManager(c, log, false);
+    require(log.events == "I", "init during registration");
+    require(c->Reset() == CK_OK && c->Play() == CK_OK, "start context");
+    new RegistrationManager(c, log, true);
+    require(x.level->SetNextActiveScene(other, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                                        CK_SCENEOBJECTRESET_SCENEDEFAULT) == CK_OK, "queue scene");
+    require(c->Process() == CK_OK && c->Reset() == CK_OK && c->Play() == CK_OK, "launch and replay scene");
+    guard.reset();
+    require(log.events == "IRPQJpqRpqbad" && log.endSawNoObject, "manager init, launch and end order");
 }
 
 #ifdef NMO_PROBE_SDL_SOUND
@@ -1092,6 +1171,7 @@ int main() {
         {"secondary_scene_launch", secondary_scene_launch},
         {"manager_lifecycle", manager_lifecycle},
         {"lod_lifecycle", lod_lifecycle},
+        {"manager_registration_lifecycle", manager_registration_lifecycle},
 #ifdef NMO_PROBE_SDL_SOUND
         {"sound_lifecycle", sound_lifecycle},
 #endif

@@ -77,7 +77,10 @@ nmo_status_t nmo_engine_play(nmo_engine_t *engine)
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!engine->started || engine->resetting) return NMO_ERR_INVALID_STATE;
     if (!engine->playing) {
-        if (engine->reset_pending) eng_activate_level_scripts(engine);
+        if (engine->reset_pending) {
+            nmo_status_t status = eng_activate_level_scripts(engine);
+            if (status != NMO_OK) return status;
+        }
         engine->playing = true;
         eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
         engine->reset_pending = false;

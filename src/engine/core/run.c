@@ -93,7 +93,6 @@ static nmo_status_t eng_load_level_scene(nmo_engine_t *engine)
         return status;
     }
     engine->has_level_scene = true;
-    eng_scene_apply_environment(engine, &engine->level_scene);
     return NMO_OK;
 }
 
@@ -117,6 +116,7 @@ static void eng_list_object(nmo_engine_t *engine, int32_t object)
 }
 
 static void eng_warn_new_scene(nmo_engine_t *engine);
+static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine);
 
 nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode)
 {
@@ -151,6 +151,17 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
         return scene_status;
     }
     eng_scene_t *scene = &engine->level_scene;
+    eng_reset_current_scene(engine);
+    eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
+    if (engine->has_level_scene) {
+        engine->scene_transition.next = scene->id;
+        eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
+        eng_scene_apply_environment(engine, scene);
+    }
+    for (size_t i = 0; i < engine->listed.count; i++) {
+        engine->objects.data[engine->listed.data[i]].listed = false;
+    }
+    engine->listed.count = 0;
     for (size_t i = 0; i < scene->members.count; i++) eng_restore_ic(engine, scene->members.data[i].id);
     bool has_scene = mode == NMO_ENGINE_START_SCENE_DEFAULT && engine->has_level_scene;
     for (size_t i = 0; i < engine->entities.count; i++) {
@@ -205,7 +216,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     }
     eng_sort_listed(engine);
     eng_warn_new_scene(engine);
-    eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
+    if (engine->has_level_scene) eng_managers_lifecycle(engine, ENG_MANAGER_POST_LAUNCH_SCENE);
     engine->playing = true;
     eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
     engine->reset_pending = false;
@@ -280,17 +291,22 @@ void eng_reset_current_scene(nmo_engine_t *engine)
     eng_sort_listed(engine);
 }
 
-void eng_activate_level_scripts(nmo_engine_t *engine)
+nmo_status_t eng_activate_level_scripts(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->objects.count; ++i) {
         const eng_object_t *owner = &engine->objects.data[i];
-        if (owner->destroyed || !eng_in_scene(engine, owner->id)) continue;
+        if (owner->destroyed) continue;
+        if (owner->id != engine->level_id && !eng_scene_contains(&engine->level_scene, owner->id) &&
+            eng_object_class(engine, owner->id) != NMO_CID_SCENE) continue;
         for (uint32_t s = 0; s < owner->script_count; ++s) {
             int32_t script = *eng_index(engine, owner->first_script + s);
             if ((engine->nodes.data[script].flags & CKBEHAVIOR_SCRIPT) != 0)
                 eng_behavior_activate(engine, script, true, true);
         }
     }
+    eng_queue_scene(engine, eng_current_scene_id(engine),
+                    CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_RESET);
+    return eng_launch_pending_scene(engine);
 }
 
 /*
@@ -319,6 +335,11 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
 
     int32_t activity = engine->scene_launch_activity;
     int32_t reset_mode = engine->scene_launch_reset;
+    engine->scene_transition.previous = eng_current_scene_id(engine);
+    engine->scene_transition.next = scene->id;
+    eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
+    scene = eng_scene_by_id(engine, engine->scene_transition.next);
+    if (scene == NULL) return NMO_OK;
     bool switching = scene != eng_current_scene(engine);
     engine->current_scene = scene == &engine->level_scene ? 0 : scene->id;
     for (size_t k = 0; k < engine->listed.count; k++) {
@@ -387,6 +408,7 @@ static nmo_status_t eng_launch_pending_scene(nmo_engine_t *engine)
     }
     eng_sort_listed(engine);
     eng_warn_new_scene(engine);
+    eng_managers_lifecycle(engine, ENG_MANAGER_POST_LAUNCH_SCENE);
     return NMO_OK;
 }
 

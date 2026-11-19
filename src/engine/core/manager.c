@@ -13,6 +13,7 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
     if (engine == NULL || desc == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    if (engine->ending) return NMO_ERR_INVALID_STATE;
     void *state = eng_manager_state(engine, desc);
     if (state == NULL) {
         for (size_t i = 0; i < engine->managers.count; i++) {
@@ -36,6 +37,7 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
         }
         manager->desc = desc;
         manager->state = state;
+        if (desc->init != NULL) desc->init(engine, state);
     }
     if (out_state != NULL) {
         *out_state = state;
@@ -71,6 +73,9 @@ static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_man
     case ENG_MANAGER_POST_RESET: return desc->post_reset;
     case ENG_MANAGER_PAUSE: return desc->pause;
     case ENG_MANAGER_PLAY: return desc->play;
+    case ENG_MANAGER_PRE_LAUNCH_SCENE: return desc->pre_launch_scene;
+    case ENG_MANAGER_POST_LAUNCH_SCENE: return desc->post_launch_scene;
+    case ENG_MANAGER_END: return desc->end;
     default: return NULL;
     }
 }

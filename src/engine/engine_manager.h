@@ -37,6 +37,9 @@ typedef enum eng_manager_phase {
     ENG_MANAGER_POST_RESET,
     ENG_MANAGER_PAUSE,
     ENG_MANAGER_PLAY,
+    ENG_MANAGER_PRE_LAUNCH_SCENE,
+    ENG_MANAGER_POST_LAUNCH_SCENE,
+    ENG_MANAGER_END,
     ENG_MANAGER_PHASE_COUNT
 } eng_manager_phase_t;
 
@@ -45,6 +48,8 @@ typedef void (*eng_manager_hook_t)(nmo_engine_t *engine, void *state);
 typedef struct eng_manager_desc {
     const char *name;
     size_t state_size; /* the zeroed state the engine keeps for it */
+    eng_manager_hook_t init; /* OnCKInit after registration */
+    eng_manager_hook_t end;  /* OnCKEnd before manager state is destroyed */
     /* The engine is destroyed: free what the state holds (not the state) */
     void (*destroy)(nmo_engine_t *engine, void *state);
     /* Before the behaviors of a frame run (CKBaseManager::PreProcess) */
@@ -59,6 +64,9 @@ typedef struct eng_manager_desc {
     eng_manager_hook_t post_reset;
     eng_manager_hook_t pause;
     eng_manager_hook_t play;
+    /* Active during a scene transition. engine->scene_transition supplies both IDs. */
+    eng_manager_hook_t pre_launch_scene;
+    eng_manager_hook_t post_launch_scene;
     /* CKBaseManager::GetFunctionPriority for each lifecycle hook. Higher runs first. */
     int lifecycle_priority[ENG_MANAGER_PHASE_COUNT];
     /* The font manager's (CKFontManager::GetFont(font)->m_FontCoordinates): font `font`'s 256

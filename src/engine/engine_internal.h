@@ -80,6 +80,9 @@ struct nmo_engine {
     bool scene_launch;
     nmo_object_id_t scene_launch_id;
     int32_t scene_launch_activity, scene_launch_reset;
+    struct {
+        nmo_object_id_t previous, next;
+    } scene_transition;
     ENG_VEC(eng_ic_t) saved_states;
     eng_dynamic_t dynamic;
 
@@ -87,6 +90,7 @@ struct nmo_engine {
     bool playing;
     bool reset_pending;
     bool resetting;
+    bool ending;
     bool failed;
     nmo_engine_event_t failure;
     uint64_t frame;
