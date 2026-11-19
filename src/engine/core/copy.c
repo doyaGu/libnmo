@@ -670,44 +670,47 @@ static void copy_entity(nmo_engine_t *engine, const copy_set_t *set, const nmo_o
     eng_entity_set_world_matrix(engine, to, &world, true);
 }
 
-/*
- * CKBehaviorLink::Copy: each copied link's delay as its original's, waiting
- * in its graph's delayed list when the original was.
- */
-static void copy_links(nmo_engine_t *engine, const copy_set_t *set, const nmo_object_id_t *copies,
-                       size_t first_link)
+/* CKBehaviorLink::Copy copies the countdown but clears IN_DELAYED_LIST.
+ * BehaviorGraphData copies its queue separately, in order, including duplicates. */
+static nmo_status_t copy_links(nmo_engine_t *engine, const copy_set_t *set,
+                               const nmo_object_id_t *copies, size_t first_link)
 {
-    eng_map_t originals;
-    memset(&originals, 0, sizeof(originals));
-    for (size_t l = 0; l < first_link; l++) {
-        if (copy_of(set, copies, engine->links.data[l].id) != 0 &&
-            !eng_map_put(&originals, engine->links.data[l].id, (int32_t)l)) {
-            break;
-        }
+    if (first_link == engine->links.count) return NMO_OK;
+    eng_map_t links = {0};
+    nmo_status_t status = NMO_OK;
+    for (size_t i = first_link; i < engine->links.count; i++) {
+        if (eng_map_put(&links, engine->links.data[i].id, (int32_t)i)) continue;
+        status = NMO_ERR_NOMEM;
+        goto done;
     }
     for (size_t l = 0; l < first_link; l++) {
         const eng_link_t *original = &engine->links.data[l];
         nmo_object_id_t copy_id = copy_of(set, copies, original->id);
-        if (copy_id == 0) {
-            continue;
-        }
-        for (size_t c = first_link; c < engine->links.count; c++) {
-            eng_link_t *copy = &engine->links.data[c];
-            if (copy->id != copy_id) {
-                continue;
-            }
-            copy->delay = original->delay;
-            if (original->in_delayed_list && copy->graph >= 0) {
-                eng_node_t *graph = &engine->nodes.data[copy->graph];
-                if (graph->delayed_count < graph->link_count) {
-                    copy->in_delayed_list = true;
-                    engine->indexes.data[graph->first_delayed + graph->delayed_count++] = (int32_t)c;
-                }
-            }
-            break;
+        int32_t copied = eng_map_get(&links, copy_id);
+        if (copied >= 0) {
+            engine->links.data[copied].delay = original->delay;
+            engine->links.data[copied].in_delayed_list = false;
         }
     }
-    free(originals.slots);
+    for (size_t i = 0; i < set->ids.count; i++) {
+        int32_t from = eng_map_get(&engine->node_map, set->ids.data[i]);
+        int32_t to = eng_map_get(&engine->node_map, copies[i]);
+        if (from < 0 || to < 0) continue;
+        const eng_node_t *original = &engine->nodes.data[from];
+        eng_node_t *graph = &engine->nodes.data[to];
+        for (uint32_t q = 0; q < original->delayed_count; q++) {
+            int32_t pending = *eng_index(engine, original->first_delayed + q);
+            nmo_object_id_t id = engine->links.data[pending].id;
+            int32_t copied = eng_map_get(&links, copy_of(set, copies, id));
+            if (copied >= 0 && !eng_append_delayed_link(engine, graph, copied)) {
+                status = NMO_ERR_NOMEM;
+                goto done;
+            }
+        }
+    }
+done:
+    free(links.slots);
+    return status;
 }
 
 /* Whether a script is active in the scene: running, or to run from the next frame. */
@@ -959,7 +962,8 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
     }
     /* Target setters update entity flags after the copied entity state is in place. */
     for (size_t i = 0; i < n; i++) eng_copy_camera_target(engine,set.ids.data[i],copies[i],set.ids.data,copies,n);
-    copy_links(engine, &set, copies, first_link);
+    status = copy_links(engine, &set, copies, first_link);
+    if (status != NMO_OK) goto done;
 
     /* CKBehavior::RemapDependencies sends ATTACH to owned building blocks
      * after remapping their references. The callback cannot veto the copy. */

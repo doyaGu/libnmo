@@ -120,7 +120,7 @@ typedef struct eng_node {
     uint32_t first_link, link_count;       /* links of the graph */
 
     /* Graph run state; the storage is in engine->indexes. */
-    uint32_t first_delayed, delayed_count; /* links waiting (BehaviorGraphData::m_Links) */
+    uint32_t first_delayed, delayed_count, delayed_capacity; /* BehaviorGraphData::m_Links */
     uint32_t first_stack, stack_count;     /* sub-behaviors to execute this frame */
     bool in_stack;                         /* CKBEHAVIOR_RESERVED0 */
 
@@ -239,6 +239,7 @@ bool eng_curve_value(const nmo_parameter_state_t *state, uint8_t **out_data, uin
 /* core/schedule.c */
 void eng_behavior_activate(nmo_engine_t *engine, int32_t node, bool active, bool reset);
 void eng_behavior_reset(nmo_engine_t *engine, int32_t node);
+bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t link);
 nmo_status_t eng_manager_execute(nmo_engine_t *engine);
 void eng_object_next_frame(nmo_engine_t *engine, int32_t object, int32_t delta);
 /* CKBehavior::Execute, outside the behavior manager (Call Script) */

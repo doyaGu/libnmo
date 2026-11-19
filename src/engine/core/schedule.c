@@ -159,6 +159,26 @@ static int eng_execute_function(nmo_engine_t *engine, int32_t index)
  * Graphs
  * ============================================================================ */
 
+bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t link)
+{
+    if (graph->delayed_count == graph->delayed_capacity) {
+        if (graph->delayed_count == UINT32_MAX) return false;
+        uint32_t capacity = graph->delayed_capacity;
+        capacity = capacity != 0 && capacity <= UINT32_MAX / 2u ? capacity * 2u
+                                                                 : graph->delayed_count + 1u;
+        uint32_t first = eng_alloc_indexes(engine, capacity);
+        if (first == UINT32_MAX) return false;
+        if (graph->delayed_count != 0) {
+            memcpy(eng_index(engine, first), eng_index(engine, graph->first_delayed),
+                   graph->delayed_count * sizeof(int32_t));
+        }
+        graph->first_delayed = first;
+        graph->delayed_capacity = capacity;
+    }
+    *eng_index(engine, graph->first_delayed + graph->delayed_count++) = link;
+    return true;
+}
+
 /* Put a link into its graph's delayed list, starting its countdown. */
 static void eng_delay_link(nmo_engine_t *engine, eng_node_t *graph, int32_t link_index)
 {
@@ -166,10 +186,9 @@ static void eng_delay_link(nmo_engine_t *engine, eng_node_t *graph, int32_t link
     if (link->delay == 0) {
         link->delay = link->initial_delay;
     }
-    if (!link->in_delayed_list && graph->delayed_count < graph->link_count) {
+    if (!link->in_delayed_list && eng_append_delayed_link(engine, graph, link_index)) {
         link->in_delayed_list = true;
         engine->profile.frame.links_delayed++;
-        *eng_index(engine, graph->first_delayed + graph->delayed_count++) = link_index;
         eng_emit(engine, NMO_ENGINE_EVENT_LINK_DELAYED, (int32_t)(graph - engine->nodes.data),
                  link->id, link->initial_delay);
     }

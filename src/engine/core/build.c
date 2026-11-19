@@ -499,6 +499,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
                                : (uint32_t)engine->links.count;
         node->link_count = (uint32_t)mnode->link_count;
         node->first_delayed = first_delayed;
+        node->delayed_capacity = node->link_count;
     }
     free(link_index);
     return status;
