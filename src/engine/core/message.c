@@ -258,23 +258,38 @@ static bool eng_object_waits_for_messages(nmo_engine_t *engine, nmo_object_id_t 
 }
 
 /* CKMessageManager::AddMessageToObject */
-static void eng_deliver_to(nmo_engine_t *engine, nmo_object_id_t id, const eng_message_t *message,
-                           uint32_t position, bool recurse, int depth)
+static void eng_deliver_to(nmo_engine_t *engine, const eng_message_t *message, uint32_t position)
 {
-    if (id == 0 || depth > 32) {
+    nmo_object_id_t id = message->recipient;
+    if (message->sending != ENG_MESSAGE_GROUP) {
+        if (id != 0 && eng_object_waits_for_messages(engine, id)) {
+            eng_add_received(engine, id, message, position);
+        }
         return;
     }
-    if (eng_object_waits_for_messages(engine, id)) {
-        eng_add_received(engine, id, message, position);
+
+    ENG_VEC(nmo_object_id_t) pending = {0};
+    eng_map_t visited = {0};
+    for (;;) {
+        /* Ordinary retention stores each message once per object, including
+         * shared leaves. Visiting each group once also handles cyclic input. */
+        if (id != 0 && eng_map_get(&visited, id) < 0) {
+            if (!eng_map_put(&visited, id, 1)) break;
+            if (eng_object_waits_for_messages(engine, id)) {
+                eng_add_received(engine, id, message, position);
+            }
+            for (int32_t i = nmo_engine_group_count(engine, id); i > 0; --i) {
+                nmo_object_id_t *slot = NULL;
+                if (!ENG_VEC_PUSH(pending, slot)) goto done;
+                *slot = nmo_engine_group_object(engine, id, i - 1);
+            }
+        }
+        if (pending.count == 0) break;
+        id = pending.data[--pending.count];
     }
-    if (!recurse || message->sending != ENG_MESSAGE_GROUP) {
-        return;
-    }
-    int32_t members = nmo_engine_group_count(engine, id);
-    for (int32_t i = 0; i < members; i++) {
-        eng_deliver_to(engine, nmo_engine_group_object(engine, id, i), message, position, true,
-                       depth + 1);
-    }
+done:
+    free(visited.slots);
+    free(pending.data);
 }
 
 static bool eng_group_has(nmo_engine_t *engine, nmo_object_id_t group, nmo_object_id_t id)
@@ -324,7 +339,7 @@ void eng_dispatch_messages(nmo_engine_t *engine)
                 }
             }
         } else {
-            eng_deliver_to(engine, message.recipient, &message, position, true, 0);
+            eng_deliver_to(engine, &message, position);
         }
 
         for (size_t i = 0; i < engine->messages.waits.count;) {

@@ -441,6 +441,28 @@ static void long_destination_chain(CKContext *c) {
     require(first->SetValue(&written) == CK_OK && result->GetValue(&read) == CK_OK &&
             read == written, "whole chain publishes");
 }
+static void nested_group_message(CKContext *c) {
+    auto *leaf = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    require(leaf != nullptr, "message receiver");
+    CKBeObject *member = leaf;
+    CKGroup *root = nullptr, *shared = nullptr;
+    for (unsigned i = 0; i < 40; ++i) {
+        root = static_cast<CKGroup *>(c->CreateObject(CKCID_GROUP));
+        require(root && root->AddObject(member) == CK_OK, "nested group");
+        member = root;
+        if (i == 38) shared = root;
+    }
+    auto *sibling = static_cast<CKGroup *>(c->CreateObject(CKCID_GROUP));
+    require(sibling && sibling->AddObject(shared) == CK_OK && root->AddObject(sibling) == CK_OK,
+            "shared branch");
+    leaf->SetAsWaitingForMessages();
+    auto *messages = c->GetMessageManager();
+    CKMessageType type = messages->AddMessageType(const_cast<char *>("Nested"));
+    require(messages->SendMessageGroup(type, root, nullptr) != nullptr, "group send");
+    messages->PostProcess();
+    require(leaf->GetLastFrameMessageCount() == 1 &&
+            leaf->GetLastFrameMessage(0)->GetMsgType() == type, "one delivery at the shared leaf");
+}
 static void context_reset_then_play(CKContext *c) {
     auto x = scene(c);
     auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -603,6 +625,7 @@ int main() {
         {"relaunch_script_requests", relaunch_script_requests},
         {"context_reset_then_play", context_reset_then_play},
         {"long_destination_chain", long_destination_chain},
+        {"nested_group_message", nested_group_message},
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
     };

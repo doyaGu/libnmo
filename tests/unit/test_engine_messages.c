@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "../../src/engine/engine_internal.h"
 
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/nmo_ref.h"
@@ -580,7 +581,57 @@ TEST(engine_messages, send_message_to_group_reaches_the_members)
     }
 }
 
+TEST(engine_messages, nested_groups_deliver_once_to_a_shared_deep_member)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    fixture_install_messages(&f, message_names, 3);
+    nmo_object_id_t leaf = f.owner_id;
+    nmo_object_id_t root = leaf, shared = 0;
+    for (unsigned i = 0; i < 40; i++) {
+        nmo_object_id_t group = fixture_create(&f, NMO_CID_GROUP, "Nested Group");
+        nmo_group_state_t *state = fixture_state(&f, group);
+        ASSERT_NOT_NULL(state);
+        nmo_ref_t *members = NULL;
+        ASSERT_EQ(NMO_OK, nmo_array_extend(&state->object_ids, 1, (void **)&members));
+        members[0] = nmo_ref_from_id(root);
+        root = group;
+        if (i == 38) shared = group;
+    }
+    nmo_object_id_t sibling = fixture_create(&f, NMO_CID_GROUP, "Second Route");
+    nmo_group_state_t *state = fixture_state(&f, sibling);
+    nmo_ref_t *member = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&state->object_ids, 1, (void **)&member));
+    *member = nmo_ref_from_id(shared);
+    state = fixture_state(&f, root);
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&state->object_ids, 1, (void **)&member));
+    *member = nmo_ref_from_id(sibling);
+
+    f.script_id = fixture_add_script(&f, "Receiver", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t after = 0;
+    add_wait(&f, MSG_A, &after);
+    nmo_object_id_t send = fixture_block(&f, GUID_SEND_MESSAGE_TO_GROUP, "Send");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, send, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, send, 0), MSG_A);
+    fixture_input_int(&f, BLOCK_PIN(&f, send, 1), (int32_t)root);
+    if (fixture_target(&f, send) != 0) {
+        fixture_input_int(&f, fixture_target(&f, send), (int32_t)leaf);
+    }
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_block_t observer = {.engine = f.engine};
+    nmo_engine_block_set_waiting_for_messages(&observer, leaf, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1, nmo_engine_block_last_frame_message_count(&observer, leaf));
+    ASSERT_EQ(MSG_A, nmo_engine_block_last_frame_message_type(&observer, leaf, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(0u, runs(&f, after)); /* one-shot group waits still match direct members */
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_messages, nested_groups_deliver_once_to_a_shared_deep_member);
 REGISTER_TEST(engine_messages, sent_message_ends_the_wait_in_the_next_frame);
 REGISTER_TEST(engine_messages, waiting_keeps_the_script_active_until_the_message_comes);
 REGISTER_TEST(engine_messages, broadcast_reaches_waiters_of_the_class);
