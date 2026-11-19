@@ -230,6 +230,7 @@ typedef struct script_order_log {
 
 typedef struct owner_callback_log {
     nmo_object_id_t next_owner, reject_node;
+    nmo_object_id_t reject_first_rollback;
     uint32_t reject_message;
     nmo_object_id_t nodes[16], owners[16];
     uint32_t messages[16];
@@ -244,6 +245,11 @@ static int observe_owner_change(nmo_engine_block_t *block, uint32_t message)
     if (log->count < 16) {
         unsigned i = log->count++;
         log->nodes[i] = node; log->owners[i] = owner; log->messages[i] = message;
+    }
+    if (node == log->reject_first_rollback && owner == log->next_owner &&
+        message == NMO_ENGINE_MSG_DETACH) {
+        log->reject_first_rollback = 0;
+        return NMO_ENGINE_BR_GENERICERROR;
     }
     if (node == log->reject_node && message == log->reject_message &&
         (message == NMO_ENGINE_MSG_DETACH || owner == log->next_owner)) return NMO_ENGINE_BR_GENERICERROR;
@@ -305,6 +311,34 @@ TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tr
         ASSERT_EQ(mode == 3 ? 0u : 1u, f.engine->objects.data[original].script_count);
         fixture_end(&f);
     }
+}
+
+TEST(engine_narratives, failed_attachment_retries_a_vetoed_child_rollback)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t receiver = fixture_create(&f, NMO_CID_3DENTITY, "Receiver");
+    nmo_object_id_t a = fixture_block(&f, GUID_NOP, "A");
+    nmo_object_id_t b = fixture_block(&f, GUID_NOP, "B");
+    fixture_commit_bare(&f, NULL);
+    owner_callback_log_t log = {.next_owner = receiver, .reject_node = b,
+        .reject_message = NMO_ENGINE_MSG_ATTACH, .reject_first_rollback = a};
+    const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Owner Observer",
+        .callback = observe_owner_change, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_FALSE(eng_attach_script(f.engine, f.script_id, receiver));
+    ASSERT_EQ(8u, log.count);
+    for (unsigned i = 5; i < 8; i++) ASSERT_EQ(a, log.nodes[i]);
+    ASSERT_EQ(NMO_ENGINE_MSG_DETACH, log.messages[5]);
+    ASSERT_EQ(NMO_ENGINE_MSG_DETACH, log.messages[6]);
+    ASSERT_EQ(NMO_ENGINE_MSG_ATTACH, log.messages[7]);
+    ASSERT_EQ(receiver, log.owners[5]);
+    ASSERT_EQ(receiver, log.owners[6]);
+    ASSERT_EQ(f.owner_id, log.owners[7]);
+    ASSERT_EQ(f.owner_id, f.engine->nodes.data[eng_map_get(&f.engine->node_map, a)].owner);
+    ASSERT_EQ(f.owner_id, f.engine->nodes.data[eng_map_get(&f.engine->node_map, b)].owner);
+    fixture_end(&f);
 }
 
 TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_rollback)
@@ -583,6 +617,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_narratives, object_rename_and_attach_script);
     REGISTER_TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used);
     REGISTER_TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tree);
+    REGISTER_TEST(engine_narratives, failed_attachment_retries_a_vetoed_child_rollback);
     REGISTER_TEST(engine_narratives, myself_tracks_owner_type_and_keeps_the_native_partial_rollback);
     REGISTER_TEST(engine_narratives, reading_behavior_state_notifies_children_before_restoring_graph_locals);
     REGISTER_TEST(engine_narratives, attaching_sorts_by_priority_and_preserves_equal_order);

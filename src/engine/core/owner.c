@@ -87,7 +87,11 @@ bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_obje
         }
     }
     if (!engine->started) eng_bind_blocks(engine, 0);
-    if (eng_set_behavior_owner(engine, script, owner_id) != NMO_ENGINE_BR_OK) return false;
+    if (eng_set_behavior_owner(engine, script, owner_id) != NMO_ENGINE_BR_OK) {
+        /* AddScript retries restoring the tree even if SetOwner already tried. */
+        eng_set_behavior_owner(engine, script, previous_owner);
+        return false;
+    }
     /* Out of its owner's scripts */
     int32_t old = eng_map_get(&engine->object_map, previous_owner);
     bool removed = false;

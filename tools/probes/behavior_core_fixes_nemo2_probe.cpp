@@ -224,13 +224,18 @@ static void saved_budget(CKContext *c) {
     require(c->GetBehaviorManager()->GetBehaviorMaxIteration() == 8000, "null resets default");
 }
 struct NativeLog { unsigned messages[19]{}; std::vector<CK_ID> nodes, owners; std::vector<unsigned> events;
-    CK_ID reject = 0, destination = 0; unsigned reject_message = 0; };
+    CK_ID reject = 0, destination = 0, rejectFirstRollback = 0; unsigned reject_message = 0; };
 static CKERROR native_callback(const CKBehaviorContext &ctx) {
     auto *log = static_cast<NativeLog *>(ctx.CallbackArg); require(log != nullptr, "callback argument");
     if (ctx.CallbackMessage < 19) ++log->messages[ctx.CallbackMessage];
     if (ctx.CallbackMessage == CKM_BEHAVIORATTACH || ctx.CallbackMessage == CKM_BEHAVIORDETACH) {
         CK_ID owner = ctx.Behavior->GetOwner() ? ctx.Behavior->GetOwner()->GetID() : 0;
         log->nodes.push_back(ctx.Behavior->GetID()); log->owners.push_back(owner); log->events.push_back(ctx.CallbackMessage);
+        if (ctx.Behavior->GetID() == log->rejectFirstRollback && owner == log->destination &&
+            ctx.CallbackMessage == CKM_BEHAVIORDETACH) {
+            log->rejectFirstRollback = 0;
+            return CKBR_GENERICERROR;
+        }
         if (log->reject == ctx.Behavior->GetID() && log->reject_message == ctx.CallbackMessage &&
             (ctx.CallbackMessage == CKM_BEHAVIORDETACH || owner == log->destination)) return CKBR_GENERICERROR;
     }
@@ -311,6 +316,24 @@ static void owner_rollback(CKContext *c) {
         log.reject = 0; // callback argument must outlive any deletion notifications
         a->SetCallbackFunction(nullptr); if (b) b->SetCallbackFunction(nullptr);
     }
+}
+static void attach_retries_rollback(CKContext *c) {
+    NativeLog log;
+    auto *source = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    auto *a = block(c), *b = block(c); connect(c, root, a); connect(c, root, b);
+    require(source->AddScript(root) == CK_OK, "initial script");
+    log.destination = destination->GetID();
+    log.reject = b->GetID(); log.reject_message = CKM_BEHAVIORATTACH;
+    log.rejectFirstRollback = a->GetID();
+    install_callback(a, &log); install_callback(b, &log);
+    require(destination->AddScript(root) != CK_OK && a->GetOwner() == source && b->GetOwner() == source,
+            "second rollback restores both children");
+    require(log.events == std::vector<unsigned>{4,3,4,3,3,4,4,3}, "rollback callback sequence");
+    require(log.owners[5] == log.destination && log.owners[6] == log.destination &&
+            log.owners[7] == source->GetID(), "repeated detach at destination");
+    a->SetCallbackFunction(nullptr); b->SetCallbackFunction(nullptr);
 }
 static void myself_partial_rollback(CKContext *c) {
     NativeLog log;
@@ -620,6 +643,7 @@ int main() {
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
         {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
         {"copy_attach_callback", copy_attach_callback}, {"myself_partial_rollback", myself_partial_rollback},
+        {"attach_retries_rollback", attach_retries_rollback},
         {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
