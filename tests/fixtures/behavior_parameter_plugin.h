@@ -8,9 +8,11 @@
 #define TEST_PARAM_HOOKS_SYMBOL "nmo_test_parameter_hooks"
 
 typedef struct test_param_plugin_probe {
+    unsigned copies;
     unsigned checks;
     unsigned deletes;
     unsigned shutdowns;
+    nmo_status_t attempted_copy_unload;
     nmo_status_t attempted_unload;
     nmo_status_t attempted_shutdown_unload;
     nmo_status_t (*try_unload)(void *registry);

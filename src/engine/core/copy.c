@@ -662,7 +662,7 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
     eng_param_t *source = &engine->params.data[from];
     eng_param_t *dest = &engine->params.data[to];
     dest->setting = source->setting;
-    if (source->data == NULL || eng_param_write(engine, dest, source->data, source->size) != NMO_OK) {
+    if (source->data == NULL || eng_param_copy(engine, dest, source, false) != NMO_OK) {
         return;
     }
     if (nmo_guid_equals(dest->type,CKPGUID_OBJECTARRAY)) {

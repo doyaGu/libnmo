@@ -512,9 +512,18 @@ NMO_API nmo_status_t nmo_engine_set_param_value(nmo_engine_t *engine,
 
 typedef void (*nmo_engine_param_delete_fn)(const nmo_engine_t *engine, nmo_object_id_t parameter,
                                             void *value, size_t size, void *user_data);
+typedef void (*nmo_engine_param_copy_fn)(const nmo_engine_t *engine,
+                                         nmo_object_id_t destination,
+                                         void *destination_value,
+                                         size_t destination_size,
+                                         nmo_object_id_t source,
+                                         const void *source_value,
+                                         size_t source_size,
+                                         void *user_data);
 
 typedef struct nmo_engine_param_delete_hooks {
     nmo_guid_t type;
+    nmo_engine_param_copy_fn copy_value;
     nmo_engine_param_delete_fn delete_value;
     nmo_engine_param_delete_fn check_references;
     void *user_data;
@@ -524,10 +533,11 @@ typedef struct nmo_engine_param_delete_hooks {
  * descriptor is copied. Keep the functions and user data available until the
  * engine is destroyed or the parameter type is unregistered. Callbacks borrow
  * the value buffer for the call and can edit it in place. Extension unload is
- * rejected while a parameter callback is running. Delete runs once before
- * retiring a value. Check runs on survivors after the deletion batch is
- * retired. For an attribute or DataArray cell whose value has no engine
- * parameter object, parameter is 0. */
+ * rejected while a parameter callback is running. Copy receives a destination
+ * already sized to the source and runs before an output publishes the copied
+ * value. Delete runs once before retiring a value. Check runs on survivors
+ * after the deletion batch is retired. For an attribute or DataArray cell
+ * whose value has no engine parameter object, parameter is 0. */
 NMO_API nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
                                                             const nmo_engine_param_delete_hooks_t *hooks);
 

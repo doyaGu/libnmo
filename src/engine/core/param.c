@@ -139,13 +139,30 @@ nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
                                                     const nmo_engine_param_delete_hooks_t *hooks)
 {
     if (engine == NULL || hooks == NULL || nmo_guid_is_null(hooks->type) ||
-        (hooks->delete_value == NULL && hooks->check_references == NULL)) return NMO_ERR_INVALID_ARGUMENT;
+        (hooks->copy_value == NULL && hooks->delete_value == NULL &&
+         hooks->check_references == NULL)) return NMO_ERR_INVALID_ARGUMENT;
     if (engine->started || engine->ending) return NMO_ERR_INVALID_STATE;
     if (nmo_type_registry_find_by_guid(engine->types, hooks->type) == NULL) return NMO_ERR_NOT_FOUND;
     nmo_engine_param_delete_hooks_t *registered = parameter_delete_hooks(engine, hooks->type);
     if (registered == NULL && !ENG_VEC_PUSH(engine->param_delete_hooks, registered)) return NMO_ERR_NOMEM;
     *registered = *hooks;
     return NMO_OK;
+}
+
+void eng_param_copy_bytes(nmo_engine_t *engine, nmo_object_id_t destination,
+                          void *destination_value, size_t destination_size,
+                          nmo_object_id_t source, const void *source_value,
+                          size_t source_size, nmo_guid_t type)
+{
+    const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
+    if (hooks != NULL && hooks->copy_value != NULL) {
+        nmo_type_registry_enter_callback(engine->types);
+        hooks->copy_value(engine, destination, destination_value, destination_size,
+                          source, source_value, source_size, hooks->user_data);
+        nmo_type_registry_leave_callback(engine->types);
+    } else if (source_size != 0) {
+        memcpy(destination_value, source_value, source_size);
+    }
 }
 
 void eng_check_parameter_value(nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type,
@@ -320,9 +337,8 @@ static nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest
         if (!eng_param_resize(dest, source->size)) {
             return NMO_ERR_NOMEM;
         }
-        if (source->size > 0) {
-            memcpy(dest->data, source->data, source->size);
-        }
+        eng_param_copy_bytes(engine, dest->id, dest->data, dest->size,
+                             source->id, source->data, source->size, source->type);
     }
     return NMO_OK;
 }

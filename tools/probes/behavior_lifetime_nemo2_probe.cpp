@@ -6,6 +6,7 @@
 
 static void require(bool ok,const char *s) { if(!ok) throw std::runtime_error(s); }
 static int calls;
+static int copy_calls;
 static int selected(const CKBehaviorContext &x) { ++calls; x.Behavior->ActivateInput(0,FALSE); return CKBR_OK; }
 static CKBehavior *graph(CKContext *c,bool script=false) {
   auto *b=static_cast<CKBehavior*>(c->CreateObject(CKCID_BEHAVIOR));
@@ -192,6 +193,52 @@ static void shortcut_custom_type_without_delete_hook(CKContext *ctx) {
   shortcut_custom_type(ctx, false);
 }
 
+static void increment_on_copy(CKParameter *destination, CKParameter *source) {
+  require(destination && source, "copy callback parameters");
+  require(destination->GetDataSize() == int(sizeof(int)) &&
+          source->GetDataSize() == int(sizeof(int)), "copy callback sizes");
+  int value = *static_cast<const int *>(source->GetReadDataPtr());
+  *static_cast<int *>(destination->GetWriteDataPtr()) = value + 1;
+  ++copy_calls;
+}
+
+static void custom_copy_function(CKContext *ctx) {
+  const CKGUID type(0x95c104f3, 0x158a8014);
+  CKParameterTypeDesc desc;
+  desc.TypeName = "Copy callback value";
+  desc.Guid = type;
+  desc.DefaultSize = sizeof(int);
+  desc.CopyFunction = increment_on_copy;
+  require(ctx->GetParameterManager()->RegisterParameterType(&desc) == CK_OK,
+          "register copy callback type");
+
+  auto *source = ctx->CreateCKParameterOut(nullptr, type);
+  auto *destination = ctx->CreateCKParameterLocal(nullptr, type);
+  require(source && destination && source->AddDestination(destination) == CK_OK,
+          "create connected parameters");
+  int value = 41;
+  require(source->SetValue(&value) == CK_OK, "publish source value");
+  int copied = 0;
+  require(destination->GetValue(&copied) == CK_OK && copied == 42 && copy_calls == 1,
+          "copy callback propagates output writes");
+
+  CK_ID source_id = source->GetID();
+  auto *array = paste_shortcuts(ctx, source, 2);
+  require(ctx->DestroyObject(source_id) == CK_OK && !ctx->GetObject(source_id),
+          "retire copy callback source");
+  require(copy_calls == 3, "copy callback separates every shortcut");
+  CK_ID replacements[2]{};
+  for (int row = 0; row < 2; row++) {
+    auto *replacement = reinterpret_cast<CKParameterOut *>(*array->GetElement(row, 0));
+    copied = 0;
+    require(replacement && replacement->GetValue(&copied) == CK_OK && copied == 42,
+            "copy callback transforms shortcut value");
+    replacements[row] = replacement->GetID();
+  }
+  require(replacements[0] != replacements[1], "copy callback shortcuts are independent");
+
+}
+
 int main(int argc, char **argv) {
   require(CKStartUp()==CK_OK,"startup");
   // Run this separately under a debugger. Some NeMo2 versions fault in CKParameter::CopyValue.
@@ -212,9 +259,10 @@ int main(int argc, char **argv) {
     {"copied_pending_link_retrigger",copied_pending_link},
     {"shortcut_growth_during_detach",shortcut_growth_during_detach},
     {"shortcut_custom_type_without_delete_hook",shortcut_custom_type_without_delete_hook},
+    {"custom_copy_function",custom_copy_function},
   };
   int failed=0;
-  for(auto &test:cases){CKContext *c=nullptr;calls=0;try{
+  for(auto &test:cases){CKContext *c=nullptr;calls=0;copy_calls=0;try{
     require(CKCreateContext(&c,nullptr,0,0)==CK_OK,"create context");test.run(c);std::printf("PASS %s\n",test.name);
   }catch(const std::exception &e){++failed;std::printf("FAIL %s: %s\n",test.name,e.what());}
   if(c)CKCloseContext(c);}

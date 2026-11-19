@@ -1396,6 +1396,101 @@ TEST(engine_copy, deletion_callbacks_copy_a_grown_parameter_or_keep_the_last_suc
     }
 }
 
+typedef struct parameter_copy_log {
+    nmo_object_id_t source;
+    unsigned copies;
+    unsigned checks;
+    char events[6];
+} parameter_copy_log_t;
+
+static void copy_parameter_value(const nmo_engine_t *engine,
+                                 nmo_object_id_t destination,
+                                 void *destination_value,
+                                 size_t destination_size,
+                                 nmo_object_id_t source,
+                                 const void *source_value,
+                                 size_t source_size,
+                                 void *user)
+{
+    (void)engine;
+    parameter_copy_log_t *log = user;
+    ASSERT_TRUE(destination != 0 && destination != source);
+    ASSERT_EQ(log->source, source);
+    ASSERT_EQ(sizeof(int32_t), destination_size);
+    ASSERT_EQ(sizeof(int32_t), source_size);
+    *(int32_t *)destination_value = *(const int32_t *)source_value + 1;
+    log->events[log->copies + log->checks] = 'K';
+    log->copies++;
+}
+
+static void check_copied_parameter(const nmo_engine_t *engine,
+                                   nmo_object_id_t parameter,
+                                   void *value,
+                                   size_t size,
+                                   void *user)
+{
+    (void)engine;
+    parameter_copy_log_t *log = user;
+    if (parameter == 0 || parameter == log->source) return;
+    ASSERT_EQ(sizeof(int32_t), size);
+    ASSERT_EQ(42, *(const int32_t *)value);
+    log->events[log->copies + log->checks] = 'C';
+    log->checks++;
+}
+
+TEST(engine_copy, custom_parameter_copy_runs_for_output_writes_and_dataarray_separation)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const nmo_guid_t guid = NMO_GUID(0x95c104f3, 0x158a8013);
+    const nmo_type_descriptor_t type = {.guid = guid, .name = "Copied Value",
+        .size = sizeof(int32_t), .alignment = _Alignof(int32_t),
+        .category = NMO_TYPE_CATEGORY_SCALAR, .valid = true};
+    nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &type));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+    f.script_id = fixture_add_script(&f, "Copy callbacks", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Copy source");
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Copy shortcuts");
+    nmo_object_id_t source = 0, local = 0;
+    ASSERT_TRUE(block != 0 && array != 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                    guid, "Source", &source));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    guid, "Destination", &local));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, source, local));
+    bind_saved_parameter_cells(&f, array, source, guid, 2);
+    fixture_commit_bare(&f, NULL);
+    parameter_copy_log_t log = {.source = source};
+    const nmo_engine_param_delete_hooks_t hooks = {.type = guid,
+        .copy_value = copy_parameter_value, .check_references = check_copied_parameter,
+        .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    const int32_t value = 41;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, &value, sizeof(value)));
+    int32_t copied = 0;
+    read_value(&f, local, &copied, sizeof(copied));
+    ASSERT_EQ(42, copied);
+    ASSERT_EQ(1u, log.copies);
+
+    ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, &block, 1, NULL));
+    ASSERT_EQ(3u, log.copies);
+    ASSERT_EQ(3u, log.checks);
+    ASSERT_EQ(0, memcmp("KKKCCC", log.events, 6));
+    for (int32_t row = 0; row < 2; row++) {
+        nmo_engine_cell_t cell;
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, row, 0, &cell));
+        ASSERT_EQ(sizeof(int32_t), cell.size);
+        ASSERT_EQ(42, *(const int32_t *)cell.data);
+    }
+
+    fixture_end(&f);
+}
+
 typedef struct projected_hook_log {
     nmo_object_id_t array;
     nmo_object_id_t attribute_owner;
@@ -1827,16 +1922,27 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
     nmo_object_id_t second = fixture_create(&f, NMO_CID_GROUP, "After Unload");
     nmo_object_id_t third = fixture_create(&f, NMO_CID_GROUP, "After Reload");
     nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Plugin Cells");
-    nmo_object_id_t retired, kept;
+    nmo_object_id_t retired, kept, source, copied;
     ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
                                                    TEST_PARAM_TYPE_GUID, "Retired", &retired));
     ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
                                                    TEST_PARAM_TYPE_GUID, "Kept", &kept));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                   TEST_PARAM_TYPE_GUID, "Copy Source", &source));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   TEST_PARAM_TYPE_GUID, "Copy Destination", &copied));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, source, copied));
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
     uint32_t value = 0x11223344;
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, kept, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, &value, sizeof(value)));
+    ASSERT_EQ(1u, log.copies);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, log.attempted_copy_unload);
+    uint32_t copied_value = 0;
+    read_value(&f, copied, &copied_value, sizeof(copied_value));
+    ASSERT_EQ(value, copied_value);
     ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, array, -1, CKARRAYTYPE_PARAMETER,
                                                      TEST_PARAM_TYPE_GUID));
     ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, -1, NULL));
@@ -1844,7 +1950,7 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
     ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 0, &cell));
 
     eng_destroy_objects(f.engine, &first, 1, NULL);
-    ASSERT_EQ(3u, log.checks);
+    ASSERT_EQ(5u, log.checks);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, log.attempted_unload);
     ASSERT_EQ(0u, log.shutdowns);
 
@@ -1873,12 +1979,13 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
     eng_destroy_objects(f.engine, &third, 1, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_array_remove_column(f.engine, array, 0));
     fixture_end(&f);
-    ASSERT_EQ(3u, log.checks);
+    ASSERT_EQ(5u, log.checks);
     ASSERT_EQ(0u, log.deletes);
 }
 #endif
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, custom_parameter_copy_runs_for_output_writes_and_dataarray_separation);
 REGISTER_TEST(engine_copy, deletion_callbacks_copy_a_grown_parameter_or_keep_the_last_successful_value);
 REGISTER_TEST(engine_copy, dependency_allocation_failure_leaves_the_entire_deletion_batch_live);
 REGISTER_TEST(engine_copy, a_failed_retirement_reservation_keeps_the_cell_for_a_later_frame);

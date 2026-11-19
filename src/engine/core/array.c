@@ -1689,6 +1689,7 @@ bool eng_reserve_array_shortcut_values(eng_array_shortcut_copy_t *copies, size_t
             failed = copy;
             break;
         }
+        memset(copy->growth, 0, size);
     }
     for (eng_array_shortcut_copy_t *copy = copies; copy != failed; copy = copy->next_for_source) {
         if (copy->growth == NULL) continue;
@@ -1801,13 +1802,14 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
             continue;
         }
 
-        /* Publish the last value accepted during DETACH or parameter deletion. */
-        if (source->size != 0) memcpy(copy->data, source->data, source->size);
         replacement->data = copy->data;
         replacement->data_allocator = copy->allocator;
         replacement->size = source->size;
         replacement->type = source->type;
         replacement->type_desc = source->type_desc;
+        /* Publish the last value accepted during DETACH or parameter deletion. */
+        eng_param_copy_bytes(engine, replacement->id, replacement->data, replacement->size,
+                             source->id, source->data, source->size, source->type);
         copy->data = NULL;
         eng_map_put(&engine->destroyed, copy->replacement, -1);
         nmo_object_t *object = eng_find_object(engine, copy->replacement);

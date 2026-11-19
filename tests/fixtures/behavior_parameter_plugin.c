@@ -2,6 +2,8 @@
 #include "extension/nmo_extension_abi.h"
 #include "type/nmo_type_system.h"
 
+#include <string.h>
+
 #ifdef _WIN32
 #define TEST_PLUGIN_EXPORT __declspec(dllexport)
 #else
@@ -45,6 +47,22 @@ static void check(const nmo_engine_t *engine, nmo_object_id_t id,
     }
 }
 
+static void copy(const nmo_engine_t *engine, nmo_object_id_t destination,
+                 void *destination_value, size_t destination_size,
+                 nmo_object_id_t source, const void *source_value,
+                 size_t source_size, void *user)
+{
+    (void)engine;
+    (void)destination;
+    (void)source;
+    test_param_plugin_probe_t *log = user;
+    if (destination_value && source_value && destination_size == source_size) {
+        memcpy(destination_value, source_value, source_size);
+        log->copies++;
+        log->attempted_copy_unload = log->try_unload(log->registry);
+    }
+}
+
 static void destroy(const nmo_engine_t *engine, nmo_object_id_t id,
                     void *value, size_t size, void *user)
 {
@@ -62,6 +80,7 @@ TEST_PLUGIN_EXPORT void nmo_test_parameter_hooks(test_param_plugin_probe_t *log,
     probe = log;
     *out = (nmo_engine_param_delete_hooks_t){
         .type = TEST_PARAM_TYPE_GUID,
+        .copy_value = copy,
         .delete_value = destroy,
         .check_references = check,
         .user_data = log,
