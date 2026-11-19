@@ -1,10 +1,16 @@
 #include "CKAll.h"
+#include "document/nmo_document_load.h"
+#include "engine/nmo_engine.h"
 #include "extension/nmo_ck2_bridge.h"
+#include "object/nmo_context.h"
+#include "runtime/nmo_workspace.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -19,14 +25,78 @@ static void save_scene(std::string path) {
     require(CKCreateContext(&context, nullptr, 0, 0) == CK_OK, "native fixture context");
     auto *level = static_cast<CKLevel *>(context->CreateObject(CKCID_LEVEL, const_cast<char *>("Bridge Fixture")));
     require(level != nullptr, "native fixture level");
+    auto *values = static_cast<CKDataArray *>(
+        context->CreateObject(CKCID_DATAARRAY, const_cast<char *>("Bridge Values")));
+    require(values != nullptr, "native fixture Data Array");
+    values->InsertColumn(-1, CKARRAYTYPE_INT, const_cast<char *>("Count"));
+    values->InsertColumn(-1, CKARRAYTYPE_FLOAT, const_cast<char *>("Scale"));
+    values->InsertColumn(-1, CKARRAYTYPE_STRING, const_cast<char *>("Label"));
+    values->AddRow();
     context->SetCurrentLevel(level);
     {
         CKFile writer(context);
         require(writer.StartSave(path.data()) == CK_OK, "open fixture file");
         writer.SaveObject(level);
+        writer.SaveObject(values);
         require(writer.EndSave() == CK_OK, "save fixture file");
     }
     require(CKCloseContext(context) == CK_OK, "close native fixture context");
+}
+
+static void exchange_arrays(nmo_ck2_bridge_t *bridge, const char *path) {
+    std::unique_ptr<nmo_context_t, decltype(&nmo_context_release)> context(nmo_context_create(nullptr), nmo_context_release);
+    require(context != nullptr, "libnmo context");
+    nmo_document_t *loaded = nullptr;
+    require(nmo_document_load_file(context.get(), path, nullptr, &loaded) == NMO_OK, "libnmo opens native fixture");
+    std::unique_ptr<nmo_document_t, decltype(&nmo_document_destroy)> document(loaded, nmo_document_destroy);
+    nmo_workspace_t *created = nullptr;
+    require(nmo_workspace_create(context.get(), document.get(), &created) == NMO_OK, "libnmo workspace");
+    std::unique_ptr<nmo_workspace_t, decltype(&nmo_workspace_destroy)> workspace(created, nmo_workspace_destroy);
+    nmo_engine_t *built = nullptr;
+    require(nmo_engine_create(workspace.get(), nullptr, &built) == NMO_OK, "libnmo engine");
+    std::unique_ptr<nmo_engine_t, decltype(&nmo_engine_destroy)> engine(built, nmo_engine_destroy);
+    require(nmo_engine_start(engine.get(), NMO_ENGINE_START_NONE) == NMO_OK, "start libnmo engine");
+    auto id = nmo_engine_object_named(engine.get(), "Bridge Values", CKCID_DATAARRAY);
+    require(id != 0, "locate the runtime Data Array by engine ID");
+
+    nmo_engine_cell_t integer{}, real{};
+    integer.type = CKARRAYTYPE_INT;
+    integer.value = static_cast<uint32_t>(-17);
+    real.type = CKARRAYTYPE_FLOAT;
+    const float input = 1.25f;
+    std::memcpy(&real.value, &input, sizeof(input));
+    require(nmo_engine_array_set_cell(engine.get(), id, 0, 0, &integer) == NMO_OK &&
+            nmo_engine_array_set_cell(engine.get(), id, 0, 1, &real) == NMO_OK, "seed live engine cells");
+    const nmo_ck2_array_cell_t bindings[] = {{id, "Bridge Values", 0, 0}, {id, "Bridge Values", 0, 1}};
+    const nmo_ck2_array_cell_t unsupported[] = {bindings[0], {id, "Bridge Values", 0, 2}};
+    require(nmo_ck2_bridge_step_arrays(bridge, engine.get(), unsupported, 2) == NMO_ERR_NOT_SUPPORTED,
+            "unsupported second cell rejects the exchange");
+    const nmo_ck2_array_cell_t missing[] = {bindings[0], {id, "Missing", 0, 1}};
+    require(nmo_ck2_bridge_step_arrays(bridge, engine.get(), missing, 2) == NMO_ERR_NOT_FOUND, "reject missing native object");
+    require(setenv("NMO_CK2_PROBE_UPDATE_ARRAY", "1", 1) == 0, "arm the native Data Array callback");
+    nmo_status_t exchanged = nmo_ck2_bridge_step_arrays(bridge, engine.get(), bindings, 2);
+    unsetenv("NMO_CK2_PROBE_UPDATE_ARRAY");
+    require(exchanged == NMO_OK, "exchange data across the engine and native plugin");
+
+    auto require_values = [&] {
+        require(nmo_engine_array_get_cell(engine.get(), id, 0, 0, &integer) == NMO_OK &&
+                integer.value == static_cast<uint32_t>(-14), "native integer written to live engine cell");
+        require(nmo_engine_array_get_cell(engine.get(), id, 0, 1, &real) == NMO_OK, "read live engine float");
+        float output;
+        std::memcpy(&output, &real.value, sizeof(output));
+        require(output == 2.5f, "native float written to live engine cell");
+    };
+    require_values();
+    require(setenv("NMO_CK2_PROBE_UPDATE_ARRAY", "1", 1) == 0 &&
+            setenv("NMO_CK2_PROBE_REMOVE_COLUMN", "1", 1) == 0, "arm a native schema change");
+    nmo_status_t removed = nmo_ck2_bridge_step_arrays(bridge, engine.get(), bindings, 2);
+    unsetenv("NMO_CK2_PROBE_UPDATE_ARRAY");
+    unsetenv("NMO_CK2_PROBE_REMOVE_COLUMN");
+    require(removed == NMO_ERR_INVALID_STATE, "reject outputs after a native column shifts");
+    require_values();
+    nmo_engine_destroy_object(engine.get(), id);
+    require(nmo_ck2_bridge_step_arrays(bridge, engine.get(), bindings, 1) == NMO_ERR_NOT_FOUND,
+            "a destroyed engine object cannot exchange a retained cell");
 }
 
 int main(int argc, char **argv) {
@@ -82,6 +152,11 @@ int main(int argc, char **argv) {
         require(trace.str() == "AuditPlugin.Init\nAuditPlugin.Frame Bridge Fixture\n"
                                "AuditPlugin.Frame Bridge Fixture\nAuditPlugin.End\n",
                 "real plugin saw init, two frames of the loaded level and shutdown");
+        require(nmo_ck2_bridge_open(&options, &bridge) == NMO_OK, "open native exchange scene");
+        exchange_arrays(bridge, argv[2]);
+        closed = nmo_ck2_bridge_close(bridge);
+        bridge = nullptr;
+        require(closed == NMO_OK, "close exchange context");
         options.scene_path = nullptr;
         require(nmo_ck2_bridge_open(&options, &bridge) == NMO_OK && bridge && nmo_ck2_bridge_step(bridge) == NMO_OK,
                 "reopen with a generated native level");

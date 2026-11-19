@@ -50,13 +50,24 @@ if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
         "${nemo2_shared_lib}/${CMAKE_SHARED_LIBRARY_PREFIX}SdlSoundManager${CMAKE_SHARED_LIBRARY_SUFFIX}")
     if(NMO_CK2_BRIDGE_AUDIT_BUILD_DIR)
         find_package(Threads REQUIRED)
-        set(ck2_bridge "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}/src/ck2_bridge/${CMAKE_SHARED_LIBRARY_PREFIX}nmo_ck2_bridge${CMAKE_SHARED_LIBRARY_SUFFIX}")
+        load_cache("${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}" READ_WITH_PREFIX host_ NMO_BUILD_SHARED)
+        if(host_NMO_BUILD_SHARED)
+            set(host_prefix "${CMAKE_SHARED_LIBRARY_PREFIX}")
+            set(host_suffix "${CMAKE_SHARED_LIBRARY_SUFFIX}")
+            set(host_engine "")
+        else()
+            set(host_prefix "${CMAKE_STATIC_LIBRARY_PREFIX}")
+            set(host_suffix "${CMAKE_STATIC_LIBRARY_SUFFIX}")
+            set(host_engine "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}/src/engine/${host_prefix}nmo_engine${host_suffix}")
+        endif()
+        set(ck2_bridge "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}/src/ck2_bridge/${host_prefix}nmo_ck2_bridge${host_suffix}")
         add_executable(behavior_ck2_host_bridge_probe behavior_ck2_host_bridge_probe.cpp)
         target_compile_features(behavior_ck2_host_bridge_probe PRIVATE cxx_std_17)
         target_include_directories(behavior_ck2_host_bridge_probe PRIVATE "${audit_repo}/include"
             "${NEMO2_SOURCE_DIR}/Source/CK2/include" "${NEMO2_SOURCE_DIR}/Source/VxMath/include")
         target_link_libraries(behavior_ck2_host_bridge_probe PRIVATE "${ck2_bridge}"
-            "${nemo2_shared_ck2}" "${nemo2_shared_vxmath}" Threads::Threads)
+            ${host_engine} "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}/${host_prefix}nmo${host_suffix}"
+            "${nemo2_shared_ck2}" "${nemo2_shared_vxmath}" Threads::Threads m ${CMAKE_DL_LIBS})
         add_test(NAME behavior_ck2_host_bridge_probe COMMAND "${CMAKE_COMMAND}" -E env
             "NMO_CK2_PROBE_TRACE=${CMAKE_CURRENT_BINARY_DIR}/ck2-host-bridge.trace"
             "$<TARGET_FILE:behavior_ck2_host_bridge_probe>"

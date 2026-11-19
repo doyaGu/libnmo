@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 typedef struct nmo_ck2_bridge nmo_ck2_bridge_t;
+typedef struct nmo_engine nmo_engine_t;
 
 typedef struct nmo_ck2_bridge_options {
     const char *const *plugin_paths;
@@ -25,6 +26,28 @@ NMO_API nmo_status_t nmo_ck2_bridge_open(const nmo_ck2_bridge_options_t *options
 /* Process one frame using the native context's clock. A failed native frame
  * must be followed by close before opening another context. */
 NMO_API nmo_status_t nmo_ck2_bridge_step(nmo_ck2_bridge_t *bridge);
+
+typedef struct nmo_ck2_array_cell {
+    nmo_object_id_t engine_array;
+    const char *native_array;
+    int32_t row;
+    int32_t column;
+} nmo_ck2_array_cell_t;
+
+/* Transfer the listed Data Array cells into the native context, step it once,
+ * then transfer the resulting cells into the engine. Both arrays must have
+ * the same Integer or Float type for each listed cell. A native array name
+ * must identify exactly one Data Array. Rows and columns are zero-based.
+ *
+ * All cells are checked before committing inputs or outputs. If a native
+ * coordinate is missing or has changed type after the frame, the frame has
+ * still run, and no values are transferred back. Calls are synchronous. The caller
+ * must own the idle engine and must keep the bindings valid for the call.
+ * If bindings share an endpoint, writes to it follow binding order. */
+NMO_API nmo_status_t nmo_ck2_bridge_step_arrays(nmo_ck2_bridge_t *bridge,
+                                               nmo_engine_t *engine,
+                                               const nmo_ck2_array_cell_t *cells,
+                                               size_t cell_count);
 
 /* Close the native context and shut down its plugin registry. */
 NMO_API nmo_status_t nmo_ck2_bridge_close(nmo_ck2_bridge_t *bridge);

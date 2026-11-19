@@ -1,5 +1,6 @@
 #include "CKAll.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,6 +24,20 @@ public:
     CKERROR PreProcess() override {
         record("AuditPlugin.Frame");
         if (std::getenv("NMO_CK2_PROBE_FAIL_FRAME")) throw std::bad_alloc();
+        if (std::getenv("NMO_CK2_PROBE_UPDATE_ARRAY")) {
+            auto *array = static_cast<CKDataArray *>(context->GetObjectByNameAndClass(
+                const_cast<char *>("Bridge Values"), CKCID_DATAARRAY));
+            if (!array) return CKERR_INVALIDPARAMETER;
+            int32_t integer;
+            float real;
+            if (array->GetElementValue(0, 0, &integer) && array->GetElementValue(0, 1, &real)) {
+                integer += 3;
+                real *= 2.0f;
+                array->SetElementValue(0, 0, &integer);
+                array->SetElementValue(0, 1, &real);
+                if (std::getenv("NMO_CK2_PROBE_REMOVE_COLUMN")) array->RemoveColumn(1);
+            }
+        }
         return CK_OK;
     }
     CKERROR OnCKEnd() override { record("AuditPlugin.End"); return CK_OK; }
