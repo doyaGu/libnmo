@@ -1066,6 +1066,53 @@ static void manager_tie_order(CKContext *c) {
             "rehash reverses the surviving collision chain");
 }
 
+class SwitchingManager : public CKBaseManager {
+public:
+    SwitchingManager(CKContext *c, char mark, std::string &trace, bool companion = false)
+        : CKBaseManager(c, CKGUID(companion ? 0x9a72 : 0x9a71, 1), const_cast<char *>("Switching Probe")),
+          mark(mark), trace(trace), companion(companion) {}
+    CKDWORD GetValidFunctionsMask() override {
+        return CKMANAGER_FUNC_PreProcess | CKMANAGER_FUNC_PostProcess |
+               (companion ? 0 : CKMANAGER_FUNC_OnCKInit | CKMANAGER_FUNC_OnCKEnd);
+    }
+    int GetFunctionPriority(CKMANAGER_FUNCTIONS phase) override {
+        if (!companion) return 0;
+        return phase == CKMANAGER_FUNC_PreProcess ? 1 : -1;
+    }
+    CKERROR OnCKInit() override { if (!companion) trace += mark; return CK_OK; }
+    CKERROR OnCKEnd() override { if (!companion) trace += char(mark - 'A' + 'a'); return CK_OK; }
+    CKERROR PreProcess() override { trace += mark; return CK_OK; }
+    CKERROR PostProcess() override { trace += char(mark - 'A' + 'a'); return CK_OK; }
+private:
+    char mark;
+    std::string &trace;
+    bool companion;
+};
+
+static void manager_replacement_and_frame_order(CKContext *) {
+    std::string trace;
+    CKContext *c = nullptr;
+    require(CKCreateContext(&c, nullptr, 0, 0) == CK_OK, "replacement context");
+    auto close = [](CKContext *context) { CKCloseContext(context); };
+    std::unique_ptr<CKContext, decltype(close)> guard(c, close);
+    scene(c);
+    auto *a = new SwitchingManager(c, 'A', trace);
+    auto *b = new SwitchingManager(c, 'B', trace);
+    auto *companion = new SwitchingManager(c, 'C', trace, true);
+    require(c->RegisterNewManager(a) == CK_OK && c->RegisterNewManager(b) == CKERR_ALREADYPRESENT &&
+            c->RegisterNewManager(companion) == CK_OK && c->HasManagerDuplicates(b) && trace == "A", "second provider stays inactive");
+    require(c->Reset() == CK_OK && c->Play() == CK_OK && c->Process() == CK_OK && trace == "ACAac", "active frame order");
+    c->ActivateManager(b, TRUE);
+    require(c->HasManagerDuplicates(a) && c->GetManagerByGuid(b->GetGuid()) == b &&
+            c->Process() == CK_OK && trace == "ACAacaBCBbc", "end displaced provider before replacement init");
+    c->ActivateManager(b, FALSE);
+    c->ActivateManager(b, FALSE);
+    require(c->Process() == CK_OK, "frame without either provider");
+    c->ActivateManager(a, TRUE);
+    guard.reset();
+    if (trace != "ACAacaBCBbcbCcAaBb") throw std::runtime_error("replacement event trace: " + trace);
+}
+
 #ifdef NMO_PROBE_SDL_INPUT
 static void input_lifecycle(CKContext *c) {
     scene(c);
@@ -1635,6 +1682,7 @@ int main() {
         {"lod_lifecycle", lod_lifecycle},
         {"manager_registration_lifecycle", manager_registration_lifecycle},
         {"manager_tie_order", manager_tie_order},
+        {"manager_replacement_and_frame_order", manager_replacement_and_frame_order},
 #ifdef NMO_PROBE_SDL_INPUT
         {"input_lifecycle", input_lifecycle},
 #endif

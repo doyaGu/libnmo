@@ -443,6 +443,64 @@ static void record_tied_manager(nmo_engine_t *engine, void *state)
     manager_registration_event(*(char *)state);
 }
 
+static void init_manager_a(nmo_engine_t *engine, void *state)
+{
+    *(char *)state = 'A';
+    record_tied_manager(engine, state);
+}
+
+static void init_manager_b(nmo_engine_t *engine, void *state)
+{
+    *(char *)state = 'B';
+    record_tied_manager(engine, state);
+}
+
+static void lowercase_manager(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    manager_registration_event((char)(*(char *)state - 'A' + 'a'));
+}
+
+TEST(engine_scene, duplicate_managers_stay_inactive_until_replaced_and_join_ordered_frames)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit(&f, NULL);
+    registration_log = (manager_registration_log_t){0};
+    eng_manager_desc_t a = {.name = "A", .guid = NMO_GUID(0x9a71, 1), .state_size = 1,
+                            .init = init_manager_a, .end = lowercase_manager,
+                            .pre_process = record_tied_manager, .post_process = lowercase_manager};
+    eng_manager_desc_t b = a;
+    b.name = "B";
+    b.init = init_manager_b;
+    eng_manager_desc_t c = {.name = "C", .guid = NMO_GUID(0x9a72, 1), .state_size = 1,
+                            .pre_process = record_tied_manager, .post_process = lowercase_manager,
+                            .lifecycle_priority = {[ENG_MANAGER_PRE_PROCESS] = 1, [ENG_MANAGER_POST_PROCESS] = -1}};
+    char *c_state = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &a, NULL));
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &b, NULL));
+    void *state = eng_manager_state(f.engine, &b);
+    ASSERT_NOT_NULL(state);
+    void *output = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &c, &output));
+    c_state = output;
+    *c_state = 'C';
+    ASSERT_STR_EQ("A", registration_log.events);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_STR_EQ("ACAac", registration_log.events);
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &b, true));
+    ASSERT_TRUE(state == eng_manager_state(f.engine, &b));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_STR_EQ("ACAacaBCBbc", registration_log.events);
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &b, false));
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &b, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &a, true));
+    fixture_end(&f);
+    ASSERT_STR_EQ("ACAacaBCBbcbCcAaBb", registration_log.events);
+}
+
 TEST(engine_scene, equal_manager_priorities_follow_native_buckets_and_rehash)
 {
     static const eng_manager_desc_t padding = {.name = "Input", .guid = NMO_GUID_INIT(0xf787c904, 0)};
@@ -1596,6 +1654,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, input_lifecycle_discards_old_events_and_restores_reset_cursor);
     REGISTER_TEST(engine_scene, managers_initialize_and_end_around_scene_launch_phases);
     REGISTER_TEST(engine_scene, equal_manager_priorities_follow_native_buckets_and_rehash);
+    REGISTER_TEST(engine_scene, duplicate_managers_stay_inactive_until_replaced_and_join_ordered_frames);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);

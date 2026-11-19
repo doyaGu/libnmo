@@ -257,6 +257,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
         return;
     }
     engine->ending = true;
+    eng_restore_inactive_managers(engine);
     eng_managers_lifecycle(engine, ENG_MANAGER_END);
     for (size_t i = 0; i < engine->params.count; i++) {
         free(engine->params.data[i].data);

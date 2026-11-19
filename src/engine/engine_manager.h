@@ -39,6 +39,8 @@ typedef enum eng_manager_phase {
     ENG_MANAGER_PLAY,
     ENG_MANAGER_PRE_LAUNCH_SCENE,
     ENG_MANAGER_POST_LAUNCH_SCENE,
+    ENG_MANAGER_PRE_PROCESS,
+    ENG_MANAGER_POST_PROCESS,
     ENG_MANAGER_END,
     ENG_MANAGER_PHASE_COUNT
 } eng_manager_phase_t;
@@ -81,10 +83,14 @@ typedef struct eng_manager {
     void *state;
     size_t bucket_next; /* manager index plus one, or zero */
     size_t tie_order;
+    size_t inactive_order;
+    bool active;
 } eng_manager_t;
 
 /* Add a manager once (again: its state as it is); its state in `*out_state` when not NULL */
 nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *desc, void **out_state);
+/* Activate a registered descriptor, replacing its GUID's active provider if necessary. */
+nmo_status_t eng_set_manager_active(nmo_engine_t *engine, const eng_manager_desc_t *desc, bool active);
 /* The state of the manager added with `desc`; NULL when it was not added */
 void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc);
 
@@ -92,6 +98,7 @@ void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *de
 void eng_managers_pre_process(nmo_engine_t *engine);
 void eng_managers_reset(nmo_engine_t *engine);
 void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
+void eng_restore_inactive_managers(nmo_engine_t *engine);
 void eng_managers_post_process(nmo_engine_t *engine);
 void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args);
 /* A font's character coordinates from the manager that has them, for the packs that cannot

@@ -34,12 +34,8 @@ static bool reserve_native_manager(nmo_engine_t *engine)
     return true;
 }
 
-static void insert_native_manager(nmo_engine_t *engine, eng_manager_t *manager)
+static void rank_native_managers(nmo_engine_t *engine)
 {
-    size_t bucket = manager->desc->guid.d1 & (engine->manager_bucket_count - 1u);
-    manager->bucket_next = engine->manager_buckets[bucket];
-    engine->manager_buckets[bucket] = engine->managers.count;
-    engine->native_manager_count++;
     size_t rank = 0;
     for (size_t i = 0; i < engine->manager_bucket_count; i++) {
         for (size_t entry = engine->manager_buckets[i]; entry != 0;) {
@@ -50,53 +46,131 @@ static void insert_native_manager(nmo_engine_t *engine, eng_manager_t *manager)
     }
 }
 
+static void insert_native_manager(nmo_engine_t *engine, size_t index)
+{
+    eng_manager_t *manager = &engine->managers.data[index];
+    size_t bucket = manager->desc->guid.d1 & (engine->manager_bucket_count - 1u);
+    manager->bucket_next = engine->manager_buckets[bucket];
+    engine->manager_buckets[bucket] = index + 1u;
+    engine->native_manager_count++;
+    rank_native_managers(engine);
+}
+
+static void remove_native_manager(nmo_engine_t *engine, size_t index)
+{
+    eng_manager_t *manager = &engine->managers.data[index];
+    size_t bucket = manager->desc->guid.d1 & (engine->manager_bucket_count - 1u);
+    size_t *link = &engine->manager_buckets[bucket];
+    while (*link != index + 1u) link = &engine->managers.data[*link - 1u].bucket_next;
+    *link = manager->bucket_next;
+    manager->bucket_next = 0;
+    manager->tie_order = SIZE_MAX;
+    engine->native_manager_count--;
+    rank_native_managers(engine);
+}
+
+static size_t manager_index(const nmo_engine_t *engine, const eng_manager_desc_t *desc)
+{
+    for (size_t i = 0; i < engine->managers.count; i++) {
+        if (engine->managers.data[i].desc == desc) return i;
+    }
+    return SIZE_MAX;
+}
+
+static size_t active_guid(const nmo_engine_t *engine, nmo_guid_t guid)
+{
+    if (nmo_guid_is_null(guid) || engine->manager_bucket_count == 0) return SIZE_MAX;
+    size_t bucket = guid.d1 & (engine->manager_bucket_count - 1u);
+    for (size_t it = engine->manager_buckets[bucket]; it != 0;) {
+        const eng_manager_t *manager = &engine->managers.data[it - 1u];
+        if (nmo_guid_equals(manager->desc->guid, guid)) return it - 1u;
+        it = manager->bucket_next;
+    }
+    return SIZE_MAX;
+}
+
 nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *desc, void **out_state)
 {
-    if (engine == NULL || desc == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
+    if (engine == NULL || desc == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (engine->ending) return NMO_ERR_INVALID_STATE;
-    void *state = eng_manager_state(engine, desc);
-    if (state == NULL) {
-        bool native = !nmo_guid_is_null(desc->guid);
-        for (size_t i = 0; i < engine->managers.count; i++) {
-            if (engine->managers.data[i].desc == desc) {
-                if (out_state != NULL) {
-                    *out_state = NULL;
-                }
-                return NMO_OK; /* added before, without state */
-            }
-            if (native && nmo_guid_equals(engine->managers.data[i].desc->guid, desc->guid)) {
-                return NMO_ERR_ALREADY_EXISTS;
-            }
-        }
-        if (desc->state_size > 0) {
-            state = calloc(1, desc->state_size);
-            if (state == NULL) {
-                return NMO_ERR_NOMEM;
-            }
-        }
-        if (!eng_vec_reserve((void **)&engine->managers.data, &engine->managers.capacity,
-                             engine->managers.count + 1, sizeof(*engine->managers.data)) ||
-            (native && !reserve_native_manager(engine))) {
-            free(state);
-            return NMO_ERR_NOMEM;
-        }
-        eng_manager_t *manager = NULL;
-        if (!ENG_VEC_PUSH(engine->managers, manager)) {
-            free(state);
-            return NMO_ERR_NOMEM;
-        }
-        manager->desc = desc;
-        manager->state = state;
-        manager->tie_order = SIZE_MAX;
-        if (native) insert_native_manager(engine, manager);
-        if (desc->init != NULL) desc->init(engine, state);
+    size_t existing = manager_index(engine, desc);
+    if (existing != SIZE_MAX) {
+        if (out_state != NULL) *out_state = engine->managers.data[existing].state;
+        return engine->managers.data[existing].active ? NMO_OK : NMO_ERR_ALREADY_EXISTS;
     }
-    if (out_state != NULL) {
-        *out_state = state;
+    bool native = !nmo_guid_is_null(desc->guid);
+    bool active = active_guid(engine, desc->guid) == SIZE_MAX;
+    void *state = desc->state_size != 0 ? calloc(1, desc->state_size) : NULL;
+    if (desc->state_size != 0 && state == NULL) return NMO_ERR_NOMEM;
+    if (!eng_vec_reserve((void **)&engine->managers.data, &engine->managers.capacity,
+                         engine->managers.count + 1, sizeof(*engine->managers.data)) ||
+        (active && native && !reserve_native_manager(engine))) {
+        free(state);
+        return NMO_ERR_NOMEM;
     }
+    size_t index = engine->managers.count++;
+    engine->managers.data[index] = (eng_manager_t){.desc = desc, .state = state,
+                                                  .tie_order = SIZE_MAX, .active = active,
+                                                  .inactive_order = active ? 0 : ++engine->manager_inactive_sequence};
+    if (active && native) insert_native_manager(engine, index);
+    if (active && desc->init != NULL) desc->init(engine, state);
+    if (out_state != NULL) *out_state = state;
+    return active ? NMO_OK : NMO_ERR_ALREADY_EXISTS;
+}
+
+static nmo_status_t set_manager_active(nmo_engine_t *engine, size_t index, bool active)
+{
+    if (engine->managers.data[index].active == active) return NMO_OK;
+
+    const eng_manager_desc_t *desc = engine->managers.data[index].desc;
+    bool native = !nmo_guid_is_null(desc->guid);
+    size_t old = active ? active_guid(engine, desc->guid) : index;
+    if (active && native && old == SIZE_MAX && !reserve_native_manager(engine)) return NMO_ERR_NOMEM;
+    engine->manager_changing = true;
+    if (old != SIZE_MAX) {
+        const eng_manager_t *manager = &engine->managers.data[old];
+        if (manager->desc->end != NULL) manager->desc->end(engine, manager->state);
+        engine->managers.data[old].active = false;
+        engine->managers.data[old].inactive_order = ++engine->manager_inactive_sequence;
+        if (native) remove_native_manager(engine, old);
+    }
+    if (active) {
+        engine->managers.data[index].active = true;
+        engine->managers.data[index].inactive_order = 0;
+        if (native) insert_native_manager(engine, index);
+        if (desc->init != NULL) desc->init(engine, engine->managers.data[index].state);
+    }
+    engine->manager_changing = false;
     return NMO_OK;
+}
+
+nmo_status_t eng_set_manager_active(nmo_engine_t *engine, const eng_manager_desc_t *desc, bool active)
+{
+    if (engine == NULL || desc == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine->ending || engine->manager_changing) return NMO_ERR_INVALID_STATE;
+    size_t index = manager_index(engine, desc);
+    return index != SIZE_MAX ? set_manager_active(engine, index, active) : NMO_ERR_NOT_FOUND;
+}
+
+void eng_restore_inactive_managers(nmo_engine_t *engine)
+{
+    /* ClearAll takes a snapshot of the inactive list and activates it in
+       insertion order. Providers displaced during this pass stay inactive. */
+    size_t limit = engine->manager_inactive_sequence;
+    size_t previous = 0;
+    while (previous < limit) {
+        size_t index = SIZE_MAX, next = limit;
+        for (size_t i = 0; i < engine->managers.count; i++) {
+            size_t order = engine->managers.data[i].inactive_order;
+            if (order > previous && order <= next) {
+                index = i;
+                next = order;
+            }
+        }
+        if (index == SIZE_MAX) break;
+        set_manager_active(engine, index, true);
+        previous = next;
+    }
 }
 
 void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc)
@@ -113,7 +187,7 @@ bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6])
 {
     for (size_t i = 0; i < engine->managers.count; i++) {
         const eng_manager_t *manager = &engine->managers.data[i];
-        if (manager->desc->font_coordinates != NULL) {
+        if (manager->active && manager->desc->font_coordinates != NULL) {
             return manager->desc->font_coordinates(engine, manager->state, font, out);
         }
     }
@@ -129,6 +203,8 @@ static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_man
     case ENG_MANAGER_PLAY: return desc->play;
     case ENG_MANAGER_PRE_LAUNCH_SCENE: return desc->pre_launch_scene;
     case ENG_MANAGER_POST_LAUNCH_SCENE: return desc->post_launch_scene;
+    case ENG_MANAGER_PRE_PROCESS: return desc->pre_process;
+    case ENG_MANAGER_POST_PROCESS: return desc->post_process;
     case ENG_MANAGER_END: return desc->end;
     default: return NULL;
     }
@@ -140,7 +216,9 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
     size_t count = engine->managers.count;
     size_t ranks[32];
     size_t *order = count <= sizeof(ranks) / sizeof(*ranks) ? ranks : malloc(count * sizeof(*ranks));
-    for (size_t i = 0; order != NULL && i < count; i++) order[i] = engine->managers.data[i].tie_order;
+    for (size_t i = 0; order != NULL && i < count; i++) {
+        order[i] = engine->managers.data[i].active ? engine->managers.data[i].tie_order : SIZE_MAX - 1;
+    }
     size_t previous = count;
     int previous_priority = 0;
     for (;;) {
@@ -148,6 +226,7 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
         int next_priority = 0;
         eng_manager_hook_t hook = NULL;
         for (size_t i = 0; i < count; i++) {
+            if (!engine->managers.data[i].active || (order != NULL && order[i] == SIZE_MAX - 1)) continue;
             const eng_manager_desc_t *desc = engine->managers.data[i].desc;
             eng_manager_hook_t candidate = lifecycle_hook(desc, phase);
             if (candidate == NULL) continue;
@@ -181,29 +260,19 @@ void eng_managers_reset(nmo_engine_t *engine)
 
 void eng_managers_pre_process(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->managers.count; i++) {
-        const eng_manager_t *manager = &engine->managers.data[i];
-        if (manager->desc->pre_process != NULL) {
-            manager->desc->pre_process(engine, manager->state);
-        }
-    }
+    eng_managers_lifecycle(engine, ENG_MANAGER_PRE_PROCESS);
 }
 
 void eng_managers_post_process(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->managers.count; i++) {
-        const eng_manager_t *manager = &engine->managers.data[i];
-        if (manager->desc->post_process != NULL) {
-            manager->desc->post_process(engine, manager->state);
-        }
-    }
+    eng_managers_lifecycle(engine, ENG_MANAGER_POST_PROCESS);
 }
 
 void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args)
 {
     for (size_t i = 0; i < engine->managers.count; i++) {
         const eng_manager_t *manager = &engine->managers.data[i];
-        if (manager->desc->render != NULL) {
+        if (manager->active && manager->desc->render != NULL) {
             manager->desc->render(engine, manager->state, stage, args);
         }
     }

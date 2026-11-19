@@ -119,6 +119,8 @@ struct nmo_engine {
     ENG_VEC(eng_manager_t) managers;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
+    size_t manager_inactive_sequence;
+    bool manager_changing;
 };
 
 /* The next value of the engine's random sequence, as rand() gives one: 0..32767 */
