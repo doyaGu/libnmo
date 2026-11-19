@@ -261,6 +261,29 @@ extern CKERROR CreateVolumeControlBehaviorProto(CKBehaviorPrototype **);
 extern CKERROR CreateFrequencyControlBehaviorProto(CKBehaviorPrototype **);
 extern CKERROR CreatePanningControlBehaviorProto(CKBehaviorPrototype **);
 static CKERROR report_masked_callback(const CKBehaviorContext &) { return 123; }
+extern CKERROR CreateKeyboardCameraOrbitProto(CKBehaviorPrototype **);
+extern CKERROR CreateMouseCameraOrbitProto(CKBehaviorPrototype **);
+extern CKERROR CreateJoystickCameraOrbitProto(CKBehaviorPrototype **);
+extern CKERROR CreateGenericCameraOrbitProto(CKBehaviorPrototype **);
+
+static void camera_orbit_masks(CKContext *c) {
+    for (auto create : {CreateKeyboardCameraOrbitProto, CreateMouseCameraOrbitProto,
+                        CreateJoystickCameraOrbitProto, CreateGenericCameraOrbitProto}) {
+        CKBehaviorPrototype *prototype = nullptr;
+        require(create(&prototype) == CK_OK && prototype, "camera orbit prototype");
+        auto *behavior = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+        require(behavior && behavior->InitFctPtrFromPrototype(prototype) == CK_OK, "bind camera orbit");
+        delete prototype;
+        behavior->SetCallbackFunction(report_masked_callback);
+        for (unsigned message = 0; message < CKM_MAX_BEHAVIOR_CALLBACKS; ++message) {
+            bool allowed = message == CKM_BEHAVIORLOAD || message == CKM_BEHAVIORCREATE ||
+                           message == CKM_BEHAVIORSETTINGSEDITED;
+            require(behavior->CallCallbackFunction(message) == (allowed ? 123 : CK_OK),
+                    "camera orbit callback mask");
+        }
+    }
+}
+
 static void sound_control_masks(CKContext *c) {
     for (auto create : {CreateVolumeControlBehaviorProto, CreateFrequencyControlBehaviorProto,
                         CreatePanningControlBehaviorProto}) {
@@ -751,6 +774,7 @@ int main() {
         {"copy_attach_callback", copy_attach_callback}, {"myself_partial_rollback", myself_partial_rollback},
         {"attach_retries_rollback", attach_retries_rollback},
         {"sound_control_masks", sound_control_masks},
+        {"camera_orbit_masks", camera_orbit_masks},
         {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},

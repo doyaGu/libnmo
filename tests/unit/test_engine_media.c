@@ -1587,7 +1587,58 @@ TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
     fixture_end(&f);
 }
 
+TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
+{
+    static const struct {
+        nmo_guid_t guid;
+        uint32_t expected;
+    } cases[] = {
+        {NMO_GUID_INIT(0x07610f4d, 0x69747b9d), 0x0a40u},
+        {NMO_GUID_INIT(0x2356342f, 0x9542674f), 0x0a40u},
+        {NMO_GUID_INIT(0x400f0e6f, 0x72822162), 0x0a40u},
+        {NMO_GUID_INIT(0x104d0913, 0x766563dd), 0x0a40u},
+        {NMO_GUID_INIT(0x055b29fe, 0x662d5ca0), 0x0a40u},
+        {NMO_GUID_INIT(0x1f5b2fe7, 0x6d355175), 0x0a40u},
+        {NMO_GUID_INIT(0x473167b6, 0x48f75a1d), 0x0a40u},
+        {NMO_GUID_INIT(0x5fb70201, 0x65595af3), 0x0a00u},
+        {NMO_GUID_INIT(0x4bcd2f9d, 0x382652e2), 0x0600u},
+        {NMO_GUID_INIT(0xe5b234f3, 0x35fbacf7), 0x0c4eu},
+        {NMO_GUID_INIT(0x3bd73009, 0x7aa01dac), 0x0400u},
+        {NMO_GUID_INIT(0x3f6b0ac7, 0x47d20f78), 0x0400u},
+        {NMO_GUID_INIT(0x02bc537c, 0x147c22e0), 0x1808u},
+        {NMO_GUID_INIT(0x00e85ab1, 0x312a731c), 0x1808u},
+        {NMO_GUID_INIT(0x00e85ae1, 0x317a771c), 0x1808u},
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t orbits[4];
+    for (size_t i = 0; i < sizeof(orbits) / sizeof(*orbits); i++) {
+        orbits[i] = fixture_block(&f, cases[i].guid, "Orbit");
+    }
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        const eng_block_entry_t *entry = NULL;
+        for (size_t j = 0; j < f.engine->blocks.count; j++) {
+            if (nmo_guid_equals(f.engine->blocks.data[j].desc.guid, cases[i].guid)) {
+                entry = &f.engine->blocks.data[j];
+                break;
+            }
+        }
+        ASSERT_NOT_NULL(entry);
+        ASSERT_EQ(cases[i].expected, entry->callback_mask);
+        if (i < sizeof(orbits) / sizeof(*orbits)) {
+            int32_t index = eng_map_get(&f.engine->node_map, orbits[i]);
+            ASSERT_TRUE(index >= 0);
+            ASSERT_TRUE(f.engine->nodes.data[index].block == entry);
+            ASSERT_NOT_NULL(entry->desc.callback);
+        }
+    }
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);
 REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);

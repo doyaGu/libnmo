@@ -64,10 +64,12 @@ NMO_API nmo_status_t nmo_engine_register_block(nmo_engine_t *engine,
                                                const nmo_engine_block_desc_t *desc);
 
 /* NeMo2 CKCB bits; RESET and READSTATE intentionally share 0x1000. */
+#define NMO_ENGINE_CB_DELETE 0x00000002u
 #define NMO_ENGINE_CB_ATTACH 0x00000004u
 #define NMO_ENGINE_CB_DETACH 0x00000008u
 #define NMO_ENGINE_CB_PAUSE 0x00000010u
 #define NMO_ENGINE_CB_RESUME 0x00000020u
+#define NMO_ENGINE_CB_CREATE 0x00000040u
 #define NMO_ENGINE_CB_LOAD 0x00000200u
 #define NMO_ENGINE_CB_EDITED 0x00000400u
 #define NMO_ENGINE_CB_SETTINGSEDITED 0x00000800u
