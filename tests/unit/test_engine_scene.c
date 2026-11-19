@@ -219,6 +219,57 @@ TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities)
     fixture_end(&f);
 }
 
+typedef struct level_less_reset_log {
+    unsigned manager_resets;
+    unsigned behavior_resets;
+} level_less_reset_log_t;
+
+static void record_level_less_manager_reset(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    ((level_less_reset_log_t *)state)->manager_resets++;
+}
+
+static int record_level_less_behavior_reset(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_RESET) {
+        ((level_less_reset_log_t *)nmo_engine_block_user_data(block))->behavior_resets++;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, reset_without_a_level_runs_managers_before_reporting_the_missing_level)
+{
+    static const eng_manager_desc_t manager = {
+        .name = "Level-less reset observer", .state_size = sizeof(level_less_reset_log_t),
+        .reset = record_level_less_manager_reset,
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Reset observer");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    fixture_commit_bare(&f, NULL);
+    level_less_reset_log_t behavior = {0};
+    void *manager_state = NULL;
+    const nmo_engine_block_desc_t desc = {
+        .guid = NMO_GUID(0x302561c4, 0x0d282980), .name = "Reset observer",
+        .function = finish_function, .callback = record_level_less_behavior_reset,
+        .user_data = &behavior};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &manager, &manager_state));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    level_less_reset_log_t *manager_log = manager_state;
+    manager_log->manager_resets = 0;
+    behavior.behavior_resets = 0;
+
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_reset(f.engine));
+    ASSERT_EQ(1u, manager_log->manager_resets);
+    ASSERT_EQ(0u, behavior.behavior_resets);
+    ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+    ASSERT_TRUE(f.engine->reset_pending);
+    fixture_end(&f);
+}
+
 static size_t render_callbacks(const nmo_engine_t *engine, nmo_object_id_t entity)
 {
     size_t count = 0;
@@ -1903,6 +1954,7 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset);
 REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
+    REGISTER_TEST(engine_scene, reset_without_a_level_runs_managers_before_reporting_the_missing_level);
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
     REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
     REGISTER_TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices);

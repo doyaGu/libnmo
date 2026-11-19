@@ -145,12 +145,15 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
     if (!engine->started || engine->failed || engine->dynamic.defer || engine->resetting ||
         engine->owner_change_depth != 0)
         return NMO_ERR_INVALID_STATE;
-    if (!engine->has_level_scene) return NMO_ERR_NOT_SUPPORTED;
 
     engine->resetting = true;
     eng_managers_reset(engine);
     engine->playing = false;
     engine->reset_pending = true;
+    if (!engine->has_level_scene) {
+        engine->resetting = false;
+        return NMO_ERR_NOT_SUPPORTED;
+    }
     eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
     eng_reset_level_objects(engine);
     eng_reset_current_scene(engine);
