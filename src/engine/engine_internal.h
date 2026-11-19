@@ -97,6 +97,7 @@ struct nmo_engine {
     uint64_t frame;
     double time;
     float delta;
+    float raw_delta;
     uint64_t random_state;
     eng_profile_t profile;
     nmo_engine_time_settings_t time_settings; /* CKTimeManager's */

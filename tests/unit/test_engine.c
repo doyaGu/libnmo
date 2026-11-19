@@ -11,6 +11,8 @@
 #define GUID_COUNTER NMO_GUID(0x998f000f, 0xf000f899)
 #define GUID_BINARY_SWITCH NMO_GUID(0xeb506901, 0x984afccc)
 #define GUID_DELAYER NMO_GUID(0x15d472a5, 0x3bea409f)
+#define GUID_CHRONO NMO_GUID(0x5e2f1788, 0x4f965a44)
+#define GUID_TIME_SETTINGS NMO_GUID(0x060a0f8c, 0x09203b5f)
 #define GUID_IDENTITY NMO_GUID(0x15151652, 0xaeefffd5)
 #define GUID_SHOW NMO_GUID(0xa85a213a, 0xef78d52a)
 #define GUID_PER_SECOND NMO_GUID(0x448e54ce, 0x75a655c5)
@@ -210,6 +212,43 @@ TEST(engine, delayer_waits_for_its_time)
     float elapsed = 0.0f;
     read_value(&f, BLOCK_POUT(&f, delayer, 0), &elapsed, sizeof(elapsed));
     ASSERT_TRUE(elapsed >= 100.0f);
+    fixture_end(&f);
+}
+
+TEST(engine, elapsed_step_keeps_raw_chrono_and_scaled_delayer_time)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t settings = fixture_block(&f, GUID_TIME_SETTINGS, "Time Settings");
+    nmo_object_id_t chrono = fixture_block(&f, GUID_CHRONO, "Chrono");
+    nmo_object_id_t delayer = fixture_block(&f, GUID_DELAYER, "Delayer");
+    nmo_object_id_t after = fixture_block(&f, GUID_NOP, "Done");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, settings, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, settings, 0), BLOCK_IN(&f, chrono, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, settings, 0), BLOCK_IN(&f, delayer, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, delayer, 0), BLOCK_IN(&f, after, 0), 0);
+    input_float(&f, BLOCK_PIN(&f, settings, 2), 0.5f);
+    input_float(&f, BLOCK_PIN(&f, settings, 6), 200.0f);
+    input_float(&f, BLOCK_PIN(&f, delayer, 0), 150.0f);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_step_elapsed(f.engine, 500));
+    float elapsed = 0;
+    read_value(&f, BLOCK_POUT(&f, chrono, 0), &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(500.0f, elapsed, 0.001f);
+    ASSERT_EQ(0u, runs(&f, after));
+    ASSERT_FLOAT_EQ(100.0f, nmo_engine_time(f.engine), 0.001f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step_elapsed(f.engine, 100));
+    read_value(&f, BLOCK_POUT(&f, chrono, 0), &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(600.0f, elapsed, 0.001f);
+    ASSERT_EQ(1u, runs(&f, after));
+    ASSERT_FLOAT_EQ(150.0f, nmo_engine_time(f.engine), 0.001f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25));
+    read_value(&f, BLOCK_POUT(&f, chrono, 0), &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(625.0f, elapsed, 0.001f);
+    ASSERT_FLOAT_EQ(175.0f, nmo_engine_time(f.engine), 0.001f);
     fixture_end(&f);
 }
 
@@ -1124,6 +1163,7 @@ REGISTER_TEST(engine, immediate_loop_runs_within_one_frame);
 REGISTER_TEST(engine, output_links_have_an_order_independent_of_the_graph);
 REGISTER_TEST(engine, binary_switch_follows_its_condition);
 REGISTER_TEST(engine, delayer_waits_for_its_time);
+REGISTER_TEST(engine, elapsed_step_keeps_raw_chrono_and_scaled_delayer_time);
 REGISTER_TEST(engine, operation_output_is_computed_when_read);
 REGISTER_TEST(engine, mixed_addition_rounds_integer_operand_before_float_arithmetic);
 REGISTER_TEST(engine, output_writes_reach_the_end_of_a_long_destination_chain);

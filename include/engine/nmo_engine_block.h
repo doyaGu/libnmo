@@ -107,6 +107,8 @@ NMO_API nmo_object_id_t nmo_engine_block_owner(const nmo_engine_block_t *block);
 /** The building block version the file records (CKBehavior::GetVersion). */
 NMO_API uint32_t nmo_engine_block_version(const nmo_engine_block_t *block);
 NMO_API float nmo_engine_block_delta_time(const nmo_engine_block_t *block);
+/** Raw elapsed milliseconds before the Time Manager's limits and scale. */
+NMO_API float nmo_engine_block_raw_delta_time(const nmo_engine_block_t *block);
 NMO_API void *nmo_engine_block_user_data(const nmo_engine_block_t *block);
 /** Pick the function this block runs (a load callback choosing by version). */
 NMO_API void nmo_engine_block_set_function(nmo_engine_block_t *block, nmo_engine_block_fn fn);

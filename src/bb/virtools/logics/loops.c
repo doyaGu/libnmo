@@ -323,9 +323,7 @@ static int bb_collection_iterator(blk_t *b)
 }
 
 /*
- * Chrono: Elapsed Time from On, by the frame's time (GetLastDeltaTimeFree, the
- * time before the minimum, maximum and scale of the time settings; the
- * engine's frame time is the host's, so it is that here) until Off.
+ * Chrono: Elapsed Time from On to Off, before the Time Manager's limits and scale.
  */
 static int bb_chrono(blk_t *b)
 {
@@ -334,7 +332,7 @@ static int bb_chrono(blk_t *b)
         OUT_ON(b, 0);
         set_out_float(b, 0, 0.0f);
     }
-    set_out_float(b, 0, get_out_float(b, 0) + nmo_engine_block_delta_time(b));
+    set_out_float(b, 0, get_out_float(b, 0) + nmo_engine_block_raw_delta_time(b));
     if (IN_ACTIVE(b, 1)) {
         IN_OFF(b, 1);
         OUT_ON(b, 1);

@@ -147,6 +147,11 @@ uint32_t nmo_engine_block_version(const nmo_engine_block_t *block)
     return eng_block_node(block)->version;
 }
 
+float nmo_engine_block_raw_delta_time(const nmo_engine_block_t *block)
+{
+    return block->engine->raw_delta;
+}
+
 float nmo_engine_block_delta_time(const nmo_engine_block_t *block)
 {
     return block->engine->delta;

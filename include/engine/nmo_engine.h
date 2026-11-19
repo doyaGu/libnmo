@@ -424,6 +424,9 @@ NMO_API void nmo_engine_set_window_activated(nmo_engine_t *engine);
  */
 NMO_API nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms);
 
+/** Step from raw elapsed milliseconds, applying the Time Manager's limits and scale to Behavior time. */
+NMO_API nmo_status_t nmo_engine_step_elapsed(nmo_engine_t *engine, float elapsed_ms);
+
 /** Copy the first selected failure event; false when none (out_event may be NULL). */
 NMO_API bool nmo_engine_failure(const nmo_engine_t *engine, nmo_engine_event_t *out_event);
 

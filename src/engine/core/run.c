@@ -18,6 +18,7 @@
 #include "type/nmo_type_query.h"
 #include "../../runtime/runtime_internal.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -703,11 +704,8 @@ bool nmo_engine_exit_requested(const nmo_engine_t *engine)
     return engine != NULL && engine->host.exit_requested;
 }
 
-nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
+static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_ms)
 {
-    if (engine == NULL || delta_ms < 0.0f) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
     if (!engine->started || engine->resetting || engine->owner_change_depth != 0) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -716,9 +714,10 @@ nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
         return NMO_ERR_VALIDATION_FAILED;
     }
     engine->delta = delta_ms;
+    engine->raw_delta = raw_ms;
     /* CKTimeManager::PreProcess: the last frame's statistics become the profile's */
     engine->profile.last = engine->profile.frame;
-    engine->profile.last.frame_time = delta_ms;
+    engine->profile.last.frame_time = raw_ms;
     memset(&engine->profile.frame, 0, sizeof(engine->profile.frame));
     eng_input_begin_frame(engine);
     eng_clear_player_messages(engine);
@@ -749,4 +748,18 @@ nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
     engine->frame++;
     engine->time += delta_ms;
     return status;
+}
+
+nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
+{
+    if (engine == NULL || delta_ms < 0.0f) return NMO_ERR_INVALID_ARGUMENT;
+    return step_frame(engine, delta_ms, delta_ms);
+}
+
+nmo_status_t nmo_engine_step_elapsed(nmo_engine_t *engine, float elapsed_ms)
+{
+    if (engine == NULL || !isfinite(elapsed_ms) || elapsed_ms < 0.0f) return NMO_ERR_INVALID_ARGUMENT;
+    float delta_ms = nmo_engine_frame_delta(engine, elapsed_ms);
+    if (!isfinite(delta_ms)) return NMO_ERR_INVALID_ARGUMENT;
+    return step_frame(engine, elapsed_ms, delta_ms);
 }

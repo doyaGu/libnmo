@@ -1365,7 +1365,7 @@ typedef struct run_window {
 /*
  * The player's loop (CGamePlayer, CKTimeManager): wait out the frame rate
  * limit when the game set one (vertical sync paces the others), then step
- * by the time that passed, as the time manager bounds and scales it.
+ * by the time that passed.
  */
 static float run_real_time_delta(nmo_engine_t *engine, nmo_view_t *view, double *last_frame)
 {
@@ -1379,9 +1379,9 @@ static float run_real_time_delta(nmo_engine_t *engine, nmo_view_t *view, double 
             now = nmo_view_time(view);
         }
     }
-    float delta = nmo_engine_frame_delta(engine, (float)(now - *last_frame));
+    float elapsed = (float)(now - *last_frame);
     *last_frame = now;
-    return delta;
+    return elapsed;
 }
 
 /*
@@ -1526,24 +1526,21 @@ static bool run_window_poll(run_window_t *window)
     return true;
 }
 
-/* The frame's time: the time that passed when a window plays in real time, else `delta`, which a
-   window waits out */
-static float run_window_pace(nmo_engine_t *engine, run_window_t *window, const run_args_t *args,
-                             float delta, double *last_frame)
+static nmo_status_t run_window_step(nmo_engine_t *engine, run_window_t *window, const run_args_t *args,
+                                   float delta, double *last_frame)
 {
 #ifdef NMO_HAS_VIEW
     if (window->view != NULL) {
         if (args->real_time) {
-            return run_real_time_delta(engine, window->view, last_frame);
+            return nmo_engine_step_elapsed(engine, run_real_time_delta(engine, window->view, last_frame));
         }
         run_pace(window->view, delta, last_frame);
     }
 #endif
-    (void)engine;
     (void)window;
     (void)args;
     (void)last_frame;
-    return delta;
+    return nmo_engine_step(engine, delta);
 }
 
 /* Draw the frame, play its sounds and save the shots it is in. In memory only the shots are
@@ -1727,12 +1724,9 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         if (steer.points != NULL) {
             run_steer_frame(engine, &steer, f);
         }
-        float delta = args->delta_ms;
-        if (window != NULL) {
-            delta = run_window_pace(engine, window, args, delta, &last_frame);
-        }
         uint64_t deaths_before = state.deaths;
-        status = nmo_engine_step(engine, delta);
+        status = window != NULL ? run_window_step(engine, window, args, args->delta_ms, &last_frame)
+                                : nmo_engine_step(engine, args->delta_ms);
         if (args->control) {
             control_remaining--;
         }

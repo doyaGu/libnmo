@@ -530,6 +530,7 @@ static player_tick_result_t player_tick(player_t *player)
     const player_args_t *args = &player->args;
     nmo_engine_t *engine = player->engine;
     float delta = args->delta_ms;
+    bool elapsed = false;
 #ifdef NMO_HAS_VIEW
     if (player->view != NULL) {
         if (!nmo_view_poll(player->view)) {
@@ -545,14 +546,15 @@ static player_tick_result_t player_tick(player_t *player)
                 now - player->last_step < 1000.0 / settings.frame_rate_limit - 4.0) {
                 return PLAYER_TICK_WAITING;
             }
-            delta = nmo_engine_frame_delta(engine, (float)(now - player->last_step));
+            delta = (float)(now - player->last_step);
+            elapsed = true;
             player->last_step = now;
         }
     }
 #endif
     nmo_run_apply_keys(engine, player->keys, player->key_count, player->frame);
     double started = player_now();
-    nmo_status_t status = nmo_engine_step(engine, delta);
+    nmo_status_t status = elapsed ? nmo_engine_step_elapsed(engine, delta) : nmo_engine_step(engine, delta);
     double stepped = player_now();
     player->step_ms = stepped - started;
     if (player->trace_frames > 0 && --player->trace_frames == 0) {
