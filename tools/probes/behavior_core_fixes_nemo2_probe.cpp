@@ -23,6 +23,13 @@
 #include <new>
 #include <stdexcept>
 #include <vector>
+#if defined(__unix__) || defined(__APPLE__)
+#include <cerrno>
+#include <csignal>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 /* Fail exactly the selected heap allocation in this probe process. */
 static thread_local size_t fail_new_size;
@@ -1462,12 +1469,21 @@ struct DetachReentry {
     CKBehavior *root;
     unsigned calls = 0;
     bool nested_removed = false;
+#if defined(__unix__) || defined(__APPLE__)
+    int signal_fd = -1;
+#endif
 };
 
 static CKERROR remove_during_detach(const CKBehaviorContext &ctx) {
     auto &state = *static_cast<DetachReentry *>(ctx.CallbackArg);
     if (ctx.CallbackMessage == CKM_BEHAVIORDETACH && state.calls++ == 0) {
         state.nested_removed = state.owner->RemoveScript(state.root->GetID()) == state.root;
+#if defined(__unix__) || defined(__APPLE__)
+        if (state.signal_fd >= 0 && state.nested_removed && state.owner->GetScriptCount() == 0) {
+            const char removed = 'R';
+            require(write(state.signal_fd, &removed, 1) == 1, "report inner removal");
+        }
+#endif
     }
     return CK_OK;
 }
@@ -1493,6 +1509,57 @@ static void same_tree_detach_reentry(CKContext *c) {
     require(x.owner->GetScriptCount() == 0 && sibling->GetOwner() == x.owner && sibling->IsInScene(x.scene),
             "outer removal loses the shifted sibling entry while its owner and scene survive");
 }
+
+#if defined(__unix__) || defined(__APPLE__)
+static int isolate_single_script_detach() {
+    int mark[2];
+    if (pipe(mark) != 0) return 1;
+    const pid_t child = fork();
+    if (child == 0) {
+        close(mark[0]);
+        const rlimit disabled{0, 0};
+        if (setrlimit(RLIMIT_CORE, &disabled) != 0) _exit(2);
+        try {
+            SetProcessorSpecific_FunctionsPtr();
+            require(CKStartUp() == CK_OK, "startup");
+            CKContext *context = nullptr;
+            require(CKCreateContext(&context, nullptr, 0, 0) == CK_OK, "context");
+            auto x = scene(context);
+            auto *root = graph(context), *observer = block(context);
+            root->SetType(CKBEHAVIORTYPE_SCRIPT);
+            require(root->AddSubBehavior(observer) == CK_OK && x.owner->AddScript(root) == CK_OK &&
+                    x.owner->GetScriptCount() == 1, "exactly one owned script");
+            DetachReentry state{x.owner, root};
+            state.signal_fd = mark[1];
+            auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Single Script Detach"));
+            prototype->SetFunction(nop);
+            prototype->SetBehaviorCallbackFct(remove_during_detach, CKCB_BEHAVIORDETACH, &state);
+            require(observer->InitFctPtrFromPrototype(prototype) == CK_OK, "detach observer");
+            delete prototype;
+            x.owner->RemoveScript(root->GetID());
+            _exit(3);
+        } catch (const std::exception &error) {
+            std::fprintf(stderr, "Single script setup failed: %s\n", error.what());
+            _exit(4);
+        }
+    }
+    close(mark[1]);
+    if (child < 0) { close(mark[0]); return 1; }
+    int status = 0;
+    pid_t waited;
+    do { waited = waitpid(child, &status, 0); } while (waited < 0 && errno == EINTR);
+    char removed = 0;
+    const ssize_t count = read(mark[0], &removed, 1);
+    close(mark[0]);
+    if (waited == child && count == 1 && removed == 'R' && WIFSIGNALED(status) &&
+        (WTERMSIG(status) == SIGSEGV || WTERMSIG(status) == SIGBUS)) {
+        std::puts("PASS Single-script outer removal faults after the nested removal empties the list");
+        return 0;
+    }
+    std::fprintf(stderr, "Unexpected single-script reentry outcome (wait status %d, inner marker %c)\n", status, removed);
+    return 1;
+}
+#endif
 
 static void migration_late_heap_failures(CKContext *c) {
     auto x = scene(c);
@@ -1539,6 +1606,7 @@ static void migration_late_heap_failures(CKContext *c) {
     require(destination->GetScriptCount() == 4 && snapshot->IsInScene(other) && !other->GetObjectInitialValue(snapshot),
             "initial-condition failure leaves native membership and a missing snapshot");
 }
+
 struct DeleteLog { unsigned calls = 0; bool live = false; };
 static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
     auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
@@ -1756,7 +1824,10 @@ static void attach_copy_options(CKContext *c) {
     require(valid, "copy membership and activate option");
 }
 
-int main() {
+int main(int argc, char **argv) {
+#if defined(__unix__) || defined(__APPLE__)
+    if (argc == 2 && std::string(argv[1]) == "--single-script-detach") return isolate_single_script_detach();
+#endif
 #ifdef NMO_PROBE_SDL_SOUND
     SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 #endif

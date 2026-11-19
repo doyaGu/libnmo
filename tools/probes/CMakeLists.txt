@@ -178,6 +178,11 @@ if(NEMO2_RENDER_AUDIT_BUILD_DIR)
         target_compile_definitions(behavior_core_fixes_nemo2_probe PRIVATE NMO_PROBE_SDL_INPUT)
     endif()
     add_test(NAME behavior_core_fixes_nemo2_probe COMMAND behavior_core_fixes_nemo2_probe)
+    if(UNIX)
+        add_test(NAME behavior_single_script_detach_nemo2_probe
+                 COMMAND behavior_core_fixes_nemo2_probe --single-script-detach)
+        set_tests_properties(behavior_single_script_detach_nemo2_probe PROPERTIES TIMEOUT 10)
+    endif()
 
     add_executable(behavior_render_resource_nemo2_probe behavior_render_resource_nemo2_probe.cpp)
     target_compile_features(behavior_render_resource_nemo2_probe PRIVATE cxx_std_20)

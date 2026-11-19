@@ -1105,6 +1105,52 @@ static int reenter_migration(nmo_engine_block_t *block, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
+typedef struct single_detach_log {
+    nmo_object_id_t owner, script;
+    unsigned calls;
+    bool inner_removed, veto;
+} single_detach_log_t;
+
+static int reenter_single_detach(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_DETACH) return NMO_ENGINE_BR_OK;
+    single_detach_log_t *log = nmo_engine_block_user_data(block);
+    if (log->calls++ == 0) log->inner_removed = eng_remove_script(block->engine, log->owner, log->script);
+    return log->veto ? NMO_ENGINE_BR_GENERICERROR : NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_scene, single_script_detach_reentry_preserves_owner_after_veto)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    ASSERT_TRUE(fixture_block(&f, guid, "Reentrant Detach") != 0);
+    nmo_object_id_t target = fixture_create(&f, NMO_CID_3DENTITY, "Destination");
+    fixture_commit(&f, NULL);
+    single_detach_log_t log = {.owner = f.owner_id, .script = f.script_id, .veto = true};
+    nmo_engine_block_desc_t desc = {guid, "Reentrant Detach", finish_function, reenter_single_detach, &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    int32_t owner = eng_map_get(&f.engine->object_map, f.owner_id);
+    int32_t root = eng_map_get(&f.engine->node_map, f.script_id);
+    ASSERT_EQ(1u, f.engine->objects.data[owner].script_count);
+    ASSERT_FALSE(eng_attach_script(f.engine, f.script_id, target));
+    ASSERT_EQ(1u, log.calls);
+    ASSERT_FALSE(log.inner_removed);
+    ASSERT_EQ(f.owner_id, f.engine->nodes.data[root].owner);
+    ASSERT_EQ(1u, f.engine->objects.data[owner].script_count);
+
+    log.calls = 0;
+    log.veto = false;
+    ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, target));
+    ASSERT_EQ(1u, log.calls);
+    ASSERT_FALSE(log.inner_removed);
+    ASSERT_EQ(target, f.engine->nodes.data[root].owner);
+    ASSERT_EQ(0u, f.engine->objects.data[owner].script_count);
+    ASSERT_EQ(0u, f.engine->owner_change_depth);
+    fixture_end(&f);
+}
+
 TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership)
 {
     engine_fixture_t f;
@@ -1671,6 +1717,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, transfer_preserves_independent_scene_descriptors);
     REGISTER_TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks);
     REGISTER_TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership);
+    REGISTER_TEST(engine_scene, single_script_detach_reentry_preserves_owner_after_veto);
     REGISTER_TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_values);
     REGISTER_TEST(engine_scene, file_saved_current_scene_is_selected_on_start);
     REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);
