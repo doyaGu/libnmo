@@ -5,6 +5,7 @@
 #include "RCKCharacter.h"
 #include "RCKAnimation.h"
 #include "RCKRenderManager.h"
+#include "LODManager.h"
 #include <cstdio>
 #include <map>
 #include <stdexcept>
@@ -672,6 +673,31 @@ static void manager_lifecycle(CKContext *c) {
     child->SetCallbackFunction(nullptr);
 }
 
+extern int LODPreRender(CKRenderContext *, CKRenderObject *, void *);
+static void lod_lifecycle(CKContext *c) {
+    auto x = scene(c);
+    auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
+    require(actor && x.level->AddObject(actor) == CK_OK, "LOD actor");
+    auto *lod = new LODManager(c);
+    lod->RegisterLODAttribute();
+    require(actor->SetAttribute(lod->GetLODAttribute()), "LOD attribute");
+    auto callback_present = [&] {
+        if (!actor->RemovePreRenderCallBack(LODPreRender, lod)) return false;
+        require(actor->AddPreRenderCallBack(LODPreRender, lod), "restore observed LOD callback");
+        return true;
+    };
+    require(c->Reset() == CK_OK && c->Play() == CK_OK && callback_present(), "play installs LOD callback");
+    lod->SetGlobalLODFactor(0.75f);
+    require(c->Pause() == CK_OK && !callback_present() && lod->IsActiveLODManager(),
+            "pause removes callback and keeps configuration");
+    require(c->Play() == CK_OK && callback_present() && lod->GetGlobalLODFactor() == 0.75f,
+            "resume reinstalls callback and keeps settings");
+    require(c->Reset() == CK_OK && !callback_present() && !lod->IsActiveLODManager(),
+            "post-reset disables LOD");
+    require(c->Play() == CK_OK && callback_present() && lod->GetGlobalLODFactor() == 1.0f,
+            "play after reset applies defaults");
+}
+
 static void inherited_script_ic(CKContext *c) {
     auto x = scene(c);
     auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -878,6 +904,7 @@ int main() {
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
         {"independent_scene_transfer", independent_scene_transfer},
         {"manager_lifecycle", manager_lifecycle},
+        {"lod_lifecycle", lod_lifecycle},
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
         {"deletion_detach", deletion_detach},
     };

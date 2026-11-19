@@ -1878,7 +1878,7 @@ typedef struct lod_fade {
 } lod_fade_t;
 
 typedef struct lod_state {
-    bool active, build_normals, played;
+    bool active, build_normals;
     float factor;
     ENG_VEC(nmo_object_id_t) entities; /* the entities with the render callbacks */
     ENG_VEC(lod_fade_t) fades;
@@ -1893,14 +1893,18 @@ static void lod_destroy(nmo_engine_t *engine, void *state)
 }
 
 static void lod_pre_process(nmo_engine_t *engine, void *state);
-static void lod_reset(nmo_engine_t *engine, void *state);
+static void lod_post_reset(nmo_engine_t *engine, void *state);
+static void lod_pause(nmo_engine_t *engine, void *state);
+static void lod_play(nmo_engine_t *engine, void *state);
 
 static const eng_manager_desc_t lod_manager = {
     .name = "LOD (Level Of Detail)",
     .state_size = sizeof(lod_state_t),
     .destroy = lod_destroy,
     .pre_process = lod_pre_process,
-    .reset = lod_reset,
+    .post_reset = lod_post_reset,
+    .pause = lod_pause,
+    .play = lod_play,
 };
 
 static int32_t lod_attribute(const nmo_engine_t *engine)
@@ -2107,26 +2111,36 @@ static void lod_activate(nmo_engine_t *engine, lod_state_t *lod, bool active)
     }
 }
 
-/* OnCKPlay from a reset: the defaults, then active */
 static void lod_pre_process(nmo_engine_t *engine, void *state)
 {
+    (void)engine;
     lod_state_t *lod = (lod_state_t *)state;
     lod->fades.count = 0;
-    if (!lod->played) {
-        lod->played = true;
+}
+
+static void lod_play(nmo_engine_t *engine, void *state)
+{
+    lod_state_t *lod = state;
+    if (engine->reset_pending) {
         lod->factor = 1.0f;
         lod->build_normals = false;
         lod->active = false;
         lod_activate(engine, lod, true);
+    } else if (lod->active) {
+        lod_attach_all(engine, lod, true);
     }
 }
 
-/* OnCKPostReset: not active; the next play activates it again */
-static void lod_reset(nmo_engine_t *engine, void *state)
+static void lod_pause(nmo_engine_t *engine, void *state)
+{
+    lod_attach_all(engine, state, false);
+}
+
+static void lod_post_reset(nmo_engine_t *engine, void *state)
 {
     lod_state_t *lod = (lod_state_t *)state;
     lod_activate(engine, lod, false);
-    lod->played = false;
+    lod->fades.count = 0;
 }
 
 /* LOD Manager Options: the enabled inputs (Activate, Global LOD Factor, Build Normals For

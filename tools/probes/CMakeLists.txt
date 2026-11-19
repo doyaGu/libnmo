@@ -115,6 +115,7 @@ if(NEMO2_RENDER_AUDIT_BUILD_DIR)
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/GenericCameraOrbit.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/JoystickCameraOrbit.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/LimitedCameraOrbit.cpp"
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/MeshModifiers/Behaviors/LODManager.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Narratives/Behaviors/AttachScript.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/VolumeControl.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/FrequencyControl.cpp"
@@ -122,6 +123,7 @@ if(NEMO2_RENDER_AUDIT_BUILD_DIR)
     target_compile_features(behavior_core_fixes_nemo2_probe PRIVATE cxx_std_20)
     target_compile_definitions(behavior_core_fixes_nemo2_probe PRIVATE CK_LIB)
     target_include_directories(behavior_core_fixes_nemo2_probe PRIVATE
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/MeshModifiers/Behaviors"
         "${NEMO2_SOURCE_DIR}/Source/RenderEngine/include")
     target_link_libraries(behavior_core_fixes_nemo2_probe PRIVATE
         "${NEMO2_RENDER_AUDIT_BUILD_DIR}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}CK2_3DStatic${CMAKE_STATIC_LIBRARY_SUFFIX}"

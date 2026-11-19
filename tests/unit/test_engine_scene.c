@@ -216,6 +216,47 @@ TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities)
     fixture_end(&f);
 }
 
+static size_t render_callbacks(const nmo_engine_t *engine, nmo_object_id_t entity)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < engine->render.entity_callbacks.count; i++) {
+        if (engine->render.entity_callbacks.data[i].entity == entity) count++;
+    }
+    return count;
+}
+
+TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    /* Callback attachment looks up the attribute by name and does not read its value. */
+    nmo_manager_entry_create_options_t options = {
+        .enabled = true, .attribute_type_guid = CKPGUID_INT,
+        .category = "LOD (Level Of Detail)", .has_compatible_class_id = true,
+        .compatible_class_id = NMO_CID_3DENTITY, .has_flags = true,
+    };
+    uint32_t attribute = 0;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_workspace_edit(f.tx), "LOD Object", &options, &attribute));
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+    ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, f.owner_id, (int32_t)attribute));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(2u, render_callbacks(f.engine, f.owner_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(0u, render_callbacks(f.engine, f.owner_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_EQ(2u, render_callbacks(f.engine, f.owner_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_EQ(0u, render_callbacks(f.engine, f.owner_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_EQ(2u, render_callbacks(f.engine, f.owner_id));
+    fixture_end(&f);
+}
+
 TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation)
 {
     engine_fixture_t f;
@@ -1001,6 +1042,7 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
+    REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);
