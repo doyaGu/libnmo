@@ -110,6 +110,7 @@ add_test(NAME behavior_toolbox_nemo2_probe COMMAND behavior_toolbox_nemo2_probe)
 # the Null backend does not establish real device or pixel-output equivalence.
 if(NEMO2_RENDER_AUDIT_BUILD_DIR)
     add_executable(behavior_core_fixes_nemo2_probe behavior_core_fixes_nemo2_probe.cpp
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/CameraMouseOrbit.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/GeneralCameraOrbit.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Cameras/Behaviors/GenericCameraOrbit.cpp"

@@ -378,6 +378,31 @@ static int bb_copy_buffer_to_texture(blk_t *b)
  * Address Mode says (read from the third input either way, as the DLL does);
  * Out Range too for a point off the image.
  */
+static int cb_pixel_value(blk_t *b, uint32_t message)
+{
+    (void)message;
+    bool use_vector = get_local_int(b, 0, 1) != 0;
+    nmo_guid_t type = nmo_engine_block_input_parameter_type(b, 1);
+    if (use_vector && nmo_guid_equals(type, CKPGUID_FLOAT)) {
+        if (!eng_block_retype_input(b, 2, CKPGUID_ADDRESSMODE, "Address Mode") ||
+            !eng_block_retype_input(b, 1, CKPGUID_2DVECTOR, "(U,V)")) return NMO_ENGINE_BR_GENERICERROR;
+        eng_block_remove_parameter(b, ENG_PARAM_INPUT, 3);
+    } else if (!use_vector && nmo_guid_equals(type, CKPGUID_2DVECTOR)) {
+        uint32_t count = (uint32_t)nmo_engine_block_input_parameter_count(b);
+        if (!eng_block_append_parameter(b, ENG_PARAM_INPUT, CKPGUID_FLOAT, "V")) {
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+        if (!eng_block_append_parameter(b, ENG_PARAM_INPUT, CKPGUID_ADDRESSMODE, "Adress Mode") ||
+            !eng_block_retype_input(b, 1, CKPGUID_FLOAT, "U")) {
+            eng_block_remove_parameter(b, ENG_PARAM_INPUT, count + 1);
+            eng_block_remove_parameter(b, ENG_PARAM_INPUT, count);
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+        eng_block_remove_parameter(b, ENG_PARAM_INPUT, 2);
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
 static int bb_pixel_value(blk_t *b)
 {
     IN_OFF(b, 0);
@@ -2373,7 +2398,7 @@ static const nmo_engine_block_desc_t eng_addons_blocks[] = {
     {NMO_GUID_INIT(0x84be2329, 0xaed66ce1), "Combine Texture", bb_combine_texture, NULL, NULL},
     {NMO_GUID_INIT(0x3df93ddc, 0x9c89c141), "Water Texture", bb_water_texture, NULL, NULL},
     {NMO_GUID_INIT(0x0ef6070d, 0x67166889), "Copy Buffer to Texture", bb_copy_buffer_to_texture, NULL, NULL},
-    {NMO_GUID_INIT(0x473167b6, 0x48f75a1d), "Pixel Value", bb_pixel_value, NULL, NULL},
+    {NMO_GUID_INIT(0x473167b6, 0x48f75a1d), "Pixel Value", bb_pixel_value, cb_pixel_value, NULL},
     {NMO_GUID_INIT(0x250c4d8d, 0x288960d9), "Get Texture Info", bb_get_texture_info, NULL, NULL},
     {NMO_GUID_INIT(0x4a888d94, 0x21ccccfa), "Read Config", bb_read_config, NULL, NULL},
     {NMO_GUID_INIT(0x4a797d94, 0x21ab5cfa), "Write Config", bb_write_config, NULL, NULL},

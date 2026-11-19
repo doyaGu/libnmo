@@ -928,11 +928,44 @@ static void text_request(blk_t *b, bool multiple)
 /* 2D Text: Off first; On draws from then on, every frame (or once, with Multiple). */
 static int cb_text(blk_t *b, uint32_t message)
 {
-    (void)message; /* LOAD, CREATE and SETTINGSEDITED update the same existing pins. */
     int32_t options = get_local_int(b, 0, 0);
     block_enable_pin(b, 6, (options & TEXT_BACKGROUND) != 0);
     block_enable_pin(b, 7, (options & TEXT_SHOWCARET) != 0);
     block_enable_pin(b, 8, (options & TEXT_SHOWCARET) != 0);
+    if (message != NMO_ENGINE_MSG_SETTINGSEDITED) return NMO_ENGINE_BR_OK;
+
+    int input_count = nmo_engine_block_input_count(b);
+    int output_count = nmo_engine_block_output_count(b);
+    int param_count = nmo_engine_block_output_parameter_count(b);
+    bool multiple = (options & TEXT_MULTIPLE) != 0;
+    if (multiple ? output_count != 2 : output_count != 1) return NMO_ENGINE_BR_OK;
+
+    bool appended = multiple
+        ? eng_block_append_io(b, false, "In") && eng_block_append_io(b, true, "Out")
+        : eng_block_append_io(b, false, "On") && eng_block_append_io(b, false, "Off") &&
+          eng_block_append_io(b, true, "Exit On") && eng_block_append_io(b, true, "Exit Off") &&
+          eng_block_append_parameter(b, ENG_PARAM_OUTPUT, CKPGUID_RECT, "Text Extents") &&
+          eng_block_append_parameter(b, ENG_PARAM_OUTPUT, CKPGUID_INT, "Line Count");
+    if (!appended) {
+        while (nmo_engine_block_input_count(b) > input_count) {
+            eng_block_remove_io(b, false, (uint32_t)input_count, true);
+        }
+        while (nmo_engine_block_output_count(b) > output_count) {
+            eng_block_remove_io(b, true, (uint32_t)output_count, true);
+        }
+        while (nmo_engine_block_output_parameter_count(b) > param_count) {
+            eng_block_remove_parameter(b, ENG_PARAM_OUTPUT, (uint32_t)param_count);
+        }
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    eng_block_remove_io(b, false, 0, true);
+    eng_block_remove_io(b, true, 0, true);
+    if (multiple) {
+        eng_block_remove_io(b, false, 0, true);
+        eng_block_remove_io(b, true, 0, true);
+        eng_block_remove_parameter(b, ENG_PARAM_OUTPUT, 1);
+        eng_block_remove_parameter(b, ENG_PARAM_OUTPUT, 0);
+    }
     return NMO_ENGINE_BR_OK;
 }
 

@@ -484,7 +484,7 @@ nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, u
  * created objects was made therefore starts another one after it, keeping
  * the IDs of later objects above that file's.
  */
-nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const char *name)
+nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_id, const char *name)
 {
     int32_t index = -1;
     if (engine->modules.count > 0 && engine->modules.data[engine->modules.count - 1u].created) {
@@ -521,7 +521,13 @@ nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const
         local == 0 || local > ENG_CREATED_CAPACITY) {
         return 0;
     }
-    nmo_object_id_t id = module->offset + local;
+    return module->offset + local;
+}
+
+nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const char *name)
+{
+    nmo_object_id_t id = eng_create_runtime_object(engine, class_id, name);
+    if (id == 0) return 0;
     if (class_id == NMO_CID_DATAARRAY && eng_add_array(engine, id) != NMO_OK) {
         return 0;
     }
@@ -712,6 +718,12 @@ nmo_object_id_t nmo_engine_loaded_object(const nmo_engine_t *engine, int32_t fil
 const char *nmo_engine_object_name(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_t *object = eng_find_object(engine, id);
+    if (object != NULL) {
+        int32_t param = eng_map_get(&engine->param_map, id);
+        if (param >= 0 && engine->params.data[param].runtime_name != NULL) {
+            return engine->params.data[param].runtime_name;
+        }
+    }
     return object != NULL ? nmo_object_get_name(object) : NULL;
 }
 

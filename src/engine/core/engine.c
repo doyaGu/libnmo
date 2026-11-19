@@ -65,6 +65,16 @@ bool eng_map_put(eng_map_t *map, nmo_object_id_t key, int32_t value)
     if (key == 0) {
         return true;
     }
+    if (map->capacity != 0) {
+        size_t i = eng_map_hash(key, map->capacity);
+        while (map->slots[i].key != 0) {
+            if (map->slots[i].key == key) {
+                map->slots[i].value = value;
+                return true;
+            }
+            i = (i + 1u) & (map->capacity - 1u);
+        }
+    }
     if ((map->count + 1u) * 2u > map->capacity) {
         size_t capacity = map->capacity ? map->capacity * 2u : 64u;
         eng_map_slot_t *slots = (eng_map_slot_t *)calloc(capacity, sizeof(*slots));
@@ -244,6 +254,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_managers_lifecycle(engine, ENG_MANAGER_END);
     for (size_t i = 0; i < engine->params.count; i++) {
         free(engine->params.data[i].data);
+        free(engine->params.data[i].runtime_name);
     }
     for (size_t i = 0; i < engine->blocks.count; i++) {
         free(engine->blocks.data[i].name);

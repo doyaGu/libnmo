@@ -30,13 +30,25 @@ typedef struct sound_load_state {
     bool loaded;
 } sound_load_state_t;
 
+static int cb_loader_ports(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_SETTINGSEDITED || block_local(b, 2) == NULL) return NMO_ENGINE_BR_OK;
+    bool threaded = get_local_int(b, 2, 0) != 0;
+    int count = nmo_engine_block_input_count(b);
+    if (threaded && count == 1 && !eng_block_append_io(b, false, "Kill Thread")) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    if (!threaded && count == 2) eng_block_remove_io(b, false, 1, false);
+    return NMO_ENGINE_BR_OK;
+}
+
 static int cb_sound_load(blk_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_RESET || message == NMO_ENGINE_MSG_DETACH) {
         sound_load_state_t *state = block_node(b)->state;
         if (state != NULL) *state = (sound_load_state_t){0};
     }
-    return NMO_ENGINE_BR_OK;
+    return cb_loader_ports(b, message);
 }
 
 /*
@@ -862,8 +874,8 @@ static int bb_launch_scene(blk_t *b)
 
 static const nmo_engine_block_desc_t eng_narratives_blocks[] = {
     {NMO_GUID_INIT(0x02bc537c, 0x147c22e0), "Sound Load", bb_sound_load, cb_sound_load, NULL},
-    {NMO_GUID_INIT(0x00e85ab1, 0x312a731c), "Texture Load", bb_texture_load, NULL, NULL},
-    {NMO_GUID_INIT(0x00e85ae1, 0x317a771c), "sprite Load", bb_sprite_load, NULL, NULL},
+    {NMO_GUID_INIT(0x00e85ab1, 0x312a731c), "Texture Load", bb_texture_load, cb_loader_ports, NULL},
+    {NMO_GUID_INIT(0x00e85ae1, 0x317a771c), "sprite Load", bb_sprite_load, cb_loader_ports, NULL},
     {NMO_GUID_INIT(0x4c7e7bc3, 0x0b693155), "Activate Script", bb_activate_script, NULL, NULL},
     {NMO_GUID_INIT(0x14367c05, 0x635b24f9), "Deactivate Script", bb_deactivate_script, NULL, NULL},
     {NMO_GUID_INIT(0x706c5a40, 0x5bb31a0b), "Execute Script", bb_execute_script, NULL, NULL},

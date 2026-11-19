@@ -9,6 +9,7 @@ set(NMO_ENGINE_SOURCES
     core/array.c
     core/attributes.c
     core/block.c
+    core/block_ports.c
     core/behavior_lifetime.c
     core/billboard.c
     core/build.c

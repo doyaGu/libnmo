@@ -623,7 +623,18 @@ static int camera_orbit_callback(blk_t *b, uint32_t message, bool mouse)
         set_local_vector(b, 0, none);
         if (!mouse) set_local_vector(b, 1, zero);
     } else if (message == NMO_ENGINE_MSG_SETTINGSEDITED) {
-        block_enable_pin(b, 3, get_local_int(b, 4, 1) != 0);
+        bool returns = get_local_int(b, 4, 1) != 0;
+        block_enable_pin(b, 3, returns);
+        if (mouse && returns && nmo_engine_block_input_count(b) == 2) {
+            if (!eng_block_append_io(b, false, "Resume")) return NMO_ENGINE_BR_GENERICERROR;
+            if (!eng_block_append_io(b, true, "Exit Resume")) {
+                eng_block_remove_io(b, false, 2, true);
+                return NMO_ENGINE_BR_GENERICERROR;
+            }
+        } else if (mouse && !returns && nmo_engine_block_output_count(b) == 3) {
+            eng_block_remove_io(b, false, 2, true);
+            eng_block_remove_io(b, true, 2, true);
+        }
         bool limited = get_local_int(b, 3, 1) != 0;
         const int limit_pins[] = {4, 5, 6, 7, 9, 10};
         for (size_t i = 0; i < sizeof(limit_pins) / sizeof(limit_pins[0]); i++) {

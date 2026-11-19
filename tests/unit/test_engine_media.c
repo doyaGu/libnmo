@@ -1677,6 +1677,94 @@ TEST(engine_media, sound_load_reset_and_detach_cancel_pending_result)
     }
 }
 
+TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t pixel = fixture_block(&f, NMO_GUID(0x473167b6, 0x48f75a1d), "Pixel");
+    nmo_object_id_t loader = fixture_block(&f, GUID_SOUND_LOAD, "Sound");
+    nmo_object_id_t text = fixture_block(&f, NMO_GUID(0x1f5b2fe7, 0x6d355175), "Text");
+    nmo_object_id_t mouse = fixture_block(&f, NMO_GUID(0x2356342f, 0x9542674f), "Mouse");
+    ASSERT_TRUE(pixel && loader && text && mouse);
+    nmo_object_id_t uv_id = BLOCK_PIN(&f, pixel, 1), old_address = BLOCK_PIN(&f, pixel, 2);
+    float uv[] = {0.25f, 0.5f};
+    fixture_input_value(&f, uv_id, uv, sizeof(uv));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_block_t p = {f.engine, eng_map_get(&f.engine->node_map, pixel)};
+    int32_t off = 0, on = 1, result = -1;
+    int32_t uv_index = eng_map_get(&f.engine->param_map, uv_id);
+    ASSERT_TRUE(uv_index >= 0);
+    int32_t source = f.engine->params.data[uv_index].source;
+    ASSERT_TRUE(source >= 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&p, 0, &off, sizeof(off)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, pixel, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    const eng_node_t *node = &f.engine->nodes.data[p.node];
+    ASSERT_EQ(4, nmo_engine_block_input_parameter_count(&p));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, nmo_engine_block_input_parameter_type(&p, 1)));
+    ASSERT_EQ(source, f.engine->params.data[uv_index].source);
+    ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, uv_id), "U"));
+    ASSERT_NULL(eng_find_object(f.engine, old_address));
+    eng_param_t *v = eng_node_param(f.engine, node->first_pin, node->pin_count, 2);
+    eng_param_t *address = eng_node_param(f.engine, node->first_pin, node->pin_count, 3);
+    ASSERT_NOT_NULL(v);
+    ASSERT_NOT_NULL(address);
+    nmo_object_id_t v_id = v->id, address_id = address->id;
+    ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, v_id), "V"));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&p, 0, &on, sizeof(on)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, pixel, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(3, nmo_engine_block_input_parameter_count(&p));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_2DVECTOR, nmo_engine_block_input_parameter_type(&p, 1)));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_ADDRESSMODE, nmo_engine_block_input_parameter_type(&p, 2)));
+    ASSERT_EQ(v_id, eng_node_param(f.engine, node->first_pin, node->pin_count, 2)->id);
+    ASSERT_NULL(eng_find_object(f.engine, address_id));
+
+    nmo_engine_block_t l = {f.engine, eng_map_get(&f.engine->node_map, loader)};
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&l, 2, &off, sizeof(off)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, loader, &result));
+    ASSERT_EQ(1, nmo_engine_block_input_count(&l));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&l, 2, &on, sizeof(on)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, loader, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(2, nmo_engine_block_input_count(&l));
+    nmo_object_id_t kill = eng_node_io(f.engine, &f.engine->nodes.data[l.node], false, 1)->id;
+    ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, kill), "Kill Thread"));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&l, 2, &off, sizeof(off)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, loader, &result));
+    ASSERT_EQ(1, nmo_engine_block_input_count(&l));
+    ASSERT_NOT_NULL(eng_find_object(f.engine, kill)); /* native RemoveInput retains the object */
+
+    nmo_engine_block_t m = {f.engine, eng_map_get(&f.engine->node_map, mouse)};
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&m, 4, &off, sizeof(off)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, mouse, &result));
+    ASSERT_EQ(2, nmo_engine_block_input_count(&m));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&m, 4, &on, sizeof(on)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, mouse, &result));
+    ASSERT_EQ(3, nmo_engine_block_input_count(&m));
+    ASSERT_EQ(3, nmo_engine_block_output_count(&m));
+
+    nmo_engine_block_t t = {f.engine, eng_map_get(&f.engine->node_map, text)};
+    int32_t multiple = 256;
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&t, 0, &multiple, sizeof(multiple)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, text, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(1, nmo_engine_block_input_count(&t));
+    ASSERT_EQ(1, nmo_engine_block_output_count(&t));
+    ASSERT_EQ(0, nmo_engine_block_output_parameter_count(&t));
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&t, 0, &off, sizeof(off)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, text, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(2, nmo_engine_block_input_count(&t));
+    ASSERT_EQ(2, nmo_engine_block_output_count(&t));
+    ASSERT_EQ(2, nmo_engine_block_output_parameter_count(&t));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_RECT, nmo_engine_block_output_parameter_type(&t, 0)));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_INT, nmo_engine_block_output_parameter_type(&t, 1)));
+    ASSERT_EQ(uv_id, BLOCK_PIN(&f, pixel, 1)); /* the authored edit model remains untouched */
+    fixture_end(&f);
+}
+
 TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
 {
     static const struct {
@@ -1731,6 +1819,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);
 REGISTER_TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_locals);
 REGISTER_TEST(engine_media, sound_load_reset_and_detach_cancel_pending_result);
+REGISTER_TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports);
 REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);

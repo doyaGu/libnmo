@@ -292,6 +292,37 @@ static void camera_orbit_masks(CKContext *c) {
 }
 
 extern CKERROR CreateStatsProto(CKBehaviorPrototype **);
+extern CKERROR CreatePixelValueProto(CKBehaviorPrototype **);
+static void dynamic_pixel_ports(CKContext *c) {
+    CKGUID addressMode(0x080d38d5, 0x02cf7a30);
+    c->GetParameterManager()->RegisterNewEnum(addressMode, const_cast<char *>("Address Mode"),
+                                               const_cast<char *>("Wrap=1,Clamp=3"));
+    CKBehaviorPrototype *prototype = nullptr;
+    require(CreatePixelValueProto(&prototype) == CK_OK && prototype, "pixel prototype");
+    auto *pixel = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(pixel && pixel->InitFromPrototype(prototype) == CK_OK, "initialize pixel");
+    delete prototype;
+    auto *uv = pixel->GetInputParameter(1);
+    auto *old_address = pixel->GetInputParameter(2);
+    auto *wired = c->CreateCKParameterLocal(const_cast<char *>("UV"), CKPGUID_2DVECTOR);
+    require(uv && old_address && wired && uv->SetDirectSource(wired) == CK_OK, "wire vector");
+    auto old_id = old_address->GetID();
+    int useVector = 0;
+    pixel->SetLocalParameterValue(0, &useVector);
+    require(pixel->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED) == CK_OK &&
+            pixel->GetInputParameterCount() == 4 && pixel->GetInputParameter(1) == uv &&
+            uv->GetGUID() == CKPGUID_FLOAT && uv->GetDirectSource() == wired &&
+            !c->GetObject(old_id), "vector turns into scalar pins without changing the source");
+    auto *v = pixel->GetInputParameter(2);
+    auto removed = pixel->GetInputParameter(3)->GetID();
+    useVector = 1;
+    pixel->SetLocalParameterValue(0, &useVector);
+    require(pixel->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED) == CK_OK &&
+            pixel->GetInputParameterCount() == 3 && pixel->GetInputParameter(1) == uv &&
+            uv->GetGUID() == CKPGUID_2DVECTOR && pixel->GetInputParameter(2) == v &&
+            v->GetGUID() == addressMode && !c->GetObject(removed), "scalar ports turn back into vector form");
+}
+
 static void builtin_callback_bodies(CKContext *c) {
     for (auto create : {CreateKeyboardCameraOrbitProto, CreateMouseCameraOrbitProto}) {
         CKBehaviorPrototype *prototype = nullptr;
@@ -1275,6 +1306,7 @@ int main() {
         {"sound_control_masks", sound_control_masks},
         {"camera_orbit_masks", camera_orbit_masks},
         {"builtin_callback_bodies", builtin_callback_bodies},
+        {"dynamic_pixel_ports", dynamic_pixel_ports},
         {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
