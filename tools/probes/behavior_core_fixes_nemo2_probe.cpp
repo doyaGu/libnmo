@@ -855,6 +855,38 @@ static void manager_registration_lifecycle(CKContext *) {
     require(log.events == "IRPQJpqRpqbad" && log.endSawNoObject, "manager init, launch and end order");
 }
 
+class SamePriorityManager : public CKBaseManager {
+public:
+    SamePriorityManager(CKContext *c, CKGUID guid, std::string &trace, char mark)
+        : CKBaseManager(c, guid, const_cast<char *>("Tie probe")), trace(trace), mark(mark) {
+        require(c->RegisterNewManager(this) == CK_OK, "register tied manager");
+    }
+    CKDWORD GetValidFunctionsMask() override { return CKMANAGER_FUNC_OnCKPause; }
+    CKERROR OnCKPause() override { trace += mark; return CK_OK; }
+private:
+    std::string &trace;
+    char mark;
+};
+
+static void manager_tie_order(CKContext *c) {
+    scene(c);
+    for (auto guid : {SOUND_MANAGER_GUID, INPUT_MANAGER_GUID}) {
+        if (!c->GetManagerByGuid(guid)) {
+            auto *manager = new CKBaseManager(c, guid, const_cast<char *>("Device slot"));
+            require(c->RegisterNewManager(manager) == CK_OK, "fill device manager slot");
+        }
+    }
+    require(c->GetManagerCount() == 10, "native table before ties");
+    std::string trace;
+    new SamePriorityManager(c, CKGUID(0x100, 3), trace, 'A');
+    new SamePriorityManager(c, CKGUID(0x200, 1), trace, 'B');
+    require(c->Reset() == CK_OK && c->Play() == CK_OK && c->Pause() == CK_OK && trace == "BA",
+            "a fresh collision prepends");
+    new SamePriorityManager(c, CKGUID(0x103, 2), trace, 'C');
+    require(c->Play() == CK_OK && c->Pause() == CK_OK && trace == "BAABC",
+            "rehash reverses the surviving collision chain");
+}
+
 #ifdef NMO_PROBE_SDL_SOUND
 static void sound_lifecycle(CKContext *c) {
     auto x = scene(c);
@@ -1322,6 +1354,7 @@ int main() {
         {"manager_lifecycle", manager_lifecycle},
         {"lod_lifecycle", lod_lifecycle},
         {"manager_registration_lifecycle", manager_registration_lifecycle},
+        {"manager_tie_order", manager_tie_order},
 #ifdef NMO_PROBE_SDL_SOUND
         {"sound_lifecycle", sound_lifecycle},
 #endif

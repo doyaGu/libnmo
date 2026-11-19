@@ -47,6 +47,7 @@ typedef void (*eng_manager_hook_t)(nmo_engine_t *engine, void *state);
 
 typedef struct eng_manager_desc {
     const char *name;
+    nmo_guid_t guid; /* native CKBaseManager identity, if one is modeled */
     size_t state_size; /* the zeroed state the engine keeps for it */
     eng_manager_hook_t init; /* OnCKInit after registration */
     eng_manager_hook_t end;  /* OnCKEnd before manager state is destroyed */
@@ -78,6 +79,8 @@ typedef struct eng_manager_desc {
 typedef struct eng_manager {
     const eng_manager_desc_t *desc;
     void *state;
+    size_t bucket_next; /* manager index plus one, or zero */
+    size_t tie_order;
 } eng_manager_t;
 
 /* Add a manager once (again: its state as it is); its state in `*out_state` when not NULL */

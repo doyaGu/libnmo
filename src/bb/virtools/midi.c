@@ -216,5 +216,6 @@ static const nmo_engine_block_desc_t eng_midi_blocks[] = {
 
 nmo_status_t eng_register_midi(nmo_engine_t *engine)
 {
-    return ENG_REGISTER_BLOCKS(engine, eng_midi_blocks);
+    nmo_status_t status = eng_register_midi_lifecycle(engine);
+    return status == NMO_OK ? ENG_REGISTER_BLOCKS(engine, eng_midi_blocks) : status;
 }

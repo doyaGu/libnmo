@@ -29,6 +29,27 @@ void eng_free_midi(nmo_engine_t *engine)
 /* ---- The input port ---- */
 
 /* CloseMidiIn: nothing held, nothing received */
+static void midi_lifecycle_reset(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    eng_midi_reset(engine);
+}
+
+static void midi_lifecycle_play(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    eng_midi_play(engine);
+}
+
+nmo_status_t eng_register_midi_lifecycle(nmo_engine_t *engine)
+{
+    static const eng_manager_desc_t manager = {
+        .name = "Midi Manager", .guid = NMO_GUID_INIT(0x594154a6, 0),
+        .reset = midi_lifecycle_reset, .play = midi_lifecycle_play,
+    };
+    return eng_add_manager(engine, &manager, NULL);
+}
+
 static void midi_close(eng_midi_t *midi)
 {
     midi->open = false;

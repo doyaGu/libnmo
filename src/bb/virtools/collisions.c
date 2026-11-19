@@ -2210,6 +2210,7 @@ static void cm_reset(nmo_engine_t *engine, void *state);
 
 static const eng_manager_desc_t collision_manager_desc = {
     .name = "Collision Manager",
+    .guid = NMO_GUID_INIT(0x38244712, 0),
     .state_size = sizeof(collision_manager_t),
     .destroy = cm_destroy,
     .pre_process = cm_pre_process,

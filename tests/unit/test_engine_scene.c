@@ -381,6 +381,45 @@ static void manager_destroy(nmo_engine_t *engine, void *state)
     manager_registration_event('d');
 }
 
+static void record_tied_manager(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    manager_registration_event(*(char *)state);
+}
+
+TEST(engine_scene, equal_manager_priorities_follow_native_buckets_and_rehash)
+{
+    static const eng_manager_desc_t padding = {.name = "Input", .guid = NMO_GUID_INIT(0xf787c904, 0)};
+    static const eng_manager_desc_t observers[] = {
+        {.name = "A", .guid = NMO_GUID_INIT(0x100, 3), .state_size = 1, .pause = record_tied_manager},
+        {.name = "B", .guid = NMO_GUID_INIT(0x200, 1), .state_size = 1, .pause = record_tied_manager},
+        {.name = "C", .guid = NMO_GUID_INIT(0x103, 2), .state_size = 1, .pause = record_tied_manager},
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit_bare(&f, NULL);
+    if (f.engine->native_manager_count == 9) ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &padding, NULL));
+    ASSERT_EQ(10u, f.engine->native_manager_count);
+    registration_log = (manager_registration_log_t){0};
+    for (int i = 0; i < 2; i++) {
+        void *state = NULL;
+        ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &observers[i], &state));
+        *(char *)state = (char)('A' + i);
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(16u, f.engine->manager_bucket_count);
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(0, strcmp(registration_log.events, "BA"));
+    void *last = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &observers[2], &last));
+    *(char *)last = 'C';
+    ASSERT_EQ(32u, f.engine->manager_bucket_count);
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(0, strcmp(registration_log.events, "BAABC"));
+    fixture_end(&f);
+}
+
 TEST(engine_scene, managers_initialize_and_end_around_scene_launch_phases)
 {
     static const eng_manager_desc_t observer = {
@@ -1476,6 +1515,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
     REGISTER_TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices);
     REGISTER_TEST(engine_scene, managers_initialize_and_end_around_scene_launch_phases);
+    REGISTER_TEST(engine_scene, equal_manager_priorities_follow_native_buckets_and_rehash);
     REGISTER_TEST(engine_scene, only_graph_completion_clears_scene_activity_without_callbacks);
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);

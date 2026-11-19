@@ -16,19 +16,26 @@ void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
     }
 }
 
-static void core_reset(nmo_engine_t *engine, void *state)
+static void object_reset(nmo_engine_t *engine, void *state)
 {
     (void)state;
-    /* CKObjectManager, CKMessageManager and CKTimeManager all reset before
-       the context clears its playing flag and sends CKM_BEHAVIORRESET. */
     nmo_object_id_t *dynamic = engine->dynamic.objects.data;
     size_t count = engine->dynamic.objects.count;
     engine->dynamic.objects.data = NULL;
     engine->dynamic.objects.count = engine->dynamic.objects.capacity = 0;
     if (count > 0) eng_destroy_objects(engine, dynamic, (int32_t)count, NULL);
     free(dynamic);
+}
+
+static void message_reset(nmo_engine_t *engine, void *state)
+{
+    (void)state;
     eng_reset_messages(engine);
-    eng_midi_reset(engine);
+}
+
+static void time_reset(nmo_engine_t *engine, void *state)
+{
+    (void)state;
     engine->time = 0;
 }
 
@@ -41,19 +48,28 @@ static void core_pause(nmo_engine_t *engine, void *state)
 static void core_play(nmo_engine_t *engine, void *state)
 {
     (void)state;
-    eng_midi_play(engine);
     eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESUME);
 }
 
 nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine)
 {
-    static const eng_manager_desc_t desc = {
-        .name = "Core lifecycle",
-        .reset = core_reset,
-        .pause = core_pause,
-        .play = core_play,
+    /* These identities participate in CKContext's table even when their hooks
+       run in a different layer of the engine. */
+    static const eng_manager_desc_t core[] = {
+        {.name = "Object Manager", .guid = NMO_GUID_INIT(0x7cbb3b91, 0), .reset = object_reset},
+        {.name = "Parameter Manager", .guid = NMO_GUID_INIT(0x9ce57ab6, 0)},
+        {.name = "Attribute Manager", .guid = NMO_GUID_INIT(0x3d242466, 0)},
+        {.name = "Time Manager", .guid = NMO_GUID_INIT(0x89ce7b32, 0), .reset = time_reset},
+        {.name = "Message Manager", .guid = NMO_GUID_INIT(0x466a0fac, 0), .reset = message_reset},
+        {.name = "Behavior Manager", .guid = NMO_GUID_INIT(0x58d621ae, 0), .pause = core_pause, .play = core_play},
+        {.name = "Path Manager", .guid = NMO_GUID_INIT(0x15fd54b9, 0)},
+        {.name = "Render Manager", .guid = NMO_GUID_INIT(0xa213c8d5, 0)},
     };
-    return eng_add_manager(engine, &desc, NULL);
+    for (size_t i = 0; i < sizeof(core) / sizeof(core[0]); i++) {
+        nmo_status_t status = eng_add_manager(engine, &core[i], NULL);
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
 }
 
 bool nmo_engine_is_playing(const nmo_engine_t *engine)

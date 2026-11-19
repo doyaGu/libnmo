@@ -3231,6 +3231,7 @@ static void gp_destroy(nmo_engine_t *engine, void *state)
 
 static const eng_manager_desc_t grid_path_manager = {
     .name = "Grid Path Manager",
+    .guid = NMO_GUID_INIT(0x7f004791, 0),
     .state_size = sizeof(gp_t),
     .destroy = gp_destroy,
     .pre_process = gp_pre_process,

@@ -1895,6 +1895,7 @@ static void lod_play(nmo_engine_t *engine, void *state);
 
 static const eng_manager_desc_t lod_manager = {
     .name = "LOD (Level Of Detail)",
+    .guid = NMO_GUID_INIT(0x314f3f83, 0x006f0e30),
     .state_size = sizeof(lod_state_t),
     .destroy = lod_destroy,
     .pre_process = lod_pre_process,

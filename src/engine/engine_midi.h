@@ -13,6 +13,8 @@
 #include "engine_base.h"
 #include "engine/nmo_engine.h"
 
+nmo_status_t eng_register_midi_lifecycle(nmo_engine_t *engine);
+
 /* A short MIDI message as MidiInProc splits it */
 typedef struct eng_midi_message {
     uint8_t channel, command, note, attack;

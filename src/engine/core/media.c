@@ -168,7 +168,8 @@ static void sounds_reset(nmo_engine_t *engine, void *state)
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 {
     static const eng_manager_desc_t sound_manager = {
-        .name = "Sound Manager", .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
+        .name = "Sound Manager", .guid = NMO_GUID_INIT(0xdce135f6, 0),
+        .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
     };
     return eng_add_manager(engine, &sound_manager, NULL);
 }

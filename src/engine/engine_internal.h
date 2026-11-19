@@ -117,6 +117,8 @@ struct nmo_engine {
     eng_host_t host;
     /* The managers the block packs added, in the order they were added */
     ENG_VEC(eng_manager_t) managers;
+    size_t *manager_buckets;
+    size_t manager_bucket_count, native_manager_count;
 };
 
 /* The next value of the engine's random sequence, as rand() gives one: 0..32767 */
