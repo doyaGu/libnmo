@@ -169,21 +169,36 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     *param = (eng_param_t){.source = -1, .operation = -1};
 }
 
-/* CKParameterIn::SetGUID with UpdateSource disabled retains the existing wiring. */
-bool eng_block_retype_input(nmo_engine_block_t *block, uint32_t pos, nmo_guid_t type, const char *name)
+bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
+                                nmo_guid_t type, const char *name)
 {
     nmo_engine_t *engine = block->engine;
-    const eng_node_t *node = &engine->nodes.data[block->node];
-    eng_param_t *pin = eng_node_param(engine, node->first_pin, node->pin_count, pos);
+    uint32_t *first = NULL, *count = NULL;
+    if (parameter_range(&engine->nodes.data[block->node], kind, &first, &count) == 0) return false;
+    eng_param_t *param = eng_node_param(engine, *first, *count, pos);
     const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, type);
-    if (pin == NULL || desc == NULL) return false;
+    if (param == NULL || desc == NULL) return false;
     char *renamed = name != NULL ? eng_text_printf("%s", name) : NULL;
     if (name != NULL && renamed == NULL) return false;
-    if (renamed != NULL) {
-        free(pin->runtime_name);
-        pin->runtime_name = renamed;
+
+    /* CKParameterIn::SetGUID(..., FALSE) keeps its source. CKParameter::SetType
+       keeps the old value for compatible storage with a compatible object class. */
+    const nmo_type_descriptor_t *old = param->type_desc;
+    if (kind != ENG_PARAM_INPUT && desc != old &&
+        !(old != NULL && old->size == desc->size && nmo_type_guids_compatible(engine->types, type, param->type) &&
+          (old->object_class_id == 0 || nmo_type_registry_is_class_derived_from(
+              engine->types, old->object_class_id, desc->object_class_id)))) {
+        if (!eng_param_resize(param, desc->size)) {
+            free(renamed);
+            return false;
+        }
+        if (param->size != 0) memset(param->data, 0, param->size);
     }
-    pin->type_desc = desc;
-    pin->type = type;
+    if (renamed != NULL) {
+        free(param->runtime_name);
+        param->runtime_name = renamed;
+    }
+    param->type_desc = desc;
+    param->type = type;
     return true;
 }

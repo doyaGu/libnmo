@@ -102,6 +102,38 @@ static char *create_string_element(blk_t *b, int pos)
     return formatted;
 }
 
+static int cb_create_string(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    const eng_node_t *node = block_node(b);
+    for (uint32_t i = 1; i < node->pin_count; i++) {
+        const eng_param_t *pin = eng_node_param(b->engine, node->first_pin, node->pin_count, i);
+        if (pin == NULL) continue;
+        const eng_param_t *local = eng_node_param(b->engine, node->first_local, node->local_count, i - 1);
+        if (local != NULL && nmo_guid_equals(local->type, pin->type)) continue;
+        const char *name = nmo_engine_object_name(b->engine, pin->id);
+        if (local != NULL) {
+            if (!eng_block_retype_parameter(b, ENG_PARAM_LOCAL, i - 1, local->type, name)) {
+                return NMO_ENGINE_BR_GENERICERROR;
+            }
+            continue;
+        }
+        if (!eng_block_append_parameter(b, ENG_PARAM_LOCAL, CKPGUID_STRING, name)) {
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+        const char *format = "%s";
+        if (nmo_guid_equals(pin->type, CKPGUID_INT)) format = "%d";
+        if (nmo_guid_equals(pin->type, CKPGUID_FLOAT)) format = "%g";
+        if (nmo_engine_block_set_local_value(b, (int)i - 1, format, 3) != NMO_OK) {
+            eng_block_remove_parameter(b, ENG_PARAM_LOCAL, i - 1);
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+    }
+    uint32_t formats = node->pin_count > 0 ? node->pin_count - 1 : 0;
+    while (node->local_count > formats) eng_block_remove_parameter(b, ENG_PARAM_LOCAL, formats);
+    return NMO_ENGINE_BR_OK;
+}
+
 /* Create String: the inputs after Delimiter as text, joined by it; Add Line appends a line. */
 static int bb_create_string(blk_t *b)
 {
@@ -314,7 +346,7 @@ static int bb_load_string(blk_t *b)
 }
 
 static const nmo_engine_block_desc_t eng_logics_strings_blocks[] = {
-    {NMO_GUID_INIT(0x4bcd2f9d, 0x382652e2), "Create String", bb_create_string, NULL, NULL},
+    {NMO_GUID_INIT(0x4bcd2f9d, 0x382652e2), "Create String", bb_create_string, cb_create_string, NULL},
     {NMO_GUID_INIT(0x10b16051, 0x26173b39), "Get SubString", bb_get_substring, NULL, NULL},
     {NMO_GUID_INIT(0x4afa2f11, 0x034872e2), "Scan String", bb_scan_string, NULL, NULL},
     {NMO_GUID_INIT(0x72b17c2e, 0x644e2563), "Reverse String", bb_reverse_string, NULL, NULL},

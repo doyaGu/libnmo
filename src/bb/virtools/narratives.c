@@ -542,6 +542,23 @@ static int bb_object_create(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+static int cb_object_copy(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    const eng_node_t *node = block_node(b);
+    for (uint32_t i = 1; i < node->pin_count; i++) {
+        const eng_param_t *pin = eng_node_param(b->engine, node->first_pin, node->pin_count, i);
+        if (pin == NULL) continue;
+        const eng_param_t *out = eng_node_param(b->engine, node->first_pout, node->pout_count, i - 1);
+        if (out != NULL && nmo_guid_equals(out->type, pin->type)) continue;
+        const char *name = nmo_engine_object_name(b->engine, pin->id);
+        bool ok = out != NULL ? eng_block_retype_parameter(b, ENG_PARAM_OUTPUT, i - 1, pin->type, name)
+                              : eng_block_append_parameter(b, ENG_PARAM_OUTPUT, pin->type, name);
+        if (!ok) return NMO_ENGINE_BR_GENERICERROR;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
 /*
  * Object Copy (ObjectCopier): copies of the Original inputs (no level), and
  * of what the Dependency Options copy with them, in the outputs in order;
@@ -887,7 +904,7 @@ static const nmo_engine_block_desc_t eng_narratives_blocks[] = {
     {NMO_GUID_INIT(0x7e0f2f58, 0x232d3109), "TT Restore IC", bb_tt_restore_ic, NULL, NULL},
     {NMO_GUID_INIT(0x30362f34, 0x1935316f), "TT Save IC", bb_tt_save_ic, NULL, NULL},
     {NMO_GUID_INIT(0x271538e6, 0x2fae49ac), "Object Create", bb_object_create, NULL, NULL},
-    {NMO_GUID_INIT(0x3f6b0ac7, 0x47d20f78), "Object Copy", bb_object_copy, NULL, NULL},
+    {NMO_GUID_INIT(0x3f6b0ac7, 0x47d20f78), "Object Copy", bb_object_copy, cb_object_copy, NULL},
     {NMO_GUID_INIT(0x74120ded, 0x76524673), "Object Delete", bb_object_delete, NULL, NULL},
     {NMO_GUID_INIT(0x0cba3195, 0x53440e4c), "Delete Dynamic Objects", bb_delete_dynamic_objects, NULL,
      NULL},

@@ -384,8 +384,8 @@ static int cb_pixel_value(blk_t *b, uint32_t message)
     bool use_vector = get_local_int(b, 0, 1) != 0;
     nmo_guid_t type = nmo_engine_block_input_parameter_type(b, 1);
     if (use_vector && nmo_guid_equals(type, CKPGUID_FLOAT)) {
-        if (!eng_block_retype_input(b, 2, CKPGUID_ADDRESSMODE, "Address Mode") ||
-            !eng_block_retype_input(b, 1, CKPGUID_2DVECTOR, "(U,V)")) return NMO_ENGINE_BR_GENERICERROR;
+        if (!eng_block_retype_parameter(b, ENG_PARAM_INPUT, 2, CKPGUID_ADDRESSMODE, "Address Mode") ||
+            !eng_block_retype_parameter(b, ENG_PARAM_INPUT, 1, CKPGUID_2DVECTOR, "(U,V)")) return NMO_ENGINE_BR_GENERICERROR;
         eng_block_remove_parameter(b, ENG_PARAM_INPUT, 3);
     } else if (!use_vector && nmo_guid_equals(type, CKPGUID_2DVECTOR)) {
         uint32_t count = (uint32_t)nmo_engine_block_input_parameter_count(b);
@@ -393,7 +393,7 @@ static int cb_pixel_value(blk_t *b, uint32_t message)
             return NMO_ENGINE_BR_GENERICERROR;
         }
         if (!eng_block_append_parameter(b, ENG_PARAM_INPUT, CKPGUID_ADDRESSMODE, "Adress Mode") ||
-            !eng_block_retype_input(b, 1, CKPGUID_FLOAT, "U")) {
+            !eng_block_retype_parameter(b, ENG_PARAM_INPUT, 1, CKPGUID_FLOAT, "U")) {
             eng_block_remove_parameter(b, ENG_PARAM_INPUT, count + 1);
             eng_block_remove_parameter(b, ENG_PARAM_INPUT, count);
             return NMO_ENGINE_BR_GENERICERROR;

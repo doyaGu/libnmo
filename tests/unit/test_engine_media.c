@@ -1765,6 +1765,61 @@ TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports)
     fixture_end(&f);
 }
 
+TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t copy = fixture_block(&f, NMO_GUID(0x3f6b0ac7, 0x47d20f78), "Copy");
+    nmo_object_id_t string = fixture_block(&f, NMO_GUID(0x4bcd2f9d, 0x382652e2), "String");
+    ASSERT_TRUE(copy && string);
+    nmo_object_id_t first_out = BLOCK_POUT(&f, copy, 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    int32_t result = -1;
+    nmo_engine_block_t c = {f.engine, eng_map_get(&f.engine->node_map, copy)};
+    ASSERT_TRUE(eng_block_retype_parameter(&c, ENG_PARAM_INPUT, 1, CKPGUID_3DENTITY, "Entity"));
+    ASSERT_TRUE(eng_block_append_parameter(&c, ENG_PARAM_INPUT, CKPGUID_GROUP, "Group"));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, copy, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(2, nmo_engine_block_output_parameter_count(&c));
+    const eng_node_t *copy_node = &f.engine->nodes.data[c.node];
+    ASSERT_EQ(first_out, eng_node_param(f.engine, copy_node->first_pout, copy_node->pout_count, 0)->id);
+    ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, first_out), "Entity"));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_3DENTITY, nmo_engine_block_output_parameter_type(&c, 0)));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_GROUP, nmo_engine_block_output_parameter_type(&c, 1)));
+    eng_block_remove_parameter(&c, ENG_PARAM_INPUT, 2);
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, copy, &result));
+    ASSERT_EQ(2, nmo_engine_block_output_parameter_count(&c));
+
+    nmo_engine_block_t s = {f.engine, eng_map_get(&f.engine->node_map, string)};
+    ASSERT_TRUE(eng_block_append_parameter(&s, ENG_PARAM_INPUT, CKPGUID_INT, "Count"));
+    ASSERT_TRUE(eng_block_append_parameter(&s, ENG_PARAM_INPUT, CKPGUID_FLOAT, "Weight"));
+    ASSERT_TRUE(eng_block_append_parameter(&s, ENG_PARAM_INPUT, CKPGUID_STRING, "Name"));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, string, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    const eng_node_t *string_node = &f.engine->nodes.data[s.node];
+    ASSERT_EQ(3u, string_node->local_count);
+    const char *formats[] = {"%d", "%g", "%s"};
+    for (uint32_t i = 0; i < 3; i++) {
+        eng_param_t *local = eng_node_param(f.engine, string_node->first_local, string_node->local_count, i);
+        ASSERT_TRUE(nmo_guid_equals(CKPGUID_STRING, local->type));
+        ASSERT_EQ(0, strcmp((const char *)local->data, formats[i]));
+    }
+    nmo_object_id_t format = eng_node_param(f.engine, string_node->first_local, string_node->local_count, 0)->id;
+    nmo_object_id_t removed = eng_node_param(f.engine, string_node->first_local, string_node->local_count, 2)->id;
+    ASSERT_TRUE(eng_block_retype_parameter(&s, ENG_PARAM_INPUT, 1, CKPGUID_FLOAT, "Score"));
+    eng_block_remove_parameter(&s, ENG_PARAM_INPUT, 3);
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, string, &result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+    ASSERT_EQ(2u, string_node->local_count);
+    const eng_param_t *local = eng_node_param(f.engine, string_node->first_local, string_node->local_count, 0);
+    ASSERT_EQ(format, local->id);
+    ASSERT_EQ(0, strcmp(nmo_engine_object_name(f.engine, format), "Score"));
+    ASSERT_EQ(0, strcmp((const char *)local->data, "%d"));
+    ASSERT_NULL(eng_find_object(f.engine, removed));
+    fixture_end(&f);
+}
+
 TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
 {
     static const struct {
@@ -1820,6 +1875,7 @@ REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_
 REGISTER_TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_locals);
 REGISTER_TEST(engine_media, sound_load_reset_and_detach_cancel_pending_result);
 REGISTER_TEST(engine_media, stock_settings_update_runtime_control_and_parameter_ports);
+REGISTER_TEST(engine_media, edited_callbacks_match_copy_outputs_and_string_formats);
 REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);

@@ -29,7 +29,7 @@ typedef struct eng_param {
     eng_param_kind_t kind;
     nmo_guid_t type;
     const nmo_type_descriptor_t *type_desc;
-    char *runtime_name;         /* an input renamed by a behavior callback */
+    char *runtime_name;         /* a parameter renamed by a behavior callback */
     uint8_t *data;
     uint32_t size;
     int32_t source;             /* input: the parameter it reads, an input when shared */
@@ -82,8 +82,8 @@ void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, b
 bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind,
                                 nmo_guid_t type, const char *name);
 void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos);
-bool eng_block_retype_input(nmo_engine_block_t *block, uint32_t pos,
-                           nmo_guid_t type, const char *name);
+bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
+                                nmo_guid_t type, const char *name);
 
 typedef struct eng_node {
     nmo_object_id_t id;

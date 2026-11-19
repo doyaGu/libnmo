@@ -326,6 +326,55 @@ static void dynamic_pixel_ports(CKContext *c) {
             v->GetGUID() == addressMode && !c->GetObject(removed), "scalar ports turn back into vector form");
 }
 
+extern CKERROR CreateObjectCopierProto(CKBehaviorPrototype **);
+extern CKERROR CreateCreateStringProto(CKBehaviorPrototype **);
+static void edited_copy_and_string_ports(CKContext *c) {
+    auto make = [c](CKERROR (*create)(CKBehaviorPrototype **)) {
+        CKBehaviorPrototype *prototype = nullptr;
+        require(create(&prototype) == CK_OK && prototype, "prototype");
+        auto *behavior = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+        require(behavior && behavior->InitFromPrototype(prototype) == CK_OK, "initialize block");
+        delete prototype;
+        return behavior;
+    };
+    auto *copy = make(CreateObjectCopierProto);
+    auto *out = copy->GetOutputParameter(0);
+    copy->GetInputParameter(1)->SetGUID(CKPGUID_3DENTITY, FALSE);
+    copy->GetInputParameter(1)->SetName(const_cast<char *>("Entity"));
+    require(copy->CreateInputParameter(const_cast<char *>("Group"), CKPGUID_GROUP), "second object input");
+    require(copy->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && copy->GetOutputParameterCount() == 2 &&
+            copy->GetOutputParameter(0) == out && out->GetGUID() == CKPGUID_3DENTITY &&
+            strcmp(out->GetName(), "Entity") == 0 && copy->GetOutputParameter(1)->GetGUID() == CKPGUID_GROUP,
+            "Object Copy retypes the original output and adds the second");
+    require(copy->RemoveInputParameter(2) && copy->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK &&
+            copy->GetOutputParameterCount() == 2, "Object Copy keeps surplus outputs");
+
+    auto *string = make(CreateCreateStringProto);
+    const char *names[] = {"Count", "Weight", "Name"};
+    const CKGUID types[] = {CKPGUID_INT, CKPGUID_FLOAT, CKPGUID_STRING};
+    const char *formats[] = {"%d", "%g", "%s"};
+    for (int i = 0; i < 3; ++i) {
+        require(string->CreateInputParameter(const_cast<char *>(names[i]), types[i]), "string element input");
+    }
+    require(string->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK && string->GetLocalParameterCount() == 3,
+            "generate string format locals");
+    for (int i = 0; i < 3; ++i) {
+        auto *local = string->GetLocalParameter(i);
+        require(local->GetGUID() == CKPGUID_STRING &&
+                strcmp(static_cast<const char *>(local->GetReadDataPtr()), formats[i]) == 0,
+                "default format for input type");
+    }
+    auto *first = string->GetLocalParameter(0);
+    auto removed = string->GetLocalParameter(2)->GetID();
+    string->GetInputParameter(1)->SetGUID(CKPGUID_FLOAT, FALSE);
+    string->GetInputParameter(1)->SetName(const_cast<char *>("Score"));
+    require(string->RemoveInputParameter(3) && string->CallCallbackFunction(CKM_BEHAVIOREDITED) == CK_OK &&
+            string->GetLocalParameterCount() == 2 && string->GetLocalParameter(0) == first &&
+            strcmp(first->GetName(), "Score") == 0 &&
+            strcmp(static_cast<const char *>(first->GetReadDataPtr()), "%d") == 0 && !c->GetObject(removed),
+            "retain and rename the previous format, destroying the surplus local");
+}
+
 static void builtin_callback_bodies(CKContext *c) {
     for (auto create : {CreateKeyboardCameraOrbitProto, CreateMouseCameraOrbitProto}) {
         CKBehaviorPrototype *prototype = nullptr;
@@ -1380,6 +1429,7 @@ int main() {
         {"camera_orbit_masks", camera_orbit_masks},
         {"builtin_callback_bodies", builtin_callback_bodies},
         {"dynamic_pixel_ports", dynamic_pixel_ports},
+        {"edited_copy_and_string_ports", edited_copy_and_string_ports},
         {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
