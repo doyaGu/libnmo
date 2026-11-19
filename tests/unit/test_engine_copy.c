@@ -1163,6 +1163,22 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
     ASSERT_EQ(NMO_OK, nmo_engine_object_attribute_value(f.engine, other, type, &bytes, &size, NULL));
     ASSERT_EQ(17, *(const int32_t *)bytes);
 
+    nmo_object_id_t *arrays = NULL;
+    size_t array_count = eng_objects_of_class(f.engine, NMO_CID_DATAARRAY, &arrays);
+    free(arrays);
+    nmo_object_id_t array_copy = 1;
+    heap.armed = true;
+    nmo_status_t copy_status = nmo_engine_copy_objects(f.engine, &array, 1, false, &array_copy);
+    heap.armed = false;
+    ASSERT_EQ(NMO_ERR_NOMEM, copy_status);
+    ASSERT_EQ(0u, array_copy);
+    ASSERT_EQ(array_count, eng_objects_of_class(f.engine, NMO_CID_DATAARRAY, &arrays));
+    free(arrays);
+    ASSERT_EQ(parameter, nmo_engine_array_cell_parameter(f.engine, array, 0, 0));
+    ASSERT_EQ(0u, log.deleted_source);
+    ASSERT_EQ(0u, log.checked_replacements);
+    heap.failures = 0;
+
     ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, array, 2));
     ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, parameter));
     /* The first two allocations gather the dependency set. Fail in each

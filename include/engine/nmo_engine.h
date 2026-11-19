@@ -588,7 +588,8 @@ NMO_API int32_t nmo_engine_array_column_type(const nmo_engine_t *engine,
 
 /**
  * The cell at `row`, `column`. Its text and data stay valid until the cell
- * or the array changes. NMO_ERR_NOT_FOUND outside the array.
+ * or the array changes, or until its referenced parameter changes.
+ * NMO_ERR_NOT_FOUND outside the array.
  */
 NMO_API nmo_status_t nmo_engine_array_get_cell(const nmo_engine_t *engine,
                                                nmo_object_id_t array_id,

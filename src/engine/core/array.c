@@ -248,46 +248,44 @@ nmo_status_t eng_load_arrays(nmo_engine_t *engine, const eng_range_t *range)
 bool eng_array_clone(const nmo_engine_t *engine, eng_array_t *dest, const eng_array_t *source)
 {
     size_t cell_count = source->row_count * source->column_count;
-    eng_column_t *columns = source->column_count > 0
-                                ? (eng_column_t *)malloc(source->column_count * sizeof(eng_column_t))
-                                : NULL;
-    eng_cell_t *cells = cell_count > 0 ? (eng_cell_t *)calloc(cell_count, sizeof(eng_cell_t)) : NULL;
-    if ((source->column_count > 0 && columns == NULL) || (cell_count > 0 && cells == NULL)) {
-        free(columns);
-        free(cells);
+    eng_array_t copy = {
+        .column_count = source->column_count, .row_count = source->row_count,
+        .row_capacity = source->row_count, .key_column = source->key_column,
+        .sorted = source->sorted, .sort_column = source->sort_column,
+    };
+    copy.columns = copy.column_count != 0 ? calloc(copy.column_count, sizeof(*copy.columns)) : NULL;
+    copy.cells = cell_count != 0 ? calloc(cell_count, sizeof(*copy.cells)) : NULL;
+    if ((copy.column_count != 0 && copy.columns == NULL) || (cell_count != 0 && copy.cells == NULL)) {
+        free(copy.columns);
+        free(copy.cells);
         return false;
     }
-    if (columns != NULL) {
-        memcpy(columns, source->columns, source->column_count * sizeof(eng_column_t));
-        for (uint32_t c = 0; c < source->column_count; c++) {
-            columns[c].name = eng_strdup(source->columns[c].name);
-        }
+    for (uint32_t c = 0; c < copy.column_count; c++) {
+        const eng_column_t *column = &source->columns[c];
+        copy.columns[c].type = column->type;
+        copy.columns[c].param_type = column->param_type;
+        copy.columns[c].name = eng_strdup(column->name);
+        if (column->name != NULL && copy.columns[c].name == NULL) goto failed;
     }
     for (size_t c = 0; c < cell_count; c++) {
-        eng_cell_t view = eng_cell_view(engine, &source->cells[c]);
-        const eng_cell_t *cell = &view;
-        cells[c].value = cell->value;
-        cells[c].text = eng_strdup(cell->text);
-        cells[c].size = cell->size;
-        cells[c].param_type = cell->param_type;
-        if (cell->data != NULL && cell->size > 0) {
-            cells[c].data = (uint8_t *)malloc(cell->size);
-            if (cells[c].data != NULL) {
-                memcpy(cells[c].data, cell->data, cell->size);
-            } else {
-                cells[c].size = 0;
-            }
+        eng_cell_t cell = eng_cell_view(engine, &source->cells[c]);
+        copy.cells[c].value = cell.value;
+        copy.cells[c].param_type = cell.param_type;
+        copy.cells[c].text = eng_strdup(cell.text);
+        if (cell.text != NULL && copy.cells[c].text == NULL) goto failed;
+        if (cell.data != NULL && cell.size != 0) {
+            copy.cells[c].data = malloc(cell.size);
+            if (copy.cells[c].data == NULL) goto failed;
+            memcpy(copy.cells[c].data, cell.data, cell.size);
+            copy.cells[c].size = cell.size;
         }
     }
-    dest->columns = columns;
-    dest->cells = cells;
-    dest->column_count = source->column_count;
-    dest->row_count = source->row_count;
-    dest->row_capacity = source->row_count;
-    dest->key_column = source->key_column;
-    dest->sorted = source->sorted;
-    dest->sort_column = source->sort_column;
+    *dest = copy;
     return true;
+
+failed:
+    eng_array_release(&copy);
+    return false;
 }
 
 /* The array's columns and cells freed; it holds nothing */
@@ -373,28 +371,15 @@ void eng_notify_array_deletions(nmo_engine_t *engine)
     }
 }
 
-/*
- * CKDataArray::Copy at run time: `to` gets `from`'s columns, cells, key
- * column and sort as the engine has them now.
- */
-void eng_copy_array(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to)
+/* A new object's serialized projection has not been exposed to the script. */
+void eng_install_array_copy(nmo_engine_t *engine, nmo_object_id_t to, eng_array_t *copy)
 {
-    const eng_array_t *source = eng_find_array(engine, from);
     eng_array_t *dest = eng_find_array(engine, to);
-    if (source == NULL || dest == NULL || source == dest) {
-        return;
-    }
-    eng_array_t copy;
-    memset(&copy, 0, sizeof(copy));
-    if (!eng_array_clone(engine, &copy, source)) {
-        return;
-    }
-    if (!eng_retire_array(engine, dest)) {
-        eng_array_release(&copy);
-        return;
-    }
-    copy.id = dest->id;
-    *dest = copy;
+    if (dest == NULL) return;
+    eng_array_release(dest);
+    copy->id = to;
+    *dest = *copy;
+    memset(copy, 0, sizeof(*copy));
 }
 
 /* A new CKDataArray: no columns, no rows, no key column. */
@@ -1716,6 +1701,9 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
                                          size_t retirements, eng_array_shortcut_copy_t **out)
 {
     *out = NULL;
+    if (deleting->count == 0) {
+        return eng_map_reserve(&engine->destroyed, retirements) ? NMO_OK : NMO_ERR_NOMEM;
+    }
     eng_array_shortcut_copy_t *copies = NULL;
     eng_array_shortcut_copy_t **tail = &copies;
     size_t count = 0;

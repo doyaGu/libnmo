@@ -907,6 +907,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
     }
     nmo_status_t status = NMO_OK;
     size_t n = set.ids.count;
+    eng_array_t *arrays = NULL;
     nmo_object_id_t *locals = n > 0 ? (nmo_object_id_t *)malloc(n * sizeof(nmo_object_id_t)) : NULL;
     nmo_object_id_t *copies = n > 0 ? (nmo_object_id_t *)calloc(n, sizeof(nmo_object_id_t)) : NULL;
     if (n == 0 || locals == NULL || copies == NULL) {
@@ -915,6 +916,25 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
     }
     for (size_t i = 0; i < n; i++) {
         eng_module_of(engine, set.ids.data[i], &locals[i]);
+        const eng_array_t *array = eng_find_array(engine, set.ids.data[i]);
+        if (array == NULL) continue;
+        if (arrays == NULL) {
+            if (n > SIZE_MAX / sizeof(*arrays)) {
+                status = NMO_ERR_NOMEM;
+                goto done;
+            }
+            arrays = nmo_alloc(engine->deletion_allocator, n * sizeof(*arrays), _Alignof(eng_array_t));
+            if (arrays == NULL) {
+                status = NMO_ERR_NOMEM;
+                goto done;
+            }
+            memset(arrays, 0, n * sizeof(*arrays));
+        }
+        if (!eng_array_clone(engine, &arrays[i], array)) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
+        arrays[i].id = array->id;
     }
 
     /* The copies take increasing IDs in their originals' order: they are the IDs new after the copy */
@@ -985,7 +1005,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
         eng_copy_curve_points(engine, original, copy, set.ids.data, copies, n);
         eng_copy_curvepoint_properties(engine, original, copy);
         eng_copy_place_portals(engine,original,copy,set.ids.data,copies,n,(class_dependencies(deps,NMO_CID_PLACE) & 1u) != 0);
-        eng_copy_array(engine, original, copy);
+        if (arrays != NULL && arrays[i].id != 0) eng_install_array_copy(engine, copy, &arrays[i]);
         eng_copy_group(engine, original, copy, set.ids.data, copies, n);
         eng_copy_animation(engine, original, copy, set.ids.data, copies, n);
         eng_copy_animation_keys(engine,original,copy,(class_dependencies(deps,NMO_CID_CHARACTER) & 1u) != 0);
@@ -1054,6 +1074,10 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
     }
 
 done:
+    if (arrays != NULL) {
+        for (size_t i = 0; i < n; i++) eng_array_release(&arrays[i]);
+        nmo_free(engine->deletion_allocator, arrays);
+    }
     free(locals);
     free(copies);
     release_copy_set(&set);
