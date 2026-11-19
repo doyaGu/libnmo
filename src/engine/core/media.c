@@ -165,6 +165,18 @@ static void sounds_reset(nmo_engine_t *engine, void *state)
     engine->media.instances_paused = false;
 }
 
+static void sounds_initialize(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    engine->media.sound_provider_active = true;
+}
+
+static void sounds_shutdown(nmo_engine_t *engine, void *state)
+{
+    sounds_reset(engine, state);
+    engine->media.sound_provider_active = false;
+}
+
 static void sounds_pre_launch(nmo_engine_t *engine, void *state)
 {
     (void)state;
@@ -200,6 +212,7 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 {
     static const eng_manager_desc_t sound_manager = {
         .name = "Sound Manager", .guid = NMO_GUID_INIT(0xdce135f6, 0),
+        .init = sounds_initialize, .end = sounds_shutdown,
         .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
         .pre_launch_scene = sounds_pre_launch,
     };
@@ -208,6 +221,7 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 
 void eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain)
 {
+    if (!engine->media.sound_provider_active) return;
     double now = engine->time;
     if (sound->last_instance >= 0.0 && now - sound->last_instance < (double)min_delay) {
         return;
@@ -394,6 +408,7 @@ bool nmo_engine_sound_is_playing(const nmo_engine_t *engine, nmo_object_id_t sou
 /* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
 void eng_sound_play(blk_t *b, eng_sound_t *sound, bool loop, float fade_in)
 {
+    if (!b->engine->media.sound_provider_active) return;
     sound->playing = true;
     sound->paused = false;
     sound->position = 0.0f;

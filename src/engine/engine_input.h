@@ -36,6 +36,7 @@ typedef struct eng_input {
     nmo_object_id_t under_mouse, next_under_mouse;
     bool cursor_hidden; /* CKInputManager::ShowCursor(FALSE); the cursor starts shown */
     bool has_played; /* startup also accepts input supplied by the host before start */
+    bool attached; /* the built-in input provider is active */
     int32_t system_cursor; /* SetSystemCursor (VXCURSOR_POINTER); 0 until a block sets one */
     nmo_engine_pick_fn pick; /* the host's CKRenderContext::Pick; NULL for none */
     void *pick_user_data;

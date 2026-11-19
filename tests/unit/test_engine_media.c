@@ -2013,7 +2013,61 @@ TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
     fixture_end(&f);
 }
 
+TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t id = create_sound(&f, 1000);
+    fixture_commit(&f, NULL);
+    const eng_manager_desc_t *input = NULL, *sound = NULL;
+    for (size_t i = 0; i < f.engine->managers.count; i++) {
+        const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+        if (nmo_guid_equals(desc->guid, NMO_GUID(0xf787c904, 0))) input = desc;
+        if (nmo_guid_equals(desc->guid, NMO_GUID(0xdce135f6, 0))) sound = desc;
+    }
+    ASSERT_NOT_NULL(input);
+    ASSERT_NOT_NULL(sound);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_set_key(f.engine, 30, true);
+    nmo_engine_joystick_state_t joystick = {.attached = true};
+    nmo_engine_set_joystick(f.engine, 0, &joystick);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_TRUE(nmo_engine_is_key_down(f.engine, 30));
+    ASSERT_TRUE(nmo_engine_joystick_state(f.engine, 0, NULL));
+    eng_sound_t *audio = eng_sound(f.engine, id);
+    ASSERT_NOT_NULL(audio);
+    nmo_engine_block_t b = {f.engine, eng_map_get(&f.engine->node_map, f.script_id)};
+    eng_sound_play(&b, audio, true, 0);
+    eng_sound_play_instance(f.engine, audio, 0, 1);
+    ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, id));
+    ASSERT_EQ(1u, f.engine->media.instances.count);
+
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, input, false));
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, sound, false));
+    ASSERT_FALSE(nmo_engine_is_key_down(f.engine, 30));
+    ASSERT_FALSE(nmo_engine_joystick_state(f.engine, 0, NULL));
+    ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, id));
+    ASSERT_EQ(0u, f.engine->media.instances.count);
+    eng_sound_play(&b, audio, true, 0);
+    eng_sound_play_instance(f.engine, audio, 0, 1);
+    ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, id));
+    ASSERT_EQ(0u, f.engine->media.instances.count);
+    nmo_engine_set_key(f.engine, 30, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_FALSE(nmo_engine_is_key_down(f.engine, 30));
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, input, true));
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, sound, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_FALSE(nmo_engine_is_key_down(f.engine, 30));
+    ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, id));
+    nmo_engine_set_key(f.engine, 30, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_TRUE(nmo_engine_is_key_down(f.engine, 30));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_media, switching_device_providers_clears_published_input_and_audio);
 REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);
 REGISTER_TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_locals);
 REGISTER_TEST(engine_media, sound_load_reset_and_detach_cancel_pending_result);

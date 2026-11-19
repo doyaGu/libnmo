@@ -1136,6 +1136,11 @@ static void input_lifecycle(CKContext *c) {
     require(c->Process() == CK_OK && input->GetNumberOfKeyInBuffer() == 1, "new input after resume");
     require(c->Reset() == CK_OK && input->GetCursorVisibility() && input->GetNumberOfKeyInBuffer() == 0,
             "reset clears input and restores logical cursor visibility");
+    require(input->IsKeyboardAttached(), "native input provider is attached");
+    c->ActivateManager(input, FALSE);
+    require(!input->IsKeyboardAttached(), "deactivation removes native event watch");
+    c->ActivateManager(input, TRUE);
+    require(input->IsKeyboardAttached(), "reactivation reinstalls native event watch");
 }
 #endif
 
@@ -1163,6 +1168,15 @@ static void sound_lifecycle(CKContext *c) {
             !sound->IsPlaying() && sound->IsPaused(), "returning alone does not resume the sound");
     require(c->Reset() == CK_OK && !sound->IsPlaying(), "reset stops sound");
     require(c->Play() == CK_OK && !sound->IsPlaying(), "play after reset leaves it stopped");
+    sound->Play();
+    require(sound->IsPlaying(), "playing before provider shutdown");
+    c->ActivateManager(manager, FALSE);
+    require(!manager->IsInitialized() && !sound->IsPlaying(), "deactivation closes playback and stops sound");
+    sound->Play();
+    require(!sound->IsPlaying(), "inactive provider cannot start playback");
+    c->ActivateManager(manager, TRUE);
+    require(manager->IsInitialized() && !sound->IsPlaying(), "reactivation reopens playback without restarting old sound");
+    require(sound->Create(CK_WAVESOUND_BACKGROUND, &format, 88200) == CK_OK, "recreate the in-memory PCM source");
     CK_ID id = sound->GetID();
     sound->Play();
     require(sound->IsPlaying() && c->DestroyObject(sound) == CK_OK && !c->GetObject(id),

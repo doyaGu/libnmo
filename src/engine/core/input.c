@@ -34,10 +34,27 @@ static void input_play(nmo_engine_t *engine, void *state)
     engine->input.has_played = true;
 }
 
+static void input_shutdown(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    clear_input_buffers(&engine->input);
+    memset(engine->input.joysticks, 0, sizeof(engine->input.joysticks));
+    memset(engine->input.next_joysticks, 0, sizeof(engine->input.next_joysticks));
+    engine->input.under_mouse = engine->input.next_under_mouse = 0;
+    engine->input.attached = false;
+}
+
+static void input_initialize(nmo_engine_t *engine, void *state)
+{
+    input_shutdown(engine, state);
+    engine->input.attached = true;
+}
+
 nmo_status_t eng_register_input_lifecycle(nmo_engine_t *engine)
 {
     static const eng_manager_desc_t manager = {
         .name = "Input Manager", .guid = NMO_GUID_INIT(0xf787c904, 0),
+        .init = input_initialize, .end = input_shutdown,
         .reset = input_reset, .play = input_play,
     };
     return eng_add_manager(engine, &manager, NULL);
@@ -93,6 +110,7 @@ bool nmo_engine_joystick_state(const nmo_engine_t *engine, int32_t slot,
 void eng_input_begin_frame(nmo_engine_t *engine)
 {
     eng_input_t *in = &engine->input;
+    if (!in->attached) return;
     in->buffer_count = 0;
     for (uint32_t key = 0; key < ENG_KEY_COUNT; key++) {
         if (in->keys[key] != in->next_keys[key]) {

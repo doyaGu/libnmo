@@ -98,6 +98,7 @@ typedef struct eng_media {
     ENG_VEC(eng_sound_t) sounds;
     ENG_VEC(eng_sound_instance_t) instances;
     bool instances_paused;
+    bool sound_provider_active;
     uint32_t instance_keys;
     ENG_VEC(nmo_engine_voice_t) voices;
     ENG_VEC(eng_texture_t) textures;
