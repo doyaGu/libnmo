@@ -778,25 +778,21 @@ static int bb_get_current_scene(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* The target and its scripts, in or out of the level scene (CKBeObject::AddToScene, RemoveFromScene) */
-static void scene_membership(blk_t *b, nmo_object_id_t target, bool add)
+static void scene_membership(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id,
+                             bool add, bool copy_activity)
 {
-    nmo_engine_t *engine = b->engine;
-    int32_t object = eng_map_get(&engine->object_map, target);
-    for (uint32_t s = 0; object >= 0 && s < engine->objects.data[object].script_count; s++) {
-        int32_t node = engine->indexes.data[engine->objects.data[object].first_script + s];
-        if (add) {
-            eng_add_to_level_scene(engine, engine->nodes.data[node].id);
-        } else {
-            eng_remove_from_level_scene(engine, engine->nodes.data[node].id);
-        }
-    }
     if (add) {
-        eng_add_to_level_scene(engine, target);
+        uint32_t flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+        if (!eng_scene_insert(scene, id, flags)) return;
+        if (copy_activity) {
+            const eng_scene_member_t *current = eng_find_scene_member(eng_current_scene(engine), id);
+            eng_find_scene_member(scene, id)->flags = current != NULL ? current->flags : 0;
+        }
     } else {
-        eng_remove_from_level_scene(engine, target);
-        if (object >= 0) {
-            nmo_engine_activate_object(engine, target, false); /* out of the behavior manager */
+        eng_scene_remove(scene, id);
+        if (scene == eng_current_scene(engine)) {
+            int32_t node = eng_map_get(&engine->node_map, id);
+            if (node >= 0) engine->nodes.data[node].scene_active = false;
         }
     }
 }
@@ -807,10 +803,35 @@ static int scene_object(blk_t *b, bool add)
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     nmo_object_id_t target = nmo_engine_block_target(b);
-    if (target != 0 && nmo_engine_block_get_input_object(b, 0) == 0) {
-        scene_membership(b, target, add);
-        eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, target, 0);
+    if (target == 0) return NMO_ENGINE_BR_OWNERERROR;
+    nmo_engine_t *engine = b->engine;
+    nmo_object_id_t id = nmo_engine_block_get_input_object(b, 0);
+    eng_scene_t *current = eng_current_scene(engine);
+    eng_scene_t *scene = id != 0 ? eng_scene_by_id(engine, id) : current;
+    if (scene == NULL) return NMO_ENGINE_BR_PARAMETERERROR;
+    if (eng_object_class(engine, target) == NMO_CID_SCENE) return NMO_ENGINE_BR_OK;
+    bool copy = add && scene != current && get_in_int(b, 1, 0) != 0;
+    if (add) scene_membership(engine, scene, target, true, copy);
+    int32_t object = eng_map_get(&engine->object_map, target);
+    for (uint32_t s = 0; object >= 0 && s < engine->objects.data[object].script_count; s++) {
+        int32_t node = engine->indexes.data[engine->objects.data[object].first_script + s];
+        if ((engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
+            scene_membership(engine, scene, engine->nodes.data[node].id, add, copy);
+        }
     }
+    if (!add) {
+        scene_membership(engine, scene, target, false, false);
+    } else if (!copy) {
+        int32_t activity = get_in_int(b, 2, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT);
+        const uint32_t activity_mask = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_DEACTIVATE |
+                                       CK_SCENEOBJECT_START_LEAVE;
+        uint32_t flag = activity == CK_SCENEOBJECTACTIVITY_ACTIVATE ? CK_SCENEOBJECT_START_ACTIVATE :
+                        activity == CK_SCENEOBJECTACTIVITY_DEACTIVATE ? CK_SCENEOBJECT_START_DEACTIVATE :
+                        activity == CK_SCENEOBJECTACTIVITY_DONOTHING ? CK_SCENEOBJECT_START_LEAVE : 0;
+        eng_scene_member_t *member = eng_find_scene_member(scene, target);
+        if (flag != 0 && member != NULL) member->flags = (member->flags & ~activity_mask) | flag;
+    }
+    eng_emit(engine, NMO_ENGINE_EVENT_EFFECT, b->node, target, 0);
     return NMO_ENGINE_BR_OK;
 }
 

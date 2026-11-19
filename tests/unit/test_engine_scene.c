@@ -650,6 +650,7 @@ TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_
     nmo_object_id_t level_script = fixture_add_script(&f, "Level driver", &f.script_in);
     nmo_object_id_t level_in = f.script_in;
     nmo_object_id_t actor = fixture_create(&f, NMO_CID_3DENTITY, "Shared actor");
+    nmo_object_id_t prop = fixture_create(&f, NMO_CID_3DENTITY, "Shared prop");
     nmo_object_id_t other_owner = fixture_create(&f, NMO_CID_3DENTITY, "Secondary owner");
     f.owner_id = other_owner;
     f.script_id = fixture_add_script(&f, "Secondary script", &f.script_in);
@@ -657,21 +658,24 @@ TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_
     nmo_chunk_t *level_ic = NULL, *secondary_ic = NULL;
     save_entity_ic(&f, actor, 3, 0, true, &level_ic);
     save_entity_ic(&f, actor, 8, 0, true, &secondary_ic);
-    const nmo_object_id_t level_ids[] = {level_owner, level_script, actor};
-    nmo_chunk_t *level_ics[] = {NULL, NULL, level_ic};
+    const nmo_object_id_t level_ids[] = {level_owner, level_script, prop, actor};
+    nmo_chunk_t *level_ics[] = {NULL, NULL, NULL, level_ic};
     const uint32_t flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    install_scene_with_flags(&f, level_ids, level_ics, 3, NULL, flags);
-    const nmo_object_id_t secondary_ids[] = {other_owner, f.script_id, actor};
+    install_scene_with_flags(&f, level_ids, level_ics, 4, NULL, flags);
+    const nmo_object_id_t secondary_ids[] = {other_owner, f.script_id, prop, actor};
     nmo_object_id_t secondary = 0;
-    make_other_scene(&f, secondary_ids, 3, flags, secondary_ic, &secondary);
+    make_other_scene(&f, secondary_ids, 4, flags, secondary_ic, &secondary);
     fixture_begin_edit(&f);
     nmo_guid_t launch_guid = NMO_GUID(0x188d6d43, 0x169613dd);
     nmo_object_id_t launch = fixture_block_in(&f, level_script, launch_guid, "Switch");
     nmo_object_id_t current = fixture_block(&f, NMO_GUID(0x00dc125f, 0x592b00a8), "Current");
-    ASSERT_TRUE(launch != 0 && current != 0);
+    nmo_object_id_t remove = fixture_block(&f, NMO_GUID(0x683925f3, 0x6fdd3f16), "Remove prop");
+    ASSERT_TRUE(launch && current && remove);
     fixture_link_in(&f, level_script, level_in, BLOCK_IN(&f, launch, 0), 0);
     fixture_input_int(&f, BLOCK_PIN(&f, launch, 0), (int32_t)secondary);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, current, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, current, 0), BLOCK_IN(&f, remove, 0), 0);
+    fixture_input_int(&f, fixture_target(&f, remove), (int32_t)prop);
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
 
@@ -681,12 +685,15 @@ TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_EQ(0u, eng_current_scene_id(f.engine));
     ASSERT_EQ(0u, runs(&f, current));
+    ASSERT_TRUE(eng_in_scene(f.engine, prop));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     nmo_object_id_t reported = 0;
     read_value(&f, BLOCK_POUT(&f, current, 0), &reported, sizeof(reported));
     ASSERT_EQ(secondary, reported);
     ASSERT_FALSE(eng_in_scene(f.engine, level_owner));
     ASSERT_TRUE(eng_in_scene(f.engine, other_owner));
+    ASSERT_FALSE(eng_in_scene(f.engine, prop));
+    ASSERT_TRUE(eng_scene_contains(&f.engine->level_scene, prop));
     ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, actor, world));
     ASSERT_FLOAT_EQ(8, world[12], 0);
 
@@ -736,8 +743,13 @@ TEST(engine_scene, transfer_preserves_independent_scene_descriptors)
         make_other_scene(&f, &f.script_id, 1, old_flags, retained, &unrelated);
         nmo_chunk_t *level_ics[] = {NULL, NULL};
         install_scene(&f, old_ids, level_ics, 2, NULL);
+        nmo_object_id_t local = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                       CKPGUID_INT, "Capture", &local));
         fixture_commit(&f, NULL);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+        int32_t value = 5;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, sizeof(value)));
 
         ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, target));
         ASSERT_FALSE(eng_in_scene(f.engine, f.script_id));
@@ -778,6 +790,12 @@ TEST(engine_scene, transfer_preserves_independent_scene_descriptors)
             nmo_engine_destroy_object(f.engine, copy);
             ASSERT_NULL(scene_member(&f, unrelated, copy));
         }
+        value = 17;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, sizeof(value)));
+        eng_request_scene(f.engine, joined, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        read_value(&f, local, &value, sizeof(value));
+        ASSERT_EQ(inherit ? 5 : 17, value);
         nmo_engine_destroy_object(f.engine, f.script_id);
         ASSERT_NULL(scene_member(&f, joined, f.script_id));
         ASSERT_NULL(scene_member(&f, unrelated, f.script_id));

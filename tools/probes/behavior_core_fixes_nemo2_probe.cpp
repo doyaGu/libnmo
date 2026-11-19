@@ -883,6 +883,10 @@ static void independent_scene_transfer(CKContext *c) {
         auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
         auto *child = block(c); connect(c, root, child);
         require(x.owner->AddScript(root) == CK_OK, "original script");
+        auto *local = root->CreateLocalParameter(const_cast<char *>("Capture"), CKPGUID_INT);
+        require(local != nullptr, "captured local");
+        int value = 5;
+        local->SetValue(&value);
         unrelated->AddObject(root);
         auto oldFlags = static_cast<CK_SCENEOBJECT_FLAGS>(CK_SCENEOBJECT_START_DEACTIVATE |
                                                         CK_SCENEOBJECT_ACTIVE);
@@ -916,7 +920,15 @@ static void independent_scene_transfer(CKContext *c) {
                                  !unrelated->GetObjectInitialValue(copy), "copy flags, fresh IC slot");
             c->DestroyObject(copy);
         }
+        value = 17;
+        local->SetValue(&value);
+        require(x.level->LaunchScene(joined, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                                     CK_SCENEOBJECTRESET_SCENEDEFAULT) == CK_OK, "launch joined scene");
+        local->GetValue(&value);
+        require(value == (inherit ? 5 : 17), "secondary scene replays captured local");
         c->DestroyObject(root);
+        require(x.level->LaunchScene(x.scene, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                                     CK_SCENEOBJECTRESET_SCENEDEFAULT) == CK_OK, "back to Level scene");
     }
 }
 
@@ -1041,6 +1053,7 @@ static void set_input(CKContext *c, CKParameterIn *pin, CKDWORD value) {
     require(local && local->SetValue(&value) == CK_OK && pin->SetDirectSource(local) == CK_OK, "input value");
 }
 extern CKERROR CreateLaunchSceneProto(CKBehaviorPrototype **);
+extern CKERROR CreateRemoveFromSceneProto(CKBehaviorPrototype **);
 static void secondary_scene_launch(CKContext *c) {
     auto x = scene(c);
     auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
@@ -1075,6 +1088,20 @@ static void secondary_scene_launch(CKContext *c) {
             position() == 3 && calls[script->GetID()] == 0, "launch only queues the transition");
     require(c->Process() == CK_OK && c->GetCurrentScene() == other &&
             position() == 8 && calls[script->GetID()] == 1, "next frame restores and runs secondary scene");
+
+    auto *prop = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+    require(prop && x.level->AddObject(prop) == CK_OK, "shared prop");
+    other->AddObject(prop);
+    prototype = nullptr;
+    require(CreateRemoveFromSceneProto(&prototype) == CK_OK && prototype, "remove prototype");
+    auto *remove = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(remove && remove->InitFromPrototype(prototype) == CK_OK &&
+            remove->UseTarget(FALSE) == CK_OK && remove->SetOwner(prop, TRUE) == CK_OK,
+            "remove behavior");
+    delete prototype;
+    remove->ActivateInput(0);
+    require(remove->Execute(0) == CKBR_OK && !prop->IsInScene(other) &&
+            prop->IsInScene(x.scene), "empty remove target selects current scene only");
 
     save(other, 12);
     VxVector edited(99, 0, 0);
