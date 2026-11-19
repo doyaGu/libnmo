@@ -552,6 +552,57 @@ TEST(engine_loading, merged_level_and_default_scene_transfer_attributes_and_obje
     fixture_end(&f);
 }
 
+static void append_legacy_attribute(nmo_beobject_state_t *owner, const char *name,
+                                     nmo_class_id_t compatible, nmo_object_id_t parameter)
+{
+    nmo_beobject_legacy_attribute_t *attr = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&owner->legacy_attributes, 1, (void **)&attr));
+    *attr = (nmo_beobject_legacy_attribute_t){.name = (char *)name, .category = "Old Attributes",
+        .compatible_class_id = compatible, .parameter_guid = CKPGUID_INT,
+        .parameter = nmo_ref_from_id(parameter)};
+    owner->has_legacy_attributes = true;
+}
+
+TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters)
+{
+    engine_fixture_t src;
+    fixture_begin(&src);
+    nmo_object_id_t group = fixture_create(&src, NMO_CID_GROUP, "Old Group");
+    nmo_object_id_t older = fixture_create(&src, NMO_CID_GROUP, "Older Group");
+    ASSERT_TRUE(group != 0 && older != 0);
+    nmo_object_id_t first = 0, second = 0;
+    add_merge_ref(&src, "First", CKPGUID_INT, NMO_SCRIPT_EDIT_PARAM_OUT, 0, &first);
+    add_merge_ref(&src, "Second", CKPGUID_INT, NMO_SCRIPT_EDIT_PARAM_OUT, 0, &second);
+    const int32_t first_value = 17, second_value = 29;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(src.tx, first, (const uint8_t *)&first_value, sizeof(first_value)));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(src.tx, second, (const uint8_t *)&second_value, sizeof(second_value)));
+    nmo_group_state_t *state = fixture_state(&src, group);
+    append_legacy_attribute(&state->base, "Shared Old", NMO_CID_GROUP, first);
+    append_legacy_attribute(&state->base, "Shared Old", NMO_CID_GROUP, second);
+    append_legacy_attribute(&state->base, "Default Old", NMO_CID_BEOBJECT, 0);
+    append_legacy_attribute(&state->base, "Restricted Old", NMO_CID_LEVEL, first);
+    state = fixture_state(&src, older);
+    state->base.legacy_attr_old_version = true;
+    append_legacy_attribute(&state->base, "Very Old", 0, first);
+    fixture_commit(&src, NULL);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(src.document, resolve_scratch(NULL, "legacy-engine.nmo"), NULL));
+    fixture_end(&src);
+
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit(&f, NULL);
+    nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "legacy-engine.nmo", false, NULL));
+    group = nmo_engine_object_named(f.engine, "Old Group", NMO_CID_GROUP);
+    older = nmo_engine_object_named(f.engine, "Older Group", NMO_CID_GROUP);
+    ASSERT_TRUE(group != 0 && older != 0);
+    expect_attribute(&f, group, "Shared Old", 29);
+    expect_attribute(&f, group, "Default Old", 0);
+    expect_attribute(&f, older, "Very Old", 17);
+    ASSERT_FALSE(nmo_engine_object_has_attribute(f.engine, group, find_attribute_type(&f, "Restricted Old")));
+    fixture_end(&f);
+}
+
 TEST(engine_loading, level_scene_says_what_starts_active)
 {
     engine_fixture_t f;
@@ -719,6 +770,7 @@ TEST(engine_loading, objects_created_after_a_load_get_later_ids)
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters);
 REGISTER_TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset);
 REGISTER_TEST(engine_loading, manager_budget_records_override_in_load_order_and_absence_preserves_it);
 REGISTER_TEST(engine_loading, object_load_adds_the_file_to_the_level);

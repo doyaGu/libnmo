@@ -153,7 +153,7 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
     for (size_t i = 0; i < scene->members.count; i++) {
         scene->members.data[i].file_ic = NULL; /* owned by the temporary decoded scene */
     }
-    if (status == NMO_OK && state.base.attributes.count != 0) {
+    if (status == NMO_OK && (state.base.attributes.count != 0 || state.base.legacy_attributes.count != 0)) {
         status = ensure_level_scene_object(engine, level_id, scene);
         if (status == NMO_OK) {
             module = eng_module_of(engine, level_id, NULL);

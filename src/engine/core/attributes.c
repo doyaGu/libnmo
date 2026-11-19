@@ -13,6 +13,8 @@
 
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/nmo_class_ids.h"
+#include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
 
@@ -65,18 +67,89 @@ static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *modu
     return NMO_OK;
 }
 
+static const nmo_parameter_state_t *attribute_parameter_state(
+    const nmo_engine_t *engine, const eng_module_t *module, eng_saved_refs_t refs, const nmo_ref_t *ref)
+{
+    nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, ref);
+    return nmo_type_query_object_get_ancestor_state_by_guid(
+        engine->types, eng_find_object(engine, parameter), CKPGUID_PARAMETER);
+}
+
+/* Older files declare the type on the object itself. RegisterNewAttributeType
+ * keeps the first declaration for a name, with a 63-character name limit. */
+static int32_t register_legacy_attribute(nmo_engine_t *engine,
+                                         const nmo_beobject_legacy_attribute_t *saved,
+                                         nmo_class_id_t compatible)
+{
+    char name[64] = {0};
+    strncpy(name, saved->name, sizeof(name) - 1u);
+    size_t slot = engine->attributes.types.count;
+    for (size_t i = 0; i < engine->attributes.types.count; i++) {
+        const eng_attribute_type_t *type = &engine->attributes.types.data[i];
+        if (!type->present && slot == engine->attributes.types.count) slot = i;
+        if (type->present && type->name != NULL && strcmp(type->name, name) == 0) return (int32_t)i;
+    }
+    char *copy = eng_text_printf("%s", name);
+    if (copy == NULL) return -1;
+    eng_attribute_type_t *type = NULL;
+    if (slot == engine->attributes.types.count && !ENG_VEC_PUSH(engine->attributes.types, type)) {
+        free(copy);
+        return -1;
+    }
+    type = &engine->attributes.types.data[slot];
+    free(type->name);
+    *type = (eng_attribute_type_t){.present = true, .flags = CK_ATTRIBUT_USER, .name = copy,
+        .parameter_type = saved->parameter_guid, .compatible_class_id = compatible};
+    return (int32_t)slot;
+}
+
+static nmo_status_t load_legacy_attributes(nmo_engine_t *engine, const eng_module_t *module,
+                                           nmo_object_id_t object, const nmo_beobject_state_t *state,
+                                           eng_saved_refs_t refs)
+{
+    const nmo_beobject_legacy_attribute_t *attributes = state->legacy_attributes.data;
+    for (size_t i = 0; i < state->legacy_attributes.count; i++) {
+        const nmo_beobject_legacy_attribute_t *saved = &attributes[i];
+        nmo_class_id_t compatible = state->legacy_attr_old_version ? NMO_CID_BEOBJECT : saved->compatible_class_id;
+        if (saved->name == NULL ||
+            !nmo_type_registry_is_class_derived_from(engine->types, compatible, NMO_CID_OBJECT)) {
+            continue;
+        }
+        int32_t type = register_legacy_attribute(engine, saved, compatible);
+        if (type < 0) return NMO_ERR_NOMEM;
+        const eng_attribute_type_t *registered = &engine->attributes.types.data[type];
+        const nmo_parameter_state_t *value = attribute_parameter_state(engine, module, refs, &saved->parameter);
+        eng_attribute_t *existing = eng_attribute_find(engine, object, type);
+        if (existing == NULL) {
+            if (!nmo_type_registry_is_class_derived_from(
+                    engine->types, eng_object_class(engine, object), registered->compatible_class_id)) continue;
+            nmo_status_t status = attribute_add(engine, module, object, type,
+                value != NULL ? value->type_guid : registered->parameter_type, value);
+            if (status != NMO_OK) return status;
+        } else if (value != NULL) {
+            eng_param_t replacement;
+            if (!attribute_value_init(engine, module, &replacement, value->type_guid, value)) return NMO_ERR_NOMEM;
+            if (existing->has_value) free(existing->value.data);
+            existing->value = replacement;
+            existing->has_value = true;
+        }
+    }
+    return NMO_OK;
+}
+
 nmo_status_t eng_load_object_attributes(nmo_engine_t *engine, const eng_module_t *module,
                                        nmo_object_id_t object, const nmo_beobject_state_t *state,
                                        eng_saved_refs_t refs)
 {
+    if (!state->has_attributes_section && state->attributes.count == 0) {
+        return load_legacy_attributes(engine, module, object, state, refs);
+    }
     const nmo_beobject_attribute_t *attributes = state->attributes.data;
     for (size_t i = 0; i < state->attributes.count; i++) {
         const nmo_beobject_attribute_t *saved = &attributes[i];
         int32_t type = eng_module_attribute_type(module, (int32_t)saved->type_id);
         if (eng_attribute_find(engine, object, type) != NULL) continue;
-        nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, &saved->parameter);
-        const nmo_parameter_state_t *value = nmo_type_query_object_get_ancestor_state_by_guid(
-            engine->types, eng_find_object(engine, parameter), CKPGUID_PARAMETER);
+        const nmo_parameter_state_t *value = attribute_parameter_state(engine, module, refs, &saved->parameter);
         nmo_status_t status = attribute_add(engine, module, object, type,
                                            value != NULL ? value->type_guid : NMO_GUID(0u, 0u), value);
         if (status != NMO_OK) return status;
