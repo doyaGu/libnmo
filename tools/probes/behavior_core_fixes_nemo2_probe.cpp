@@ -426,6 +426,21 @@ static void object_reset(CKContext *c) {
         require(pos.x == 11, "active is not reset again");
     }
 }
+static void long_destination_chain(CKContext *c) {
+    CKParameterOut *first = nullptr, *previous = nullptr;
+    for (unsigned i = 0; i < 80; ++i) {
+        auto *out = c->CreateCKParameterOut(const_cast<char *>("Forward"), CKPGUID_INT);
+        require(out != nullptr, "output");
+        if (previous) require(previous->AddDestination(out) == CK_OK, "output destination");
+        else first = out;
+        previous = out;
+    }
+    auto *result = c->CreateCKParameterLocal(const_cast<char *>("Result"), CKPGUID_INT);
+    require(result && previous->AddDestination(result) == CK_OK, "terminal local");
+    int written = 271, read = 0;
+    require(first->SetValue(&written) == CK_OK && result->GetValue(&read) == CK_OK &&
+            read == written, "whole chain publishes");
+}
 static void context_reset_then_play(CKContext *c) {
     auto x = scene(c);
     auto *root = graph(c); root->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -587,6 +602,7 @@ int main() {
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},
         {"context_reset_then_play", context_reset_then_play},
+        {"long_destination_chain", long_destination_chain},
         {"scene_transfer", scene_transfer}, {"inherited_script_ic", inherited_script_ic},
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
     };

@@ -162,6 +162,35 @@ TEST(engine, delayer_waits_for_its_time)
     fixture_end(&f);
 }
 
+TEST(engine, output_writes_reach_the_end_of_a_long_destination_chain)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t first = 0, previous = 0;
+    for (unsigned i = 0; i < 80; i++) {
+        nmo_object_id_t output = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id,
+                    NMO_SCRIPT_EDIT_PARAM_OUT, CKPGUID_INT, "Forward", &output));
+        if (previous != 0) {
+            ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, previous, output));
+        } else {
+            first = output;
+        }
+        previous = output;
+    }
+    nmo_object_id_t local = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id,
+                  NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_INT, "Result", &local));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, previous, local));
+    fixture_commit(&f, NULL);
+
+    int32_t written = 271, value = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, first, &written, sizeof(written)));
+    read_value(&f, local, &value, sizeof(value));
+    ASSERT_EQ(written, value);
+    fixture_end(&f);
+}
+
 TEST(engine, operation_output_is_computed_when_read)
 {
     engine_fixture_t f;
@@ -1004,6 +1033,7 @@ REGISTER_TEST(engine, immediate_loop_runs_within_one_frame);
 REGISTER_TEST(engine, binary_switch_follows_its_condition);
 REGISTER_TEST(engine, delayer_waits_for_its_time);
 REGISTER_TEST(engine, operation_output_is_computed_when_read);
+REGISTER_TEST(engine, output_writes_reach_the_end_of_a_long_destination_chain);
 REGISTER_TEST(engine, unknown_block_stops_or_passes_the_flow);
 REGISTER_TEST(engine, effect_block_reports_its_target_and_continues);
 REGISTER_TEST(engine, calculator_blocks_compute_their_outputs);

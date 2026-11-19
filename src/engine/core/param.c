@@ -10,9 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Output propagation deeper than this is a cycle of destinations. */
-#define ENG_MAX_PROPAGATION_DEPTH 64
-
 eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param)
 {
     /* Shared inputs pass to the input they share; a direct source holds the value */
@@ -63,24 +60,8 @@ bool eng_param_resize(eng_param_t *param, size_t size)
     return true;
 }
 
-static nmo_status_t eng_param_copy_at(nmo_engine_t *engine, eng_param_t *dest,
-                                      eng_param_t *source, int depth);
-
-/* CKParameterOut::DataChanged: every destination takes the output's value. */
-static void eng_param_data_changed(nmo_engine_t *engine, eng_param_t *param, int depth)
-{
-    if (param->kind != ENG_PARAM_OUTPUT || depth > ENG_MAX_PROPAGATION_DEPTH) {
-        return;
-    }
-    for (uint32_t i = 0; i < param->destination_count; i++) {
-        int32_t dest = engine->indexes.data[param->first_destination + i];
-        /* Destinations never move: the params array is complete after the build */
-        eng_param_copy_at(engine, &engine->params.data[dest], param, depth + 1);
-    }
-}
-
-static nmo_status_t eng_param_copy_at(nmo_engine_t *engine, eng_param_t *dest,
-                                      eng_param_t *source, int depth)
+static nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
+                                         const eng_param_t *source)
 {
     if (dest == NULL || source == NULL || dest->kind == ENG_PARAM_INPUT || dest->myself) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -96,8 +77,54 @@ static nmo_status_t eng_param_copy_at(nmo_engine_t *engine, eng_param_t *dest,
             memcpy(dest->data, source->data, source->size);
         }
     }
-    eng_param_data_changed(engine, dest, depth);
     return NMO_OK;
+}
+
+typedef struct eng_publish_frame {
+    eng_param_t *source;
+    uint32_t next;
+} eng_publish_frame_t;
+
+/* Output CopyValue publishes its own destinations before the next sibling.
+ * Protect only the active path so shared destinations still receive each write. */
+static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *param)
+{
+    if (param->kind != ENG_PARAM_OUTPUT || param->destination_count == 0) return NMO_OK;
+
+    eng_publish_frame_t local[16] = {{param, 0}};
+    eng_publish_frame_t *frames = local, *heap = NULL;
+    size_t depth = 1, capacity = 0;
+    nmo_status_t status = NMO_OK;
+    while (depth != 0) {
+        eng_publish_frame_t *frame = &frames[depth - 1];
+        eng_param_t *source = frame->source;
+        if (frame->next == source->destination_count) {
+            depth--;
+            continue;
+        }
+        int32_t index = engine->indexes.data[source->first_destination + frame->next++];
+        if (index < 0 || (size_t)index >= engine->params.count) continue;
+        eng_param_t *dest = &engine->params.data[index];
+        bool forward = dest->kind == ENG_PARAM_OUTPUT && dest->destination_count != 0;
+        if (forward) {
+            size_t ancestor = 0;
+            while (ancestor < depth && frames[ancestor].source != dest) ancestor++;
+            if (ancestor < depth) continue;
+        }
+        if (eng_param_copy_value(engine, dest, source) != NMO_OK || !forward) continue;
+        if (depth >= sizeof(local) / sizeof(*local)) {
+            bool promote = heap == NULL;
+            if (!eng_vec_reserve((void **)&heap, &capacity, depth + 1, sizeof(*heap))) {
+                status = NMO_ERR_NOMEM;
+                break;
+            }
+            if (promote) memcpy(heap, local, depth * sizeof(*heap));
+            frames = heap;
+        }
+        frames[depth++] = (eng_publish_frame_t){dest, 0};
+    }
+    free(heap);
+    return status;
 }
 
 nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t *source,
@@ -107,7 +134,8 @@ nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t
     if (update_source) {
         eng_param_update(engine, source);
     }
-    return eng_param_copy_at(engine, dest, source, 0);
+    nmo_status_t status = eng_param_copy_value(engine, dest, source);
+    return status == NMO_OK ? eng_param_data_changed(engine, dest) : status;
 }
 
 nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const void *data,
@@ -126,8 +154,7 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
     if (size > 0 && data != NULL) {
         memmove(param->data, data, size);
     }
-    eng_param_data_changed(engine, param, 0);
-    return NMO_OK;
+    return eng_param_data_changed(engine, param);
 }
 
 /* ============================================================================
@@ -384,7 +411,7 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     free(zeros1);
     free(zeros2);
     if (status == NMO_OK) {
-        eng_param_data_changed(engine, out, 0);
+        status = eng_param_data_changed(engine, out);
     }
     return status;
 }
