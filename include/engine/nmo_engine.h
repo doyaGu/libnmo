@@ -450,6 +450,7 @@ NMO_API void nmo_engine_time_settings(const nmo_engine_t *engine,
  * `elapsed_ms` of real time: kept within the minimum and maximum, then scaled.
  */
 NMO_API float nmo_engine_frame_delta(const nmo_engine_t *engine, float elapsed_ms);
+/** Absolute Behavior time in milliseconds, advanced at Time Manager PreProcess. */
 NMO_API double nmo_engine_time(const nmo_engine_t *engine);
 
 /** CKBEHAVIOR_* flags of a behavior now; 0 when the engine does not hold it. */

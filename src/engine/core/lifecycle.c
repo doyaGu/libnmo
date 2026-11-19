@@ -37,6 +37,13 @@ static void time_reset(nmo_engine_t *engine, void *state)
 {
     (void)state;
     engine->time = 0;
+    engine->frame_start_time = 0;
+}
+
+static void time_pre_process(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    engine->time += engine->delta;
 }
 
 static void core_pause(nmo_engine_t *engine, void *state)
@@ -59,7 +66,8 @@ nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine)
         {.name = "Object Manager", .guid = NMO_GUID_INIT(0x7cbb3b91, 0), .reset = object_reset},
         {.name = "Parameter Manager", .guid = NMO_GUID_INIT(0x9ce57ab6, 0)},
         {.name = "Attribute Manager", .guid = NMO_GUID_INIT(0x3d242466, 0)},
-        {.name = "Time Manager", .guid = NMO_GUID_INIT(0x89ce7b32, 0), .reset = time_reset},
+        {.name = "Time Manager", .guid = NMO_GUID_INIT(0x89ce7b32, 0), .reset = time_reset,
+         .pre_process = time_pre_process, .lifecycle_priority = {[ENG_MANAGER_PRE_PROCESS] = 30000}},
         {.name = "Message Manager", .guid = NMO_GUID_INIT(0x466a0fac, 0), .reset = message_reset},
         {.name = "Behavior Manager", .guid = NMO_GUID_INIT(0x58d621ae, 0), .pause = core_pause, .play = core_play},
         {.name = "Path Manager", .guid = NMO_GUID_INIT(0x15fd54b9, 0)},

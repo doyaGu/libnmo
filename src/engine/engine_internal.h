@@ -96,6 +96,7 @@ struct nmo_engine {
     nmo_engine_event_t failure;
     uint64_t frame;
     double time;
+    double frame_start_time; /* timestamps for execute trace records */
     float delta;
     float raw_delta;
     uint64_t random_state;

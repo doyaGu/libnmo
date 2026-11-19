@@ -138,7 +138,7 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
     nmo_engine_event_t event = {
         .kind = kind,
         .frame = engine->frame,
-        .time = engine->time,
+        .time = engine->frame_start_time,
         .behavior_id = node >= 0 ? engine->nodes.data[node].id : 0,
         .object_id = object_id,
         .result = result,

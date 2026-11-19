@@ -252,6 +252,56 @@ TEST(engine, elapsed_step_keeps_raw_chrono_and_scaled_delayer_time)
     fixture_end(&f);
 }
 
+typedef struct story_time_log {
+    double story_time[2];
+    double frame_start[2];
+    unsigned observations, frames;
+} story_time_log_t;
+
+static int observe_story_time(nmo_engine_block_t *block)
+{
+    story_time_log_t *log = nmo_engine_block_user_data(block);
+    if (log->observations < 2) {
+        log->story_time[log->observations++] = nmo_engine_time(nmo_engine_block_engine(block));
+    }
+    nmo_engine_block_activate_input(block, 0, false);
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+static void record_frame_start(const nmo_engine_event_t *event, void *user_data)
+{
+    story_time_log_t *log = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_FRAME_BEGIN && log->frames < 2) {
+        log->frame_start[log->frames++] = event->time;
+    }
+}
+
+TEST(engine, story_time_advances_before_behaviors_on_variable_frames)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t observer = fixture_block(&f, GUID_NOP, "Time Observer");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, observer, 0), 0);
+    fixture_commit(&f, NULL);
+    story_time_log_t log = {0};
+    nmo_engine_block_desc_t block = {
+        .guid = GUID_NOP, .name = "Time Observer", .function = observe_story_time, .user_data = &log,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &block));
+    nmo_engine_set_trace(f.engine, record_frame_start, &log);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+    ASSERT_EQ(2u, log.observations);
+    ASSERT_EQ(2u, log.frames);
+    ASSERT_FLOAT_EQ(10, log.story_time[0], 0);
+    ASSERT_FLOAT_EQ(30, log.story_time[1], 0);
+    ASSERT_FLOAT_EQ(0, log.frame_start[0], 0);
+    ASSERT_FLOAT_EQ(10, log.frame_start[1], 0);
+    ASSERT_FLOAT_EQ(30, nmo_engine_time(f.engine), 0);
+    fixture_end(&f);
+}
+
 TEST(engine, output_writes_reach_the_end_of_a_long_destination_chain)
 {
     engine_fixture_t f;
@@ -1164,6 +1214,7 @@ REGISTER_TEST(engine, output_links_have_an_order_independent_of_the_graph);
 REGISTER_TEST(engine, binary_switch_follows_its_condition);
 REGISTER_TEST(engine, delayer_waits_for_its_time);
 REGISTER_TEST(engine, elapsed_step_keeps_raw_chrono_and_scaled_delayer_time);
+REGISTER_TEST(engine, story_time_advances_before_behaviors_on_variable_frames);
 REGISTER_TEST(engine, operation_output_is_computed_when_read);
 REGISTER_TEST(engine, mixed_addition_rounds_integer_operand_before_float_arithmetic);
 REGISTER_TEST(engine, output_writes_reach_the_end_of_a_long_destination_chain);

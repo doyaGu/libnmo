@@ -729,7 +729,7 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     }
     eng_emit(engine, NMO_ENGINE_EVENT_FRAME_END, -1, 0, (int32_t)status);
     engine->frame++;
-    engine->time += delta_ms;
+    engine->frame_start_time = engine->time;
     return status;
 }
 
