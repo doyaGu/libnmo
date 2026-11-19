@@ -637,11 +637,7 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     }
     eng_notify_parameter_delete(engine, id);
     eng_param_t *value = eng_live_value_parameter(engine, id);
-    if (value != NULL && value->array_value) {
-        free(value->data);
-        value->data = NULL;
-        value->size = 0;
-    }
+    if (value != NULL && value->array_value) eng_param_release_data(value);
     eng_retire_object_attributes(engine, id);
     eng_array_t *array = eng_find_array(engine, id);
     if (array != NULL) eng_retire_array(engine, array);

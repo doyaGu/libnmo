@@ -1083,6 +1083,29 @@ static void log_shortcut_check(const nmo_engine_t *engine, nmo_object_id_t param
     }
 }
 
+static void bind_saved_parameter_cells(engine_fixture_t *f, nmo_object_id_t array,
+                                       nmo_object_id_t parameter, nmo_guid_t type, uint32_t rows)
+{
+    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_dataarray_state_t *table = fixture_state(f, array);
+    table->column_count = 1;
+    table->row_count = rows;
+    table->column_formats = nmo_arena_alloc(arena, sizeof(*table->column_formats),
+                                            _Alignof(nmo_dataarray_column_format_t));
+    table->rows = nmo_arena_alloc(arena, rows * sizeof(*table->rows), _Alignof(nmo_dataarray_row_t));
+    ASSERT_NOT_NULL(table->column_formats);
+    ASSERT_NOT_NULL(table->rows);
+    table->column_formats[0] = (nmo_dataarray_column_format_t){
+        .type = CKARRAYTYPE_PARAMETER, .parameter_type_guid = type};
+    for (uint32_t r = 0; r < table->row_count; r++) {
+        nmo_dataarray_cell_t *cell = nmo_arena_alloc(arena, sizeof(*cell), _Alignof(nmo_dataarray_cell_t));
+        ASSERT_NOT_NULL(cell);
+        *cell = (nmo_dataarray_cell_t){0};
+        cell->parameter.ref = nmo_ref_from_id(parameter);
+        table->rows[r] = (nmo_dataarray_row_t){.column_count = 1, .cells = cell};
+    }
+}
+
 TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cells)
 {
     delete_queue_allocator_t heap = {.system = nmo_allocator_default()};
@@ -1115,24 +1138,7 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
         *slot = (nmo_beobject_attribute_t){.type_id = type, .parameter = nmo_ref_from_id(parameter)};
     }
 
-    nmo_arena_t *arena = nmo_session_get_arena(f.session);
-    nmo_dataarray_state_t *table = fixture_state(&f, array);
-    table->column_count = 1;
-    table->row_count = 3;
-    table->column_formats = nmo_arena_alloc(arena, sizeof(*table->column_formats),
-                                            _Alignof(nmo_dataarray_column_format_t));
-    table->rows = nmo_arena_alloc(arena, 3 * sizeof(*table->rows), _Alignof(nmo_dataarray_row_t));
-    ASSERT_NOT_NULL(table->column_formats);
-    ASSERT_NOT_NULL(table->rows);
-    table->column_formats[0] = (nmo_dataarray_column_format_t){
-        .type = CKARRAYTYPE_PARAMETER, .parameter_type_guid = CKPGUID_INT};
-    for (uint32_t r = 0; r < table->row_count; r++) {
-        nmo_dataarray_cell_t *cell = nmo_arena_alloc(arena, sizeof(*cell), _Alignof(nmo_dataarray_cell_t));
-        ASSERT_NOT_NULL(cell);
-        *cell = (nmo_dataarray_cell_t){0};
-        cell->parameter.ref = nmo_ref_from_id(parameter);
-        table->rows[r] = (nmo_dataarray_row_t){.column_count = 1, .cells = cell};
-    }
+    bind_saved_parameter_cells(&f, array, parameter, CKPGUID_INT, 3);
 
     fixture_commit(&f, NULL);
     shortcut_delete_log_t log = {.array = array, .source = parameter};
@@ -1181,9 +1187,8 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
 
     ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, array, 2));
     ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, parameter));
-    /* The first two allocations gather the dependency set. Fail in each
-     * of the subsequent two cell copies, including a partially prepared split. */
-    for (unsigned allocation = 2; allocation < 4; allocation++) {
+    /* After collecting the dependency set, each cell needs a record and value buffer. */
+    for (unsigned allocation = 2; allocation < 6; allocation++) {
         heap.allocations_before_failure = allocation;
         heap.armed = true;
         bool removed = nmo_engine_object_remove_attribute(f.engine, f.owner_id, type);
@@ -1195,7 +1200,7 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
         ASSERT_EQ(0u, log.deleted_source);
         ASSERT_EQ(0u, log.checked_replacements);
     }
-    ASSERT_EQ(2u, heap.failures);
+    ASSERT_EQ(4u, heap.failures);
     ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, f.owner_id, type));
     ASSERT_EQ(1u, log.deleted_source);
     ASSERT_TRUE(log.source_was_still_shared);
@@ -1232,6 +1237,163 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
     ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, &array, 1, NULL));
     ASSERT_EQ(0, nmo_engine_object_class(f.engine, second_cell));
     fixture_end(&f);
+}
+
+typedef struct growing_shortcut_log {
+    delete_queue_allocator_t *heap;
+    nmo_engine_t *engine;
+    nmo_object_id_t array;
+    nmo_object_id_t source;
+    int fail_after;
+    bool during_delete;
+    bool old_value_visible_on_failure;
+    bool source_still_shared;
+    nmo_status_t earlier_write_status;
+    nmo_status_t write_status;
+    char events[5];
+    size_t event_count;
+    unsigned checks_with_accepted_value;
+} growing_shortcut_log_t;
+
+static const char small_shortcut_value[] = "a";
+static const char earlier_shortcut_value[] = "An earlier accepted value";
+static const char grown_shortcut_value[] = "The last value produced by the callback";
+
+static const char *shortcut_value_before_growth(int fail_after)
+{
+    return fail_after == 1 ? earlier_shortcut_value : small_shortcut_value;
+}
+
+static void grow_shortcut_source(growing_shortcut_log_t *log)
+{
+    log->source_still_shared =
+        nmo_engine_array_cell_parameter(log->engine, log->array, 0, 0) == log->source &&
+        nmo_engine_array_cell_parameter(log->engine, log->array, 1, 0) == log->source;
+    const char *previous = shortcut_value_before_growth(log->fail_after);
+    size_t previous_size = strlen(previous) + 1;
+    if (log->fail_after == 1) {
+        log->earlier_write_status = nmo_engine_set_param_value(log->engine, log->source,
+                                                              previous, previous_size);
+    }
+    /* Retrying after only one reservation succeeded must need both buffers again. */
+    int attempts = log->fail_after == 1 ? 2 : 1;
+    log->old_value_visible_on_failure = true;
+    for (int i = 0; i < attempts; i++) {
+        if (log->fail_after >= 0) {
+            log->heap->allocations_before_failure = (unsigned)log->fail_after;
+            log->heap->armed = true;
+        }
+        log->write_status = nmo_engine_set_param_value(log->engine, log->source,
+                                                        grown_shortcut_value, sizeof(grown_shortcut_value));
+        log->heap->armed = false;
+        if (log->fail_after >= 0) {
+            nmo_engine_cell_t cell;
+            log->old_value_visible_on_failure &= log->write_status == NMO_ERR_NOMEM &&
+                nmo_engine_array_get_cell(log->engine, log->array, 0, 0, &cell) == NMO_OK &&
+                cell.size == previous_size && memcmp(cell.data, previous, cell.size) == 0;
+        }
+    }
+}
+
+static int grow_shortcut_detach(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_DETACH) {
+        growing_shortcut_log_t *log = nmo_engine_block_user_data(block);
+        if (log->event_count < sizeof(log->events)) log->events[log->event_count++] = 'D';
+        if (!log->during_delete) grow_shortcut_source(log);
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+static void grow_shortcut_delete(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                                  void *data, size_t size, void *user)
+{
+    (void)engine;
+    (void)data;
+    (void)size;
+    growing_shortcut_log_t *log = user;
+    if (parameter != log->source) return;
+    if (log->event_count < sizeof(log->events)) log->events[log->event_count++] = 'X';
+    if (log->during_delete) grow_shortcut_source(log);
+}
+
+static void grow_shortcut_check(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                                 void *data, size_t size, void *user)
+{
+    growing_shortcut_log_t *log = user;
+    if (parameter == 0 || nmo_engine_object_class(engine, log->source) != 0) return;
+    for (int32_t row = 0; row < 2; row++) {
+        if (parameter == nmo_engine_array_cell_parameter(engine, log->array, row, 0) &&
+            log->event_count < sizeof(log->events)) {
+            log->events[log->event_count++] = 'C';
+            const char *expected = log->fail_after >= 0
+                ? shortcut_value_before_growth(log->fail_after) : grown_shortcut_value;
+            if (size == strlen(expected) + 1 && memcmp(data, expected, size) == 0) {
+                log->checks_with_accepted_value++;
+            }
+        }
+    }
+}
+
+TEST(engine_copy, deletion_callbacks_copy_a_grown_parameter_or_keep_the_last_successful_value)
+{
+    for (int during_delete = 0; during_delete < 2; during_delete++) {
+        for (int fail_after = -1; fail_after < 2; fail_after++) {
+            delete_queue_allocator_t heap = {.system = nmo_allocator_default()};
+            const nmo_allocator_t allocator = {.alloc = allocate_for_delete_test, .free = free_for_delete_test,
+                                               .user_data = &heap};
+            engine_fixture_t f;
+            fixture_begin_document_with_allocator(&f, &allocator);
+            f.script_id = fixture_add_script(&f, "Growth", &f.script_in);
+            ASSERT_TRUE(f.script_id != 0);
+            fixture_begin_edit(&f);
+            nmo_object_id_t block = fixture_block(&f, GUID_NOP, "Grow on deletion");
+            nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Growth shortcuts");
+            nmo_object_id_t source = 0;
+            ASSERT_TRUE(block != 0 && array != 0);
+            ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                           CKPGUID_STRING, "Resizable", &source));
+            bind_saved_parameter_cells(&f, array, source, CKPGUID_STRING, 2);
+            fixture_commit_bare(&f, NULL);
+            growing_shortcut_log_t log = {.heap = &heap, .engine = f.engine, .array = array, .source = source,
+                                          .fail_after = fail_after, .during_delete = during_delete != 0};
+            const nmo_engine_block_desc_t desc = {.guid = GUID_NOP, .name = "Grow on deletion",
+                .callback = grow_shortcut_detach, .user_data = &log};
+            const nmo_engine_param_delete_hooks_t hooks = {.type = CKPGUID_STRING, .delete_value = grow_shortcut_delete,
+                .check_references = grow_shortcut_check, .user_data = &log};
+            ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+            ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
+            ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, small_shortcut_value,
+                                                         sizeof(small_shortcut_value)));
+
+            ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, &block, 1, NULL));
+            ASSERT_TRUE(log.source_still_shared);
+            ASSERT_EQ(4u, log.event_count);
+            ASSERT_EQ(0, memcmp("DXCC", log.events, 4));
+            ASSERT_EQ(2u, log.checks_with_accepted_value);
+            ASSERT_EQ(0, nmo_engine_object_class(f.engine, source));
+            if (fail_after >= 0) {
+                ASSERT_EQ(NMO_ERR_NOMEM, log.write_status);
+                ASSERT_EQ((unsigned)fail_after + 1, heap.failures);
+                ASSERT_TRUE(log.old_value_visible_on_failure);
+            } else {
+                ASSERT_EQ(NMO_OK, log.write_status);
+            }
+            if (fail_after == 1) ASSERT_EQ(NMO_OK, log.earlier_write_status);
+            const char *expected = fail_after >= 0 ? shortcut_value_before_growth(fail_after) : grown_shortcut_value;
+            size_t size = strlen(expected) + 1;
+            for (int32_t row = 0; row < 2; row++) {
+                nmo_engine_cell_t cell;
+                ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, row, 0, &cell));
+                ASSERT_EQ(size, cell.size);
+                ASSERT_EQ(0, memcmp(expected, cell.data, size));
+            }
+            ASSERT_TRUE(nmo_engine_array_cell_parameter(f.engine, array, 0, 0) !=
+                        nmo_engine_array_cell_parameter(f.engine, array, 1, 0));
+            fixture_end(&f);
+        }
+    }
 }
 
 typedef struct projected_hook_log {
@@ -1717,6 +1879,7 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
 #endif
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, deletion_callbacks_copy_a_grown_parameter_or_keep_the_last_successful_value);
 REGISTER_TEST(engine_copy, dependency_allocation_failure_leaves_the_entire_deletion_batch_live);
 REGISTER_TEST(engine_copy, a_failed_retirement_reservation_keeps_the_cell_for_a_later_frame);
 REGISTER_TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cells);

@@ -264,20 +264,44 @@ bool eng_types_compatible(nmo_engine_t *engine, const eng_param_t *a, const eng_
     return nmo_type_is_compatible(engine->types, a->type_desc->id, b->type_desc->id);
 }
 
+void eng_param_release_data(eng_param_t *param)
+{
+    if (param->data_allocator != NULL) nmo_free(param->data_allocator, param->data);
+    else free(param->data);
+    param->data = NULL;
+    param->size = 0;
+}
+
 bool eng_param_resize(eng_param_t *param, size_t size)
 {
-    if (size == param->size) {
+    if (size == param->size) return true;
+    if (size > UINT32_MAX) return false;
+    if (size == 0) {
+        eng_param_release_data(param);
         return true;
     }
-    uint8_t *data = size > 0 ? (uint8_t *)realloc(param->data, size) : NULL;
-    if (size > 0 && data == NULL) {
-        return false;
+    uint32_t old_size = param->size;
+    uint8_t *data;
+    if (param->data_allocator == NULL && param->deletion_shortcuts == NULL) {
+        data = realloc(param->data, size);
+        if (data == NULL) return false;
+    } else {
+        nmo_allocator_t *allocator = param->data_allocator;
+        data = allocator != NULL ? nmo_alloc(allocator, size, _Alignof(max_align_t)) : malloc(size);
+        if (data == NULL) return false;
+        /* A callback can grow a source after its array split was prepared.
+         * Keep the old value until every replacement can hold the new size. */
+        if (size > old_size && param->deletion_shortcuts != NULL &&
+            !eng_reserve_array_shortcut_values(param->deletion_shortcuts, size)) {
+            if (allocator != NULL) nmo_free(allocator, data);
+            else free(data);
+            return false;
+        }
+        size_t retained = size < old_size ? size : old_size;
+        if (retained != 0) memcpy(data, param->data, retained);
+        eng_param_release_data(param);
     }
-    if (size == 0) {
-        free(param->data);
-    } else if (size > param->size) {
-        memset(data + param->size, 0, size - param->size);
-    }
+    if (size > old_size) memset(data + old_size, 0, size - old_size);
     param->data = data;
     param->size = (uint32_t)size;
     return true;

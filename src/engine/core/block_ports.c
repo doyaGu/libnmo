@@ -176,7 +176,7 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     eng_destroy_object_now(engine, param->id);
     eng_map_put(&engine->param_map, param->id, -1);
     free(param->runtime_name);
-    free(param->data);
+    eng_param_release_data(param);
     *param = (eng_param_t){.source = -1, .owner_node = -1, .operation = -1};
 }
 

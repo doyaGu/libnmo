@@ -142,12 +142,11 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
     if (status == NMO_OK && eng_map_get(&engine->destroyed, saved->id) < 0 &&
         eng_map_get(&engine->param_map, saved->id) == index) {
         eng_param_t *param = &engine->params.data[index];
-        param->type = saved->type;
-        param->type_desc = type;
-        free(param->data);
-        param->data = bytes;
-        param->size = type->size;
-        bytes = NULL;
+        if (eng_param_resize(param, type->size)) {
+            memcpy(param->data, bytes, type->size);
+            param->type = saved->type;
+            param->type_desc = type;
+        }
     }
     nmo_arena_destroy(arena);
     free(bytes);

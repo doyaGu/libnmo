@@ -31,6 +31,8 @@ typedef struct eng_param {
     const nmo_type_descriptor_t *type_desc;
     char *runtime_name;         /* a parameter renamed by a behavior callback */
     uint8_t *data;
+    nmo_allocator_t *data_allocator; /* NULL for values stored with malloc */
+    struct eng_array_shortcut_copy *deletion_shortcuts;
     uint32_t size;
     int32_t source;             /* input: the parameter it reads, an input when shared */
     int32_t owner_node;         /* behavior that owns this input or local */
@@ -235,6 +237,7 @@ bool eng_operation_available(nmo_engine_t *engine, nmo_guid_t operation, nmo_gui
 eng_builtin_op_fn eng_operation_builtin_values(nmo_guid_t operation, nmo_guid_t result,
                                                nmo_guid_t input1, nmo_guid_t input2);
 bool eng_param_resize(eng_param_t *param, size_t size);
+void eng_param_release_data(eng_param_t *param);
 /* need_sources: CKParameterOperation::DoOperation's refusal of an input with no source */
 nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_param_t *in1,
                                    eng_param_t *in2, eng_param_t *out, bool need_sources);

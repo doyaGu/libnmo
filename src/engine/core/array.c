@@ -1668,14 +1668,41 @@ void eng_prune_deleted_array_refs(nmo_engine_t *engine)
 
 struct eng_array_shortcut_copy {
     eng_array_shortcut_copy_t *next;
+    eng_array_shortcut_copy_t *next_for_source;
+    nmo_allocator_t *allocator;
     nmo_object_id_t array;
     size_t offset;
     nmo_object_id_t source;
     nmo_object_id_t replacement;
     uint8_t *data;
-    uint32_t size;
-    nmo_guid_t type;
+    uint8_t *growth;
+    size_t capacity;
 };
+
+bool eng_reserve_array_shortcut_values(eng_array_shortcut_copy_t *copies, size_t size)
+{
+    eng_array_shortcut_copy_t *failed = NULL;
+    for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next_for_source) {
+        if (size <= copy->capacity) continue;
+        copy->growth = nmo_alloc(copy->allocator, size, _Alignof(max_align_t));
+        if (copy->growth == NULL) {
+            failed = copy;
+            break;
+        }
+    }
+    for (eng_array_shortcut_copy_t *copy = copies; copy != failed; copy = copy->next_for_source) {
+        if (copy->growth == NULL) continue;
+        if (failed == NULL) {
+            nmo_free(copy->allocator, copy->data);
+            copy->data = copy->growth;
+            copy->capacity = size;
+        } else {
+            nmo_free(copy->allocator, copy->growth);
+        }
+        copy->growth = NULL;
+    }
+    return failed == NULL;
+}
 
 static void discard_shortcut_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -1689,8 +1716,8 @@ static void release_shortcut_copies(nmo_engine_t *engine, eng_array_shortcut_cop
     while (copies != NULL) {
         eng_array_shortcut_copy_t *next = copies->next;
         if (copies->replacement != 0) discard_shortcut_object(engine, copies->replacement);
-        free(copies->data);
-        nmo_free(engine->deletion_allocator, copies);
+        nmo_free(copies->allocator, copies->data);
+        nmo_free(copies->allocator, copies);
         copies = next;
     }
 }
@@ -1719,15 +1746,11 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
             eng_array_shortcut_copy_t *copy = nmo_alloc(engine->deletion_allocator, sizeof(*copy),
                                                         _Alignof(eng_array_shortcut_copy_t));
             if (copy == NULL) goto failed;
-            *copy = (eng_array_shortcut_copy_t){.array = array->id, .offset = i, .source = cell->parameter,
-                                                .size = source->size, .type = source->type};
+            *copy = (eng_array_shortcut_copy_t){.allocator = engine->deletion_allocator,
+                .array = array->id, .offset = i, .source = cell->parameter};
             *tail = copy;
             tail = &copy->next;
-            if (source->size != 0) {
-                copy->data = malloc(source->size);
-                if (copy->data == NULL) goto failed;
-                memcpy(copy->data, source->data, source->size);
-            }
+            if (!eng_reserve_array_shortcut_values(copy, source->size)) goto failed;
             count++;
         }
     }
@@ -1747,9 +1770,10 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
         eng_map_put(&engine->param_map, copy->replacement, (int32_t)engine->params.count);
         engine->params.data[engine->params.count++] = (eng_param_t){
             .id = copy->replacement, .kind = ENG_PARAM_OUTPUT, .array_value = true,
-            .type = copy->type, .type_desc = nmo_type_registry_find_by_guid(engine->types, copy->type),
-            .source = -1, .owner_node = -1, .operation = -1, .data = copy->data, .size = copy->size};
-        copy->data = NULL;
+            .source = -1, .owner_node = -1, .operation = -1};
+        eng_param_t *source = eng_live_value_parameter(engine, copy->source);
+        copy->next_for_source = source->deletion_shortcuts;
+        source->deletion_shortcuts = copy;
     }
     *out = copies;
     return NMO_OK;
@@ -1762,27 +1786,29 @@ failed:
 void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *copies)
 {
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
+        int32_t source_index = eng_map_get(&engine->param_map, copy->source);
+        if (source_index >= 0) engine->params.data[source_index].deletion_shortcuts = NULL;
+        const eng_param_t *source = eng_live_value_parameter(engine, copy->source);
         eng_array_t *array = eng_find_array(engine, copy->array);
         eng_cell_t *cell = array != NULL && copy->offset < array->row_count * array->column_count
             ? &array->cells[copy->offset] : NULL;
         int32_t index = eng_map_get(&engine->param_map, copy->replacement);
         eng_param_t *replacement = &engine->params.data[index];
-        if (cell == NULL || cell->owns_parameter || cell->parameter != copy->source) {
-            free(replacement->data);
+        if (cell == NULL || cell->owns_parameter || cell->parameter != copy->source ||
+            source == NULL || source->size > copy->capacity) {
             *replacement = (eng_param_t){0};
             eng_map_put(&engine->param_map, copy->replacement, -1);
             continue;
         }
 
-        /* DETACH may write the parameter while it is still live. Use the
-         * current value when it fits the storage already reserved for it. */
-        const eng_param_t *source = eng_live_value_parameter(engine, copy->source);
-        if (source != NULL && source->size <= replacement->size) {
-            if (source->size != 0) memcpy(replacement->data, source->data, source->size);
-            replacement->size = source->size;
-            replacement->type = source->type;
-            replacement->type_desc = source->type_desc;
-        }
+        /* Publish the last value accepted during DETACH or parameter deletion. */
+        if (source->size != 0) memcpy(copy->data, source->data, source->size);
+        replacement->data = copy->data;
+        replacement->data_allocator = copy->allocator;
+        replacement->size = source->size;
+        replacement->type = source->type;
+        replacement->type_desc = source->type_desc;
+        copy->data = NULL;
         eng_map_put(&engine->destroyed, copy->replacement, -1);
         nmo_object_t *object = eng_find_object(engine, copy->replacement);
         nmo_parameterout_state_t *state = nmo_object_get_state(object);

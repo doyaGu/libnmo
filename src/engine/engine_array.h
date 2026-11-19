@@ -98,6 +98,7 @@ void eng_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_prune_deleted_array_refs(nmo_engine_t *engine);
 nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *deleting,
                                          size_t retirements, eng_array_shortcut_copy_t **out);
+bool eng_reserve_array_shortcut_values(eng_array_shortcut_copy_t *copies, size_t size);
 void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *copies);
 void eng_retire_array_parameter_type(nmo_engine_t *engine, nmo_guid_t type);
 size_t eng_type_size(const nmo_engine_t *engine, nmo_guid_t type);
