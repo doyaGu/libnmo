@@ -1496,9 +1496,16 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
     read_value(&f, kept, &preserved, sizeof(preserved));
     ASSERT_EQ(value, preserved);
 
+    nmo_engine_cell_t preserved_cell;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 0, &preserved_cell));
+    ASSERT_TRUE(nmo_guid_is_null(preserved_cell.parameter_type));
+    ASSERT_EQ(value, *(const uint32_t *)preserved_cell.data);
+
     const nmo_object_id_t after_unload[] = {second, retired};
     eng_destroy_objects(f.engine, after_unload, 2, NULL);
     ASSERT_EQ(NMO_OK, nmo_extension_registry_load_library(registry, NMO_TEST_PARAM_PLUGIN, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 0, &preserved_cell));
+    ASSERT_TRUE(nmo_guid_is_null(preserved_cell.parameter_type));
     eng_destroy_objects(f.engine, &third, 1, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_array_remove_column(f.engine, array, 0));
     fixture_end(&f);

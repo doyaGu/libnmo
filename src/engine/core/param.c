@@ -122,6 +122,7 @@ void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_dat
     if (entry != NULL) {
         *entry = engine->param_delete_hooks.data[--engine->param_delete_hooks.count];
     }
+    eng_retire_array_parameter_type(engine, type->guid);
     engine->op_lookups.count = 0;
 }
 

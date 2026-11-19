@@ -1666,6 +1666,20 @@ void eng_preserve_array_shortcuts(nmo_engine_t *engine, const eng_map_t *deletin
     }
 }
 
+void eng_retire_array_parameter_type(nmo_engine_t *engine, nmo_guid_t type)
+{
+    for (size_t a = 0; a < engine->arrays.count; a++) {
+        eng_array_t *array = &engine->arrays.data[a];
+        size_t count = array->row_count * array->column_count;
+        for (size_t c = 0; c < count; c++) {
+            eng_cell_t *cell = &array->cells[c];
+            if (cell->parameter == 0 && nmo_guid_equals(cell->param_type, type)) {
+                cell->param_type = NMO_GUID_NULL;
+            }
+        }
+    }
+}
+
 /*
  * CKGroup::Copy then RemapDependencies: a copied group has its original's
  * objects now, the copied ones as their copies.

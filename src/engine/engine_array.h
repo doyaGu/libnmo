@@ -93,6 +93,7 @@ void eng_array_create_group(nmo_engine_t *engine, nmo_object_id_t array_id, int3
 void eng_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_prune_deleted_array_refs(nmo_engine_t *engine);
 void eng_preserve_array_shortcuts(nmo_engine_t *engine, const eng_map_t *deleting);
+void eng_retire_array_parameter_type(nmo_engine_t *engine, nmo_guid_t type);
 size_t eng_type_size(const nmo_engine_t *engine, nmo_guid_t type);
 
 #endif /* NMO_ENGINE_ARRAY_H */
