@@ -209,6 +209,10 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     engine->workspace = workspace;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
+    engine->type_retirement = (nmo_type_retirement_listener_t){
+        .retiring = eng_retire_parameter_type, .user_data = engine,
+    };
+    nmo_type_registry_listen_for_retirement(engine->types, &engine->type_retirement);
     engine->operations_registry = nmo_context_get_operation_registry(ctx);
     engine->options = nmo_engine_options_default();
     if (options != NULL) {
@@ -265,6 +269,9 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     for (size_t i = 0; i < engine->params.count; i++) {
         nmo_object_id_t id = engine->params.data[i].id;
         if (id != 0 && eng_map_get(&engine->destroyed, id) < 0) eng_notify_parameter_delete(engine, id);
+    }
+    nmo_type_registry_stop_listening_for_retirement(engine->types, &engine->type_retirement);
+    for (size_t i = 0; i < engine->params.count; i++) {
         free(engine->params.data[i].data);
         free(engine->params.data[i].runtime_name);
     }

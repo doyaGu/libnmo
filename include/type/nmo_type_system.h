@@ -592,6 +592,12 @@ typedef struct nmo_type_child_list {
  * Reference: CKParameterManager structure
  * ============================================================================ */
 
+typedef struct nmo_type_retirement_listener {
+    struct nmo_type_retirement_listener *next;
+    void (*retiring)(const nmo_type_descriptor_t *type, void *user_data);
+    void *user_data;
+} nmo_type_retirement_listener_t;
+
 typedef struct nmo_type_registry {
     /* OWNERSHIP:
      * - owner: context/registry
@@ -640,6 +646,8 @@ typedef struct nmo_type_registry {
     size_t builtin_count;               /* Built-in types */
     size_t plugin_count;                /* Plugin-defined types */
     uint32_t registry_version;          /* Version for cache invalidation */
+    nmo_type_retirement_listener_t *retirement_listeners;
+    size_t active_callbacks;
     bool finalized;                     /* True once finalized (read-only) */
     uint8_t _padding1[3];               /* Padding for alignment */
 } nmo_type_registry_t;
@@ -985,6 +993,18 @@ nmo_status_t nmo_type_registry_finalize(nmo_type_registry_t *registry);
  * @return nmo_ok() on success
  */
 nmo_status_t nmo_type_registry_begin_update(nmo_type_registry_t *registry);
+
+/* Invalidate borrowed caches before the descriptor is freed. The listener
+ * belongs to the subscriber and must be detached before it is freed. */
+void nmo_type_registry_listen_for_retirement(nmo_type_registry_t *registry,
+                                              nmo_type_retirement_listener_t *listener);
+void nmo_type_registry_stop_listening_for_retirement(nmo_type_registry_t *registry,
+                                                       nmo_type_retirement_listener_t *listener);
+
+/* Keep registry-owned callback code valid during synchronous dispatch. */
+void nmo_type_registry_enter_callback(nmo_type_registry_t *registry);
+void nmo_type_registry_leave_callback(nmo_type_registry_t *registry);
+
 
 /* --- Type Conversion API (Phase 6.3.3) ---
  *

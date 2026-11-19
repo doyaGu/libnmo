@@ -198,6 +198,7 @@ NMO_API nmo_status_t nmo_extension_registry_load_library(
  * Errors:
  * - NMO_ERR_INVALID_ARGUMENT: registry is NULL
  * - NMO_ERR_NOT_FOUND: Plugin not found
+ * - NMO_ERR_INVALID_STATE: A parameter or shutdown callback is running
  */
 NMO_API nmo_status_t nmo_extension_registry_unload_by_guid(
     nmo_extension_registry_t *registry,

@@ -191,6 +191,7 @@ void eng_remap_object_outputs(nmo_engine_t *engine, nmo_object_id_t from, nmo_ob
                                nmo_class_id_t class_id);
 void eng_prune_deleted_parameter_refs(nmo_engine_t *engine);
 void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_data);
 void eng_check_parameter_value(nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type,
                                 const nmo_type_descriptor_t *desc, uint8_t *data, size_t size);
 void eng_notify_value_delete(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size);

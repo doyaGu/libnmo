@@ -1205,6 +1205,10 @@ static nmo_status_t ensure_registry_mutable(
     nmo_type_registry_t *registry,
     const char *action)
 {
+    if (registry && registry->active_callbacks != 0) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
+                         "Type registry is dispatching a callback; cannot %s", action);
+    }
     if (registry && registry->finalized) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                          "Type registry is finalized; cannot %s", action);
@@ -1720,6 +1724,11 @@ nmo_status_t nmo_type_registry_unregister(
         return NMO_ERR_NOT_FOUND;
     }
 
+    for (nmo_type_retirement_listener_t *listener = registry->retirement_listeners;
+         listener != NULL; listener = listener->next) {
+        listener->retiring(type, listener->user_data);
+    }
+
     nmo_type_id_t parent_id = get_parent_type_id(registry, type);
     nmo_type_registry_unregister_metadata(registry, type_id);
 
@@ -2212,11 +2221,41 @@ void nmo_type_registry_update_derivation_masks(nmo_type_registry_t *registry) {
     registry->derivation_masks_valid = true;
 }
 
+void nmo_type_registry_listen_for_retirement(nmo_type_registry_t *registry,
+                                              nmo_type_retirement_listener_t *listener)
+{
+    listener->next = registry->retirement_listeners;
+    registry->retirement_listeners = listener;
+}
+
+void nmo_type_registry_stop_listening_for_retirement(nmo_type_registry_t *registry,
+                                                       nmo_type_retirement_listener_t *listener)
+{
+    nmo_type_retirement_listener_t **entry = &registry->retirement_listeners;
+    while (*entry != NULL && *entry != listener) entry = &(*entry)->next;
+    if (*entry != NULL) *entry = listener->next;
+    listener->next = NULL;
+}
+
+void nmo_type_registry_enter_callback(nmo_type_registry_t *registry)
+{
+    registry->active_callbacks++;
+}
+
+void nmo_type_registry_leave_callback(nmo_type_registry_t *registry)
+{
+    registry->active_callbacks--;
+}
+
 nmo_status_t nmo_type_registry_begin_update(nmo_type_registry_t *registry) {
     if (!registry) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid registry pointer");
     }
 
+    if (registry->active_callbacks != 0) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
+                         "Cannot update types while dispatching a callback");
+    }
     if (!registry->finalized) {
         NMO_RETURN_OK();
     }
@@ -2231,6 +2270,10 @@ nmo_status_t nmo_type_registry_begin_update(nmo_type_registry_t *registry) {
 nmo_status_t nmo_type_registry_finalize(nmo_type_registry_t *registry) {
     if (!registry) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid registry pointer");
+    }
+    if (registry->active_callbacks != 0) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
+                         "Cannot finalize types while dispatching a callback");
     }
 
     nmo_type_registry_update_derivation_masks(registry);

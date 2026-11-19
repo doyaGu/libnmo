@@ -254,10 +254,7 @@ void nmo_extension_registry_destroy(nmo_extension_registry_t *registry)
 {
     if (registry == NULL) return;
 
-    bool began_update = false;
-    if (registry->type_registry) {
-        began_update = (nmo_type_registry_begin_update(registry->type_registry) == NMO_OK);
-    }
+    if (nmo_type_registry_begin_update(registry->type_registry) != NMO_OK) return;
 
     /* Unload all plugins in reverse order */
     while (registry->instances.count > 0) {
@@ -265,9 +262,7 @@ void nmo_extension_registry_destroy(nmo_extension_registry_t *registry)
             nmo_array_get(&registry->instances, registry->instances.count - 1);
         unload_instance(registry, instance);
     }
-    if (began_update) {
-        (void)nmo_type_registry_finalize(registry->type_registry);
-    }
+    (void)nmo_type_registry_finalize(registry->type_registry);
 
     /* Clean up containers */
     nmo_array_dispose(&registry->info_cache);
@@ -710,7 +705,9 @@ static void unload_instance(
     /* 1. Call shutdown callback while DLL is still loaded */
     if (instance->shutdown && (instance->info.flags & NMO_EXTENSION_FLAG_INITIALIZED)) {
         const nmo_extension_host_t *host_api = nmo_extension_host_get_api();
+        nmo_type_registry_enter_callback(registry->type_registry);
         instance->shutdown(host_api, instance->has_host_ctx ? &instance->host_ctx : NULL);
+        nmo_type_registry_leave_callback(registry->type_registry);
     }
 
     /* 2. Unregister contributions by GUID */

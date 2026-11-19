@@ -133,9 +133,13 @@ static void apply_custom_local(nmo_engine_t *engine, const eng_saved_local_t *sa
     }
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
     nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(saved->custom, arena) : NULL;
-    if (chunk != NULL && nmo_chunk_start_read(chunk) == NMO_OK &&
-        manager->deserialize(bytes, chunk, manager->context) == NMO_OK &&
-        eng_map_get(&engine->destroyed, saved->id) < 0 &&
+    nmo_status_t status = chunk != NULL ? nmo_chunk_start_read(chunk) : NMO_ERR_NOMEM;
+    if (status == NMO_OK) {
+        nmo_type_registry_enter_callback(engine->types);
+        status = manager->deserialize(bytes, chunk, manager->context);
+        nmo_type_registry_leave_callback(engine->types);
+    }
+    if (status == NMO_OK && eng_map_get(&engine->destroyed, saved->id) < 0 &&
         eng_map_get(&engine->param_map, saved->id) == index) {
         eng_param_t *param = &engine->params.data[index];
         param->type = saved->type;

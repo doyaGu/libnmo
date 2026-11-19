@@ -1,6 +1,11 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
 
+#ifdef NMO_TEST_PARAM_PLUGIN
+#include "../fixtures/behavior_parameter_plugin.h"
+#include "core/nmo_shared_library.h"
+#include "extension/nmo_extension_registry.h"
+#endif
 #include "document/nmo_document_save.h"
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -1142,7 +1147,83 @@ TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameter
     ASSERT_EQ(1u, log.deleted[3]);
 }
 
+#ifdef NMO_TEST_PARAM_PLUGIN
+static nmo_status_t unload_test_parameter_plugin(void *registry)
+{
+    return nmo_extension_registry_unload_by_guid(registry, TEST_PARAM_PLUGIN_GUID);
+}
+
+TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_extension_registry_t *registry = nmo_context_get_extension_registry(f.ctx);
+    ASSERT_EQ(NMO_OK, nmo_extension_registry_load_library(registry, NMO_TEST_PARAM_PLUGIN, NULL));
+
+    test_param_plugin_probe_t log = {.try_unload = unload_test_parameter_plugin,
+                                    .registry = registry};
+    nmo_engine_param_delete_hooks_t hooks;
+    nmo_shared_library_t *plugin;
+    ASSERT_EQ(NMO_OK, nmo_shared_library_open(NULL, NMO_TEST_PARAM_PLUGIN, &plugin));
+    void *symbol;
+    ASSERT_EQ(NMO_OK, nmo_shared_library_get_symbol(plugin, TEST_PARAM_HOOKS_SYMBOL, &symbol));
+    test_param_hooks_fn initialize_hooks;
+    memcpy(&initialize_hooks, &symbol, sizeof(initialize_hooks));
+    initialize_hooks(&log, &hooks);
+    nmo_shared_library_close(plugin);
+
+    nmo_object_id_t first = fixture_create(&f, NMO_CID_GROUP, "Before Unload");
+    nmo_object_id_t second = fixture_create(&f, NMO_CID_GROUP, "After Unload");
+    nmo_object_id_t third = fixture_create(&f, NMO_CID_GROUP, "After Reload");
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Plugin Cells");
+    nmo_object_id_t retired, kept;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   TEST_PARAM_TYPE_GUID, "Retired", &retired));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   TEST_PARAM_TYPE_GUID, "Kept", &kept));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    uint32_t value = 0x11223344;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, kept, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, array, -1, CKARRAYTYPE_PARAMETER,
+                                                     TEST_PARAM_TYPE_GUID));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, -1, NULL));
+    const nmo_engine_cell_t cell = {.type = CKARRAYTYPE_PARAMETER, .data = &value, .size = sizeof(value)};
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 0, &cell));
+
+    eng_destroy_objects(f.engine, &first, 1, NULL);
+    ASSERT_EQ(3u, log.checks);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, log.attempted_unload);
+    ASSERT_EQ(0u, log.shutdowns);
+
+    ASSERT_EQ(NMO_OK, unload_test_parameter_plugin(registry));
+    ASSERT_EQ(1u, log.shutdowns);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, log.attempted_shutdown_unload);
+    ASSERT_EQ(0u, log.deletes);
+    nmo_guid_t guid;
+    const void *data;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, kept, &data, NULL, &guid));
+    ASSERT_TRUE(nmo_guid_equals(NMO_GUID_NULL, guid));
+    uint32_t preserved;
+    read_value(&f, kept, &preserved, sizeof(preserved));
+    ASSERT_EQ(value, preserved);
+
+    const nmo_object_id_t after_unload[] = {second, retired};
+    eng_destroy_objects(f.engine, after_unload, 2, NULL);
+    ASSERT_EQ(NMO_OK, nmo_extension_registry_load_library(registry, NMO_TEST_PARAM_PLUGIN, NULL));
+    eng_destroy_objects(f.engine, &third, 1, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_remove_column(f.engine, array, 0));
+    fixture_end(&f);
+    ASSERT_EQ(3u, log.checks);
+    ASSERT_EQ(0u, log.deletes);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_TEST_PARAM_PLUGIN
+REGISTER_TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks);
+#endif
 REGISTER_TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameters);
 REGISTER_TEST(engine_copy, registered_parameter_callbacks_bracket_complete_deletion_batches);
 REGISTER_TEST(engine_copy, deletion_clears_object_values_and_disconnects_deleted_parameter_sources);

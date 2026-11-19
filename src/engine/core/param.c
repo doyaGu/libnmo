@@ -90,6 +90,40 @@ static nmo_engine_param_delete_hooks_t *parameter_delete_hooks(const nmo_engine_
     return NULL;
 }
 
+/* CK2 leaves the existing bytes in place when it unregisters the type.
+ * Invalidate the live type and drop its old function pointers before unload. */
+void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_data)
+{
+    nmo_engine_t *engine = user_data;
+    for (size_t i = 0; i < engine->params.count; i++) {
+        eng_param_t *param = &engine->params.data[i];
+        if (param->type_desc == type) {
+            param->type_desc = NULL;
+            param->type = NMO_GUID_NULL;
+        }
+    }
+    for (size_t i = 0; i < engine->attributes.values.count; i++) {
+        eng_attribute_t *attr = &engine->attributes.values.data[i];
+        if (attr->has_value && attr->value.type_desc == type) {
+            attr->value.type_desc = NULL;
+            attr->value.type = NMO_GUID_NULL;
+        }
+    }
+    nmo_engine_param_delete_hooks_t *entry = parameter_delete_hooks(engine, type->guid);
+    if (entry != NULL) {
+        *entry = engine->param_delete_hooks.data[--engine->param_delete_hooks.count];
+    }
+    engine->op_lookups.count = 0;
+}
+
+static void call_parameter_hook(nmo_engine_t *engine, nmo_engine_param_delete_fn callback,
+                                  nmo_object_id_t id, uint8_t *data, size_t size, void *user_data)
+{
+    nmo_type_registry_enter_callback(engine->types);
+    callback(engine, id, data, size, user_data);
+    nmo_type_registry_leave_callback(engine->types);
+}
+
 nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
                                                     const nmo_engine_param_delete_hooks_t *hooks)
 {
@@ -108,7 +142,7 @@ void eng_check_parameter_value(nmo_engine_t *engine, nmo_object_id_t id, nmo_gui
 {
     const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
     if (hooks != NULL && hooks->check_references != NULL) {
-        hooks->check_references(engine, id, data, size, hooks->user_data);
+        call_parameter_hook(engine, hooks->check_references, id, data, size, hooks->user_data);
     } else {
         clear_dead_object_values(engine, desc, data, size);
     }
@@ -117,7 +151,9 @@ void eng_check_parameter_value(nmo_engine_t *engine, nmo_object_id_t id, nmo_gui
 void eng_notify_value_delete(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size)
 {
     const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
-    if (hooks != NULL && hooks->delete_value != NULL) hooks->delete_value(engine, 0, data, size, hooks->user_data);
+    if (hooks != NULL && hooks->delete_value != NULL) {
+        call_parameter_hook(engine, hooks->delete_value, 0, data, size, hooks->user_data);
+    }
 }
 
 void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t *data, size_t size)
@@ -157,7 +193,7 @@ void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
     const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, param->type);
     if (hooks == NULL || hooks->delete_value == NULL) return;
     param->delete_notified = true;
-    hooks->delete_value(engine, id, param->data, param->size, hooks->user_data);
+    call_parameter_hook(engine, hooks->delete_value, id, param->data, param->size, hooks->user_data);
 }
 
 void eng_prune_deleted_parameter_refs(nmo_engine_t *engine)

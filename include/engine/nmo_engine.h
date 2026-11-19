@@ -522,10 +522,12 @@ typedef struct nmo_engine_param_delete_hooks {
 
 /* Register CKParameterTypeDesc-style hooks before starting the engine. The
  * descriptor is copied. Keep the functions and user data available until the
- * engine is destroyed. Callbacks borrow the value buffer for the call and
- * can edit it in place. Delete runs once before retiring a value. Check runs
- * on survivors after the entire deletion batch is retired. For an attribute
- * or DataArray cell whose value has no engine parameter object, parameter is 0. */
+ * engine is destroyed or the parameter type is unregistered. Callbacks borrow
+ * the value buffer for the call and can edit it in place. Extension unload is
+ * rejected while a parameter callback is running. Delete runs once before
+ * retiring a value. Check runs on survivors after the deletion batch is
+ * retired. For an attribute or DataArray cell whose value has no engine
+ * parameter object, parameter is 0. */
 NMO_API nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
                                                             const nmo_engine_param_delete_hooks_t *hooks);
 
