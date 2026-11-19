@@ -10,6 +10,8 @@
 #include "SdlSoundManager.h"
 #endif
 #include <cstdio>
+#include <chrono>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -1119,6 +1121,56 @@ static void secondary_scene_launch(CKContext *c) {
             c->GetCurrentScene() == other && position() == 12, "secondary scene kept its own runtime IC");
 }
 
+static void saved_current_scene(CKContext *c) {
+    auto x = scene(c);
+    auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY, const_cast<char *>("Saved actor")));
+    auto *secondary = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE, const_cast<char *>("Saved scene")));
+    require(actor && secondary && x.level->AddObject(actor) == CK_OK &&
+            x.level->AddScene(secondary) == CK_OK, "saved current scene objects");
+    secondary->AddObject(actor);
+    for (auto *s : {x.scene, secondary}) {
+        VxVector position(s == secondary ? 9.0f : 3.0f, 0, 0);
+        actor->SetPosition(&position);
+        require(s->SetObjectInitialValue(actor, CKSaveObjectState(actor)), "save actor initial state");
+    }
+    require(x.level->LaunchScene(secondary, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT,
+                                CK_SCENEOBJECTRESET_SCENEDEFAULT) == CK_OK, "select scene before save");
+    struct Scratch {
+        std::filesystem::path path;
+        ~Scratch() { std::error_code ec; std::filesystem::remove(path, ec); }
+    } scratch{std::filesystem::temp_directory_path() /
+        ("libnmo-native-current-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+         ".cmo")};
+    std::string name = scratch.path.string();
+    {
+        CKFile writer(c);
+        require(writer.StartSave(name.data()) == CK_OK, "open scene file for writing");
+        writer.SaveObject(x.level);
+        require(writer.EndSave() == CK_OK, "write scene file");
+    }
+    CKContext *loaded = nullptr;
+    require(CKCreateContext(&loaded, nullptr, 0, 0) == CK_OK, "create reload context");
+    auto close = [](CKContext *context) { CKCloseContext(context); };
+    std::unique_ptr<CKContext, decltype(close)> guard(loaded, close);
+    new RCKRenderManager(loaded);
+    CKFile reader(loaded);
+    require(reader.Load(name.data(), nullptr, CK_LOAD_DEFAULT) == CK_OK, "reload scene file");
+    auto *level = loaded->GetCurrentLevel();
+    if (!level) {
+        level = static_cast<CKLevel *>(loaded->GetObjectByNameAndClass(x.level->GetName(), CKCID_LEVEL));
+        require(level != nullptr, "find reloaded level");
+        loaded->SetCurrentLevel(level);
+    }
+    auto *current = static_cast<CKScene *>(loaded->GetObjectByNameAndClass(const_cast<char *>("Saved scene"), CKCID_SCENE));
+    auto *object = static_cast<CK3dEntity *>(loaded->GetObjectByNameAndClass(const_cast<char *>("Saved actor"), CKCID_3DENTITY));
+    require(current && object && level->GetCurrentScene() == current, "current scene retained by Load");
+    require(loaded->Reset() == CK_OK && loaded->Play() == CK_OK && loaded->GetCurrentScene() == current,
+            "Reset and Play select file's current scene");
+    VxVector position;
+    object->GetPosition(&position);
+    require(position.x == 9.0f, "initial state belongs to current scene");
+}
+
 static void attach_copy_options(CKContext *c) {
     auto x = scene(c); bool valid = true;
     for (unsigned mode = 0; mode < 9; ++mode) {
@@ -1196,6 +1248,7 @@ int main() {
         {"independent_scene_transfer", independent_scene_transfer},
         {"migration_callbacks", migration_callbacks},
         {"secondary_scene_launch", secondary_scene_launch},
+        {"saved_current_scene", saved_current_scene},
         {"manager_lifecycle", manager_lifecycle},
         {"lod_lifecycle", lod_lifecycle},
         {"manager_registration_lifecycle", manager_registration_lifecycle},

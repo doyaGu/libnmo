@@ -642,6 +642,60 @@ static const eng_scene_member_t *scene_member(const engine_fixture_t *f, nmo_obj
     return entry != NULL ? eng_find_scene_member(entry, object) : NULL;
 }
 
+TEST(engine_scene, file_saved_current_scene_is_selected_on_start)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t shared = fixture_create(&f, NMO_CID_3DENTITY, "Shared");
+    place(&f, shared, 1, 0);
+    nmo_chunk_t *level_ic = NULL, *other_ic = NULL;
+    save_entity_ic(&f, shared, 3, 0, true, &level_ic);
+    save_entity_ic(&f, shared, 9, 0, true, &other_ic);
+    nmo_object_id_t level = 0, secondary = 0;
+    const uint32_t flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+    const nmo_object_id_t level_ids[] = {f.owner_id, f.script_id, shared};
+    nmo_chunk_t *level_ics[] = {NULL, NULL, level_ic};
+    install_scene_with_flags(&f, level_ids, level_ics, 3, &level, flags);
+    make_other_scene(&f, &shared, 1, flags, other_ic, &secondary);
+    nmo_level_state_t *level_state = fixture_state(&f, level);
+    nmo_scene_state_t *other_state = fixture_state(&f, secondary);
+    nmo_ref_t *scenes = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&level_state->scene_ids, 1, (void **)&scenes));
+    scenes[0] = nmo_ref_from_id(secondary);
+    level_state->current_scene = scenes[0];
+    other_state->level = nmo_ref_from_id(level);
+    fixture_commit(&f, NULL);
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_scene_saved_current.cmo");
+    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    nmo_engine_destroy(f.engine);
+    nmo_workspace_destroy(f.workspace);
+    nmo_document_destroy(f.document);
+    f.engine = NULL;
+    f.workspace = NULL;
+    f.document = NULL;
+
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.document));
+    ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, f.document, &f.workspace));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(f.workspace, NULL, &f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    shared = nmo_engine_object_named(f.engine, "Shared", NMO_CID_3DENTITY);
+    secondary = nmo_engine_object_named(f.engine, "Other Scene", NMO_CID_SCENE);
+    nmo_object_id_t owner = nmo_engine_object_named(f.engine, "Owner", NMO_CID_3DENTITY);
+    ASSERT_TRUE(shared != 0 && secondary != 0 && owner != 0);
+    ASSERT_EQ(secondary, eng_current_scene_id(f.engine));
+    ASSERT_FALSE(eng_in_scene(f.engine, owner));
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, shared, matrix));
+    ASSERT_FLOAT_EQ(9, matrix[12], 0);
+    eng_request_scene(f.engine, 0, CK_SCENEOBJECTACTIVITY_SCENEDEFAULT, CK_SCENEOBJECTRESET_SCENEDEFAULT);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(eng_in_scene(f.engine, owner));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, shared, matrix));
+    ASSERT_FLOAT_EQ(3, matrix[12], 0);
+    fixture_end(&f);
+    remove(path);
+}
+
 TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_values)
 {
     engine_fixture_t f;
@@ -1368,6 +1422,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_scene, transfer_preserves_independent_scene_descriptors);
     REGISTER_TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks);
     REGISTER_TEST(engine_scene, launch_block_switches_scenes_and_replays_independent_initial_values);
+    REGISTER_TEST(engine_scene, file_saved_current_scene_is_selected_on_start);
     REGISTER_TEST(engine_scene, inherited_script_ic_is_captured_at_join_and_released_at_removal);
     REGISTER_TEST(engine_scene, object_reset_requires_transition_request_and_start_reset_flag);
     REGISTER_TEST(engine_scene, reset_launch_restores_ic_and_play_reactivates_level_scripts);

@@ -123,13 +123,18 @@ bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_
 struct eng_range;
 struct eng_module;
 struct nmo_scene_state;
+typedef enum eng_scene_refs {
+    ENG_SCENE_REFS_DECODED,
+    ENG_SCENE_REFS_EMBEDDED_RUNTIME,
+    ENG_SCENE_REFS_EMBEDDED_FILE_ID,
+} eng_scene_refs_t;
 nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const struct eng_range *range);
 eng_scene_t *eng_scene_by_id(nmo_engine_t *engine, nmo_object_id_t id);
 eng_scene_t *eng_current_scene(nmo_engine_t *engine);
 nmo_object_id_t eng_current_scene_id(const nmo_engine_t *engine);
 eng_scene_member_t *eng_find_scene_member(const eng_scene_t *scene, nmo_object_id_t id);
 nmo_status_t eng_scene_import(eng_scene_t *scene, const struct nmo_scene_state *state,
-                              const struct eng_module *module, bool file_ids);
+                              const struct eng_module *module, eng_scene_refs_t refs);
 nmo_status_t eng_scene_prepare_ics(nmo_engine_t *engine, eng_scene_t *scene);
 void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene);
 bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags);

@@ -81,13 +81,22 @@ static nmo_status_t eng_load_level_scene(nmo_engine_t *engine)
     (void)nmo_chunk_start_read(chunk);
     if (status == NMO_OK) {
         engine->level_scene.id = nmo_ref_runtime_id(&level->level_scene);
-        status = eng_scene_import(&engine->level_scene, &scene, module, file_ids);
+        status = eng_scene_import(&engine->level_scene, &scene, module,
+                                  file_ids ? ENG_SCENE_REFS_EMBEDDED_FILE_ID : ENG_SCENE_REFS_EMBEDDED_RUNTIME);
     }
     if (status == NMO_OK) status = eng_scene_prepare_ics(engine, &engine->level_scene);
     for (size_t i = 0; i < engine->level_scene.members.count; i++) {
         engine->level_scene.members.data[i].file_ic = NULL; /* the embedded chunk is temporary */
     }
     nmo_scene_vtable.destroy(&scene, NULL, NULL);
+    if (status == NMO_OK) {
+        nmo_object_id_t saved = eng_module_id(module, nmo_ref_runtime_id(&level->current_scene));
+        eng_scene_t *current = eng_scene_by_id(engine, saved);
+        if (current != NULL && current != &engine->level_scene) {
+            status = eng_scene_prepare_ics(engine, current);
+            if (status == NMO_OK) engine->current_scene = saved;
+        }
+    }
     if (status != NMO_OK) {
         eng_free_scene(&engine->level_scene);
         return status;
@@ -135,10 +144,6 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
             eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_LOAD);
         }
     }
-    eng_managers_reset(engine);
-    engine->reset_pending = true;
-    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
-
     /*
      * CKLevel launches its scene with CK_SCENEOBJECTRESET_RESET: every script
      * resets, and the ones whose flags in the level scene say so activate
@@ -150,10 +155,15 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
         engine->started = false;
         return scene_status;
     }
-    eng_scene_t *scene = &engine->level_scene;
+    eng_managers_reset(engine);
+    engine->reset_pending = true;
+    eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
+
+    eng_scene_t *scene = eng_current_scene(engine);
     eng_reset_current_scene(engine);
     eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
     if (engine->has_level_scene) {
+        engine->scene_transition.previous = scene->id;
         engine->scene_transition.next = scene->id;
         eng_managers_lifecycle(engine, ENG_MANAGER_PRE_LAUNCH_SCENE);
         eng_scene_apply_environment(engine, scene);
@@ -172,7 +182,8 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     for (size_t o = 0; o < engine->objects.count; o++) {
         eng_object_t *object = &engine->objects.data[o];
         object->active = mode != NMO_ENGINE_START_SCENE_DEFAULT ||
-                         (has_scene ? eng_scene_starts_active(scene, object->id) ||
+                         (has_scene ? (scene->id != 0 && object->id == scene->id) ||
+                                          eng_scene_starts_active(scene, object->id) ||
                                           eng_find_object(engine, object->id) == NULL ||
                                           nmo_object_get_class_id(eng_find_object(engine, object->id)) == NMO_CID_LEVEL
                                     : eng_object_starts_active(engine, object->id));

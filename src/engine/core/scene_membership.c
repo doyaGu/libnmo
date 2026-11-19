@@ -72,13 +72,15 @@ void eng_free_scene(eng_scene_t *scene)
     *scene = (eng_scene_t){0};
 }
 
-static nmo_object_id_t import_id(const eng_module_t *module, bool file_ids, nmo_object_id_t id)
+static nmo_object_id_t import_ref(const eng_module_t *module, eng_scene_refs_t refs, const nmo_ref_t *ref)
 {
-    return file_ids ? eng_module_file_object(module, id) : eng_module_id(module, id);
+    if (refs == ENG_SCENE_REFS_EMBEDDED_FILE_ID) return eng_module_file_object(module, ref->raw_id);
+    if (refs == ENG_SCENE_REFS_EMBEDDED_RUNTIME) return eng_module_id(module, ref->raw_id);
+    return eng_module_id(module, nmo_ref_runtime_id(ref));
 }
 
 nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state,
-                              const eng_module_t *module, bool file_ids)
+                              const eng_module_t *module, eng_scene_refs_t refs)
 {
     if (!eng_vec_reserve((void **)&scene->members.data, &scene->members.capacity,
                          state->object_descs.count, sizeof(*scene->members.data))) {
@@ -86,7 +88,7 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
     }
     const nmo_scene_object_desc_t *descs = state->object_descs.data;
     for (size_t j = 0; j < state->object_descs.count; j++) {
-        nmo_object_id_t id = import_id(module, file_ids, descs[j].ref.raw_id);
+        nmo_object_id_t id = import_ref(module, refs, &descs[j].ref);
         if (id == 0 || eng_map_get(&scene->objects, id) >= 0) continue;
         if (!eng_map_put(&scene->objects, id, 1)) return NMO_ERR_NOMEM;
         scene->members.data[scene->members.count++] = (eng_scene_member_t){
@@ -104,8 +106,8 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
     scene->fog_start = state->fog_start;
     scene->fog_end = state->fog_end;
     scene->fog_density = state->fog_density;
-    scene->background_texture = import_id(module, file_ids, state->background_texture.raw_id);
-    scene->starting_camera = import_id(module, file_ids, state->starting_camera.raw_id);
+    scene->background_texture = import_ref(module, refs, &state->background_texture);
+    scene->starting_camera = import_ref(module, refs, &state->starting_camera);
     return NMO_OK;
 }
 
@@ -139,7 +141,7 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
         const nmo_scene_state_t *state = nmo_object_get_state(objects[i]);
         if (state == NULL) continue;
         eng_scene_t scene = {.id = eng_module_id(module, local)};
-        nmo_status_t status = eng_scene_import(&scene, state, module, false);
+        nmo_status_t status = eng_scene_import(&scene, state, module, ENG_SCENE_REFS_DECODED);
         eng_scene_t *slot = NULL;
         if (status != NMO_OK || !ENG_VEC_PUSH(engine->additional_scenes, slot)) {
             eng_free_scene(&scene);
