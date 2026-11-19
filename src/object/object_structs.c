@@ -229,7 +229,8 @@ nmo_status_t nmo_register_object_structs(nmo_type_registry_t *registry) {
         NMO_STRUCT_FIELD_GUID("name", CKPGUID_STRING),
         NMO_STRUCT_FIELD_GUID("category", CKPGUID_STRING),
         NMO_STRUCT_FIELD_GUID("parameter_guid", CKPGUID_GUID),
-        NMO_STRUCT_FIELD_REF_RECORD("parameter")
+        NMO_STRUCT_FIELD_REF_RECORD("parameter"),
+        NMO_STRUCT_FIELD_GUID("chunk", CKPGUID_STATECHUNK)
     };
     static const nmo_struct_type_def_t ckbeobjectlegacyattribute_def =
         NMO_STRUCT_DEF("CKBeObjectLegacyAttribute",

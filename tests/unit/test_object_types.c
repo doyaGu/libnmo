@@ -259,10 +259,13 @@ TEST(object_types, register_all_types) {
         sizeof(nmo_beobject_attribute_t),
         nmo_type_registry_find_by_guid(
             registry, NMO_GUID_STRUCT_CKBEOBJECTATTRIBUTE)->size);
-    ASSERT_EQ(
-        sizeof(nmo_beobject_legacy_attribute_t),
-        nmo_type_registry_find_by_guid(
-            registry, NMO_GUID_STRUCT_CKBEOBJECTLEGACYATTRIBUTE)->size);
+    const nmo_type_descriptor_t *legacy_attribute =
+        nmo_type_registry_find_by_guid(registry, NMO_GUID_STRUCT_CKBEOBJECTLEGACYATTRIBUTE);
+    ASSERT_NOT_NULL(legacy_attribute);
+    ASSERT_EQ(sizeof(nmo_beobject_legacy_attribute_t), legacy_attribute->size);
+    const nmo_type_field_t *legacy_chunk = nmo_type_get_field_by_name(legacy_attribute, "chunk");
+    ASSERT_NOT_NULL(legacy_chunk);
+    ASSERT_EQ(offsetof(nmo_beobject_legacy_attribute_t, chunk), legacy_chunk->offset);
     ASSERT_EQ(
         sizeof(nmo_behavior_ref_t),
         nmo_type_registry_find_by_guid(

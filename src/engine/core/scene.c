@@ -13,6 +13,7 @@
 #include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_behavior_schemas.h"
+#include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_curve_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
@@ -139,9 +140,20 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
     eng_block_callback(engine, node, NMO_ENGINE_MSG_READSTATE);
 }
 
+typedef struct eng_legacy_attribute_ic {
+    nmo_beobject_state_t state;
+    nmo_arena_t *arena;
+    eng_saved_refs_t refs;
+} eng_legacy_attribute_ic_t;
+
 static void eng_release_ic(eng_ic_t *ic)
 {
     eng_release_behavior_snapshot(ic->behavior);
+    if (ic->legacy_attributes != NULL) {
+        eng_legacy_attribute_ic_t *attributes = ic->legacy_attributes;
+        nmo_beobject_vtable.destroy(&attributes->state, NULL, NULL);
+        nmo_arena_destroy(attributes->arena);
+    }
     if (ic->has_array) eng_array_release(&ic->array);
     free(ic->curve_points.ids);
 }
@@ -341,20 +353,27 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
 {
     if (eng_map_get(&engine->node_map, id) >= 0) return eng_load_behavior_ic(engine, ics, id, chunk);
     nmo_object_t *object = eng_find_object(engine, id);
-    if (object == NULL || (eng_entity_index(engine, id) < 0 &&
-                          object->class_id != NMO_CID_DATAARRAY && object->class_id != NMO_CID_MATERIAL)) {
-        return NMO_OK; /* The engine does not model this object's initial values. */
-    }
-    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_class_id(engine->types, object->class_id);
+    if (object == NULL) return NMO_OK;
+    bool attributes_only = eng_entity_index(engine, id) < 0 &&
+                           object->class_id != NMO_CID_DATAARRAY && object->class_id != NMO_CID_MATERIAL;
+    if (attributes_only && !eng_is_child_class(engine, object->class_id, NMO_CID_BEOBJECT)) return NMO_OK;
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_class_id(
+        engine->types, attributes_only ? NMO_CID_BEOBJECT : object->class_id);
     if (type == NULL || type->vtable == NULL || type->vtable->deserialize == NULL) {
         return NMO_ERR_NOT_SUPPORTED;
     }
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
     if (arena == NULL) return NMO_ERR_NOMEM;
-    nmo_object_t decoded = {.id = object->id, .class_id = object->class_id,
-                            .type_guid = object->type_guid, .state_size = object->state_size};
-    decoded.state = nmo_arena_alloc(arena, decoded.state_size, NMO_MAX_ALIGN);
     nmo_chunk_t *saved = nmo_chunk_clone(chunk, arena);
+    if (attributes_only && saved != NULL && nmo_chunk_start_read(saved) == NMO_OK &&
+        nmo_chunk_seek_identifier(saved, CK_STATESAVE_ATTRIBUTES) == NMO_ERR_NOT_FOUND) {
+        nmo_arena_destroy(arena);
+        return NMO_OK;
+    }
+    nmo_object_t decoded = {.id = object->id, .class_id = type->class_id,
+                            .type_guid = type->guid,
+                            .state_size = attributes_only ? sizeof(nmo_beobject_state_t) : object->state_size};
+    decoded.state = nmo_arena_alloc(arena, decoded.state_size, NMO_MAX_ALIGN);
     nmo_status_t status = decoded.state != NULL && saved != NULL ? NMO_OK : NMO_ERR_NOMEM;
     const eng_module_t *module = eng_module_of(engine, id, NULL);
     const nmo_type_runtime_t runtime = {.types = engine->types, .ops = engine->operations_registry};
@@ -370,8 +389,25 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
     bool own_ids = saved != NULL && (saved->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
     if (status == NMO_OK) status = nmo_chunk_start_read(saved);
     if (status == NMO_OK) status = type->vtable->deserialize(decoded.state, saved, type, &context);
-    eng_ic_t ic = {.id = id};
-    if (status == NMO_OK) {
+    eng_ic_t ic = {.id = id, .attributes_only = attributes_only};
+    if (status == NMO_OK && own_ids) {
+        nmo_beobject_state_t *be = attributes_only ? decoded.state :
+            nmo_type_query_object_get_ancestor_state_by_guid(engine->types, &decoded, CKPGUID_BEOBJECT);
+        if (be != NULL && be->legacy_attributes.count != 0) {
+            eng_legacy_attribute_ic_t *attributes = nmo_arena_alloc(arena, sizeof(*attributes),
+                                                                    _Alignof(eng_legacy_attribute_ic_t));
+            if (attributes == NULL) {
+                status = NMO_ERR_NOMEM;
+            } else {
+                *attributes = (eng_legacy_attribute_ic_t){.arena = arena, .refs = ENG_SAVED_REFS_EMBEDDED_FILE_ID};
+                attributes->state.legacy_attr_old_version = be->legacy_attr_old_version;
+                attributes->state.legacy_attributes = be->legacy_attributes;
+                be->legacy_attributes = (nmo_array_t){0};
+                ic.legacy_attributes = attributes;
+            }
+        }
+    }
+    if (status == NMO_OK && !attributes_only) {
         const nmo_curvepoint_state_t *point = nmo_type_query_object_get_ancestor_state_by_guid(engine->types,&decoded,CKPGUID_CURVEPOINT);
         if (point != NULL) {
             ic.curvepoint_mask = (point->has_tcb_chunk || (point->has_default_data && point->defaultdata_is_modern) ? ENG_CURVEPOINT_TCB : 0) |
@@ -379,7 +415,7 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
             ic.curvepoint_properties = (eng_curvepoint_properties_t){point->bias,point->tension,point->continuity,point->linear};
         }
     }
-    if (status == NMO_OK) {
+    if (status == NMO_OK && !attributes_only) {
         const nmo_curve_state_t *curve = nmo_type_query_object_get_ancestor_state_by_guid(engine->types,&decoded,CKPGUID_CURVE);
         if (curve != NULL) {
             ic.curve_mask = curve->has_curveonly_chunk ? ENG_CURVE_PROPERTIES_ALL :
@@ -396,14 +432,14 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
             }
         }
     }
-    if (status == NMO_OK) {
+    if (status == NMO_OK && !attributes_only) {
         const nmo_sprite3d_state_t *sprite = nmo_type_query_object_get_ancestor_state_by_guid(engine->types,&decoded,CKPGUID_SPRITE3D);
         if (sprite != NULL && nmo_chunk_seek_identifier(saved,CK_STATESAVE_SPRITE3DDATA) == NMO_OK) {
             ic.has_sprite3d = true;
             eng_sprite3d_from_state(engine,id,sprite,&ic.sprite3d);
         }
     }
-    if (status == NMO_OK) {
+    if (status == NMO_OK && !attributes_only) {
         const nmo_object_state_t *base = nmo_type_query_object_get_ancestor_state_by_guid(
             engine->types, &decoded, CKPGUID_OBJECT);
         ic.visibility = base != NULL && (base->visibility_flags & NMO_CKOBJECT_VISIBLE) ? 0x40 : 0;
@@ -474,11 +510,11 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
             ic.has_array = true;
             status = eng_array_from_state(engine, module, id, decoded.state, &ic.array);
         }
-        if (status == NMO_OK) status = eng_store_ic(ics, &ic);
     }
-    if (status != NMO_OK) eng_release_ic(&ic);
+    if (status == NMO_OK && (!attributes_only || ic.legacy_attributes != NULL)) status = eng_store_ic(ics, &ic);
     if (created && type->vtable->destroy != NULL) type->vtable->destroy(decoded.state, type, &context);
-    nmo_arena_destroy(arena);
+    if (ic.legacy_attributes == NULL) nmo_arena_destroy(arena);
+    if (status != NMO_OK) eng_release_ic(&ic);
     return status;
 }
 
@@ -604,6 +640,12 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
         eng_release_behavior_snapshot(saved);
         return;
     }
+    if (ic->legacy_attributes != NULL) {
+        const eng_module_t *module = eng_module_of(engine, id, NULL);
+        eng_legacy_attribute_ic_t *saved = ic->legacy_attributes;
+        if (module != NULL) eng_load_object_attributes(engine, module, id, &saved->state, saved->refs);
+    }
+    if (ic->attributes_only) return;
     eng_array_t *array = ic->has_array ? eng_find_array(engine, id) : NULL;
     eng_array_t copy;
     memset(&copy, 0, sizeof(copy));

@@ -20,6 +20,8 @@
 typedef struct eng_ic {
     nmo_object_id_t id;
     struct eng_behavior_snapshot *behavior;
+    struct eng_legacy_attribute_ic *legacy_attributes;
+    bool attributes_only;
     bool has_array;
     eng_array_t array;
     bool has_matrix;

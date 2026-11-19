@@ -1737,6 +1737,93 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     remove(path);
 }
 
+TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t group = fixture_create(&f, NMO_CID_GROUP, "Old Attribute Owner");
+    ASSERT_TRUE(group != 0);
+    nmo_manager_entry_create_options_t options = {
+        .enabled = true, .attribute_type_guid = CKPGUID_INT, .has_flags = true,
+        .category = "Initial State", .has_compatible_class_id = true, .compatible_class_id = NMO_CID_BEOBJECT,
+    };
+    uint32_t other = 0;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_workspace_edit(f.tx), "Unrelated", &options, &other));
+
+    nmo_object_id_t backing = 0, destination = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                   CKPGUID_INT, "Legacy Parameter", &backing));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   CKPGUID_INT, "Legacy Destination", &destination));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, backing, destination));
+
+    nmo_parameter_state_t value = {0};
+    ASSERT_EQ(NMO_OK, nmo_parameter_vtable.create(&value, NULL, NULL));
+    value.type_guid = CKPGUID_INT;
+    value.mode = CKPARAM_MODE_BUFFER;
+    value.has_state = true;
+    const int32_t expected = 137;
+    void *bytes = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&value.buffer_data, sizeof(expected), &bytes));
+    memcpy(bytes, &expected, sizeof(expected));
+    nmo_chunk_t *number = NULL, *reference = NULL;
+    save_ic(&f, NMO_CID_PARAMETEROUT, &value, &nmo_parameter_vtable, &number);
+    value.type_guid = CKPGUID_GROUP;
+    value.mode = CKPARAM_MODE_OBJECT;
+    value.object_ref = nmo_ref_from_id(group);
+    save_ic(&f, NMO_CID_PARAMETEROUT, &value, &nmo_parameter_vtable, &reference);
+    nmo_parameter_vtable.destroy(&value, NULL, NULL);
+
+    nmo_beobject_state_t snapshot = {0};
+    ASSERT_EQ(NMO_OK, nmo_beobject_vtable.create(&snapshot, NULL, NULL));
+    snapshot.has_legacy_attributes = true;
+    snapshot.legacy_attr_old_version = true;
+    const nmo_beobject_legacy_attribute_t attributes[] = {
+        {.name = "Old Number", .category = "Initial State", .parameter_guid = CKPGUID_INT,
+         .parameter = nmo_ref_from_id(backing), .chunk = number},
+        {.name = "Old Group", .category = "Initial State", .parameter_guid = CKPGUID_GROUP, .chunk = reference},
+    };
+    for (size_t i = 0; i < sizeof(attributes) / sizeof(attributes[0]); i++) {
+        ASSERT_EQ(NMO_OK, nmo_array_append(&snapshot.legacy_attributes, &attributes[i]));
+    }
+    nmo_chunk_t *initial = NULL;
+    save_ic(&f, NMO_CID_GROUP, &snapshot, &nmo_beobject_vtable, &initial);
+    nmo_beobject_vtable.destroy(&snapshot, NULL, NULL);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id, group};
+    nmo_chunk_t *ics[] = {NULL, NULL, initial};
+    install_scene(&f, ids, ics, 3, NULL);
+    fixture_commit(&f, NULL);
+    ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, group, (int32_t)other));
+    ASSERT_EQ(1u, f.engine->attributes.types.count);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(3u, f.engine->attributes.types.count);
+
+    for (unsigned reset = 0; reset < 2; reset++) {
+        const int32_t before = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, backing, &before, sizeof(before)));
+        eng_restore_ic(f.engine, group);
+        int32_t live = 0;
+        read_value(&f, backing, &live, sizeof(live));
+        ASSERT_EQ(expected, live);
+        read_value(&f, destination, &live, sizeof(live));
+        ASSERT_EQ(expected, live);
+        ASSERT_EQ(3u, f.engine->attributes.types.count);
+        ASSERT_TRUE(nmo_engine_object_has_attribute(f.engine, group, (int32_t)other));
+        for (int32_t type = 1; type <= 2; type++) {
+            const void *data = NULL;
+            size_t size = 0;
+            ASSERT_EQ(NMO_OK, nmo_engine_object_attribute_value(f.engine, group, type, &data, &size, NULL));
+            ASSERT_EQ(sizeof(uint32_t), size);
+            uint32_t actual = 0;
+            memcpy(&actual, data, size);
+            ASSERT_EQ(type == 1 ? (uint32_t)expected : group, actual);
+            if (type == 2) ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, group, type));
+        }
+    }
+    fixture_end(&f);
+}
+
 static int record_saved_behavior_read(nmo_engine_block_t *block, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_READSTATE) {
@@ -1814,7 +1901,8 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
 }
 
 TEST_MAIN_BEGIN()
-    REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
+    REGISTER_TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset);
+REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
     REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
     REGISTER_TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices);

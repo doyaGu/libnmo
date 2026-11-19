@@ -11,6 +11,7 @@
 
 #include "../engine_internal.h"
 
+#include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -103,6 +104,53 @@ static int32_t register_legacy_attribute(nmo_engine_t *engine,
     return (int32_t)slot;
 }
 
+static nmo_status_t apply_legacy_attribute_chunk(nmo_engine_t *engine, const eng_module_t *module,
+                                                eng_saved_refs_t refs, eng_attribute_t *attribute,
+                                                const nmo_chunk_t *chunk, nmo_object_id_t parameter)
+{
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
+    if (arena == NULL) return NMO_ERR_NOMEM;
+    nmo_chunk_t *read = nmo_chunk_clone(chunk, arena);
+    nmo_parameter_state_t state = {0};
+    nmo_status_t status = read != NULL ? nmo_parameter_vtable.create(&state, NULL, NULL) : NMO_ERR_NOMEM;
+    if (status == NMO_OK) status = nmo_chunk_start_read(read);
+    if (status == NMO_OK) status = nmo_parameter_deserialize(&state, read, NULL, NULL);
+    if (status == NMO_OK && state.has_state) {
+        nmo_object_id_t target = 0;
+        if (state.mode == CKPARAM_MODE_OBJECT) {
+            target = eng_resolve_saved_ref(module, refs, &state.object_ref);
+            state.object_ref = nmo_ref_from_id(0);
+        }
+        eng_param_t replacement;
+        if (!attribute_value_init(engine, module, &replacement, state.type_guid, &state)) {
+            status = NMO_ERR_NOMEM;
+        } else {
+            if (state.mode == CKPARAM_MODE_OBJECT && replacement.size == sizeof(target)) {
+                memcpy(replacement.data, &target, sizeof(target));
+            }
+            if (attribute->has_value) free(attribute->value.data);
+            attribute->value = replacement;
+            attribute->has_value = true;
+
+            /* A saved parameter ID can resolve to a live CKParameterOut.
+             * Loading that parameter also makes its connected value visible. */
+            int32_t index = eng_map_get(&engine->param_map, parameter);
+            if (index >= 0 && eng_map_get(&engine->destroyed, parameter) < 0) {
+                eng_param_t *live = &engine->params.data[index];
+                if (live->kind != ENG_PARAM_INPUT && !live->myself &&
+                    eng_param_resize(live, replacement.size)) {
+                    live->type = replacement.type;
+                    live->type_desc = replacement.type_desc;
+                    eng_param_write(engine, live, replacement.data, replacement.size);
+                }
+            }
+        }
+    }
+    nmo_parameter_vtable.destroy(&state, NULL, NULL);
+    nmo_arena_destroy(arena);
+    return status;
+}
+
 static nmo_status_t load_legacy_attributes(nmo_engine_t *engine, const eng_module_t *module,
                                            nmo_object_id_t object, const nmo_beobject_state_t *state,
                                            eng_saved_refs_t refs)
@@ -126,12 +174,18 @@ static nmo_status_t load_legacy_attributes(nmo_engine_t *engine, const eng_modul
             nmo_status_t status = attribute_add(engine, module, object, type,
                 value != NULL ? value->type_guid : registered->parameter_type, value);
             if (status != NMO_OK) return status;
+            existing = &engine->attributes.values.data[engine->attributes.values.count - 1u];
         } else if (value != NULL) {
             eng_param_t replacement;
             if (!attribute_value_init(engine, module, &replacement, value->type_guid, value)) return NMO_ERR_NOMEM;
             if (existing->has_value) free(existing->value.data);
             existing->value = replacement;
             existing->has_value = true;
+        }
+        if (saved->chunk != NULL && existing->has_value) {
+            nmo_object_id_t parameter = eng_resolve_saved_ref(module, refs, &saved->parameter);
+            nmo_status_t status = apply_legacy_attribute_chunk(engine, module, refs, existing, saved->chunk, parameter);
+            if (status != NMO_OK) return status;
         }
     }
     return NMO_OK;

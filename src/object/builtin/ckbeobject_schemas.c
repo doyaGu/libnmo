@@ -60,6 +60,13 @@ static void nmo_beobject_attribute_array_set_lifecycle(nmo_array_t *attributes)
     nmo_array_set_lifecycle(attributes, &lifecycle);
 }
 
+static void nmo_beobject_legacy_attribute_dispose(void *element, void *user_data)
+{
+    (void)user_data;
+    nmo_beobject_legacy_attribute_t *attribute = element;
+    if (attribute->chunk != NULL) nmo_chunk_destroy(attribute->chunk);
+}
+
 static void nmo_beobject_dispose_arrays(nmo_beobject_state_t *state)
 {
     if (state == NULL) return;
@@ -91,7 +98,8 @@ static const nmo_object_state_member_t nmo_beobject_legacy_attribute_members[] =
     NMO_STATE_STRING(nmo_beobject_legacy_attribute_t, name),
     NMO_STATE_STRING(nmo_beobject_legacy_attribute_t, category),
     NMO_STATE_VALUE(nmo_beobject_legacy_attribute_t, parameter_guid),
-    NMO_STATE_VALUE(nmo_beobject_legacy_attribute_t, parameter)
+    NMO_STATE_VALUE(nmo_beobject_legacy_attribute_t, parameter),
+    NMO_STATE_CHUNK(nmo_beobject_legacy_attribute_t, chunk)
 };
 
 static const nmo_object_state_layout_t nmo_beobject_legacy_attribute_layout = {
@@ -338,7 +346,8 @@ static void nmo_beobject_check_ref_classes(
 static nmo_status_t nmo_beobject_read_legacy_attributes(
     nmo_chunk_t *chunk,
     nmo_beobject_state_t *out_state,
-    size_t section_dwords)
+    size_t section_dwords,
+    bool is_file)
 {
     if (section_dwords < 1u) return NMO_ERR_TRUNCATED_CHUNK;
     const size_t section_end =
@@ -376,7 +385,7 @@ static nmo_status_t nmo_beobject_read_legacy_attributes(
     result = nmo_chunk_read_int(chunk, &attr_count);
     if (result != NMO_OK) return result;
     if (attr_count != count_check) return NMO_ERR_INVALID_FORMAT;
-    const size_t minimum_dwords_per_attribute = old_version ? 5u : 6u;
+    const size_t minimum_dwords_per_attribute = (old_version ? 5u : 6u) + (is_file ? 0u : 1u);
     if ((size_t)attr_count >
             SIZE_MAX / minimum_dwords_per_attribute ||
         (size_t)attr_count * minimum_dwords_per_attribute >
@@ -390,6 +399,8 @@ static nmo_status_t nmo_beobject_read_legacy_attributes(
         (size_t)attr_count, &out_state->legacy_attributes.allocator);
     if (result != NMO_OK) return result;
 
+    static const nmo_container_lifecycle_t lifecycle = {.dispose = nmo_beobject_legacy_attribute_dispose};
+    nmo_array_set_lifecycle(&decoded, &lifecycle);
     nmo_beobject_legacy_attribute_t *attributes = NULL;
     result = nmo_array_extend(
         &decoded, (size_t)attr_count, (void **)&attributes);
@@ -429,6 +440,13 @@ static nmo_status_t nmo_beobject_read_legacy_attributes(
         if (result != NMO_OK) {
             nmo_array_dispose(&decoded);
             return result;
+        }
+        if (!is_file) {
+            result = nmo_chunk_read_sub_chunk(chunk, &attributes[i].chunk);
+            if (result != NMO_OK) {
+                nmo_array_dispose(&decoded);
+                return result;
+            }
         }
     }
     const size_t final_position = nmo_chunk_get_position(chunk);
@@ -673,7 +691,7 @@ static nmo_status_t nmo_beobject_deserialize_internal(
                 "CKBeObject contains both modern and legacy attribute sections");
         }
         result = nmo_beobject_read_legacy_attributes(
-            chunk, out_state, payload_dwords);
+            chunk, out_state, payload_dwords, is_file);
         if (result != NMO_OK) return result;
     } else if (result != NMO_ERR_NOT_FOUND) return result;
     /* If identifier not found, attributes section is optional - continue */
@@ -934,6 +952,10 @@ static nmo_status_t nmo_beobject_serialize_internal(
             /* Write parameter object ID */
             result = nmo_ref_write(out_chunk, &attribute->parameter);
             if (result != NMO_OK) return result;
+            if (!is_file) {
+                result = nmo_chunk_write_sub_chunk(out_chunk, attribute->chunk);
+                if (result != NMO_OK) return result;
+            }
         }
     }
 

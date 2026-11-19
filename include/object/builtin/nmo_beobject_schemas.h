@@ -44,6 +44,7 @@ typedef struct nmo_beobject_legacy_attribute {
     char *category;
     nmo_guid_t parameter_guid;
     nmo_ref_t parameter;
+    nmo_chunk_t *chunk; /**< Inline parameter state in non-file chunks */
 } nmo_beobject_legacy_attribute_t;
 
 /* =============================================================================
