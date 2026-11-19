@@ -118,6 +118,7 @@ if(NEMO2_RENDER_AUDIT_BUILD_DIR)
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/MeshModifiers/Behaviors/LODManager.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Narratives/Behaviors/AttachScript.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Narratives/Behaviors/LaunchScene.cpp"
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Visuals/Behaviors/Stats.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/VolumeControl.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/FrequencyControl.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/PanningControl.cpp")

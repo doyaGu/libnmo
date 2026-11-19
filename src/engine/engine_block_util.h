@@ -185,6 +185,19 @@ static inline eng_param_t *block_output(blk_t *b, int pos)
     return eng_node_param(b->engine, node->first_pout, node->pout_count, pos);
 }
 
+static inline void block_enable_pin(blk_t *b, int pos, bool enabled)
+{
+    const eng_node_t *node = block_node(b);
+    eng_param_t *pin = eng_node_param(b->engine, node->first_pin, node->pin_count, pos);
+    if (pin != NULL) pin->disabled = !enabled;
+}
+
+static inline void block_enable_output(blk_t *b, int pos, bool enabled)
+{
+    eng_param_t *output = block_output(b, pos);
+    if (output != NULL) output->disabled = !enabled;
+}
+
 /* The block's local parameter at `pos`, as the engine holds it (a buffer a block keeps there) */
 static inline eng_param_t *block_local(blk_t *b, int pos)
 {

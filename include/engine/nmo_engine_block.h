@@ -36,6 +36,7 @@ typedef struct nmo_engine_block nmo_engine_block_t;
 #define NMO_ENGINE_MSG_DETACH 4u
 #define NMO_ENGINE_MSG_PAUSE 5u
 #define NMO_ENGINE_MSG_RESUME 6u
+#define NMO_ENGINE_MSG_CREATE 7u
 #define NMO_ENGINE_MSG_RESET 9u
 #define NMO_ENGINE_MSG_LOAD 11u
 #define NMO_ENGINE_MSG_EDITED 12u

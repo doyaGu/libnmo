@@ -15,7 +15,6 @@
 
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
-#include "object/builtin/nmo_parameterin_schemas.h"
 #include "object/builtin/nmo_patchmesh_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -1848,10 +1847,7 @@ static bool input_enabled(blk_t *b, int pos)
 {
     const eng_node_t *node = block_node(b);
     eng_param_t *pin = eng_node_param(b->engine, node->first_pin, node->pin_count, (uint32_t)pos);
-    nmo_object_t *object = pin != NULL ? eng_find_object(b->engine, pin->id) : NULL;
-    const nmo_parameterin_state_t *state = object != NULL && nmo_object_get_class_id(object) == NMO_CID_PARAMETERIN
-        ? (const nmo_parameterin_state_t *)nmo_object_get_state(object) : NULL;
-    return state == NULL || !state->is_disabled;
+    return pin == NULL || !pin->disabled;
 }
 
 /* ============================================================================

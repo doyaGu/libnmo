@@ -30,6 +30,15 @@ typedef struct sound_load_state {
     bool loaded;
 } sound_load_state_t;
 
+static int cb_sound_load(blk_t *b, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_RESET || message == NMO_ENGINE_MSG_DETACH) {
+        sound_load_state_t *state = block_node(b)->state;
+        if (state != NULL) *state = (sound_load_state_t){0};
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
 /*
  * Sound Load (SoundLoader): the sound file into the target sound, which
  * stops (CKWaveSound::SetSoundFileName, then SetFileStreaming): Out, or
@@ -831,7 +840,7 @@ static int bb_launch_scene(blk_t *b)
 }
 
 static const nmo_engine_block_desc_t eng_narratives_blocks[] = {
-    {NMO_GUID_INIT(0x02bc537c, 0x147c22e0), "Sound Load", bb_sound_load, NULL, NULL},
+    {NMO_GUID_INIT(0x02bc537c, 0x147c22e0), "Sound Load", bb_sound_load, cb_sound_load, NULL},
     {NMO_GUID_INIT(0x00e85ab1, 0x312a731c), "Texture Load", bb_texture_load, NULL, NULL},
     {NMO_GUID_INIT(0x00e85ae1, 0x317a771c), "sprite Load", bb_sprite_load, NULL, NULL},
     {NMO_GUID_INIT(0x4c7e7bc3, 0x0b693155), "Activate Script", bb_activate_script, NULL, NULL},

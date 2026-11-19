@@ -38,6 +38,7 @@
 #define TEXT_WORDWRAP 32
 #define TEXT_JUSTIFIED 64
 #define TEXT_MULTIPLE 256 /* draw once each time On is activated */
+#define TEXT_SHOWCARET 512
 #define TEXT_SCREENCLIP 2048
 #define VALIGN_TOP 4
 #define VALIGN_BOTTOM 8
@@ -925,6 +926,16 @@ static void text_request(blk_t *b, bool multiple)
 }
 
 /* 2D Text: Off first; On draws from then on, every frame (or once, with Multiple). */
+static int cb_text(blk_t *b, uint32_t message)
+{
+    (void)message; /* LOAD, CREATE and SETTINGSEDITED update the same existing pins. */
+    int32_t options = get_local_int(b, 0, 0);
+    block_enable_pin(b, 6, (options & TEXT_BACKGROUND) != 0);
+    block_enable_pin(b, 7, (options & TEXT_SHOWCARET) != 0);
+    block_enable_pin(b, 8, (options & TEXT_SHOWCARET) != 0);
+    return NMO_ENGINE_BR_OK;
+}
+
 static int bb_text_2d(blk_t *b)
 {
     if (IN_ACTIVE(b, 1)) {
@@ -2054,9 +2065,9 @@ static const nmo_engine_block_desc_t eng_interface_blocks[] = {
     {NMO_GUID_INIT(0x260e4eb0, 0x0e256b90), "TT_CreateFontEx", bb_create_font, NULL, NULL},
     {NMO_GUID_INIT(0x0153342c, 0xe543674f), "Delete Font", bb_delete_font, NULL, NULL},
     {NMO_GUID_INIT(0xdacfbd61, 0x7a6e65e7), "Set Font Properties", bb_set_font_properties, NULL, NULL},
-    {NMO_GUID_INIT(0x055b29fe, 0x662d5ca0), "2D Text", bb_text_2d, NULL, NULL},
+    {NMO_GUID_INIT(0x055b29fe, 0x662d5ca0), "2D Text", bb_text_2d, cb_text, NULL},
     {NMO_GUID_INIT(0xf22d010a, 0xf2cd010a), "Text Display", bb_text_display, cb_text_display, NULL},
-    {NMO_GUID_INIT(0x1f5b2fe7, 0x6d355175), "3D Text", bb_text_3d, NULL, NULL},
+    {NMO_GUID_INIT(0x1f5b2fe7, 0x6d355175), "3D Text", bb_text_3d, cb_text, NULL},
     {NMO_GUID_INIT(0x761b7e64, 0x2b4c6911), "PushButton", bb_push_button, NULL, NULL},
     {NMO_GUID_INIT(0x1616120f, 0x5b2f48ce), "2D Picking", bb_picking_2d, NULL, NULL},
     {NMO_GUID_INIT(0x4095766f, 0x291161c1), "Draw Rectangle", bb_draw_rectangle, NULL, NULL},

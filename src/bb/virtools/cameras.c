@@ -615,24 +615,32 @@ static int bb_joystick_camera_orbit(blk_t *b) { return general_camera_orbit(b, o
 
 static int bb_generic_camera_orbit(blk_t *b) { return general_camera_orbit(b, orbit_generic, true); }
 
-/* The camera orbits' load: no angles yet (the SDK's clears the rotation too) */
-static int cb_camera_orbit(blk_t *b, uint32_t message)
+static int camera_orbit_callback(blk_t *b, uint32_t message, bool mouse)
 {
-    if (message == NMO_ENGINE_MSG_LOAD) {
+    if (message == NMO_ENGINE_MSG_LOAD || message == NMO_ENGINE_MSG_CREATE) {
         const float none[3] = {ORBIT_INF, ORBIT_INF, ORBIT_INF};
+        const float zero[3] = {0};
         set_local_vector(b, 0, none);
+        if (!mouse) set_local_vector(b, 1, zero);
+    } else if (message == NMO_ENGINE_MSG_SETTINGSEDITED) {
+        block_enable_pin(b, 3, get_local_int(b, 4, 1) != 0);
+        bool limited = get_local_int(b, 3, 1) != 0;
+        const int limit_pins[] = {4, 5, 6, 7, 9, 10};
+        for (size_t i = 0; i < sizeof(limit_pins) / sizeof(limit_pins[0]); i++) {
+            block_enable_pin(b, limit_pins[i], limited);
+        }
     }
     return NMO_ENGINE_BR_OK;
 }
 
-static int cb_generic_camera_orbit(blk_t *b, uint32_t message)
+static int cb_camera_orbit(blk_t *b, uint32_t message)
 {
-    if (message == NMO_ENGINE_MSG_LOAD) {
-        const float none[3] = {ORBIT_INF, ORBIT_INF, ORBIT_INF}, zero[3] = {0.0f, 0.0f, 0.0f};
-        set_local_vector(b, 0, none);
-        set_local_vector(b, 1, zero);
-    }
-    return NMO_ENGINE_BR_OK;
+    return camera_orbit_callback(b, message, false);
+}
+
+static int cb_mouse_camera_orbit(blk_t *b, uint32_t message)
+{
+    return camera_orbit_callback(b, message, true);
 }
 
 /*
@@ -825,11 +833,11 @@ static const nmo_engine_block_desc_t eng_cameras_blocks[] = {
     {NMO_GUID_INIT(0x777d999e, 0xdef777d8), "Camera Orbit", bb_camera_orbit, NULL, NULL},
     {NMO_GUID_INIT(0x07610f4d, 0x69747b9d), "Keyboard Camera Orbit", bb_keyboard_camera_orbit, cb_camera_orbit,
      NULL},
-    {NMO_GUID_INIT(0x2356342f, 0x9542674f), "Mouse Camera Orbit", bb_mouse_camera_orbit, cb_camera_orbit, NULL},
+    {NMO_GUID_INIT(0x2356342f, 0x9542674f), "Mouse Camera Orbit", bb_mouse_camera_orbit, cb_mouse_camera_orbit, NULL},
     {NMO_GUID_INIT(0x400f0e6f, 0x72822162), "Joystick Camera Orbit", bb_joystick_camera_orbit, cb_camera_orbit,
      NULL},
     {NMO_GUID_INIT(0x104d0913, 0x766563dd), "Generic Camera Orbit", bb_generic_camera_orbit,
-     cb_generic_camera_orbit, NULL},
+     cb_camera_orbit, NULL},
     {NMO_GUID_INIT(0xb00d010a, 0xc00d010a), "Vertigo", bb_vertigo, NULL, NULL},
     {NMO_GUID_INIT(0x00cd010b, 0x00dd010b), "Camera Color Filter", bb_camera_color_filter, NULL, NULL},
 };

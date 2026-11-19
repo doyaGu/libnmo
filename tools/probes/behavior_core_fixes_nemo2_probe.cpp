@@ -285,6 +285,48 @@ static void camera_orbit_masks(CKContext *c) {
     }
 }
 
+extern CKERROR CreateStatsProto(CKBehaviorPrototype **);
+static void builtin_callback_bodies(CKContext *c) {
+    for (auto create : {CreateKeyboardCameraOrbitProto, CreateMouseCameraOrbitProto}) {
+        CKBehaviorPrototype *prototype = nullptr;
+        require(create(&prototype) == CK_OK && prototype, "orbit prototype");
+        auto *behavior = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+        require(behavior && behavior->InitFromPrototype(prototype) == CK_OK, "initialize orbit");
+        delete prototype;
+        VxVector authored(2, 3, 4), got;
+        behavior->SetLocalParameterValue(1, &authored);
+        require(behavior->CallCallbackFunction(CKM_BEHAVIORCREATE) == CK_OK, "orbit create");
+        behavior->GetLocalParameterValue(0, &got);
+        require(got.x == 12345789.0f, "initial angle sentinel");
+        behavior->GetLocalParameterValue(1, &got);
+        require(got.x == (create == CreateMouseCameraOrbitProto ? 2.0f : 0.0f), "orbit rotation");
+        int off = 0;
+        behavior->SetLocalParameterValue(3, &off);
+        behavior->SetLocalParameterValue(4, &off);
+        require(behavior->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED) == CK_OK, "orbit settings");
+        for (int pos = 0; pos < 11; pos++) {
+            require(bool(behavior->IsInputParameterEnabled(pos)) == (pos < 3 || pos == 8), "orbit pin flags");
+        }
+    }
+    auto *pm = c->GetParameterManager();
+    for (auto guid : {CKGUID(0xfe82e7c, 0x98173f), CKGUID(0x3b542289, 0x2f627abb),
+                      CKGUID(0x54a578a6, 0x53f144d4)}) {
+        pm->RegisterNewFlags(guid, const_cast<char *>("Probe Flag"), const_cast<char *>("Enabled=1"));
+    }
+    CKBehaviorPrototype *prototype = nullptr;
+    require(CreateStatsProto(&prototype) == CK_OK && prototype, "statistics prototype");
+    auto *stats = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(stats && stats->InitFromPrototype(prototype) == CK_OK, "initialize statistics");
+    delete prototype;
+    int flags[] = {0, 0x42, 0x04, 0x10};
+    for (int i = 0; i < 4; i++) stats->SetLocalParameterValue(i, &flags[i]);
+    require(stats->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED) == CK_OK, "statistics settings");
+    for (int i = 0; i < 19; i++) {
+        require(bool(stats->IsOutputParameterEnabled(i)) == (i == 2 || i == 7 || i == 11 || i == 18),
+                "statistics output flags");
+    }
+}
+
 static void sound_control_masks(CKContext *c) {
     for (auto create : {CreateVolumeControlBehaviorProto, CreateFrequencyControlBehaviorProto,
                         CreatePanningControlBehaviorProto}) {
@@ -1012,6 +1054,7 @@ int main() {
         {"attach_retries_rollback", attach_retries_rollback},
         {"sound_control_masks", sound_control_masks},
         {"camera_orbit_masks", camera_orbit_masks},
+        {"builtin_callback_bodies", builtin_callback_bodies},
         {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},

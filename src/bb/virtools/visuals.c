@@ -247,6 +247,21 @@ static void draw_filters(nmo_engine_t *engine, const visuals_t *visuals, float w
  * (the interface time is the whole frame, as CK2 estimates it) and draws
  * nothing.
  */
+static int cb_statistics(blk_t *b, uint32_t message)
+{
+    (void)message;
+    block_enable_output(b, 0, get_local_int(b, 0, 1) != 0);
+    const int widths[] = {8, 5, 5};
+    int output = 1;
+    for (int group = 0; group < 3; group++) {
+        int32_t flags = get_local_int(b, group + 1, (1 << widths[group]) - 1);
+        for (int bit = 0; bit < widths[group]; bit++) {
+            block_enable_output(b, output++, (flags & (1 << bit)) != 0);
+        }
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
 static int bb_statistics(blk_t *b)
 {
     nmo_engine_t *engine = b->engine;
@@ -3938,7 +3953,7 @@ static int cb_global_blur(blk_t *b, uint32_t message)
 static const nmo_engine_block_desc_t eng_visuals_blocks[] = {
     {NMO_GUID_INIT(0x00cd320b, 0x32ed010b), "Planar Filter", bb_planar_filter, cb_planar_filter,
      NULL},
-    {NMO_GUID_INIT(0x5fb70201, 0x65595af3), "Statistics", bb_statistics, NULL, NULL},
+    {NMO_GUID_INIT(0x5fb70201, 0x65595af3), "Statistics", bb_statistics, cb_statistics, NULL},
     {NMO_GUID_INIT(0x16f6368f, 0x506b60fc), "Show Mouse Cursor", bb_show_mouse_cursor, NULL, NULL},
     {NMO_GUID_INIT(0xa85a213a, 0xef78d52a), "Show", bb_show, NULL, NULL},
     {NMO_GUID_INIT(0x31d97d82, 0x78d54d98), "Hide", bb_hide, NULL, NULL},

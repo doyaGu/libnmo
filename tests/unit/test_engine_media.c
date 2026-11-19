@@ -1587,6 +1587,96 @@ TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
     fixture_end(&f);
 }
 
+TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_locals)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t orbit = fixture_block(&f, NMO_GUID(0x07610f4d, 0x69747b9d), "Keyboard Orbit");
+    nmo_object_id_t mouse = fixture_block(&f, NMO_GUID(0x2356342f, 0x9542674f), "Mouse Orbit");
+    nmo_object_id_t stats = fixture_block(&f, NMO_GUID(0x5fb70201, 0x65595af3), "Statistics");
+    nmo_object_id_t text = fixture_block(&f, NMO_GUID(0x1f5b2fe7, 0x6d355175), "3D Text");
+    ASSERT_TRUE(orbit && mouse && stats && text);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    const nmo_object_id_t orbits[] = {orbit, mouse};
+    for (size_t i = 0; i < sizeof(orbits) / sizeof(*orbits); i++) {
+        int32_t index = eng_map_get(&f.engine->node_map, orbits[i]);
+        nmo_engine_block_t b = {f.engine, index};
+        const float authored[3] = {2, 3, 4};
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 1, authored, sizeof(authored)));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, eng_block_callback(f.engine, index, NMO_ENGINE_MSG_CREATE));
+        float angles[3] = {0};
+        ASSERT_EQ(NMO_OK, nmo_engine_block_get_local_value(&b, 0, angles, sizeof(angles)));
+        ASSERT_FLOAT_EQ(12345789.0f, angles[0], 0);
+        ASSERT_EQ(NMO_OK, nmo_engine_block_get_local_value(&b, 1, angles, sizeof(angles)));
+        ASSERT_FLOAT_EQ(i == 0 ? 0.0f : 2.0f, angles[0], 0);
+
+        int32_t off = 0;
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 3, &off, sizeof(off)));
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 4, &off, sizeof(off)));
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, orbits[i], NULL));
+        for (size_t pos = 0; pos < 11; pos++) {
+            int32_t pin = eng_map_get(&f.engine->param_map, BLOCK_PIN(&f, orbits[i], pos));
+            ASSERT_TRUE(pin >= 0);
+            ASSERT_EQ(pos >= 3 && pos != 8, f.engine->params.data[pin].disabled);
+        }
+    }
+
+    nmo_engine_block_t stat_block = {f.engine, eng_map_get(&f.engine->node_map, stats)};
+    const int32_t settings[] = {0, 0x42, 0x04, 0x10};
+    for (int i = 0; i < 4; i++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&stat_block, i, &settings[i], sizeof(settings[i])));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, stats, NULL));
+    for (size_t pos = 0; pos < 19; pos++) {
+        int32_t out = eng_map_get(&f.engine->param_map, BLOCK_POUT(&f, stats, pos));
+        ASSERT_TRUE(out >= 0);
+        ASSERT_EQ(pos != 2 && pos != 7 && pos != 11 && pos != 18, f.engine->params.data[out].disabled);
+    }
+
+    nmo_engine_block_t text_block = {f.engine, eng_map_get(&f.engine->node_map, text)};
+    int32_t options = 512;
+    ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&text_block, 0, &options, sizeof(options)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, text, NULL));
+    for (size_t pos = 6; pos < 9; pos++) {
+        int32_t pin = eng_map_get(&f.engine->param_map, BLOCK_PIN(&f, text, pos));
+        ASSERT_TRUE(pin >= 0);
+        ASSERT_EQ(pos == 6, f.engine->params.data[pin].disabled);
+    }
+    fixture_end(&f);
+}
+
+TEST(engine_media, sound_load_reset_and_detach_cancel_pending_result)
+{
+    for (int detach = 0; detach < 2; detach++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t sound = create_sound(&f, 1000);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t load = fixture_block(&f, GUID_SOUND_LOAD, "Load");
+        nmo_object_id_t failed = fixture_block(&f, GUID_NOP, "Failed");
+        ASSERT_TRUE(sound && load && failed);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, load, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, load, 1), BLOCK_IN(&f, failed, 0), 0);
+        fixture_input_int(&f, fixture_target(&f, load), (int32_t)sound);
+        fixture_input_value(&f, BLOCK_PIN(&f, load, 0), "missing.wav", sizeof("missing.wav"));
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        int32_t index = eng_map_get(&f.engine->node_map, load);
+        nmo_engine_block_t b = {f.engine, index};
+        int32_t async = 1;
+        ASSERT_EQ(NMO_OK, nmo_engine_block_set_local_value(&b, 2, &async, sizeof(async)));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(0u, runs(&f, failed));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, eng_block_callback(f.engine, index,
+            detach ? NMO_ENGINE_MSG_DETACH : NMO_ENGINE_MSG_RESET));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(0u, runs(&f, failed));
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
 {
     static const struct {
@@ -1639,6 +1729,8 @@ TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);
+REGISTER_TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_locals);
+REGISTER_TEST(engine_media, sound_load_reset_and_detach_cancel_pending_result);
 REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);

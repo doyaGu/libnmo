@@ -33,6 +33,7 @@ typedef struct eng_param {
     uint32_t size;
     int32_t source;             /* input: the parameter it reads, an input when shared */
     bool shared;
+    bool disabled;              /* CKParameterIn/CKParameter editor enable flag */
     int32_t operation;          /* the operation whose output this is */
     nmo_object_id_t myself_of;  /* a "myself" local: the behavior whose owner it holds */
     bool myself;

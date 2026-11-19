@@ -211,6 +211,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
         param->type = pin->type_guid;
         param->type_desc = nmo_type_registry_find_by_guid(engine->types, param->type);
         param->shared = pin->is_shared != 0;
+        param->disabled = pin->is_disabled != 0;
         int32_t source = eng_load_param(b, nmo_parameterin_source_id(pin));
         if (source == -2) {
             return -2;
@@ -225,6 +226,7 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
                                                        : ENG_PARAM_PLAIN;
     param->type = base->type_guid;
     param->type_desc = nmo_type_registry_find_by_guid(engine->types, param->type);
+    param->disabled = (object->flags & CK_PARAMETERIN_DISABLED) != 0;
     if (!eng_param_load_value(b->module, param, base)) {
         return -2;
     }
