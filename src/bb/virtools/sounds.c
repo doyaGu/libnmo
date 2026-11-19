@@ -348,12 +348,16 @@ static int bb_cd_player(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+#define GUID_VOLUME_CONTROL NMO_GUID_INIT(0x33613f21, 0x776b185b)
+#define GUID_PITCH_CONTROL NMO_GUID_INIT(0x7b7c731e, 0x175b27a3)
+#define GUID_PANNING_CONTROL NMO_GUID_INIT(0x6a5f17af, 0x63480864)
+
 static const nmo_engine_block_desc_t eng_sounds_blocks[] = {
     {NMO_GUID_INIT(0x5bde0e45, 0x2e2107d5), "Wave Player", bb_wave_player, cb_wave_player, NULL},
-    {NMO_GUID_INIT(0x33613f21, 0x776b185b), "Volume Control", bb_volume_control, cb_volume_control,
+    {GUID_VOLUME_CONTROL, "Volume Control", bb_volume_control, cb_volume_control,
      NULL},
-    {NMO_GUID_INIT(0x7b7c731e, 0x175b27a3), "Pitch Control", bb_pitch_control, cb_pitch_control, NULL},
-    {NMO_GUID_INIT(0x6a5f17af, 0x63480864), "Panning Control", bb_panning_control, cb_panning_control,
+    {GUID_PITCH_CONTROL, "Pitch Control", bb_pitch_control, cb_pitch_control, NULL},
+    {GUID_PANNING_CONTROL, "Panning Control", bb_panning_control, cb_panning_control,
      NULL},
     {NMO_GUID_INIT(0x00283a35, 0x38ef6b48), "Play Sound Instance", bb_play_sound_instance, NULL, NULL},
     {NMO_GUID_INIT(0x4ba42a5b, 0x3ca030dd), "Position Sound", bb_position_sound, NULL, NULL},
@@ -370,5 +374,11 @@ static const nmo_engine_block_desc_t eng_sounds_blocks[] = {
 
 nmo_status_t eng_register_sounds(nmo_engine_t *engine)
 {
-    return ENG_REGISTER_BLOCKS(engine, eng_sounds_blocks);
+    nmo_status_t status = ENG_REGISTER_BLOCKS(engine, eng_sounds_blocks);
+    /* VolumeControl, FrequencyControl and PanningControl use CKCB_BEHAVIORLOAD. */
+    static const nmo_guid_t load_only[] = {GUID_VOLUME_CONTROL, GUID_PITCH_CONTROL, GUID_PANNING_CONTROL};
+    for (size_t i = 0; status == NMO_OK && i < sizeof(load_only) / sizeof(*load_only); ++i) {
+        status = nmo_engine_configure_block_callback(engine, load_only[i], NMO_ENGINE_CB_LOAD, NULL);
+    }
+    return status;
 }

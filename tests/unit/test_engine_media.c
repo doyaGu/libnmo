@@ -1566,7 +1566,29 @@ TEST(engine_media, fade_out_lowers_the_global_gain_over_its_delay)
     fixture_end(&f);
 }
 
+TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t controls[] = {
+        fixture_block(&f, GUID_VOLUME_CONTROL, "Volume"),
+        fixture_block(&f, NMO_GUID(0x7b7c731e, 0x175b27a3), "Pitch"),
+        fixture_block(&f, NMO_GUID(0x6a5f17af, 0x63480864), "Panning"),
+    };
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    for (size_t i = 0; i < sizeof(controls) / sizeof(*controls); ++i) {
+        int32_t index = eng_map_get(&f.engine->node_map, controls[i]);
+        ASSERT_TRUE(index >= 0);
+        const eng_block_entry_t *entry = f.engine->nodes.data[index].block;
+        ASSERT_NOT_NULL(entry);
+        ASSERT_EQ(NMO_ENGINE_CB_LOAD, entry->callback_mask);
+    }
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks);
 REGISTER_TEST(engine_media, wave_player_ends_after_the_sound_length);
 REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);
     REGISTER_TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves);

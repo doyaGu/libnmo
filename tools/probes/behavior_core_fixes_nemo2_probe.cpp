@@ -257,6 +257,25 @@ static void callback_mask(CKContext *c) {
     install_callback(b, &log, 0); b->CallCallbackFunction(CKM_BEHAVIORLOAD);
     require(log.messages[11] == 1, "zero mask");
 }
+extern CKERROR CreateVolumeControlBehaviorProto(CKBehaviorPrototype **);
+extern CKERROR CreateFrequencyControlBehaviorProto(CKBehaviorPrototype **);
+extern CKERROR CreatePanningControlBehaviorProto(CKBehaviorPrototype **);
+static CKERROR report_masked_callback(const CKBehaviorContext &) { return 123; }
+static void sound_control_masks(CKContext *c) {
+    for (auto create : {CreateVolumeControlBehaviorProto, CreateFrequencyControlBehaviorProto,
+                        CreatePanningControlBehaviorProto}) {
+        CKBehaviorPrototype *prototype = nullptr;
+        require(create(&prototype) == CK_OK && prototype, "sound control prototype");
+        auto *behavior = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+        require(behavior && behavior->InitFctPtrFromPrototype(prototype) == CK_OK, "bind sound control");
+        delete prototype;
+        behavior->SetCallbackFunction(report_masked_callback);
+        for (unsigned message = 0; message < CKM_MAX_BEHAVIOR_CALLBACKS; ++message) {
+            int expected = message == CKM_BEHAVIORLOAD ? 123 : CK_OK;
+            require(behavior->CallCallbackFunction(message) == expected, "only LOAD reaches sound control");
+        }
+    }
+}
 static CKERROR reject_copy_attach(const CKBehaviorContext &ctx) {
     native_callback(ctx);
     return ctx.CallbackMessage == CKM_BEHAVIORATTACH ? CKBR_GENERICERROR : CK_OK;
@@ -676,6 +695,7 @@ int main() {
         {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
         {"copy_attach_callback", copy_attach_callback}, {"myself_partial_rollback", myself_partial_rollback},
         {"attach_retries_rollback", attach_retries_rollback},
+        {"sound_control_masks", sound_control_masks},
         {"behavior_read_state", behavior_read_state},
         {"deleted_child", deleted_child}, {"pause_resume", pause_resume}, {"object_reset", object_reset},
         {"relaunch_script_requests", relaunch_script_requests},

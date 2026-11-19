@@ -110,7 +110,10 @@ add_test(NAME behavior_toolbox_nemo2_probe COMMAND behavior_toolbox_nemo2_probe)
 # the Null backend does not establish real device or pixel-output equivalence.
 if(NEMO2_RENDER_AUDIT_BUILD_DIR)
     add_executable(behavior_core_fixes_nemo2_probe behavior_core_fixes_nemo2_probe.cpp
-        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Narratives/Behaviors/AttachScript.cpp")
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Narratives/Behaviors/AttachScript.cpp"
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/VolumeControl.cpp"
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/FrequencyControl.cpp"
+        "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/PanningControl.cpp")
     target_compile_features(behavior_core_fixes_nemo2_probe PRIVATE cxx_std_20)
     target_compile_definitions(behavior_core_fixes_nemo2_probe PRIVATE CK_LIB)
     target_include_directories(behavior_core_fixes_nemo2_probe PRIVATE
