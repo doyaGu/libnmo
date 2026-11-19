@@ -245,7 +245,8 @@ nmo_status_t eng_load_arrays(nmo_engine_t *engine, const eng_range_t *range)
 }
 
 /* `source`'s columns, cells and order into `dest` (which holds nothing); false when out of memory */
-bool eng_array_clone(const nmo_engine_t *engine, eng_array_t *dest, const eng_array_t *source)
+bool eng_array_clone(nmo_engine_t *engine, eng_array_t *dest, const eng_array_t *source,
+                     bool copy_parameters)
 {
     size_t cell_count = source->row_count * source->column_count;
     eng_array_t copy = {
@@ -274,10 +275,17 @@ bool eng_array_clone(const nmo_engine_t *engine, eng_array_t *dest, const eng_ar
         copy.cells[c].text = eng_strdup(cell.text);
         if (cell.text != NULL && copy.cells[c].text == NULL) goto failed;
         if (cell.data != NULL && cell.size != 0) {
-            copy.cells[c].data = malloc(cell.size);
+            copy.cells[c].data = copy_parameters ? calloc(1, cell.size) : malloc(cell.size);
             if (copy.cells[c].data == NULL) goto failed;
-            memcpy(copy.cells[c].data, cell.data, cell.size);
             copy.cells[c].size = cell.size;
+            if (copy_parameters) {
+                nmo_object_id_t source_parameter = source->cells[c].parameter;
+                if (eng_live_value_parameter(engine, source_parameter) == NULL) source_parameter = 0;
+                eng_param_copy_bytes(engine, 0, copy.cells[c].data, copy.cells[c].size,
+                                     source_parameter, cell.data, cell.size, cell.param_type);
+            } else {
+                memcpy(copy.cells[c].data, cell.data, cell.size);
+            }
         }
     }
     *dest = copy;

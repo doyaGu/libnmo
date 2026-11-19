@@ -1400,7 +1400,7 @@ typedef struct parameter_copy_log {
     nmo_object_id_t source;
     unsigned copies;
     unsigned checks;
-    char events[6];
+    char events[8];
 } parameter_copy_log_t;
 
 static void copy_parameter_value(const nmo_engine_t *engine,
@@ -1412,10 +1412,10 @@ static void copy_parameter_value(const nmo_engine_t *engine,
                                  size_t source_size,
                                  void *user)
 {
-    (void)engine;
     parameter_copy_log_t *log = user;
-    ASSERT_TRUE(destination != 0 && destination != source);
-    ASSERT_EQ(log->source, source);
+    ASSERT_TRUE(destination != source);
+    ASSERT_TRUE(source != 0);
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(engine, source));
     ASSERT_EQ(sizeof(int32_t), destination_size);
     ASSERT_EQ(sizeof(int32_t), source_size);
     *(int32_t *)destination_value = *(const int32_t *)source_value + 1;
@@ -1488,6 +1488,17 @@ TEST(engine_copy, custom_parameter_copy_runs_for_output_writes_and_dataarray_sep
         ASSERT_EQ(42, *(const int32_t *)cell.data);
     }
 
+    nmo_object_id_t array_copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &array, 1, false, &array_copy));
+    ASSERT_TRUE(array_copy != 0 && array_copy != array);
+    ASSERT_EQ(5u, log.copies);
+    ASSERT_EQ(0, memcmp("KKKCCCKK", log.events, 8));
+    for (int32_t row = 0; row < 2; row++) {
+        nmo_engine_cell_t cell;
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array_copy, row, 0, &cell));
+        ASSERT_EQ(sizeof(int32_t), cell.size);
+        ASSERT_EQ(43, *(const int32_t *)cell.data);
+    }
     fixture_end(&f);
 }
 

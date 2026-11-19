@@ -56,7 +56,8 @@ nmo_status_t eng_load_arrays(nmo_engine_t *engine, const eng_range_t *range);
 void eng_free_arrays(nmo_engine_t *engine);
 eng_array_t *eng_find_array(const nmo_engine_t *engine, nmo_object_id_t id);
 nmo_status_t eng_add_array(nmo_engine_t *engine, nmo_object_id_t id);
-bool eng_array_clone(const nmo_engine_t *engine, eng_array_t *dest, const eng_array_t *source);
+bool eng_array_clone(nmo_engine_t *engine, eng_array_t *dest, const eng_array_t *source,
+                     bool copy_parameters);
 void eng_install_array_copy(nmo_engine_t *engine, nmo_object_id_t to, eng_array_t *copy);
 nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *module,
                                    nmo_object_id_t id, const nmo_dataarray_state_t *state,

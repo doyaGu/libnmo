@@ -638,7 +638,7 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
     memset(out, 0, sizeof(*out));
     eng_ic_t *ic = out;
     ic->id = id;
-    ic->has_array = array != NULL && eng_array_clone(engine, &ic->array, array);
+    ic->has_array = array != NULL && eng_array_clone(engine, &ic->array, array, false);
     if (array != NULL && !ic->has_array) return false;
     ic->has_matrix = has_matrix;
     ic->has_parent = has_matrix;
@@ -731,7 +731,7 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
     eng_array_t *array = ic->has_array ? eng_find_array(engine, id) : NULL;
     eng_array_t copy;
     memset(&copy, 0, sizeof(copy));
-    if (array != NULL && eng_array_clone(engine, &copy, &ic->array)) {
+    if (array != NULL && eng_array_clone(engine, &copy, &ic->array, false)) {
         if (eng_retire_array(engine, array)) {
             copy.id = array->id;
             *array = copy;

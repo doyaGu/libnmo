@@ -930,7 +930,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
             }
             memset(arrays, 0, n * sizeof(*arrays));
         }
-        if (!eng_array_clone(engine, &arrays[i], array)) {
+        if (!eng_array_clone(engine, &arrays[i], array, true)) {
             status = NMO_ERR_NOMEM;
             goto done;
         }
