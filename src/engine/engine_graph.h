@@ -40,6 +40,7 @@ typedef struct eng_param {
     nmo_object_id_t myself_of;  /* a "myself" local: the behavior whose owner it holds */
     bool myself;
     bool setting;              /* CK_PARAMETEROUT_SETTINGS on a local */
+    bool array_value;          /* owned by a DataArray cell */
     bool delete_notified;
     uint32_t first_destination; /* output: the parameters it writes, in engine->indexes */
     uint32_t destination_count;

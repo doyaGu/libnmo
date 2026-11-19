@@ -1016,14 +1016,88 @@ typedef struct projected_value {
     uint32_t tag;
 } projected_value_t;
 
+typedef struct delete_queue_allocator {
+    nmo_allocator_t system;
+    bool armed;
+    unsigned allocations_before_failure;
+    unsigned failures;
+} delete_queue_allocator_t;
+
+static void *allocate_for_delete_test(void *user, size_t size, size_t alignment)
+{
+    delete_queue_allocator_t *allocator = user;
+    if (allocator->armed) {
+        if (allocator->allocations_before_failure == 0) {
+            allocator->failures++;
+            return NULL;
+        }
+        allocator->allocations_before_failure--;
+    }
+    return nmo_alloc(&allocator->system, size, alignment);
+}
+
+static void free_for_delete_test(void *user, void *ptr)
+{
+    delete_queue_allocator_t *allocator = user;
+    nmo_free(&allocator->system, ptr);
+}
+
+typedef struct shortcut_delete_log {
+    nmo_object_id_t array;
+    nmo_object_id_t source;
+    nmo_object_id_t temporary;
+    unsigned deleted_source;
+    unsigned deleted_temporary;
+    unsigned checked_replacements;
+    unsigned checked_temporary;
+    bool source_was_still_shared;
+} shortcut_delete_log_t;
+
+static void log_shortcut_delete(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                                 void *data, size_t size, void *user)
+{
+    (void)data;
+    (void)size;
+    shortcut_delete_log_t *log = user;
+    if (parameter == log->source) {
+        log->deleted_source++;
+        log->source_was_still_shared =
+            nmo_engine_array_cell_parameter(engine, log->array, 0, 0) == log->source;
+    } else if (parameter == log->temporary) {
+        log->deleted_temporary++;
+    }
+}
+
+static void log_shortcut_check(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                                void *data, size_t size, void *user)
+{
+    (void)data;
+    (void)size;
+    shortcut_delete_log_t *log = user;
+    if (parameter == 0 || nmo_engine_object_class(engine, log->source) != 0) return;
+    if (parameter == log->temporary) {
+        log->checked_temporary++;
+    } else if (parameter == nmo_engine_array_cell_parameter(engine, log->array, 0, 0) ||
+               parameter == nmo_engine_array_cell_parameter(engine, log->array, 1, 0)) {
+        log->checked_replacements++;
+    }
+}
+
 TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cells)
 {
+    delete_queue_allocator_t heap = {.system = nmo_allocator_default()};
+    const nmo_allocator_t allocator = {.alloc = allocate_for_delete_test, .free = free_for_delete_test,
+                                       .user_data = &heap};
     engine_fixture_t f;
-    fixture_begin(&f);
+    fixture_begin_document_with_allocator(&f, &allocator);
+    f.script_id = fixture_add_script(&f, "Shortcuts", &f.script_in);
+    ASSERT_TRUE(f.script_id != 0);
+    fixture_begin_edit(&f);
     nmo_object_id_t other = fixture_create(&f, NMO_CID_GROUP, "Other Attribute Holder");
     nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Shortcuts");
     nmo_object_id_t parameter = fixture_create(&f, NMO_CID_PARAMETEROUT, "External Value");
-    ASSERT_TRUE(other != 0 && array != 0 && parameter != 0);
+    nmo_object_id_t normal = fixture_create(&f, NMO_CID_GROUP, "Normal Deletion");
+    ASSERT_TRUE(other != 0 && array != 0 && parameter != 0 && normal != 0);
     nmo_parameterout_state_t *p = fixture_state(&f, parameter);
     p->base.type_guid = CKPGUID_INT;
 
@@ -1061,6 +1135,10 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
     }
 
     fixture_commit(&f, NULL);
+    shortcut_delete_log_t log = {.array = array, .source = parameter};
+    const nmo_engine_param_delete_hooks_t hooks = {.type = CKPGUID_INT, .delete_value = log_shortcut_delete,
+        .check_references = log_shortcut_check, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
     int32_t value = 17;
     nmo_engine_cell_t cell = {.type = CKARRAYTYPE_PARAMETER, .data = &value, .size = sizeof(value)};
@@ -1087,10 +1165,33 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
 
     ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, array, 2));
     ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, parameter));
+    /* The first two allocations gather the dependency set. Fail in each
+     * of the subsequent two cell copies, including a partially prepared split. */
+    for (unsigned allocation = 2; allocation < 4; allocation++) {
+        heap.allocations_before_failure = allocation;
+        heap.armed = true;
+        bool removed = nmo_engine_object_remove_attribute(f.engine, f.owner_id, type);
+        heap.armed = false;
+        ASSERT_FALSE(removed);
+        ASSERT_TRUE(nmo_engine_object_has_attribute(f.engine, f.owner_id, type));
+        ASSERT_EQ(parameter, nmo_engine_array_cell_parameter(f.engine, array, 0, 0));
+        ASSERT_EQ(parameter, nmo_engine_array_cell_parameter(f.engine, array, 1, 0));
+        ASSERT_EQ(0u, log.deleted_source);
+        ASSERT_EQ(0u, log.checked_replacements);
+    }
+    ASSERT_EQ(2u, heap.failures);
     ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, f.owner_id, type));
+    ASSERT_EQ(1u, log.deleted_source);
+    ASSERT_TRUE(log.source_was_still_shared);
+    ASSERT_EQ(2u, log.checked_replacements);
     ASSERT_EQ(0, nmo_engine_object_class(f.engine, parameter));
     ASSERT_TRUE(nmo_engine_object_has_attribute(f.engine, other, type));
     ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_object_attribute_value(f.engine, other, type, &bytes, NULL, NULL));
+    nmo_object_id_t first_cell = nmo_engine_array_cell_parameter(f.engine, array, 0, 0);
+    nmo_object_id_t second_cell = nmo_engine_array_cell_parameter(f.engine, array, 1, 0);
+    ASSERT_TRUE(first_cell != 0 && second_cell != 0 && first_cell != second_cell);
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, first_cell));
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, second_cell));
     nmo_engine_cell_t found;
     ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 0, &found));
     ASSERT_EQ(17, *(const int32_t *)found.data);
@@ -1098,6 +1199,22 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
     ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 0, &cell));
     ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 1, 0, &found));
     ASSERT_EQ(17, *(const int32_t *)found.data);
+    log.temporary = first_cell;
+    f.engine->dynamic.defer = true;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, array, 0));
+    ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, &normal, 1, NULL));
+    f.engine->dynamic.defer = false;
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, first_cell));
+    ASSERT_EQ(0u, log.deleted_temporary);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, log.checked_temporary);
+    ASSERT_EQ(1u, log.deleted_temporary);
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, first_cell));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_param_value(f.engine, first_cell, &bytes, NULL, NULL));
+    ASSERT_EQ(second_cell, nmo_engine_array_cell_parameter(f.engine, array, 0, 0));
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, second_cell));
+    ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, &array, 1, NULL));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, second_cell));
     fixture_end(&f);
 }
 
@@ -1110,32 +1227,6 @@ typedef struct projected_hook_log {
     bool observed_deferred;
     bool mixed_delete_observed_check;
 } projected_hook_log_t;
-
-typedef struct delete_queue_allocator {
-    nmo_allocator_t system;
-    bool armed;
-    unsigned allocations_before_failure;
-    unsigned failures;
-} delete_queue_allocator_t;
-
-static void *allocate_for_delete_test(void *user, size_t size, size_t alignment)
-{
-    delete_queue_allocator_t *allocator = user;
-    if (allocator->armed) {
-        if (allocator->allocations_before_failure == 0) {
-            allocator->failures++;
-            return NULL;
-        }
-        allocator->allocations_before_failure--;
-    }
-    return nmo_alloc(&allocator->system, size, alignment);
-}
-
-static void free_for_delete_test(void *user, void *ptr)
-{
-    delete_queue_allocator_t *allocator = user;
-    nmo_free(&allocator->system, ptr);
-}
 
 typedef struct collected_delete_log {
     nmo_object_id_t first;

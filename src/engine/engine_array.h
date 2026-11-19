@@ -12,6 +12,7 @@
 typedef struct eng_range eng_range_t;
 typedef struct eng_module eng_module_t;
 typedef struct nmo_dataarray_state nmo_dataarray_state_t;
+typedef struct eng_array_shortcut_copy eng_array_shortcut_copy_t;
 
 /* A CKDataArray cell: INT, FLOAT and OBJECT hold 32 bits, STRING text, PARAMETER bytes. */
 typedef struct eng_cell {
@@ -19,7 +20,8 @@ typedef struct eng_cell {
     char *text;     /* STRING; NULL for no string */
     uint8_t *data;  /* PARAMETER */
     uint32_t size;
-    nmo_object_id_t parameter; /* a shared parameter object */
+    nmo_object_id_t parameter; /* a parameter object */
+    bool owns_parameter;
     nmo_guid_t param_type; /* actual type of an owned inline parameter */
 } eng_cell_t;
 
@@ -59,6 +61,7 @@ nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *modu
                                    nmo_object_id_t id, const nmo_dataarray_state_t *state,
                                    eng_array_t *array);
 bool eng_retire_array(nmo_engine_t *engine, eng_array_t *array);
+void eng_retire_array_in_batch(nmo_engine_t *engine, eng_array_t *array);
 void eng_notify_array_deletions(nmo_engine_t *engine);
 void eng_array_release(eng_array_t *array);
 nmo_status_t eng_load_groups(nmo_engine_t *engine, const eng_range_t *range);
@@ -92,7 +95,9 @@ void eng_array_create_group(nmo_engine_t *engine, nmo_object_id_t array_id, int3
 /* Deleting an object: groups drop it and object cells that held it hold none */
 void eng_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_prune_deleted_array_refs(nmo_engine_t *engine);
-void eng_preserve_array_shortcuts(nmo_engine_t *engine, const eng_map_t *deleting);
+nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *deleting,
+                                         size_t retirements, eng_array_shortcut_copy_t **out);
+void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *copies);
 void eng_retire_array_parameter_type(nmo_engine_t *engine, nmo_guid_t type);
 size_t eng_type_size(const nmo_engine_t *engine, nmo_guid_t type);
 

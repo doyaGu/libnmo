@@ -20,6 +20,7 @@ eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param)
         }
         param = &engine->params.data[param->source];
     }
+    if (param != NULL && param->array_value && eng_map_get(&engine->destroyed, param->id) >= 0) return NULL;
     return param;
 }
 
@@ -200,7 +201,8 @@ void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t
 {
     if (eng_defer_parameter_retirement(engine, type, temporary)) {
         size_t index = engine->dynamic.retired_values.count++;
-        engine->dynamic.retired_values.data[index] = (eng_retired_parameter_value_t){type, data, size, temporary};
+        engine->dynamic.retired_values.data[index] = (eng_retired_parameter_value_t){
+            .type = type, .data = data, .size = size, .temporary = temporary};
         return;
     }
     eng_notify_value_delete(engine, type, data, size);

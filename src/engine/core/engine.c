@@ -578,6 +578,7 @@ nmo_status_t nmo_engine_set_param_value(nmo_engine_t *engine,
         return NMO_ERR_NOT_FOUND;
     }
     eng_param_t *param = &engine->params.data[index];
+    if (param->array_value && eng_map_get(&engine->destroyed, param_id) >= 0) return NMO_ERR_NOT_FOUND;
     if (param->kind == ENG_PARAM_INPUT) {
         return NMO_ERR_INVALID_ARGUMENT;
     }

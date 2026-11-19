@@ -97,6 +97,7 @@ typedef struct eng_retired_parameter_value {
     uint8_t *data;
     size_t size;
     bool temporary;
+    nmo_object_id_t parameter;
 } eng_retired_parameter_value_t;
 
 /* CKObjectManager's dynamic objects and deferred deletions */

@@ -595,6 +595,10 @@ NMO_API nmo_status_t nmo_engine_array_get_cell(const nmo_engine_t *engine,
                                                int32_t row,
                                                int32_t column,
                                                nmo_engine_cell_t *out_cell);
+/** The live parameter object a cell references, or 0 for a cell without an object. */
+NMO_API nmo_object_id_t nmo_engine_array_cell_parameter(const nmo_engine_t *engine,
+                                                        nmo_object_id_t array_id,
+                                                        int32_t row, int32_t column);
 /** Store the part of `cell` the column's type uses (value, text or data). */
 NMO_API nmo_status_t nmo_engine_array_set_cell(nmo_engine_t *engine,
                                                nmo_object_id_t array_id,

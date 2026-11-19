@@ -393,6 +393,13 @@ static void prepare_group(copy_set_t *set, nmo_object_id_t id)
 static void prepare_array(copy_set_t *set, nmo_object_id_t id)
 {
     nmo_engine_t *engine = set->engine;
+    const eng_array_t *array = eng_find_array(engine, id);
+    if (set->deleting && array != NULL) {
+        size_t count = array->row_count * array->column_count;
+        for (size_t i = 0; i < count; i++) {
+            if (array->cells[i].owns_parameter) prepare(set, array->cells[i].parameter);
+        }
+    }
     uint32_t mask = class_dependencies(set->deps, NMO_CID_DATAARRAY);
     if ((mask & 2u) == 0 || (mask & 1u) == 0) {
         return;
@@ -1136,8 +1143,12 @@ static void destroy_retired_values(nmo_engine_t *engine, eng_retired_parameter_v
     for (size_t i = 0; i < count; i++) {
         const eng_retired_parameter_value_t *value = &values[i];
         if (value->temporary != temporary) continue;
-        eng_notify_value_delete(engine, value->type, value->data, value->size);
-        free(value->data);
+        if (value->parameter != 0) {
+            eng_destroy_object_now(engine, value->parameter);
+        } else {
+            eng_notify_value_delete(engine, value->type, value->data, value->size);
+            free(value->data);
+        }
     }
 }
 
@@ -1150,15 +1161,28 @@ void eng_finish_parameter_storage_deletions(nmo_engine_t *engine)
     nmo_free(engine->deletion_allocator, values);
 }
 
-static nmo_status_t prepare_deletions(copy_set_t *set)
+static nmo_status_t prepare_deletions(copy_set_t *set, bool flush_retired,
+                                      eng_array_shortcut_copy_t **shortcuts)
 {
     if (set->status != NMO_OK) return set->status;
-    return eng_map_reserve(&set->engine->destroyed, set->ids.count) ? NMO_OK : NMO_ERR_NOMEM;
+    const eng_dynamic_t *dynamic = &set->engine->dynamic;
+    size_t retirements = set->ids.count;
+    for (size_t i = 0; flush_retired && i < dynamic->retired_values.count; i++) {
+        if (dynamic->retired_values.data[i].parameter != 0) retirements++;
+    }
+    return eng_prepare_array_shortcuts(set->engine, &set->index, retirements, shortcuts);
 }
 
-static void finish_deletions(copy_set_t *set)
+static void finish_deletions(copy_set_t *set, eng_array_shortcut_copy_t *shortcuts,
+                              bool flush_retired, bool check_attributes)
 {
     nmo_engine_t *engine = set->engine;
+    size_t value_count = 0;
+    eng_retired_parameter_value_t *values = flush_retired ? take_retired_values(engine, &value_count) : NULL;
+    if (flush_retired) {
+        check_attributes = engine->dynamic.removed_attribute_parameter;
+        engine->dynamic.removed_attribute_parameter = false;
+    }
     /* CKBehavior::PrepareDependencies sends DETACH without honoring a veto.
      * Every object in the batch is still live during these notifications. */
     engine->dynamic.preparing_delete = true;
@@ -1168,29 +1192,28 @@ static void finish_deletions(copy_set_t *set)
             eng_block_callback(engine, index, NMO_ENGINE_MSG_DETACH);
         }
     }
-    size_t value_count;
-    eng_retired_parameter_value_t *values = take_retired_values(engine, &value_count);
-    eng_preserve_array_shortcuts(engine, &set->index);
     destroy_retired_values(engine, values, value_count, false);
     for (size_t i = 0; i < set->ids.count; ++i) {
+        eng_notify_parameter_delete(engine, set->ids.data[i]);
+    }
+    eng_apply_array_shortcuts(engine, shortcuts);
+    for (size_t i = 0; i < set->ids.count; ++i) {
         nmo_object_id_t id = set->ids.data[i];
-        eng_notify_parameter_delete(engine, id);
         eng_retire_object_attributes(engine, id);
         eng_array_t *array = eng_find_array(engine, id);
-        if (array != NULL) eng_retire_array(engine, array);
+        if (array != NULL) eng_retire_array_in_batch(engine, array);
     }
     for (size_t i = 0; i < set->ids.count; ++i) {
         eng_destroy_object_now(engine, set->ids.data[i]);
     }
-    if (set->ids.count != 0 || engine->dynamic.removed_attribute_parameter) {
-        engine->dynamic.removed_attribute_parameter = false;
+    if (set->ids.count != 0 || check_attributes) {
         eng_prune_deleted_parameter_refs(engine);
         eng_prune_deleted_array_refs(engine);
         /* The object manager flushes notifying deletions before its temporary
          * bucket. Detached DataArray parameters still take part in the checks. */
         for (size_t i = 0; i < value_count; i++) {
             const eng_retired_parameter_value_t *value = &values[i];
-            if (!value->temporary) continue;
+            if (!value->temporary || value->parameter != 0) continue;
             const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, value->type);
             eng_check_parameter_value(engine, 0, value->type, type, value->data, value->size);
         }
@@ -1202,10 +1225,11 @@ static void finish_deletions(copy_set_t *set)
 
 void eng_check_after_attribute_deletion(nmo_engine_t *engine)
 {
-    engine->dynamic.removed_attribute_parameter = true;
-    if (!engine->dynamic.defer && !engine->dynamic.preparing_delete && engine->owner_change_depth == 0) {
+    if (eng_should_defer_deletion(engine)) {
+        engine->dynamic.removed_attribute_parameter = true;
+    } else {
         copy_set_t set = {.engine = engine, .deleting = true};
-        finish_deletions(&set);
+        finish_deletions(&set, NULL, false, true);
     }
 }
 
@@ -1253,8 +1277,9 @@ nmo_status_t eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *id
     }
     copy_set_t set = {.engine = engine, .deleting = true};
     collect_deletions(&set, ids, count, deps);
-    nmo_status_t status = prepare_deletions(&set);
-    if (status == NMO_OK) finish_deletions(&set);
+    eng_array_shortcut_copy_t *shortcuts;
+    nmo_status_t status = prepare_deletions(&set, false, &shortcuts);
+    if (status == NMO_OK) finish_deletions(&set, shortcuts, false, false);
     release_copy_set(&set);
     return status;
 }
@@ -1275,7 +1300,8 @@ nmo_status_t eng_finish_deferred_deletions(nmo_engine_t *engine)
     for (eng_delete_request_t *entry = request; entry != NULL; entry = entry->next) {
         collect_deletions(&set, entry->ids, entry->count, entry->deps);
     }
-    nmo_status_t status = prepare_deletions(&set);
+    eng_array_shortcut_copy_t *shortcuts;
+    nmo_status_t status = prepare_deletions(&set, true, &shortcuts);
     if (status != NMO_OK) {
         release_copy_set(&set);
         return status;
@@ -1286,7 +1312,7 @@ nmo_status_t eng_finish_deferred_deletions(nmo_engine_t *engine)
         free_delete_request(engine, request);
         request = next;
     }
-    finish_deletions(&set);
+    finish_deletions(&set, shortcuts, true, false);
     release_copy_set(&set);
     return NMO_OK;
 }
