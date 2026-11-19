@@ -1227,7 +1227,8 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
 }
 
 typedef struct late_attach_failure {
-    nmo_object_id_t destination, nested_script, scene;
+    nmo_object_id_t destination, nested_script, scene, self;
+    nmo_object_id_t source_seen;
     size_t saved_count;
     unsigned rollbacks;
     bool fail_indexes, veto, armed, nested_moved;
@@ -1237,7 +1238,17 @@ static int fail_after_nested_attach(nmo_engine_block_t *block, uint32_t message)
 {
     late_attach_failure_t *log = nmo_engine_block_user_data(block);
     nmo_engine_t *engine = block->engine;
-    if (nmo_engine_block_owner(block) != log->destination) return NMO_ENGINE_BR_OK;
+    if (nmo_engine_block_owner(block) != log->destination) {
+        if (message == NMO_ENGINE_MSG_DETACH) {
+            const void *value = NULL;
+            size_t size = 0;
+            if (nmo_engine_param_value(engine, log->self, &value, &size, NULL) == NMO_OK &&
+                size == sizeof(log->source_seen)) {
+                memcpy(&log->source_seen, value, size);
+            }
+        }
+        return NMO_ENGINE_BR_OK;
+    }
     if (message == NMO_ENGINE_MSG_ATTACH && !log->armed) {
         log->armed = true;
         log->nested_moved = eng_attach_script(engine, log->nested_script, log->destination);
@@ -1283,10 +1294,15 @@ TEST(engine_scene, late_attach_failures_restore_detached_tree_even_when_a_callba
         const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
         nmo_object_id_t child = fixture_block(&f, guid, "Nested migration observer");
         ASSERT_TRUE(child != 0);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, child, NMO_SCRIPT_EDIT_PARAM_THIS,
+                                                       NMO_GUID_NULL, "Child Myself", &log.self));
         fixture_commit(&f, NULL);
         nmo_engine_block_desc_t desc = {guid, "Nested migration observer", finish_function, fail_after_nested_attach, &log};
         ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+        int32_t self_index = eng_map_get(&f.engine->param_map, log.self);
+        ASSERT_TRUE(self_index >= 0);
+        ASSERT_TRUE(eng_param_resize(&f.engine->params.data[self_index], 0));
         bool moved = eng_attach_script(f.engine, script, log.destination);
         eng_scene_t *scene = eng_scene_by_id(f.engine, log.scene);
         if (log.fail_indexes) f.engine->indexes.count = log.saved_count;
@@ -1294,6 +1310,7 @@ TEST(engine_scene, late_attach_failures_restore_detached_tree_even_when_a_callba
 
         ASSERT_FALSE(moved);
         ASSERT_TRUE(log.armed && log.nested_moved);
+        ASSERT_EQ(old_owner, log.source_seen);
         ASSERT_EQ(1u, log.rollbacks);
         ASSERT_EQ(0u, f.engine->nodes.data[eng_map_get(&f.engine->node_map, script)].owner);
         ASSERT_EQ(0u, f.engine->nodes.data[eng_map_get(&f.engine->node_map, child)].owner);

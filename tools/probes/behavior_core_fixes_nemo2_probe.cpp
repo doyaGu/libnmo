@@ -34,13 +34,18 @@
 /* Fail exactly the selected heap allocation in this probe process. */
 static thread_local size_t fail_new_size;
 static thread_local bool fail_new_array;
+static thread_local unsigned fail_new_skip;
 static thread_local unsigned failed_new_calls;
 
 static void *probe_allocate(size_t size, bool array) {
     if (fail_new_size != 0 && size == fail_new_size && array == fail_new_array) {
-        fail_new_size = 0;
-        ++failed_new_calls;
-        throw std::bad_alloc();
+        if (fail_new_skip != 0) {
+            --fail_new_skip;
+        } else {
+            fail_new_size = 0;
+            ++failed_new_calls;
+            throw std::bad_alloc();
+        }
     }
     if (void *ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
     throw std::bad_alloc();
@@ -1652,6 +1657,7 @@ struct LateAttachFailure {
     CKBeObject *source, *destination;
     CKBehavior *nested;
     bool fail_array, veto;
+    unsigned snapshot_chunks_before_failure;
     bool nested_moved = false;
     unsigned compensations = 0;
 };
@@ -1663,6 +1669,7 @@ static CKERROR fail_after_native_nested_attach(const CKBehaviorContext &ctx) {
         state.nested_moved = state.source->RemoveScript(state.nested->GetID()) == state.nested &&
                              state.destination->AddScript(state.nested) == CK_OK;
         fail_new_array = state.fail_array;
+        fail_new_skip = state.snapshot_chunks_before_failure;
         fail_new_size = state.fail_array ? 4 * sizeof(CKObject *) : sizeof(CKStateChunk);
     } else if (ctx.CallbackMessage == CKM_BEHAVIORDETACH) {
         state.compensations++;
@@ -1673,7 +1680,8 @@ static CKERROR fail_after_native_nested_attach(const CKBehaviorContext &ctx) {
 
 static void migration_nested_callbacks_and_late_heap_failure(CKContext *c) {
     auto x = scene(c);
-    for (bool fail_array : {true, false}) {
+    for (unsigned mode = 0; mode < 6; mode++) {
+        bool fail_array = mode == 0;
         auto *target_scene = static_cast<CKScene *>(c->CreateObject(CKCID_SCENE));
         auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
         auto *source = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
@@ -1689,13 +1697,16 @@ static void migration_nested_callbacks_and_late_heap_failure(CKContext *c) {
             activity->CloseChunk();
             require(root->Load(activity, nullptr) == CK_OK, "capture initial conditions on attach");
             delete activity;
+            auto *local = root->CreateLocalParameter(const_cast<char *>("Saved integer"), CKPGUID_INT);
+            int value = 42;
+            require(local && local->SetValue(&value, sizeof(value)) == CK_OK, "graph local to snapshot");
         }
         require(x.level->AddScene(target_scene) == CK_OK, "target scene");
         target_scene->AddObject(destination);
         require((!fail_array || destination->AddScript(existing) == CK_OK) && source->AddScript(nested) == CK_OK &&
                 root->AddSubBehavior(child) == CK_OK && x.owner->AddScript(root) == CK_OK,
                 "source and destination lists");
-        LateAttachFailure state{source, destination, nested, fail_array, true};
+        LateAttachFailure state{source, destination, nested, fail_array, true, fail_array ? 0 : mode - 1};
         auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Nested allocation failure"));
         prototype->SetFunction(nop);
         prototype->SetBehaviorCallbackFct(fail_after_native_nested_attach, CKCB_BEHAVIORATTACH | CKCB_BEHAVIORDETACH, &state);
@@ -1708,6 +1719,7 @@ static void migration_nested_callbacks_and_late_heap_failure(CKContext *c) {
         catch (const std::bad_alloc &) { caught = true; }
         fail_new_size = 0;
         fail_new_array = false;
+        fail_new_skip = 0;
         require(caught && failed_new_calls == before + 1 && state.nested_moved &&
                 nested->GetOwner() == destination && nested->IsInScene(target_scene) &&
                 root->GetOwner() == destination && state.compensations == 0,
@@ -1715,6 +1727,7 @@ static void migration_nested_callbacks_and_late_heap_failure(CKContext *c) {
         require(bool(root->IsInScene(target_scene)) == !fail_array && destination->GetScriptCount() == 2,
                 "array failure and scene snapshot failure publish different state");
         if (!fail_array) {
+            require(!target_scene->GetObjectInitialValue(root), "interrupted snapshot did not publish its value");
             require(destination->RemoveScript(root->GetID()) == nullptr && state.compensations == 1 &&
                     root->IsInScene(target_scene), "explicit cleanup honors the callback veto");
         }

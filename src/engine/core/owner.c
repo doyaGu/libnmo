@@ -6,18 +6,35 @@
 #include "type/nmo_type_query.h"
 #include <string.h>
 
-void eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t owner)
+bool eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t owner)
 {
     const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(
         engine->types, eng_object_class(engine, owner));
     if (type == NULL) {
         type = nmo_type_registry_find_by_guid(engine->types, CKPGUID_BEOBJECT);
     }
-    if (!eng_param_resize(param, sizeof(uint32_t))) return;
+    if (!eng_param_resize(param, sizeof(owner))) return false;
     param->type = type != NULL ? type->guid : CKPGUID_BEOBJECT;
     param->type_desc = type;
-    uint32_t value = owner;
-    memcpy(param->data, &value, sizeof(value));
+    memcpy(param->data, &owner, sizeof(owner));
+    return true;
+}
+
+/* Ownership callbacks and their compensation need the same object ID storage. */
+static bool prepare_tree_myself(nmo_engine_t *engine, int32_t index)
+{
+    const eng_node_t *node = &engine->nodes.data[index];
+    for (uint32_t i = 0; i < node->local_count; i++) {
+        int32_t local = *eng_index(engine, node->first_local + i);
+        if (local < 0) continue;
+        eng_param_t *param = &engine->params.data[local];
+        if (param->myself && param->size != sizeof(nmo_object_id_t) &&
+            !eng_set_myself(engine, param, node->owner)) return false;
+    }
+    for (uint32_t i = 0; i < node->child_count; i++) {
+        if (!prepare_tree_myself(engine, *eng_index(engine, node->first_child + i))) return false;
+    }
+    return true;
 }
 
 void eng_update_myself(nmo_engine_t *engine, int32_t index)
@@ -207,7 +224,7 @@ static int32_t begin_owner_change(nmo_engine_t *engine, int32_t node)
 {
     if (node < 0) return -1;
     while (engine->nodes.data[node].parent >= 0) node = engine->nodes.data[node].parent;
-    if (engine->nodes.data[node].changing_owner) return -1;
+    if (engine->nodes.data[node].changing_owner || !prepare_tree_myself(engine, node)) return -1;
     engine->nodes.data[node].changing_owner = true;
     engine->owner_change_depth++;
     return node;
