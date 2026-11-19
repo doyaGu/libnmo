@@ -1024,13 +1024,19 @@ TEST(engine_scene, migration_finishes_detach_before_new_owner_callbacks)
 typedef struct nested_migration {
     nmo_object_id_t main_script, main_owner, destination, other_script, other_destination, victim;
     unsigned detaches;
-    bool same_rejected, other_moved, deletion_deferred;
+    bool same_rejected, attach_rejected, other_moved, deletion_deferred;
 } nested_migration_t;
 
 static int reenter_migration(nmo_engine_block_t *block, uint32_t message)
 {
-    if (message != NMO_ENGINE_MSG_DETACH) return NMO_ENGINE_BR_OK;
     nested_migration_t *log = nmo_engine_block_user_data(block);
+    if (message == NMO_ENGINE_MSG_ATTACH) {
+        if (nmo_engine_block_owner(block) == log->destination) {
+            log->attach_rejected = !eng_add_script(block->engine, log->main_script, log->destination);
+        }
+        return NMO_ENGINE_BR_OK;
+    }
+    if (message != NMO_ENGINE_MSG_DETACH) return NMO_ENGINE_BR_OK;
     if (log->detaches++ != 0) return NMO_ENGINE_BR_OK;
     nmo_engine_t *engine = block->engine;
     log->same_rejected = !eng_remove_script(engine, log->main_owner, log->main_script) &&
@@ -1089,9 +1095,11 @@ TEST(engine_scene, migration_reserves_script_storage_and_guards_nested_ownership
     ASSERT_EQ(log.main_owner, f.engine->nodes.data[main].owner);
 
     ASSERT_TRUE(eng_attach_script(f.engine, log.main_script, log.destination));
-    ASSERT_TRUE(log.same_rejected && log.other_moved && log.deletion_deferred);
+    ASSERT_TRUE(log.same_rejected && log.attach_rejected && log.other_moved && log.deletion_deferred);
     ASSERT_EQ(1u, log.detaches);
     ASSERT_EQ(log.destination, f.engine->nodes.data[main].owner);
+    int32_t destination = eng_map_get(&f.engine->object_map, log.destination);
+    ASSERT_EQ(1u, f.engine->objects.data[destination].script_count);
     ASSERT_TRUE(eng_scene_contains(scene, log.main_script));
     int32_t other = eng_map_get(&f.engine->node_map, log.other_script);
     ASSERT_EQ(log.other_destination, f.engine->nodes.data[other].owner);

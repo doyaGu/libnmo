@@ -15,12 +15,31 @@
 #include "SdlInputManager.h"
 #endif
 #include <cstdio>
+#include <cstdlib>
 #include <chrono>
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <vector>
+
+/* Fail exactly the selected heap allocation in this probe process. */
+static thread_local size_t fail_new_size;
+static thread_local unsigned failed_new_calls;
+
+void *operator new(size_t size) {
+    if (fail_new_size != 0 && size == fail_new_size) {
+        fail_new_size = 0;
+        ++failed_new_calls;
+        throw std::bad_alloc();
+    }
+    if (void *ptr = std::malloc(size == 0 ? 1 : size)) return ptr;
+    throw std::bad_alloc();
+}
+
+void operator delete(void *ptr) noexcept { std::free(ptr); }
+void operator delete(void *ptr, size_t) noexcept { std::free(ptr); }
 
 extern void SetProcessorSpecific_FunctionsPtr();
 static std::map<CK_ID, unsigned> calls;
@@ -1296,6 +1315,62 @@ static void disjoint_migration_reentry(CKContext *c) {
             destination->GetScriptCount() == 1 && nestedDestination->GetScriptCount() == 1,
             "reentry preserves both sets of ownership");
 }
+
+struct AttachReentry {
+    CKBeObject *destination;
+    CKBehavior *root;
+    bool fail_allocation;
+    unsigned calls = 0;
+    CKERROR nested = CKERR_INVALIDPARAMETER;
+};
+static CKERROR observe_reentrant_attach(const CKBehaviorContext &ctx) {
+    if (ctx.CallbackMessage != CKM_BEHAVIORATTACH) return CK_OK;
+    auto &state = *static_cast<AttachReentry *>(ctx.CallbackArg);
+    if (state.calls++ == 0) {
+        if (state.fail_allocation) fail_new_size = sizeof(XObjectPointerArray);
+        else state.nested = state.destination->AddScript(state.root);
+    }
+    return CK_OK;
+}
+
+static void migration_alloc_failure_and_same_tree_reentry(CKContext *c) {
+    auto x = scene(c);
+    for (bool fail : {false, true}) {
+        auto *destination = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
+        auto *root = graph(c), *child = block(c);
+        root->SetType(CKBEHAVIORTYPE_SCRIPT);
+        require(root->AddSubBehavior(child) == CK_OK && x.owner->AddScript(root) == CK_OK, "owned tree");
+        AttachReentry state{destination, root, fail};
+        auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Reentrant Attach"));
+        prototype->SetFunction(nop);
+        prototype->SetBehaviorCallbackFct(observe_reentrant_attach, CKCB_BEHAVIORATTACH, &state);
+        require(child->InitFctPtrFromPrototype(prototype) == CK_OK, "attach observer");
+        delete prototype;
+        require(x.owner->RemoveScript(root->GetID()) == root, "detach original owner");
+        unsigned before = failed_new_calls;
+        bool threw = false;
+        CKERROR status = CKERR_INVALIDPARAMETER;
+        try {
+            status = destination->AddScript(root);
+        } catch (const std::bad_alloc &) {
+            threw = true;
+        }
+        fail_new_size = 0;
+        child->SetCallbackFunction(nullptr);
+        require(state.calls == 1 && root->GetOwner() == destination && x.owner->GetScriptCount() == 0,
+                "owner is published before script list allocation");
+        if (fail) {
+            require(threw && failed_new_calls == before + 1 && destination->GetScriptCount() == 0,
+                    "native heap failure leaves assigned owner with an empty script list");
+            require(destination->AddScript(root) == CK_OK && destination->GetScriptCount() == 1,
+                    "retry completes the native script list");
+        } else {
+            require(!threw && status == CK_OK && state.nested == CK_OK && destination->GetScriptCount() == 2 &&
+                    destination->GetScript(0) == root && destination->GetScript(1) == root,
+                    "native same-tree reentry publishes the same script twice");
+        }
+    }
+}
 struct DeleteLog { unsigned calls = 0; bool live = false; };
 static CKERROR observe_delete_detach(const CKBehaviorContext &ctx) {
     auto *log = static_cast<DeleteLog *>(ctx.CallbackArg);
@@ -1553,6 +1628,7 @@ int main() {
         {"independent_scene_transfer", independent_scene_transfer},
         {"migration_callbacks", migration_callbacks},
         {"disjoint_migration_reentry", disjoint_migration_reentry},
+        {"migration_alloc_failure_and_same_tree_reentry", migration_alloc_failure_and_same_tree_reentry},
         {"secondary_scene_launch", secondary_scene_launch},
         {"saved_current_scene", saved_current_scene},
         {"manager_lifecycle", manager_lifecycle},
