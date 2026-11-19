@@ -7,6 +7,7 @@
 #ifndef NMO_ENGINE_BASE_H
 #define NMO_ENGINE_BASE_H
 
+#include "core/nmo_allocator.h"
 #include "engine/nmo_engine.h"
 #include "engine/nmo_engine_block.h"
 
@@ -37,9 +38,12 @@ typedef struct eng_map {
     eng_map_slot_t *slots;
     size_t capacity;
     size_t count;
+    nmo_allocator_t *allocator;
 } eng_map_t;
 
 int32_t eng_map_get(const eng_map_t *map, nmo_object_id_t key);
+bool eng_map_reserve(eng_map_t *map, size_t additional);
+void eng_map_release(eng_map_t *map);
 bool eng_map_put(eng_map_t *map, nmo_object_id_t key, int32_t value);
 
 /* A new heap string from a printf format, sized exactly; NULL when out of memory */

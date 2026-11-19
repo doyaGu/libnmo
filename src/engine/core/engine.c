@@ -63,11 +63,50 @@ int32_t eng_map_get(const eng_map_t *map, nmo_object_id_t key)
     }
 }
 
+void eng_map_release(eng_map_t *map)
+{
+    if (map->allocator != NULL) {
+        nmo_free(map->allocator, map->slots);
+    } else {
+        free(map->slots);
+    }
+    map->slots = NULL;
+    map->count = map->capacity = 0;
+}
+
+bool eng_map_reserve(eng_map_t *map, size_t additional)
+{
+    if (additional > SIZE_MAX / 2u - map->count) return false;
+    size_t needed = (map->count + additional) * 2u;
+    if (needed <= map->capacity) return true;
+    size_t capacity = map->capacity != 0 ? map->capacity : 64u;
+    while (capacity < needed) {
+        if (capacity > SIZE_MAX / 2u) return false;
+        capacity *= 2u;
+    }
+    if (capacity > SIZE_MAX / sizeof(*map->slots)) return false;
+    eng_map_slot_t *slots = map->allocator != NULL
+        ? nmo_alloc(map->allocator, capacity * sizeof(*slots), _Alignof(eng_map_slot_t))
+        : calloc(capacity, sizeof(*slots));
+    if (slots == NULL) return false;
+    if (map->allocator != NULL) memset(slots, 0, capacity * sizeof(*slots));
+    for (size_t i = 0; i < map->capacity; i++) {
+        if (map->slots[i].key == 0) continue;
+        size_t j = eng_map_hash(map->slots[i].key, capacity);
+        while (slots[j].key != 0) j = (j + 1u) & (capacity - 1u);
+        slots[j] = map->slots[i];
+    }
+    size_t count = map->count;
+    eng_map_release(map);
+    map->slots = slots;
+    map->capacity = capacity;
+    map->count = count;
+    return true;
+}
+
 bool eng_map_put(eng_map_t *map, nmo_object_id_t key, int32_t value)
 {
-    if (key == 0) {
-        return true;
-    }
+    if (key == 0) return true;
     if (map->capacity != 0) {
         size_t i = eng_map_hash(key, map->capacity);
         while (map->slots[i].key != 0) {
@@ -78,26 +117,7 @@ bool eng_map_put(eng_map_t *map, nmo_object_id_t key, int32_t value)
             i = (i + 1u) & (map->capacity - 1u);
         }
     }
-    if ((map->count + 1u) * 2u > map->capacity) {
-        size_t capacity = map->capacity ? map->capacity * 2u : 64u;
-        eng_map_slot_t *slots = (eng_map_slot_t *)calloc(capacity, sizeof(*slots));
-        if (slots == NULL) {
-            return false;
-        }
-        for (size_t i = 0; i < map->capacity; i++) {
-            if (map->slots[i].key == 0) {
-                continue;
-            }
-            size_t j = eng_map_hash(map->slots[i].key, capacity);
-            while (slots[j].key != 0) {
-                j = (j + 1u) & (capacity - 1u);
-            }
-            slots[j] = map->slots[i];
-        }
-        free(map->slots);
-        map->slots = slots;
-        map->capacity = capacity;
-    }
+    if (!eng_map_reserve(map, 1)) return false;
     size_t i = eng_map_hash(key, map->capacity);
     while (map->slots[i].key != 0 && map->slots[i].key != key) {
         i = (i + 1u) & (map->capacity - 1u);
@@ -210,6 +230,7 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
     engine->deletion_allocator = nmo_context_get_allocator(ctx);
+    engine->destroyed.allocator = engine->deletion_allocator;
     engine->type_retirement = (nmo_type_retirement_listener_t){
         .retiring = eng_retire_parameter_type, .user_data = engine,
     };
@@ -319,7 +340,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     free(engine->operation_map.slots);
     free(engine->object_map.slots);
     eng_free_scene_memberships(engine);
-    free(engine->destroyed.slots);
+    eng_map_release(&engine->destroyed);
     eng_free_render(engine);
     free(engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);

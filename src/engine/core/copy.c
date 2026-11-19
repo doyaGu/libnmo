@@ -160,7 +160,37 @@ typedef struct copy_set {
     const eng_module_t *current; /* the module of the object being prepared */
     ENG_VEC(nmo_object_id_t) ids; /* engine IDs, in the order they were added */
     eng_map_t index;
+    nmo_status_t status;
 } copy_set_t;
+
+static bool reserve_collected_id(copy_set_t *set)
+{
+    if (!set->deleting) {
+        return eng_vec_reserve((void **)&set->ids.data, &set->ids.capacity,
+                               set->ids.count + 1, sizeof(*set->ids.data));
+    }
+    if (set->ids.count < set->ids.capacity) return true;
+    if (set->ids.capacity > SIZE_MAX / sizeof(*set->ids.data) / 2u) return false;
+    size_t capacity = set->ids.capacity != 0 ? set->ids.capacity * 2u : 16u;
+    nmo_allocator_t *allocator = set->engine->deletion_allocator;
+    nmo_object_id_t *ids = nmo_alloc(allocator, capacity * sizeof(*ids), _Alignof(nmo_object_id_t));
+    if (ids == NULL) return false;
+    if (set->ids.count != 0) memcpy(ids, set->ids.data, set->ids.count * sizeof(*ids));
+    nmo_free(allocator, set->ids.data);
+    set->ids.data = ids;
+    set->ids.capacity = capacity;
+    return true;
+}
+
+static void release_copy_set(copy_set_t *set)
+{
+    if (set->deleting) {
+        nmo_free(set->engine->deletion_allocator, set->ids.data);
+    } else {
+        free(set->ids.data);
+    }
+    eng_map_release(&set->index);
+}
 
 static bool derives(const nmo_engine_t *engine, uint32_t class_id, uint32_t base)
 {
@@ -396,6 +426,7 @@ static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_
  */
 static void prepare(copy_set_t *set, nmo_object_id_t id)
 {
+    if (set->status != NMO_OK) return;
     nmo_engine_t *engine = set->engine;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
@@ -407,12 +438,13 @@ static void prepare(copy_set_t *set, nmo_object_id_t id)
         return;
     }
     nmo_object_t *object = nmo_object_repository_find_by_id(module->repo, local);
-    nmo_object_id_t *slot = NULL;
-    if (object == NULL || !ENG_VEC_PUSH(set->ids, slot) ||
-        !eng_map_put(&set->index, id, (int32_t)(set->ids.count - 1u))) {
+    if (object == NULL) return;
+    if (set->ids.count > INT32_MAX || !reserve_collected_id(set) ||
+        !eng_map_put(&set->index, id, (int32_t)set->ids.count)) {
+        set->status = NMO_ERR_NOMEM;
         return;
     }
-    *slot = id;
+    set->ids.data[set->ids.count++] = id;
     const eng_module_t *outer = set->current;
     set->current = module;
     prepare_object(set, object, id);
@@ -862,6 +894,10 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
             prepare(&set, ids[i]);
         }
     }
+    if (set.status != NMO_OK) {
+        release_copy_set(&set);
+        return set.status;
+    }
     nmo_status_t status = NMO_OK;
     size_t n = set.ids.count;
     nmo_object_id_t *locals = n > 0 ? (nmo_object_id_t *)malloc(n * sizeof(nmo_object_id_t)) : NULL;
@@ -1013,8 +1049,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
 done:
     free(locals);
     free(copies);
-    free(set.ids.data);
-    free(set.index.slots);
+    release_copy_set(&set);
     return status;
 }
 
@@ -1073,6 +1108,7 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
 static void collect_deletions(copy_set_t *set, const nmo_object_id_t *ids, int32_t count,
                               const eng_dependencies_t *deps)
 {
+    set->index.allocator = set->engine->deletion_allocator;
     eng_dependencies_t defaults;
     if (deps == NULL) {
         default_delete_dependencies(&defaults);
@@ -1112,6 +1148,12 @@ void eng_finish_parameter_storage_deletions(nmo_engine_t *engine)
     destroy_retired_values(engine, values, count, false);
     destroy_retired_values(engine, values, count, true);
     nmo_free(engine->deletion_allocator, values);
+}
+
+static nmo_status_t prepare_deletions(copy_set_t *set)
+{
+    if (set->status != NMO_OK) return set->status;
+    return eng_map_reserve(&set->engine->destroyed, set->ids.count) ? NMO_OK : NMO_ERR_NOMEM;
 }
 
 static void finish_deletions(copy_set_t *set)
@@ -1156,8 +1198,6 @@ static void finish_deletions(copy_set_t *set)
     destroy_retired_values(engine, values, value_count, true);
     nmo_free(engine->deletion_allocator, values);
     engine->dynamic.preparing_delete = false;
-    free(set->ids.data);
-    free(set->index.slots);
 }
 
 void eng_check_after_attribute_deletion(nmo_engine_t *engine)
@@ -1213,8 +1253,10 @@ nmo_status_t eng_destroy_objects(nmo_engine_t *engine, const nmo_object_id_t *id
     }
     copy_set_t set = {.engine = engine, .deleting = true};
     collect_deletions(&set, ids, count, deps);
-    finish_deletions(&set);
-    return NMO_OK;
+    nmo_status_t status = prepare_deletions(&set);
+    if (status == NMO_OK) finish_deletions(&set);
+    release_copy_set(&set);
+    return status;
 }
 
 static void free_delete_request(nmo_engine_t *engine, eng_delete_request_t *request)
@@ -1223,21 +1265,30 @@ static void free_delete_request(nmo_engine_t *engine, eng_delete_request_t *requ
     nmo_free(engine->deletion_allocator, request);
 }
 
-void eng_finish_deferred_deletions(nmo_engine_t *engine)
+nmo_status_t eng_finish_deferred_deletions(nmo_engine_t *engine)
 {
-    if (engine->owner_change_depth != 0 || engine->dynamic.preparing_delete) return;
+    if (engine->owner_change_depth != 0 || engine->dynamic.preparing_delete) return NMO_OK;
     eng_delete_request_t *request = engine->dynamic.first_deferred;
     if (request == NULL && engine->dynamic.retired_values.count == 0 &&
-        !engine->dynamic.removed_attribute_parameter) return;
-    engine->dynamic.first_deferred = engine->dynamic.last_deferred = NULL;
+        !engine->dynamic.removed_attribute_parameter) return NMO_OK;
     copy_set_t set = {.engine = engine, .deleting = true};
+    for (eng_delete_request_t *entry = request; entry != NULL; entry = entry->next) {
+        collect_deletions(&set, entry->ids, entry->count, entry->deps);
+    }
+    nmo_status_t status = prepare_deletions(&set);
+    if (status != NMO_OK) {
+        release_copy_set(&set);
+        return status;
+    }
+    engine->dynamic.first_deferred = engine->dynamic.last_deferred = NULL;
     while (request != NULL) {
-        collect_deletions(&set, request->ids, request->count, request->deps);
         eng_delete_request_t *next = request->next;
         free_delete_request(engine, request);
         request = next;
     }
     finish_deletions(&set);
+    release_copy_set(&set);
+    return NMO_OK;
 }
 
 void eng_free_deferred_deletions(nmo_engine_t *engine)

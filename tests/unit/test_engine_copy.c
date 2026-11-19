@@ -1137,6 +1137,101 @@ static void free_for_delete_test(void *user, void *ptr)
     nmo_free(&allocator->system, ptr);
 }
 
+typedef struct collected_delete_log {
+    nmo_object_id_t first;
+    nmo_object_id_t second;
+    unsigned calls;
+    unsigned detaches;
+    bool whole_batch_live;
+} collected_delete_log_t;
+
+static void log_collected_delete(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                                  void *bytes, size_t size, void *user)
+{
+    (void)parameter;
+    (void)bytes;
+    (void)size;
+    collected_delete_log_t *log = user;
+    log->calls++;
+    log->whole_batch_live &= log->detaches == 1 && nmo_engine_object_class(engine, log->first) != 0 &&
+                             nmo_engine_object_class(engine, log->second) != 0;
+}
+
+static int log_collected_detach(nmo_engine_block_t *block, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_DETACH) {
+        collected_delete_log_t *log = nmo_engine_block_user_data(block);
+        log->detaches++;
+        log->whole_batch_live &= log->calls == 0;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_copy, dependency_allocation_failure_leaves_the_entire_deletion_batch_live)
+{
+    delete_queue_allocator_t heap = {.system = nmo_allocator_default()};
+    const nmo_allocator_t allocator = {.alloc = allocate_for_delete_test, .free = free_for_delete_test,
+                                       .user_data = &heap};
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    f.script_id = fixture_add_script(&f, "Collect", &f.script_in);
+    ASSERT_TRUE(f.script_id != 0);
+    fixture_begin_edit(&f);
+    collected_delete_log_t log = {.whole_batch_live = true};
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   CKPGUID_INT, "First", &log.first));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   CKPGUID_INT, "Second", &log.second));
+    nmo_object_id_t ids[35] = {fixture_block(&f, GUID_NOP, "Collect Observer"), log.first, log.second};
+    ASSERT_TRUE(ids[0] != 0);
+    for (size_t i = 3; i < sizeof(ids) / sizeof(ids[0]); i++) {
+        ids[i] = fixture_create(&f, NMO_CID_GROUP, "Extra Root");
+        ASSERT_TRUE(ids[i] != 0);
+    }
+    fixture_commit(&f, NULL);
+    const nmo_engine_param_delete_hooks_t hooks = {
+        .type = CKPGUID_INT, .delete_value = log_collected_delete, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
+    const nmo_engine_block_desc_t block = {.guid = GUID_NOP, .name = "Collect Observer",
+        .callback = log_collected_detach, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &block));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    const int32_t count = (int32_t)(sizeof(ids) / sizeof(ids[0]));
+    for (unsigned allocation = 0; allocation < 5; allocation++) {
+        heap.allocations_before_failure = allocation;
+        heap.armed = true;
+        nmo_status_t status = eng_destroy_objects(f.engine, ids, count, NULL);
+        heap.armed = false;
+        ASSERT_EQ(NMO_ERR_NOMEM, status);
+        ASSERT_EQ(0u, log.calls);
+        ASSERT_EQ(0u, log.detaches);
+        ASSERT_EQ(NMO_CID_BEHAVIOR, nmo_engine_object_class(f.engine, ids[0]));
+        ASSERT_EQ(NMO_CID_PARAMETERLOCAL, nmo_engine_object_class(f.engine, log.first));
+        ASSERT_EQ(NMO_CID_PARAMETERLOCAL, nmo_engine_object_class(f.engine, log.second));
+    }
+    ASSERT_EQ(5u, heap.failures);
+    f.engine->dynamic.defer = true;
+    ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, ids, count, NULL));
+    f.engine->dynamic.defer = false;
+    heap.allocations_before_failure = 5; /* The destroyed-ID reservation follows collection. */
+    heap.armed = true;
+    nmo_status_t step = nmo_engine_step(f.engine, 16);
+    heap.armed = false;
+    ASSERT_EQ(NMO_ERR_NOMEM, step);
+    ASSERT_EQ(0u, log.calls);
+    ASSERT_EQ(0u, log.detaches);
+    ASSERT_EQ(NMO_CID_PARAMETERLOCAL, nmo_engine_object_class(f.engine, log.first));
+    ASSERT_EQ(NMO_CID_PARAMETERLOCAL, nmo_engine_object_class(f.engine, log.second));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16)); /* The original batch is still pending. */
+    ASSERT_EQ(2u, log.calls);
+    ASSERT_EQ(1u, log.detaches);
+    ASSERT_TRUE(log.whole_batch_live);
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, log.first));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, log.second));
+    fixture_end(&f);
+}
+
 typedef struct failing_row_delete {
     delete_queue_allocator_t *allocator;
     nmo_object_id_t array;
@@ -1515,6 +1610,7 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
 #endif
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_copy, dependency_allocation_failure_leaves_the_entire_deletion_batch_live);
 REGISTER_TEST(engine_copy, a_failed_retirement_reservation_keeps_the_cell_for_a_later_frame);
 REGISTER_TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cells);
 #ifdef NMO_TEST_PARAM_PLUGIN

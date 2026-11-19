@@ -493,12 +493,18 @@ static bool remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
         eng_retire_parameter_storage(engine, removed.value.type, removed.value.data, removed.value.size,
                                      false);
     }
-    free(removed.fields);
     if (check_survivors && removed.parameter != 0 && !queued) {
-        eng_destroy_objects(engine, &removed.parameter, 1, NULL);
+        if (eng_destroy_objects(engine, &removed.parameter, 1, NULL) != NMO_OK) {
+            memmove(attribute + 1, attribute,
+                    (engine->attributes.values.count - index) * sizeof(eng_attribute_t));
+            *attribute = removed;
+            engine->attributes.values.count++;
+            return false;
+        }
     } else if (check_survivors && removed.has_value && removed.parameter == 0) {
         eng_check_after_attribute_deletion(engine);
     }
+    free(removed.fields);
     return true;
 }
 

@@ -671,19 +671,29 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
  * CKObjectManager::PostProcess: the objects behaviors destroyed this frame,
  * then the dynamic objects, when Delete Dynamic Objects asked for it.
  */
-static void eng_delete_dynamic_objects(nmo_engine_t *engine)
+static nmo_status_t eng_delete_dynamic_objects(nmo_engine_t *engine)
 {
-    eng_finish_deferred_deletions(engine);
+    nmo_status_t status = eng_finish_deferred_deletions(engine);
+    if (status != NMO_OK) return status;
     if (!engine->dynamic.delete_all) {
-        return;
+        return NMO_OK;
     }
     engine->dynamic.delete_all = false;
     nmo_object_id_t *ids = engine->dynamic.objects.data;
     size_t count = engine->dynamic.objects.count;
+    size_t capacity = engine->dynamic.objects.capacity;
     engine->dynamic.objects.data = NULL;
     engine->dynamic.objects.count = engine->dynamic.objects.capacity = 0;
-    if (count != 0) eng_destroy_objects(engine, ids, (int32_t)count, NULL);
+    if (count != 0) status = eng_destroy_objects(engine, ids, (int32_t)count, NULL);
+    if (status != NMO_OK) {
+        engine->dynamic.objects.data = ids;
+        engine->dynamic.objects.count = count;
+        engine->dynamic.objects.capacity = capacity;
+        engine->dynamic.delete_all = true;
+        return status;
+    }
     free(ids);
+    return NMO_OK;
 }
 
 bool nmo_engine_exit_requested(const nmo_engine_t *engine)
@@ -725,8 +735,8 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
         eng_managers_post_process(engine); /* the packs' managers' PostProcess */
         eng_sounds_end_frame(engine); /* DX7SoundManager::PostProcess */
         eng_midi_post_process(engine); /* MidiManager::PostProcess */
-        eng_delete_dynamic_objects(engine); /* CKObjectManager::PostProcess */
-        if (!engine->failed) eng_animations_end_frame(engine);
+        status = eng_delete_dynamic_objects(engine); /* CKObjectManager::PostProcess */
+        if (status == NMO_OK && !engine->failed) eng_animations_end_frame(engine);
     }
     if (engine->failed) {
         status = NMO_ERR_VALIDATION_FAILED;
