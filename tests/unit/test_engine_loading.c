@@ -394,15 +394,11 @@ static nmo_chunk_t *save_merge_ic(engine_fixture_t *f, nmo_class_id_t class_id,
     return chunk;
 }
 
-static void set_saved_scene_local(engine_fixture_t *f, nmo_scene_state_t *scene,
-                                    nmo_object_id_t script, nmo_object_id_t local, nmo_object_id_t value)
+static void set_saved_local(engine_fixture_t *f, nmo_scene_state_t *scene,
+                             nmo_object_id_t script, nmo_object_id_t local,
+                             const nmo_parameterlocal_state_t *local_state)
 {
-    nmo_parameterlocal_state_t local_state = {0};
-    local_state.base.type_guid = CKPGUID_SCENE;
-    local_state.base.mode = CKPARAM_MODE_OBJECT;
-    local_state.base.has_state = true;
-    local_state.base.object_ref = nmo_ref_from_id(value);
-    nmo_chunk_t *saved_local = save_merge_ic(f, NMO_CID_PARAMETERLOCAL, &nmo_parameterlocal_vtable, &local_state);
+    nmo_chunk_t *saved_local = save_merge_ic(f, NMO_CID_PARAMETERLOCAL, &nmo_parameterlocal_vtable, local_state);
     ASSERT_NOT_NULL(saved_local);
     nmo_behavior_state_t snapshot = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_vtable.create(&snapshot, NULL, NULL));
@@ -414,6 +410,14 @@ static void set_saved_scene_local(engine_fixture_t *f, nmo_scene_state_t *scene,
     ASSERT_EQ(NMO_OK, nmo_array_extend(&scene->object_descs, 1, (void **)&member));
     *member = (nmo_scene_object_desc_t){.ref = nmo_ref_from_id(script), .initial_value = saved_script,
         .flags = CK_SCENEOBJECT_START_DEACTIVATE | CK_SCENEOBJECT_START_RESET};
+}
+
+static void set_saved_scene_local(engine_fixture_t *f, nmo_scene_state_t *scene,
+                                    nmo_object_id_t script, nmo_object_id_t local, nmo_object_id_t value)
+{
+    const nmo_parameterlocal_state_t state = {.base = {.type_guid = CKPGUID_SCENE,
+        .mode = CKPARAM_MODE_OBJECT, .has_state = true, .object_ref = nmo_ref_from_id(value)}};
+    set_saved_local(f, scene, script, local, &state);
 }
 
 static int32_t find_attribute_type(const engine_fixture_t *f, const char *name)
@@ -680,6 +684,70 @@ TEST(engine_loading, merge_as_scene_preserves_scene_membership_and_routes_level_
     fixture_end(&f);
 }
 
+TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_initial_value)
+{
+    engine_fixture_t src;
+    fixture_begin_document(&src);
+    nmo_object_id_t level = fixture_create(&src, NMO_CID_LEVEL, "Collection Level");
+    nmo_object_id_t scene = fixture_create(&src, NMO_CID_SCENE, "Collection Scene");
+    src.owner_id = fixture_create(&src, NMO_CID_GROUP, "Collection Owner");
+    ASSERT_TRUE(level != 0 && scene != 0 && src.owner_id != 0);
+    src.script_id = fixture_add_script(&src, "Saved Collection Script", &src.script_in);
+    ASSERT_TRUE(src.script_id != 0);
+    fixture_begin_edit(&src);
+    nmo_object_id_t local = 0;
+    add_merge_ref(&src, "Saved Collection", CKPGUID_OBJECTARRAY, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &local);
+    nmo_arena_t *arena = nmo_session_get_arena(src.session);
+    nmo_chunk_t *custom = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(custom);
+    custom->class_id = NMO_CID_OBJECTARRAY;
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(custom));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(custom, 0x50));
+    const nmo_object_id_t ids[] = {scene, src.owner_id, 0, scene};
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_object_id_array(custom, ids, sizeof(ids) / sizeof(ids[0])));
+    nmo_chunk_close(custom);
+    const nmo_parameterlocal_state_t saved = {.base = {.type_guid = CKPGUID_OBJECTARRAY,
+        .has_state = true, .mode = CKPARAM_MODE_SUBCHUNK, .subchunk = custom}};
+    nmo_scene_state_t embedded = {0};
+    ASSERT_EQ(NMO_OK, nmo_scene_vtable.create(&embedded, NULL, NULL));
+    embedded.level = nmo_ref_from_id(level);
+    nmo_scene_object_desc_t *owner = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&embedded.object_descs, 1, (void **)&owner));
+    owner->ref = nmo_ref_from_id(src.owner_id);
+    set_saved_local(&src, &embedded, src.script_id, local, &saved);
+    nmo_level_state_t *state = fixture_state(&src, level);
+    state->level_scene = nmo_ref_from_id(scene);
+    ASSERT_EQ(NMO_OK, nmo_level_scene_set(state, arena, &embedded));
+    nmo_scene_vtable.destroy(&embedded, NULL, NULL);
+    fixture_commit(&src, NULL);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(src.document, resolve_scratch(NULL, "merge-saved-collection.nmo"), NULL));
+    fixture_end(&src);
+
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const nmo_object_id_t host_members[] = {f.owner_id, 0};
+    const uint32_t host_flags[] = {CK_SCENEOBJECT_START_ACTIVATE, CK_SCENEOBJECT_START_ACTIVATE};
+    add_level_scene(&f, host_members, host_flags, 2, NULL);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+    ASSERT_EQ(NMO_OK, eng_load_object_file(f.engine, "merge-saved-collection.nmo", true, false, NULL));
+    scene = f.engine->level_scene.id;
+    nmo_object_id_t group = nmo_engine_object_named(f.engine, "Collection Owner", NMO_CID_GROUP);
+    nmo_object_id_t script = nmo_engine_object_named(f.engine, "Saved Collection Script", NMO_CID_BEHAVIOR);
+    local = nmo_engine_object_named(f.engine, "Saved Collection", NMO_CID_PARAMETERLOCAL);
+    ASSERT_TRUE(scene != 0);
+    ASSERT_TRUE(group != 0 && script != 0 && local != 0);
+    ASSERT_TRUE(eng_has_scene_ic(&f.engine->level_scene, script));
+    eng_restore_ic(f.engine, script);
+    nmo_object_id_t actual[4];
+    read_value(&f, local, actual, sizeof(actual));
+    const nmo_object_id_t expected[] = {scene, group, 0, scene};
+    ASSERT_EQ(0, memcmp(expected, actual, sizeof(actual)));
+    fixture_end(&f);
+}
+
 TEST(engine_loading, level_scene_says_what_starts_active)
 {
     engine_fixture_t f;
@@ -847,6 +915,7 @@ TEST(engine_loading, objects_created_after_a_load_get_later_ids)
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_initial_value);
 REGISTER_TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters);
 REGISTER_TEST(engine_loading, merge_as_scene_preserves_scene_membership_and_routes_level_outputs_by_type);
 REGISTER_TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset);

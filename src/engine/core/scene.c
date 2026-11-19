@@ -181,12 +181,15 @@ static void remap_behavior_snapshot(nmo_engine_t *engine, eng_behavior_snapshot_
 {
     for (uint32_t i = 0; i < snapshot->local_count; i++) {
         eng_saved_local_t *local = &snapshot->locals[i];
-        if (!local->has_value || local->size != sizeof(from) || local->data == NULL) continue;
+        if (!local->has_value || local->data == NULL) continue;
         const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, local->type);
-        if (type == NULL || type->object_class_id == 0) continue;
-        nmo_object_id_t value;
-        memcpy(&value, local->data, sizeof(value));
-        if (value == from) memcpy(local->data, &to, sizeof(to));
+        bool collection = nmo_guid_equals(local->type, CKPGUID_OBJECTARRAY);
+        if (!collection && (local->size != sizeof(from) || type == NULL || type->object_class_id == 0)) continue;
+        for (size_t offset = 0; offset + sizeof(from) <= local->size; offset += sizeof(from)) {
+            nmo_object_id_t value;
+            memcpy(&value, local->data + offset, sizeof(value));
+            if (value == from) memcpy(local->data + offset, &to, sizeof(to));
+        }
     }
     for (uint32_t i = 0; i < snapshot->child_count; i++) {
         remap_behavior_snapshot(engine, snapshot->children[i], from, to);
@@ -253,8 +256,11 @@ static nmo_status_t eng_decode_ic_local(nmo_engine_t *engine, const eng_module_t
                 if (entry->data != NULL) memcpy(entry->data, &id, entry->size);
                 else status = NMO_ERR_NOMEM;
                 entry->has_value = status == NMO_OK;
-            } else if ((base->mode == CKPARAM_MODE_BUFFER || base->mode == CKPARAM_MODE_MANAGER) &&
-                       !nmo_guid_equals(base->type_guid, CKPGUID_OBJECTARRAY)) {
+            } else if (nmo_guid_equals(base->type_guid, CKPGUID_OBJECTARRAY) &&
+                       (base->mode == CKPARAM_MODE_SUBCHUNK || base->mode == CKPARAM_MODE_BUFFER)) {
+                entry->has_value = eng_collection_state_bytes(module, base, own_ids, &entry->data, &entry->size);
+                if (!entry->has_value) status = NMO_ERR_NOMEM;
+            } else if (base->mode == CKPARAM_MODE_BUFFER || base->mode == CKPARAM_MODE_MANAGER) {
                 entry->has_value = eng_parameter_state_bytes(module, base, type != NULL ? type->size : 0,
                                                              &entry->data, &entry->size);
                 if (!entry->has_value) status = NMO_ERR_NOMEM;

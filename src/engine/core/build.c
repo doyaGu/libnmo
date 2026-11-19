@@ -76,39 +76,52 @@ uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count)
  * ============================================================================ */
 
 /* CKCollectionSaver: identifier 0x50, then an XObjectArray object sequence. */
-static bool eng_collection_value(const eng_module_t *module, const nmo_parameter_state_t *state,
-    uint8_t **out_data, uint32_t *out_size)
+bool eng_collection_state_bytes(const eng_module_t *module, const nmo_parameter_state_t *state,
+                                  bool saved_ids, uint8_t **out_data, uint32_t *out_size)
 {
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
     size_t count = 0;
+    bool file_ids = false;
     if (state->mode == CKPARAM_MODE_SUBCHUNK && state->subchunk != NULL) {
-        arena = nmo_arena_create(NULL,4096);
-        nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(state->subchunk,arena) : NULL;
-        if (chunk == NULL || nmo_chunk_start_read(chunk) != NMO_OK) { nmo_arena_destroy(arena); return false; }
-        nmo_status_t status = nmo_chunk_seek_identifier(chunk,0x50);
-        if (status == NMO_OK) status = nmo_chunk_read_object_id_array(chunk,&ids,&count,arena);
-        if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) { nmo_arena_destroy(arena); return false; }
-    } else if (state->mode == CKPARAM_MODE_BUFFER) count = state->buffer_data.count/4;
-    if (count > UINT32_MAX/4) { nmo_arena_destroy(arena); return false; }
-    uint8_t *bytes = count != 0 ? malloc(count*4) : NULL;
-    if (count != 0 && bytes == NULL) { nmo_arena_destroy(arena); return false; }
+        arena = nmo_arena_create(NULL, 4096);
+        nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_clone(state->subchunk, arena) : NULL;
+        if (chunk == NULL || nmo_chunk_start_read(chunk) != NMO_OK) goto failed;
+        /* A custom non-file payload retains the IDs of the file that stored
+           the enclosing initial value, just like a non-file object local. */
+        file_ids = saved_ids && (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0;
+        nmo_status_t status = nmo_chunk_seek_identifier(chunk, 0x50);
+        if (status == NMO_OK) status = nmo_chunk_read_object_id_array(chunk, &ids, &count, arena);
+        if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) goto failed;
+    } else if (state->mode == CKPARAM_MODE_BUFFER) {
+        count = state->buffer_data.count / sizeof(nmo_object_id_t);
+    }
+    if (count > UINT32_MAX / sizeof(nmo_object_id_t)) goto failed;
+    size_t size = count * sizeof(nmo_object_id_t);
+    uint8_t *bytes = size != 0 ? malloc(size) : NULL;
+    if (size != 0 && bytes == NULL) goto failed;
     for (size_t i = 0; i < count; i++) {
+        size_t offset = i * sizeof(nmo_object_id_t);
         nmo_object_id_t local;
         if (ids != NULL) local = ids[i];
-        else memcpy(&local,(const uint8_t *)state->buffer_data.data+4*i,4);
-        nmo_object_id_t id = eng_module_id(module,local);
-        memcpy(bytes+4*i,&id,4);
+        else memcpy(&local, (const uint8_t *)state->buffer_data.data + offset, sizeof(local));
+        nmo_object_id_t id = file_ids ? eng_module_file_object(module, local) : eng_module_id(module, local);
+        memcpy(bytes + offset, &id, sizeof(id));
     }
     nmo_arena_destroy(arena);
-    *out_data = bytes; *out_size = (uint32_t)count*4;
+    *out_data = bytes;
+    *out_size = (uint32_t)size;
     return true;
+
+failed:
+    nmo_arena_destroy(arena);
+    return false;
 }
 
 bool eng_parameter_state_bytes(const eng_module_t *module, const nmo_parameter_state_t *state,
                                size_t fallback_size, uint8_t **out_data, uint32_t *out_size)
 {
-    if (nmo_guid_equals(state->type_guid,CKPGUID_OBJECTARRAY)) return eng_collection_value(module,state,out_data,out_size);
+    if (nmo_guid_equals(state->type_guid,CKPGUID_OBJECTARRAY)) return eng_collection_state_bytes(module, state, false, out_data, out_size);
     const void *source = NULL;
     size_t size = fallback_size;
     uint32_t value = 0;

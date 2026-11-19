@@ -134,4 +134,7 @@ typedef struct nmo_parameter_state nmo_parameter_state_t;
 bool eng_parameter_state_bytes(const eng_module_t *module, const nmo_parameter_state_t *state,
                                size_t fallback_size, uint8_t **out_data, uint32_t *out_size);
 
+bool eng_collection_state_bytes(const eng_module_t *module, const nmo_parameter_state_t *state,
+                                  bool saved_ids, uint8_t **out_data, uint32_t *out_size);
+
 #endif /* NMO_ENGINE_MODULE_H */
