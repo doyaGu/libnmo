@@ -29,6 +29,27 @@ target_compile_features(behavior_nemo2_probe PRIVATE cxx_std_17)
 target_compile_definitions(behavior_nemo2_probe PRIVATE CK_LIB)
 target_link_libraries(behavior_nemo2_probe PRIVATE CK2Static)
 enable_testing()
+
+if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
+    find_package(SDL3 CONFIG REQUIRED)
+    set(nemo2_shared_lib "${NEMO2_SHARED_AUDIT_BUILD_DIR}/lib")
+    set(nemo2_shared_ck2 "${nemo2_shared_lib}/${CMAKE_SHARED_LIBRARY_PREFIX}CK2${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    set(nemo2_shared_vxmath "${nemo2_shared_lib}/${CMAKE_SHARED_LIBRARY_PREFIX}VxMath${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    add_library(behavior_audit_manager_plugin SHARED behavior_audit_manager_plugin.cpp)
+    add_executable(behavior_plugin_load_nemo2_probe behavior_plugin_load_nemo2_probe.cpp)
+    foreach(target IN ITEMS behavior_audit_manager_plugin behavior_plugin_load_nemo2_probe)
+        target_compile_features(${target} PRIVATE cxx_std_20)
+        target_include_directories(${target} PRIVATE
+            "${NEMO2_SOURCE_DIR}/Source/CK2/include" "${NEMO2_SOURCE_DIR}/Source/VxMath/include")
+        target_link_libraries(${target} PRIVATE "${nemo2_shared_ck2}" "${nemo2_shared_vxmath}")
+    endforeach()
+    target_link_libraries(behavior_plugin_load_nemo2_probe PRIVATE SDL3::SDL3)
+    add_test(NAME behavior_plugin_load_nemo2_probe COMMAND behavior_plugin_load_nemo2_probe
+        "$<TARGET_FILE:behavior_audit_manager_plugin>"
+        "${nemo2_shared_lib}/${CMAKE_SHARED_LIBRARY_PREFIX}SdlInputManager${CMAKE_SHARED_LIBRARY_SUFFIX}"
+        "${nemo2_shared_lib}/${CMAKE_SHARED_LIBRARY_PREFIX}SdlSoundManager${CMAKE_SHARED_LIBRARY_SUFFIX}")
+endif()
+
 add_test(NAME behavior_nemo2_probe COMMAND behavior_nemo2_probe)
 
 foreach(probe IN ITEMS lifecycle lifetime)
