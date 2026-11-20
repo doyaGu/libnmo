@@ -7,4 +7,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/libnmoTargets.cmake")
 
 set(libnmo_DATA_DIR "@PACKAGE_CMAKE_INSTALL_DATADIR@/libnmo/data")
 
+if(TARGET nmo::edit)
+    set(libnmo_edit_FOUND TRUE)
+endif()
+
 check_required_components(libnmo)
