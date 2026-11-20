@@ -488,16 +488,15 @@ nmo_status_t script_edit_create_parameter_object(
             if (buffer_size == 0u && nmo_guid_equals(type_guid, CKPGUID_STRING)) {
                 buffer_size = 1u;
             }
-            if (buffer_size == 0u) {
-                return NMO_ERR_INVALID_ARGUMENT;
-            }
             parameter->mode = CKPARAM_MODE_BUFFER;
-            rc = nmo_array_alloc(&parameter->buffer_data, sizeof(uint8_t),
-                                 buffer_size, NULL);
-            if (rc != NMO_OK) {
-                return rc;
+            if (buffer_size != 0u) {
+                rc = nmo_array_alloc(&parameter->buffer_data, sizeof(uint8_t),
+                                     buffer_size, NULL);
+                if (rc != NMO_OK) {
+                    return rc;
+                }
+                memset(parameter->buffer_data.data, 0, buffer_size);
             }
-            memset(parameter->buffer_data.data, 0, buffer_size);
         }
     }
 
@@ -1316,8 +1315,7 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
         *out_parameter_id = 0u;
     }
     if (!tx || !tx->edit || owner_behavior_id == 0u ||
-        (nmo_guid_is_null(type_guid) && kind != NMO_SCRIPT_EDIT_PARAM_THIS) || !name ||
-        name[0] == '\0') {
+        (nmo_guid_is_null(type_guid) && kind != NMO_SCRIPT_EDIT_PARAM_THIS) || !name) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
