@@ -539,6 +539,7 @@ configure_package_config_file(
     "${PROJECT_SOURCE_DIR}/cmake/libnmoConfig.cmake.in"
     "${PROJECT_BINARY_DIR}/libnmoConfig.cmake"
     INSTALL_DESTINATION ${NMO_CMAKE_INSTALL_DIR}
+    PATH_VARS CMAKE_INSTALL_DATADIR
 )
 # Minor releases may break the API before 1.0 (see docs/api-tiers.md).
 write_basic_package_version_file(
