@@ -325,13 +325,17 @@ bool eng_param_resize(eng_param_t *param, size_t size)
 }
 
 static nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
-                                         const eng_param_t *source)
+                                         eng_param_t *source, bool update_source)
 {
     if (dest == NULL || source == NULL || dest->kind == ENG_PARAM_INPUT || dest->myself) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (!eng_types_compatible(engine, dest, source)) {
         return NMO_ERR_NOT_SUPPORTED; /* CKERR_INVALIDPARAMETERTYPE */
+    }
+    /* Updating an operation output can publish to other parameters. */
+    if (update_source) {
+        eng_param_update(engine, source);
     }
     if (dest != source) {
         if (!eng_param_resize(dest, source->size)) {
@@ -374,7 +378,7 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
             while (ancestor < depth && frames[ancestor].source != dest) ancestor++;
             if (ancestor < depth) continue;
         }
-        if (eng_param_copy_value(engine, dest, source) != NMO_OK || !forward) continue;
+        if (eng_param_copy_value(engine, dest, source, false) != NMO_OK || !forward) continue;
         if (depth >= sizeof(local) / sizeof(*local)) {
             bool promote = heap == NULL;
             if (!eng_vec_reserve((void **)&heap, &capacity, depth + 1, sizeof(*heap))) {
@@ -393,11 +397,7 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
 nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t *source,
                             bool update_source)
 {
-    if (dest != NULL && dest->myself) return NMO_ERR_INVALID_ARGUMENT;
-    if (update_source) {
-        eng_param_update(engine, source);
-    }
-    nmo_status_t status = eng_param_copy_value(engine, dest, source);
+    nmo_status_t status = eng_param_copy_value(engine, dest, source, update_source);
     return status == NMO_OK ? eng_param_data_changed(engine, dest) : status;
 }
 

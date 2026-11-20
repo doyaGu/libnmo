@@ -385,8 +385,16 @@ TEST(engine, operation_output_is_computed_when_read)
     const nmo_parameteroperation_state_t *op_state =
         (const nmo_parameteroperation_state_t *)fixture_state(&f, op);
     ASSERT_NOT_NULL(op_state);
-    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(
-                          f.tx, nmo_parameteroperation_out_id(op_state), BLOCK_PIN(&f, identity, 0)));
+    /* Both pairs read the sum. Only the FLOAT destination should demand it. */
+    nmo_object_id_t sum = nmo_parameteroperation_out_id(op_state);
+    nmo_object_id_t rejected = BLOCK_POUT(&f, identity, 0), pin = 0, accepted = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, rejected, CKPGUID_BOOL));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, sum, BLOCK_PIN(&f, identity, 0)));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, identity, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                    CKPGUID_FLOAT, "Sum", &pin));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, identity, NMO_SCRIPT_EDIT_PARAM_OUT,
+                                                    CKPGUID_FLOAT, "Accepted", &accepted));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, sum, pin));
     fixture_commit(&f, NULL);
 
     event_log_t log = {0};
@@ -396,7 +404,7 @@ TEST(engine, operation_output_is_computed_when_read)
     ASSERT_EQ(1u, runs(&f, identity));
     ASSERT_EQ(1u, log.operations_run);
     float result = 0.0f;
-    read_value(&f, BLOCK_POUT(&f, identity, 0), &result, sizeof(result));
+    read_value(&f, accepted, &result, sizeof(result));
     ASSERT_TRUE(result == 5.5f);
 
     /* The engine's values change; the document's do not */
@@ -404,7 +412,8 @@ TEST(engine, operation_output_is_computed_when_read)
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, a, &changed, sizeof(changed)));
     ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
-    read_value(&f, BLOCK_POUT(&f, identity, 0), &result, sizeof(result));
+    ASSERT_EQ(2u, log.operations_run);
+    read_value(&f, accepted, &result, sizeof(result));
     ASSERT_TRUE(result == 13.0f);
     fixture_end(&f);
 }
