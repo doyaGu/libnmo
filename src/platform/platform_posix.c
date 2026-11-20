@@ -74,6 +74,13 @@ bool nmo_platform_monotonic_ns(uint64_t *out)
     return true;
 }
 
+void nmo_platform_sleep_ms(unsigned milliseconds)
+{
+    struct timespec remaining = {milliseconds / 1000, (long)(milliseconds % 1000) * 1000000L};
+    while (nanosleep(&remaining, &remaining) == -1 && errno == EINTR) {
+    }
+}
+
 uint64_t nmo_platform_ticks(void)
 {
     uint64_t ns;

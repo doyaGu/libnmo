@@ -116,6 +116,11 @@ void nmo_platform_aligned_free(void *ptr)
 
 /* ---- Time and processes ---- */
 
+void nmo_platform_sleep_ms(unsigned milliseconds)
+{
+    Sleep(milliseconds);
+}
+
 bool nmo_platform_monotonic_ns(uint64_t *out)
 {
     LARGE_INTEGER counter, frequency;
