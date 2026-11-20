@@ -1753,6 +1753,10 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_subchunk(
     nmo_chunk_t *chunk = NULL;
     NMO_RETURN_IF_ERROR(nmo_chunk_deserialize(
         bytes, byte_count, nmo_workspace_internal_document_arena(tx->workspace), &chunk));
+    /* Keep file reference tokens when embedding a file-encoded value. */
+    if (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) {
+        chunk->chunk_options |= NMO_CHUNK_OPTION_FILE_KEPT;
+    }
     /* how it is stored, undone with the edit (its buffer, if any, stays as
        it is), as nmo_script_edit_copy_parameter_value() copies a sub-chunk */
     NMO_RETURN_IF_ERROR(script_edit_snapshot_parameter_fields(tx, state));
