@@ -736,30 +736,47 @@ static nmo_status_t save_validate_session(nmo_serializer_t *ctx) {
     nmo_log(ctx->logger, NMO_LOG_INFO, "Step 1.1: Validating session state");
 
     NMO_RETURN_IF_ERROR(save_validate_included_files(ctx));
+    if(ctx->options.new_object_file_ids && !(ctx->options.flags & NMO_SAVE_EDIT_DELTA))
+        return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT,"Persistent new role IDs require EDIT_DELTA");
 
-    if ((ctx->options.flags & NMO_SAVE_CHANGED_OBJECTS_ONLY) != 0u) {
+    if ((ctx->options.flags & (NMO_SAVE_CHANGED_OBJECTS_ONLY | NMO_SAVE_EDIT_DELTA)) != 0u) {
+        const bool delta = (ctx->options.flags & NMO_SAVE_EDIT_DELTA) != 0u;
         const uint32_t incompatible =
-            NMO_SAVE_AS_OBJECTS | NMO_SAVE_SEQUENTIAL_IDS |
-            NMO_SAVE_REQUIRE_SCHEMA;
+            NMO_SAVE_AS_OBJECTS | NMO_SAVE_SEQUENTIAL_IDS | NMO_SAVE_REQUIRE_SCHEMA;
         if ((ctx->options.flags & incompatible) != 0u ||
-            ctx->options.include_ids != NULL) {
-            return SAVE_ERR(
-                NMO_ERR_INVALID_ARGUMENT,
-                "Changed-object save cannot filter or remap object IDs");
+            (!delta && ctx->options.include_ids != NULL) ||
+            (delta && (ctx->options.flags & NMO_SAVE_CHANGED_OBJECTS_ONLY) != 0u)) {
+            return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT,
+                            "Changed-object save cannot filter or remap object IDs");
         }
-        if (ctx->options.changed_object_count > 0u &&
-            ctx->options.changed_object_ids == NULL) {
-            return SAVE_ERR(
-                NMO_ERR_INVALID_ARGUMENT,
-                "Changed-object save requires changed object IDs");
+        if (delta) {
+            size_t count = nmo_object_repository_get_count(ctx->repo);
+            if (!ctx->options.include_ids || ctx->options.include_count != count)
+                return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT,
+                                "Edit delta requires a complete object order");
+            for (size_t i = 0; i < count; ++i) {
+                nmo_object_t *obj =
+                    nmo_object_repository_find_by_id(ctx->repo, ctx->options.include_ids[i]);
+                if (!obj || (obj->file_id != 0u &&
+                             (obj->fidelity_load_count == 0u || obj->fidelity_load_index != i)))
+                    return SAVE_ERR(NMO_ERR_NOT_SUPPORTED,
+                                    "Edit delta must preserve every surviving file index");
+                for (size_t j = 0; j < i; ++j)
+                    if (ctx->options.include_ids[j] == ctx->options.include_ids[i])
+                        return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT,
+                                        "Duplicate object in edit delta order");
+            }
+        }
+        if (ctx->options.changed_object_count > 0u && ctx->options.changed_object_ids == NULL) {
+            return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT,
+                            "Changed-object save requires changed object IDs");
         }
         for (size_t i = 0; i < ctx->options.changed_object_count; ++i) {
             const nmo_object_id_t id = ctx->options.changed_object_ids[i];
             if ((i > 0u && id <= ctx->options.changed_object_ids[i - 1u]) ||
                 nmo_object_repository_find_by_id(ctx->repo, id) == NULL) {
-                return SAVE_ERR(
-                    NMO_ERR_INVALID_ARGUMENT,
-                    "Changed object IDs must be unique, sorted, and present");
+                return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT,
+                                "Changed object IDs must be unique, sorted, and present");
             }
         }
     }
@@ -830,7 +847,7 @@ static bool save_should_serialize_changed_object(
     const nmo_save_options_t *options,
     nmo_object_id_t id)
 {
-    if ((options->flags & NMO_SAVE_CHANGED_OBJECTS_ONLY) == 0u) {
+    if ((options->flags & (NMO_SAVE_CHANGED_OBJECTS_ONLY | NMO_SAVE_EDIT_DELTA)) == 0u) {
         return true;
     }
     size_t low = 0u;
@@ -883,8 +900,8 @@ static nmo_status_t save_execute_pre_hooks(nmo_serializer_t *ctx) {
 static nmo_status_t save_build_remap_plan(nmo_serializer_t *ctx) {
     nmo_log(ctx->logger, NMO_LOG_INFO, "Step 1.3: Building ID remap plan");
 
-    ctx->remap_plan = nmo_save_id_remap_plan_create(
-        ctx->repo, ctx->objects, ctx->object_count);
+    ctx->remap_plan = nmo_save_id_remap_plan_create_fixed(
+        ctx->repo, ctx->objects, ctx->object_count,ctx->options.new_object_file_ids);
 
     if (ctx->remap_plan == NULL) {
         nmo_log(ctx->logger, NMO_LOG_ERROR, "Failed to create ID remap plan");
@@ -903,11 +920,15 @@ static nmo_status_t save_build_remap_plan(nmo_serializer_t *ctx) {
 
     for (size_t i = 0; i < ctx->object_count; i++) {
         nmo_object_t *obj = ctx->objects[i];
+        if (obj && (ctx->options.flags & NMO_SAVE_EDIT_DELTA) != 0u && obj->file_id == 0u &&
+            !save_should_serialize_changed_object(&ctx->options, obj->id))
+            return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT,
+                            "New edit-delta objects must be marked changed");
         if (obj == NULL) {
             continue;
         }
 
-        nmo_object_id_t file_object_index = (nmo_object_id_t) i; /* SaveFindObjectIndex (0-based) */
+        nmo_object_id_t file_object_index = (nmo_object_id_t)i; /* SaveFindObjectIndex (0-based) */
 
         nmo_status_t add_result = nmo_id_remap_add(ctx->file_index_remap, obj->id, file_object_index);
         if (add_result != NMO_OK) {

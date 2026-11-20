@@ -18,10 +18,10 @@ typedef struct nmo_save_id_remap_plan {
     int owns_arena;
 } nmo_save_id_remap_plan_t;
 
-nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(
-    nmo_object_repository_t *repo,
-    nmo_object_t **objects_to_save,
-    size_t object_count)
+nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create_fixed(nmo_object_repository_t *repo,
+                                                              nmo_object_t **objects_to_save,
+                                                              size_t object_count,
+                                                              const nmo_id_remap_t *fixed)
 {
     if (repo == NULL || objects_to_save == NULL || object_count == 0) {
         return NULL;
@@ -64,14 +64,22 @@ nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(
             continue;
         }
 
-        if (obj->file_id != 0) {
+        uint32_t pinned = 0;
+        bool has_pin = fixed && nmo_id_remap_lookup_id(fixed, obj->id, &pinned) == NMO_OK;
+        if (has_pin && (!pinned || pinned == NMO_OBJECT_ID_INVALID ||
+                        (obj->file_id && obj->file_id != pinned))) {
+            nmo_arena_destroy(arena);
+            return NULL;
+        }
+        uint32_t identity = has_pin ? pinned : obj->file_id;
+        if (identity != 0) {
             for (size_t u = 0; u < used_count; u++) {
-                if (used_ids[u] == obj->file_id) {
+                if (used_ids[u] == identity) {
                     nmo_arena_destroy(arena);
                     return NULL;
                 }
             }
-            used_ids[used_count++] = obj->file_id;
+            used_ids[used_count++] = identity;
         }
     }
 
@@ -85,8 +93,9 @@ nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(
 
         nmo_object_id_t runtime_id = obj->id;
         nmo_object_id_t file_id = obj->file_id;
+        bool pinned = fixed && nmo_id_remap_lookup_id(fixed, runtime_id, &file_id) == NMO_OK;
 
-        if (obj->file_id == 0) {
+        if (obj->file_id == 0 && !pinned) {
             for (;;) {
                 int used = 0;
                 for (size_t u = 0; u < used_count; u++) {
@@ -108,22 +117,28 @@ nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(
         }
 
         nmo_status_t result = nmo_id_remap_add(plan->remap, runtime_id, file_id);
-        if (result == NMO_OK) {
-            plan->objects_remapped++;
+        if (result != NMO_OK) {
+            nmo_arena_destroy(arena);
+            return NULL;
         }
+        plan->objects_remapped++;
     }
 
     return plan;
 }
 
-nmo_id_remap_t *nmo_save_id_remap_plan_get_table(
-    const nmo_save_id_remap_plan_t *plan)
+nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(nmo_object_repository_t *repo,
+                                                        nmo_object_t **objects, size_t count)
+{
+    return nmo_save_id_remap_plan_create_fixed(repo, objects, count, NULL);
+}
+
+nmo_id_remap_t *nmo_save_id_remap_plan_get_table(const nmo_save_id_remap_plan_t *plan)
 {
     return plan ? plan->remap : NULL;
 }
 
-size_t nmo_save_id_remap_plan_get_remapped_count(
-    const nmo_save_id_remap_plan_t *plan)
+size_t nmo_save_id_remap_plan_get_remapped_count(const nmo_save_id_remap_plan_t *plan)
 {
     return plan ? plan->objects_remapped : 0;
 }

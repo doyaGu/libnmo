@@ -81,6 +81,7 @@ typedef enum nmo_save_flags {
     NMO_SAVE_STRIP_INCLUDED_FILES = 0x0020, /**< Drop included payloads during save */
     NMO_SAVE_REQUIRE_SCHEMA   = 0x0040, /**< Require schema serialization (no raw chunk reuse) */
     NMO_SAVE_CHANGED_OBJECTS_ONLY = 0x0080, /**< Re-serialize only changed_object_ids */
+    NMO_SAVE_EDIT_DELTA = 0x0100, /**< Complete ordered edit result; unchanged loaded objects keep their file indices/chunks */
 } nmo_save_flags_t;
 
 /**
@@ -115,11 +116,20 @@ typedef struct nmo_save_options {
     size_t include_count;               /**< Number of entries in include_ids */
 
     /** Authoritative sorted list of changed objects when
-     *  NMO_SAVE_CHANGED_OBJECTS_ONLY is set. Unlisted loaded objects reuse
+     *  NMO_SAVE_CHANGED_OBJECTS_ONLY or NMO_SAVE_EDIT_DELTA is set. Unlisted loaded objects reuse
      *  their original chunks. This mode requires unchanged object membership
-     *  and file IDs, and cannot be combined with filtered or remapped saves. */
+     *  and file IDs, and cannot be combined with filtered or remapped saves.
+     *  EDIT_DELTA instead requires include_ids to be a complete permutation
+     *  of the repository. Every surviving loaded object must retain its old
+     *  file index; new objects fill deleted slots and/or append. Callers must
+     *  validate removals, including opaque-reference constraints. New objects
+     *  must appear in this changed list. No sequential-ID or schema-only save. */
     const nmo_object_id_t *changed_object_ids;
     size_t changed_object_count;
+    /** Optional persistent role identities for new EDIT_DELTA objects only.
+     * Existing objects must retain their file IDs; all identities must be unique.
+     * Borrowed through save; does not change file-index ordering. */
+    const nmo_id_remap_t *new_object_file_ids;
 } nmo_save_options_t;
 
 /**
@@ -234,6 +244,9 @@ NMO_API nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create(
     nmo_object_repository_t *repo,
     nmo_object_t **objects_to_save,
     size_t object_count);
+NMO_API nmo_save_id_remap_plan_t *nmo_save_id_remap_plan_create_fixed(
+    nmo_object_repository_t *repo,nmo_object_t **objects_to_save,size_t object_count,
+    const nmo_id_remap_t *new_object_file_ids);
 NMO_API nmo_id_remap_t *nmo_save_id_remap_plan_get_table(
     const nmo_save_id_remap_plan_t *plan);
 NMO_API size_t nmo_save_id_remap_plan_get_remapped_count(
