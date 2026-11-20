@@ -6,7 +6,10 @@
 #include "../engine_internal.h"
 
 #include "format/nmo_object.h"
+#include "type/nmo_object_guids.h"
+#include "type/nmo_type_guids.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -130,6 +133,140 @@ static inline eng_node_t *eng_block_node(const nmo_engine_block_t *block)
 nmo_engine_t *nmo_engine_block_engine(const nmo_engine_block_t *block)
 {
     return block->engine;
+}
+
+typedef struct isolated_input {
+    nmo_guid_t type;
+    const void *value;
+    size_t size;
+} isolated_input_t;
+
+static eng_param_t *isolated_storage(nmo_engine_t *engine, const eng_node_t *parent,
+                                      int32_t pin_index, nmo_guid_t type, size_t size)
+{
+    if (pin_index < 0 || (size_t)pin_index >= engine->params.count)
+        return NULL;
+    const eng_param_t *pin = &engine->params.data[pin_index];
+    if (pin->source < 0 || (size_t)pin->source >= engine->params.count || pin->shared ||
+        !nmo_guid_equals(pin->type, type))
+        return NULL;
+    bool owned = false;
+    for (uint32_t j = 0; j < parent->local_count; ++j)
+        owned |= *eng_index(engine, parent->first_local + j) == pin->source;
+    eng_param_t *value = &engine->params.data[pin->source];
+    return owned && value->kind == ENG_PARAM_LOCAL && !value->myself && value->operation < 0 &&
+                   value->size == size && nmo_guid_equals(value->type, type) ? value : NULL;
+}
+
+static nmo_status_t call_isolated(nmo_engine_block_t *block, const char *name,
+                                  nmo_guid_t prototype, uint32_t version,
+                                  const isolated_input_t *args, size_t argc,
+                                  nmo_engine_entity_handle_t target)
+{
+    if (!block || !name || !*name)
+        return NMO_ERR_INVALID_ARGUMENT;
+    nmo_engine_t *engine = block->engine;
+    int32_t owner = eng_block_node(block)->parent, selected = -1;
+    if (owner < 0)
+        return NMO_ERR_NOT_FOUND;
+    const eng_node_t *parent = &engine->nodes.data[owner];
+    for (uint32_t i = 0; i < parent->child_count; ++i) {
+        int32_t index = *eng_index(engine, parent->first_child + i);
+        const char *candidate = nmo_engine_object_name(engine, engine->nodes.data[index].id);
+        if (!candidate || strcmp(name, candidate))
+            continue;
+        if (index == block->node || selected >= 0)
+            return NMO_ERR_VALIDATION_FAILED;
+        selected = index;
+    }
+    if (selected < 0)
+        return NMO_ERR_NOT_FOUND;
+    eng_node_t *node = &engine->nodes.data[selected];
+    const uint32_t activity = CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE | ENG_NEXT_FRAME_FLAGS;
+    if (!node->uses_function || !node->fn || node->version != version ||
+        !nmo_guid_equals(node->prototype, prototype) || node->input_count != 1 ||
+        node->output_count != 1 || node->pin_count != argc || node->pout_count || node->local_count ||
+        (node->target >= 0) != (target.instance != 0) || node->child_count || node->link_count || node->state || node->in_stack ||
+        (node->flags & activity))
+        return NMO_ERR_VALIDATION_FAILED;
+    int32_t in = *eng_index(engine, node->first_input), out = *eng_index(engine, node->first_output);
+    if (in < 0 || out < 0 || engine->ios.data[in].active || engine->ios.data[out].active)
+        return NMO_ERR_VALIDATION_FAILED;
+    if (parent->first_link > engine->links.count ||
+        parent->link_count > engine->links.count - parent->first_link)
+        return NMO_ERR_VALIDATION_FAILED;
+    for (uint32_t i = 0; i < parent->link_count; ++i) {
+        const eng_link_t *link = &engine->links.data[parent->first_link + i];
+        if (link->source == in || link->source == out || link->target == in || link->target == out)
+            return NMO_ERR_VALIDATION_FAILED;
+    }
+    eng_param_t *storage[3];
+    eng_param_t *target_value = NULL;
+    nmo_object_id_t target_id = 0, previous = 0;
+    if (target.instance) {
+        target_id = nmo_engine_entity_resolve(engine, target);
+        target_value = isolated_storage(engine, parent, node->target, CKPGUID_3DENTITY,
+                                        sizeof(target_id));
+        if (!target_id || !target_value)
+            return NMO_ERR_VALIDATION_FAILED;
+        memcpy(&previous, target_value->data, sizeof(previous));
+    }
+    for (size_t i = 0; i < argc; ++i) {
+        int32_t pin = *eng_index(engine, node->first_pin + (uint32_t)i);
+        storage[i] = isolated_storage(engine, parent, pin, args[i].type, args[i].size);
+        if (!storage[i] || storage[i] == target_value)
+            return NMO_ERR_VALIDATION_FAILED;
+        for (size_t j = 0; j < i; ++j)
+            if (storage[j] == storage[i])
+                return NMO_ERR_VALIDATION_FAILED;
+    }
+    int32_t target_source = target_value ? (int32_t)(target_value - engine->params.data) : -1;
+    for (size_t i = 0; i < argc; ++i)
+        memcpy(storage[i]->data, args[i].value, args[i].size);
+    if (target_value)
+        memcpy(target_value->data, &target_id, sizeof(target_id));
+    engine->ios.data[in].active = true;
+    int result = eng_execute_behavior(engine, selected);
+    if (target_source >= 0)
+        memcpy(engine->params.data[target_source].data, &previous, sizeof(previous));
+    node = &engine->nodes.data[selected];
+    bool completed = result == NMO_ENGINE_BR_OK && engine->ios.data[out].active &&
+                     !engine->ios.data[in].active && !(node->flags & activity) && !node->state;
+    engine->ios.data[in].active = engine->ios.data[out].active = false;
+    node->flags &= ~activity;
+    return completed ? NMO_OK : NMO_ERR_VALIDATION_FAILED;
+}
+
+nmo_status_t nmo_engine_block_call_isolated(nmo_engine_block_t *block, const char *name,
+                                             nmo_guid_t prototype, uint32_t version,
+                                             const int32_t *args, size_t argc)
+{
+    if (argc > 2 || (argc && !args))
+        return NMO_ERR_INVALID_ARGUMENT;
+    isolated_input_t inputs[2];
+    for (size_t i = 0; i < argc; ++i)
+        inputs[i] = (isolated_input_t){CKPGUID_INT, &args[i], sizeof(args[i])};
+    return call_isolated(block, name, prototype, version, inputs, argc,
+                         (nmo_engine_entity_handle_t){0});
+}
+
+nmo_status_t nmo_engine_block_call_transform(nmo_engine_block_t *block, const char *name,
+                                             bool translate, nmo_engine_entity_handle_t target,
+                                             const float vector[3])
+{
+    if (!target.instance || !vector || !isfinite(vector[0]) || !isfinite(vector[1]) ||
+        !isfinite(vector[2]))
+        return NMO_ERR_INVALID_ARGUMENT;
+    nmo_guid_t guid = translate ? NMO_GUID(0x000d000du, 0x000d000du)
+                                : NMO_GUID(0xe456e78au, 0x456789aau);
+    const uint32_t version = 0x00010000u; /* Translate and Set Position catalog version 1.0. */
+    const nmo_object_id_t world = 0;
+    const int32_t hierarchy = 1;
+    const isolated_input_t inputs[] = {
+        {CKPGUID_VECTOR, vector, 3 * sizeof(*vector)},
+        {CKPGUID_3DENTITY, &world, sizeof(world)},
+        {CKPGUID_BOOL, &hierarchy, sizeof(hierarchy)}};
+    return call_isolated(block, name, guid, version, inputs, 3, target);
 }
 
 nmo_object_id_t nmo_engine_block_id(const nmo_engine_block_t *block)
@@ -374,6 +511,17 @@ nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *block, i
                                               void *buffer, size_t size)
 {
     return eng_copy_out(eng_block_local(block, pos), buffer, size);
+}
+
+const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos, size_t *size,
+                                       nmo_guid_t *type)
+{
+    const eng_param_t *param = eng_block_local(block, pos);
+    if (size)
+        *size = param ? param->size : 0;
+    if (type)
+        *type = param ? param->type : NMO_GUID_NULL;
+    return param && param->kind == ENG_PARAM_LOCAL && !param->myself ? param->data : NULL;
 }
 
 nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block, int pos,

@@ -837,6 +837,17 @@ NMO_API nmo_status_t nmo_engine_copy_objects(nmo_engine_t *engine,
 /** Entity slots include loaded and copied objects; deleted slots return ID 0. */
 NMO_API size_t nmo_engine_entity_count(const nmo_engine_t *engine);
 NMO_API nmo_object_id_t nmo_engine_entity_id(const nmo_engine_t *engine, size_t index);
+/** Weak identity of a 3D entity in one engine. A copied handle does not keep it alive. */
+typedef struct nmo_engine_entity_handle {
+    nmo_object_id_t id;
+    size_t instance;
+} nmo_engine_entity_handle_t;
+
+NMO_API bool nmo_engine_entity_handle(const nmo_engine_t *engine, nmo_object_id_t id,
+                                     nmo_engine_entity_handle_t *out);
+NMO_API nmo_object_id_t nmo_engine_entity_resolve(const nmo_engine_t *engine,
+                                                nmo_engine_entity_handle_t handle);
+
 /** The entity's world matrix; false when `entity_id` is no 3D entity. */
 NMO_API bool nmo_engine_entity_world_matrix(const nmo_engine_t *engine,
                                             nmo_object_id_t entity_id,

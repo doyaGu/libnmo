@@ -258,7 +258,7 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
                               uint32_t moveable_flags)
 {
     eng_entity_t *entity = NULL;
-    if (!ENG_VEC_PUSH(engine->entities, entity)) {
+    if (engine->entities.count >= INT32_MAX || !ENG_VEC_PUSH(engine->entities, entity)) {
         return -1;
     }
     int32_t index = (int32_t)engine->entities.count - 1;
@@ -1449,6 +1449,25 @@ nmo_object_id_t nmo_engine_entity_id(const nmo_engine_t *engine, size_t index)
         return 0;
     }
     return engine->entities.data[index].id;
+}
+
+bool nmo_engine_entity_handle(const nmo_engine_t *engine, nmo_object_id_t id,
+                              nmo_engine_entity_handle_t *out)
+{
+    int32_t index = engine ? eng_entity_index(engine, id) : -1;
+    if (index < 0 || !out)
+        return false;
+    /* Entities append into the engine table. Destruction retires a slot; a
+       later mapping of the same ID has a different instance. Zero is unbound. */
+    *out = (nmo_engine_entity_handle_t){id, (size_t)index + 1};
+    return true;
+}
+
+nmo_object_id_t nmo_engine_entity_resolve(const nmo_engine_t *engine,
+                                         nmo_engine_entity_handle_t handle)
+{
+    int32_t current = engine ? eng_entity_index(engine, handle.id) : -1;
+    return current >= 0 && (size_t)current + 1 == handle.instance ? handle.id : 0;
 }
 
 bool nmo_engine_entity_world_matrix(const nmo_engine_t *engine, nmo_object_id_t entity_id,

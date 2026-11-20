@@ -100,6 +100,14 @@ NMO_API nmo_status_t nmo_engine_notify_behavior_edited(nmo_engine_t *engine,
 
 /* ---- The block being executed ---- */
 
+/** Invoke an isolated synchronous native sibling with one pulse input and output
+ * and up to two int inputs backed by distinct private locals of the parent.
+ * The caller verifies the prototype contract. The call requires one synchronous
+ * completion pulse and consumes it. */
+NMO_API nmo_status_t nmo_engine_block_call_isolated(nmo_engine_block_t *block, const char *name,
+                                                    nmo_guid_t prototype, uint32_t version,
+                                                    const int32_t *args, size_t argc);
+
 NMO_API nmo_engine_t *nmo_engine_block_engine(const nmo_engine_block_t *block);
 NMO_API nmo_object_id_t nmo_engine_block_id(const nmo_engine_block_t *block);
 /** The object whose script holds the block. */
@@ -124,6 +132,11 @@ NMO_API void nmo_engine_block_set_function(nmo_engine_block_t *block, nmo_engine
  * same size each time; NULL when out of memory or a larger size is asked.
  */
 NMO_API void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size);
+/** Invoke an isolated native Translate or Set Position with world-space Vector and catalog defaults. */
+NMO_API nmo_status_t nmo_engine_block_call_transform(nmo_engine_block_t *block, const char *name,
+                                                    bool translate, nmo_engine_entity_handle_t target,
+                                                    const float vector[3]);
+
 /** Structural reset generation of this behavior instance. Saturates at UINT64_MAX. */
 NMO_API uint64_t nmo_engine_block_reset_generation(const nmo_engine_block_t *block);
 /** A random number in [0, 1), from the engine's seeded generator. */
@@ -205,6 +218,10 @@ NMO_API nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *
                                                       int pos,
                                                       void *buffer,
                                                       size_t size);
+/** Read the stored Local without triggering a source operation or publication.
+ * The returned bytes are borrowed until the block next writes that Local. */
+NMO_API const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos,
+                                               size_t *size, nmo_guid_t *type);
 NMO_API nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block,
                                                       int pos,
                                                       const void *data,
