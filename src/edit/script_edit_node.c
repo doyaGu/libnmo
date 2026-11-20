@@ -372,7 +372,7 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
     node_state->priority = 0;
     nmo_behavior_set_owner_id(node_state, parent_behavior_id);
 
-    {
+    if (!(options != NULL && options->exact_structure)) {
         for (uint32_t i = 0; i < proto->input_count; ++i) {
             nmo_object_id_t io_id = 0;
             rc = script_edit_create_io_object(tx, proto->inputs[i],

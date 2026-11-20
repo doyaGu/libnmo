@@ -88,6 +88,7 @@ typedef struct nmo_script_edit_add_node_options {
        looked up in its manager; NULL for none */
     const bool *given_inputs;
     uint32_t given_input_count;
+    bool exact_structure; /* create the catalog behavior shell only; caller declares every port */
 } nmo_script_edit_add_node_options_t;
 
 NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
