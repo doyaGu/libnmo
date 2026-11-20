@@ -1329,6 +1329,13 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
     }
 
     switch (kind) {
+    case NMO_SCRIPT_EDIT_PARAM_TARGET:
+        if (!(behavior->flags & CKBEHAVIOR_TARGETABLE) ||
+            nmo_behavior_target_parameter_id(behavior)) {
+            return NMO_ERR_VALIDATION_FAILED;
+        }
+        class_id = NMO_CID_PARAMETERIN;
+        break;
     case NMO_SCRIPT_EDIT_PARAM_IN:
     case NMO_SCRIPT_EDIT_PARAM_SHARED:
         class_id = NMO_CID_PARAMETERIN;
@@ -1409,7 +1416,11 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
     }
 
 listed:
-    rc = nmo_behavior_ref_array_append(array, parameter_id, NULL);
+    if (kind == NMO_SCRIPT_EDIT_PARAM_TARGET) {
+        nmo_behavior_set_target_parameter_id(behavior, parameter_id);
+    } else {
+        rc = nmo_behavior_ref_array_append(array, parameter_id, NULL);
+    }
     if (rc != NMO_OK) {
         return rc;
     }

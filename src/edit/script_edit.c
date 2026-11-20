@@ -535,6 +535,11 @@ void script_edit_update_behavior_save_flags(
     }
 
     state->has_save_flags = true;
+    if (nmo_ref_serialized_id(&state->target_parameter) != NMO_OBJECT_ID_NONE) {
+        state->save_flags |= CK_STATESAVE_BEHAVIORTARGET;
+    } else {
+        state->save_flags &= ~CK_STATESAVE_BEHAVIORTARGET;
+    }
     if (state->sub_behaviors.count > 0u) {
         state->save_flags |= CK_STATESAVE_BEHAVIORSUBBEHAV;
     } else {

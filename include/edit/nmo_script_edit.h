@@ -42,7 +42,8 @@ typedef enum nmo_script_edit_parameter_kind {
     NMO_SCRIPT_EDIT_PARAM_LOCAL = 2,
     NMO_SCRIPT_EDIT_PARAM_SHARED = 3,
     NMO_SCRIPT_EDIT_PARAM_SETTING = 4, /* a local flagged as a setting of the block */
-    NMO_SCRIPT_EDIT_PARAM_THIS = 5     /* a graph's "This": no type, its script's owner */
+    NMO_SCRIPT_EDIT_PARAM_THIS = 5,    /* a graph's "This": no type, its script's owner */
+    NMO_SCRIPT_EDIT_PARAM_TARGET = 6   /* the separate input of a targetable native block */
 } nmo_script_edit_parameter_kind_t;
 
 typedef enum nmo_script_edit_operation_slot_flags {
