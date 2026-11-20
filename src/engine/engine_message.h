@@ -34,6 +34,10 @@ typedef struct eng_wait {
     int32_t node;
     int32_t output;            /* io activated on arrival; -1 for none */
     nmo_object_id_t object;    /* the object the message has to reach */
+    uint64_t ticket;           /* zero for the original output-pulse wait */
+    uint64_t frame;            /* delivery order of ready tickets */
+    uint32_t position;
+    bool ready;
 } eng_wait_t;
 
 /* A message an object received in the last dispatch (CKBeObject last frame messages). */
@@ -68,6 +72,7 @@ struct eng_param *eng_received_param(nmo_engine_t *engine, const eng_received_t 
 nmo_status_t eng_register_wait(nmo_engine_t *engine, int32_t type, int32_t node, int output_pos,
                                nmo_object_id_t object);
 void eng_unregister_wait(nmo_engine_t *engine, int32_t type, int32_t node, int output_pos);
+void eng_clear_ticketed_waits(nmo_engine_t *engine, int32_t node);
 /* CKMessageManager::PostProcess: deliver this frame's messages. */
 void eng_dispatch_messages(nmo_engine_t *engine);
 /* CKMessageManager::OnCKReset: no waits and no messages. */

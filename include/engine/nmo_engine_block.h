@@ -124,6 +124,8 @@ NMO_API void nmo_engine_block_set_function(nmo_engine_block_t *block, nmo_engine
  * same size each time; NULL when out of memory or a larger size is asked.
  */
 NMO_API void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size);
+/** Structural reset generation of this behavior instance. Saturates at UINT64_MAX. */
+NMO_API uint64_t nmo_engine_block_reset_generation(const nmo_engine_block_t *block);
 /** A random number in [0, 1), from the engine's seeded generator. */
 NMO_API double nmo_engine_block_random(nmo_engine_block_t *block);
 
@@ -231,6 +233,16 @@ NMO_API nmo_status_t nmo_engine_block_register_wait(nmo_engine_block_t *block,
 NMO_API void nmo_engine_block_unregister_wait(nmo_engine_block_t *block,
                                               int32_t type,
                                               int output_pos);
+/** Arm one message wait with a nonzero ticket unique to this block.
+ * The first match consumes the wait at manager PostProcess. A ready ticket
+ * wakes the block and is taken in delivery order, without an output pulse. */
+NMO_API nmo_status_t nmo_engine_block_arm_message(nmo_engine_block_t *block, int32_t type,
+                                                   nmo_object_id_t object, uint64_t ticket);
+NMO_API uint64_t nmo_engine_block_take_message(nmo_engine_block_t *block);
+/** Drop one ticket, even if the manager has already delivered it. */
+NMO_API void nmo_engine_block_cancel_message(nmo_engine_block_t *block, uint64_t ticket);
+/** Drop this block's ticketed waits, including delivered tickets. */
+NMO_API void nmo_engine_block_clear_messages(nmo_engine_block_t *block);
 NMO_API nmo_status_t nmo_engine_block_send_message(nmo_engine_block_t *block,
                                                    int32_t type,
                                                    nmo_object_id_t recipient,

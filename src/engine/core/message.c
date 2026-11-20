@@ -151,7 +151,7 @@ nmo_status_t eng_register_wait(nmo_engine_t *engine, int32_t type, int32_t node,
     n->flags |= CKBEHAVIOR_WAITSFORMESSAGE;
     for (size_t i = 0; i < engine->messages.waits.count; i++) {
         const eng_wait_t *w = &engine->messages.waits.data[i];
-        if (w->type == type && w->node == node && w->output == output) {
+        if (!w->ticket && w->type == type && w->node == node && w->output == output) {
             return NMO_ERR_ALREADY_EXISTS;
         }
     }
@@ -178,7 +178,8 @@ void eng_unregister_wait(nmo_engine_t *engine, int32_t type, int32_t node, int o
     bool removed = false;
     for (size_t i = 0; i < engine->messages.waits.count;) {
         const eng_wait_t *w = &engine->messages.waits.data[i];
-        if (w->type == type && w->node == node && (output < 0 || w->output == output)) {
+        if (!w->ticket && w->type == type && w->node == node &&
+            (output < 0 || w->output == output)) {
             eng_remove_wait(engine, i);
             removed = true;
             if (output >= 0) {
@@ -197,6 +198,87 @@ void eng_unregister_wait(nmo_engine_t *engine, int32_t type, int32_t node, int o
         }
     }
     n->flags &= ~(uint32_t)CKBEHAVIOR_WAITSFORMESSAGE;
+}
+
+static void clear_ticketed_waits(nmo_engine_t *engine, int32_t node, uint64_t ticket)
+{
+    bool removed = false, has_other = false;
+    for (size_t i = 0; i < engine->messages.waits.count;) {
+        const eng_wait_t *w = &engine->messages.waits.data[i];
+        if (w->node == node && w->ticket && (!ticket || w->ticket == ticket)) {
+            eng_remove_wait(engine, i);
+            removed = true;
+        } else {
+            has_other |= w->node == node;
+            ++i;
+        }
+    }
+    if (removed && !has_other)
+        engine->nodes.data[node].flags &= ~(uint32_t)CKBEHAVIOR_WAITSFORMESSAGE;
+}
+
+void eng_clear_ticketed_waits(nmo_engine_t *engine, int32_t node)
+{
+    clear_ticketed_waits(engine, node, 0);
+}
+
+void nmo_engine_block_cancel_message(nmo_engine_block_t *block, uint64_t ticket)
+{
+    if (ticket)
+        clear_ticketed_waits(block->engine, block->node, ticket);
+}
+
+nmo_status_t nmo_engine_block_arm_message(nmo_engine_block_t *block, int32_t type,
+                                          nmo_object_id_t object, uint64_t ticket)
+{
+    nmo_engine_t *engine = block->engine;
+    if (!ticket || !nmo_engine_message_type_name(engine, type) ||
+        !eng_is_child_class(engine, eng_object_class(engine, object), NMO_CID_BEOBJECT))
+        return NMO_ERR_INVALID_ARGUMENT;
+    for (size_t i = 0; i < engine->messages.waits.count; ++i) {
+        const eng_wait_t *w = &engine->messages.waits.data[i];
+        if (w->node == block->node && w->ticket == ticket)
+            return NMO_ERR_ALREADY_EXISTS;
+    }
+    eng_wait_t *slot = NULL;
+    if (!ENG_VEC_PUSH(engine->messages.waits, slot))
+        return NMO_ERR_NOMEM;
+    *slot = (eng_wait_t){.type = type, .node = block->node, .output = -1, .object = object,
+                         .ticket = ticket};
+    engine->nodes.data[block->node].flags |= CKBEHAVIOR_WAITSFORMESSAGE;
+    return NMO_OK;
+}
+
+uint64_t nmo_engine_block_take_message(nmo_engine_block_t *block)
+{
+    nmo_engine_t *engine = block->engine;
+    size_t chosen = engine->messages.waits.count;
+    for (size_t i = 0; i < engine->messages.waits.count; ++i) {
+        const eng_wait_t *w = &engine->messages.waits.data[i];
+        if (w->node != block->node || !w->ready)
+            continue;
+        if (chosen == engine->messages.waits.count) {
+            chosen = i;
+            continue;
+        }
+        const eng_wait_t *first = &engine->messages.waits.data[chosen];
+        if (w->frame < first->frame || (w->frame == first->frame && w->position < first->position))
+            chosen = i;
+    }
+    if (chosen == engine->messages.waits.count)
+        return 0;
+    uint64_t ticket = engine->messages.waits.data[chosen].ticket;
+    eng_remove_wait(engine, chosen);
+    for (size_t i = 0; i < engine->messages.waits.count; ++i)
+        if (engine->messages.waits.data[i].node == block->node)
+            return ticket;
+    engine->nodes.data[block->node].flags &= ~(uint32_t)CKBEHAVIOR_WAITSFORMESSAGE;
+    return ticket;
+}
+
+void nmo_engine_block_clear_messages(nmo_engine_block_t *block)
+{
+    eng_clear_ticketed_waits(block->engine, block->node);
 }
 
 void eng_reset_messages(nmo_engine_t *engine)
@@ -344,13 +426,24 @@ void eng_dispatch_messages(nmo_engine_t *engine)
 
         for (size_t i = 0; i < engine->messages.waits.count;) {
             eng_wait_t wait = engine->messages.waits.data[i];
-            if (wait.type != message.type || wait.object == 0 ||
+            if (wait.ready || wait.type != message.type || wait.object == 0 ||
+                (wait.ticket && !eng_object_class(engine, wait.object)) ||
                 !eng_wait_matches(engine, &wait, &message)) {
                 i++;
                 continue;
             }
             eng_add_received(engine, wait.object, &message, position);
             eng_node_t *node = &engine->nodes.data[wait.node];
+            if (wait.ticket) {
+                eng_wait_t *ready = &engine->messages.waits.data[i++];
+                ready->ready = true;
+                ready->frame = engine->frame;
+                ready->position = position;
+                node->flags |= CKBEHAVIOR_ACTIVE;
+                eng_emit(engine, NMO_ENGINE_EVENT_MESSAGE_RECEIVED, wait.node, wait.object,
+                         message.type);
+                continue;
+            }
             if (wait.output >= 0 && (node->flags & CKBEHAVIOR_WAITSFORMESSAGE) != 0) {
                 engine->ios.data[wait.output].active = true;
             }

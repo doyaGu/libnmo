@@ -34,6 +34,9 @@ static void eng_io_set(nmo_engine_t *engine, int32_t io, bool active)
 void eng_behavior_reset(nmo_engine_t *engine, int32_t index)
 {
     eng_node_t *node = eng_node(engine, index);
+    eng_clear_ticketed_waits(engine, index);
+    if (node->reset_generation != UINT64_MAX)
+        ++node->reset_generation;
     if (!node->uses_function) {
         for (uint32_t i = 0; i < node->link_count; i++) {
             eng_link_t *link = &engine->links.data[node->first_link + i];

@@ -16,6 +16,7 @@ static void remove_index(nmo_engine_t *engine, uint32_t first, uint32_t *count, 
 
 void eng_retire_behavior(nmo_engine_t *engine, int32_t index)
 {
+    eng_clear_ticketed_waits(engine, index);
     /* Destroying a graph also retires its contained behaviors. */
     while (engine->nodes.data[index].child_count > 0) {
         int32_t child = engine->indexes.data[engine->nodes.data[index].first_child];

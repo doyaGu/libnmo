@@ -186,6 +186,11 @@ void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size)
     return size <= node->state_size ? node->state : NULL;
 }
 
+uint64_t nmo_engine_block_reset_generation(const nmo_engine_block_t *block)
+{
+    return eng_block_node(block)->reset_generation;
+}
+
 /* xorshift64*: the next 64 mixed bits of the engine's random sequence */
 static uint64_t eng_random_bits(nmo_engine_t *engine)
 {
