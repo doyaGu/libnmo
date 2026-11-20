@@ -7,6 +7,8 @@
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 
+#include <math.h>
+
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define GUID_COUNTER NMO_GUID(0x998f000f, 0xf000f899)
 #define GUID_BINARY_SWITCH NMO_GUID(0xeb506901, 0x984afccc)
@@ -66,6 +68,38 @@ TEST(engine, script_start_runs_first_block_and_finishes)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     ASSERT_EQ(1u, runs(&f, f.script_id));
     ASSERT_EQ(2u, nmo_engine_frame(f.engine));
+    fixture_end(&f);
+}
+
+typedef struct frame_reentry {
+    nmo_engine_t *engine;
+    unsigned frames;
+    nmo_status_t status;
+} frame_reentry_t;
+
+static void try_nested_step(const nmo_engine_event_t *event, void *user_data)
+{
+    frame_reentry_t *frame = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_FRAME_BEGIN && frame->frames++ == 0) {
+        frame->status = nmo_engine_step(frame->engine, 1.0f);
+    }
+}
+
+TEST(engine, frame_steps_reject_invalid_deltas_and_reentry)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit(&f, NULL);
+    frame_reentry_t reentry = {.engine = f.engine};
+    nmo_engine_set_trace(f.engine, try_nested_step, &reentry);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_engine_step(f.engine, NAN));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_engine_step(f.engine, INFINITY));
+    ASSERT_EQ(0u, nmo_engine_frame(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, reentry.status);
+    ASSERT_EQ(1u, reentry.frames);
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
     fixture_end(&f);
 }
 
@@ -1208,6 +1242,7 @@ TEST(engine, failure_policies_are_opt_in_and_preserve_old_option_sizes)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
+REGISTER_TEST(engine, frame_steps_reject_invalid_deltas_and_reentry);
 REGISTER_TEST(engine, delayed_link_activates_its_target_after_the_delay);
 REGISTER_TEST(engine, immediate_loop_runs_within_one_frame);
 REGISTER_TEST(engine, output_links_have_an_order_independent_of_the_graph);

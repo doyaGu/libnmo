@@ -102,6 +102,7 @@ struct nmo_engine {
     double frame_start_time; /* timestamps for execute trace records */
     float delta;
     float raw_delta;
+    bool stepping;
     uint64_t random_state;
     eng_profile_t profile;
     nmo_engine_time_settings_t time_settings; /* CKTimeManager's */

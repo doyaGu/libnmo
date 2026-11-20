@@ -705,13 +705,14 @@ bool nmo_engine_exit_requested(const nmo_engine_t *engine)
 
 static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_ms)
 {
-    if (!engine->started || engine->resetting || engine->owner_change_depth != 0) {
+    if (!engine->started || engine->resetting || engine->stepping || engine->owner_change_depth != 0) {
         return NMO_ERR_INVALID_STATE;
     }
     if (!engine->playing) return NMO_OK;
     if (engine->failed) {
         return NMO_ERR_VALIDATION_FAILED;
     }
+    engine->stepping = true;
     engine->delta = delta_ms;
     engine->raw_delta = raw_ms;
     /* CKTimeManager::PreProcess: the last frame's statistics become the profile's */
@@ -746,12 +747,13 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     eng_emit(engine, NMO_ENGINE_EVENT_FRAME_END, -1, 0, (int32_t)status);
     engine->frame++;
     engine->frame_start_time = engine->time;
+    engine->stepping = false;
     return status;
 }
 
 nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
 {
-    if (engine == NULL || delta_ms < 0.0f) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine == NULL || !isfinite(delta_ms) || delta_ms < 0.0f) return NMO_ERR_INVALID_ARGUMENT;
     return step_frame(engine, delta_ms, delta_ms);
 }
 

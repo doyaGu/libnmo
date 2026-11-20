@@ -420,8 +420,8 @@ NMO_API bool nmo_engine_console_line(const nmo_engine_t *engine, int32_t index,
 NMO_API void nmo_engine_set_window_activated(nmo_engine_t *engine);
 
 /**
- * Run one frame of `delta_ms` milliseconds. A failure selected by `fail_on`
- * returns NMO_ERR_VALIDATION_FAILED and is available through nmo_engine_failure().
+ * Run one frame of finite, nonnegative `delta_ms` milliseconds. A failure
+ * selected by `fail_on` returns NMO_ERR_VALIDATION_FAILED and is available through nmo_engine_failure().
  * The failed frame counts toward frame/time; later steps return the same error
  * without advancing. Create another engine to run again after a failure.
  */
