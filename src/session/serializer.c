@@ -134,6 +134,7 @@ struct nmo_serializer {
     size_t object_count;
     uint8_t *reference_map;       /**< 1 = save as reference only */
     nmo_object_desc_t *obj_descs;
+    nmo_save_object_layout_t *object_layout; /**< Allocated only for an observer */
     nmo_save_id_remap_plan_t *remap_plan;
     nmo_id_remap_t *file_index_remap;
     nmo_id_remap_t *load_to_file;   /**< index in the loaded file -> index in this file; NULL if none moved */
@@ -551,6 +552,13 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
                                   "Phase 1 complete");
     if (result != NMO_OK) return result;
 
+    if (ctx->options.layout_fn != NULL) {
+        result = ctx->options.layout_fn(ctx->options.layout_user_data, ctx->object_layout,
+                                        ctx->object_count);
+        if (result != NMO_OK) {
+            return SAVE_ERR(result, "Save layout rejected by caller");
+        }
+    }
     ctx->phase1_complete = 1;
 
     nmo_log(ctx->logger, NMO_LOG_INFO,
@@ -1103,8 +1111,28 @@ static nmo_status_t save_serialize_managers(nmo_serializer_t *ctx) {
     NMO_RETURN_OK();
 }
 
+static void save_record_chunk_source(nmo_serializer_t *ctx, size_t index,
+                                     nmo_save_chunk_source_t source)
+{
+    if (ctx->object_layout != NULL) {
+        ctx->object_layout[index].chunk_source = source;
+    }
+}
+
 static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
     nmo_log(ctx->logger, NMO_LOG_INFO, "Step 1.5: Serializing object chunks");
+
+    if (ctx->options.layout_fn != NULL) {
+        if (ctx->object_count > SIZE_MAX / sizeof(*ctx->object_layout)) {
+            return SAVE_ERR(NMO_ERR_LIMIT_EXCEEDED, "Save object layout is too large");
+        }
+        ctx->object_layout = (nmo_save_object_layout_t *)nmo_arena_alloc(
+            save_scratch(ctx), ctx->object_count * sizeof(*ctx->object_layout),
+            alignof(nmo_save_object_layout_t));
+        if (ctx->object_layout == NULL) {
+            return SAVE_ERR(NMO_ERR_NOMEM, "Save object layout allocation failed");
+        }
+    }
 
     size_t serialized_count = 0;
     size_t reused_count = 0;
@@ -1123,8 +1151,10 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
         if (ctx->reference_map[i]) {
             if (obj->chunk != NULL) {
                 reused_count++;
+                save_record_chunk_source(ctx, i, NMO_SAVE_CHUNK_REUSED);
             } else {
                 skipped_count++;
+                save_record_chunk_source(ctx, i, NMO_SAVE_CHUNK_NONE);
             }
             continue;
         }
@@ -1132,6 +1162,7 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
         if (obj->chunk != NULL &&
             !save_should_serialize_changed_object(&ctx->options, obj->id)) {
             reused_count++;
+            save_record_chunk_source(ctx, i, NMO_SAVE_CHUNK_REUSED);
             continue;
         }
 
@@ -1158,6 +1189,8 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                 if (reused != NULL) {
                     obj->chunk = reused;
                     reused_count++;
+                    save_record_chunk_source(ctx, i, reused == old_chunk
+                        ? NMO_SAVE_CHUNK_REUSED : NMO_SAVE_CHUNK_REMAPPED);
                     continue;
                 }
             }
@@ -1181,6 +1214,7 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
             obj->chunk = old_chunk;
             obj->fidelity_captured = was_captured;
             reused_count++;
+            save_record_chunk_source(ctx, i, NMO_SAVE_CHUNK_REUSED);
             continue;
         }
 
@@ -1225,6 +1259,7 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                 return SAVE_ERR(NMO_ERR_INTERNAL, "Schema serialization required but chunk reused");
             }
             reused_count++;
+            save_record_chunk_source(ctx, i, NMO_SAVE_CHUNK_REUSED);
         } else {
             if (obj->chunk != NULL && remap_table != NULL) {
                 nmo_status_t remap_result = nmo_chunk_remap_object_ids_ex(obj->chunk, remap_table, save_scratch(ctx));
@@ -1265,6 +1300,7 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
                and before scratch arena destruction. */
             save_clear_chunk_file_context(obj->chunk);
             serialized_count++;
+            save_record_chunk_source(ctx, i, NMO_SAVE_CHUNK_SERIALIZED);
         }
     }
 
@@ -1594,6 +1630,13 @@ static nmo_status_t save_build_header1(nmo_serializer_t *ctx) {
         ctx->obj_descs[i].file_index = 0;
 
         ctx->obj_descs[i].flags = ctx->reference_map[i] ? NMO_OBJECT_REFERENCE_FLAG : 0u;
+        if (ctx->object_layout != NULL) {
+            nmo_save_object_layout_t *entry = &ctx->object_layout[i];
+            entry->runtime_id = obj->id;
+            entry->file_id = file_id;
+            entry->file_object_index = (uint32_t)i;
+            entry->reference_only = ctx->reference_map[i] != 0;
+        }
     }
 
     /* Build plugin dependencies */

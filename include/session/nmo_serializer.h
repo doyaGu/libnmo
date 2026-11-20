@@ -68,6 +68,33 @@ typedef bool (*nmo_save_progress_callback_t)(
     float progress,
     const char *status_text);
 
+typedef enum nmo_save_chunk_source {
+    NMO_SAVE_CHUNK_NONE,
+    NMO_SAVE_CHUNK_SERIALIZED, /**< Serialized state, possibly with retained residue */
+    NMO_SAVE_CHUNK_REUSED,     /**< Reused the existing chunk */
+    NMO_SAVE_CHUNK_REMAPPED   /**< Reused a chunk after translating file references */
+} nmo_save_chunk_source_t;
+
+typedef struct nmo_save_object_layout {
+    nmo_object_id_t runtime_id;
+    nmo_object_id_t file_id;
+    uint32_t file_object_index; /**< Zero-based object table slot, independent of byte offset */
+    bool reference_only;
+    nmo_save_chunk_source_t chunk_source;
+} nmo_save_object_layout_t;
+
+/**
+ * Inspect the object table prepared for this save before any output is written.
+ * Records are ordered by file_object_index and borrowed only during the callback.
+ * The callback must not modify the session or reenter the serializer. Returning
+ * an error aborts this layout and prevents it from being committed. A successful
+ * callback reports the prepared layout. File commit can still fail separately.
+ */
+typedef nmo_status_t (*nmo_save_layout_callback_t)(
+    void *user_data,
+    const nmo_save_object_layout_t *objects,
+    size_t object_count);
+
 /**
  * @brief Save flags
  */
@@ -130,6 +157,9 @@ typedef struct nmo_save_options {
      * Existing objects must retain their file IDs; all identities must be unique.
      * Borrowed through save; does not change file-index ordering. */
     const nmo_id_remap_t *new_object_file_ids;
+
+    nmo_save_layout_callback_t layout_fn; /**< Optional pre-write layout observer */
+    void *layout_user_data;
 } nmo_save_options_t;
 
 /**

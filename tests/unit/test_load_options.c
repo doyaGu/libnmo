@@ -17,6 +17,7 @@
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_header.h"
 #include "format/nmo_header1.h"
+#include "format/nmo_id_remap.h"
 #include "format/nmo_data.h"
 #include "format/nmo_object.h"
 #include "object/nmo_context.h"
@@ -1068,6 +1069,26 @@ TEST(load_options, included_lengths_remain_signed_when_limits_are_raised)
 
 
 
+typedef struct save_layout_capture {
+    nmo_save_object_layout_t objects[3];
+    size_t count;
+    unsigned calls;
+    nmo_status_t status;
+} save_layout_capture_t;
+
+static nmo_status_t capture_save_layout(void *user_data, const nmo_save_object_layout_t *objects,
+                                       size_t count)
+{
+    save_layout_capture_t *capture = user_data;
+    if (count > sizeof(capture->objects) / sizeof(capture->objects[0])) {
+        return NMO_ERR_LIMIT_EXCEEDED;
+    }
+    memcpy(capture->objects, objects, count * sizeof(*objects));
+    capture->count = count;
+    capture->calls++;
+    return capture->status;
+}
+
 TEST(load_options, public_two_phase_serializer_can_save_a_full_session)
 {
     const char *path = NMO_TEST_SCRATCH_FILE("two_phase_serializer.nmo");
@@ -1078,10 +1099,21 @@ TEST(load_options, public_two_phase_serializer_can_save_a_full_session)
     nmo_object_id_t id = 0u;
     ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_OBJECT, "two phase",
                                                (nmo_guid_t){0, 0}, &id, NULL));
-    nmo_serializer_t *serializer = nmo_serializer_create(session, NULL);
+    save_layout_capture_t layout = {0};
+    nmo_save_options_t save = nmo_save_options_default();
+    save.layout_fn = capture_save_layout;
+    save.layout_user_data = &layout;
+    nmo_serializer_t *serializer = nmo_serializer_create(session, &save);
     ASSERT_NOT_NULL(serializer);
     const nmo_status_t layout_status = nmo_serializer_layout(serializer);
     ASSERT_EQ(NMO_OK, layout_status);
+    ASSERT_EQ(1u, layout.calls);
+    ASSERT_EQ(1u, layout.count);
+    ASSERT_EQ(id, layout.objects[0].runtime_id);
+    ASSERT_TRUE(layout.objects[0].file_id != 0u);
+    ASSERT_EQ(0u, layout.objects[0].file_object_index);
+    ASSERT_FALSE(layout.objects[0].reference_only);
+    ASSERT_EQ(NMO_SAVE_CHUNK_SERIALIZED, layout.objects[0].chunk_source);
     const nmo_status_t commit_status = nmo_serializer_commit(serializer, path);
     ASSERT_EQ(NMO_OK, commit_status);
     nmo_serializer_destroy(serializer);
@@ -1095,10 +1127,123 @@ TEST(load_options, public_two_phase_serializer_can_save_a_full_session)
     const nmo_object_t *loaded = nmo_object_repository_get_by_index(
         nmo_session_get_repository(session), 0u);
     ASSERT_NOT_NULL(loaded);
+    ASSERT_EQ(layout.objects[0].file_id, loaded->file_id);
     ASSERT_STR_EQ("two phase", loaded->name);
     destroy_ctx_session(ctx, session);
     const int remove_status = remove(path);
     ASSERT_EQ(0, remove_status);
+}
+
+TEST(load_options, edit_delta_reports_fixed_ids_and_reused_chunks)
+{
+    const char *base_path = NMO_TEST_SCRATCH_FILE("save_layout_base.nmo");
+    const char *output_path = NMO_TEST_SCRATCH_FILE("save_layout_edited.nmo");
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_session_t *session = nmo_session_create(ctx);
+    ASSERT_NOT_NULL(session);
+    nmo_object_id_t order[3] = {0};
+    ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_OBJECT, "first",
+                                               (nmo_guid_t){0, 0}, &order[0], NULL));
+    ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_OBJECT, "second",
+                                               (nmo_guid_t){0, 0}, &order[1], NULL));
+    ASSERT_EQ(NMO_OK, nmo_save_file(session, base_path, NULL));
+    nmo_session_destroy(session);
+
+    session = nmo_session_create(ctx);
+    ASSERT_NOT_NULL(session);
+    ASSERT_EQ(NMO_OK, nmo_load_file(session, base_path, NULL));
+    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_id_t file_ids[3] = {0, 0, 90001u};
+    for (size_t i = 0; i < 2; ++i) {
+        const nmo_object_t *original = nmo_object_repository_get_by_index(repo, i);
+        ASSERT_NOT_NULL(original);
+        ASSERT_NOT_NULL(original->chunk);
+        order[i] = original->id;
+        file_ids[i] = original->file_id;
+    }
+    ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_OBJECT, "inserted",
+                                               (nmo_guid_t){0, 0}, &order[2], NULL));
+    nmo_id_remap_t *fixed = nmo_id_remap_create(nmo_session_get_arena(session));
+    ASSERT_NOT_NULL(fixed);
+    ASSERT_EQ(NMO_OK, nmo_id_remap_add(fixed, order[2], file_ids[2]));
+
+    save_layout_capture_t layout = {0};
+    nmo_save_options_t save = nmo_save_options_default();
+    save.flags |= NMO_SAVE_EDIT_DELTA;
+    save.include_ids = order;
+    save.include_count = 3;
+    save.changed_object_ids = &order[2];
+    save.changed_object_count = 1;
+    save.new_object_file_ids = fixed;
+    save.layout_fn = capture_save_layout;
+    save.layout_user_data = &layout;
+    ASSERT_EQ(NMO_OK, nmo_save_file(session, output_path, &save));
+    ASSERT_EQ(1u, layout.calls);
+    ASSERT_EQ(3u, layout.count);
+    nmo_session_destroy(session);
+
+    session = nmo_session_create(ctx);
+    ASSERT_NOT_NULL(session);
+    ASSERT_EQ(NMO_OK, nmo_load_file(session, output_path, NULL));
+    repo = nmo_session_get_repository(session);
+    ASSERT_EQ(3u, nmo_object_repository_get_count(repo));
+    for (size_t i = 0; i < 3; ++i) {
+        const nmo_object_t *loaded = nmo_object_repository_get_by_index(repo, i);
+        ASSERT_NOT_NULL(loaded);
+        ASSERT_EQ(order[i], layout.objects[i].runtime_id);
+        ASSERT_EQ(file_ids[i], layout.objects[i].file_id);
+        ASSERT_EQ(file_ids[i], loaded->file_id);
+        ASSERT_EQ(i, layout.objects[i].file_object_index);
+        ASSERT_EQ(i < 2 ? NMO_SAVE_CHUNK_REUSED : NMO_SAVE_CHUNK_SERIALIZED,
+                  layout.objects[i].chunk_source);
+        ASSERT_FALSE(layout.objects[i].reference_only);
+    }
+    destroy_ctx_session(ctx, session);
+    ASSERT_EQ(0, remove(output_path));
+    ASSERT_EQ(0, remove(base_path));
+}
+
+TEST(load_options, save_layout_rejection_preserves_destination)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("save_layout_rejected.nmo");
+    FILE *file = fopen(path, "wb");
+    ASSERT_NOT_NULL(file);
+    const char original[] = "original output";
+    ASSERT_EQ(sizeof(original), fwrite(original, 1, sizeof(original), file));
+    ASSERT_EQ(0, fclose(file));
+
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_session_t *session = nmo_session_create(ctx);
+    ASSERT_NOT_NULL(session);
+    nmo_object_id_t id = 0;
+    ASSERT_EQ(NMO_OK, nmo_session_create_object(session, NMO_CID_OBJECT, "candidate",
+                                               (nmo_guid_t){0, 0}, &id, NULL));
+
+    save_layout_capture_t layout = {0};
+    nmo_save_options_t save = nmo_save_options_default();
+    save.layout_fn = capture_save_layout;
+    save.layout_user_data = &layout;
+    nmo_serializer_t *serializer = nmo_serializer_create(session, &save);
+    ASSERT_NOT_NULL(serializer);
+    ASSERT_EQ(NMO_OK, nmo_serializer_layout(serializer));
+    layout.status = NMO_ERR_VALIDATION_FAILED;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_serializer_layout(serializer));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_serializer_commit(serializer, path));
+    nmo_serializer_destroy(serializer);
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_save_file(session, path, &save));
+    ASSERT_EQ(3u, layout.calls);
+    destroy_ctx_session(ctx, session);
+
+    file = fopen(path, "rb");
+    ASSERT_NOT_NULL(file);
+    char observed[sizeof(original)];
+    ASSERT_EQ(sizeof(observed), fread(observed, 1, sizeof(observed), file));
+    ASSERT_EQ(0, memcmp(original, observed, sizeof(original)));
+    ASSERT_EQ(EOF, fgetc(file));
+    ASSERT_EQ(0, fclose(file));
+    ASSERT_EQ(0, remove(path));
 }
 
 TEST(load_options, limits_refuse_files_that_exceed_them)
@@ -1364,6 +1509,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(load_options, save_statistics_include_every_written_byte);
     REGISTER_TEST(load_options, included_payload_sizes_are_validated_during_save_layout);
     REGISTER_TEST(load_options, public_two_phase_serializer_can_save_a_full_session);
+    REGISTER_TEST(load_options, edit_delta_reports_fixed_ids_and_reused_chunks);
+    REGISTER_TEST(load_options, save_layout_rejection_preserves_destination);
     REGISTER_TEST(load_options, metadata_profile_stops_after_header_and_rejects_mutation);
     REGISTER_TEST(load_options, partial_profile_rejects_non_empty_session);
     REGISTER_TEST(load_options, partial_profile_rejects_non_object_session_state);
