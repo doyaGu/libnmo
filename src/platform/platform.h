@@ -21,6 +21,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "../../include/io/nmo_artifact_fs.h"
+
 /* ---- Memory ---- */
 
 /* `size` bytes aligned to `alignment`, a power of two; NULL when out of memory */
@@ -30,12 +32,8 @@ void nmo_platform_aligned_free(void *ptr);
 
 /* ---- Time and processes ---- */
 
-/* A monotonic clock, in ticks of its own */
-uint64_t nmo_platform_ticks(void);
 /* A count of ticks in milliseconds */
 double nmo_platform_ticks_to_ms(uint64_t ticks);
-/* This process's id */
-unsigned long nmo_platform_process_id(void);
 /* The path of the running executable, malloc'ed; NULL when it is not known */
 char *nmo_platform_executable_path(void);
 /* The user's home directory, malloc'ed; NULL when it is not known */
@@ -88,15 +86,8 @@ typedef struct nmo_platform_mapping nmo_platform_mapping_t;
 nmo_platform_mapping_t *nmo_platform_map(const char *path, const void **out_data, size_t *out_size);
 void nmo_platform_unmap(nmo_platform_mapping_t *mapping);
 
-/* Whether `a` and `b` are the same existing file, whatever names they have */
-bool nmo_platform_same_file(const char *a, const char *b);
-
 /* ---- Directories ---- */
 
-/* Make the directory at `path`: 0, 1 when something is there already, -1 when it cannot be made */
-int nmo_platform_make_directory(const char *path);
-/* Remove the empty directory at `path` */
-int nmo_platform_remove_directory(const char *path);
 /* Whether there is a directory at `path` */
 bool nmo_platform_is_directory(const char *path);
 /*
@@ -106,37 +97,6 @@ bool nmo_platform_is_directory(const char *path);
  */
 int nmo_platform_list_directory(const char *path, bool (*visit)(void *context, const char *name),
                                 void *context);
-/* A new empty directory in the system's temporary one, named `prefix` and more; malloc'ed, NULL when none could be made */
-char *nmo_platform_make_temporary_directory(const char *prefix);
-
-/* ---- Files written to replace others at once ---- */
-
-typedef struct nmo_platform_file nmo_platform_file_t;
-
-/*
- * Create the file at `path` for writing, only if there is none: 0 and the
- * file, 1 when one is there already, -1 when it cannot be made. From the
- * file at `like`, when there is one, it takes what replacing that file would
- * otherwise lose: its permissions (POSIX), or its hidden, system and
- * not-indexed attributes (Windows).
- */
-int nmo_platform_file_create_new(const char *path, const char *like, nmo_platform_file_t **out_file);
-/* Write all of `size` bytes */
-int nmo_platform_file_write(nmo_platform_file_t *file, const void *data, size_t size);
-/* Make what was written durable: data and metadata, or the data alone when `data_only` */
-int nmo_platform_file_sync(nmo_platform_file_t *file, bool data_only);
-/* Close the file; it is freed even when closing fails */
-int nmo_platform_file_close(nmo_platform_file_t *file);
-/*
- * Put the file at `from` in place of the one at `to`, at once; with
- * `write_through` the move itself reaches the disk before this returns
- * (where the system says so; POSIX needs nmo_platform_sync_directory()).
- */
-int nmo_platform_replace(const char *from, const char *to, bool write_through);
-/* Make the entries of the directory at `path` durable (a rename into it, say); 0 where there is no need */
-int nmo_platform_sync_directory(const char *path);
-int nmo_platform_remove(const char *path);
-
 /* ---- Shared libraries ---- */
 
 /* The library at `path`, loaded with its symbols bound; NULL when it cannot be (the message in *out_error, malloc'ed) */

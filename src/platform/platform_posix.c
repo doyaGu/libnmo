@@ -5,6 +5,7 @@
 
 /* mkdtemp, fdatasync, fseeko, fileno, readlink, clock_gettime */
 #define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE /* where Darwin declares mkdtemp */
 #endif
@@ -18,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
@@ -464,4 +466,51 @@ void nmo_platform_library_close(void *library)
     if (library != NULL) {
         (void)dlclose(library);
     }
+}
+
+
+bool nmo_platform_durable_groups_supported(void) { return true; }
+int nmo_platform_path_kind(const char *path)
+{
+    struct stat st;
+    if (lstat(path,&st)!=0) return errno==ENOENT?0:-1;
+    return S_ISREG(st.st_mode)?1:S_ISDIR(st.st_mode)?2:S_ISLNK(st.st_mode)?3:4;
+}
+char *nmo_platform_canonical_path(const char *path)
+{
+    if(!path||!*path) return NULL;
+    char *resolved=realpath(path,NULL);
+    if(resolved || errno!=ENOENT) return resolved;
+    char *copy=platform_copy(path);if(!copy) return NULL;
+    char *slash=strrchr(copy,'/');const char *leaf=slash?slash+1:copy;
+    if(!*leaf || !strcmp(leaf,".") || !strcmp(leaf,"..")) {free(copy);return NULL;}
+    char *name=platform_copy(leaf);
+    if(slash) *slash=0;
+    char *dir=realpath(slash?(*copy?copy:"/"):".",NULL);
+    char *out=NULL;
+    if(dir&&name) {size_t n=strlen(dir)+strlen(name)+2;out=malloc(n);if(out) snprintf(out,n,"%s%s%s",dir,!strcmp(dir,"/")?"":"/",name);}
+    free(copy);free(name);free(dir);return out;
+}
+struct nmo_platform_lock { int fd; };
+int nmo_platform_lock_file(const char *path,nmo_platform_lock_t **out)
+{
+    *out=NULL;
+    int flags=O_CREAT|O_RDWR;
+#ifdef O_NOFOLLOW
+    flags|=O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    flags|=O_CLOEXEC;
+#endif
+    int fd=open(path,flags,0600);if(fd<0) return -1;
+    struct stat st;
+    if(fstat(fd,&st)!=0||!S_ISREG(st.st_mode)) {close(fd);return -1;}
+    if(flock(fd,LOCK_EX|LOCK_NB)!=0) {int code=errno;close(fd);errno=code;return code==EWOULDBLOCK||code==EAGAIN?1:-1;}
+    nmo_platform_lock_t *lock=malloc(sizeof(*lock));
+    if(!lock) {close(fd);errno=ENOMEM;return -1;}
+    lock->fd=fd;*out=lock;return 0;
+}
+void nmo_platform_unlock_file(nmo_platform_lock_t *lock)
+{
+    if(lock) {close(lock->fd);free(lock);}
 }

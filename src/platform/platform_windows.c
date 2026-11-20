@@ -687,3 +687,18 @@ void nmo_platform_library_close(void *library)
         (void)FreeLibrary((HMODULE)library);
     }
 }
+
+
+/* Managed groups stay disabled until directory durability is certified here. */
+bool nmo_platform_durable_groups_supported(void) { return false; }
+int nmo_platform_path_kind(const char *path)
+{
+    wchar_t *wide=platform_wide(path);if(!wide) return -1;
+    DWORD attr=GetFileAttributesW(wide);platform_free(wide);
+    if(attr==INVALID_FILE_ATTRIBUTES) {DWORD e=GetLastError();return e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND?0:-1;}
+    return attr&FILE_ATTRIBUTE_REPARSE_POINT?3:attr&FILE_ATTRIBUTE_DIRECTORY?2:1;
+}
+char *nmo_platform_canonical_path(const char *path) { (void)path;return NULL; }
+int nmo_platform_lock_file(const char *path,nmo_platform_lock_t **out)
+{ (void)path;*out=NULL;SetLastError(ERROR_NOT_SUPPORTED);return -1; }
+void nmo_platform_unlock_file(nmo_platform_lock_t *lock) { (void)lock; }
