@@ -325,13 +325,26 @@ bool eng_param_resize(eng_param_t *param, size_t size)
     return true;
 }
 
+#ifdef NMO_KERNEL_PROBE_COPIES
+/* Enabled only in the parameter probe's separately compiled translation unit. */
+extern void nmo_kernel_probe_copy(nmo_engine_t *, const eng_param_t *, const eng_param_t *, nmo_status_t);
+extern void nmo_kernel_probe_active_copy(void);
+#endif
+
 static nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
                                          eng_param_t *source, bool update_source)
 {
     if (dest == NULL || source == NULL || dest->kind == ENG_PARAM_INPUT || dest->myself) {
+#ifdef NMO_KERNEL_PROBE_COPIES
+        if (dest != NULL && source == NULL)
+            nmo_kernel_probe_copy(engine, source, dest, NMO_ERR_INVALID_ARGUMENT);
+#endif
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (!eng_types_compatible(engine, dest, source)) {
+#ifdef NMO_KERNEL_PROBE_COPIES
+        nmo_kernel_probe_copy(engine, source, dest, NMO_ERR_NOT_SUPPORTED);
+#endif
         return NMO_ERR_NOT_SUPPORTED; /* CKERR_INVALIDPARAMETERTYPE */
     }
     /* Updating an operation output can publish to other parameters. */
@@ -345,6 +358,9 @@ static nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest
         eng_param_copy_bytes(engine, dest->id, dest->data, dest->size,
                              source->id, source->data, source->size, source->type);
     }
+#ifdef NMO_KERNEL_PROBE_COPIES
+    nmo_kernel_probe_copy(engine, source, dest, NMO_OK);
+#endif
     return NMO_OK;
 }
 
@@ -398,6 +414,9 @@ static nmo_status_t eng_param_data_changed(nmo_engine_t *engine, eng_param_t *pa
 nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t *source,
                             bool update_source)
 {
+#ifdef NMO_KERNEL_PROBE_COPIES
+    if (update_source) nmo_kernel_probe_active_copy();
+#endif
     nmo_status_t status = eng_param_copy_value(engine, dest, source, update_source);
     return status == NMO_OK ? eng_param_data_changed(engine, dest) : status;
 }

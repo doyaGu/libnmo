@@ -264,6 +264,18 @@ if(LIBNMO_AUDIT_BUILD_DIR)
     find_package(ZLIB REQUIRED)
     set(audit_archive "${CMAKE_STATIC_LIBRARY_PREFIX}")
     set(audit_suffix "${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    add_executable(behavior_kernel_libnmo_probe behavior_kernel_libnmo_probe.c
+        "${audit_repo}/src/engine/core/param.c")
+    target_compile_definitions(behavior_kernel_libnmo_probe PRIVATE NMO_KERNEL_PROBE_COPIES)
+    target_compile_features(behavior_kernel_libnmo_probe PRIVATE c_std_17)
+    target_include_directories(behavior_kernel_libnmo_probe PRIVATE "${audit_repo}/include" "${audit_repo}/src")
+    target_link_libraries(behavior_kernel_libnmo_probe PRIVATE
+        "${LIBNMO_AUDIT_BUILD_DIR}/src/bb/${audit_archive}nmo_bb_virtools${audit_suffix}"
+        "${LIBNMO_AUDIT_BUILD_DIR}/src/engine/${audit_archive}nmo_engine${audit_suffix}"
+        "${LIBNMO_AUDIT_BUILD_DIR}/${audit_archive}nmo${audit_suffix}" ZLIB::ZLIB)
+    if(UNIX)
+        target_link_libraries(behavior_kernel_libnmo_probe PRIVATE m)
+    endif()
     foreach(probe IN ITEMS blocks lifecycle lifetime parameter data math collision physics_audio render_resource grid_gravity toolbox)
         add_executable(behavior_${probe}_libnmo_probe behavior_${probe}_libnmo_probe.c)
         target_compile_features(behavior_${probe}_libnmo_probe PRIVATE c_std_17)
