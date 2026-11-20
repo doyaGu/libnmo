@@ -638,17 +638,21 @@ static const void *eng_operand_data(const eng_param_t *src, const nmo_type_descr
     return *zeros;
 }
 
-static nmo_status_t eng_parameter_short_circuit(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
-                                                eng_param_t *out, bool short_value)
+static nmo_status_t eng_parameter_binary_bool(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
+                                              eng_param_t *out, nmo_operation_fn fn)
 {
     eng_param_update(engine, left);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-    uint32_t result = eng_param_bool_byte(left);
-    /* Right-hand publication may overwrite left. The branch has already consumed it. */
-    if (result != short_value) {
+    /* A right-hand publication can overwrite the left operand's storage. */
+    const bool left_value = eng_param_bool_byte(left);
+    uint32_t result = left_value;
+    const bool short_circuit = (fn == nmo_builtin_bool_and && !left_value) ||
+                               (fn == nmo_builtin_bool_or && left_value);
+    if (!short_circuit) {
         eng_param_update(engine, right);
         if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-        result = eng_param_bool_byte(right);
+        const bool right_value = eng_param_bool_byte(right);
+        result = fn == nmo_builtin_bool_xor ? (left_value != right_value) : right_value;
     }
     /* The native function writes one CKBOOL in place, including when its
      * binding is inherited by a type with additional storage. */
@@ -692,10 +696,10 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         return NMO_ERR_INVALID_STATE; /* CKERR_NOTINITIALIZED */
     }
     if (parameter_operation && binding.cell != NULL) {
-        bool is_or = binding.cell->desc.function == nmo_builtin_bool_or;
-        if (is_or || binding.cell->desc.function == nmo_builtin_bool_and) {
-            return eng_parameter_short_circuit(engine, binding.swap ? src2 : src1, binding.swap ? src1 : src2,
-                                               out, is_or);
+        nmo_operation_fn fn = binding.cell->desc.function;
+        if (fn == nmo_builtin_bool_and || fn == nmo_builtin_bool_or || fn == nmo_builtin_bool_xor) {
+            return eng_parameter_binary_bool(engine, binding.swap ? src2 : src1, binding.swap ? src1 : src2,
+                                             out, fn);
         }
     }
     eng_param_update(engine, src1);
