@@ -73,6 +73,14 @@ NMO_API nmo_status_t nmo_behavior_execute(
     void *user_data,
     nmo_edit_report_t *out_report);
 
+/** Execute a transaction on a fresh CK document. */
+NMO_API nmo_status_t nmo_behavior_execute_new(
+    nmo_context_t *ctx,
+    const char *output_path,
+    const nmo_behavior_execute_options_t *options,
+    nmo_behavior_execute_action_fn action,
+    void *user_data);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,4 +1,5 @@
 #include "edit/nmo_behavior_execute.h"
+#include "document/nmo_document_file_state.h"
 
 #include "../runtime/runtime_internal.h"
 #include "../behavior/behavior_internal.h"
@@ -37,6 +38,7 @@ typedef struct behavior_execute_error_snapshot {
 static nmo_status_t nmo_behavior_execute_internal(
     nmo_context_t *ctx,
     const char *input_path,
+    bool create_empty,
     const char *output_path,
     const nmo_behavior_execute_options_t *options,
     nmo_behavior_execute_action_fn action,
@@ -407,12 +409,24 @@ NMO_API nmo_status_t nmo_behavior_execute(
     nmo_edit_report_t *out_report)
 {
     return nmo_behavior_execute_internal(
-        ctx, input_path, output_path, options, action, user_data, out_report);
+        ctx, input_path, false, output_path, options, action, user_data, out_report);
+}
+
+NMO_API nmo_status_t nmo_behavior_execute_new(
+    nmo_context_t *ctx,
+    const char *output_path,
+    const nmo_behavior_execute_options_t *options,
+    nmo_behavior_execute_action_fn action,
+    void *user_data)
+{
+    return nmo_behavior_execute_internal(
+        ctx, NULL, true, output_path, options, action, user_data, NULL);
 }
 
 static nmo_status_t nmo_behavior_execute_internal(
     nmo_context_t *ctx,
     const char *input_path,
+    bool create_empty,
     const char *output_path,
     const nmo_behavior_execute_options_t *options,
     nmo_behavior_execute_action_fn action,
@@ -429,7 +443,7 @@ static nmo_status_t nmo_behavior_execute_internal(
         NMO_RETURN_IF_ERROR(nmo_edit_report_init(out_report));
     }
 
-    if (ctx == NULL || input_path == NULL || action == NULL) {
+    if (ctx == NULL || (!create_empty && input_path == NULL) || action == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "Behavior execute requires context, input path, and action");
     }
@@ -459,8 +473,12 @@ static nmo_status_t nmo_behavior_execute_internal(
             execution, NMO_ERR_NOMEM);
     }
 
-    status = nmo_document_internal_load_file(
-        execution->document, input_path, resolved_options.load_options);
+    status = create_empty
+        ? nmo_document_set_file_info(execution->document,
+                                     &(nmo_file_info_t){.file_version = 9u,
+                                                        .ck_version = 0x13022002u})
+        : nmo_document_internal_load_file(
+              execution->document, input_path, resolved_options.load_options);
     if (status != NMO_OK) {
         return behavior_execute_destroy_preserving_error(execution, status);
     }
