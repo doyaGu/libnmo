@@ -31,7 +31,7 @@ nmo_status_t nmo_builtin_bool_and(
     NMO_RETURN_OK();
 }
 
-static nmo_status_t op_or_bool(
+nmo_status_t nmo_builtin_bool_or(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type, void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
     (void)p1_type; (void)p2_type; (void)result_type; (void)user_data;
@@ -54,7 +54,7 @@ static nmo_status_t op_not_bool(
     NMO_RETURN_OK();
 }
 
-static nmo_status_t op_xor_bool(
+nmo_status_t nmo_builtin_bool_xor(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type, void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
     (void)p1_type; (void)p2_type; (void)result_type; (void)user_data;
@@ -576,7 +576,7 @@ nmo_status_t nmo_register_logic_operations(
             .p1_type_guid = CKPGUID_BOOL,
             .p2_type_guid = CKPGUID_BOOL,
             .result_type_guid = CKPGUID_BOOL,
-            .function = op_or_bool,
+            .function = nmo_builtin_bool_or,
             .priority = 100,
             .user_data = NULL
         },
@@ -599,7 +599,7 @@ nmo_status_t nmo_register_logic_operations(
             .p1_type_guid = CKPGUID_BOOL,
             .p2_type_guid = CKPGUID_BOOL,
             .result_type_guid = CKPGUID_BOOL,
-            .function = op_xor_bool,
+            .function = nmo_builtin_bool_xor,
             .priority = 100,
             .user_data = NULL
         }

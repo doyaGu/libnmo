@@ -619,14 +619,14 @@ static const void *eng_operand_data(const eng_param_t *src, const nmo_type_descr
     return *zeros;
 }
 
-static nmo_status_t eng_parameter_bool_and(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
-                                           eng_param_t *out)
+static nmo_status_t eng_parameter_short_circuit(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
+                                                eng_param_t *out, bool short_value)
 {
     eng_param_update(engine, left);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-    uint32_t result = 0;
+    uint32_t result = eng_param_bool_byte(left);
     /* Right-hand publication may overwrite left. The branch has already consumed it. */
-    if (eng_param_bool_byte(left)) {
+    if (result != short_value) {
         eng_param_update(engine, right);
         if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
         result = eng_param_bool_byte(right);
@@ -672,8 +672,12 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
         return NMO_ERR_INVALID_STATE; /* CKERR_NOTINITIALIZED */
     }
-    if (parameter_operation && binding.cell != NULL && binding.cell->desc.function == nmo_builtin_bool_and) {
-        return eng_parameter_bool_and(engine, binding.swap ? src2 : src1, binding.swap ? src1 : src2, out);
+    if (parameter_operation && binding.cell != NULL) {
+        bool is_or = binding.cell->desc.function == nmo_builtin_bool_or;
+        if (is_or || binding.cell->desc.function == nmo_builtin_bool_and) {
+            return eng_parameter_short_circuit(engine, binding.swap ? src2 : src1, binding.swap ? src1 : src2,
+                                               out, is_or);
+        }
     }
     eng_param_update(engine, src1);
     if (engine->failed) {

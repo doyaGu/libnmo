@@ -126,18 +126,18 @@ static void run_frame(engine_fixture_t *f, float delta_ms)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f->engine, delta_ms));
 }
 
-static void check_bool_and_publication(uint32_t initial_left, uint32_t expected_left, uint32_t expected_result)
+static void check_bool_publication(nmo_guid_t gate, uint32_t initial_left, uint32_t seed_value,
+                                   uint32_t expected_left, uint32_t expected_result)
 {
     engine_fixture_t f;
     fixture_begin(&f);
-    const uint32_t one = 1;
     nmo_object_id_t left = local_value(&f, CKPGUID_BOOL, "Left", &initial_left, sizeof(initial_left));
-    nmo_object_id_t seed = local_value(&f, CKPGUID_BOOL, "Seed", &one, sizeof(one));
+    nmo_object_id_t seed = local_value(&f, CKPGUID_BOOL, "Seed", &seed_value, sizeof(seed_value));
     nmo_object_id_t inner = operation(&f, NMO_OP_GUID_NOT, seed, 0, CKPGUID_BOOL);
     nmo_object_id_t right = operation(&f, NMO_OP_GUID_NOT, inner, 0, CKPGUID_BOOL);
-    nmo_object_id_t result = operation(&f, NMO_OP_GUID_AND, left, right, CKPGUID_BOOL);
+    nmo_object_id_t result = operation(&f, gate, left, right, CKPGUID_BOOL);
     ASSERT_TRUE(left && seed && inner && right && result);
-    /* Computing the right operand overwrites the already sampled left with zero. */
+    /* Computing the right operand overwrites the already sampled left with NOT(seed). */
     ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, inner, left));
     nmo_object_id_t reader = identity_of(&f, result, CKPGUID_BOOL, f.script_in);
     ASSERT_TRUE(reader != 0);
@@ -159,9 +159,24 @@ static void check_bool_and_publication(uint32_t initial_left, uint32_t expected_
 
 TEST(engine_operations, bool_and_keeps_left_decision_across_right_publication)
 {
-    check_bool_and_publication(1, 0, 1);
+    check_bool_publication(NMO_OP_GUID_AND, 1, 1, 0, 1);
     /* False in the low byte: the nested write to left must not run. */
-    check_bool_and_publication(0x100, 0x100, 0);
+    check_bool_publication(NMO_OP_GUID_AND, 0x100, 1, 0x100, 0);
+}
+
+TEST(engine_operations, bool_or_keeps_left_decision_across_right_publication)
+{
+    /* Nonzero low byte stops OR before the feedback write. */
+    check_bool_publication(NMO_OP_GUID_OR, 2, 0, 2, 1);
+    /* The right updates left to 1, then returns 0. OR already consumed left as false. */
+    check_bool_publication(NMO_OP_GUID_OR, 0x100, 0, 1, 0);
+}
+
+TEST(engine_operations, bool_xor_samples_left_before_right_publication)
+{
+    /* Both calls change the truth of left during the right-hand update. */
+    check_bool_publication(NMO_OP_GUID_XOR, 2, 1, 0, 0);
+    check_bool_publication(NMO_OP_GUID_XOR, 0x100, 0, 1, 0);
 }
 
 TEST(engine_operations, unbound_function_copies_first_input_without_updating_second)
@@ -630,6 +645,8 @@ TEST(engine_operations, grids_layer_by_name)
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_operations, unbound_function_copies_first_input_without_updating_second);
+    REGISTER_TEST(engine_operations, bool_xor_samples_left_before_right_publication);
+    REGISTER_TEST(engine_operations, bool_or_keeps_left_decision_across_right_publication);
     REGISTER_TEST(engine_operations, bool_and_keeps_left_decision_across_right_publication);
     REGISTER_TEST(engine_operations, per_second_scales_by_the_frame_delta);
     REGISTER_TEST(engine_operations, random_stays_in_its_bounds_and_repeats_with_the_seed);
