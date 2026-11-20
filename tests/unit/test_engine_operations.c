@@ -126,6 +126,35 @@ static void run_frame(engine_fixture_t *f, float delta_ms)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f->engine, delta_ms));
 }
 
+TEST(engine_operations, unbound_function_copies_first_input_without_updating_second)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t first = local_float(&f, CKPGUID_FLOAT, "First", 37.0f);
+    nmo_object_id_t speed = local_float(&f, CKPGUID_FLOAT, "Speed", 100.0f);
+    nmo_object_id_t second = operation(&f, NMO_OP_GUID_PER_SECOND, speed, 0, CKPGUID_FLOAT);
+    ASSERT_TRUE(first && speed && second);
+    nmo_object_id_t op = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD, first, second, 0, &op));
+    nmo_parameteroperation_state_t *state = fixture_state(&f, op);
+    ASSERT_NOT_NULL(state);
+    state->operation_guid = NMO_GUID(0x701cca10, 0x399eada1);
+    nmo_object_id_t read = identity_of(&f, nmo_parameteroperation_out_id(state), CKPGUID_FLOAT, f.script_in);
+    ASSERT_TRUE(read != 0);
+    fixture_commit(&f, NULL);
+    const float sentinel = 71.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, second, &sentinel, sizeof(sentinel)));
+
+    run_frame(&f, 20.0f);
+    float value = 0;
+    read_value(&f, BLOCK_POUT(&f, read, 0), &value, sizeof(value));
+    ASSERT_FLOAT_EQ(37.0f, value, 1e-6f);
+    float cached = 0;
+    read_value(&f, second, &cached, sizeof(cached));
+    ASSERT_FLOAT_EQ(sentinel, cached, 1e-6f);
+    fixture_end(&f);
+}
+
 TEST(engine_operations, per_second_scales_by_the_frame_delta)
 {
     engine_fixture_t f;
@@ -562,6 +591,7 @@ TEST(engine_operations, grids_layer_by_name)
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_operations, unbound_function_copies_first_input_without_updating_second);
     REGISTER_TEST(engine_operations, per_second_scales_by_the_frame_delta);
     REGISTER_TEST(engine_operations, random_stays_in_its_bounds_and_repeats_with_the_seed);
     REGISTER_TEST(engine_operations, derived_types_find_the_float_functions);

@@ -575,30 +575,36 @@ static bool eng_operation_lookup(nmo_engine_t *engine, nmo_guid_t guid,
  * Find the function of `guid` for the operand and result types, swapping
  * the operands as the Op block does; what was found for these types is kept.
  */
-static const eng_op_lookup_t *eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
-                                                 const nmo_type_descriptor_t *t1,
-                                                 const nmo_type_descriptor_t *t2,
-                                                 const nmo_type_descriptor_t *tr)
+static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
+                                          const eng_param_t *in1, const eng_param_t *in2,
+                                          const eng_param_t *out)
 {
+    const nmo_type_descriptor_t *t1 = eng_is_none_type(in1) ? NULL : in1->type_desc;
+    const nmo_type_descriptor_t *t2 = eng_is_none_type(in2) ? NULL : in2->type_desc;
+    const nmo_type_descriptor_t *tr = out->type_desc;
+    eng_op_lookup_t found = {guid, t1, t2, tr, NULL, NULL, false};
+    if (tr == NULL || engine->operations_registry == NULL) return found;
     for (size_t i = 0; i < engine->op_lookups.count; i++) {
         const eng_op_lookup_t *known = &engine->op_lookups.data[i];
         if (known->t1 == t1 && known->t2 == t2 && known->tr == tr &&
             nmo_guid_equals(known->guid, guid)) {
-            return known;
+            return *known;
         }
     }
-    eng_op_lookup_t found = {guid, t1, t2, tr, NULL, NULL, false};
     eng_type_triples_t failed = {0};
     if (!eng_operation_lookup(engine, guid, tr, t1, t2, &failed, &found) && t2 != NULL) {
         found.swap = eng_operation_lookup(engine, guid, tr, t2, t1, &failed, &found);
     }
     free(failed.data);
-    eng_op_lookup_t *known = NULL;
-    if (!ENG_VEC_PUSH(engine->op_lookups, known)) {
-        return NULL;
+    if (found.builtin == NULL && found.cell == NULL) {
+        found.builtin = eng_operation_builtin_text(guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
     }
-    *known = found;
-    return known;
+    eng_op_lookup_t *known = NULL;
+    if (ENG_VEC_PUSH(engine->op_lookups, known)) {
+        *known = found;
+    }
+    /* A nested operand update can grow the lookup cache. */
+    return found;
 }
 
 /* The data a registry function reads for an operand: a source-less one reads zeros, as CK's do */
@@ -613,18 +619,34 @@ static const void *eng_operand_data(const eng_param_t *src, const nmo_type_descr
 }
 
 nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_param_t *in1,
-                                   eng_param_t *in2, eng_param_t *out, bool need_sources)
+                                   eng_param_t *in2, eng_param_t *out, bool parameter_operation)
 {
     if (engine->failed) {
         return NMO_ERR_VALIDATION_FAILED;
     }
-    if (out == NULL || out->type_desc == NULL || engine->operations_registry == NULL) {
+    if (out == NULL) {
+        return parameter_operation ? NMO_ERR_INVALID_STATE : NMO_ERR_NOT_FOUND;
+    }
+    if (!parameter_operation && (out->type_desc == NULL || engine->operations_registry == NULL)) {
         return NMO_ERR_NOT_FOUND;
+    }
+    eng_op_lookup_t binding;
+    if (parameter_operation) {
+        binding = eng_operation_find(engine, guid, in1, in2, out);
+        if (binding.builtin == NULL && binding.cell == NULL) {
+            eng_note_missing_operation(engine, guid, out->type, eng_type_guid(binding.t1), eng_type_guid(binding.t2));
+            /* DoOperation attempts one active CopyValue, then returns NOTINITIALIZED
+             * regardless of the copy result. Input 2 does not participate. */
+            if (in1 != NULL) {
+                (void)eng_param_copy(engine, out, eng_param_real_source(engine, in1), true);
+            }
+            return NMO_ERR_INVALID_STATE;
+        }
     }
     /* The operands are the values the inputs read, brought up to date */
     eng_param_t *src1 = eng_is_none_type(in1) ? NULL : eng_param_real_source(engine, in1);
     eng_param_t *src2 = eng_is_none_type(in2) ? NULL : eng_param_real_source(engine, in2);
-    if (need_sources &&
+    if (parameter_operation &&
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
         return NMO_ERR_INVALID_STATE; /* CKERR_NOTINITIALIZED */
     }
@@ -637,12 +659,15 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         return NMO_ERR_VALIDATION_FAILED;
     }
 
-    /* The function is the one for the inputs' own types, whatever they read */
-    const nmo_type_descriptor_t *t1 = eng_is_none_type(in1) ? NULL : in1->type_desc;
-    const nmo_type_descriptor_t *t2 = eng_is_none_type(in2) ? NULL : in2->type_desc;
-    const eng_op_lookup_t *found = eng_operation_find(engine, guid, t1, t2, out->type_desc);
-    eng_builtin_op_fn builtin = found != NULL ? found->builtin : NULL;
-    if (found != NULL && found->swap) {
+    if (!parameter_operation) {
+        binding = eng_operation_find(engine, guid, in1, in2, out);
+        if (binding.builtin == NULL && binding.cell == NULL) {
+            eng_note_missing_operation(engine, guid, out->type, eng_type_guid(binding.t1), eng_type_guid(binding.t2));
+            return NMO_ERR_NOT_FOUND;
+        }
+    }
+    const nmo_type_descriptor_t *t1 = binding.t1, *t2 = binding.t2;
+    if (binding.swap) {
         eng_param_t *t = src1;
         src1 = src2;
         src2 = t;
@@ -650,17 +675,10 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         t1 = t2;
         t2 = tt;
     }
-    if (builtin == NULL && (found == NULL || found->cell == NULL)) {
-        builtin = eng_operation_builtin_text(guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
+    if (binding.builtin != NULL) {
+        return binding.builtin(engine, src1, src2, out);
     }
-    if (builtin != NULL) {
-        return builtin(engine, src1, src2, out);
-    }
-    if (found == NULL || found->cell == NULL) {
-        eng_note_missing_operation(engine, guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
-        return NMO_ERR_NOT_FOUND;
-    }
-    const nmo_operation_tree_cell_t *cell = found->cell;
+    const nmo_operation_tree_cell_t *cell = binding.cell;
     if (out->type_desc->size > out->size && !eng_param_resize(out, out->type_desc->size)) {
         return NMO_ERR_NOMEM;
     }

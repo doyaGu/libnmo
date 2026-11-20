@@ -242,9 +242,9 @@ void eng_param_copy_bytes(nmo_engine_t *engine, nmo_object_id_t destination,
                           void *destination_value, size_t destination_size,
                           nmo_object_id_t source, const void *source_value,
                           size_t source_size, nmo_guid_t type);
-/* need_sources: CKParameterOperation::DoOperation's refusal of an input with no source */
+/* ParameterOperation and the Op BB have different missing-function and operand rules. */
 nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_param_t *in1,
-                                   eng_param_t *in2, eng_param_t *out, bool need_sources);
+                                   eng_param_t *in2, eng_param_t *out, bool parameter_operation);
 
 /* core/param_text.c */
 /* CKParameter::GetStringValue: a new heap string, NULL when the type has no text. */

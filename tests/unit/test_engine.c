@@ -1216,7 +1216,7 @@ TEST(engine, strict_parameter_operation_failure_keeps_the_original_event)
     ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));
     ASSERT_EQ(NMO_ENGINE_EVENT_OPERATION, failure.kind);
     ASSERT_EQ(op, failure.object_id);
-    ASSERT_EQ(NMO_ERR_NOT_FOUND, failure.result);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, failure.result);
     fixture_end(&f);
 }
 
