@@ -5,6 +5,12 @@
 
 #include <stddef.h>
 
+/* The engine selects the stock AND's operand order by the bound function.
+ * A registry override of the same signature has its own implementation. */
+nmo_status_t nmo_builtin_bool_and(const void *p1_data, const nmo_type_descriptor_t *p1_type,
+                                  const void *p2_data, const nmo_type_descriptor_t *p2_type,
+                                  void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
+
 /*
  * Row constructors for the builtin operation tables. Each row registers one
  * operation for a single scalar type. Row arguments:

@@ -126,6 +126,44 @@ static void run_frame(engine_fixture_t *f, float delta_ms)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f->engine, delta_ms));
 }
 
+static void check_bool_and_publication(uint32_t initial_left, uint32_t expected_left, uint32_t expected_result)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const uint32_t one = 1;
+    nmo_object_id_t left = local_value(&f, CKPGUID_BOOL, "Left", &initial_left, sizeof(initial_left));
+    nmo_object_id_t seed = local_value(&f, CKPGUID_BOOL, "Seed", &one, sizeof(one));
+    nmo_object_id_t inner = operation(&f, NMO_OP_GUID_NOT, seed, 0, CKPGUID_BOOL);
+    nmo_object_id_t right = operation(&f, NMO_OP_GUID_NOT, inner, 0, CKPGUID_BOOL);
+    nmo_object_id_t result = operation(&f, NMO_OP_GUID_AND, left, right, CKPGUID_BOOL);
+    ASSERT_TRUE(left && seed && inner && right && result);
+    /* Computing the right operand overwrites the already sampled left with zero. */
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, inner, left));
+    nmo_object_id_t reader = identity_of(&f, result, CKPGUID_BOOL, f.script_in);
+    ASSERT_TRUE(reader != 0);
+    fixture_commit(&f, NULL);
+    const uint32_t old_result[] = {0xff00u, 37u};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, result, old_result, sizeof(old_result)));
+    run_frame(&f, 16.0f);
+
+    uint32_t word = 0;
+    read_value(&f, left, &word, sizeof(word));
+    ASSERT_EQ(expected_left, word);
+    read_value(&f, BLOCK_POUT(&f, reader, 0), &word, sizeof(word));
+    ASSERT_EQ(expected_result, word);
+    uint32_t storage[2] = {0};
+    read_value(&f, result, storage, sizeof(storage));
+    ASSERT_EQ(old_result[1], storage[1]);
+    fixture_end(&f);
+}
+
+TEST(engine_operations, bool_and_keeps_left_decision_across_right_publication)
+{
+    check_bool_and_publication(1, 0, 1);
+    /* False in the low byte: the nested write to left must not run. */
+    check_bool_and_publication(0x100, 0x100, 0);
+}
+
 TEST(engine_operations, unbound_function_copies_first_input_without_updating_second)
 {
     engine_fixture_t f;
@@ -592,6 +630,7 @@ TEST(engine_operations, grids_layer_by_name)
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_operations, unbound_function_copies_first_input_without_updating_second);
+    REGISTER_TEST(engine_operations, bool_and_keeps_left_decision_across_right_publication);
     REGISTER_TEST(engine_operations, per_second_scales_by_the_frame_delta);
     REGISTER_TEST(engine_operations, random_stays_in_its_bounds_and_repeats_with_the_seed);
     REGISTER_TEST(engine_operations, derived_types_find_the_float_functions);

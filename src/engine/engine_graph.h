@@ -187,6 +187,12 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
 /* core/param.c */
 /* The parameter holding the value an input reads (GetRealSource); NULL when none. */
 eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param);
+/* The BOOL parameter operations test the low byte of the stored word. */
+static inline bool eng_param_bool_byte(const eng_param_t *param)
+{
+    return param != NULL && param->size > 0 && param->data[0] != 0;
+}
+
 /* Run the operation `param` is the output of, if any (CKParameterOut::Update). */
 void eng_param_update(nmo_engine_t *engine, eng_param_t *param);
 /* CKRemapObjectParameterValue for CKParameterOut and attribute parameters. */

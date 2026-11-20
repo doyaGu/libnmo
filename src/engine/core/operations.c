@@ -326,12 +326,6 @@ static float param_float(const eng_param_t *param)
     return value;
 }
 
-/* A Boolean as CK reads it there: its first byte */
-static bool param_bool_byte(const eng_param_t *param)
-{
-    return param != NULL && param->size > 0 && param->data[0] != 0;
-}
-
 static nmo_status_t write_floats(nmo_engine_t *engine, eng_param_t *out, const float *values,
                                  size_t count)
 {
@@ -351,7 +345,7 @@ static nmo_status_t op_int_from_bool(nmo_engine_t *engine, eng_param_t *src1, en
                                      eng_param_t *out)
 {
     (void)src2;
-    return write_u32(engine, out, param_bool_byte(src1) ? 1u : 0u);
+    return write_u32(engine, out, eng_param_bool_byte(src1) ? 1u : 0u);
 }
 
 static nmo_status_t op_bool_from_int(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
@@ -374,7 +368,7 @@ static nmo_status_t op_float_from_bool(nmo_engine_t *engine, eng_param_t *src1, 
                                        eng_param_t *out)
 {
     (void)src2;
-    float value = param_bool_byte(src1) ? 1.0f : 0.0f;
+    float value = eng_param_bool_byte(src1) ? 1.0f : 0.0f;
     return write_floats(engine, out, &value, 1u);
 }
 

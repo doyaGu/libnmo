@@ -19,7 +19,7 @@
  * Boolean Logic Operations
  * ============================================================================ */
 
-static nmo_status_t op_and_bool(
+nmo_status_t nmo_builtin_bool_and(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type, void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
     (void)p1_type; (void)p2_type; (void)result_type; (void)user_data;
@@ -565,7 +565,7 @@ nmo_status_t nmo_register_logic_operations(
             .p1_type_guid = CKPGUID_BOOL,
             .p2_type_guid = CKPGUID_BOOL,
             .result_type_guid = CKPGUID_BOOL,
-            .function = op_and_bool,
+            .function = nmo_builtin_bool_and,
             .priority = 100,
             .user_data = NULL
         },

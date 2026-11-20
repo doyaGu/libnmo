@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../../type/builtin_operation_table.h"
 
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_guids.h"
@@ -618,6 +619,27 @@ static const void *eng_operand_data(const eng_param_t *src, const nmo_type_descr
     return *zeros;
 }
 
+static nmo_status_t eng_parameter_bool_and(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
+                                           eng_param_t *out)
+{
+    eng_param_update(engine, left);
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    uint32_t result = 0;
+    /* Right-hand publication may overwrite left. The branch has already consumed it. */
+    if (eng_param_bool_byte(left)) {
+        eng_param_update(engine, right);
+        if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+        result = eng_param_bool_byte(right);
+    }
+    /* The native function writes one CKBOOL in place, including when its
+     * binding is inherited by a type with additional storage. */
+    size_t needed = out->type_desc->size;
+    if (needed < sizeof(result)) needed = sizeof(result);
+    if (out->size < needed && !eng_param_resize(out, needed)) return NMO_ERR_NOMEM;
+    memcpy(out->data, &result, sizeof(result));
+    return eng_param_data_changed(engine, out);
+}
+
 nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_param_t *in1,
                                    eng_param_t *in2, eng_param_t *out, bool parameter_operation)
 {
@@ -649,6 +671,9 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     if (parameter_operation &&
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
         return NMO_ERR_INVALID_STATE; /* CKERR_NOTINITIALIZED */
+    }
+    if (parameter_operation && binding.cell != NULL && binding.cell->desc.function == nmo_builtin_bool_and) {
+        return eng_parameter_bool_and(engine, binding.swap ? src2 : src1, binding.swap ? src1 : src2, out);
     }
     eng_param_update(engine, src1);
     if (engine->failed) {
