@@ -474,6 +474,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     if (ctx == NULL) {
         return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT, "NULL context");
     }
+    ctx->phase1_complete = 0;
     if (nmo_session_is_partial_load(ctx->session)) {
         return SAVE_ERR(NMO_ERR_INVALID_STATE, "Cannot save partial-load session");
     }
@@ -900,6 +901,7 @@ static nmo_status_t save_execute_pre_hooks(nmo_serializer_t *ctx) {
 static nmo_status_t save_build_remap_plan(nmo_serializer_t *ctx) {
     nmo_log(ctx->logger, NMO_LOG_INFO, "Step 1.3: Building ID remap plan");
 
+    nmo_save_id_remap_plan_destroy(ctx->remap_plan);
     ctx->remap_plan = nmo_save_id_remap_plan_create_fixed(
         ctx->repo, ctx->objects, ctx->object_count,ctx->options.new_object_file_ids);
 
@@ -930,10 +932,7 @@ static nmo_status_t save_build_remap_plan(nmo_serializer_t *ctx) {
 
         nmo_object_id_t file_object_index = (nmo_object_id_t)i; /* SaveFindObjectIndex (0-based) */
 
-        nmo_status_t add_result = nmo_id_remap_add(ctx->file_index_remap, obj->id, file_object_index);
-        if (add_result != NMO_OK) {
-            /* Continue even if one fails */
-        }
+        NMO_RETURN_IF_ERROR(nmo_id_remap_add(ctx->file_index_remap, obj->id, file_object_index));
     }
 
     /* Objects that were loaded keep the ids of their original chunks in the
@@ -976,8 +975,8 @@ static nmo_status_t save_build_remap_plan(nmo_serializer_t *ctx) {
             for (size_t i = 0; i < ctx->object_count; i++) {
                 const nmo_object_t *obj = ctx->objects[i];
                 if (obj != NULL && obj->fidelity_load_count != 0u) {
-                    (void)nmo_id_remap_add(ctx->load_to_file, obj->fidelity_load_index,
-                                           (nmo_object_id_t)i);
+                    NMO_RETURN_IF_ERROR(nmo_id_remap_add(ctx->load_to_file, obj->fidelity_load_index,
+                                                        (nmo_object_id_t)i));
                 }
             }
         }
