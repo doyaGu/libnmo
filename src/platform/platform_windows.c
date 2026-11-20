@@ -116,11 +116,28 @@ void nmo_platform_aligned_free(void *ptr)
 
 /* ---- Time and processes ---- */
 
+bool nmo_platform_monotonic_ns(uint64_t *out)
+{
+    LARGE_INTEGER counter, frequency;
+    if (!QueryPerformanceCounter(&counter) || counter.QuadPart < 0 ||
+        !QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0)
+        return false;
+    const uint64_t billion = UINT64_C(1000000000);
+    uint64_t ticks = (uint64_t)counter.QuadPart, hz = (uint64_t)frequency.QuadPart;
+    uint64_t seconds = ticks / hz, part = ticks % hz;
+    if (hz > UINT64_MAX / billion)
+        return false;
+    uint64_t nanos = part * billion / hz;
+    if (seconds > (UINT64_MAX - nanos) / billion)
+        return false;
+    *out = seconds * billion + nanos;
+    return true;
+}
+
 uint64_t nmo_platform_ticks(void)
 {
     LARGE_INTEGER counter;
-    QueryPerformanceCounter(&counter);
-    return (uint64_t)counter.QuadPart;
+    return QueryPerformanceCounter(&counter) ? (uint64_t)counter.QuadPart : 0;
 }
 
 double nmo_platform_ticks_to_ms(uint64_t ticks)

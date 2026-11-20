@@ -109,6 +109,12 @@ NMO_API uint32_t nmo_engine_block_version(const nmo_engine_block_t *block);
 NMO_API float nmo_engine_block_delta_time(const nmo_engine_block_t *block);
 /** Raw elapsed milliseconds before the Time Manager's limits and scale. */
 NMO_API float nmo_engine_block_raw_delta_time(const nmo_engine_block_t *block);
+/** Return the current engine step's delta in milliseconds during a scheduled
+ * frame. Return false when executing outside nmo_engine_step. */
+NMO_API bool nmo_engine_block_frame_delta_ms(const nmo_engine_block_t *block, float *out);
+/** Read the engine's monotonic wall clock. Failed and regressing readings
+ * return false. Engine playback and frame delta do not alter this clock. */
+NMO_API bool nmo_engine_block_monotonic_ns(const nmo_engine_block_t *block, uint64_t *out_ns);
 NMO_API void *nmo_engine_block_user_data(const nmo_engine_block_t *block);
 /** Pick the function this block runs (a load callback choosing by version). */
 NMO_API void nmo_engine_block_set_function(nmo_engine_block_t *block, nmo_engine_block_fn fn);

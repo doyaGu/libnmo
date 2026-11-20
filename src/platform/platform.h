@@ -32,6 +32,8 @@ void nmo_platform_aligned_free(void *ptr);
 
 /* ---- Time and processes ---- */
 
+/* Monotonic elapsed time in nanoseconds from an arbitrary epoch. */
+bool nmo_platform_monotonic_ns(uint64_t *out);
 /* A count of ticks in milliseconds */
 double nmo_platform_ticks_to_ms(uint64_t ticks);
 /* The path of the running executable, malloc'ed; NULL when it is not known */

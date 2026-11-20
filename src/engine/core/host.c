@@ -17,6 +17,35 @@
 #include <string.h>
 #include "../../platform/platform.h"
 
+nmo_status_t nmo_engine_set_monotonic_clock(nmo_engine_t *engine,
+                                            nmo_engine_monotonic_clock_fn clock, void *user)
+{
+    if (engine == NULL)
+        return NMO_ERR_INVALID_ARGUMENT;
+    if (engine->started)
+        return NMO_ERR_INVALID_STATE;
+    engine->monotonic.read = clock;
+    engine->monotonic.user = user;
+    engine->monotonic.seen = false;
+    return NMO_OK;
+}
+
+bool nmo_engine_block_monotonic_ns(const nmo_engine_block_t *block, uint64_t *out_ns)
+{
+    if (block == NULL || out_ns == NULL)
+        return false;
+    nmo_engine_t *engine = block->engine;
+    uint64_t now;
+    bool ok = engine->monotonic.read ? engine->monotonic.read(engine->monotonic.user, &now)
+                                    : nmo_platform_monotonic_ns(&now);
+    if (!ok || (engine->monotonic.seen && now < engine->monotonic.last))
+        return false;
+    engine->monotonic.last = now;
+    engine->monotonic.seen = true;
+    *out_ns = now;
+    return true;
+}
+
 void eng_free_host(nmo_engine_t *engine)
 {
     eng_clear_player_messages(engine);

@@ -181,6 +181,16 @@ NMO_API void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, 
  */
 NMO_API nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode);
 
+/** Return a monotonic nanosecond timestamp from any epoch, or false when
+ * unavailable. Reads occur on the engine thread. The callback must not
+ * reenter the engine. */
+typedef bool (*nmo_engine_monotonic_clock_fn)(void *user, uint64_t *out_ns);
+/** Install a clock before nmo_engine_start. NULL selects the OS clock. The
+ * callback and user data must stay valid for the engine's lifetime. */
+NMO_API nmo_status_t nmo_engine_set_monotonic_clock(nmo_engine_t *engine,
+                                                     nmo_engine_monotonic_clock_fn clock,
+                                                     void *user);
+
 /** Pause/resume an already started engine. Transitions notify behavior callbacks;
  * repeated calls do not notify again. Paused step calls leave frame state intact. */
 NMO_API nmo_status_t nmo_engine_pause(nmo_engine_t *engine);

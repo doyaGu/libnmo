@@ -157,6 +157,14 @@ float nmo_engine_block_delta_time(const nmo_engine_block_t *block)
     return block->engine->delta;
 }
 
+bool nmo_engine_block_frame_delta_ms(const nmo_engine_block_t *block, float *out)
+{
+    if (!block || !out || !block->engine->stepping)
+        return false;
+    *out = block->engine->delta;
+    return true;
+}
+
 void *nmo_engine_block_user_data(const nmo_engine_block_t *block)
 {
     const eng_node_t *node = eng_block_node(block);

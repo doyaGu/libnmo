@@ -103,6 +103,12 @@ struct nmo_engine {
     float delta;
     float raw_delta;
     bool stepping;
+    struct {
+        nmo_engine_monotonic_clock_fn read;
+        void *user;
+        uint64_t last;
+        bool seen;
+    } monotonic;
     uint64_t random_state;
     eng_profile_t profile;
     nmo_engine_time_settings_t time_settings; /* CKTimeManager's */
