@@ -7,7 +7,7 @@
 #include "../../src/behavior/behavior_internal.h"
 #include "write_semantic_probe.h"
 
-#include "../../tools/nmo_cli_common.h"
+#include "../../cli/nmo_cli_common.h"
 #include "document/nmo_document_save.h"
 #include "format/nmo_interface_chunk.h"
 #include "format/nmo_object.h"

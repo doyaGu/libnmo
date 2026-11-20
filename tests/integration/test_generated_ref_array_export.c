@@ -12,7 +12,7 @@
 
 #include "test_framework.h"
 
-#include "../../tools/nmo_cli_common.h"
+#include "../../cli/nmo_cli_common.h"
 
 #include "core/nmo_array.h"
 #include "object/builtin/nmo_group_schemas.h"

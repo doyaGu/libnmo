@@ -1,6 +1,6 @@
 /**
  * @file test_run_host.c
- * @brief Tests for what a run's host gives the engine (tools/nmo_run_host.c):
+ * @brief Tests for what a run's host gives the engine (cli/nmo_run_host.c):
  *        files found by the names a document gives in any case, registry
  *        values and keys held down by frame.
  */

@@ -14,7 +14,7 @@
 
 #include "lauxlib.h"
 
-/* The analyses bundled with the CLI (tools/lua/analyze/) */
+/* The analyses bundled with the CLI (cli/lua/analyze/) */
 static const char analyze_summary_text[] = {
 #include "analyze/summary.lua.inc"
 };

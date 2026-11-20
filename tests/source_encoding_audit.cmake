@@ -1,8 +1,8 @@
 # Source encoding audit
 #
-# Fails when a C source or header under src/, include/, tools/, tests/, or
-# examples/ starts with a UTF-8 byte order mark or contains byte sequences that
-# are the signature of text decoded as GBK and re-encoded as UTF-8 (the
+# Fails when a C source or header under src/, include/, cli/, tools/, tests/,
+# or examples/ starts with a UTF-8 byte order mark or contains byte sequences
+# that are the signature of text decoded as GBK and re-encoded as UTF-8 (the
 # "mojibake" that has repeatedly corrupted dashes, arrows, and box-drawing
 # characters in this repository). Legitimate non-ASCII text is allowed.
 #
@@ -15,6 +15,7 @@ endif()
 file(GLOB_RECURSE source_files
     "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h"
     "${SOURCE_DIR}/include/*.h"
+    "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
     "${SOURCE_DIR}/tools/*.c" "${SOURCE_DIR}/tools/*.h"
     "${SOURCE_DIR}/tests/*.c" "${SOURCE_DIR}/tests/*.h"
     "${SOURCE_DIR}/examples/*.c" "${SOURCE_DIR}/examples/*.h")

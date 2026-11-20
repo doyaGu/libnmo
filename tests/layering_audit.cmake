@@ -178,6 +178,7 @@ endif()
 # where its graphics API's headers are, and nothing else.
 set(os_violations "")
 file(GLOB_RECURSE os_files "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h"
+                           "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
                            "${SOURCE_DIR}/tools/*.c" "${SOURCE_DIR}/tools/*.h")
 foreach(os_file IN LISTS os_files)
     file(RELATIVE_PATH relative_path "${SOURCE_DIR}" "${os_file}")

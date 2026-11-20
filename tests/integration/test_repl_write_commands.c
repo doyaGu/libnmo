@@ -6,12 +6,12 @@
 #include "test_framework.h"
 #include "write_semantic_probe.h"
 
-#include "../../tools/nmo_repl_commands.h"
-#include "../../tools/nmo_repl_session.h"
-#include "../../tools/nmo_repl_util.h"
-#include "../../tools/nmo_tool_common.h"
-#include "../../tools/nmo_tool_owner.h"
-#include "../../tools/nmo_tool_session.h"
+#include "../../cli/nmo_repl_commands.h"
+#include "../../cli/nmo_repl_session.h"
+#include "../../cli/nmo_repl_util.h"
+#include "../../cli/nmo_tool_common.h"
+#include "../../cli/nmo_tool_owner.h"
+#include "../../cli/nmo_tool_session.h"
 
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_object_repository.h"

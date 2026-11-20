@@ -6,7 +6,7 @@
 #include "test_framework.h"
 #include "write_semantic_probe.h"
 
-#include "../../tools/nmo_cli_common.h"
+#include "../../cli/nmo_cli_common.h"
 
 #include "format/nmo_stb_adapter.h"
 #include "format/nmo_chunk.h"

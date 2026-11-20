@@ -221,71 +221,71 @@ if(TARGET nmo_cli)
     )
 
     set(REPL_COMMAND_MIRROR_SOURCES
-        ${PROJECT_SOURCE_DIR}/tools/nmo_repl_commands.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_repl_session.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_repl_util.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_repl_input.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_command_registry.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_cmd_ctx.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_cmd_core.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_opt.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_cli_common.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_cli_json.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_cli_record.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_edit_report_json.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_patch_anchor.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_cli_output.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_cli_sort.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_cli_write.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_tool_owner.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_tool_common.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_tool_session.c
-        ${PROJECT_SOURCE_DIR}/tools/nmo_run_host.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_file.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_chunk.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_object.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_object_refs.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_object_write.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_debug.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_type.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_validate.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_resource.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_show.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_flow.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_graph.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_rewrite.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_run.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_run_lua.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_run_uses.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_search.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_interface.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_interface_comment.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_interface_layout.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_interface_link.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_interface_show.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_behavior_link.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_patch.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_parameter.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_script.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_script_analyze.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_script_edit.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_script_graph.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_script_param.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_script_run.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_script_view.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_convert.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_diff.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_extension.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_texture.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_data.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_scene.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_entity.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_group.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_material.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_mesh.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_animation.c
-        ${PROJECT_SOURCE_DIR}/tools/commands/nmo_cmd_completion.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_repl_commands.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_repl_session.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_repl_util.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_repl_input.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_command_registry.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_cmd_ctx.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_cmd_core.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_opt.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_common.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_json.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_record.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_edit_report_json.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_patch_anchor.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_output.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_sort.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_cli_write.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_tool_owner.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_tool_common.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_tool_session.c
+        ${PROJECT_SOURCE_DIR}/cli/nmo_run_host.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_file.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_chunk.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_object.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_object_refs.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_object_write.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_debug.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_type.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_validate.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_resource.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_show.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_flow.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_graph.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_rewrite.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_run.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_run_lua.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_run_uses.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_search.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_comment.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_layout.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_link.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_show.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_link.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_patch.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_parameter.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_analyze.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_edit.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_graph.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_param.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_run.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_script_view.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_convert.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_diff.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_extension.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_texture.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_data.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_scene.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_entity.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_group.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_material.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_mesh.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_animation.c
+        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_completion.c
     )
 
     add_executable(test_repl_write_commands
@@ -295,8 +295,8 @@ if(TARGET nmo_cli)
     )
     # nmo_cli generates the analyses nmo_cmd_script_analyze.c includes.
     add_dependencies(test_repl_write_commands nmo_cli)
-    target_include_directories(test_repl_write_commands PRIVATE ${PROJECT_SOURCE_DIR}/tools
-                               ${PROJECT_BINARY_DIR}/tools)
+    target_include_directories(test_repl_write_commands PRIVATE ${PROJECT_SOURCE_DIR}/cli
+                               ${PROJECT_BINARY_DIR}/cli)
     target_link_libraries(test_repl_write_commands PRIVATE nmo_project nmo_lua nmo_bb_virtools
                           nmo_bb_physics nmo_bb_terratools nmo_engine nmo test_framework yyjson)
     add_test(NAME test_repl_write_commands COMMAND test_repl_write_commands)
@@ -310,8 +310,8 @@ if(TARGET nmo_cli)
         ${REPL_COMMAND_MIRROR_SOURCES}
     )
     add_dependencies(test_repl_read_commands nmo_cli)
-    target_include_directories(test_repl_read_commands PRIVATE ${PROJECT_SOURCE_DIR}/tools
-                               ${PROJECT_BINARY_DIR}/tools)
+    target_include_directories(test_repl_read_commands PRIVATE ${PROJECT_SOURCE_DIR}/cli
+                               ${PROJECT_BINARY_DIR}/cli)
     target_compile_definitions(test_repl_read_commands PRIVATE
         NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     )

@@ -608,9 +608,9 @@ foreach(_nmo_dep IN ITEMS miniz yyjson stb)
         RENAME ${_nmo_dep}-LICENSE
     )
 endforeach()
-# Build tools (before tests so CLI tests can depend on nmo_cli target)
+# Build the CLI before tests so they can depend on nmo_cli
 if(NMO_BUILD_TOOLS)
-    add_subdirectory(tools)
+    add_subdirectory(cli)
 endif()
 
 # Build tests

@@ -180,34 +180,34 @@ add_unit_test(test_report_result)
 # Batch rename helpers (wildcard capture + template substitution)
 # Compiles tool common sources directly; needs CLI support files for linkage.
 add_executable(test_batch_rename test_batch_rename.c
-    ../../tools/nmo_tool_common.c
-    ../../tools/nmo_cli_common.c
-    ../../tools/nmo_opt.c
-    ../../tools/nmo_cli_output.c
-    ../../tools/nmo_cli_json.c
-    ../../tools/nmo_cli_record.c
+    ../../cli/nmo_tool_common.c
+    ../../cli/nmo_cli_common.c
+    ../../cli/nmo_opt.c
+    ../../cli/nmo_cli_output.c
+    ../../cli/nmo_cli_json.c
+    ../../cli/nmo_cli_record.c
 )
 target_link_libraries(test_batch_rename PRIVATE nmo test_framework yyjson)
-target_include_directories(test_batch_rename PRIVATE ../../tools)
+target_include_directories(test_batch_rename PRIVATE ../../cli)
 add_test(NAME test_batch_rename COMMAND test_batch_rename)
 
 # CLI output records (nested objects, JSON splices, bare arrays)
 add_executable(test_cli_record test_cli_record.c
-    ../../tools/nmo_tool_common.c
-    ../../tools/nmo_cli_common.c
-    ../../tools/nmo_opt.c
-    ../../tools/nmo_cli_output.c
-    ../../tools/nmo_cli_json.c
-    ../../tools/nmo_cli_record.c
+    ../../cli/nmo_tool_common.c
+    ../../cli/nmo_cli_common.c
+    ../../cli/nmo_opt.c
+    ../../cli/nmo_cli_output.c
+    ../../cli/nmo_cli_json.c
+    ../../cli/nmo_cli_record.c
 )
 target_link_libraries(test_cli_record PRIVATE nmo test_framework yyjson)
-target_include_directories(test_cli_record PRIVATE ../../tools)
+target_include_directories(test_cli_record PRIVATE ../../cli)
 add_test(NAME test_cli_record COMMAND test_cli_record)
 
 # What a run's host gives the engine (shared by the CLI and the web player)
-add_executable(test_run_host test_run_host.c ../../tools/nmo_run_host.c)
+add_executable(test_run_host test_run_host.c ../../cli/nmo_run_host.c)
 target_link_libraries(test_run_host PRIVATE nmo_engine nmo test_framework)
-target_include_directories(test_run_host PRIVATE ../../tools)
+target_include_directories(test_run_host PRIVATE ../../cli)
 if(NMO_BUILD_SHARED)
     target_sources(test_run_host PRIVATE "${PROJECT_SOURCE_DIR}/${NMO_PLATFORM_SOURCES}")
 endif()

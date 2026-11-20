@@ -8,7 +8,7 @@
 #   tools/scripts/cli_golden_compare.sh <group> <list-action> <show-action> <json-array-key> [extra show args...]
 #
 # Example:
-#   NMO_GOLDEN=/tmp/nmo-golden NMO_NEW=build/tools/nmo \
+#   NMO_GOLDEN=/tmp/nmo-golden NMO_NEW=build/cli/nmo \
 #   tools/scripts/cli_golden_compare.sh mesh list show meshes
 #
 # Pass an empty string for <show-action> to compare the list action only.

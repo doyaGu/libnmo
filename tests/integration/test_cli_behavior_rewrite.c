@@ -6,7 +6,7 @@
 #include "test_framework.h"
 
 #include "ballance_rewrite_fixture.h"
-#include "../../tools/nmo_cli_common.h"
+#include "../../cli/nmo_cli_common.h"
 #include "yyjson.h"
 
 #include <stdbool.h>

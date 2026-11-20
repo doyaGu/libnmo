@@ -5,19 +5,19 @@
 
 #include "test_framework.h"
 
-#include "../../tools/nmo_cmd_ctx.h"
-#include "../../tools/nmo_command_registry.h"
-#include "../../tools/nmo_repl_commands.h"
-#include "../../tools/nmo_repl_session.h"
-#include "../../tools/nmo_repl_util.h"
-#include "../../tools/commands/nmo_cmd_chunk.h"
-#include "../../tools/commands/nmo_cmd_diff.h"
-#include "../../tools/commands/nmo_cmd_file.h"
-#include "../../tools/commands/nmo_cmd_object.h"
-#include "../../tools/commands/nmo_cmd_parameter.h"
-#include "../../tools/commands/nmo_cmd_validate.h"
-#include "../../tools/nmo_tool_common.h"
-#include "../../tools/nmo_tool_session.h"
+#include "../../cli/nmo_cmd_ctx.h"
+#include "../../cli/nmo_command_registry.h"
+#include "../../cli/nmo_repl_commands.h"
+#include "../../cli/nmo_repl_session.h"
+#include "../../cli/nmo_repl_util.h"
+#include "../../cli/commands/nmo_cmd_chunk.h"
+#include "../../cli/commands/nmo_cmd_diff.h"
+#include "../../cli/commands/nmo_cmd_file.h"
+#include "../../cli/commands/nmo_cmd_object.h"
+#include "../../cli/commands/nmo_cmd_parameter.h"
+#include "../../cli/commands/nmo_cmd_validate.h"
+#include "../../cli/nmo_tool_common.h"
+#include "../../cli/nmo_tool_session.h"
 #include "document/nmo_document_file_state.h"
 
 #include <stdio.h>
@@ -941,119 +941,119 @@ TEST(repl_read, all_read_session_groups_have_family_dispatchers) {
 }
 
 TEST(repl_read, repl_does_not_export_read_fallback_probes) {
-    assert_source_not_contains("tools/nmo_repl_commands.h",
+    assert_source_not_contains("cli/nmo_repl_commands.h",
                                "nmo_repl_cli_read_session_public_fallback_count");
-    assert_source_not_contains("tools/nmo_repl_commands.c",
+    assert_source_not_contains("cli/nmo_repl_commands.c",
                                "nmo_repl_cli_read_session_public_fallback_count");
-    assert_source_not_contains("tools/nmo_repl_commands.h",
+    assert_source_not_contains("cli/nmo_repl_commands.h",
                                "nmo_repl_cli_read_generic_session_count_for_group");
-    assert_source_not_contains("tools/nmo_repl_commands.c",
+    assert_source_not_contains("cli/nmo_repl_commands.c",
                                "nmo_repl_cli_read_generic_session_count_for_group");
 }
 
 TEST(repl_read, no_borrowed_session_adapter_symbols_remain) {
-    assert_source_not_contains("tools/nmo_cli_common.h", "borrowed_session");
-    assert_source_not_contains("tools/nmo_cmd_ctx.h",
+    assert_source_not_contains("cli/nmo_cli_common.h", "borrowed_session");
+    assert_source_not_contains("cli/nmo_cmd_ctx.h",
                                "nmo_cmd_in_session_dispatch_with_source");
-    assert_source_not_contains("tools/nmo_cmd_ctx.c", "borrowed_session");
-    assert_source_not_contains("tools/nmo_command_registry.c",
+    assert_source_not_contains("cli/nmo_cmd_ctx.c", "borrowed_session");
+    assert_source_not_contains("cli/nmo_command_registry.c",
                                "nmo_cmd_in_session_dispatch_with_source");
 }
 
 TEST(repl_read, no_remaining_repl_read_placeholder_strings) {
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior.c",
                                "Behavior Interface");
-    assert_source_not_contains("tools/commands/nmo_cmd_mesh.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_mesh.c",
                                "Mesh export from current session");
-    assert_source_not_contains("tools/commands/nmo_cmd_animation.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_animation.c",
                                "Animation export from current session");
-    assert_source_not_contains("tools/commands/nmo_cmd_object.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_object.c",
                                "digraph nmo_refs");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior.c",
                                "digraph behavior");
-    assert_source_not_contains("tools/commands/nmo_cmd_resource.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_resource.c",
                                "Resource extraction from current session");
-    assert_source_not_contains("tools/commands/nmo_cmd_texture.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_texture.c",
                                "Texture extraction from current session");
 }
 
 TEST(repl_read, script_run_uses_executor_handles_only) {
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "result_handles");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "result_handle_count");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_add_operation_json");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_count_report_impacts");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_operation_t");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_append_operation");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "operation_capacity");
 }
 
 TEST(repl_read, script_run_does_not_keep_script_edit_report) {
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "nmo_script_edit_report_t report");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "&args->report");
 }
 
 TEST(repl_read, script_run_does_not_keep_private_validation) {
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "args->validation");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_collect_validation");
 }
 
 TEST(repl_read, script_run_uses_executor_report_directly) {
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_accumulate_edit_report");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_copy_operation_result");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_accumulate_semantic_risks");
 }
 
 TEST(repl_read, script_write_commands_use_edit_report_validation_only) {
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_validation_t");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "common->validation");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_collect_validation");
 }
 
 TEST(repl_read, edit_report_json_does_not_emit_legacy_risk_level) {
-    assert_source_not_contains("tools/nmo_edit_report_json.h",
+    assert_source_not_contains("cli/nmo_edit_report_json.h",
                                "include_risk_level");
-    assert_source_not_contains("tools/nmo_edit_report_json.c",
+    assert_source_not_contains("cli/nmo_edit_report_json.c",
                                "risk_level");
 }
 
 TEST(repl_read, edit_report_schema_v2_has_single_json_helper) {
-    assert_source_contains("tools/nmo_edit_report_json.h",
+    assert_source_contains("cli/nmo_edit_report_json.h",
                            "nmo_cli_edit_report_add_schema_v2_json");
-    assert_source_contains("tools/commands/nmo_cmd_behavior_rewrite.c",
+    assert_source_contains("cli/commands/nmo_cmd_behavior_rewrite.c",
                            "nmo_cli_edit_report_add_schema_v2_json");
-    assert_source_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_contains("cli/commands/nmo_cmd_patch.c",
                            "nmo_cli_edit_report_add_schema_v2_json");
-    assert_source_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_contains("cli/commands/nmo_cmd_script_run.c",
                            "nmo_cli_edit_report_add_schema_v2_json");
-    assert_source_contains("tools/commands/nmo_cmd_debug.c",
+    assert_source_contains("cli/commands/nmo_cmd_debug.c",
                            "nmo_cli_edit_report_add_schema_v2_json");
 }
 
 TEST(repl_read, behavior_rewrite_reuses_semantic_risk_json_helper) {
-    assert_source_contains("tools/nmo_edit_report_json.h",
+    assert_source_contains("cli/nmo_edit_report_json.h",
                            "nmo_cli_edit_report_add_semantic_risk_array_json");
-    assert_source_contains("tools/commands/nmo_cmd_behavior_rewrite.c",
+    assert_source_contains("cli/commands/nmo_cmd_behavior_rewrite.c",
                            "nmo_cli_edit_report_add_semantic_risk_array_json");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_rewrite.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_rewrite.c",
                                "static const char *semantic_risk_severity_string");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_rewrite.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_rewrite.c",
                                "static void add_semantic_risks_json");
 }
 
@@ -1073,85 +1073,85 @@ TEST(repl_read, behavior_rewrite_uses_shared_semantic_validator) {
 }
 
 TEST(repl_read, behavior_rewrite_does_not_emit_private_write_reports) {
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_rewrite.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_rewrite.c",
                                "static void add_common_write_report_json");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_rewrite.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_rewrite.c",
                                "static void add_changed_object_ids_json");
 }
 
 TEST(repl_read, patch_manifest_does_not_keep_parallel_operation_array) {
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_operation_t");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "PATCH_OP_");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_operation_add_to_edit_plan");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_operation_t *operations");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "plan->operations");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "plan->operation_count");
 }
 
 TEST(repl_read, patch_v2_uses_generic_edit_plan_json_parser) {
-    assert_source_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_contains("cli/commands/nmo_cmd_patch.c",
                            "nmo_edit_plan_manifest_json_read_file(");
-    assert_source_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_contains("cli/commands/nmo_cmd_patch.c",
                            "nmo_edit_plan_manifest_json_write(");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "yyjson_read_file");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "yyjson_val_write");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_add_node");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_remove_node");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_add_io");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_remove_io");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_rename_io");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_add_behavior_link");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_rewire_behavior_link");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_set_behavior_link_delay");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_remove_behavior_link");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_add_parameter");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_disconnect_parameter");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_connect_parameter");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_remove_parameter");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_set_parameter_value");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_set_parameter_bytes");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_set_data_cell");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_add_operation");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_remove_operation");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_rewire_operation");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_interface_policy");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_replace_bb");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "patch_parse_fold");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "Patch version must be 1 or 2");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "out_plan->version != 1u");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "Patch root requires input and output");
 }
 
@@ -1169,10 +1169,10 @@ TEST(repl_read, lua_fold_maps_accept_patch_id_aliases) {
     assert_source_contains("src/lua/lua_bindings_plan.c",
                            "nmo_lua_fold_map_parse(");
     /* script run's fold is nmo.plan's, which parses the maps */
-    assert_source_contains("tools/commands/nmo_cmd_script_run.c", "'fold'");
+    assert_source_contains("cli/commands/nmo_cmd_script_run.c", "'fold'");
     assert_source_not_contains("src/lua/lua_bindings_plan.c",
                                "nmo_lua_plan_parse_fold_maps");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "script_run_lua_parse_fold_maps");
 }
 
@@ -1188,256 +1188,256 @@ TEST(repl_read, replace_bb_semantic_risks_merge_into_edit_report) {
 TEST(repl_read, patch_uses_schema_v2_output_path) {
     assert_source_contains("include/edit/nmo_edit_plan.h",
                            "output_path");
-    assert_source_contains("tools/nmo_edit_report_json.c",
+    assert_source_contains("cli/nmo_edit_report_json.c",
                            "\"output_path\"");
-    assert_source_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_contains("cli/commands/nmo_cmd_patch.c",
                            "nmo_edit_report_set_output_path");
-    assert_source_not_contains("tools/commands/nmo_cmd_patch.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_patch.c",
                                "\"output_path\"");
 }
 
 TEST(repl_read, script_uses_schema_v2_output_path) {
-    assert_source_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_contains("cli/commands/nmo_cmd_script_run.c",
                            "nmo_edit_report_set_output_path");
-    assert_source_not_contains("tools/commands/nmo_cmd_script_run.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_script_run.c",
                                "\"output_path\"");
 }
 
 TEST(repl_read, behavior_rewrite_uses_schema_v2_output_path) {
-    assert_source_contains("tools/commands/nmo_cmd_behavior_rewrite.c",
+    assert_source_contains("cli/commands/nmo_cmd_behavior_rewrite.c",
                            "nmo_edit_report_set_output_path");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_rewrite.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_rewrite.c",
                                "\"output_path\"");
 }
 
 TEST(repl_read, behavior_link_uses_schema_v2_output_path) {
-    assert_source_contains("tools/commands/nmo_cmd_behavior_link.c",
+    assert_source_contains("cli/commands/nmo_cmd_behavior_link.c",
                            "nmo_edit_report_set_output_path");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_link.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_link.c",
                                "\"output_path\"");
 }
 
 TEST(repl_read, parameter_set_uses_schema_v2_output_path) {
-    assert_source_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_contains("cli/commands/nmo_cmd_parameter.c",
                            "nmo_edit_report_set_output_path");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "\"output_path\"");
 }
 
 TEST(repl_read, data_set_cell_uses_schema_v2_output_path) {
-    assert_source_contains("tools/commands/nmo_cmd_data.c",
+    assert_source_contains("cli/commands/nmo_cmd_data.c",
                            "nmo_edit_report_set_output_path");
-    assert_source_not_contains("tools/commands/nmo_cmd_data.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_data.c",
                                "\"output_path\"");
 }
 
 TEST(repl_read, debug_probe_uses_schema_v2_output_path) {
-    assert_source_contains("tools/commands/nmo_cmd_debug.c",
+    assert_source_contains("cli/commands/nmo_cmd_debug.c",
                            "nmo_edit_report_set_output_path");
-    assert_source_not_contains("tools/commands/nmo_cmd_debug.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_debug.c",
                                "\"output_path\"");
 }
 
 TEST(repl_read, debug_probe_uses_kind_spec_table) {
-    assert_source_contains("tools/commands/nmo_cmd_debug.c",
+    assert_source_contains("cli/commands/nmo_cmd_debug.c",
                            "debug_probe_kind_specs");
-    assert_source_contains("tools/commands/nmo_cmd_debug.c",
+    assert_source_contains("cli/commands/nmo_cmd_debug.c",
                            "debug_probe_find_kind");
-    assert_source_not_contains("tools/commands/nmo_cmd_debug.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_debug.c",
                                "static const char *debug_probe_input_handle");
-    assert_source_not_contains("tools/commands/nmo_cmd_debug.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_debug.c",
                                "static const char *debug_probe_output_handle");
-    assert_source_not_contains("tools/commands/nmo_cmd_debug.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_debug.c",
                                "static const char *debug_probe_text_handle");
 }
 
 TEST(repl_read, behavior_link_commands_use_edit_executor) {
-    assert_source_contains("tools/commands/nmo_cmd_behavior_link.c",
+    assert_source_contains("cli/commands/nmo_cmd_behavior_link.c",
                            "nmo_edit_executor_execute");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_link.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_link.c",
                                "nmo_script_edit_begin");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_link.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_link.c",
                                "nmo_script_edit_add_behavior_link");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior_link.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior_link.c",
                                "nmo_script_edit_remove_behavior_link");
 }
 
 TEST(repl_read, parameter_set_uses_edit_executor) {
-    assert_source_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_contains("cli/commands/nmo_cmd_parameter.c",
                            "nmo_edit_executor_execute");
-    assert_source_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_contains("cli/commands/nmo_cmd_parameter.c",
                            "nmo_cli_edit_report_add_schema_v2_json");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_script_edit_begin");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_script_edit_set_parameter_value");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_script_edit_set_parameter_bytes");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_workspace_edit_begin(c->workspace, \"parameter set\"");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_object_edit_set_parameter_value");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_object_edit_set_parameter_bytes");
 }
 
 TEST(repl_read, data_set_cell_uses_edit_executor) {
-    assert_source_contains("tools/commands/nmo_cmd_data.c",
+    assert_source_contains("cli/commands/nmo_cmd_data.c",
                            "nmo_edit_executor_execute");
-    assert_source_contains("tools/commands/nmo_cmd_data.c",
+    assert_source_contains("cli/commands/nmo_cmd_data.c",
                            "nmo_cli_edit_report_add_schema_v2_json");
-    assert_source_not_contains("tools/commands/nmo_cmd_data.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_data.c",
                                "nmo_workspace_edit_begin(c->workspace, \"data set-cell\"");
-    assert_source_not_contains("tools/commands/nmo_cmd_data.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_data.c",
                                "nmo_object_edit_set_dataarray_cell");
 }
 
 TEST(repl_read, domain_session_dispatchers_do_not_construct_object_argv) {
-    assert_source_not_contains("tools/commands/nmo_cmd_entity.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_entity.c",
                                "nmo_cmd_object_show_in_session(ctx");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior.c",
                                "nmo_cmd_object_in_session(ctx");
-    assert_source_not_contains("tools/commands/nmo_cmd_mesh.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_mesh.c",
                                "nmo_cmd_object_in_session(ctx");
-    assert_source_not_contains("tools/commands/nmo_cmd_animation.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_animation.c",
                                "nmo_cmd_object_in_session(ctx");
-    assert_source_not_contains("tools/commands/nmo_cmd_texture.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_texture.c",
                                "nmo_cmd_object_in_session(ctx");
-    assert_source_not_contains("tools/commands/nmo_cmd_data.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_data.c",
                                "nmo_cmd_object_in_session(ctx");
 }
 
 TEST(repl_read, read_family_headers_only_export_family_session_entrypoints) {
-    assert_source_not_contains("tools/commands/nmo_cmd_file.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_file.h",
                                "nmo_cmd_file_info_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_file.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_file.h",
                                "nmo_cmd_file_header_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_file.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_file.h",
                                "nmo_cmd_file_stats_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_file.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_file.h",
                                "nmo_cmd_file_classes_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_file.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_file.h",
                                "nmo_cmd_file_plugins_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_file.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_file.h",
                                "nmo_cmd_file_space_in_session");
 
-    assert_source_not_contains("tools/commands/nmo_cmd_debug.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_debug.h",
                                "nmo_cmd_debug_load_phases_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_debug.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_debug.h",
                                "nmo_cmd_debug_chunks_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_debug.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_debug.h",
                                "nmo_cmd_debug_objects_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_debug.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_debug.h",
                                "nmo_cmd_debug_export_in_session");
 
-    assert_source_not_contains("tools/commands/nmo_cmd_validate.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_validate.h",
                                "nmo_cmd_validate_all_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_validate.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_validate.h",
                                "nmo_cmd_validate_structure_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_validate.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_validate.h",
                                "nmo_cmd_validate_references_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_validate.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_validate.h",
                                "nmo_cmd_validate_resources_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_validate.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_validate.h",
                                "nmo_cmd_validate_orphans_in_session");
 
-    assert_source_not_contains("tools/commands/nmo_cmd_diff.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_diff.h",
                                "nmo_cmd_diff_summary_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_diff.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_diff.h",
                                "nmo_cmd_diff_objects_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_diff.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_diff.h",
                                "nmo_cmd_diff_chunks_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_diff.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_diff.h",
                                "nmo_cmd_diff_full_in_session");
 
-    assert_source_missing("tools/commands/nmo_cmd_query.h");
-    assert_source_not_contains("tools/commands/nmo_cmd_object.h",
+    assert_source_missing("cli/commands/nmo_cmd_query.h");
+    assert_source_not_contains("cli/commands/nmo_cmd_object.h",
                                "nmo_cmd_object_show_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_object.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_object.h",
                                "nmo_cmd_object_show_class_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_object.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_object.h",
                                "nmo_cmd_object_list_class_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_object.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_object.h",
                                "nmo_cmd_object_find_class_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_object.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_object.h",
                                "nmo_cmd_object_refs_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_object.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_object.h",
                                "nmo_cmd_object_refgraph_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.h",
                                "nmo_cmd_parameter_show_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_parameter.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_parameter.h",
                                "nmo_cmd_parameter_dump_in_session");
 
-    assert_source_not_contains("tools/commands/nmo_cmd_resource.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_resource.h",
                                "nmo_cmd_resource_extract_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_texture.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_texture.h",
                                "nmo_cmd_texture_extract_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_mesh.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_mesh.h",
                                "nmo_cmd_mesh_export_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_animation.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_animation.h",
                                "nmo_cmd_animation_export_in_session");
 
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior.h",
                                "nmo_cmd_behavior_graph_in_session");
-    assert_source_not_contains("tools/commands/nmo_cmd_behavior.h",
+    assert_source_not_contains("cli/commands/nmo_cmd_behavior.h",
                                "nmo_cmd_behavior_interface_in_session");
 }
 
 TEST(repl_read, no_active_session_adapter_symbols_remain) {
-    assert_source_not_contains("tools/nmo_cmd_ctx.c", "g_active_session_ctx");
-    assert_source_not_contains("tools/nmo_cmd_ctx.h",
+    assert_source_not_contains("cli/nmo_cmd_ctx.c", "g_active_session_ctx");
+    assert_source_not_contains("cli/nmo_cmd_ctx.h",
                                "nmo_cmd_ctx_dispatch_with_session");
-    assert_source_not_contains("tools/nmo_cmd_ctx.c",
+    assert_source_not_contains("cli/nmo_cmd_ctx.c",
                                "nmo_cmd_ctx_dispatch_with_session");
-    assert_source_not_contains("tools/nmo_cmd_ctx.h",
+    assert_source_not_contains("cli/nmo_cmd_ctx.h",
                                "nmo_cmd_ctx_resolve_active_session");
-    assert_source_not_contains("tools/nmo_cmd_ctx.c",
+    assert_source_not_contains("cli/nmo_cmd_ctx.c",
                                "nmo_cmd_ctx_resolve_active_session");
 }
 
 TEST(repl_read, command_source_is_not_a_global_cli_option) {
-    assert_source_not_contains("tools/nmo_cli_common.h", "command_source");
-    assert_source_not_contains("tools/nmo_cmd_ctx.c", "global->command_source");
-    assert_source_not_contains("tools/commands/nmo_cmd_chunk.c", "global->command_source");
-    assert_source_not_contains("tools/commands/nmo_cmd_diff.c", "global->command_source");
-    assert_source_not_contains("tools/commands/nmo_cmd_object.c", "global->command_source");
-    assert_source_not_contains("tools/commands/nmo_cmd_object_refs.c", "global->command_source");
+    assert_source_not_contains("cli/nmo_cli_common.h", "command_source");
+    assert_source_not_contains("cli/nmo_cmd_ctx.c", "global->command_source");
+    assert_source_not_contains("cli/commands/nmo_cmd_chunk.c", "global->command_source");
+    assert_source_not_contains("cli/commands/nmo_cmd_diff.c", "global->command_source");
+    assert_source_not_contains("cli/commands/nmo_cmd_object.c", "global->command_source");
+    assert_source_not_contains("cli/commands/nmo_cmd_object_refs.c", "global->command_source");
 }
 
 TEST(repl_read, chunk_session_dispatch_does_not_use_ctx_dispatch_helper) {
-    assert_source_not_contains("tools/commands/nmo_cmd_chunk.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_chunk.c",
                                "nmo_cmd_ctx_dispatch_from_source");
-    assert_source_not_contains("tools/commands/nmo_cmd_chunk.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_chunk.c",
                                "nmo_cmd_public_handler_t");
-    assert_source_not_contains("tools/commands/nmo_cmd_chunk.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_chunk.c",
                                "nmo_cmd_invocation_t");
 }
 
 TEST(repl_read, command_source_dispatch_bridge_symbols_are_removed) {
-    assert_source_not_contains("tools/nmo_cmd_ctx.h",
+    assert_source_not_contains("cli/nmo_cmd_ctx.h",
                                "nmo_cmd_ctx_dispatch_from_source");
-    assert_source_not_contains("tools/nmo_cmd_ctx.c",
+    assert_source_not_contains("cli/nmo_cmd_ctx.c",
                                "nmo_cmd_ctx_dispatch_from_source");
-    assert_source_not_contains("tools/nmo_cmd_ctx.h",
+    assert_source_not_contains("cli/nmo_cmd_ctx.h",
                                "nmo_cmd_public_handler_t");
-    assert_source_not_contains("tools/nmo_cmd_ctx.h",
+    assert_source_not_contains("cli/nmo_cmd_ctx.h",
                                "nmo_cmd_invocation_t");
-    assert_source_not_contains("tools/nmo_cmd_ctx.h",
+    assert_source_not_contains("cli/nmo_cmd_ctx.h",
                                "nmo_cmd_global_source");
-    assert_source_not_contains("tools/nmo_cmd_ctx.c",
+    assert_source_not_contains("cli/nmo_cmd_ctx.c",
                                "nmo_cmd_global_source");
-    assert_source_not_contains("tools/nmo_cmd_ctx.h",
+    assert_source_not_contains("cli/nmo_cmd_ctx.h",
                                "nmo_cmd_global_uses_session_source");
-    assert_source_not_contains("tools/nmo_cmd_ctx.c",
+    assert_source_not_contains("cli/nmo_cmd_ctx.c",
                                "nmo_cmd_global_uses_session_source");
 }
 
 TEST(repl_read, diff_session_dispatch_does_not_use_ctx_dispatch_helper) {
-    assert_source_not_contains("tools/commands/nmo_cmd_diff.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_diff.c",
                                "nmo_cmd_ctx_dispatch_from_source");
-    assert_source_not_contains("tools/commands/nmo_cmd_diff.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_diff.c",
                                "nmo_cmd_global_source");
-    assert_source_not_contains("tools/commands/nmo_cmd_diff.c",
+    assert_source_not_contains("cli/commands/nmo_cmd_diff.c",
                                "NMO_CMD_SOURCE_SESSION");
 }
 

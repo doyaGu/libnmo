@@ -16,10 +16,11 @@ from typing import Iterable
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REGISTRY_C = ROOT / "tools" / "nmo_command_registry.c"
-BEHAVIOR_INTERFACE_C = ROOT / "tools" / "commands" / "nmo_cmd_behavior_interface.c"
-COMPLETIONS_DIR = ROOT / "completions"
-GENERATED_DIR = ROOT / "tools" / "generated"
+CLI_DIR = ROOT / "cli"
+REGISTRY_C = CLI_DIR / "nmo_command_registry.c"
+BEHAVIOR_INTERFACE_C = CLI_DIR / "commands" / "nmo_cmd_behavior_interface.c"
+COMPLETIONS_DIR = CLI_DIR / "completions"
+GENERATED_DIR = CLI_DIR / "generated"
 COMPLETION_DATA_H = GENERATED_DIR / "nmo_completion_data.h"
 
 
@@ -1049,16 +1050,16 @@ def check_completion_semantics(groups: list[Group], rendered: dict[str, str]) ->
 
     zsh = rendered["_nmo"]
     if "_nmo_action_flags" not in zsh:
-        errors.append("completions/_nmo must render action-level option flags")
+        errors.append("cli/completions/_nmo must render action-level option flags")
     object_list = find_action(find_group(groups, "object"), "list")
     if object_list is None:
         errors.append("completion schema cannot find object list")
     else:
         object_list_flags = " ".join(option_flags(object_list.options))
         if f"object/list/) echo '{object_list_flags}'" not in zsh:
-            errors.append("completions/_nmo must include object list action options")
+            errors.append("cli/completions/_nmo must include object list action options")
     if "type/class-tree/) echo ''" not in zsh:
-        errors.append("completions/_nmo must keep type class-tree action options empty")
+        errors.append("cli/completions/_nmo must keep type class-tree action options empty")
     return errors
 
 

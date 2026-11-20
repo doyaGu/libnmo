@@ -1,6 +1,6 @@
 #include "test_framework.h"
 
-#include "../../tools/nmo_cli_common.h"
+#include "../../cli/nmo_cli_common.h"
 #include "behavior/nmo_behavior_query.h"
 #include "document/nmo_document_load.h"
 #include "behavior/nmo_behavior_view.h"

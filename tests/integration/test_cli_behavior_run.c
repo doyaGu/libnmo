@@ -1,6 +1,6 @@
 #include "../unit/engine_fixture.h"
 
-#include "../../tools/nmo_cli_common.h"
+#include "../../cli/nmo_cli_common.h"
 #include "yyjson.h"
 
 #ifndef _WIN32

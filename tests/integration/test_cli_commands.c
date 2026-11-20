@@ -8,7 +8,7 @@
 
 #include "test_framework.h"
 
-#include "../../tools/nmo_cli_common.h"
+#include "../../cli/nmo_cli_common.h"
 #include "yyjson.h"
 
 #include "object/nmo_context.h"
@@ -385,7 +385,7 @@ TEST(cli, completion_bash_matches_generated_file) {
     ASSERT_NOT_NULL(result.output);
 
     char path[1024];
-    snprintf(path, sizeof(path), "%s/completions/nmo.bash", NMO_SOURCE_DIR);
+    snprintf(path, sizeof(path), "%s/cli/completions/nmo.bash", NMO_SOURCE_DIR);
     char *expected = read_file_text(path);
     ASSERT_NOT_NULL(expected);
     ASSERT_STR_EQ(expected, result.output);
@@ -401,7 +401,7 @@ TEST(cli, completion_powershell_alias_matches_generated_file) {
     ASSERT_NOT_NULL(result.output);
 
     char path[1024];
-    snprintf(path, sizeof(path), "%s/completions/nmo.ps1", NMO_SOURCE_DIR);
+    snprintf(path, sizeof(path), "%s/cli/completions/nmo.ps1", NMO_SOURCE_DIR);
     char *expected = read_file_text(path);
     ASSERT_NOT_NULL(expected);
     ASSERT_STR_EQ(expected, result.output);
