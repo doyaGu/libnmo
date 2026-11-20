@@ -1,6 +1,45 @@
 [
   {
     "guid": [
+      1191717493,
+      288062491
+    ],
+    "guid_hex": "0x47082A75-0x112B7C1B",
+    "name": "Get Sound Spectrum",
+    "dll": "MP3Reader.dll",
+    "source": "Ballance Plugins/MP3Reader.dll",
+    "locals": [
+      {
+        "name": "Band Count",
+        "type_guid": [
+          1515656957,
+          1155692247
+        ],
+        "default_value": "128",
+        "setting": true
+      },
+      {
+        "name": "Tick",
+        "type_guid": [
+          1515656957,
+          1155692247
+        ],
+        "default_value": "0",
+        "setting": false
+      },
+      {
+        "name": "Band",
+        "type_guid": [
+          1292381328,
+          209926562
+        ],
+        "default_value": "",
+        "setting": false
+      }
+    ]
+  },
+  {
+    "guid": [
       1786216388,
       499219235
     ],

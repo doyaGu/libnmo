@@ -382,10 +382,10 @@ static int bb_get_sound_spectrum(blk_t *b)
         bands = 0;
     }
     const eng_wave_t *wave = eng_wave(b->engine, sound->file);
-    int32_t tick = 0;
+    uint32_t tick = 0;
     nmo_engine_block_get_local_value(b, SPECTRUM_TICK, &tick, sizeof(tick));
     /* CKTimeManager::GetMainTickCount: PreProcess counts the frame before the behaviors run */
-    const int32_t now = (int32_t)(b->engine->frame + 1u);
+    const uint32_t now = (uint32_t)(b->engine->frame + (b->engine->stepping ? 1u : 0u));
     if (now != tick) {
         nmo_engine_block_set_local_value(b, SPECTRUM_TICK, &now, sizeof(now));
         const uint16_t channels = wave != NULL ? wave->channels : 0;
@@ -427,6 +427,12 @@ static int bb_get_sound_spectrum(blk_t *b)
             free(split);
             free(levels);
         }
+    }
+    /* A blank WaveSound still observes the frame tick. No spectrum is
+     * available, so avoid converting an undefined frequency-bin range. */
+    if (wave == NULL || !wave->sample_rate) {
+        set_out_float(b, 0, 0.0f);
+        return NMO_ENGINE_BR_OK;
     }
     uint8_t *levels = (uint8_t *)calloc((size_t)bands + 1u, 1u);
     if (levels == NULL) {
