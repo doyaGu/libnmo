@@ -209,6 +209,54 @@ static nmo_status_t register_struct_metadata(nmo_type_registry_t *registry, nmo_
     return status;
 }
 
+/* What the engine's table records for a type: its DefaultSize, DerivedFrom,
+   dwFlags and Saver_Manager, and the members it registered an enum, flags or
+   structure with, in their order. */
+static nmo_status_t set_engine_desc(nmo_type_registry_t *registry, nmo_type_id_t tid,
+                                    yyjson_val *item) {
+    nmo_type_engine_desc_t engine;
+    memset(&engine, 0, sizeof(engine));
+    engine.known = true;
+    engine.default_size = get_uint(item, "size");
+    engine.derived_from = get_guid(item, "derived_from");
+    engine.parameter_flags = get_uint(item, "flags");
+    engine.saver_manager = get_guid(item, "saver_manager");
+
+    const char *cat = get_str(item, "category");
+    const bool structure = cat != NULL && strcmp(cat, "struct") == 0;
+    const bool listed = structure || (cat != NULL && (strcmp(cat, "enum") == 0 ||
+                                                      strcmp(cat, "flags") == 0));
+    yyjson_val *list = listed ? yyjson_obj_get(item, structure ? "members" : "values") : NULL;
+    const size_t count = (list && yyjson_is_arr(list)) ? yyjson_arr_size(list) : 0;
+    nmo_type_engine_member_t *members = NULL;
+    if (count > 0) {
+        members = (nmo_type_engine_member_t *)calloc(count, sizeof(*members));
+        if (!members) {
+            NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                             "Failed to allocate the engine's members");
+        }
+        size_t idx = 0;
+        yyjson_val *member;
+        yyjson_arr_iter iter;
+        yyjson_arr_iter_init(list, &iter);
+        while ((member = yyjson_arr_iter_next(&iter)) != NULL) {
+            members[idx].name = get_str(member, "name");
+            if (structure) {
+                members[idx].type = get_guid(member, "type_guid");
+            } else {
+                members[idx].value = (int32_t)get_int(member, "value");
+            }
+            idx++;
+        }
+        engine.members = members;
+        engine.member_count = count;
+    }
+
+    nmo_status_t status = nmo_type_registry_set_engine_desc(registry, tid, &engine);
+    free(members);
+    return status;
+}
+
 /* The JSON file at a UTF-8 path, as yyjson_read_file would read it */
 static yyjson_doc *virtools_read_json(const char *path, yyjson_read_err *err) {
     FILE *file = nmo_platform_fopen(path, "rb");
@@ -275,6 +323,11 @@ nmo_status_t nmo_virtools_load_param_types(nmo_type_registry_t *registry, const 
                 nmo_type_registry_guid_to_type_id(registry, derived_from) != NMO_TYPE_ID_INVALID) {
                 existing->base_type = derived_from;
             }
+            nmo_status_t engine_status = set_engine_desc(registry, existing_id, item);
+            if (engine_status != NMO_OK) {
+                yyjson_doc_free(doc);
+                return engine_status;
+            }
             continue;
         }
 
@@ -325,6 +378,11 @@ nmo_status_t nmo_virtools_load_param_types(nmo_type_registry_t *registry, const 
         /* Register metadata for enum/flags/struct */
         nmo_type_id_t tid = nmo_type_registry_guid_to_type_id(registry, guid);
         if (tid != NMO_TYPE_ID_INVALID) {
+            nmo_status_t engine_status = set_engine_desc(registry, tid, item);
+            if (engine_status != NMO_OK) {
+                yyjson_doc_free(doc);
+                return engine_status;
+            }
             const char *cat = get_str(item, "category");
             nmo_status_t metadata_status = NMO_OK;
             if (cat && strcmp(cat, "enum") == 0) {

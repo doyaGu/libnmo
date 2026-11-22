@@ -515,6 +515,38 @@ typedef struct nmo_type_descriptor_ext {
     uint32_t total_state_size;                 /* Sum of all ancestor state sizes */
 } nmo_type_descriptor_ext_t;
 
+/**
+ * @brief A member of a parameter type as the Virtools engine registers it
+ *
+ * An enum's or flags' name and value (RegisterNewEnum, RegisterNewFlags), or a
+ * structure's name and member type (RegisterNewStructure).
+ */
+typedef struct nmo_type_engine_member {
+    const char *name;
+    int32_t value;   /* CKPARAMETERTYPE_ENUMS, CKPARAMETERTYPE_FLAGS */
+    nmo_guid_t type; /* CKPARAMETERTYPE_STRUCT */
+} nmo_type_engine_member_t;
+
+/**
+ * @brief What the Virtools engine records for a parameter type
+ *
+ * The engine's CKParameterTypeDesc as its type table lists it, kept apart
+ * from the descriptor's runtime fields, which describe libnmo's own value
+ * (its `size` is that of the C value libnmo holds: a String's is a pointer,
+ * the engine's DefaultSize is 64; its base_type bases some types on uint32
+ * to read their values). The descriptor's guid and object_class_id are the
+ * engine's Guid and Cid.
+ */
+typedef struct nmo_type_engine_desc {
+    bool known;               /* False for a type the engine's table does not list */
+    uint32_t default_size;    /* DefaultSize */
+    nmo_guid_t derived_from;  /* DerivedFrom; null for none */
+    uint32_t parameter_flags; /* dwFlags: CKPARAMETERTYPE_* */
+    nmo_guid_t saver_manager; /* Saver_Manager: the manager that saves values; null for none */
+    const nmo_type_engine_member_t *members; /* For ENUMS, FLAGS or STRUCT, in order */
+    size_t member_count;
+} nmo_type_engine_desc_t;
+
 typedef struct nmo_type_descriptor {
     /* === Core Identity (24 bytes) === */
     nmo_guid_t guid;                    /* Type GUID (primary key) */
@@ -554,6 +586,9 @@ typedef struct nmo_type_descriptor {
     /* === Versioning (8 bytes) === */
     uint32_t version;                   /* Type version (0 = unspecified) */
     uint32_t min_compatible_version;    /* Minimum compatible version */
+
+    /* === The engine's record (deep-copied like the name) === */
+    nmo_type_engine_desc_t engine;
 
     /* === Cold/Derived Data === */
     nmo_type_descriptor_ext_t *ext;     /* Optional cold data storage */
@@ -757,6 +792,22 @@ const nmo_type_descriptor_t* nmo_type_registry_find_by_guid(
 const nmo_type_descriptor_t* nmo_type_registry_find_by_name(
     const nmo_type_registry_t *registry,
     const char *name);
+
+/**
+ * @brief Set what the Virtools engine records for an existing type.
+ *
+ * Replaces the type's engine record (nmo_type_engine_desc_t) with a copy:
+ * members and their names are copied into registry-owned storage.
+ *
+ * @param registry Registry
+ * @param type_id Type ID
+ * @param engine The engine's record
+ * @return nmo_ok() on success, error on failure
+ */
+nmo_status_t nmo_type_registry_set_engine_desc(
+    nmo_type_registry_t *registry,
+    nmo_type_id_t type_id,
+    const nmo_type_engine_desc_t *engine);
 
 /**
  * @brief Add an additional name alias for an existing type.

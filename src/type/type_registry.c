@@ -830,6 +830,51 @@ static void free_child_list(nmo_type_registry_t *registry, nmo_type_id_t type_id
     nmo_arena_array_clear(&list->arr);
 }
 
+/* The engine's record of a type, members and their names, as the registry
+ * owns it. */
+static void free_engine_desc(nmo_type_registry_t *registry, nmo_type_engine_desc_t *engine)
+{
+    nmo_type_engine_member_t *members = (nmo_type_engine_member_t *)engine->members;
+    for (size_t i = 0; members && i < engine->member_count; i++) {
+        nmo_free(&registry->type_allocator, (void *)members[i].name);
+    }
+    nmo_free(&registry->type_allocator, members);
+    memset(engine, 0, sizeof(*engine));
+}
+
+static nmo_status_t copy_engine_desc(
+    nmo_type_registry_t *registry,
+    const nmo_type_engine_desc_t *source,
+    nmo_type_engine_desc_t *out)
+{
+    *out = *source;
+    out->members = NULL;
+    out->member_count = 0;
+    if (!source->members || source->member_count == 0) {
+        return NMO_OK;
+    }
+    nmo_type_engine_member_t *members = (nmo_type_engine_member_t *)nmo_alloc(
+        &registry->type_allocator,
+        sizeof(*members) * source->member_count,
+        _Alignof(nmo_type_engine_member_t));
+    if (!members) {
+        return NMO_ERR_NOMEM;
+    }
+    memset(members, 0, sizeof(*members) * source->member_count);
+    out->members = members;
+    for (size_t i = 0; i < source->member_count; i++) {
+        members[i] = source->members[i];
+        members[i].name = NULL;
+        out->member_count = i + 1;
+        if (source->members[i].name &&
+            !(members[i].name = nmo_strdup(&registry->type_allocator, source->members[i].name))) {
+            free_engine_desc(registry, out);
+            return NMO_ERR_NOMEM;
+        }
+    }
+    return NMO_OK;
+}
+
 static void free_type_storage(
     nmo_type_registry_t *registry,
     nmo_type_descriptor_t *type,
@@ -880,6 +925,8 @@ static void free_type_storage(
         type->fields = NULL;
         type->field_count = 0;
     }
+
+    free_engine_desc(registry, &type->engine);
 
     if (type->ext) {
         if (type->ext->owned_vtable) {
@@ -1472,6 +1519,8 @@ nmo_status_t nmo_type_registry_register(
     size_t source_field_count = type->field_count;
     type->fields = NULL;
     type->field_count = 0;
+    type->engine.members = NULL;
+    type->engine.member_count = 0;
     type->base_type_id = NMO_TYPE_ID_INVALID;
     type->ext = NULL;
 
@@ -1563,6 +1612,12 @@ nmo_status_t nmo_type_registry_register(
         }
         type->fields = fields_copy;
         type->field_count = source_field_count;
+    }
+
+    nmo_status_t engine_res = copy_engine_desc(registry, &descriptor->engine, &type->engine);
+    if (engine_res != NMO_OK) {
+        free_type_storage(registry, type, NMO_TYPE_ID_INVALID);
+        NMO_RETURN_ERROR(engine_res, NMO_SEVERITY_ERROR, "Failed to copy the engine's record");
     }
 
     // Assign ID and store descriptor
@@ -1829,6 +1884,39 @@ const nmo_type_descriptor_t* nmo_type_registry_find_by_name(
     }
 
     return NULL;
+}
+
+nmo_status_t nmo_type_registry_set_engine_desc(
+    nmo_type_registry_t *registry,
+    nmo_type_id_t type_id,
+    const nmo_type_engine_desc_t *engine)
+{
+    if (!registry || !engine) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid arguments");
+    }
+
+    nmo_status_t mutable_res = ensure_registry_mutable(registry, "set engine record");
+    if (mutable_res != NMO_OK) {
+        return mutable_res;
+    }
+
+    if (type_id < 0 || (size_t)type_id >= registry->types.count) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid type ID");
+    }
+
+    nmo_type_descriptor_t *type = *(nmo_type_descriptor_t **)nmo_arena_array_get(&registry->types, (size_t)type_id);
+    if (!type || !type->valid) {
+        NMO_RETURN_ERROR(NMO_ERR_NOT_FOUND, NMO_SEVERITY_ERROR, "Type not found or invalid");
+    }
+
+    nmo_type_engine_desc_t copy;
+    nmo_status_t res = copy_engine_desc(registry, engine, &copy);
+    if (res != NMO_OK) {
+        NMO_RETURN_ERROR(res, NMO_SEVERITY_ERROR, "Failed to copy the engine's record");
+    }
+    free_engine_desc(registry, &type->engine);
+    type->engine = copy;
+    NMO_RETURN_OK();
 }
 
 nmo_status_t nmo_type_registry_add_name_alias(

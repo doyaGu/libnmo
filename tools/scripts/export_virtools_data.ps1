@@ -220,6 +220,21 @@ function Stabilize-ParameterGuids {
         }
     }
 
+    # The exporter does not write Saver_Manager; keep what the file has (read
+    # from CK2.dll) for the types it lists.
+    $saverByGuid = @{}
+    foreach ($entry in $existing) {
+        if ($entry.saver_manager) {
+            $saverByGuid[(Format-GuidHex $entry.guid)] = $entry.saver_manager
+        }
+    }
+    foreach ($entry in $current) {
+        $key = Format-GuidHex $entry.guid
+        if (-not $entry.saver_manager -and $saverByGuid.ContainsKey($key)) {
+            $entry | Add-Member -NotePropertyName saver_manager -NotePropertyValue $saverByGuid[$key] -Force
+        }
+    }
+
     $guidMap = @{}
     foreach ($entry in $current) {
         $signature = Get-ParamSignature $entry

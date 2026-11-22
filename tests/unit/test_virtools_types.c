@@ -571,6 +571,119 @@ TEST(vt, json_struct_param_types_roundtrip_zero_values) {
     nmo_context_release(ctx);
 }
 
+/* What the engine's table records, for types libnmo defines itself and for
+   those only the table has. */
+TEST(vt, engine_record_comes_from_the_engine_table) {
+    nmo_context_t *ctx = create_ctx_with_data();
+    ASSERT_TRUE(ctx != NULL);
+    nmo_type_registry_t *reg = nmo_context_get_type_registry(ctx);
+
+    /* libnmo holds a String as a pointer; the engine's DefaultSize is 64. */
+    const nmo_type_descriptor_t *string = nmo_type_registry_find_by_guid(reg, CKPGUID_STRING);
+    ASSERT_TRUE(string != NULL);
+    ASSERT_TRUE(string->engine.known);
+    ASSERT_EQ(64u, string->engine.default_size);
+    ASSERT_EQ(0x81u, string->engine.parameter_flags); /* VARIABLESIZE | NOENDIANCONV */
+    ASSERT_TRUE(nmo_guid_is_null(string->engine.saver_manager));
+    ASSERT_EQ((size_t)0, string->engine.member_count);
+
+    const nmo_type_descriptor_t *pointer = nmo_type_registry_find_by_guid(reg, CKPGUID_POINTER);
+    ASSERT_TRUE(pointer != NULL);
+    ASSERT_EQ(4u, pointer->engine.default_size);
+    ASSERT_EQ(0x04u, pointer->engine.parameter_flags); /* HIDDEN */
+
+    /* libnmo reads a Message as a uint32; the engine derives it from nothing. */
+    const nmo_type_descriptor_t *message = nmo_type_registry_find_by_guid(reg, CKPGUID_MESSAGE);
+    ASSERT_TRUE(message != NULL);
+    ASSERT_TRUE(nmo_guid_equals(message->engine.saver_manager, nmo_guid_create(0x466A0FAC, 0)));
+    ASSERT_TRUE(nmo_guid_is_null(message->engine.derived_from));
+    ASSERT_TRUE(nmo_guid_equals(message->base_type, CKPGUID_UINT32));
+    const nmo_type_descriptor_t *percentage =
+        nmo_type_registry_find_by_guid(reg, CKPGUID_PERCENTAGE);
+    ASSERT_TRUE(percentage != NULL);
+    ASSERT_TRUE(nmo_guid_equals(percentage->engine.derived_from, CKPGUID_FLOAT));
+    const nmo_type_descriptor_t *attribute =
+        nmo_type_registry_find_by_guid(reg, nmo_guid_create(0x3EA34EE9, 0x09FA5366));
+    ASSERT_TRUE(attribute != NULL);
+    ASSERT_TRUE(nmo_guid_equals(attribute->engine.saver_manager, nmo_guid_create(0x3D242466, 0)));
+
+    /* An enum the SDK names CKEQUAL...: the engine registered it as "Equal"=1... */
+    const nmo_type_descriptor_t *comparison =
+        nmo_type_registry_find_by_guid(reg, CKPGUID_COMPOPERATOR);
+    ASSERT_TRUE(comparison != NULL);
+    ASSERT_EQ(4u, comparison->engine.default_size);
+    ASSERT_EQ(0x20u, comparison->engine.parameter_flags); /* ENUMS */
+    ASSERT_TRUE(nmo_guid_equals(comparison->engine.derived_from, CKPGUID_INT));
+    ASSERT_EQ((size_t)6, comparison->engine.member_count);
+    ASSERT_STR_EQ("Equal", comparison->engine.members[0].name);
+    ASSERT_EQ(1, comparison->engine.members[0].value);
+    ASSERT_STR_EQ("Greater or equal", comparison->engine.members[5].name);
+    ASSERT_EQ(6, comparison->engine.members[5].value);
+
+    /* A structure: one word per member, each member a type. */
+    const nmo_type_descriptor_t *options =
+        nmo_type_registry_find_by_name(reg, "Windows Bitmap Options Parameter");
+    ASSERT_TRUE(options != NULL);
+    ASSERT_EQ(0x14u, options->engine.parameter_flags); /* HIDDEN | STRUCT */
+    ASSERT_EQ(4u * options->engine.member_count, options->engine.default_size);
+    ASSERT_STR_EQ("Bit Depth", options->engine.members[0].name);
+    ASSERT_TRUE(nmo_guid_equals(options->engine.members[0].type,
+                                nmo_guid_create(0x522A723A, 0x11A85191)));
+
+    /* A type the engine's table does not list. */
+    const nmo_type_descriptor_t *int8 = nmo_type_registry_find_by_guid(reg, CKPGUID_INT8);
+    ASSERT_TRUE(int8 != NULL);
+    ASSERT_FALSE(int8->engine.known);
+
+    nmo_context_release(ctx);
+}
+
+/* The registry keeps its own copy of the record, members and names. */
+TEST(vt, engine_record_is_copied) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
+    ASSERT_TRUE(arena != NULL);
+    nmo_type_registry_t *reg = nmo_type_registry_create(arena);
+    ASSERT_TRUE(reg != NULL);
+
+    char first[] = "First", second[] = "Second";
+    nmo_type_engine_member_t members[] = {{first, 1, NMO_GUID_NULL}, {second, -2, NMO_GUID_NULL}};
+    nmo_type_descriptor_t desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.guid = nmo_guid_create(0x0E0E0E0E, 0x00000001);
+    desc.name = "Engine Enum";
+    desc.size = 4;
+    desc.category = NMO_TYPE_CATEGORY_ENUM;
+    desc.engine.known = true;
+    desc.engine.default_size = 4;
+    desc.engine.parameter_flags = 0x20;
+    desc.engine.members = members;
+    desc.engine.member_count = 2;
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(reg, &desc));
+    first[0] = second[0] = 'X';
+
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(reg, desc.guid);
+    ASSERT_TRUE(type != NULL);
+    ASSERT_TRUE(type->engine.members != members);
+    ASSERT_EQ((size_t)2, type->engine.member_count);
+    ASSERT_STR_EQ("First", type->engine.members[0].name);
+    ASSERT_EQ(-2, type->engine.members[1].value);
+
+    nmo_type_engine_desc_t replaced;
+    memset(&replaced, 0, sizeof(replaced));
+    replaced.known = true;
+    replaced.default_size = 8;
+    replaced.saver_manager = nmo_guid_create(7, 0);
+    ASSERT_EQ(NMO_OK, nmo_type_registry_set_engine_desc(reg, type->id, &replaced));
+    ASSERT_EQ(8u, type->engine.default_size);
+    ASSERT_EQ((size_t)0, type->engine.member_count);
+    ASSERT_TRUE(type->engine.members == NULL);
+    ASSERT_TRUE(nmo_guid_equals(type->engine.saver_manager, nmo_guid_create(7, 0)));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_type_registry_set_engine_desc(reg, -1, &replaced));
+
+    nmo_type_registry_destroy(reg);
+    nmo_arena_destroy(arena);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(vt, operation_addition);
     REGISTER_TEST(vt, operation_equal);
@@ -593,5 +706,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(vt, script_param_type_loads_as_object_ref_alias);
     REGISTER_TEST(vt, json_struct_param_types_parse_fields_with_offsets);
     REGISTER_TEST(vt, json_struct_param_types_roundtrip_zero_values);
+    REGISTER_TEST(vt, engine_record_comes_from_the_engine_table);
+    REGISTER_TEST(vt, engine_record_is_copied);
 TEST_MAIN_END()
 
