@@ -5816,7 +5816,7 @@
         "index":  -1,
         "size":  4,
         "flags":  0,
-        "class_id":  42,
+        "class_id":  40,
         "derived_from":  [
                              1535772117,
                              837429460
@@ -5835,7 +5835,7 @@
         "index":  -1,
         "size":  4,
         "flags":  0,
-        "class_id":  43,
+        "class_id":  42,
         "derived_from":  [
                              1535772117,
                              837429460
@@ -5854,7 +5854,7 @@
         "index":  -1,
         "size":  4,
         "flags":  0,
-        "class_id":  44,
+        "class_id":  43,
         "derived_from":  [
                              1535772117,
                              837429460
@@ -5873,7 +5873,7 @@
         "index":  -1,
         "size":  4,
         "flags":  0,
-        "class_id":  45,
+        "class_id":  36,
         "derived_from":  [
                              1535772117,
                              837429460
@@ -5892,7 +5892,7 @@
         "index":  -1,
         "size":  4,
         "flags":  0,
-        "class_id":  40,
+        "class_id":  37,
         "derived_from":  [
                              1535772117,
                              837429460
@@ -5911,7 +5911,7 @@
         "index":  -1,
         "size":  4,
         "flags":  0,
-        "class_id":  53,
+        "class_id":  22,
         "derived_from":  [
                              1535772117,
                              837429460
@@ -6044,7 +6044,7 @@
         "index":  -1,
         "size":  4,
         "flags":  0,
-        "class_id":  13,
+        "class_id":  16,
         "derived_from":  [
                              1541352759,
                              1693086495
@@ -6063,7 +6063,7 @@
         "index":  -1,
         "size":  4,
         "flags":  0,
-        "class_id":  20,
+        "class_id":  15,
         "derived_from":  [
                              1541352759,
                              1693086495

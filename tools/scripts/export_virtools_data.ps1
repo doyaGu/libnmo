@@ -235,6 +235,22 @@ function Stabilize-ParameterGuids {
         }
     }
 
+    # The exporter writes the class ids of the Virtools version it runs in,
+    # which differ from CK2.dll's for several classes (Character, Body Part,
+    # Curve, Curve Point, 3D Sprite, Place, Animation, Object Animation);
+    # keep what the file has, CK2.dll's, the numbering the building block
+    # table's compatible_class_id already uses.
+    $classByGuid = @{}
+    foreach ($entry in $existing) {
+        $classByGuid[(Format-GuidHex $entry.guid)] = $entry.class_id
+    }
+    foreach ($entry in $current) {
+        $key = Format-GuidHex $entry.guid
+        if ($classByGuid.ContainsKey($key)) {
+            $entry.class_id = $classByGuid[$key]
+        }
+    }
+
     $guidMap = @{}
     foreach ($entry in $current) {
         $signature = Get-ParamSignature $entry
