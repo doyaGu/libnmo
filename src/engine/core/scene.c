@@ -605,8 +605,9 @@ nmo_status_t eng_load_ic(nmo_engine_t *engine, nmo_object_id_t id, const nmo_chu
     return eng_load_scene_ic(engine, &eng_current_scene(engine)->ics, id, chunk);
 }
 
-/* CKSaveObjectState: what the engine models of the object, into `value`; false when it models
-   nothing of it (or is out of memory) */
+/* CKSaveObjectState: what the engine models of the object, into `value`; false when there is no
+   such object (or out of memory). Every object has a state: CKObject::Save writes at least its
+   visibility, so a 2D entity, sound or texture gets one too. */
 static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t *out)
 {
     int32_t node = eng_map_get(&engine->node_map, id);
@@ -632,9 +633,7 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
     const eng_material_t *material = class_id == NMO_CID_MATERIAL ? eng_material(engine, id) : NULL;
     const eng_light_t *light = has_matrix ? eng_light(engine, id) : NULL;
     const eng_sprite3d_t *sprite = has_matrix ? eng_sprite3d(engine,id) : NULL;
-    if (array == NULL && !has_matrix && material == NULL) {
-        return false;
-    }
+    if (object == NULL && array == NULL && !has_matrix) return false;
     memset(out, 0, sizeof(*out));
     eng_ic_t *ic = out;
     ic->id = id;

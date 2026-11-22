@@ -306,6 +306,40 @@ TEST(engine_loading, object_load_joins_the_current_secondary_scene_only_when_req
     }
 }
 
+/* CKScene::AddObject saves an initial value of any object saved with INTERNAL_IC, so a 2D
+   entity (of which the engine keeps no matrix, array or material) joins with one too. */
+TEST(engine_loading, object_load_keeps_an_initial_value_of_a_2d_entity)
+{
+    engine_fixture_t g;
+    fixture_begin_document(&g);
+    nmo_object_id_t panel = fixture_create(&g, NMO_CID_2DENTITY, "Loaded Panel");
+    ASSERT_TRUE(panel != 0);
+    nmo_beobject_state_t *be = (nmo_beobject_state_t *)fixture_state(&g, panel);
+    ASSERT_NOT_NULL(be);
+    be->has_single_activity = 1;
+    be->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_INTERNAL_IC;
+    fixture_begin_edit(&g);
+    fixture_commit(&g, NULL);
+    ASSERT_EQ(NMO_OK, nmo_document_save_file(g.document, resolve_scratch(NULL, "panel.nmo"), NULL));
+    fixture_end(&g);
+
+    engine_fixture_t f;
+    loader_host(&f, "panel.nmo", true, NULL);
+    panel = nmo_engine_object_named(f.engine, "Loaded Panel", NMO_CID_2DENTITY);
+    ASSERT_TRUE(panel != 0);
+    ASSERT_TRUE(eng_scene_contains(&f.engine->level_scene, panel));
+    ASSERT_TRUE(eng_has_scene_ic(&f.engine->level_scene, panel));
+    ASSERT_TRUE(eng_in_scene(f.engine, panel));
+    ASSERT_TRUE(eng_has_scene_ic(eng_current_scene(f.engine), panel));
+    /* Restore IC gives the entity back the visibility it joined with */
+    bool visible = nmo_engine_object_is_visible(f.engine, panel);
+    eng_set_object_visibility(f.engine, panel, visible ? 0 : CK_OBJECT_VISIBLE);
+    ASSERT_EQ(!visible, nmo_engine_object_is_visible(f.engine, panel));
+    eng_restore_ic(f.engine, panel);
+    ASSERT_EQ(visible, nmo_engine_object_is_visible(f.engine, panel));
+    fixture_end(&f);
+}
+
 TEST(engine_loading, object_load_merges_a_level_without_flattening_secondary_scene_members)
 {
     engine_fixture_t source;
@@ -1080,6 +1114,7 @@ REGISTER_TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset)
 REGISTER_TEST(engine_loading, manager_budget_records_override_in_load_order_and_absence_preserves_it);
 REGISTER_TEST(engine_loading, object_load_adds_the_file_to_the_level);
 REGISTER_TEST(engine_loading, object_load_joins_the_current_secondary_scene_only_when_requested);
+REGISTER_TEST(engine_loading, object_load_keeps_an_initial_value_of_a_2d_entity);
 REGISTER_TEST(engine_loading, object_load_merges_a_level_without_flattening_secondary_scene_members);
 REGISTER_TEST(engine_loading, merged_level_and_default_scene_transfer_attributes_and_object_outputs);
 REGISTER_TEST(engine_loading, level_scene_says_what_starts_active);
