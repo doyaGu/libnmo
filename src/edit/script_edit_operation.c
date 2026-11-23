@@ -562,7 +562,8 @@ NMO_API nmo_status_t nmo_script_edit_add_operation_ex(
     }
     rc = script_edit_create_parameter_object(
         tx, NMO_CID_PARAMETEROUT, operation_id, "Pout 0",
-        cell->desc.result_type_guid, NULL, NULL, &out_slot_id);
+        nmo_guid_is_null(result_type_guid) ? cell->desc.result_type_guid : result_type_guid,
+        NULL, NULL, &out_slot_id);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -582,6 +583,11 @@ NMO_API nmo_status_t nmo_script_edit_add_operation_ex(
     if (!in1_slot || !in2_slot || !out_slot) {
         return NMO_ERR_INVALID_STATE;
     }
+    /* CKParameterOperation::Update marks its output CK_PARAMETEROUT_PARAMOP,
+       which CKParameter::Save writes without a value (state 3): what the
+       operation computes is not part of the file. */
+    nmo_array_dispose(&out_slot->base.buffer_data);
+    out_slot->base.mode = CKPARAM_MODE_NONE;
     NMO_RETURN_IF_ERROR(script_edit_bind_operation_input(
         tx, in1_slot, in1_parameter_id));
     NMO_RETURN_IF_ERROR(script_edit_bind_operation_input(

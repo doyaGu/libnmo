@@ -456,7 +456,9 @@ NMO_API nmo_status_t nmo_script_edit_add_operation(
 
 /* As nmo_script_edit_add_operation, the signature the one giving
  * `result_type_guid` (when not null) among those the inputs fit, and the
- * input slots typed `in1_type_guid` and `in2_type_guid` when not null */
+ * input slots typed `in1_type_guid` and `in2_type_guid` and the output
+ * `result_type_guid` when not null, as CKBehavior::CreateParameterOperation
+ * types them. The output keeps no value, as the original saves it. */
 NMO_API nmo_status_t nmo_script_edit_add_operation_ex(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t parent_behavior_id,

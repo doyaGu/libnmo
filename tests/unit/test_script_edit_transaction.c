@@ -1674,6 +1674,33 @@ TEST(script_edit_transaction, finds_parameters_created_in_the_transaction)
     ASSERT_NOT_NULL(operation_state);
     operation_out_id = nmo_parameteroperation_out_id(operation_state);
     ASSERT_TRUE(operation_out_id != 0u);
+    /* Its output keeps no value, as the original saves it */
+    object = nmo_object_repository_find_by_id(repo, operation_out_id);
+    ASSERT_NOT_NULL(object);
+    source_state = nmo_parameter_get_state(object);
+    ASSERT_NOT_NULL(source_state);
+    ASSERT_EQ(CKPARAM_MODE_NONE, source_state->mode);
+    ASSERT_EQ(0u, source_state->buffer_data.count);
+    ASSERT_TRUE(nmo_guid_equals(source_state->type_guid, CKPGUID_FLOAT));
+    /* and is of the result type asked for */
+    nmo_object_id_t timed_id = 0u;
+    ASSERT_EQ(NMO_OK,
+              nmo_script_edit_add_operation_ex(
+                  tx, fixture.root_behavior_id, NMO_OP_GUID_ADD, CKPGUID_TIME, CKPGUID_TIME,
+                  CKPGUID_FLOAT, 0u, 0u, 0u, &timed_id));
+    object = nmo_object_repository_find_by_id(repo, timed_id);
+    ASSERT_NOT_NULL(object);
+    operation_state = (const nmo_parameteroperation_state_t *)
+        nmo_type_query_object_get_ancestor_state_by_guid(
+            registry, object, CKPGUID_PARAMETEROPERATION);
+    ASSERT_NOT_NULL(operation_state);
+    object = nmo_object_repository_find_by_id(
+        repo, nmo_parameteroperation_out_id(operation_state));
+    ASSERT_NOT_NULL(object);
+    source_state = nmo_parameter_get_state(object);
+    ASSERT_NOT_NULL(source_state);
+    ASSERT_TRUE(nmo_guid_equals(source_state->type_guid, CKPGUID_TIME));
+    ASSERT_EQ(CKPARAM_MODE_NONE, source_state->mode);
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_connect_parameter(tx, operation_out_id, sum_id));
     object = nmo_object_repository_find_by_id(repo, sum_id);
