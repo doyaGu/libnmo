@@ -1803,6 +1803,26 @@
         "category":  "enum",
         "values":  [
                        {
+                           "name":  "2D Entity",
+                           "value":  27
+                       },
+                       {
+                           "name":  "3D Entity",
+                           "value":  33
+                       },
+                       {
+                           "name":  "3D Object",
+                           "value":  41
+                       },
+                       {
+                           "name":  "3D Sprite",
+                           "value":  37
+                       },
+                       {
+                           "name":  "Animation",
+                           "value":  16
+                       },
+                       {
                            "name":  "Array",
                            "value":  52
                        },
@@ -1827,20 +1847,72 @@
                            "value":  19
                        },
                        {
+                           "name":  "Body Part",
+                           "value":  42
+                       },
+                       {
+                           "name":  "Camera",
+                           "value":  34
+                       },
+                       {
+                           "name":  "Character",
+                           "value":  40
+                       },
+                       {
                            "name":  "Critical Section",
                            "value":  49
+                       },
+                       {
+                           "name":  "Curve Point",
+                           "value":  36
+                       },
+                       {
+                           "name":  "Curve",
+                           "value":  43
+                       },
+                       {
+                           "name":  "Grid Layer",
+                           "value":  51
+                       },
+                       {
+                           "name":  "Grid",
+                           "value":  50
                        },
                        {
                            "name":  "Group",
                            "value":  23
                        },
                        {
+                           "name":  "Keyed Animation",
+                           "value":  18
+                       },
+                       {
+                           "name":  "Kinematic Chain",
+                           "value":  13
+                       },
+                       {
                            "name":  "Level",
                            "value":  21
                        },
                        {
+                           "name":  "Light",
+                           "value":  38
+                       },
+                       {
+                           "name":  "Material",
+                           "value":  30
+                       },
+                       {
+                           "name":  "Mesh",
+                           "value":  32
+                       },
+                       {
                            "name":  "Midi Sound",
                            "value":  26
+                       },
+                       {
+                           "name":  "Object Animation",
+                           "value":  15
                        },
                        {
                            "name":  "Parameter In",
@@ -1863,6 +1935,22 @@
                            "value":  46
                        },
                        {
+                           "name":  "Patch Mesh",
+                           "value":  53
+                       },
+                       {
+                           "name":  "Place",
+                           "value":  22
+                       },
+                       {
+                           "name":  "Render Context",
+                           "value":  12
+                       },
+                       {
+                           "name":  "Render Object",
+                           "value":  47
+                       },
+                       {
                            "name":  "Scene Object",
                            "value":  11
                        },
@@ -1875,12 +1963,32 @@
                            "value":  24
                        },
                        {
+                           "name":  "Sprite Text",
+                           "value":  29
+                       },
+                       {
+                           "name":  "Sprite",
+                           "value":  28
+                       },
+                       {
                            "name":  "State",
                            "value":  5
                        },
                        {
                            "name":  "Synchronization Object",
                            "value":  20
+                       },
+                       {
+                           "name":  "Target Camera",
+                           "value":  35
+                       },
+                       {
+                           "name":  "Target Light",
+                           "value":  39
+                       },
+                       {
+                           "name":  "Texture",
+                           "value":  31
                        },
                        {
                            "name":  "VirtoolsInterfaceObject",
@@ -1894,7 +2002,7 @@
                            "name":  "",
                            "value":  26
                        }
-                   ]
+                     ]
     },
     {
         "name":  "Registered Parameter",
@@ -1915,10 +2023,442 @@
         "category":  "enum",
         "values":  [
                        {
-                           "name":  "NA",
+                           "name":  "2D Curve",
+                           "value":  23
+                       },
+                       {
+                           "name":  "3DSprite Mode",
+                           "value":  39
+                       },
+                       {
+                           "name":  "Address Mode",
+                           "value":  37
+                       },
+                       {
+                           "name":  "Alignment",
+                           "value":  113
+                       },
+                       {
+                           "name":  "Angle",
+                           "value":  7
+                       },
+                       {
+                           "name":  "Array Column Type",
+                           "value":  46
+                       },
+                       {
+                           "name":  "Array",
+                           "value":  64
+                       },
+                       {
+                           "name":  "Attribute",
+                           "value":  24
+                       },
+                       {
+                           "name":  "Axis",
+                           "value":  152
+                       },
+                       {
+                           "name":  "Basic Object",
+                           "value":  51
+                       },
+                       {
+                           "name":  "Behavior",
+                           "value":  53
+                       },
+                       {
+                           "name":  "Behavioral Object",
+                           "value":  56
+                       },
+                       {
+                           "name":  "Behavioral Rate",
+                           "value":  89
+                       },
+                       {
+                           "name":  "Binary Operator",
+                           "value":  43
+                       },
+                       {
+                           "name":  "Blend Factor",
+                           "value":  31
+                       },
+                       {
+                           "name":  "Boolean",
+                           "value":  10
+                       },
+                       {
+                           "name":  "Box",
+                           "value":  19
+                       },
+                       {
+                           "name":  "BumpMap Parameters",
+                           "value":  87
+                       },
+                       {
+                           "name":  "Button Events",
+                           "value":  123
+                       },
+                       {
+                           "name":  "Check Axis?",
+                           "value":  149
+                       },
+                       {
+                           "name":  "Collection",
+                           "value":  20
+                       },
+                       {
+                           "name":  "Collision",
+                           "value":  106
+                       },
+                       {
+                           "name":  "Color",
+                           "value":  18
+                       },
+                       {
+                           "name":  "Combine 2 Textures",
+                           "value":  85
+                       },
+                       {
+                           "name":  "Combine 3 Textures",
+                           "value":  86
+                       },
+                       {
+                           "name":  "Comparison Operator",
+                           "value":  42
+                       },
+                       {
+                           "name":  "Copy Dependencies",
+                           "value":  2
+                       },
+                       {
+                           "name":  "Critical Section",
+                           "value":  63
+                       },
+                       {
+                           "name":  "Curve Rendering",
+                           "value":  156
+                       },
+                       {
+                           "name":  "Delete Dependencies",
+                           "value":  3
+                       },
+                       {
+                           "name":  "Direction",
+                           "value":  28
+                       },
+                       {
+                           "name":  "Euler Angles",
+                           "value":  13
+                       },
+                       {
+                           "name":  "Fill Mode",
+                           "value":  32
+                       },
+                       {
+                           "name":  "Filter Mode",
+                           "value":  30
+                       },
+                       {
+                           "name":  "Filter",
+                           "value":  47
+                       },
+                       {
+                           "name":  "Float",
+                           "value":  6
+                       },
+                       {
+                           "name":  "Floor",
+                           "value":  99
+                       },
+                       {
+                           "name":  "Flow Alignment",
+                           "value":  121
+                       },
+                       {
+                           "name":  "Flow Direction",
+                           "value":  120
+                       },
+                       {
+                           "name":  "Flow Support",
+                           "value":  122
+                       },
+                       {
+                           "name":  "Fog Mode",
+                           "value":  40
+                       },
+                       {
+                           "name":  "Follow Mode",
+                           "value":  109
+                       },
+                       {
+                           "name":  "Font Name",
+                           "value":  118
+                       },
+                       {
+                           "name":  "Font Resolution",
+                           "value":  117
+                       },
+                       {
+                           "name":  "Font Type",
+                           "value":  112
+                       },
+                       {
+                           "name":  "Font Weight",
+                           "value":  116
+                       },
+                       {
+                           "name":  "Frame Rate",
+                           "value":  88
+                       },
+                       {
+                           "name":  "Geometry Precision (Behavioral)",
+                           "value":  96
+                       },
+                       {
+                           "name":  "Geometry",
+                           "value":  98
+                       },
+                       {
+                           "name":  "Global Shade Mode",
+                           "value":  35
+                       },
+                       {
+                           "name":  "Group",
+                           "value":  59
+                       },
+                       {
+                           "name":  "Integer",
+                           "value":  8
+                       },
+                       {
+                           "name":  "Intersection Precision Level",
+                           "value":  124
+                       },
+                       {
+                           "name":  "Keyboard Key",
+                           "value":  67
+                       },
+                       {
+                           "name":  "Keyboard Section",
+                           "value":  104
+                       },
+                       {
+                           "name":  "Layer Square Type",
+                           "value":  110
+                       },
+                       {
+                           "name":  "Layer Type",
+                           "value":  105
+                       },
+                       {
+                           "name":  "Level",
+                           "value":  58
+                       },
+                       {
+                           "name":  "Light Type",
+                           "value":  41
+                       },
+                       {
+                           "name":  "Linker",
+                           "value":  111
+                       },
+                       {
+                           "name":  "Lit Mode",
+                           "value":  33
+                       },
+                       {
+                           "name":  "Loop Mode",
+                           "value":  139
+                       },
+                       {
+                           "name":  "Mapping",
+                           "value":  153
+                       },
+                       {
+                           "name":  "Matrix",
+                           "value":  17
+                       },
+                       {
+                           "name":  "Message",
+                           "value":  22
+                       },
+                       {
+                           "name":  "Midi Sound",
+                           "value":  62
+                       },
+                       {
+                           "name":  "Mouse Button",
+                           "value":  92
+                       },
+                       {
+                           "name":  "Mouse Pointers",
+                           "value":  119
+                       },
+                       {
+                           "name":  "None",
                            "value":  0
+                       },
+                       {
+                           "name":  "Obstacle",
+                           "value":  97
+                       },
+                       {
+                           "name":  "Path Type",
+                           "value":  108
+                       },
+                       {
+                           "name":  "Percentage",
+                           "value":  21
+                       },
+                       {
+                           "name":  "Projection Mode",
+                           "value":  91
+                       },
+                       {
+                           "name":  "Proximity",
+                           "value":  148
+                       },
+                       {
+                           "name":  "Quaternion",
+                           "value":  14
+                       },
+                       {
+                           "name":  "Rasterizer Api",
+                           "value":  90
+                       },
+                       {
+                           "name":  "Rectangle",
+                           "value":  15
+                       },
+                       {
+                           "name":  "Registered Class",
+                           "value":  65
+                       },
+                       {
+                           "name":  "Registered Parameter",
+                           "value":  66
+                       },
+                       {
+                           "name":  "Render Options",
+                           "value":  50
+                       },
+                       {
+                           "name":  "Replace Dependencies",
+                           "value":  4
+                       },
+                       {
+                           "name":  "SShadow",
+                           "value":  154
+                       },
+                       {
+                           "name":  "Save Dependencies",
+                           "value":  5
+                       },
+                       {
+                           "name":  "Scene Activity Options",
+                           "value":  48
+                       },
+                       {
+                           "name":  "Scene Object",
+                           "value":  55
+                       },
+                       {
+                           "name":  "Scene Reset Options",
+                           "value":  49
+                       },
+                       {
+                           "name":  "Scene",
+                           "value":  54
+                       },
+                       {
+                           "name":  "Script",
+                           "value":  25
+                       },
+                       {
+                           "name":  "Set",
+                           "value":  150
+                       },
+                       {
+                           "name":  "Set",
+                           "value":  151
+                       },
+                       {
+                           "name":  "Sets Operator",
+                           "value":  44
+                       },
+                       {
+                           "name":  "Shade Mode",
+                           "value":  34
+                       },
+                       {
+                           "name":  "Sound Type",
+                           "value":  137
+                       },
+                       {
+                           "name":  "Sound",
+                           "value":  60
+                       },
+                       {
+                           "name":  "Sprite Text Alignment",
+                           "value":  45
+                       },
+                       {
+                           "name":  "State Chunk",
+                           "value":  26
+                       },
+                       {
+                           "name":  "State",
+                           "value":  52
+                       },
+                       {
+                           "name":  "String",
+                           "value":  11
+                       },
+                       {
+                           "name":  "Synchronization Object",
+                           "value":  57
+                       },
+                       {
+                           "name":  "Tex coords gen+Referential",
+                           "value":  84
+                       },
+                       {
+                           "name":  "Text Alignment",
+                           "value":  155
+                       },
+                       {
+                           "name":  "Texture Blend Mode",
+                           "value":  29
+                       },
+                       {
+                           "name":  "Texture Video Format",
+                           "value":  136
+                       },
+                       {
+                           "name":  "Time",
+                           "value":  9
+                       },
+                       {
+                           "name":  "Vector 2D",
+                           "value":  16
+                       },
+                       {
+                           "name":  "Vector",
+                           "value":  12
+                       },
+                       {
+                           "name":  "Wave Sound",
+                           "value":  61
+                       },
+                       {
+                           "name":  "Wrap Mode",
+                           "value":  38
+                       },
+                       {
+                           "name":  "Z Compare Function",
+                           "value":  36
                        }
-                   ]
+                     ]
     },
     {
         "name":  "Keyboard Key",
@@ -6069,6 +6609,44 @@
                              1693086495
                          ],
         "derived_from_name":  "Scene Object",
+        "category":  "object_ref",
+        "values":  null
+    },
+    {
+        "name":  "Patch Mesh",
+        "guid":  [
+                     1979532725,
+                     1508314699
+                 ],
+        "guid_hex":  "0x75FD45B5-0x59E70E4B",
+        "index":  -1,
+        "size":  4,
+        "flags":  0,
+        "class_id":  53,
+        "derived_from":  [
+                             609440581,
+                             1708216873
+                         ],
+        "derived_from_name":  "Mesh",
+        "category":  "object_ref",
+        "values":  null
+    },
+    {
+        "name":  "Kinematic Chain",
+        "guid":  [
+                     811290140,
+                     1033927398
+                 ],
+        "guid_hex":  "0x305B4E1C-0x3DA07AE6",
+        "index":  -1,
+        "size":  4,
+        "flags":  0,
+        "class_id":  13,
+        "derived_from":  [
+                             820781227,
+                             1844859261
+                         ],
+        "derived_from_name":  "Basic Object",
         "category":  "object_ref",
         "values":  null
     }
