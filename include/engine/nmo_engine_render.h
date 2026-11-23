@@ -277,6 +277,14 @@ struct nmo_engine_pass {
  */
 NMO_API nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out);
 
+/**
+ * The world matrix of the camera the render context draws from now, as
+ * nmo_engine_render_frame() gives it in its view, without building the frame:
+ * a target camera turns to its target first (as PrepareCameras turns each).
+ * The identity when there is no camera.
+ */
+NMO_API nmo_status_t nmo_engine_camera_view(nmo_engine_t *engine, float out_view[16]);
+
 /** CKObject::IsVisible as the blocks left it. */
 NMO_API bool nmo_engine_object_is_visible(const nmo_engine_t *engine, nmo_object_id_t id);
 

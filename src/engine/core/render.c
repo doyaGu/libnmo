@@ -2756,27 +2756,33 @@ bool eng_render_entity_drawn(nmo_engine_t *engine, nmo_object_id_t id)
 }
 
 /* CKRenderedScene::PrepareCameras: a target camera and a target light turn to their target */
+/* A target camera or light turned to its target */
+static void eng_prepare_camera(nmo_engine_t *engine, size_t i)
+{
+    const eng_entity_t *entity = &engine->entities.data[i];
+    nmo_object_t *object = entity->destroyed ? NULL : eng_find_object(engine, entity->id);
+    uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0;
+    const nmo_ref_t *target_ref = NULL;
+    nmo_object_id_t target = 0;
+    if (nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_TARGETCAMERA)) {
+        target = eng_camera_target(engine,entity->id);
+    } else if (class_id == NMO_CID_TARGETLIGHT) {
+        const eng_light_t *light = eng_light(engine, entity->id);
+        entity = &engine->entities.data[i];
+        target = light != NULL && light->type != VX_LIGHTPOINT ? light->target : 0;
+    }
+    if (target_ref != NULL) target = eng_object_ref(engine,entity->id,target_ref);
+    int32_t target_index = target != 0 ? eng_entity_index(engine, target) : -1;
+    if (target_index >= 0) {
+        eng_vector_t origin = {0.0f, 0.0f, 0.0f};
+        eng_entity_look_at(engine, (int32_t)i, &origin, target_index, false);
+    }
+}
+
 static void eng_prepare_cameras(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->entities.count; i++) {
-        const eng_entity_t *entity = &engine->entities.data[i];
-        nmo_object_t *object = entity->destroyed ? NULL : eng_find_object(engine, entity->id);
-        uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0;
-        const nmo_ref_t *target_ref = NULL;
-        nmo_object_id_t target = 0;
-        if (nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_TARGETCAMERA)) {
-            target = eng_camera_target(engine,entity->id);
-        } else if (class_id == NMO_CID_TARGETLIGHT) {
-            const eng_light_t *light = eng_light(engine, entity->id);
-            entity = &engine->entities.data[i];
-            target = light != NULL && light->type != VX_LIGHTPOINT ? light->target : 0;
-        }
-        if (target_ref != NULL) target = eng_object_ref(engine,entity->id,target_ref);
-        int32_t target_index = target != 0 ? eng_entity_index(engine, target) : -1;
-        if (target_index >= 0) {
-            eng_vector_t origin = {0.0f, 0.0f, 0.0f};
-            eng_entity_look_at(engine, (int32_t)i, &origin, target_index, false);
-        }
+        eng_prepare_camera(engine, i);
     }
 }
 
@@ -3811,6 +3817,21 @@ static nmo_status_t eng_make_views(nmo_engine_t *engine, const nmo_engine_frame_
     render->making_views = false;
     render->view_requests.count = 0;
     return status;
+}
+
+nmo_status_t nmo_engine_camera_view(nmo_engine_t *engine, float out_view[16])
+{
+    if (engine == NULL || out_view == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_engine_frame_t frame;
+    int32_t camera = engine->render.camera != 0 ? eng_entity_index(engine, engine->render.camera) : -1;
+    if (camera >= 0) {
+        eng_prepare_camera(engine, (size_t)camera);
+    }
+    eng_frame_camera(engine, engine->render.camera, &frame);
+    memcpy(out_view, frame.view, sizeof(frame.view));
+    return NMO_OK;
 }
 
 nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
