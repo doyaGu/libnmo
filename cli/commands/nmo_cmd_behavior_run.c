@@ -125,6 +125,7 @@ typedef struct run_steer {
     bool placed;
     float x, z; /* the object last frame */
     const char *objects; /* "NAME,NAME" */
+    nmo_object_id_t *ids; /* each name's object once found, or 0 */
     FILE *log;           /* frame, position, speed, next point and keys, or NULL */
 } run_steer_t;
 
@@ -292,6 +293,8 @@ static void run_free_steer(run_steer_t *steer)
     free(steer->waits);
     free(steer->wait_at);
     free(steer->points);
+    free(steer->ids);
+    steer->ids = NULL;
     steer->waits = NULL;
     steer->wait_at = NULL;
     steer->points = NULL;
@@ -403,14 +406,22 @@ static bool run_parse_steer(const char *spec, run_steer_t *out)
 }
 
 /* The object to steer: the first shown of those named. */
-static nmo_object_id_t run_steer_object(const nmo_engine_t *engine, const char *names)
+static nmo_object_id_t run_steer_object(const nmo_engine_t *engine, run_steer_t *steer)
 {
-    for (const char *item = names; item != NULL && *item != '\0';) {
+    size_t k = 0;
+    for (const char *item = steer->objects; item != NULL && *item != '\0'; k++) {
         const char *end = strchr(item, ',');
         size_t length = end != NULL ? (size_t)(end - item) : strlen(item);
-        char *name = run_strndup(item, length);
-        nmo_object_id_t id = name != NULL ? nmo_engine_object_named(engine, name, NMO_CID_3DENTITY) : 0;
-        free(name);
+        /* A name is looked up until an object has it, and again once that object is gone */
+        nmo_object_id_t id = steer->ids != NULL ? steer->ids[k] : 0;
+        if (id == 0 || nmo_engine_object_name(engine, id) == NULL) {
+            char *name = run_strndup(item, length);
+            id = name != NULL ? nmo_engine_object_named(engine, name, NMO_CID_3DENTITY) : 0;
+            free(name);
+            if (steer->ids != NULL) {
+                steer->ids[k] = id;
+            }
+        }
         if (id != 0 && nmo_engine_object_is_visible(engine, id)) {
             return id;
         }
@@ -473,13 +484,13 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
     static const char *const arrows[] = {"Up", "Down", "Left", "Right"};
     bool down[4] = {false, false, false, false};
     nmo_object_id_t steered = frame >= steer->first && frame <= steer->last
-                                  ? run_steer_object(engine, steer->objects)
+                                  ? run_steer_object(engine, steer)
                                   : 0;
     float m[16] = {0};
     float vx_last = 0.0f, vz_last = 0.0f;
-    nmo_engine_frame_t view;
+    float view[16];
     if (steered != 0 && nmo_engine_entity_world_matrix(engine, steered, m) &&
-        nmo_engine_render_frame(engine, &view) == NMO_OK) {
+        nmo_engine_camera_view(engine, view) == NMO_OK) {
         float x = m[12], z = m[14];
         float vx = steer->placed ? x - steer->x : 0.0f, vz = steer->placed ? z - steer->z : 0.0f;
         vx_last = vx;
@@ -522,7 +533,7 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
         float dx, dz;
         run_steer_heading(steer, x, z, vx, vz, &dx, &dz);
         /* the camera's X and Z axes, flat */
-        float rx = view.view[0], rz = view.view[2], fx = view.view[8], fz = view.view[10];
+        float rx = view[0], rz = view[2], fx = view[8], fz = view[10];
         float rl = hypotf(rx, rz), fl = hypotf(fx, fz);
         if (rl > 0.0f && fl > 0.0f) {
             float ahead = (dx * fx + dz * fz) / fl, right = (dx * rx + dz * rz) / rl;
@@ -1661,6 +1672,13 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         status = NMO_ERR_NOMEM;
     }
     steer.objects = args->steer_objects;
+    if (steer.objects != NULL) {
+        size_t names = 1;
+        for (const char *c = steer.objects; *c != '\0'; c++) {
+            names += *c == ',';
+        }
+        steer.ids = (nmo_object_id_t *)calloc(names, sizeof(nmo_object_id_t)); /* NULL: looked up each frame */
+    }
     FILE *physics_log = NULL;
     if (status == NMO_OK && args->physics_log != NULL) {
         physics_log = fopen(args->physics_log, "w");
