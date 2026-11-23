@@ -58,6 +58,23 @@ NMO_API nmo_status_t nmo_virtools_load_operations(
     const char *path);
 
 /**
+ * @brief Load the functions the original's plug-ins register for operations.
+ *
+ * Reads virtools_operation_functions.json and gives each operation already
+ * registered in type_registry the functions listed for it, as its engine
+ * record's `functions`: the types of their results and inputs, CKPGUID_NONE
+ * for an input a function does not take, each set of types once. A function
+ * of an operation the registry does not have is left out.
+ *
+ * @param type_registry  Type registry holding the operations
+ * @param path           JSON file path
+ * @return NMO_OK on success
+ */
+NMO_API nmo_status_t nmo_virtools_load_operation_functions(
+    nmo_type_registry_t *type_registry,
+    const char *path);
+
+/**
  * @brief Load building block prototypes from JSON file.
  *
  * Reads virtools_building_blocks.json (or _ext.json) and registers

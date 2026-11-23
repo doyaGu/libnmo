@@ -483,6 +483,97 @@ nmo_status_t nmo_virtools_load_operations(
     return NMO_OK;
 }
 
+/* "0xD1-0xD2" into a GUID; a JSON null or anything else is no GUID */
+static nmo_guid_t text_guid(yyjson_val *value)
+{
+    unsigned d1 = 0, d2 = 0;
+    const char *text = yyjson_get_str(value);
+    if (text == NULL || sscanf(text, "0x%x-0x%x", &d1, &d2) != 2) {
+        return NMO_GUID(0u, 0u);
+    }
+    return NMO_GUID(d1, d2);
+}
+
+/* An operation's engine record with one more function, unless it has one of
+   those types already (a second registration replaces the first) */
+static nmo_status_t add_operation_function(nmo_type_registry_t *registry, nmo_type_id_t tid,
+                                           const nmo_type_engine_function_t *function)
+{
+    const nmo_type_descriptor_t *op = nmo_type_registry_get_by_id(registry, tid);
+    if (op == NULL) {
+        return NMO_OK;
+    }
+    const nmo_type_engine_desc_t *before = &op->engine;
+    for (size_t i = 0; i < before->function_count; i++) {
+        const nmo_type_engine_function_t *f = &before->functions[i];
+        if (nmo_guid_equals(f->result, function->result) &&
+            nmo_guid_equals(f->input1, function->input1) &&
+            nmo_guid_equals(f->input2, function->input2)) {
+            return NMO_OK;
+        }
+    }
+    nmo_type_engine_function_t *functions = (nmo_type_engine_function_t *)malloc(
+        sizeof(*functions) * (before->function_count + 1));
+    if (functions == NULL) {
+        NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
+                         "Failed to allocate an operation's functions");
+    }
+    if (before->function_count > 0) {
+        memcpy(functions, before->functions, sizeof(*functions) * before->function_count);
+    }
+    functions[before->function_count] = *function;
+    nmo_type_engine_desc_t engine = *before;
+    engine.functions = functions;
+    engine.function_count = before->function_count + 1;
+    nmo_status_t status = nmo_type_registry_set_engine_desc(registry, tid, &engine);
+    free(functions);
+    return status;
+}
+
+nmo_status_t nmo_virtools_load_operation_functions(nmo_type_registry_t *type_registry,
+                                                   const char *path)
+{
+    if (!type_registry || !path)
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
+
+    yyjson_read_err err;
+    yyjson_doc *doc = virtools_read_json(path, &err);
+    if (!doc)
+        NMO_RETURN_ERROR(NMO_ERR_CANT_READ_FILE, NMO_SEVERITY_ERROR, "JSON parse error: %s", err.msg);
+
+    yyjson_val *list = yyjson_obj_get(yyjson_doc_get_root(doc), "functions");
+    if (!yyjson_is_arr(list)) {
+        yyjson_doc_free(doc);
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                         "expected an object with a list of functions");
+    }
+    const nmo_guid_t none = NMO_GUID(0x1CB10760u, 0x419F50C5u);
+    nmo_status_t status = NMO_OK;
+    yyjson_val *item;
+    yyjson_arr_iter iter;
+    yyjson_arr_iter_init(list, &iter);
+    while (status == NMO_OK && (item = yyjson_arr_iter_next(&iter)) != NULL) {
+        nmo_type_id_t tid = nmo_type_registry_guid_to_type_id(
+            type_registry, text_guid(yyjson_obj_get(item, "operation_guid")));
+        if (tid == NMO_TYPE_ID_INVALID) {
+            continue;
+        }
+        nmo_type_engine_function_t function = {
+            text_guid(yyjson_obj_get(item, "result_guid")),
+            text_guid(yyjson_obj_get(item, "input1_guid")),
+            text_guid(yyjson_obj_get(item, "input2_guid"))};
+        if (nmo_guid_is_null(function.input1)) {
+            function.input1 = none;
+        }
+        if (nmo_guid_is_null(function.input2)) {
+            function.input2 = none;
+        }
+        status = add_operation_function(type_registry, tid, &function);
+    }
+    yyjson_doc_free(doc);
+    return status;
+}
+
 /* ============================================================================
  * Building blocks
  * ============================================================================ */
@@ -843,8 +934,12 @@ nmo_status_t nmo_virtools_load_data_dir(
             loaded++;
 
         snprintf(path, path_cap, "%s/virtools_operation_types.json", data_dir);
-        if (nmo_virtools_load_operations(type_registry, op_registry, path) == NMO_OK)
+        if (nmo_virtools_load_operations(type_registry, op_registry, path) == NMO_OK) {
             loaded++;
+            /* And the functions the plug-ins register for them */
+            snprintf(path, path_cap, "%s/virtools_operation_functions.json", data_dir);
+            nmo_virtools_load_operation_functions(type_registry, path); /* optional */
+        }
     }
 
     if (bb_registry) {

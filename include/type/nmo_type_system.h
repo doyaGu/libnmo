@@ -528,6 +528,18 @@ typedef struct nmo_type_engine_member {
 } nmo_type_engine_member_t;
 
 /**
+ * @brief A function the original's plug-ins register for a parameter operation
+ *
+ * CKParameterManager::RegisterOperationFunction: the types of its result and
+ * its inputs, CKPGUID_NONE (1CB10760-419F50C5) for an input it does not take.
+ */
+typedef struct nmo_type_engine_function {
+    nmo_guid_t result;
+    nmo_guid_t input1;
+    nmo_guid_t input2;
+} nmo_type_engine_function_t;
+
+/**
  * @brief What the Virtools engine records for a parameter type
  *
  * The engine's CKParameterTypeDesc as its type table lists it, kept apart
@@ -545,6 +557,10 @@ typedef struct nmo_type_engine_desc {
     nmo_guid_t saver_manager; /* Saver_Manager: the manager that saves values; null for none */
     const nmo_type_engine_member_t *members; /* For ENUMS, FLAGS or STRUCT, in order */
     size_t member_count;
+    /* For an operation (NMO_TYPE_CATEGORY_OPERATION): the functions registered
+       for it, in the order the plug-ins register them, each set of types once */
+    const nmo_type_engine_function_t *functions;
+    size_t function_count;
 } nmo_type_engine_desc_t;
 
 typedef struct nmo_type_descriptor {

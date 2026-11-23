@@ -839,6 +839,7 @@ static void free_engine_desc(nmo_type_registry_t *registry, nmo_type_engine_desc
         nmo_free(&registry->type_allocator, (void *)members[i].name);
     }
     nmo_free(&registry->type_allocator, members);
+    nmo_free(&registry->type_allocator, (void *)engine->functions);
     memset(engine, 0, sizeof(*engine));
 }
 
@@ -850,6 +851,19 @@ static nmo_status_t copy_engine_desc(
     *out = *source;
     out->members = NULL;
     out->member_count = 0;
+    out->functions = NULL;
+    out->function_count = 0;
+    if (source->functions && source->function_count > 0) {
+        nmo_type_engine_function_t *functions = (nmo_type_engine_function_t *)nmo_alloc(
+            &registry->type_allocator, sizeof(*functions) * source->function_count,
+            _Alignof(nmo_type_engine_function_t));
+        if (!functions) {
+            return NMO_ERR_NOMEM;
+        }
+        memcpy(functions, source->functions, sizeof(*functions) * source->function_count);
+        out->functions = functions;
+        out->function_count = source->function_count;
+    }
     if (!source->members || source->member_count == 0) {
         return NMO_OK;
     }

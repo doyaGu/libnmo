@@ -39,6 +39,42 @@ TEST(vt, operation_addition) {
     nmo_context_release(ctx);
 }
 
+/* An operation's engine record lists the functions the plug-ins register for
+ * it (virtools_operation_functions.json), an input a function does not take
+ * being CKPGUID_NONE, and each set of types once. */
+TEST(vt, operation_functions) {
+    nmo_context_t *ctx = create_ctx_with_data();
+    ASSERT_TRUE(ctx != NULL);
+    nmo_type_registry_t *reg = nmo_context_get_type_registry(ctx);
+    const nmo_guid_t none = nmo_guid_create(0x1CB10760, 0x419F50C5),
+                     flt = nmo_guid_create(0x47884C3F, 0x432C2C20);
+    const nmo_type_descriptor_t *addition = nmo_type_registry_get_by_id(
+        reg, nmo_type_registry_guid_to_type_id(reg, nmo_guid_create(0x33CC6B49, 0x3589282B)));
+    ASSERT_TRUE(addition != NULL);
+    ASSERT_EQ((int)addition->engine.function_count, 11);
+    const nmo_type_engine_function_t *first = &addition->engine.functions[0];
+    ASSERT_TRUE(nmo_guid_equals(first->result, flt) && nmo_guid_equals(first->input1, flt) &&
+                nmo_guid_equals(first->input2, flt));
+    const nmo_type_descriptor_t *root = nmo_type_registry_get_by_id(
+        reg, nmo_type_registry_guid_to_type_id(reg, nmo_guid_create(0x5AF143AA, 0x24751D48)));
+    ASSERT_TRUE(root != NULL && root->engine.function_count == 1);
+    ASSERT_TRUE(nmo_guid_equals(root->engine.functions[0].input1, flt) &&
+                nmo_guid_equals(root->engine.functions[0].input2, none));
+    /* Registered twice with the same types: one function. */
+    const nmo_type_descriptor_t *twice = nmo_type_registry_get_by_id(
+        reg, nmo_type_registry_guid_to_type_id(reg, nmo_guid_create(0x4BC87AEA, 0x6B5B643E)));
+    ASSERT_TRUE(twice != NULL);
+    for (size_t i = 0; i < twice->engine.function_count; i++)
+        for (size_t j = 0; j < i; j++)
+            ASSERT_FALSE(nmo_guid_equals(twice->engine.functions[i].result,
+                                         twice->engine.functions[j].result) &&
+                         nmo_guid_equals(twice->engine.functions[i].input1,
+                                         twice->engine.functions[j].input1) &&
+                         nmo_guid_equals(twice->engine.functions[i].input2,
+                                         twice->engine.functions[j].input2));
+    nmo_context_release(ctx);
+}
+
 TEST(vt, operation_equal) {
     nmo_context_t *ctx = create_ctx_with_data();
     nmo_type_registry_t *reg = nmo_context_get_type_registry(ctx);
@@ -686,6 +722,7 @@ TEST(vt, engine_record_is_copied) {
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(vt, operation_addition);
+    REGISTER_TEST(vt, operation_functions);
     REGISTER_TEST(vt, operation_equal);
     REGISTER_TEST(vt, operation_get_position);
     REGISTER_TEST(vt, operation_unknown);
