@@ -1180,6 +1180,11 @@ static bool run_observe_matches(const char *patterns, const char *name)
  *                            stopped at the last one, or, where PASS is not 0,
  *                            until it heads for one of the last PASS (points
  *                            given only for it to see the road ahead by)
+ *   probe COUNT AFTER KEYS,... POINTS
+ *                            for each KEYS, a copy of the game holds them for
+ *                            COUNT frames, steers on through POINTS for up to
+ *                            AFTER, and tells in a line of its own where that
+ *                            left it; the game itself runs no frame
  *   bodies 0|1               list the movable physical bodies in the answers
  *   fork IN OUT              go on as two processes: this one, and a copy of it
  *                            that reads its commands from the file IN and
@@ -1195,6 +1200,11 @@ typedef struct run_control {
     unsigned pass;          /* it ends heading for this many last points, not stopped at the last */
     bool bodies;            /* the answers list the movable physical bodies */
     unsigned keys;          /* the arrow keys a step command holds */
+    int probe;              /* in a probe's copy: 1 holding its keys, 2 steering on; else 0 */
+    int probe_index;        /* which of the probe's keys this copy holds */
+    unsigned probe_after;   /* frames it steers on for */
+    uint64_t probe_deaths;  /* the deaths when it began */
+    char *probe_points;     /* and the points it steers through */
     nmo_object_id_t ball;   /* the --steer-object shown, or 0 */
     float at[3], before[3]; /* where it is, and where it was a frame ago */
 } run_control_t;
@@ -1410,8 +1420,140 @@ static void run_control_keys(nmo_engine_t *engine, const run_control_t *control)
 }
 
 /* The frames a command asks for; 0 for one that asks for none, -1 for none known */
+/* A steer command's points, with the pace before them if one is given, begun */
+static bool run_control_start(run_control_t *control, run_steer_t *steer, const char *points,
+                              unsigned pass)
+{
+    float pace = 0.0f;
+    int paced = 0;
+    if (sscanf(points, "pace=%f %n", &pace, &paced) == 1 && paced > 0) {
+        points += paced;
+    }
+    if (pace < 0.0f || pace > 4.0f || steer->objects == NULL || !run_control_steer(steer, points)) {
+        return false;
+    }
+    steer->pace = pace;
+    /* it starts at its first point, moving as the object does now */
+    steer->placed = control->ball != 0;
+    steer->x = control->before[0];
+    steer->z = control->before[2];
+    control->steering = true;
+    control->pass = pass;
+    return true;
+}
+
+/* probe COUNT AFTER KEYS,KEYS,... POINTS: for each KEYS, a copy of the game holds them for COUNT
+   frames and then steers through POINTS for up to AFTER, tells in a line where that left it, and
+   ends. The game itself waits for them all, having run no frame. In a copy, the frames it is to
+   run first; in the game, 0; -1 when the command is not one. */
+static int run_control_probe(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
+                             const run_state_t *state, char *text)
+{
+#ifdef RUN_CONTROL_FORK
+    char *end = NULL;
+    unsigned long count = strtoul(text, &end, 10);
+    if (end == text) {
+        return -1;
+    }
+    text = end;
+    unsigned long after = strtoul(text, &end, 10);
+    if (end == text || count < 1 || count > 10000 || after > 10000) {
+        return -1;
+    }
+    while (*end == ' ') {
+        end++;
+    }
+    char *keys = end, *points = strchr(end, ' ');
+    if (points == NULL) {
+        return -1;
+    }
+    *points++ = '\0';
+    size_t copies = 1;
+    for (const char *c = keys; *c != '\0'; c++) {
+        copies += *c == ',';
+    }
+    /* The copies are waited for by a pipe each holds open till it ends: copies made by fork
+       commands are the game's children too, and go on, so waiting for children would not do. */
+    int ended[2];
+    if (pipe(ended) != 0) {
+        return -1;
+    }
+    signal(SIGCHLD, SIG_IGN);
+    fflush(stdout);
+    size_t made = 0;
+    bool ok = true;
+    for (char *item = keys; ok && made < copies; made++) {
+        unsigned long mask = strtoul(item, &end, 10);
+        ok = end != item && mask <= 15 && (*end == ',' || *end == '\0');
+        if (!ok) {
+            break;
+        }
+        pid_t child = fork();
+        if (child == 0) {
+            close(ended[0]);
+            control->probe = 1;
+            control->probe_index = (int)made;
+            control->probe_after = (unsigned)after;
+            control->probe_deaths = state->deaths;
+            control->probe_points = run_strndup(points, strlen(points));
+            run_control_steer(steer, NULL);
+            control->steering = false;
+            control->keys = (unsigned)mask;
+            run_control_keys(engine, control);
+            return (int)count;
+        }
+        ok = child > 0;
+        item = *end == ',' ? end + 1 : end;
+    }
+    close(ended[1]);
+    char byte;
+    while (read(ended[0], &byte, 1) > 0) {
+    }
+    close(ended[0]);
+    return ok ? 0 : -1;
+#else
+    (void)engine;
+    (void)control;
+    (void)steer;
+    (void)state;
+    (void)text;
+    fprintf(stderr, "Error: control cannot probe on this platform\n");
+    return -1;
+#endif
+}
+
+/* In a probe's copy, between its two parts and at its end: the frames it steers on for, or its
+   line told and the copy ended */
+static int run_control_probed(nmo_engine_t *engine, const run_state_t *state, run_control_t *control,
+                              run_steer_t *steer)
+{
+#ifdef RUN_CONTROL_FORK
+    if (control->probe == 1 && control->probe_after > 0 && state->deaths == control->probe_deaths &&
+        !state->finished && control->probe_points != NULL &&
+        run_control_start(control, steer, control->probe_points, 0)) {
+        control->probe = 2;
+        return (int)control->probe_after;
+    }
+    printf("{\"probe\":%d,\"frame\":%llu,\"deaths\":%llu,\"checkpoints\":%llu,\"finished\":%s,"
+           "\"at\":[%.4f,%.4f,%.4f],\"speed\":%.5f}\n",
+           control->probe_index, (unsigned long long)nmo_engine_frame(engine),
+           (unsigned long long)state->deaths, (unsigned long long)state->checkpoints,
+           state->finished ? "true" : "false", (double)control->at[0], (double)control->at[1],
+           (double)control->at[2],
+           (double)hypotf(control->at[0] - control->before[0], control->at[2] - control->before[2]));
+    fflush(stdout);
+    _exit(0);
+#else
+    (void)engine;
+    (void)state;
+    (void)control;
+    (void)steer;
+    return -1;
+#endif
+}
+
 static int run_control_command(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
-                               char *line)
+                               const run_state_t *state, char *line)
 {
     unsigned count = 0, mask = 0, pass = 0;
     int used = 0;
@@ -1428,23 +1570,14 @@ static int run_control_command(nmo_engine_t *engine, run_control_t *control, run
         control->bodies = mask != 0;
         return 0;
     }
+    if (strncmp(line, "probe ", 6) == 0) {
+        return run_control_probe(engine, control, steer, state, line + 6);
+    }
     if (sscanf(line, "steer %u %u %n", &count, &pass, &used) == 2 && used > 0) {
-        float pace = 0.0f;
-        int paced = 0;
-        if (sscanf(line + used, "pace=%f %n", &pace, &paced) == 1 && paced > 0) {
-            used += paced;
-        }
-        if (count < 1 || count > 10000 || pass > 255 || pace < 0.0f || pace > 4.0f ||
-            steer->objects == NULL || !run_control_steer(steer, line + used)) {
+        if (count < 1 || count > 10000 || pass > 255 ||
+            !run_control_start(control, steer, line + used, pass)) {
             return -1;
         }
-        steer->pace = pace;
-        /* it starts at its first point, moving as the object does now */
-        steer->placed = control->ball != 0;
-        steer->x = control->before[0];
-        steer->z = control->before[2];
-        control->steering = true;
-        control->pass = pass;
         return (int)count;
     }
     if (sscanf(line, "step %u %u %c", &count, &mask, &extra) != 2 || count > 10000 || mask > 15) {
@@ -1460,6 +1593,9 @@ static int run_control_command(nmo_engine_t *engine, run_control_t *control, run
 static int run_control_request(nmo_engine_t *engine, const run_args_t *args, const run_state_t *state,
                                run_control_t *control, run_steer_t *steer)
 {
+    if (control->probe != 0) {
+        return run_control_probed(engine, state, control, steer);
+    }
     for (;;) {
         if (!run_control_snapshot(engine, args, state, control, steer)) {
             return -1;
@@ -1469,12 +1605,12 @@ static int run_control_request(nmo_engine_t *engine, const run_args_t *args, con
             free(line);
             return 0;
         }
-        int frames = run_control_command(engine, control, steer, line);
+        int frames = run_control_command(engine, control, steer, state, line);
         free(line);
         if (frames < 0) {
             fprintf(stderr, "Error: control expects step COUNT(0..10000) MASK(0..15), "
-                            "steer COUNT(1..10000) PASS(0..255) [pace=F(0..4)] POINTS, bodies 0|1, "
-                            "fork IN OUT, or quit\n");
+                            "steer COUNT(1..10000) PASS(0..255) [pace=F(0..4)] POINTS, "
+                            "probe COUNT AFTER KEYS,... POINTS, bodies 0|1, fork IN OUT, or quit\n");
         }
         if (frames != 0) {
             return frames;
