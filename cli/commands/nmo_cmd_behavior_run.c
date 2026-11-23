@@ -1188,6 +1188,7 @@ typedef struct run_control {
     bool steering;          /* a steer command runs: its points hold the arrow keys */
     bool pass;              /* it ends heading for its last point, not near it */
     bool bodies;            /* the answers list the movable physical bodies */
+    unsigned keys;          /* the arrow keys a step command holds */
     nmo_object_id_t ball;   /* the --steer-object shown, or 0 */
     float at[3], before[3]; /* where it is, and where it was a frame ago */
 } run_control_t;
@@ -1385,6 +1386,17 @@ static bool run_control_fork(const char *in, const char *out)
 #endif
 }
 
+/* The arrow keys a step command holds, held: again each frame, since a window lets go of the
+   keys its keyboard does not hold */
+static void run_control_keys(nmo_engine_t *engine, const run_control_t *control)
+{
+    const char *arrows[] = {"Up", "Down", "Left", "Right"};
+    for (int k = 0; k < 4; k++) {
+        uint32_t key = nmo_run_key_code(arrows[k], strlen(arrows[k]));
+        nmo_engine_set_key(engine, key, (control->keys & (1u << k)) != 0);
+    }
+}
+
 /* The frames a command asks for; 0 for one that asks for none, -1 for none known */
 static int run_control_command(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
                                char *line)
@@ -1422,11 +1434,8 @@ static int run_control_command(nmo_engine_t *engine, run_control_t *control, run
     }
     run_control_steer(steer, NULL);
     control->steering = false;
-    const char *arrows[] = {"Up", "Down", "Left", "Right"};
-    for (int k = 0; k < 4; k++) {
-        uint32_t key = nmo_run_key_code(arrows[k], strlen(arrows[k]));
-        nmo_engine_set_key(engine, key, (mask & (1u << k)) != 0);
-    }
+    control->keys = mask;
+    run_control_keys(engine, control);
     return (int)count;
 }
 
@@ -1976,6 +1985,9 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         }
         run_send_messages(engine, messages, message_count, f);
         nmo_run_apply_keys(engine, keys, key_count, f);
+        if (args->control && !control.steering) {
+            run_control_keys(engine, &control);
+        }
         if (steer.points != NULL) {
             run_steer_frame(engine, &steer, f);
         }
