@@ -132,6 +132,7 @@ typedef struct run_steer {
     float x, z; /* the object last frame */
     const char *objects; /* "NAME,NAME" */
     nmo_object_id_t *ids; /* each name's object once found, or 0 */
+    float pace;           /* its speeds on the road and through bends, times this; 0: as they are */
     FILE *log;           /* frame, position, speed, next point and keys, or NULL */
 } run_steer_t;
 
@@ -187,12 +188,13 @@ static float run_steer_corner_speed(const run_steer_t *steer, long i, float x, f
     float ux = point[0] - ax, uz = point[1] - az, wx = point[4] - point[0], wz = point[5] - point[1];
     float ul = hypotf(ux, uz), wl = hypotf(wx, wz);
     if (ul <= 0.0f || wl <= 0.0f) {
-        return STEER_SLOW;
+        return STEER_SLOW * (steer->pace > 0.0f ? steer->pace : 1.0f);
     }
     float bend = acosf(fmaxf(-1.0f, fminf(1.0f, (ux * wx + uz * wz) / (ul * wl))));
     float t = fminf(bend / 1.5707964f, 1.0f); /* of a right angle */
-    float fast = run_steer_precise(steer, i) ? 0.22f : STEER_FAST;
-    return fast + (STEER_SLOW - fast) * t;
+    float pace = steer->pace > 0.0f ? steer->pace : 1.0f;
+    float fast = (run_steer_precise(steer, i) ? 0.22f : STEER_FAST) * pace;
+    return fast + (STEER_SLOW * pace - fast) * t;
 }
 
 /*
@@ -222,7 +224,8 @@ static void run_steer_heading(const run_steer_t *steer, float x, float z, float 
     }
     /* the aim: STEER_CARROT along the path, or the first point it must stop
      * at if that comes sooner; and the speed it may have now */
-    float tx = point[0], tz = point[1], walked = left, wanted = precise ? 0.22f : STEER_FAST;
+    float tx = point[0], tz = point[1], walked = left;
+    float wanted = (precise ? 0.22f : STEER_FAST) * (steer->pace > 0.0f ? steer->pace : 1.0f);
     bool aimed = left >= carrot;
     for (long k = i; k < steer->count; k++) {
         const float *pk = &steer->points[k * 4];
@@ -1170,10 +1173,13 @@ static bool run_observe_matches(const char *patterns, const char *name)
  * answers each with one JSON line of what the world is then.
  *   step COUNT MASK          run COUNT frames with the arrow keys of MASK held
  *                            (1 up, 2 down, 4 left, 8 right); 0 frames: only hold them
- *   steer COUNT PASS POINTS  run up to COUNT frames rolling the --steer-object
- *                            through POINTS, as --steer does: until it has
- *                            stopped at the last one, or, where PASS is 1,
- *                            until it heads for the last one
+ *   steer COUNT PASS [pace=F] POINTS
+ *                            run up to COUNT frames rolling the --steer-object
+ *                            through POINTS, as --steer does (its speeds on the
+ *                            road and through bends times F): until it has
+ *                            stopped at the last one, or, where PASS is not 0,
+ *                            until it heads for one of the last PASS (points
+ *                            given only for it to see the road ahead by)
  *   bodies 0|1               list the movable physical bodies in the answers
  *   fork IN OUT              go on as two processes: this one, and a copy of it
  *                            that reads its commands from the file IN and
@@ -1186,7 +1192,7 @@ static bool run_observe_matches(const char *patterns, const char *name)
 typedef struct run_control {
     int remaining;          /* frames left of the command running */
     bool steering;          /* a steer command runs: its points hold the arrow keys */
-    bool pass;              /* it ends heading for its last point, not near it */
+    unsigned pass;          /* it ends heading for this many last points, not stopped at the last */
     bool bodies;            /* the answers list the movable physical bodies */
     unsigned keys;          /* the arrow keys a step command holds */
     nmo_object_id_t ball;   /* the --steer-object shown, or 0 */
@@ -1209,11 +1215,17 @@ static void run_control_track(nmo_engine_t *engine, run_control_t *control, run_
 
 static bool run_control_arrived(const run_control_t *control, const run_steer_t *steer)
 {
-    if (!control->steering || steer->points == NULL || steer->next + 1 < steer->count) {
+    if (!control->steering || steer->points == NULL) {
+        return false;
+    }
+    if (control->pass > 0) {
+        return steer->next + (long)control->pass >= steer->count;
+    }
+    if (steer->next + 1 < steer->count) {
         return false;
     }
     const float *last = &steer->points[(steer->count - 1) * 4];
-    return control->pass ||
+    return
            (control->ball != 0 &&
             hypotf(last[0] - control->at[0], last[1] - control->at[2]) < STEER_STOP_REACH &&
             hypotf(control->at[0] - control->before[0], control->at[2] - control->before[2]) <
@@ -1417,16 +1429,22 @@ static int run_control_command(nmo_engine_t *engine, run_control_t *control, run
         return 0;
     }
     if (sscanf(line, "steer %u %u %n", &count, &pass, &used) == 2 && used > 0) {
-        if (count < 1 || count > 10000 || pass > 1 || steer->objects == NULL ||
-            !run_control_steer(steer, line + used)) {
+        float pace = 0.0f;
+        int paced = 0;
+        if (sscanf(line + used, "pace=%f %n", &pace, &paced) == 1 && paced > 0) {
+            used += paced;
+        }
+        if (count < 1 || count > 10000 || pass > 255 || pace < 0.0f || pace > 4.0f ||
+            steer->objects == NULL || !run_control_steer(steer, line + used)) {
             return -1;
         }
+        steer->pace = pace;
         /* it starts at its first point, moving as the object does now */
         steer->placed = control->ball != 0;
         steer->x = control->before[0];
         steer->z = control->before[2];
         control->steering = true;
-        control->pass = pass != 0;
+        control->pass = pass;
         return (int)count;
     }
     if (sscanf(line, "step %u %u %c", &count, &mask, &extra) != 2 || count > 10000 || mask > 15) {
@@ -1455,7 +1473,8 @@ static int run_control_request(nmo_engine_t *engine, const run_args_t *args, con
         free(line);
         if (frames < 0) {
             fprintf(stderr, "Error: control expects step COUNT(0..10000) MASK(0..15), "
-                            "steer COUNT(1..10000) PASS(0..1) POINTS, bodies 0|1, fork IN OUT, or quit\n");
+                            "steer COUNT(1..10000) PASS(0..255) [pace=F(0..4)] POINTS, bodies 0|1, "
+                            "fork IN OUT, or quit\n");
         }
         if (frames != 0) {
             return frames;
