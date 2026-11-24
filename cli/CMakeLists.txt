@@ -4,6 +4,25 @@ if(NOT YYJSON_FOUND)
     message(FATAL_ERROR "nmo requires yyjson. Ensure deps/yyjson is synced or provide a system installation.")
 endif()
 
+# The CLI and REPL test executables use the same behavior run implementation.
+add_library(nmo_cli_behavior_run INTERFACE)
+if(TARGET nmo_engine)
+    target_sources(nmo_cli_behavior_run INTERFACE
+        "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_host.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_lua.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_uses.c"
+    )
+    target_link_libraries(nmo_cli_behavior_run INTERFACE
+        nmo_bb_virtools nmo_bb_physics nmo_bb_terratools nmo_engine
+    )
+    target_compile_definitions(nmo_cli_behavior_run INTERFACE NMO_CLI_HAS_ENGINE)
+else()
+    target_sources(nmo_cli_behavior_run INTERFACE
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_disabled.c"
+    )
+endif()
+
 # CLI - group/action architecture
 add_executable(nmo_cli
     # Entry point
@@ -18,9 +37,6 @@ add_executable(nmo_cli
     nmo_patch_anchor.c
     nmo_cli_sort.c
     nmo_cli_write.c
-
-    # What a run's host gives the engine (shared with the web player)
-    nmo_run_host.c
 
     # Session management
     nmo_tool_owner.c
@@ -55,9 +71,6 @@ add_executable(nmo_cli
     commands/nmo_cmd_behavior_flow.c
     commands/nmo_cmd_behavior_graph.c
     commands/nmo_cmd_behavior_rewrite.c
-    commands/nmo_cmd_behavior_run.c
-    commands/nmo_cmd_behavior_run_lua.c
-    commands/nmo_cmd_behavior_run_uses.c
     commands/nmo_cmd_behavior_search.c
     commands/nmo_cmd_behavior_interface.c
     commands/nmo_cmd_behavior_interface_comment.c
@@ -89,8 +102,7 @@ add_executable(nmo_cli
 )
 set_target_properties(nmo_cli PROPERTIES OUTPUT_NAME nmo)
 nmo_use_utf8_code_page(nmo_cli)
-target_link_libraries(nmo_cli PRIVATE nmo_project nmo_lua nmo_edit nmo_bb_virtools nmo_bb_physics
-                      nmo_bb_terratools nmo_engine nmo yyjson)
+target_link_libraries(nmo_cli PRIVATE nmo_project nmo_lua nmo_edit nmo_cli_behavior_run nmo yyjson)
 # The tools reach the system through libnmo's platform layer. A static libnmo
 # brings it; a shared one does not export it, so the tools build their own.
 if(NMO_BUILD_SHARED)

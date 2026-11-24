@@ -13,6 +13,32 @@ permissions:
   contents: read
 
 jobs:
+  engine-disabled:
+    name: ubuntu-release-engine-disabled
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Get the Lua sources
+        uses: ./.github/actions/lua-source
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Configure
+        run: >-
+          cmake -S . -B "$RUNNER_TEMP/libnmo-engine-disabled" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DNMO_BUILD_ENGINE=OFF -DNMO_USE_ISOCLINE=OFF
+          -DNMO_VIEWER=ON -DNMO_PLAYER=ON -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE
+
+      - name: Build
+        run: cmake --build "$RUNNER_TEMP/libnmo-engine-disabled" --parallel
+
+      - name: Test
+        run: ctest --test-dir "$RUNNER_TEMP/libnmo-engine-disabled" --output-on-failure --parallel 4 --label-exclude performance
+
   # Performance tests assert on wall-clock ratios and are not meaningful on
   # shared runners. The allocator test deliberately requests SIZE_MAX bytes
   # and expects NULL, which ASan must be told to allow.

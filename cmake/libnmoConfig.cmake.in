@@ -11,4 +11,10 @@ if(TARGET nmo::edit)
     set(libnmo_edit_FOUND TRUE)
 endif()
 
+if(TARGET nmo::engine)
+    set(libnmo_engine_FOUND TRUE)
+else()
+    set(libnmo_engine_FOUND FALSE)
+endif()
+
 check_required_components(libnmo)

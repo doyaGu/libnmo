@@ -36,6 +36,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 option(NMO_BUILD_TESTS "Build unit tests" ON)
 option(NMO_BUILD_TOOLS "Build CLI tools" ON)
 option(NMO_BUILD_EXAMPLES "Build examples" OFF)
+option(NMO_BUILD_ENGINE "Build the Behavior engine and its dependent modules" ON)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
 option(NMO_BUILD_SHARED "Build shared library" OFF)
 option(NMO_MINGW_STATIC_RUNTIME "Link MinGW CLI executables with the static runtime" OFF)
@@ -465,6 +466,16 @@ install(TARGETS nmo EXPORT libnmoTargets
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
+set(_nmo_engine_header_exclusions)
+if(NOT NMO_BUILD_ENGINE)
+    set(_nmo_engine_header_exclusions
+        PATTERN "nmo_engine.h" EXCLUDE
+        PATTERN "engine" EXCLUDE
+        PATTERN "bb" EXCLUDE
+        PATTERN "render" EXCLUDE
+        PATTERN "extension/nmo_ck2_bridge.h" EXCLUDE
+    )
+endif()
 install(DIRECTORY include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING
@@ -482,6 +493,7 @@ install(DIRECTORY include/
     PATTERN "session/nmo_reference_resolver.h" EXCLUDE
     PATTERN "session/nmo_ref_graph.h" EXCLUDE
     PATTERN "session/nmo_ref_enumerate.h" EXCLUDE
+    ${_nmo_engine_header_exclusions}
 )
 
 # Optional components built on the core library. Each one installs its own
@@ -491,17 +503,9 @@ set(NMO_THIRD_PARTY_DOCDIR "${CMAKE_INSTALL_DOCDIR}/third-party")
 include(cmake/NmoEmbedText.cmake)
 include(cmake/NmoUtf8CodePage.cmake)
 include(cmake/NmoSDL3.cmake)
-add_subdirectory(src/engine)
-add_subdirectory(src/bb)
 set(NMO_CK2_SOURCE_DIR "" CACHE PATH "NeMo2 source tree for the optional CK2 plugin bridge")
 set(NMO_CK2_LIBRARY_DIR "" CACHE PATH "Directory containing the NeMo2 CK2 and VxMath shared libraries")
-if(NMO_CK2_SOURCE_DIR OR NMO_CK2_LIBRARY_DIR)
-    add_subdirectory(src/ck2_bridge)
-endif()
 set(NMO_IVP_SOURCE_DIR "" CACHE PATH "libivp source tree: builds the libivp physics provider (nmo_physics_ivp)")
-if(NMO_IVP_SOURCE_DIR)
-    add_subdirectory(src/physics_ivp)
-endif()
 option(NMO_RENDER "Build the renderer of the engine's frames and its software backend (nmo_render, nmo_render_soft; no graphics API, no window)" ON)
 option(NMO_RENDER_GL "Build the renderer's OpenGL backend (nmo_render_gl); implies NMO_RENDER" OFF)
 option(NMO_RENDER_GPU "Build the renderer's SDL_GPU backend (nmo_render_gpu: Metal or Vulkan; needs SDL3); implies NMO_RENDER" OFF)
@@ -515,14 +519,25 @@ if(EMSCRIPTEN)
 endif()
 option(NMO_VIEWER "Build the SDL3 view of the engine (nmo_view, nmo behavior run --window); implies NMO_RENDER_GL3 everywhere, and also NMO_RENDER_GL and NMO_RENDER_GPU except under Emscripten" ${_nmo_web_default})
 option(NMO_PLAYER "Build nmo's player (apps/web: the web player under Emscripten; a window or headless elsewhere)" ${_nmo_web_default})
-if(NMO_RENDER OR NMO_RENDER_GL OR NMO_RENDER_GPU OR NMO_RENDER_GL3 OR NMO_VIEWER)
-    add_subdirectory(src/render)
-endif()
-if(NMO_VIEWER)
-    add_subdirectory(src/view)
-endif()
-if(NMO_PLAYER)
-    add_subdirectory(apps/web)
+
+if(NMO_BUILD_ENGINE)
+    add_subdirectory(src/engine)
+    add_subdirectory(src/bb)
+    if(NMO_CK2_SOURCE_DIR OR NMO_CK2_LIBRARY_DIR)
+        add_subdirectory(src/ck2_bridge)
+    endif()
+    if(NMO_IVP_SOURCE_DIR)
+        add_subdirectory(src/physics_ivp)
+    endif()
+    if(NMO_RENDER OR NMO_RENDER_GL OR NMO_RENDER_GPU OR NMO_RENDER_GL3 OR NMO_VIEWER)
+        add_subdirectory(src/render)
+    endif()
+    if(NMO_VIEWER)
+        add_subdirectory(src/view)
+    endif()
+    if(NMO_PLAYER)
+        add_subdirectory(apps/web)
+    endif()
 endif()
 add_subdirectory(src/edit)
 add_subdirectory(src/lua)
@@ -677,6 +692,7 @@ message(STATUS "  C standard:    C${CMAKE_C_STANDARD}")
 message(STATUS "  Build tests:   ${NMO_BUILD_TESTS}")
 message(STATUS "  Build tools:   ${NMO_BUILD_TOOLS}")
 message(STATUS "  Build examples: ${NMO_BUILD_EXAMPLES}")
+message(STATUS "  Build engine:  ${NMO_BUILD_ENGINE}")
 message(STATUS "  Enable SIMD:   ${NMO_ENABLE_SIMD}")
 message(STATUS "  Build shared:  ${NMO_BUILD_SHARED}")
 message(STATUS "  API reference: ${DOXYGEN_FOUND} (target nmo_docs)")

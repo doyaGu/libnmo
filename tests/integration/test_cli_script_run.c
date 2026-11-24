@@ -3062,12 +3062,14 @@ TEST(cli, script_run_copied_script_starts_as_its_original) {
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     assert_validate_ok(output_path);
 
+#ifndef NMO_TEST_ENGINE_DISABLED
     snprintf(args, sizeof(args), "behavior run -n 2 \"%s\"", output_path);
     result = run_cli_capture(args);
     ASSERT_NOT_NULL(result.output);
     ASSERT_STR_CONTAINS(result.output, "[0]  activate Default Level#");
     ASSERT_STR_CONTAINS(result.output, "[0]  activate Default Level Copy#");
     free(result.output);
+#endif
     remove_if_exists(script);
     remove_if_exists(output_path);
 }
@@ -3289,6 +3291,7 @@ TEST(cli, script_run_new_script_runs_in_a_generated_level) {
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
     assert_validate_ok(output_path);
 
+#ifndef NMO_TEST_ENGINE_DISABLED
     snprintf(args, sizeof(args), "behavior run -n 3 --strict --observe Box \"%s\"", output_path);
     result = run_cli_capture(args);
     ASSERT_NOT_NULL(result.output);
@@ -3297,6 +3300,7 @@ TEST(cli, script_run_new_script_runs_in_a_generated_level) {
     /* moved once, at the start, by the Translate the Start activated */
     ASSERT_STR_CONTAINS(result.output, " at (1, 0, 0)\n");
     free(result.output);
+#endif
     remove(manifest);
     remove(script);
     remove_if_exists(level_path);
@@ -3382,6 +3386,9 @@ TEST(cli, script_run_manifest_script_starts_with_its_level) {
     cli_run_result_t result = run_cli_capture(args);
     free(result.output);
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    assert_validate_ok(level_path);
+
+#ifndef NMO_TEST_ENGINE_DISABLED
     snprintf(args, sizeof(args), "behavior run -n 1 --strict \"%s\"", level_path);
     result = run_cli_capture(args);
     ASSERT_NOT_NULL(result.output);
@@ -3390,6 +3397,7 @@ TEST(cli, script_run_manifest_script_starts_with_its_level) {
     ASSERT_STR_CONTAINS(result.output, "Hello_DebugOutput#");
     ASSERT_STR_CONTAINS(result.output, "Building block executions: 1\n");
     free(result.output);
+#endif
     remove(manifest);
     remove_if_exists(level_path);
 }

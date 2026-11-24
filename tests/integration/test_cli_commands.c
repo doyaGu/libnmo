@@ -4989,7 +4989,29 @@ TEST(cli, unknown_command_error) {
  * Main
  * ============================================================================ */
 
+#ifdef NMO_TEST_ENGINE_DISABLED
+TEST(cli, behavior_run_requires_engine) {
+    cli_run_result_t help = run_cli_capture("behavior run --help");
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, help.exit_code);
+    ASSERT_NOT_NULL(help.output);
+    ASSERT_STR_CONTAINS(help.output, "requires Engine");
+    ASSERT_STR_CONTAINS(help.output, "-DNMO_BUILD_ENGINE=ON");
+    free(help.output);
+
+    cli_run_result_t run = run_cli_capture("behavior run engine-disabled-missing.nmo");
+    ASSERT_EQ(NMO_CLI_EXIT_ARG_ERROR, run.exit_code);
+    ASSERT_NOT_NULL(run.output);
+    ASSERT_STR_CONTAINS(run.output, "Error: behavior run requires Engine");
+    ASSERT_STR_CONTAINS(run.output, "-DNMO_BUILD_ENGINE=ON");
+    free(run.output);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_TEST_ENGINE_DISABLED
+    REGISTER_TEST(cli, behavior_run_requires_engine);
+#endif
+
     /* completion */
     REGISTER_TEST(cli, completion_bash_matches_generated_file);
     REGISTER_TEST(cli, completion_powershell_alias_matches_generated_file);

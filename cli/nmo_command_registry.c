@@ -677,6 +677,9 @@ static void behavior_trace_usage(FILE *out) {
 
 static void behavior_run_usage(FILE *out) {
     fprintf(out, "Usage: nmo behavior run [options] <file>\n\n");
+#ifndef NMO_CLI_HAS_ENGINE
+    fprintf(out, "This command requires Engine. Rebuild with -DNMO_BUILD_ENGINE=ON.\n");
+#else
     fprintf(out, "Run the behavior graphs of the file frame by frame, as the Virtools behavior\n");
     fprintf(out, "manager does, and report what executes. The file is not changed. Building\n");
     fprintf(out, "blocks the engine has no function for are listed at the end.\n\n");
@@ -697,6 +700,7 @@ static void behavior_run_usage(FILE *out) {
     fprintf(out, "  -t, --trace               Show links, operations and graphs too\n");
     fprintf(out, "  -k, --keys <list>         Keys held down: KEY@FRAME[-FRAME],..., where KEY is\n");
     fprintf(out, "                            a name (Space, Enter, Up, F1, ...) or a scan code\n");
+#endif
 }
 
 static void behavior_interface_usage(FILE *out) {

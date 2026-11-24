@@ -85,9 +85,11 @@ target_compile_definitions(test_reference_alignment_matrix PRIVATE
 )
 add_integration_test(test_manager_lane_runtime_events)
 
-add_integration_test(test_engine_replay)
-target_link_libraries(test_engine_replay PRIVATE nmo_bb_virtools nmo_bb_physics
-                      nmo_bb_terratools nmo_engine nmo_edit)
+if(TARGET nmo_engine)
+    add_integration_test(test_engine_replay)
+    target_link_libraries(test_engine_replay PRIVATE nmo_bb_virtools nmo_bb_physics
+                          nmo_bb_terratools nmo_engine nmo_edit)
+endif()
 
 # CLI tests
 if(TARGET nmo_cli)
@@ -100,12 +102,14 @@ if(TARGET nmo_cli)
     nmo_use_utf8_code_page(test_cli_utf8_paths)
     add_test(NAME test_cli_utf8_paths COMMAND test_cli_utf8_paths)
 
-    add_executable(test_cli_behavior_run test_cli_behavior_run.c)
-    target_link_libraries(test_cli_behavior_run PRIVATE nmo_bb_virtools nmo_bb_physics
-                          nmo_bb_terratools nmo_engine nmo_edit test_framework yyjson)
-    add_dependencies(test_cli_behavior_run nmo_cli)
-    target_compile_definitions(test_cli_behavior_run PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
-    add_test(NAME test_cli_behavior_run COMMAND test_cli_behavior_run)
+    if(TARGET nmo_engine)
+        add_executable(test_cli_behavior_run test_cli_behavior_run.c)
+        target_link_libraries(test_cli_behavior_run PRIVATE nmo_bb_virtools nmo_bb_physics
+                              nmo_bb_terratools nmo_engine nmo_edit test_framework yyjson)
+        add_dependencies(test_cli_behavior_run nmo_cli)
+        target_compile_definitions(test_cli_behavior_run PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
+        add_test(NAME test_cli_behavior_run COMMAND test_cli_behavior_run)
+    endif()
 
     add_executable(test_cli_behavior_graph test_cli_behavior_graph.c write_semantic_probe.c)
     target_link_libraries(test_cli_behavior_graph PRIVATE nmo test_framework yyjson)
@@ -132,6 +136,9 @@ if(TARGET nmo_cli)
     target_link_libraries(test_cli_script_run PRIVATE nmo test_framework yyjson)
     add_dependencies(test_cli_script_run nmo_cli)
     target_compile_definitions(test_cli_script_run PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
+    if(NOT TARGET nmo_engine)
+        target_compile_definitions(test_cli_script_run PRIVATE NMO_TEST_ENGINE_DISABLED)
+    endif()
     add_test(NAME test_cli_script_run COMMAND test_cli_script_run)
     set_tests_properties(test_cli_script_run PROPERTIES SKIP_RETURN_CODE 77)
 
@@ -194,6 +201,9 @@ if(TARGET nmo_cli)
         NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>"
         NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     )
+    if(NOT TARGET nmo_engine)
+        target_compile_definitions(test_cli_commands PRIVATE NMO_TEST_ENGINE_DISABLED)
+    endif()
     add_test(NAME test_cli_commands COMMAND test_cli_commands)
     set_tests_properties(test_cli_commands PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(test_cli_commands PROPERTIES
@@ -240,7 +250,6 @@ if(TARGET nmo_cli)
         ${PROJECT_SOURCE_DIR}/cli/nmo_tool_owner.c
         ${PROJECT_SOURCE_DIR}/cli/nmo_tool_common.c
         ${PROJECT_SOURCE_DIR}/cli/nmo_tool_session.c
-        ${PROJECT_SOURCE_DIR}/cli/nmo_run_host.c
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_file.c
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_chunk.c
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_object.c
@@ -255,9 +264,6 @@ if(TARGET nmo_cli)
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_flow.c
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_graph.c
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_rewrite.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_run.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_run_lua.c
-        ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_run_uses.c
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_search.c
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface.c
         ${PROJECT_SOURCE_DIR}/cli/commands/nmo_cmd_behavior_interface_comment.c
@@ -297,8 +303,8 @@ if(TARGET nmo_cli)
     add_dependencies(test_repl_write_commands nmo_cli)
     target_include_directories(test_repl_write_commands PRIVATE ${PROJECT_SOURCE_DIR}/cli
                                ${PROJECT_BINARY_DIR}/cli)
-    target_link_libraries(test_repl_write_commands PRIVATE nmo_project nmo_lua nmo_bb_virtools
-                          nmo_bb_physics nmo_bb_terratools nmo_engine nmo test_framework yyjson)
+    target_link_libraries(test_repl_write_commands PRIVATE nmo_project nmo_lua nmo_cli_behavior_run
+                          nmo test_framework yyjson)
     add_test(NAME test_repl_write_commands COMMAND test_repl_write_commands)
     set_tests_properties(test_repl_write_commands PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(test_repl_write_commands PROPERTIES
@@ -315,8 +321,8 @@ if(TARGET nmo_cli)
     target_compile_definitions(test_repl_read_commands PRIVATE
         NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     )
-    target_link_libraries(test_repl_read_commands PRIVATE nmo_project nmo_lua nmo_bb_virtools
-                          nmo_bb_physics nmo_bb_terratools nmo_engine nmo test_framework yyjson)
+    target_link_libraries(test_repl_read_commands PRIVATE nmo_project nmo_lua nmo_cli_behavior_run
+                          nmo test_framework yyjson)
     add_test(NAME test_repl_read_commands COMMAND test_repl_read_commands)
     set_tests_properties(test_repl_read_commands PROPERTIES SKIP_RETURN_CODE 77)
     set_tests_properties(test_repl_read_commands PROPERTIES
