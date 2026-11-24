@@ -2375,6 +2375,57 @@ nmo_status_t nmo_vt_to_string_guid(
 }
 NMO_DEFINE_VT_FROM_STRING(guid, nmo_parse_guid)
 
+/* A Registered Parameter holds a type's GUID. CK shows its type index by the
+   type's name (CKEnumStringFunc over the names UpdateParameterEnum lists), so it
+   is written with the name the registry gives the type ("vector3"), or as a
+   GUID for a type the registry does not know. */
+static nmo_status_t nmo_vt_to_string_parameter_type(
+    const void *value, const nmo_type_descriptor_t *type,
+    const nmo_type_registry_t *registry,
+    char *buffer, size_t buffer_size, int depth)
+{
+    NMO_LOAD_SCALAR(nmo_guid_t, decoded, value);
+    const char *name = registry != NULL && !nmo_guid_is_null(decoded)
+        ? nmo_type_registry_guid_to_name(registry, decoded)
+        : NULL;
+    if (name == NULL) {
+        return nmo_vt_to_string_guid(value, type, registry, buffer, buffer_size, depth);
+    }
+    const size_t length = strlen(name);
+    if (length >= buffer_size) {
+        NMO_RETURN_ERROR(NMO_ERR_BUFFER_OVERRUN, NMO_SEVERITY_ERROR, "Buffer too small");
+    }
+    memcpy(buffer, name, length + 1u);
+    NMO_RETURN_OK();
+}
+
+/* Any name the registry gives a type: the engine's ("Vector", as prototype
+   defaults name it), libnmo's ("vector3"), or a GUID. Names go first. */
+static nmo_status_t nmo_vt_from_string_parameter_type(
+    void *value, const nmo_type_descriptor_t *type,
+    const nmo_type_registry_t *registry, const char *string)
+{
+    (void)type;
+    const nmo_type_descriptor_t *named =
+        registry != NULL && string != NULL ? nmo_type_registry_find_by_name(registry, string)
+                                           : NULL;
+    if (named != NULL) {
+        NMO_STORE_SCALAR(nmo_guid_t, value, named->guid);
+        NMO_RETURN_OK();
+    }
+    if (nmo_parse_guid(value, registry, string) != NMO_OK) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_FORMAT, NMO_SEVERITY_ERROR,
+                         "\"%s\" names no parameter type and is no GUID",
+                         string != NULL ? string : "");
+    }
+    NMO_RETURN_OK();
+}
+
+NMO_DEFINE_ZERO_MEMCPY_TYPE_VTABLE(
+    nmo_builtin_vtable_parameter_type,
+    nmo_equals_guid, nmo_hash_guid,
+    nmo_vt_to_string_parameter_type, nmo_vt_from_string_parameter_type)
+
 nmo_status_t nmo_vt_to_string_object_id(
     const void *value, const nmo_type_descriptor_t *type,
     const nmo_type_registry_t *registry,

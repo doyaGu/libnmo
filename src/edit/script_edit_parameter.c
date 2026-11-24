@@ -70,11 +70,16 @@ static bool script_edit_is_symbolic_manager_default_type(nmo_guid_t type_guid)
  * ("NULL" in prototypes): CKObjectStringFunc then stores no object. A
  * structure's ("0;TRUE;0;FALSE;TRUE") goes to sub-parameters CK2 makes with
  * the parameter, which the editor does not make: blocks reading none use
- * their own defaults. The parameter keeps its zeroed value.
+ * their own defaults. A Registered Parameter's that names no type (CK's enum
+ * of the registered types) holds the null GUID: no type. The parameter keeps
+ * its zeroed value.
  */
 static bool script_edit_named_default_reads_as_zero(nmo_script_edit_tx_t *tx,
                                                     nmo_guid_t type_guid)
 {
+    if (nmo_guid_equals(type_guid, CKPGUID_PARAMETERTYPE)) {
+        return true;
+    }
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(tx->ctx);
     const nmo_type_descriptor_t *type =
         registry != NULL ? nmo_type_registry_find_by_guid(registry, type_guid) : NULL;

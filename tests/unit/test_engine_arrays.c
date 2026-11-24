@@ -4,10 +4,15 @@
 #include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
+#include "object/builtin/nmo_parameter_schemas.h"
+#include "object/nmo_context.h"
 #include "object/nmo_ref.h"
+#include "extension/nmo_behavior_registry.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
+#include "type/nmo_type_string.h"
+#include "../../src/runtime/runtime_internal.h"
 
 #include <stdio.h>
 
@@ -681,6 +686,199 @@ TEST(engine_arrays, shuffle_insert_and_remove_columns)
     fixture_end(&f);
 }
 
+/*
+ * A Parameter column takes the type its Parameter Type input names, not the
+ * input's own type (Registered Parameter): the input holds the GUID of a
+ * type, as a file saves it.
+ */
+TEST(engine_arrays, insert_column_takes_the_parameter_type_value)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t array = create_array(&f, -1, 3, keys, weights, names);
+    ASSERT_TRUE(array != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t vector = array_block(&f, GUID_INSERT_COLUMN, "Insert Vector", array);
+    nmo_object_id_t floats = array_block(&f, GUID_INSERT_COLUMN, "Insert Float", array);
+    ASSERT_TRUE(vector != 0 && floats != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, vector, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, vector, 0), BLOCK_IN(&f, floats, 0), 0);
+    const nmo_guid_t vector_type = CKPGUID_VECTOR;
+    const nmo_guid_t float_type = CKPGUID_FLOAT;
+    fixture_input_int(&f, BLOCK_PIN(&f, vector, 2), CKARRAYTYPE_PARAMETER);
+    fixture_input_value(&f, BLOCK_PIN(&f, vector, 3), &vector_type, sizeof(vector_type));
+    fixture_input_int(&f, BLOCK_PIN(&f, floats, 2), CKARRAYTYPE_PARAMETER);
+    fixture_input_value(&f, BLOCK_PIN(&f, floats, 3), &float_type, sizeof(float_type));
+    fixture_commit(&f, NULL);
+    /* The prototype's input is a Registered Parameter, holding the GUID */
+    const void *held = NULL;
+    size_t held_size = 0;
+    nmo_guid_t held_type = NMO_GUID_NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine,
+                                             nmo_engine_behavior_input_parameter(f.engine, vector, 3),
+                                             &held, &held_size, &held_type));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_PARAMETERTYPE, held_type));
+    ASSERT_EQ(sizeof(nmo_guid_t), held_size);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    /* Key, Weight, Name, Object, Vector column, Float column */
+    ASSERT_EQ(6, nmo_engine_array_column_count(f.engine, array));
+    ASSERT_EQ(CKARRAYTYPE_PARAMETER, nmo_engine_array_column_type(f.engine, array, 4));
+    ASSERT_EQ(CKARRAYTYPE_PARAMETER, nmo_engine_array_column_type(f.engine, array, 5));
+    for (int32_t r = 0; r < 3; r++) {
+        nmo_engine_cell_t cell;
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, r, 4, &cell));
+        ASSERT_TRUE(nmo_guid_equals(CKPGUID_VECTOR, cell.parameter_type));
+        ASSERT_EQ(3 * sizeof(float), cell.size);
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, r, 5, &cell));
+        ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT, cell.parameter_type));
+        ASSERT_EQ(sizeof(float), cell.size);
+    }
+    fixture_end(&f);
+}
+
+/* The parameter input `pin` of `repo` takes its value from; NULL for none. */
+static const nmo_parameter_state_t *input_source(nmo_object_repository_t *repo,
+                                                 nmo_object_id_t pin)
+{
+    const nmo_parameterin_state_t *input = (const nmo_parameterin_state_t *)nmo_object_get_state(
+        nmo_object_repository_find_by_id(repo, pin));
+    if (input == NULL) {
+        return NULL;
+    }
+    return nmo_parameter_get_state(
+        nmo_object_repository_find_by_id(repo, nmo_parameterin_source_id(input)));
+}
+
+/* The type GUID a Registered Parameter `param` holds; a non-GUID gives {1, 1}. */
+static nmo_guid_t held_parameter_type(const nmo_parameter_state_t *param)
+{
+    nmo_guid_t held = NMO_GUID(1u, 1u);
+    if (param != NULL && nmo_guid_equals(CKPGUID_PARAMETERTYPE, param->type_guid) &&
+        param->buffer_data.count == sizeof(held) && param->buffer_data.data != NULL) {
+        memcpy(&held, param->buffer_data.data, sizeof(held));
+    }
+    return held;
+}
+
+/*
+ * A fresh Insert Column's Parameter Type is its prototype default, "Vector",
+ * held as a file holds it: the GUID of the type that names.
+ */
+TEST(engine_arrays, insert_column_default_parameter_type_is_vector)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t array = create_array(&f, -1, 3, keys, weights, names);
+    ASSERT_TRUE(array != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t insert = array_block(&f, GUID_INSERT_COLUMN, "Insert", array);
+    ASSERT_TRUE(insert != 0);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_VECTOR,
+                                held_parameter_type(input_source(f.repo, BLOCK_PIN(&f, insert, 3)))));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, insert, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, insert, 2), CKARRAYTYPE_PARAMETER);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    /* Key, Weight, Name, Object, then the Vector column */
+    ASSERT_EQ(5, nmo_engine_array_column_count(f.engine, array));
+    ASSERT_EQ(CKARRAYTYPE_PARAMETER, nmo_engine_array_column_type(f.engine, array, 4));
+    for (int32_t r = 0; r < 3; r++) {
+        nmo_engine_cell_t cell;
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, r, 4, &cell));
+        ASSERT_TRUE(nmo_guid_equals(CKPGUID_VECTOR, cell.parameter_type));
+        ASSERT_EQ(3 * sizeof(float), cell.size);
+    }
+    fixture_end(&f);
+}
+
+/* A file saved with a fresh Insert Column holds its default type's GUID. */
+TEST(engine_arrays, insert_column_default_parameter_type_saves)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t array = create_array(&f, -1, 3, keys, weights, names);
+    ASSERT_TRUE(array != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t insert = array_block(&f, GUID_INSERT_COLUMN, "Insert Default", array);
+    ASSERT_TRUE(insert != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, insert, 0), 0);
+    nmo_object_id_t column_type = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(
+                          f.tx, BLOCK_PIN(&f, insert, 2), &column_type));
+    const int32_t parameter_column = CKARRAYTYPE_PARAMETER;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(f.tx, column_type,
+                                                          (const uint8_t *)&parameter_column,
+                                                          sizeof(parameter_column)));
+    fixture_commit(&f, NULL);
+
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_insert_column_default.cmo");
+    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    nmo_session_t *loaded = nmo_session_create(f.ctx);
+    ASSERT_NOT_NULL(loaded);
+    ASSERT_EQ(NMO_OK, nmo_session_load_file(loaded, path, NULL, NULL));
+    nmo_object_repository_t *repo = nmo_session_get_repository(loaded);
+    const nmo_behavior_state_t *block = (const nmo_behavior_state_t *)nmo_object_get_state(
+        nmo_object_repository_find_by_name(repo, "Insert Default"));
+    ASSERT_NOT_NULL(block);
+    ASSERT_EQ(4u, block->in_parameters.count);
+    ASSERT_TRUE(nmo_guid_equals(
+        CKPGUID_VECTOR,
+        held_parameter_type(
+            input_source(repo, nmo_behavior_ref_array_get_id(&block->in_parameters, 3)))));
+    nmo_session_destroy(loaded);
+    fixture_end(&f);
+    remove(path);
+}
+
+/*
+ * A Registered Parameter is written with a type's name and holds its GUID: a
+ * prototype default naming no type holds the null GUID, no type.
+ */
+TEST(engine_arrays, registered_parameter_text_names_a_type)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(types, CKPGUID_PARAMETERTYPE);
+    ASSERT_NOT_NULL(type);
+    ASSERT_EQ(sizeof(nmo_guid_t), type->size);
+    nmo_guid_t value = NMO_GUID(0u, 0u);
+    ASSERT_EQ(NMO_OK, nmo_type_value_from_string(&value, type, types, "vector3"));
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_VECTOR, value));
+    char *text = NULL;
+    ASSERT_EQ(NMO_OK, nmo_type_value_dup(&value, type, types, &text));
+    ASSERT_STR_EQ("vector3", text);
+    free(text);
+    ASSERT_NE(NMO_OK, nmo_type_value_from_string(&value, type, types, "No Such Type"));
+
+    const nmo_behavior_param_desc_t inputs[] = {
+        {.name = "Named", .type_guid = CKPGUID_PARAMETERTYPE, .default_value = "Float"},
+        {.name = "Unknown", .type_guid = CKPGUID_PARAMETERTYPE, .default_value = "No Such Type"},
+    };
+    const nmo_guid_t probe_guid = NMO_GUID(0x5ec0ffeeu, 0x7e57d00du);
+    const nmo_behavior_proto_t probe = {.guid = probe_guid,
+                                        .name = "Registered Parameter probe",
+                                        .input_params = inputs,
+                                        .input_param_count = 2u};
+    ASSERT_EQ(NMO_OK, nmo_behavior_registry_add(nmo_context_get_bb_registry(f.ctx), &probe));
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t block = fixture_block(&f, probe_guid, "Probe");
+    ASSERT_TRUE(block != 0);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_FLOAT,
+                                held_parameter_type(input_source(f.repo, BLOCK_PIN(&f, block, 0)))));
+    ASSERT_TRUE(nmo_guid_equals(NMO_GUID(0u, 0u),
+                                held_parameter_type(input_source(f.repo, BLOCK_PIN(&f, block, 1)))));
+    fixture_end(&f);
+}
+
 TEST(engine_arrays, count_test_change_sort_and_remove_rows)
 {
     engine_fixture_t f;
@@ -1089,6 +1287,10 @@ REGISTER_TEST(engine_arrays, group_iterator_deletes_every_member_in_a_frame);
 REGISTER_TEST(engine_arrays, get_key_row_and_row_search_find_rows);
 REGISTER_TEST(engine_arrays, column_sum_and_remove_row_if);
 REGISTER_TEST(engine_arrays, shuffle_insert_and_remove_columns);
+REGISTER_TEST(engine_arrays, insert_column_takes_the_parameter_type_value);
+REGISTER_TEST(engine_arrays, insert_column_default_parameter_type_is_vector);
+REGISTER_TEST(engine_arrays, insert_column_default_parameter_type_saves);
+REGISTER_TEST(engine_arrays, registered_parameter_text_names_a_type);
 REGISTER_TEST(engine_arrays, count_test_change_sort_and_remove_rows);
 REGISTER_TEST(engine_arrays, sort_keeps_equal_rows_and_trusts_an_ascending_sort);
 REGISTER_TEST(engine_arrays, collection_iterator_walks_the_objects);

@@ -692,9 +692,11 @@ static int bb_remove_column(blk_t *b)
 
 /*
  * Insert Column: a column of Column Type before Index (-1: after the last).
- * A parameter column takes the type of the Parameter Type input; a Parameter
- * Type value is CK's index of a type, which the engine cannot map, so such a
- * column holds no values.
+ * A parameter column takes the type of the Parameter Type input, or, when
+ * that input is a Registered Parameter (as the prototype's is), the type its
+ * value names. CK holds a type index there and converts it with
+ * ParameterTypeToGuid; the engine holds the type GUID a file saves for it.
+ * A value that is no GUID gives a column of no parameter type.
  */
 static int bb_insert_column(blk_t *b)
 {
@@ -714,7 +716,12 @@ static int bb_insert_column(blk_t *b)
     if (type == CKARRAYTYPE_PARAMETER) {
         param_type = nmo_engine_block_input_parameter_type(b, 3);
         if (nmo_guid_equals(param_type, CKPGUID_PARAMETERTYPE)) {
+            size_t value_size = 0;
+            const void *value = nmo_engine_block_input_data(b, 3, &value_size);
             param_type = NMO_GUID(0u, 0u);
+            if (value != NULL && value_size == sizeof(param_type)) {
+                memcpy(&param_type, value, sizeof(param_type));
+            }
         }
     }
     int32_t at = get_in_int(b, 0, -1);

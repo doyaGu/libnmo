@@ -36,6 +36,7 @@ extern const nmo_type_vtable_t nmo_builtin_vtable_time;
 extern const nmo_type_vtable_t nmo_builtin_vtable_none;
 extern const nmo_type_vtable_t nmo_builtin_vtable_voidbuf;
 extern const nmo_type_vtable_t nmo_builtin_vtable_array;
+extern const nmo_type_vtable_t nmo_builtin_vtable_parameter_type;
 
 extern const nmo_type_vtable_t nmo_type_vtable_enum;
 extern const nmo_type_vtable_t nmo_type_vtable_flags;

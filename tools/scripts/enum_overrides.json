@@ -14,7 +14,6 @@
       "default": "MaterialDefault"
     },
     "CK_RENDER_FLAGS": {"guid": ["0x745655a9", "0x61bb29a1"]},
-    "CK_PARAMETERTYPE_FLAGS": {"guid": ["0x34517df5", "0x045e4965"]},
     "CK_SCENEOBJECTACTIVITY_FLAGS": {
       "kind": "enum",
       "guid": ["0x1cd24241", "0x533c0f8f"]

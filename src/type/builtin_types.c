@@ -196,6 +196,14 @@ static const nmo_type_descriptor_t builtin_types[] = {
                     NMO_TYPE_CATEGORY_ARRAY | NMO_TYPE_CATEGORY_HIDDEN,
                     NMO_TYPE_FLAG_SERIALIZABLE | NMO_TYPE_FLAG_COPYABLE,
                     BUILTIN_NO_BASE, "Array meta-type", NULL, 0, array),
+
+    /* Registered Parameter: CK's enum of the registered types holds a type index,
+       which a file saves as that type's GUID (ParameterTypeToGuid); the value here is
+       the GUID itself, written with the type's name. CK derives it from Integer, but
+       no integer is such a value. */
+    BUILTIN_TYPE(CKPGUID_PARAMETERTYPE, "parameter_type", nmo_guid_t,
+                 NMO_TYPE_CATEGORY_SCALAR, CKPGUID_GUID_INIT,
+                 "Registered parameter type (the type's GUID)", parameter_type),
 };
 
 /*
