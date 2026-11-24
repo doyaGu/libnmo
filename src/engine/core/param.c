@@ -638,6 +638,18 @@ static const void *eng_operand_data(const eng_param_t *src, const nmo_type_descr
     return *zeros;
 }
 
+static nmo_status_t eng_publish_ckbool(nmo_engine_t *engine, eng_param_t *out, bool value)
+{
+    /* The native function writes one CKBOOL in place, including when its
+     * binding is inherited by a type with additional storage. */
+    uint32_t result = value;
+    size_t needed = out->type_desc->size;
+    if (needed < sizeof(result)) needed = sizeof(result);
+    if (out->size < needed && !eng_param_resize(out, needed)) return NMO_ERR_NOMEM;
+    memcpy(out->data, &result, sizeof(result));
+    return eng_param_data_changed(engine, out);
+}
+
 static nmo_status_t eng_parameter_binary_bool(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
                                               eng_param_t *out, nmo_operation_fn fn)
 {
@@ -645,22 +657,18 @@ static nmo_status_t eng_parameter_binary_bool(nmo_engine_t *engine, eng_param_t 
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
     /* A right-hand publication can overwrite the left operand's storage. */
     const bool left_value = eng_param_bool_byte(left);
-    uint32_t result = left_value;
+    bool value = left_value;
     const bool short_circuit = (fn == nmo_builtin_bool_and && !left_value) ||
                                (fn == nmo_builtin_bool_or && left_value);
     if (!short_circuit) {
         eng_param_update(engine, right);
         if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
         const bool right_value = eng_param_bool_byte(right);
-        result = fn == nmo_builtin_bool_xor ? (left_value != right_value) : right_value;
+        nmo_status_t status = fn(&left_value, left ? left->type_desc : NULL,
+                                 &right_value, right ? right->type_desc : NULL, &value, out->type_desc, NULL);
+        if (status != NMO_OK) return status;
     }
-    /* The native function writes one CKBOOL in place, including when its
-     * binding is inherited by a type with additional storage. */
-    size_t needed = out->type_desc->size;
-    if (needed < sizeof(result)) needed = sizeof(result);
-    if (out->size < needed && !eng_param_resize(out, needed)) return NMO_ERR_NOMEM;
-    memcpy(out->data, &result, sizeof(result));
-    return eng_param_data_changed(engine, out);
+    return eng_publish_ckbool(engine, out, value);
 }
 
 nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_param_t *in1,
@@ -697,7 +705,8 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     }
     if (parameter_operation && binding.cell != NULL) {
         nmo_operation_fn fn = binding.cell->desc.function;
-        if (fn == nmo_builtin_bool_and || fn == nmo_builtin_bool_or || fn == nmo_builtin_bool_xor) {
+        if (fn == nmo_builtin_bool_and || fn == nmo_builtin_bool_or || fn == nmo_builtin_bool_xor ||
+            fn == nmo_builtin_bool_equal || fn == nmo_builtin_bool_not_equal) {
             return eng_parameter_binary_bool(engine, binding.swap ? src2 : src1, binding.swap ? src1 : src2,
                                              out, fn);
         }
@@ -737,16 +746,20 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     void *zeros1 = NULL, *zeros2 = NULL;
     const void *data1 = eng_operand_data(src1, t1, &zeros1);
     const void *data2 = eng_operand_data(src2, t2, &zeros2);
+    /* The stock INT comparisons take both words after both active reads.
+     * Their scalar callback returns a C bool; the parameter owns a CKBOOL. */
+    const bool int_compare = parameter_operation && (cell->desc.function == nmo_builtin_int_equal ||
+                                                     cell->desc.function == nmo_builtin_int_not_equal);
+    bool comparison = false;
     nmo_status_t status = (t1 != NULL && data1 == NULL) || (t2 != NULL && data2 == NULL)
                               ? NMO_ERR_NOMEM
-                              : cell->desc.function(data1, t1, data2, t2, out->data,
+                              : cell->desc.function(data1, t1, data2, t2, int_compare ? (void *)&comparison : out->data,
                                                     out->type_desc, cell->desc.user_data);
     free(zeros1);
     free(zeros2);
-    if (status == NMO_OK) {
-        status = eng_param_data_changed(engine, out);
-    }
-    return status;
+    if (status != NMO_OK) return status;
+    if (int_compare) return eng_publish_ckbool(engine, out, comparison);
+    return eng_param_data_changed(engine, out);
 }
 
 nmo_status_t eng_operation_run(nmo_engine_t *engine, eng_operation_t *op)

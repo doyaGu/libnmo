@@ -5,7 +5,7 @@
 
 #include <stddef.h>
 
-/* The engine selects the stock AND/OR/XOR operand order by the bound function.
+/* The engine selects the stock binary BOOL operand order by the bound function.
  * A registry override of the same signature has its own implementation. */
 nmo_status_t nmo_builtin_bool_and(const void *p1_data, const nmo_type_descriptor_t *p1_type,
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
@@ -14,6 +14,18 @@ nmo_status_t nmo_builtin_bool_or(const void *p1_data, const nmo_type_descriptor_
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
                                   void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
 nmo_status_t nmo_builtin_bool_xor(const void *p1_data, const nmo_type_descriptor_t *p1_type,
+                                  const void *p2_data, const nmo_type_descriptor_t *p2_type,
+                                  void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
+nmo_status_t nmo_builtin_bool_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
+                                  const void *p2_data, const nmo_type_descriptor_t *p2_type,
+                                  void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
+nmo_status_t nmo_builtin_bool_not_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
+                                  const void *p2_data, const nmo_type_descriptor_t *p2_type,
+                                  void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
+nmo_status_t nmo_builtin_int_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
+                                  const void *p2_data, const nmo_type_descriptor_t *p2_type,
+                                  void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
+nmo_status_t nmo_builtin_int_not_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
                                   void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
 

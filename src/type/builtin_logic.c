@@ -161,24 +161,24 @@ DEFINE_SCALAR_CMP(int64, int64_t)
 DEFINE_SCALAR_CMP(uint64, uint64_t)
 DEFINE_SCALAR_CMP(double, double)
 
-static nmo_status_t op_equal_bool(
+nmo_status_t nmo_builtin_bool_equal(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type,
     void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
     (void)p1_type; (void)p2_type; (void)result_type; (void)user_data;
-    const bool a = *(const bool *)p1_data;
-    const bool b = *(const bool *)p2_data;
+    const bool a = *(const unsigned char *)p1_data != 0;
+    const bool b = *(const unsigned char *)p2_data != 0;
     *(bool *)result_data = (a == b);
     NMO_RETURN_OK();
 }
 
-static nmo_status_t op_not_equal_bool(
+nmo_status_t nmo_builtin_bool_not_equal(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type,
     void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
     (void)p1_type; (void)p2_type; (void)result_type; (void)user_data;
-    const bool a = *(const bool *)p1_data;
-    const bool b = *(const bool *)p2_data;
+    const bool a = *(const unsigned char *)p1_data != 0;
+    const bool b = *(const unsigned char *)p2_data != 0;
     *(bool *)result_data = (a != b);
     NMO_RETURN_OK();
 }
@@ -348,7 +348,7 @@ static nmo_status_t op_greater_equal_string(
     NMO_RETURN_OK();
 }
 
-static nmo_status_t op_equal_int(
+nmo_status_t nmo_builtin_int_equal(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type, void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
     (void)p1_type; (void)p2_type; (void)result_type; (void)user_data;
@@ -360,7 +360,7 @@ static nmo_status_t op_equal_int(
     NMO_RETURN_OK();
 }
 
-static nmo_status_t op_not_equal_int(
+nmo_status_t nmo_builtin_int_not_equal(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type, void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
     (void)p1_type; (void)p2_type; (void)result_type; (void)user_data;
@@ -620,8 +620,8 @@ nmo_status_t nmo_register_comparison_operations(
 
     const nmo_operation_desc_t operations[] = {
         /* BOOL equality */
-        NMO_OP_ROW_PREDICATE(NMO_OP_GUID_EQUAL, "Equal", "Bool equality: a == b", CKPGUID_BOOL, 100, op_equal_bool),
-        NMO_OP_ROW_PREDICATE(NMO_OP_GUID_NOT_EQUAL, "NotEqual", "Bool inequality: a != b", CKPGUID_BOOL, 100, op_not_equal_bool),
+        NMO_OP_ROW_PREDICATE(NMO_OP_GUID_EQUAL, "Equal", "Bool equality: a == b", CKPGUID_BOOL, 100, nmo_builtin_bool_equal),
+        NMO_OP_ROW_PREDICATE(NMO_OP_GUID_NOT_EQUAL, "NotEqual", "Bool inequality: a != b", CKPGUID_BOOL, 100, nmo_builtin_bool_not_equal),
 
         /* ARRAY equality (bytewise; no allocation) */
         NMO_OP_ROW_PREDICATE(NMO_OP_GUID_EQUAL, "Equal", "Array equality: a == b", CKPGUID_ARRAY, 100, op_equal_array),
@@ -666,8 +666,8 @@ nmo_status_t nmo_register_comparison_operations(
         NMO_OP_ROW_BINARY(NMO_OP_GUID_MAX, "Max", "UINT16 maximum: max(a, b)", CKPGUID_UINT16, 100, op_max_uint16),
 
         /* INT32/FLOAT comparisons (existing functions) */
-        NMO_OP_ROW_PREDICATE(NMO_OP_GUID_EQUAL, "Equal", "Integer equality: a == b", CKPGUID_INT, 100, op_equal_int),
-        NMO_OP_ROW_PREDICATE(NMO_OP_GUID_NOT_EQUAL, "NotEqual", "Integer inequality: a != b", CKPGUID_INT, 100, op_not_equal_int),
+        NMO_OP_ROW_PREDICATE(NMO_OP_GUID_EQUAL, "Equal", "Integer equality: a == b", CKPGUID_INT, 100, nmo_builtin_int_equal),
+        NMO_OP_ROW_PREDICATE(NMO_OP_GUID_NOT_EQUAL, "NotEqual", "Integer inequality: a != b", CKPGUID_INT, 100, nmo_builtin_int_not_equal),
         NMO_OP_ROW_PREDICATE(NMO_OP_GUID_LESS, "Less", "Integer less than: a < b", CKPGUID_INT, 100, op_less_int),
         NMO_OP_ROW_PREDICATE(NMO_OP_GUID_LESS_EQ, "LessEqual", "Integer less or equal: a <= b", CKPGUID_INT, 100, op_less_equal_int),
         NMO_OP_ROW_PREDICATE(NMO_OP_GUID_GREATER, "Greater", "Integer greater than: a > b", CKPGUID_INT, 100, op_greater_int),

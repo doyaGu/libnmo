@@ -179,6 +179,43 @@ TEST(engine_operations, bool_xor_samples_left_before_right_publication)
     check_bool_publication(NMO_OP_GUID_XOR, 0x100, 0, 1, 0);
 }
 
+TEST(engine_operations, bool_comparisons_capture_low_byte_truth_before_feedback)
+{
+    /* The first pair starts true and the second false. Both right updates flip left. */
+    check_bool_publication(NMO_OP_GUID_EQUAL, 2, 1, 0, 1);
+    check_bool_publication(NMO_OP_GUID_NOT_EQUAL, 2, 1, 0, 0);
+    check_bool_publication(NMO_OP_GUID_EQUAL, 0x100, 0, 1, 1);
+    check_bool_publication(NMO_OP_GUID_NOT_EQUAL, 0x100, 0, 1, 0);
+}
+
+TEST(engine_operations, int_comparisons_replace_the_full_ckbool)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const uint32_t a = 0x80000111u, b = 0x111u;
+    nmo_object_id_t left = local_value(&f, CKPGUID_INT, "Left", &a, sizeof(a));
+    nmo_object_id_t right = local_value(&f, CKPGUID_INT, "Right", &b, sizeof(b));
+    nmo_object_id_t equal = operation(&f, NMO_OP_GUID_EQUAL, left, right, CKPGUID_BOOL);
+    nmo_object_id_t unequal = operation(&f, NMO_OP_GUID_NOT_EQUAL, left, right, CKPGUID_BOOL);
+    ASSERT_TRUE(left && right && equal && unequal);
+    nmo_object_id_t read_eq = identity_of(&f, equal, CKPGUID_BOOL, f.script_in);
+    ASSERT_TRUE(read_eq != 0);
+    ASSERT_TRUE(identity_of(&f, unequal, CKPGUID_BOOL, BLOCK_OUT(&f, read_eq, 0)) != 0);
+    fixture_commit(&f, NULL);
+    const uint32_t old[] = {0xa5000047u, 37u};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, equal, old, sizeof(old)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, unequal, old, sizeof(old)));
+    run_frame(&f, 16.0f);
+    uint32_t value[2] = {0};
+    read_value(&f, equal, value, sizeof(value));
+    ASSERT_EQ(0u, value[0]);
+    ASSERT_EQ(old[1], value[1]);
+    read_value(&f, unequal, value, sizeof(value));
+    ASSERT_EQ(1u, value[0]);
+    ASSERT_EQ(old[1], value[1]);
+    fixture_end(&f);
+}
+
 TEST(engine_operations, unbound_function_copies_first_input_without_updating_second)
 {
     engine_fixture_t f;
@@ -645,6 +682,8 @@ TEST(engine_operations, grids_layer_by_name)
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_operations, unbound_function_copies_first_input_without_updating_second);
+    REGISTER_TEST(engine_operations, int_comparisons_replace_the_full_ckbool);
+    REGISTER_TEST(engine_operations, bool_comparisons_capture_low_byte_truth_before_feedback);
     REGISTER_TEST(engine_operations, bool_xor_samples_left_before_right_publication);
     REGISTER_TEST(engine_operations, bool_or_keeps_left_decision_across_right_publication);
     REGISTER_TEST(engine_operations, bool_and_keeps_left_decision_across_right_publication);
