@@ -129,7 +129,9 @@ typedef struct run_steer {
     long held; /* frames spent at the next point since reaching it */
     long still; /* frames the object has not moved with keys held */
     bool placed;
-    float x, z; /* the object last frame */
+    float x, y, z; /* the object last frame */
+    float err_ahead, err_right; /* precision-mode delta-sigma accumulators */
+    unsigned last_keys; /* arrow key bitmask applied on the last steered frame */
     const char *objects; /* "NAME,NAME" */
     nmo_object_id_t *ids; /* each name's object once found, or 0 */
     float pace;           /* its speeds on the road and through bends, times this; 0: as they are */
@@ -159,13 +161,15 @@ static bool run_steer_precise(const run_steer_t *steer, long i)
     return steer->points[i * 4 + 3] == STEER_PRECISION;
 }
 
-/* Whether the object must stop at point i: the last, or one with a height to
- * wait for, frames to hold or an object to wait for. */
+/* Whether the object must stop at point i: the last (unless marked "rush"),
+ * or one with a height to wait for, frames to hold or an object to wait for. */
 static bool run_steer_stops(const run_steer_t *steer, long i)
 {
     const float *point = &steer->points[i * 4];
-    return i + 1 >= steer->count || isfinite(point[2]) || point[3] > 0.0f ||
-           point[3] < -1.5f || steer->waits[i] != NULL;
+    if (isfinite(point[2]) || point[3] > 0.0f || point[3] < -1.5f || steer->waits[i] != NULL) {
+        return true;
+    }
+    return i + 1 >= steer->count && point[3] != -1.0f;
 }
 
 /* The frames point i is pushed for, reached or not; 0 for another point. */
@@ -175,10 +179,41 @@ static long run_steer_push(const run_steer_t *steer, long i)
     return hold < -1.5f ? (long)(-hold - 1.0f) : 0;
 }
 
-/* The speed point i may be passed at: STEER_FAST where the path goes on
- * straight, less the sharper it bends there, down to STEER_SLOW at a right
+typedef struct run_steer_profile {
+    float fast;
+    float slow;
+    float brake;
+    float lookahead;
+    float track;
+    float dead;
+} run_steer_profile_t;
+
+static run_steer_profile_t run_steer_profile(const nmo_engine_t *engine, nmo_object_id_t steered)
+{
+    const char *name = steered != 0 ? nmo_engine_object_name(engine, steered) : NULL;
+    if (name != NULL && strcmp(name, "Ball_Stone") == 0) {
+        return (run_steer_profile_t){
+            .fast = 0.45f, .slow = 0.10f, .brake = 0.0052f,
+            .lookahead = 21.0f, .track = 1.05f, .dead = 0.48f,
+        };
+    }
+    if (name != NULL && strcmp(name, "Ball_Paper") == 0) {
+        return (run_steer_profile_t){
+            .fast = 0.44f, .slow = 0.10f, .brake = 0.0075f,
+            .lookahead = 16.0f, .track = 1.05f, .dead = 0.42f,
+        };
+    }
+    return (run_steer_profile_t){
+        .fast = STEER_FAST, .slow = STEER_SLOW, .brake = STEER_BRAKE,
+        .lookahead = STEER_LOOKAHEAD, .track = STEER_TRACK, .dead = STEER_DEAD,
+    };
+}
+
+/* The speed point i may be passed at: prof->fast where the path goes on
+ * straight, less the sharper it bends there, down to prof->slow at a right
  * angle; 0 where it must stop. */
-static float run_steer_corner_speed(const run_steer_t *steer, long i, float x, float z)
+static float run_steer_corner_speed(const run_steer_t *steer, const run_steer_profile_t *prof,
+                                    long i, float x, float z)
 {
     if (run_steer_stops(steer, i)) {
         return 0.0f;
@@ -187,45 +222,59 @@ static float run_steer_corner_speed(const run_steer_t *steer, long i, float x, f
     float ax = i > 0 ? point[-4] : x, az = i > 0 ? point[-3] : z;
     float ux = point[0] - ax, uz = point[1] - az, wx = point[4] - point[0], wz = point[5] - point[1];
     float ul = hypotf(ux, uz), wl = hypotf(wx, wz);
+    float pace = steer->pace > 0.0f ? steer->pace : 1.0f;
     if (ul <= 0.0f || wl <= 0.0f) {
-        return STEER_SLOW * (steer->pace > 0.0f ? steer->pace : 1.0f);
+        return prof->slow * pace;
     }
     float bend = acosf(fmaxf(-1.0f, fminf(1.0f, (ux * wx + uz * wz) / (ul * wl))));
     float t = fminf(bend / 1.5707964f, 1.0f); /* of a right angle */
-    float pace = steer->pace > 0.0f ? steer->pace : 1.0f;
-    float fast = (run_steer_precise(steer, i) ? 0.22f : STEER_FAST) * pace;
-    return fast + (STEER_SLOW * pace - fast) * t;
+    float fast = (run_steer_precise(steer, i) ? 0.22f : prof->fast) * pace;
+    return fast + (prof->slow * pace - fast) * t;
 }
 
 /*
- * Where to push from (x, z), moving (vx, vz) a frame.  The object aims at the
- * point STEER_CARROT ahead along the path, so it rounds the path's bends
+ * Where to push from (x, z), moving (vx, vy, vz) a frame.  The object aims at
+ * the point STEER_CARROT ahead along the path, so it rounds the path's bends
  * rather than stopping at each point, and never past a point it must stop at;
  * its drift across that aim is taken off as it would carry it over
- * STEER_LOOKAHEAD frames.  Along the aim, it speeds up, coasts or brakes
+ * lookahead frames.  Along the aim, it speeds up, coasts or brakes
  * toward the speed it may have now: the least, over the points within
- * STEER_PLAN ahead, of what still lets it brake down to their speed by then.
+ * STEER_PLAN ahead, of what still lets it brake down to their speed by then,
+ * compensated for downhill/uphill slope.
  * At a point it must stop at, within reach, it heads for the point itself.
  */
-static void run_steer_heading(const run_steer_t *steer, float x, float z, float vx, float vz,
+static void run_steer_heading(const run_steer_t *steer, const run_steer_profile_t *prof,
+                              float x, float z, float vx, float vy, float vz,
                               float *dx, float *dz)
 {
     long i = steer->next;
     const float *point = &steer->points[i * 4];
     bool precise = run_steer_precise(steer, i);
     float carrot = precise ? 2.0f : STEER_CARROT;
-    float lookahead = precise ? 14.0f : STEER_LOOKAHEAD;
-    float dead = precise ? 0.12f : STEER_DEAD;
+    float lookahead = precise ? fminf(prof->lookahead, 14.0f) : prof->lookahead;
+    float dead = precise ? 0.12f : prof->dead;
     float left = hypotf(point[0] - x, point[1] - z);
     if (run_steer_stops(steer, i) && left < STEER_REACH) {
-        *dx = point[0] - x - vx * STEER_LOOKAHEAD;
-        *dz = point[1] - z - vz * STEER_LOOKAHEAD;
+        *dx = point[0] - x - vx * prof->lookahead;
+        *dz = point[1] - z - vz * prof->lookahead;
         return;
+    }
+    float speed_xz = hypotf(vx, vz);
+    float eff_brake = prof->brake;
+    if (speed_xz > 0.08f) {
+        float slope = vy / fmaxf(speed_xz, 0.15f);
+        if (slope < -0.15f) {
+            float down = fminf(0.8f, -slope - 0.15f);
+            eff_brake = fmaxf(0.0030f, prof->brake - 0.0035f * down);
+        } else if (slope > 0.15f) {
+            float up = fminf(0.8f, slope - 0.15f);
+            eff_brake = prof->brake + 0.003f * up;
+        }
     }
     /* the aim: STEER_CARROT along the path, or the first point it must stop
      * at if that comes sooner; and the speed it may have now */
     float tx = point[0], tz = point[1], walked = left;
-    float wanted = (precise ? 0.22f : STEER_FAST) * (steer->pace > 0.0f ? steer->pace : 1.0f);
+    float wanted = (precise ? 0.22f : prof->fast) * (steer->pace > 0.0f ? steer->pace : 1.0f);
     bool aimed = left >= carrot;
     for (long k = i; k < steer->count; k++) {
         const float *pk = &steer->points[k * 4];
@@ -239,8 +288,8 @@ static void run_steer_heading(const run_steer_t *steer, float x, float z, float 
                 aimed = true;
             }
         }
-        float corner = run_steer_corner_speed(steer, k, x, z);
-        wanted = fminf(wanted, sqrtf(corner * corner + 2.0f * STEER_BRAKE * walked));
+        float corner = run_steer_corner_speed(steer, prof, k, x, z);
+        wanted = fminf(wanted, sqrtf(corner * corner + 2.0f * eff_brake * walked));
         if (run_steer_stops(steer, k)) {
             if (!aimed) {
                 tx = pk[0];
@@ -252,21 +301,24 @@ static void run_steer_heading(const run_steer_t *steer, float x, float z, float 
             break;
         }
     }
-    if (point[3] == -1.0f) {
+    bool rushing = point[3] == -1.0f;
+    if (rushing) {
         wanted = INFINITY; /* a run-up */
     }
     float cx = tx - x, cz = tz - z, cl = hypotf(cx, cz);
     if (cl <= 0.0f) {
-        *dx = -vx * STEER_LOOKAHEAD;
-        *dz = -vz * STEER_LOOKAHEAD;
+        *dx = -vx * prof->lookahead;
+        *dz = -vz * prof->lookahead;
         return;
     }
     float ux = cx / cl, uz = cz / cl;
     float along = vx * ux + vz * uz;
     float sx = vx - ux * along, sz = vz - uz * along; /* drift across the aim */
     float push = along < wanted - STEER_EASE ? 1.0f : along > wanted + STEER_EASE ? -1.0f : 0.0f;
-    *dx = ux * push * dead * 4.0f - sx * lookahead;
-    *dz = uz * push * dead * 4.0f - sz * lookahead;
+    float push_gain = rushing ? 4.8f : 4.0f;
+    float lat_lookahead = rushing ? lookahead * 0.85f : lookahead;
+    *dx = ux * push * dead * push_gain - sx * lat_lookahead;
+    *dz = uz * push * dead * push_gain - sz * lat_lookahead;
     /* away from the next point, off the line to it from the point before,
      * it is pulled back across: the aim alone lets it settle as far off as
      * the keys' dead zone */
@@ -275,8 +327,8 @@ static void run_steer_heading(const run_steer_t *steer, float x, float z, float 
         float px = point[0] - from[0], pz = point[1] - from[1], pl = hypotf(px, pz);
         if (pl > 0.0f) {
             float off = ((x - from[0]) * pz - (z - from[1]) * px) / pl;
-            *dx -= pz / pl * off * STEER_TRACK;
-            *dz += px / pl * off * STEER_TRACK;
+            *dx -= pz / pl * off * prof->track;
+            *dz += px / pl * off * prof->track;
         }
     }
 }
@@ -501,8 +553,10 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
     float view[16];
     if (steered != 0 && nmo_engine_entity_world_matrix(engine, steered, m) &&
         nmo_engine_camera_view(engine, view) == NMO_OK) {
-        float x = m[12], z = m[14];
-        float vx = steer->placed ? x - steer->x : 0.0f, vz = steer->placed ? z - steer->z : 0.0f;
+        float x = m[12], y = m[13], z = m[14];
+        float vx = steer->placed ? x - steer->x : 0.0f;
+        float vy = steer->placed ? y - steer->y : 0.0f;
+        float vz = steer->placed ? z - steer->z : 0.0f;
         vx_last = vx;
         vz_last = vz;
         if (!steer->placed || hypotf(vx, vz) > STEER_JUMP) {
@@ -515,10 +569,13 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
             }
             steer->next = nearest + 1 < steer->count ? nearest + 1 : nearest;
             steer->held = 0;
-            vx = vz = 0.0f;
+            steer->err_ahead = 0.0f;
+            steer->err_right = 0.0f;
+            vx = vy = vz = 0.0f;
         }
         steer->placed = true;
         steer->x = x;
+        steer->y = y;
         steer->z = z;
         if (steer->next + 1 < steer->count && run_steer_push(steer, steer->next) > 0 &&
             (++steer->held >= run_steer_push(steer, steer->next) ||
@@ -540,30 +597,76 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
             steer->next++;
             steer->held = 0;
         }
+        run_steer_profile_t prof = run_steer_profile(engine, steered);
         float dx, dz;
-        run_steer_heading(steer, x, z, vx, vz, &dx, &dz);
+        run_steer_heading(steer, &prof, x, z, vx, vy, vz, &dx, &dz);
         /* the camera's X and Z axes, flat */
         float rx = view[0], rz = view[2], fx = view[8], fz = view[10];
         float rl = hypotf(rx, rz), fl = hypotf(fx, fz);
+        bool precise = run_steer_precise(steer, steer->next);
         if (rl > 0.0f && fl > 0.0f) {
             float ahead = (dx * fx + dz * fz) / fl, right = (dx * rx + dz * rz) / rl;
-            float dead = run_steer_precise(steer, steer->next) ? 0.12f : STEER_DEAD;
-            down[0] = ahead > dead;
-            down[1] = ahead < -dead;
-            down[2] = right < -dead;
-            down[3] = right > dead;
+            float dead = precise ? 0.12f : prof.dead;
+            if (precise) {
+                if (fabsf(ahead) > dead) {
+                    down[0] = ahead > dead;
+                    down[1] = ahead < -dead;
+                    steer->err_ahead = 0.0f;
+                } else if (fabsf(ahead) > 0.015f) {
+                    steer->err_ahead += ahead;
+                    if (steer->err_ahead > dead) {
+                        down[0] = true;
+                        steer->err_ahead -= dead;
+                    } else if (steer->err_ahead < -dead) {
+                        down[1] = true;
+                        steer->err_ahead += dead;
+                    }
+                } else {
+                    steer->err_ahead *= 0.5f;
+                }
+                if (fabsf(right) > dead) {
+                    down[2] = right < -dead;
+                    down[3] = right > dead;
+                    steer->err_right = 0.0f;
+                } else if (fabsf(right) > 0.015f) {
+                    steer->err_right += right;
+                    if (steer->err_right > dead) {
+                        down[3] = true;
+                        steer->err_right -= dead;
+                    } else if (steer->err_right < -dead) {
+                        down[2] = true;
+                        steer->err_right += dead;
+                    }
+                } else {
+                    steer->err_right *= 0.5f;
+                }
+            } else {
+                steer->err_ahead = 0.0f;
+                steer->err_right = 0.0f;
+                down[0] = ahead > dead;
+                down[1] = ahead < -dead;
+                down[2] = right < -dead;
+                down[3] = right > dead;
+            }
         }
         bool pushed = down[0] || down[1] || down[2] || down[3];
         steer->still = pushed && vx_last == 0.0f && vz_last == 0.0f ? steer->still + 1 : 0;
         if (steer->still >= STEER_NUDGE) {
             memset(down, 0, sizeof(down));
             steer->still = 0;
+            steer->err_ahead = 0.0f;
+            steer->err_right = 0.0f;
         }
     }
     if (frame >= steer->first) {
+        unsigned mask = 0;
         for (int k = 0; k < 4; k++) {
             nmo_engine_set_key(engine, nmo_run_key_code(arrows[k], strlen(arrows[k])), down[k]);
+            if (down[k]) {
+                mask |= 1u << k;
+            }
         }
+        steer->last_keys = mask;
         if (steer->log != NULL && steered != 0 && steer->placed) {
             fprintf(steer->log, "%u,%.3f,%.3f,%.3f,%.4f,%ld,%d,%d,%d,%d,%u,\"", frame, m[12], m[13],
                     m[14], hypotf(vx_last, vz_last), steer->next, down[0], down[1], down[2],
@@ -1208,6 +1311,12 @@ typedef struct run_control {
     char *probe_points;     /* and the points it steers through */
     nmo_object_id_t ball;   /* the --steer-object shown, or 0 */
     float at[3], before[3]; /* where it is, and where it was a frame ago */
+    float prev_vy;          /* vertical move the frame before */
+    bool has_prev_vy;
+    bool airborne;          /* true once free-fall acceleration begins, until landing */
+    int ground_frames;      /* consecutive non-accelerating frames while airborne */
+    float grounded[3];      /* last ball position before entering free fall */
+    bool has_grounded;
 } run_control_t;
 
 /* Where the steered object is after a frame */
@@ -1217,11 +1326,56 @@ static void run_control_track(nmo_engine_t *engine, run_control_t *control, run_
     nmo_object_id_t ball = steer->objects != NULL ? run_steer_object(engine, steer) : 0;
     if (ball == 0 || !nmo_engine_entity_world_matrix(engine, ball, m)) {
         control->ball = 0;
+        control->has_prev_vy = false;
         return;
     }
-    memcpy(control->before, ball == control->ball ? control->at : &m[12], sizeof(control->before));
+    bool same_ball = (ball == control->ball);
+    memcpy(control->before, same_ball ? control->at : &m[12], sizeof(control->before));
     memcpy(control->at, &m[12], sizeof(control->at));
     control->ball = ball;
+    if (!same_ball) {
+        control->has_prev_vy = false;
+        control->airborne = false;
+        control->ground_frames = 0;
+        memcpy(control->grounded, control->at, sizeof(control->grounded));
+        control->has_grounded = true;
+        return;
+    }
+    float vy = control->at[1] - control->before[1];
+    if (!control->has_prev_vy) {
+        control->prev_vy = vy;
+        control->has_prev_vy = true;
+        if (!control->airborne) {
+            memcpy(control->grounded, control->at, sizeof(control->grounded));
+            control->has_grounded = true;
+        }
+        return;
+    }
+    float ay = vy - control->prev_vy;
+    control->prev_vy = vy;
+    if (!control->airborne) {
+        if (ay < -0.011f || vy < -0.45f) {
+            control->airborne = true;
+            control->ground_frames = 0;
+        } else {
+            memcpy(control->grounded, control->at, sizeof(control->grounded));
+            control->has_grounded = true;
+        }
+    } else if (vy > -0.35f && ay > 0.006f) {
+        control->airborne = false;
+        control->ground_frames = 0;
+        memcpy(control->grounded, control->at, sizeof(control->grounded));
+        control->has_grounded = true;
+    } else if (vy > -0.35f && ay > -0.008f) {
+        if (++control->ground_frames >= 2) {
+            control->airborne = false;
+            control->ground_frames = 0;
+            memcpy(control->grounded, control->at, sizeof(control->grounded));
+            control->has_grounded = true;
+        }
+    } else {
+        control->ground_frames = 0;
+    }
 }
 
 static bool run_control_arrived(const run_control_t *control, const run_steer_t *steer)
@@ -1236,11 +1390,16 @@ static bool run_control_arrived(const run_control_t *control, const run_steer_t 
         return false;
     }
     const float *last = &steer->points[(steer->count - 1) * 4];
-    return
-           (control->ball != 0 &&
-            hypotf(last[0] - control->at[0], last[1] - control->at[2]) < STEER_STOP_REACH &&
-            hypotf(control->at[0] - control->before[0], control->at[2] - control->before[2]) <
-                STEER_STOP_SPEED);
+    if (control->ball == 0) {
+        return false;
+    }
+    float dist = hypotf(last[0] - control->at[0], last[1] - control->at[2]);
+    if (last[3] == -1.0f && !isfinite(last[2]) && steer->waits[steer->count - 1] == NULL) {
+        return dist < STEER_STOP_REACH;
+    }
+    return dist < STEER_STOP_REACH &&
+           hypotf(control->at[0] - control->before[0], control->at[2] - control->before[2]) <
+               STEER_STOP_SPEED;
 }
 
 static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_engine_t *engine,
@@ -1264,6 +1423,23 @@ static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_eng
         yyjson_mut_val *steering = yyjson_mut_obj_add_obj(doc, root, "steer");
         ok = steering != NULL && yyjson_mut_obj_add_int(doc, steering, "next", steer->next) &&
              yyjson_mut_obj_add_int(doc, steering, "count", steer->count);
+    }
+    if (ok) {
+        float view[16];
+        if (nmo_engine_camera_view(engine, view) == NMO_OK) {
+            float rx = view[0], rz = view[2], fx = view[8], fz = view[10];
+            float rl = hypotf(rx, rz), fl = hypotf(fx, fz);
+            if (rl > 0.0f && fl > 0.0f) {
+                yyjson_mut_val *camera = yyjson_mut_obj_add_arr(doc, root, "camera");
+                ok = camera != NULL &&
+                     yyjson_mut_arr_add_real(doc, camera, fx / fl) &&
+                     yyjson_mut_arr_add_real(doc, camera, fz / fl) &&
+                     yyjson_mut_arr_add_real(doc, camera, rx / rl) &&
+                     yyjson_mut_arr_add_real(doc, camera, rz / rl);
+            }
+        }
+        ok = ok && yyjson_mut_obj_add_uint(doc, root, "keys",
+                                           control->steering ? steer->last_keys : control->keys);
     }
     if (ok && control->bodies) {
         yyjson_mut_val *bodies = yyjson_mut_obj_add_arr(doc, root, "bodies");
@@ -1307,8 +1483,15 @@ static bool run_control_snapshot(nmo_engine_t *engine, const run_args_t *args, c
     ok = ok && gameplay != NULL && yyjson_mut_obj_add_uint(doc, gameplay, "deaths", state->deaths) &&
          yyjson_mut_obj_add_uint(doc, gameplay, "death_frame", state->death_frame) &&
          yyjson_mut_obj_add_uint(doc, gameplay, "checkpoints", state->checkpoints) &&
-         yyjson_mut_obj_add_bool(doc, gameplay, "finished", state->finished) &&
-         run_control_world(doc, root, engine, control, steer);
+         yyjson_mut_obj_add_bool(doc, gameplay, "finished", state->finished);
+    if (ok && control->has_grounded) {
+        yyjson_mut_val *grounded = yyjson_mut_obj_add_arr(doc, gameplay, "grounded");
+        ok = grounded != NULL;
+        for (int k = 0; ok && k < 3; k++) {
+            ok = yyjson_mut_arr_add_real(doc, grounded, control->grounded[k]);
+        }
+    }
+    ok = ok && run_control_world(doc, root, engine, control, steer);
     yyjson_mut_val *entities = yyjson_mut_obj_add_arr(doc, root, "entities");
     ok = ok && entities != NULL;
     for (size_t i = 0; ok && i < nmo_engine_entity_count(engine); i++) {
@@ -1442,7 +1625,10 @@ static bool run_control_start(run_control_t *control, run_steer_t *steer, const 
     /* it starts at its first point, moving as the object does now */
     steer->placed = control->ball != 0;
     steer->x = control->before[0];
+    steer->y = control->before[1];
     steer->z = control->before[2];
+    steer->err_ahead = 0.0f;
+    steer->err_right = 0.0f;
     control->steering = true;
     control->pass = pass;
     return true;
@@ -1541,12 +1727,15 @@ static int run_control_probed(nmo_engine_t *engine, const run_state_t *state, ru
         return (int)control->probe_after;
     }
     printf("{\"probe\":%d,\"frame\":%llu,\"deaths\":%llu,\"checkpoints\":%llu,\"finished\":%s,"
-           "\"at\":[%.4f,%.4f,%.4f],\"speed\":%.5f}\n",
+           "\"at\":[%.4f,%.4f,%.4f],\"speed\":%.5f,\"velocity\":[%.5f,%.5f,%.5f]}\n",
            control->probe_index, (unsigned long long)nmo_engine_frame(engine),
            (unsigned long long)state->deaths, (unsigned long long)state->checkpoints,
            state->finished ? "true" : "false", (double)control->at[0], (double)control->at[1],
            (double)control->at[2],
-           (double)hypotf(control->at[0] - control->before[0], control->at[2] - control->before[2]));
+           (double)hypotf(control->at[0] - control->before[0], control->at[2] - control->before[2]),
+           (double)(control->at[0] - control->before[0]),
+           (double)(control->at[1] - control->before[1]),
+           (double)(control->at[2] - control->before[2]));
     fflush(stdout);
     _exit(0);
 #else
@@ -2425,8 +2614,8 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     out->lua = nmo_opt_str(&vals[OPT_LUA]);
     out->record_uses = nmo_opt_str(&vals[OPT_RECORD_USES]);
     out->control = nmo_opt_flag(&vals[OPT_CONTROL]);
-    if (out->steer_log != NULL && out->steer == NULL) {
-        fprintf(stderr, "Error: --steer-log needs --steer\n");
+    if (out->steer_log != NULL && out->steer == NULL && !out->control) {
+        fprintf(stderr, "Error: --steer-log needs --steer or --control\n");
         return false;
     }
     if (out->steer != NULL && !run_parse_steer(out->steer, NULL)) {
