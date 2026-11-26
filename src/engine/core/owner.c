@@ -237,6 +237,7 @@ static void end_owner_change(nmo_engine_t *engine, int32_t root)
     if (engine->owner_change_depth == 0 && !engine->dynamic.defer && !engine->dynamic.preparing_delete) {
         eng_finish_deferred_deletions(engine);
     }
+    eng_engine_finish_shutdown(engine);
 }
 
 bool eng_remove_script(nmo_engine_t *engine, nmo_object_id_t owner_id, nmo_object_id_t script_id)

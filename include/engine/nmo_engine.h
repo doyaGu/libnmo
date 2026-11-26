@@ -165,6 +165,9 @@ typedef void (*nmo_engine_trace_fn)(const nmo_engine_event_t *event, void *user_
 NMO_API nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
                                        const nmo_engine_options_t *options,
                                        nmo_engine_t **out_engine);
+/** A destroy request during an engine callback stops execution and ends the
+ * managers when the active operation unwinds. The owner retains the engine
+ * handle and calls destroy after returning from that operation to free it. */
 NMO_API void nmo_engine_destroy(nmo_engine_t *engine);
 
 /** The script model the engine was built from (labels, names, topology). */

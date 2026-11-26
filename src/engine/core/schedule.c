@@ -110,7 +110,10 @@ int eng_block_callback(nmo_engine_t *engine, int32_t node, uint32_t message)
         return NMO_ENGINE_BR_OK;
     }
     nmo_engine_block_t block = {.engine = engine, .node = node};
-    return n->block->desc.callback(&block, message);
+    eng_enter_callback_scope(engine);
+    int result = n->block->desc.callback(&block, message);
+    eng_leave_callback_scope(engine);
+    return result;
 }
 
 void eng_graph_callback(nmo_engine_t *engine, int32_t node, uint32_t message)
@@ -379,7 +382,7 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
         eng_check_ios_activation(engine, index);
         int32_t iterations = 0;
         /* Not `node`: a sub-behavior that loads a file (Object Load) moves the nodes */
-        while (!engine->failed && eng_node(engine, index)->stack_count > 0) {
+        while (!engine->failed && !engine->shutdown_requested && eng_node(engine, index)->stack_count > 0) {
             if (iterations > engine->options.max_iterations) {
                 eng_emit(engine, NMO_ENGINE_EVENT_INFINITE_LOOP, index, 0, iterations);
                 result = NMO_ENGINE_BR_INFINITELOOP;
@@ -390,11 +393,11 @@ static int eng_execute(nmo_engine_t *engine, int32_t index)
             int32_t sub = *eng_index(engine, node->first_stack + --node->stack_count);
             eng_node(engine, sub)->in_stack = false;
             eng_execute(engine, sub);
-            if (!engine->failed) {
+            if (!engine->failed && !engine->shutdown_requested) {
                 eng_find_next(engine, index, sub);
             }
         }
-        if (!engine->failed) {
+        if (!engine->failed && !engine->shutdown_requested) {
             eng_check_activity(engine, index);
         } else if (result == NMO_ENGINE_BR_OK) {
             result = NMO_ENGINE_BR_BEHAVIORERROR;
@@ -520,6 +523,7 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
             if ((eng_node(engine, script)->flags & CKBEHAVIOR_ACTIVE) != 0) {
                 executed = true;
                 eng_execute(engine, script);
+                if (engine->shutdown_requested) return NMO_ERR_INVALID_STATE;
                 if (engine->failed) {
                     return NMO_ERR_VALIDATION_FAILED;
                 }

@@ -204,7 +204,8 @@ nmo_status_t nmo_engine_replace_physics_provider(
     if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     eng_physics_t *physics = physics_of(engine);
     if (physics == NULL) return NMO_ERR_NOT_SUPPORTED;
-    if (engine->ending || engine->stepping || engine->resetting || engine->owner_change_depth != 0 ||
+    if (engine->ending || engine->shutdown_requested || engine->stepping || engine->resetting ||
+        engine->owner_change_depth != 0 ||
         engine->dynamic.preparing_delete || physics->resetting || physics->changing_provider ||
         physics_busy(physics)) return NMO_ERR_INVALID_STATE;
     if (provider == NULL && !physics->has_provider) return NMO_OK;
@@ -216,15 +217,19 @@ nmo_status_t nmo_engine_replace_physics_provider(
         hooks = *lifecycle;
     }
     const bool was_open = physics->world_open;
+    eng_enter_callback_scope(engine);
     physics->changing_provider = true;
     if (was_open) reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
-    physics->has_provider = provider != NULL;
-    physics->provider = next;
-    physics->lifecycle = hooks;
-    physics->legacy_reset_on_play = false;
-    if (was_open) physics_manager_play(engine, physics);
+    if (!engine->shutdown_requested) {
+        physics->has_provider = provider != NULL;
+        physics->provider = next;
+        physics->lifecycle = hooks;
+        physics->legacy_reset_on_play = false;
+        if (was_open) physics_manager_play(engine, physics);
+    }
     physics->changing_provider = false;
-    return NMO_OK;
+    eng_leave_callback_scope(engine);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const void *user_data)
@@ -753,9 +758,8 @@ static int32_t attribute_named(const nmo_engine_t *engine, nmo_object_id_t objec
  * [0, 1], the normal from the object, and the point (its z left 0, as the
  * DLL leaves it).
  */
-void nmo_engine_physics_collision(nmo_engine_t *engine, const nmo_engine_physics_collision_t *c)
+static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_collision_t *c)
 {
-    if (engine == NULL || !eng_engine_on_owner_thread(engine)) return;
     eng_physics_t *physics = physics_of(engine);
     if (physics == NULL || physics->resetting || c == NULL) {
         return;
@@ -773,6 +777,7 @@ void nmo_engine_physics_collision(nmo_engine_t *engine, const nmo_engine_physics
             continue;
         }
         double now = physics_now(engine);
+        if (engine->shutdown_requested) return;
         if (now - l->last_time < l->sleep || nmo_engine_block_is_output_active(b, 0)) {
             continue;
         }
@@ -802,6 +807,14 @@ void nmo_engine_physics_collision(nmo_engine_t *engine, const nmo_engine_physics
     }
 }
 
+void nmo_engine_physics_collision(nmo_engine_t *engine, const nmo_engine_physics_collision_t *collision)
+{
+    if (engine == NULL || !eng_engine_on_owner_thread(engine) || engine->shutdown_requested) return;
+    eng_enter_callback_scope(engine);
+    report_collision(engine, collision);
+    eng_leave_callback_scope(engine);
+}
+
 static void record_add(nmo_engine_t *engine, int32_t contacts, int32_t id, double time)
 {
     eng_contact_record_t *r = NULL;
@@ -824,10 +837,8 @@ static void record_remove(nmo_engine_t *engine, size_t index)
  * one gives "contact on" once Time Delay Start has passed since it started,
  * the end of the last "contact off" once Time Delay End has.
  */
-void nmo_engine_physics_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_object_id_t other,
-                                bool started)
+static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_object_id_t other, bool started)
 {
-    if (engine == NULL || !eng_engine_on_owner_thread(engine)) return;
     eng_physics_t *physics = physics_of(engine);
     if (physics == NULL || physics->resetting) {
         return;
@@ -843,6 +854,7 @@ void nmo_engine_physics_contact(nmo_engine_t *engine, nmo_object_id_t object, nm
         }
         eng_contact_group_t *g = &c->groups[id];
         double now = physics_now(engine);
+        if (engine->shutdown_requested) return;
         if (!started) {
             if (--g->number < 0) {
                 g->number = 0;
@@ -878,10 +890,20 @@ void nmo_engine_physics_contact(nmo_engine_t *engine, nmo_object_id_t object, nm
     }
 }
 
+void nmo_engine_physics_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_object_id_t other,
+                                bool started)
+{
+    if (engine == NULL || !eng_engine_on_owner_thread(engine) || engine->shutdown_requested) return;
+    eng_enter_callback_scope(engine);
+    report_contact(engine, object, other, started);
+    eng_leave_callback_scope(engine);
+}
+
 /* PhysicsContactManager::Process, after each step: the delays that passed */
 static void contacts_process(nmo_engine_t *engine)
 {
     double now = physics_now(engine);
+    if (engine->shutdown_requested) return;
     for (size_t r = physics_of(engine)->records.count; r-- > 0;) {
         eng_contact_record_t record = physics_of(engine)->records.data[r];
         eng_physics_contacts_t *c = &physics_of(engine)->contacts.data[record.contacts];
@@ -1183,19 +1205,22 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
     clear_collision_surfaces(physics, provider);
     eng_physics_init(engine);
     physics->time = 0.0;
-    if (reopen) {
+    if (reopen && !engine->shutdown_requested) {
         physics->delta = 0.0;
         physics->physics_delta = 0.0;
         physics->world_open = true;
         if (lifecycle.open_world != NULL) lifecycle.open_world(provider->user_data);
     }
-    if (mode != ENG_PHYSICS_WORLD_RESET_RETIRE && provider != NULL && lifecycle.open_world == NULL &&
+    if (!engine->shutdown_requested && mode != ENG_PHYSICS_WORLD_RESET_RETIRE &&
+        provider != NULL && lifecycle.open_world == NULL &&
         provider->reset == NULL && provider->set_gravity != NULL) {
         provider->set_gravity(provider->user_data, physics->gravity);
     }
     physics->resetting = false;
     /* A host can request Play while its Context reset is still deferred. */
-    if (mode == ENG_PHYSICS_WORLD_RESET_CLOSE && engine->playing) physics_manager_play(engine, physics);
+    if (mode == ENG_PHYSICS_WORLD_RESET_CLOSE && engine->playing && !engine->shutdown_requested) {
+        physics_manager_play(engine, physics);
+    }
 }
 
 static bool call_run(nmo_engine_t *engine, eng_physics_call_t *call)
@@ -1221,7 +1246,8 @@ static bool run_pending_call(nmo_engine_t *engine, eng_physics_call_t *call)
     physics->active_call = call;
     bool done = call_run(engine, call);
     physics->active_call = call->next;
-    return !done && !call->cancelled && eng_find_object(engine, call->behavior) != NULL;
+    return !done && !call->cancelled && !engine->shutdown_requested &&
+           eng_find_object(engine, call->behavior) != NULL;
 }
 
 /* All current Physics_RT requests use the pre-simulation type-2 queue. */
@@ -1244,7 +1270,7 @@ static void retry_physics_calls(nmo_engine_t *engine, eng_physics_t *physics)
 {
     physics->call_batch = physics->calls;
     physics->calls = (eng_physics_calls_t){0};
-    while (physics->call_batch.head != NULL) {
+    while (physics->call_batch.head != NULL && !engine->shutdown_requested) {
         eng_physics_call_t *call = physics->call_batch.head;
         physics->call_batch.head = call->next;
         if (physics->call_batch.head == NULL) physics->call_batch.tail = NULL;
@@ -1269,9 +1295,9 @@ static bool process_pending_world_reset(nmo_engine_t *engine, eng_physics_t *phy
 
 static bool finish_physics_mutations(nmo_engine_t *engine, eng_physics_t *physics)
 {
-    if (process_pending_world_reset(engine, physics)) return true;
+    if (engine->shutdown_requested || process_pending_world_reset(engine, physics)) return true;
     finish_resource_releases(engine, physics);
-    return process_pending_world_reset(engine, physics);
+    return engine->shutdown_requested || process_pending_world_reset(engine, physics);
 }
 
 /*
@@ -1867,8 +1893,11 @@ static void physics_manager_destroy(nmo_engine_t *engine, void *state)
 
 static void physics_manager_end(nmo_engine_t *engine, void *state)
 {
-    (void)state;
     reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
+    eng_physics_t *physics = state;
+    physics->has_provider = false;
+    physics->provider = (nmo_engine_physics_provider_t){0};
+    physics->lifecycle = (nmo_engine_physics_world_lifecycle_t){0};
 }
 
 static void physics_manager_post_process(nmo_engine_t *engine, void *state)

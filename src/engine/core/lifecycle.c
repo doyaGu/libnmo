@@ -8,7 +8,7 @@
 
 void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
 {
-    for (size_t i = 0; i < engine->nodes.count; i++) {
+    for (size_t i = 0; i < engine->nodes.count && !engine->shutdown_requested; i++) {
         if (engine->nodes.data[i].uses_function && engine->nodes.data[i].owner != 0 &&
             eng_map_get(&engine->destroyed, engine->nodes.data[i].id) < 0) {
             eng_block_callback(engine, (int32_t)i, message);
@@ -88,32 +88,39 @@ bool nmo_engine_is_playing(const nmo_engine_t *engine)
 nmo_status_t nmo_engine_pause(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->resetting) {
+    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->resetting ||
+        engine->ending || engine->shutdown_requested) {
         return NMO_ERR_INVALID_STATE;
     }
     if (engine->playing) {
         eng_managers_lifecycle(engine, ENG_MANAGER_PAUSE);
         engine->playing = false;
     }
-    return NMO_OK;
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 nmo_status_t nmo_engine_play(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
-    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->resetting) {
+    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->resetting ||
+        engine->ending || engine->shutdown_requested) {
         return NMO_ERR_INVALID_STATE;
     }
     if (!engine->playing) {
+        eng_enter_callback_scope(engine);
         if (engine->reset_pending) {
             nmo_status_t status = eng_activate_level_scripts(engine);
-            if (status != NMO_OK) return status;
+            if (status != NMO_OK || engine->shutdown_requested) {
+                eng_leave_callback_scope(engine);
+                return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : status;
+            }
         }
         engine->playing = true;
         eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
         engine->reset_pending = false;
+        eng_leave_callback_scope(engine);
     }
-    return NMO_OK;
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 static void eng_reset_level_objects(nmo_engine_t *engine)
@@ -147,6 +154,7 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->failed ||
+        engine->ending || engine->shutdown_requested ||
         engine->dynamic.defer || engine->resetting ||
         engine->owner_change_depth != 0)
         return NMO_ERR_INVALID_STATE;
@@ -155,14 +163,18 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
     eng_managers_reset(engine);
     engine->playing = false;
     engine->reset_pending = true;
-    if (!engine->has_level_scene) {
+    if (!engine->has_level_scene || engine->shutdown_requested) {
         engine->resetting = false;
-        return NMO_ERR_NOT_SUPPORTED;
+        eng_engine_finish_shutdown(engine);
+        return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_ERR_NOT_SUPPORTED;
     }
     eng_lifecycle_notify(engine, NMO_ENGINE_MSG_RESET);
-    eng_reset_level_objects(engine);
-    eng_reset_current_scene(engine);
-    eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
+    if (!engine->shutdown_requested) {
+        eng_reset_level_objects(engine);
+        eng_reset_current_scene(engine);
+        eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
+    }
     engine->resetting = false;
-    return NMO_OK;
+    eng_engine_finish_shutdown(engine);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }

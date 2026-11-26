@@ -212,6 +212,7 @@ static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_man
 
 void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
 {
+    eng_enter_callback_scope(engine);
     /* Keep this invocation's tie order even if a hook registers another manager. */
     size_t count = engine->managers.count;
     size_t ranks[32];
@@ -221,7 +222,7 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
     }
     size_t previous = count;
     int previous_priority = 0;
-    for (;;) {
+    while (!engine->shutdown_requested || phase == ENG_MANAGER_END) {
         size_t next = count;
         int next_priority = 0;
         eng_manager_hook_t hook = NULL;
@@ -251,6 +252,7 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
         hook(engine, engine->managers.data[next].state);
     }
     if (order != ranks) free(order);
+    eng_leave_callback_scope(engine);
 }
 
 void eng_managers_reset(nmo_engine_t *engine)

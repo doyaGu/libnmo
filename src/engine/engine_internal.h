@@ -96,6 +96,9 @@ struct nmo_engine {
     bool resetting;
     size_t owner_change_depth;
     bool ending;
+    bool shutdown_requested;
+    bool managers_ended;
+    unsigned callback_depth;
     bool failed;
     nmo_engine_event_t failure;
     uint64_t frame;
@@ -137,6 +140,18 @@ struct nmo_engine {
 };
 
 bool eng_engine_on_owner_thread(const nmo_engine_t *engine);
+void eng_engine_finish_shutdown(nmo_engine_t *engine);
+
+static inline void eng_enter_callback_scope(nmo_engine_t *engine)
+{
+    engine->callback_depth++;
+}
+
+static inline void eng_leave_callback_scope(nmo_engine_t *engine)
+{
+    engine->callback_depth--;
+    eng_engine_finish_shutdown(engine);
+}
 
 /* The next value of the engine's random sequence, as rand() gives one: 0..32767 */
 uint32_t eng_random_u15(nmo_engine_t *engine);

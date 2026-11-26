@@ -286,14 +286,40 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     return NMO_OK;
 }
 
+static bool engine_in_use(const nmo_engine_t *engine)
+{
+    return engine->callback_depth != 0 || engine->stepping || engine->resetting ||
+           engine->owner_change_depth != 0 || engine->dynamic.preparing_delete;
+}
+
+static void end_managers(nmo_engine_t *engine)
+{
+    if (engine->managers_ended) return;
+    engine->managers_ended = true;
+    engine->playing = false;
+    eng_restore_inactive_managers(engine);
+    eng_managers_lifecycle(engine, ENG_MANAGER_END);
+}
+
+void eng_engine_finish_shutdown(nmo_engine_t *engine)
+{
+    if (!engine->shutdown_requested || engine->ending || engine->managers_ended || engine_in_use(engine)) return;
+    engine->ending = true;
+    end_managers(engine);
+    engine->ending = false;
+}
+
 void nmo_engine_destroy(nmo_engine_t *engine)
 {
     if (engine == NULL || !eng_engine_on_owner_thread(engine) || engine->ending) {
         return;
     }
+    if (engine_in_use(engine)) {
+        engine->shutdown_requested = true;
+        return;
+    }
     engine->ending = true;
-    eng_restore_inactive_managers(engine);
-    eng_managers_lifecycle(engine, ENG_MANAGER_END);
+    end_managers(engine);
     eng_finish_parameter_storage_deletions(engine);
     eng_notify_attribute_deletions(engine);
     eng_notify_array_deletions(engine);

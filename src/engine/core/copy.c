@@ -1246,6 +1246,7 @@ static void finish_deletions(copy_set_t *set, eng_array_shortcut_copy_t *shortcu
     destroy_retired_values(engine, values, value_count, true);
     nmo_free(engine->deletion_allocator, values);
     engine->dynamic.preparing_delete = false;
+    eng_engine_finish_shutdown(engine);
 }
 
 void eng_check_after_attribute_deletion(nmo_engine_t *engine)

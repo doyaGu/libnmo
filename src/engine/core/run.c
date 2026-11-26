@@ -116,17 +116,22 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (!eng_engine_on_owner_thread(engine) || engine->started) {
+    if (!eng_engine_on_owner_thread(engine) || engine->started || engine->ending || engine->shutdown_requested) {
         return NMO_ERR_INVALID_STATE;
     }
+    eng_enter_callback_scope(engine);
     engine->started = true;
     eng_bind_blocks(engine, 0);
 
     /* CKFile sends CKM_BEHAVIORLOAD after a load, CKContext::Reset CKM_BEHAVIORRESET */
-    for (size_t i = 0; i < engine->nodes.count; i++) {
+    for (size_t i = 0; i < engine->nodes.count && !engine->shutdown_requested; i++) {
         if (engine->nodes.data[i].uses_function) {
             eng_block_callback(engine, (int32_t)i, NMO_ENGINE_MSG_LOAD);
         }
+    }
+    if (engine->shutdown_requested) {
+        eng_leave_callback_scope(engine);
+        return NMO_ERR_INVALID_STATE;
     }
     /*
      * CKLevel launches its scene with CK_SCENEOBJECTRESET_RESET: every script
@@ -137,6 +142,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     nmo_status_t scene_status = eng_load_level_scene(engine);
     if (scene_status != NMO_OK) {
         engine->started = false;
+        eng_leave_callback_scope(engine);
         return scene_status;
     }
     eng_managers_reset(engine);
@@ -146,6 +152,10 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     eng_scene_t *scene = eng_current_scene(engine);
     eng_reset_current_scene(engine);
     eng_managers_lifecycle(engine, ENG_MANAGER_POST_RESET);
+    if (engine->shutdown_requested) {
+        eng_leave_callback_scope(engine);
+        return NMO_ERR_INVALID_STATE;
+    }
     if (engine->has_level_scene) {
         engine->scene_transition.previous = scene->id;
         engine->scene_transition.next = scene->id;
@@ -215,7 +225,8 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     engine->playing = true;
     eng_managers_lifecycle(engine, ENG_MANAGER_PLAY);
     engine->reset_pending = false;
-    return NMO_OK;
+    eng_leave_callback_scope(engine);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 /* CKContext::WarnAllBehaviors(CKM_BEHAVIORNEWSCENE), as CKLevel::LaunchScene ends: every block
@@ -700,12 +711,13 @@ static nmo_status_t eng_delete_dynamic_objects(nmo_engine_t *engine)
 
 bool nmo_engine_exit_requested(const nmo_engine_t *engine)
 {
-    return engine != NULL && engine->host.exit_requested;
+    return engine != NULL && (engine->host.exit_requested || engine->shutdown_requested);
 }
 
 static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_ms)
 {
-    if (!engine->started || engine->resetting || engine->stepping || engine->owner_change_depth != 0) {
+    if (!engine->started || engine->ending || engine->shutdown_requested || engine->resetting ||
+        engine->stepping || engine->owner_change_depth != 0) {
         return NMO_ERR_INVALID_STATE;
     }
     if (!engine->playing) return NMO_OK;
@@ -727,15 +739,19 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     eng_managers_pre_process(engine);
     eng_midi_pre_process(engine); /* MidiManager::PreProcess */
     nmo_status_t status = engine->scene_launch ? eng_launch_pending_scene(engine) : NMO_OK;
-    if (status == NMO_OK) {
+    if (status == NMO_OK && !engine->shutdown_requested) {
         eng_emit(engine, NMO_ENGINE_EVENT_FRAME_BEGIN, -1, 0, 0);
         engine->dynamic.defer = true;
-        status = engine->failed ? NMO_ERR_VALIDATION_FAILED : eng_manager_execute(engine);
+        if (!engine->shutdown_requested) {
+            status = engine->failed ? NMO_ERR_VALIDATION_FAILED : eng_manager_execute(engine);
+        }
         engine->dynamic.defer = false;
     }
-    if (status == NMO_OK) {
+    if (status == NMO_OK && !engine->shutdown_requested) {
         eng_dispatch_messages(engine); /* CKMessageManager::PostProcess */
         eng_managers_post_process(engine); /* the packs' managers' PostProcess */
+    }
+    if (status == NMO_OK && !engine->shutdown_requested) {
         eng_sounds_end_frame(engine); /* DX7SoundManager::PostProcess */
         eng_midi_post_process(engine); /* MidiManager::PostProcess */
         status = eng_delete_dynamic_objects(engine); /* CKObjectManager::PostProcess */
@@ -744,11 +760,13 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     if (engine->failed) {
         status = NMO_ERR_VALIDATION_FAILED;
     }
+    if (engine->shutdown_requested) status = NMO_ERR_INVALID_STATE;
     eng_emit(engine, NMO_ENGINE_EVENT_FRAME_END, -1, 0, (int32_t)status);
     engine->frame++;
     engine->frame_start_time = engine->time;
     engine->stepping = false;
-    return status;
+    eng_engine_finish_shutdown(engine);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : status;
 }
 
 nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)

@@ -1721,6 +1721,178 @@ TEST(engine_physics, replacing_a_live_provider_retires_its_world_and_opens_an_em
     }
 }
 
+typedef enum provider_shutdown_point {
+    SHUTDOWN_FROM_OPEN, SHUTDOWN_FROM_CREATE, SHUTDOWN_FROM_PENDING_CONSTRAINT,
+    SHUTDOWN_FROM_SIMULATE, SHUTDOWN_FROM_CLOCK, SHUTDOWN_FROM_UNLISTEN, SHUTDOWN_FROM_CLOSE,
+} provider_shutdown_point_t;
+
+typedef struct provider_shutdown {
+    nmo_engine_t *engine;
+    provider_shutdown_point_t point;
+    bool armed, requested, premature;
+    unsigned opened, closed, created, destroyed, constraints, released, simulated;
+} provider_shutdown_t;
+
+static void request_provider_shutdown(provider_shutdown_t *state, provider_shutdown_point_t point)
+{
+    if (!state->armed || state->requested || state->point != point) return;
+    state->requested = true;
+    unsigned closed = state->closed, destroyed = state->destroyed, released = state->released;
+    nmo_engine_destroy(state->engine);
+    state->premature = state->closed != closed || state->destroyed != destroyed || state->released != released;
+}
+
+static void shutdown_open(void *user)
+{
+    provider_shutdown_t *state = user;
+    state->opened++;
+    request_provider_shutdown(state, SHUTDOWN_FROM_OPEN);
+}
+
+static void shutdown_close(void *user)
+{
+    provider_shutdown_t *state = user;
+    request_provider_shutdown(state, SHUTDOWN_FROM_CLOSE);
+    state->closed++;
+    /* The engine may already be executing OnCKEnd when the provider asks. */
+    nmo_engine_destroy(state->engine);
+}
+
+static nmo_status_t shutdown_create_body(void *user, const nmo_engine_physics_object_t *desc, void **out)
+{
+    (void)desc;
+    provider_shutdown_t *state = user;
+    state->created++;
+    request_provider_shutdown(state, SHUTDOWN_FROM_CREATE);
+    *out = state;
+    return NMO_OK;
+}
+
+static void shutdown_destroy_body(void *user, void *handle)
+{
+    provider_shutdown_t *state = user;
+    if (handle != state) state->premature = true;
+    state->destroyed++;
+}
+
+static nmo_status_t shutdown_create_constraint(void *user, const nmo_engine_physics_constraint_t *desc,
+                                               void *first, void *second, void **out)
+{
+    (void)desc;
+    (void)second;
+    provider_shutdown_t *state = user;
+    if (first != state) return NMO_ERR_INVALID_ARGUMENT;
+    state->constraints++;
+    request_provider_shutdown(state, SHUTDOWN_FROM_PENDING_CONSTRAINT);
+    *out = state;
+    return NMO_OK;
+}
+
+static void shutdown_destroy_constraint(void *user, void *handle)
+{
+    provider_shutdown_t *state = user;
+    if (handle != state) state->premature = true;
+    state->released++;
+}
+
+static void shutdown_simulate(void *user, nmo_engine_t *engine, float seconds)
+{
+    (void)engine;
+    (void)seconds;
+    provider_shutdown_t *state = user;
+    state->simulated++;
+    request_provider_shutdown(state, SHUTDOWN_FROM_SIMULATE);
+}
+
+static double shutdown_clock(void *user)
+{
+    request_provider_shutdown(user, SHUTDOWN_FROM_CLOCK);
+    return 1.0;
+}
+
+static void shutdown_listen(void *user, void *body, bool listen)
+{
+    (void)body;
+    if (!listen) request_provider_shutdown(user, SHUTDOWN_FROM_UNLISTEN);
+}
+
+TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns)
+{
+    for (provider_shutdown_point_t point = SHUTDOWN_FROM_OPEN; point <= SHUTDOWN_FROM_CLOSE; point++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t a = place(&f, "Target", 0, 0, 0), b = place(&f, "Contact ID", 1, 0, 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", b, 1));
+        nmo_object_id_t body = block_of(&f, GUID_PHYSICALIZE, "Physicalize", a, 0,
+                                        point == SHUTDOWN_FROM_PENDING_CONSTRAINT ? 1 : 0);
+        nmo_object_id_t listener = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", a, 0, 0);
+        nmo_object_id_t later = fixture_block(&f, GUID_NOP, "After Physicalize");
+        ASSERT_TRUE(body != 0 && listener != 0 && later != 0);
+        fixture_link(&f, BLOCK_OUT(&f, body, 0), BLOCK_IN(&f, later, 0), 0);
+        if (point == SHUTDOWN_FROM_PENDING_CONSTRAINT) {
+            ASSERT_TRUE(block_of(&f, GUID_FORCE, "Wait for body", a, 0, 0) != 0);
+        }
+        const nmo_behavior_state_t *contact_state = fixture_state(&f, listener);
+        nmo_object_id_t groups_id = nmo_behavior_ref_array_get_id(&contact_state->local_parameters, 0);
+        fixture_commit(&f, NULL);
+        const int32_t groups = 5;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, groups_id, &groups, sizeof(groups)));
+
+        provider_shutdown_t state = {.engine = f.engine, .point = point, .armed = point <= SHUTDOWN_FROM_SIMULATE};
+        const nmo_engine_physics_provider_t provider = {
+            .user_data = &state, .create_object = shutdown_create_body, .destroy_object = shutdown_destroy_body,
+            .create_constraint = shutdown_create_constraint, .destroy_constraint = shutdown_destroy_constraint,
+            .simulate = shutdown_simulate, .time = shutdown_clock, .listen = shutdown_listen,
+        };
+        const nmo_engine_physics_world_lifecycle_t hooks = {shutdown_close, shutdown_open};
+        ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &provider, &hooks));
+        nmo_status_t status = nmo_engine_start(f.engine, NMO_ENGINE_START_ALL);
+        if (point != SHUTDOWN_FROM_OPEN) {
+            ASSERT_EQ(NMO_OK, status);
+            status = nmo_engine_step(f.engine, 20.0f);
+            if (point == SHUTDOWN_FROM_PENDING_CONSTRAINT) {
+                ASSERT_EQ(NMO_OK, status);
+                status = nmo_engine_step(f.engine, 20.0f);
+                ASSERT_EQ(1u, state.simulated);
+                ASSERT_EQ(1u, state.constraints);
+            } else if (point >= SHUTDOWN_FROM_CLOCK) {
+                ASSERT_EQ(NMO_OK, status);
+                state.armed = true;
+                if (point == SHUTDOWN_FROM_CLOCK) {
+                    nmo_engine_physics_contact(f.engine, a, b, true);
+                    status = NMO_ERR_INVALID_STATE; /* the report is a void API */
+                } else if (point == SHUTDOWN_FROM_UNLISTEN) {
+                    status = nmo_engine_notify_behavior_settings_edited(f.engine, listener, NULL);
+                } else {
+                    provider_shutdown_t next = {.engine = f.engine};
+                    nmo_engine_physics_provider_t incoming = {.user_data = &next};
+                    status = nmo_engine_replace_physics_provider(f.engine, &incoming, &hooks);
+                    ASSERT_EQ(0u, next.opened);
+                }
+            }
+        }
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, status);
+        ASSERT_TRUE(state.requested);
+        ASSERT_FALSE(state.premature);
+        ASSERT_EQ(1u, state.closed);
+        ASSERT_EQ(state.created, state.destroyed);
+        ASSERT_EQ(state.constraints, state.released);
+        ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+        ASSERT_TRUE(nmo_engine_exit_requested(f.engine));
+        ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_play(f.engine));
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(f.engine, 20.0f));
+        if (point == SHUTDOWN_FROM_CREATE) {
+            ASSERT_EQ(0u, runs(&f, later));
+            ASSERT_EQ(0u, state.simulated);
+        }
+        fixture_end(&f);
+        ASSERT_EQ(1u, state.closed);
+    }
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics, blocks_feed_the_provider);
 REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
@@ -1748,4 +1920,5 @@ REGISTER_TEST(engine_physics, detaching_a_script_releases_its_constraints_and_li
 REGISTER_TEST(engine_physics, removing_a_body_retires_its_dependents);
 REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_removed);
 REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
+REGISTER_TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns);
 TEST_MAIN_END()

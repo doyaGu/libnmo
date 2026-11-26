@@ -86,6 +86,9 @@ static nmo_status_t notify_edition(nmo_engine_t *engine,
     nmo_object_id_t behavior_id, uint32_t message, int32_t *out_result)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (!eng_engine_on_owner_thread(engine) || engine->ending || engine->shutdown_requested) {
+        return NMO_ERR_INVALID_STATE;
+    }
     int32_t index = eng_map_get(&engine->node_map,behavior_id);
     if (index < 0 || !engine->nodes.data[index].uses_function || eng_map_get(&engine->destroyed,behavior_id) >= 0) return NMO_ERR_NOT_FOUND;
     eng_node_t *node = &engine->nodes.data[index];
@@ -93,7 +96,7 @@ static nmo_status_t notify_edition(nmo_engine_t *engine,
     if (node->block == NULL) return NMO_ERR_NOT_SUPPORTED;
     int result = eng_block_callback(engine,index,message);
     if (out_result != NULL) *out_result = result;
-    return NMO_OK;
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
 
 nmo_status_t nmo_engine_notify_behavior_edited(nmo_engine_t *engine,
