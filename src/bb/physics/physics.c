@@ -1882,10 +1882,10 @@ static int bb_set_physics_globals(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* Physicalize's explicit mass center is an unscaled offset in object space.
- * A world-only provider can use the core point if it publishes its rigid pose. */
-static void explicit_core_point_world(nmo_engine_t *engine, int32_t entity, eng_vector_t point,
-                                       const float center[3], float world[3])
+/* Physicalize's explicit center is an unscaled object-space offset. The
+ * automatic center of a centered sphere is its origin. */
+static void known_core_point_world(nmo_engine_t *engine, int32_t entity, eng_vector_t point,
+                                    const float center[3], float world[3])
 {
     const eng_vector_t origin = eng_entity_position(engine, entity, -1);
     eng_vector_t right, up, forward;
@@ -1962,9 +1962,10 @@ static int bb_physics_impulse(blk_t *b)
     const eng_physics_object_t *object = &physics->objects.data[index];
     const nmo_engine_physics_provider_extensions_t *extensions = &physics->extensions;
     const bool self = inputs.referential == target;
-    if (self && extensions->push_core == NULL && !object->desc.automatic_mass_center) {
-        explicit_core_point_world(engine, entity_of(engine, target), inputs.position,
-                                   object->desc.shift_mass_center, at);
+    if (self && extensions->push_core == NULL &&
+        (!object->desc.automatic_mass_center || object->desc.shape == NMO_ENGINE_PHYSICS_BALL)) {
+        known_core_point_world(engine, entity_of(engine, target), inputs.position,
+                               object->desc.shift_mass_center, at);
     }
     void *handle = object->handle;
     if (provider != NULL && provider->wake_up != NULL) {
