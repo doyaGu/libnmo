@@ -3,6 +3,8 @@
 #include "engine/nmo_physics_ivp.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
+#include "object/builtin/nmo_parameter_schemas.h"
+#include "object/nmo_object_edit.h"
 #include "object/nmo_ref.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_guids.h"
@@ -15,6 +17,7 @@
 #define GUID_BUOYANCY NMO_GUID(0x2c015f2b, 0x5b147512)
 #define GUID_RESET NMO_GUID(0x5714345e, 0x792262ae)
 #define GUID_COLL_DETECTION NMO_GUID(0x7435488d, 0x201d1188)
+#define GUID_CONTINUOUS_CONTACT NMO_GUID(0x199e4cf1, 0x545a78fe)
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 
 /* A 3D object at (x, y, z) whose mesh is a box of half sizes `hx, hy, hz` */
@@ -76,6 +79,31 @@ static float position(engine_fixture_t *f, nmo_object_id_t id, int axis)
 {
     float m[16];
     return nmo_engine_entity_world_matrix(f->engine, id, m) ? m[12 + axis] : -1000.0f;
+}
+
+static bool int_attribute(engine_fixture_t *f, const char *name, nmo_object_id_t object, int32_t value)
+{
+    nmo_manager_entry_create_options_t create = {
+        .enabled = true, .attribute_type_guid = CKPGUID_INT, .category = "Test",
+        .has_compatible_class_id = true, .compatible_class_id = NMO_CID_BEOBJECT,
+        .has_flags = true, .flags = 0u};
+    uint32_t type = UINT32_MAX;
+    if (nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f->tx), name,
+                                                       &create, &type) != NMO_OK) {
+        return false;
+    }
+    nmo_object_id_t param = fixture_create(f, NMO_CID_PARAMETEROUT, "Attribute Value");
+    nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, param);
+    nmo_beobject_state_t *owner = (nmo_beobject_state_t *)fixture_state(f, object);
+    if (state == NULL || owner == NULL ||
+        nmo_array_alloc(&state->buffer_data, 1u, sizeof(value), NULL) != NMO_OK) {
+        return false;
+    }
+    state->type_guid = CKPGUID_INT;
+    state->mode = CKPARAM_MODE_BUFFER;
+    state->has_state = true;
+    memcpy(state->buffer_data.data, &value, sizeof(value));
+    return nmo_beobject_attribute_array_append(&owner->attributes, param, type, NULL) == NMO_OK;
 }
 
 TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed)
@@ -257,6 +285,52 @@ TEST(physics_ivp, a_landing_is_heard_with_its_speed)
     read_value(&f, BLOCK_POUT(&f, detect, 1), &speed, sizeof(speed));
     ASSERT_EQ(floor, other);
     ASSERT_TRUE(speed > 0.3f && speed < 0.5f);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
+TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t floor = box(&f, "Floor", 0, 0, 0, 10, 0.5f, 10);
+    nmo_object_id_t crate = box(&f, "Crate", 0, 5, 0, 0.5f, 0.5f, 0.5f);
+    ASSERT_TRUE(floor != 0 && crate != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", crate, 1));
+    ASSERT_TRUE(physicalize(&f, floor, true, "Floor") != 0);
+    ASSERT_TRUE(physicalize(&f, crate, false, "Crate") != 0);
+    nmo_object_id_t contact = fixture_block(&f, GUID_CONTINUOUS_CONTACT, "Floor contact");
+    nmo_object_id_t remove = fixture_block(&f, GUID_PHYSICALIZE, "Unphysicalize crate");
+    nmo_object_id_t on = fixture_block(&f, GUID_NOP, "Contact on");
+    nmo_object_id_t off = fixture_block(&f, GUID_NOP, "Contact off");
+    ASSERT_TRUE(contact != 0 && remove != 0 && on != 0 && off != 0);
+    fixture_input_int(&f, fixture_target(&f, contact), (int32_t)floor);
+    fixture_input_int(&f, fixture_target(&f, remove), (int32_t)crate);
+    fixture_input_value(&f, BLOCK_PIN(&f, contact, 0), &(float){0.0f}, sizeof(float));
+    fixture_input_value(&f, BLOCK_PIN(&f, contact, 1), &(float){0.0f}, sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, contact, 0), 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, remove, 1), 180);
+    fixture_link(&f, BLOCK_OUT(&f, contact, 0), BLOCK_IN(&f, on, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, contact, 1), BLOCK_IN(&f, off, 0), 0);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 180; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    }
+    ASSERT_TRUE(runs(&f, on) > 0);
+    ASSERT_EQ(runs(&f, off) + 1u, runs(&f, on));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, crate, NULL));
+    for (int frame = 0; frame < 10; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    }
+    ASSERT_EQ(runs(&f, on), runs(&f, off));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, floor, NULL));
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, crate, NULL));
     nmo_physics_ivp_detach(physics);
     fixture_end(&f);
 }
@@ -508,6 +582,7 @@ REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
 REGISTER_TEST(physics_ivp, a_reset_rebuilds_named_collision_shapes_from_new_geometry);
 REGISTER_TEST(physics_ivp, a_landing_is_heard_with_its_speed);
+REGISTER_TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact);
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
 REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);
