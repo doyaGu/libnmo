@@ -14,6 +14,7 @@
 #define GUID_IMPULSE NMO_GUID(0x0c7e39bb, 0x16db20d5)
 #define GUID_GLOBALS NMO_GUID(0x72af347c, 0x03da71e1)
 #define GUID_HINGE NMO_GUID(0x41cd3653, 0x0de60c1d)
+#define GUID_BALL_JOINT NMO_GUID(0x5e624f0a, 0x35160450)
 #define GUID_FORCE NMO_GUID(0x56e20c57, 0x0b926068)
 #define GUID_COLL_DETECTION NMO_GUID(0x7435488d, 0x201d1188)
 #define GUID_CONTINUOUS_CONTACT NMO_GUID(0x199e4cf1, 0x545a78fe)
@@ -524,6 +525,44 @@ TEST(engine_physics, pending_constraints_retry_newest_first_after_multiple_frame
     fixture_end(&f);
 }
 
+TEST(engine_physics, editing_ball_joint_settings_recreates_the_optional_inputs)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t joint = fixture_block(&f, GUID_BALL_JOINT, "Ball Joint");
+    ASSERT_TRUE(joint != 0);
+    const nmo_behavior_state_t *behavior = fixture_state(&f, joint);
+    nmo_object_id_t setting = nmo_behavior_ref_array_get_id(&behavior->local_parameters, 1);
+    nmo_object_id_t first_position = BLOCK_PIN(&f, joint, 1);
+    ASSERT_TRUE(setting != 0 && first_position != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    nmo_object_id_t old_position = 0, old_referential = 0;
+    const int32_t on = 0x100;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, setting, &on, sizeof(on)));
+    for (int edit = 0; edit < 2; edit++) {
+        int32_t result = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, joint, &result));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+        nmo_object_id_t position = nmo_engine_object_named(f.engine, "Position 2", NMO_CID_PARAMETERIN);
+        nmo_object_id_t referential = nmo_engine_object_named(f.engine, "Referential 2", NMO_CID_PARAMETERIN);
+        ASSERT_TRUE(position != 0 && position != old_position);
+        ASSERT_TRUE(referential != 0 && referential != old_referential);
+        ASSERT_EQ(0, nmo_engine_object_class(f.engine, old_position));
+        ASSERT_EQ(0, nmo_engine_object_class(f.engine, old_referential));
+        old_position = position;
+        old_referential = referential;
+    }
+    const int32_t off = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, setting, &off, sizeof(off)));
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, joint, NULL));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, old_position));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, old_referential));
+    ASSERT_STR_EQ("Position 1", nmo_engine_object_name(f.engine, first_position));
+    fixture_end(&f);
+}
+
 TEST(engine_physics, shutdown_and_deletion_cancel_pending_constraints)
 {
     engine_fixture_t f;
@@ -968,6 +1007,7 @@ REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
 REGISTER_TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active);
 REGISTER_TEST(engine_physics, rejected_constraints_can_be_retried);
 REGISTER_TEST(engine_physics, pending_constraints_retry_newest_first_after_multiple_frames);
+REGISTER_TEST(engine_physics, editing_ball_joint_settings_recreates_the_optional_inputs);
 REGISTER_TEST(engine_physics, shutdown_and_deletion_cancel_pending_constraints);
 REGISTER_TEST(engine_physics, stop_cancels_pending_collision_and_contact_listeners);
 REGISTER_TEST(engine_physics, coll_detection_reports_collisions);

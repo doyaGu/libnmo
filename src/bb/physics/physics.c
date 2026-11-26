@@ -22,6 +22,7 @@
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
+#include "type/nmo_type_guids.h"
 #include "type/nmo_type_query.h"
 
 #include <math.h>
@@ -1204,6 +1205,25 @@ static int cb_physics_constraint(blk_t *b, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
+static int cb_physics_ball_joint(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_SETTINGSEDITED) return cb_physics_constraint(b, message);
+
+    bool two_anchors = get_local_int(b, 1, 0) != 0;
+    for (int pos = nmo_engine_block_input_parameter_count(b) - 1; pos >= 3; pos--) {
+        eng_block_remove_parameter(b, ENG_PARAM_INPUT, (uint32_t)pos);
+    }
+    if (!two_anchors) return NMO_ENGINE_BR_OK;
+    if (!eng_block_append_parameter(b, ENG_PARAM_INPUT, CKPGUID_VECTOR, "Position 2")) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    if (!eng_block_append_parameter(b, ENG_PARAM_INPUT, CKPGUID_3DENTITY, "Referential 2")) {
+        eng_block_remove_parameter(b, ENG_PARAM_INPUT, 3);
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
 /* Physics WakeUp: the target woken, now or once it is physical. */
 static int bb_physics_wake_up(blk_t *b)
 {
@@ -1473,7 +1493,7 @@ static const nmo_engine_block_desc_t eng_physics_blocks[] = {
     {NMO_GUID_INIT(0x24a06a3a, 0x07100fce), "Set Physics Spring", bb_physics_spring,
      cb_physics_constraint, NULL},
     {NMO_GUID_INIT(0x5e624f0a, 0x35160450), "Set Physics Ball Joint", bb_physics_ball_joint,
-     cb_physics_constraint, NULL},
+     cb_physics_ball_joint, NULL},
     {NMO_GUID_INIT(0x56e20c57, 0x0b926068), "SetPhysicsForce", bb_physics_force, cb_physics_constraint,
      NULL},
     {NMO_GUID_INIT(0x7435488d, 0x201d1188), "PhysicsCollDetection", bb_physics_coll_detection,
