@@ -864,7 +864,13 @@ static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_obj
         }
         eng_contact_group_t *g = &c->groups[id];
         double now = physics_now(engine);
-        if (engine->shutdown_requested) return;
+        /* Reading the provider clock may synchronously remove the listened
+         * object and free this contact's groups. Reacquire every pointer that
+         * came from the physics arrays before observing or updating it. */
+        if (engine->shutdown_requested || i >= physics->contacts.count) return;
+        c = &physics->contacts.data[i];
+        if (!c->alive || c->entity != object || id >= c->group_count || c->groups == NULL) continue;
+        g = &c->groups[id];
         if (!started) {
             if (--g->number < 0) {
                 g->number = 0;

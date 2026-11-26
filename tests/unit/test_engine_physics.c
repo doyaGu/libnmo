@@ -1036,6 +1036,54 @@ TEST(engine_physics, continuous_contact_waits_its_delays)
     fixture_end(&f);
 }
 
+TEST(engine_physics, retiring_a_contact_during_a_report_ends_only_active_groups)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    nmo_object_id_t c = place(&f, "C", 2, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0 && c != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", b, 1));
+    ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", c, 2));
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize C", c, 0, 0) != 0);
+    nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", a, 0, 1);
+    nmo_object_id_t off = fixture_block(&f, GUID_NOP, "Off");
+    ASSERT_TRUE(contact != 0 && off != 0);
+    fixture_link(&f, BLOCK_OUT(&f, contact, 1), BLOCK_IN(&f, off, 0), 0);
+    fixture_commit(&f, NULL);
+
+    listening_t listener = {.now = 1.0};
+    set_listening(&f, &listener);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, listener.listens);
+    nmo_engine_physics_contact(f.engine, a, b, true);
+    listener.now = 1.2;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 0)));
+    nmo_engine_physics_contact(f.engine, a, c, true);
+    listener.delete_on_clock = a;
+    nmo_engine_physics_contact(f.engine, a, b, false);
+    ASSERT_EQ(0, listener.delete_on_clock);
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 1)));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 2)));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 3)));
+    listener.now = 2.0;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, off));
+    ASSERT_EQ(1, listener.unlistens);
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, a, NULL));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 2)));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 3)));
+    fixture_end(&f);
+}
+
 TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_listener)
 {
     engine_fixture_t f;
@@ -2043,6 +2091,7 @@ REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
 REGISTER_TEST(engine_physics, collisions_ignore_a_retired_endpoint);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
+REGISTER_TEST(engine_physics, retiring_a_contact_during_a_report_ends_only_active_groups);
 REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_listener);
 REGISTER_TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure);
 REGISTER_TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical);
