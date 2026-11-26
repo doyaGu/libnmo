@@ -172,7 +172,10 @@ NMO_API void nmo_engine_set_physics_provider(nmo_engine_t *engine,
                                              const nmo_engine_physics_provider_t *provider);
 /** Supply paired world hooks alongside the copied provider. They use its user_data.
  * PostReset only closes the world. Play opens it again. The Reset blocks close
- * and reopen it within the same execution. A missing pair uses provider.reset. */
+ * and reopen it within the same execution. With legacy providers, PostReset
+ * releases the handles and Play calls provider.reset to rebuild the world.
+ * A reset requested inside simulation or a pending physics callback defers
+ * teardown until the callback returns. */
 NMO_API void nmo_engine_set_physics_provider_with_lifecycle(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle);

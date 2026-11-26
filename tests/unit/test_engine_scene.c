@@ -222,6 +222,11 @@ TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities)
 typedef struct physics_lifecycle_log {
     unsigned created, destroyed, resets, simulated, opened, closed;
     float seconds;
+    nmo_engine_t *engine;
+    bool reset_from_simulate, reset_from_constraint;
+    unsigned constraints, constraints_destroyed, closed_before_return;
+    int32_t bodies_before_return;
+    nmo_status_t reset_result, play_result;
 } physics_lifecycle_log_t;
 
 static nmo_status_t record_physics_body(void *user, const nmo_engine_physics_object_t *desc, void **out)
@@ -255,12 +260,47 @@ static void close_physics_world(void *user)
     ((physics_lifecycle_log_t *)user)->closed++;
 }
 
+static void reset_during_physics_callback(physics_lifecycle_log_t *log, bool replay)
+{
+    log->reset_result = nmo_engine_reset(log->engine);
+    if (replay) log->play_result = nmo_engine_play(log->engine);
+    log->closed_before_return = log->closed;
+    log->bodies_before_return = nmo_engine_physics_object_count(log->engine);
+}
+
+static nmo_status_t record_physics_constraint(void *user, const nmo_engine_physics_constraint_t *desc,
+                                              void *first, void *second, void **out)
+{
+    (void)desc;
+    (void)second;
+    physics_lifecycle_log_t *log = user;
+    if (first != log) return NMO_ERR_INVALID_ARGUMENT;
+    log->constraints++;
+    if (log->reset_from_constraint) {
+        log->reset_from_constraint = false;
+        reset_during_physics_callback(log, true);
+    }
+    *out = log;
+    return NMO_OK;
+}
+
+static void release_physics_constraint(void *user, void *handle)
+{
+    physics_lifecycle_log_t *log = user;
+    ASSERT_TRUE(handle == log);
+    log->constraints_destroyed++;
+}
+
 static void simulate_physics_world(void *user, nmo_engine_t *engine, float seconds)
 {
     (void)engine;
     physics_lifecycle_log_t *log = user;
     log->simulated++;
     log->seconds = seconds;
+    if (log->reset_from_simulate) {
+        log->reset_from_simulate = false;
+        reset_during_physics_callback(log, false);
+    }
 }
 
 static void check_context_physics_lifecycle(bool paired_hooks)
@@ -327,6 +367,75 @@ TEST(engine_scene, context_reset_retires_the_physics_world_until_play)
 {
     check_context_physics_lifecycle(true);
     check_context_physics_lifecycle(false);
+}
+
+static void check_physics_callback_reset(bool from_constraint)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    place(&f, f.owner_id, 2, 0);
+    nmo_object_id_t body = fixture_block(&f, NMO_GUID(0x7522370e, 0x37ec15ec), "Physicalize");
+    ASSERT_TRUE(body != 0);
+    fixture_input_int(&f, fixture_target(&f, body), (int32_t)f.owner_id);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, body, 0), from_constraint ? 1 : 0);
+    if (from_constraint) {
+        nmo_object_id_t force = fixture_block(&f, NMO_GUID(0x56e20c57, 0x0b926068), "Pending force");
+        ASSERT_TRUE(force != 0);
+        fixture_input_int(&f, fixture_target(&f, force), (int32_t)f.owner_id);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, force, 0), 0);
+    }
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene_with_flags(&f, ids, ics, 2, NULL, CK_SCENEOBJECT_START_ACTIVATE);
+    fixture_commit(&f, NULL);
+    physics_lifecycle_log_t log = {
+        .engine = f.engine, .reset_from_constraint = from_constraint, .reset_from_simulate = !from_constraint,
+        .reset_result = NMO_ERR_INVALID_STATE, .play_result = NMO_ERR_INVALID_STATE,
+    };
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &log, .create_object = record_physics_body, .destroy_object = release_physics_body,
+        .create_constraint = record_physics_constraint, .destroy_constraint = release_physics_constraint,
+        .simulate = simulate_physics_world,
+    };
+    const nmo_engine_physics_world_lifecycle_t hooks = {close_physics_world, open_physics_world};
+    nmo_engine_set_physics_provider_with_lifecycle(f.engine, &provider, &hooks);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    if (from_constraint) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, log.reset_result);
+    ASSERT_EQ(0u, log.closed_before_return);
+    ASSERT_EQ(1, log.bodies_before_return);
+    ASSERT_EQ(1u, log.simulated);
+    ASSERT_EQ(1u, log.closed);
+    ASSERT_EQ(1u, log.destroyed);
+    ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+    ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+    if (from_constraint) {
+        ASSERT_EQ(NMO_OK, log.play_result);
+        ASSERT_TRUE(nmo_engine_is_playing(f.engine));
+        ASSERT_EQ(1u, log.constraints_destroyed);
+    } else {
+        ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+        ASSERT_EQ(1u, log.opened);
+        ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    }
+    ASSERT_EQ(2u, log.opened);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    if (from_constraint) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, log.created);
+    ASSERT_EQ(from_constraint ? 2u : 0u, log.constraints);
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, f.owner_id, NULL));
+    fixture_end(&f);
+}
+
+TEST(engine_scene, reset_from_physics_simulation_waits_for_the_provider)
+{
+    check_physics_callback_reset(false);
+}
+
+TEST(engine_scene, reset_and_play_from_a_waiting_constraint_reopens_after_the_callback)
+{
+    check_physics_callback_reset(true);
 }
 
 typedef struct level_less_reset_log {
@@ -2067,6 +2176,8 @@ REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_rea
     REGISTER_TEST(engine_scene, reset_without_a_level_runs_managers_before_reporting_the_missing_level);
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
     REGISTER_TEST(engine_scene, context_reset_retires_the_physics_world_until_play);
+    REGISTER_TEST(engine_scene, reset_from_physics_simulation_waits_for_the_provider);
+    REGISTER_TEST(engine_scene, reset_and_play_from_a_waiting_constraint_reopens_after_the_callback);
     REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
     REGISTER_TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices);
     REGISTER_TEST(engine_scene, input_lifecycle_discards_old_events_and_restores_reset_cursor);

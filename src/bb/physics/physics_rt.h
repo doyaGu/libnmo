@@ -87,6 +87,7 @@ typedef struct eng_physics {
     eng_physics_call_t *active_call; /* stack-owned during immediate calls */
     eng_physics_world_reset_t reset_requested;
     bool resetting;
+    bool simulating;
     bool world_open;
     bool legacy_reset_on_play;
     ENG_VEC(char *) surfaces; /* the polygon shapes made, by name */

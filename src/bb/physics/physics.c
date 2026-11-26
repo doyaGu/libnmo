@@ -868,7 +868,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
 {
     eng_physics_t *physics = physics_of(engine);
     if (physics->resetting) return;
-    if (physics->active_call != NULL) {
+    if (physics->active_call != NULL || physics->simulating) {
         if (mode > physics->reset_requested) physics->reset_requested = mode;
         return;
     }
@@ -941,6 +941,8 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
         provider->set_gravity(provider->user_data, physics->gravity);
     }
     physics->resetting = false;
+    /* A host can request Play while its Context reset is still deferred. */
+    if (!reopen && engine->playing) physics_manager_play(engine, physics);
 }
 
 static bool call_run(nmo_engine_t *engine, const eng_physics_call_t *call)
@@ -1005,6 +1007,13 @@ static void retry_physics_calls(nmo_engine_t *engine, eng_physics_t *physics)
     }
 }
 
+static bool process_pending_world_reset(nmo_engine_t *engine, eng_physics_t *physics)
+{
+    if (physics->reset_requested == ENG_PHYSICS_WORLD_RESET_NONE) return false;
+    reset_world(engine, physics->reset_requested);
+    return true;
+}
+
 /*
  * CKIpionManager::PostProcess: the frame time smoothed (a quarter of the
  * new one, three of the last), the kept calls tried again, then a step.
@@ -1012,21 +1021,18 @@ static void retry_physics_calls(nmo_engine_t *engine, eng_physics_t *physics)
 static void eng_physics_post_process(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
-    if (physics->reset_requested != ENG_PHYSICS_WORLD_RESET_NONE) {
-        reset_world(engine, physics->reset_requested);
-        return;
-    }
+    if (process_pending_world_reset(engine, physics)) return;
     if (!physics->world_open) return;
     physics->delta = (engine->delta + physics->delta * 3.0) * 0.25;
     physics->physics_delta = physics->delta * physics->time_factor;
     retry_physics_calls(engine, physics);
-    if (physics->reset_requested != ENG_PHYSICS_WORLD_RESET_NONE) {
-        reset_world(engine, physics->reset_requested);
-        return;
-    }
+    if (process_pending_world_reset(engine, physics)) return;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->simulate != NULL) {
+        physics->simulating = true;
         provider->simulate(provider->user_data, engine, (float)physics->physics_delta);
+        physics->simulating = false;
+        if (process_pending_world_reset(engine, physics)) return;
     }
     physics->time += physics->physics_delta;
     contacts_process(engine);
