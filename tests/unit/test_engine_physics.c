@@ -70,12 +70,13 @@ static void input_float(engine_fixture_t *f, nmo_object_id_t pin, float value)
 /* A provider recording what the engine gives it */
 typedef struct recorder {
     nmo_engine_t *engine;
-    int objects, destroyed, constraints, constraints_destroyed, pushes, wakes, surfaces_deleted;
+    int objects, destroyed, constraints, constraints_destroyed, pushes, core_pushes, wakes, surfaces_deleted;
     int destroyed_before_last_create, constraints_released_before_body;
     int listens, unlistens;
     nmo_engine_physics_constraint_t last_constraint;
     void *last_object1, *last_object2;
     float gravity[3], push_at[3], push[3];
+    float core_push_at[3], core_push_local[3], core_push_world[3];
     float steps[8];
     int step_count;
     nmo_object_id_t mover; /* moved 1 along X each step */
@@ -154,6 +155,17 @@ static void rec_push(void *user_data, void *object, const float position[3], con
     r->pushes++;
     memcpy(r->push_at, position, sizeof(r->push_at));
     memcpy(r->push, impulse, sizeof(r->push));
+}
+
+static void rec_push_core(void *user_data, void *object, const float position[3],
+                          const float impulse_local[3], const float impulse_world[3])
+{
+    recorder_t *r = user_data;
+    (void)object;
+    r->core_pushes++;
+    memcpy(r->core_push_at, position, sizeof(r->core_push_at));
+    memcpy(r->core_push_local, impulse_local, sizeof(r->core_push_local));
+    memcpy(r->core_push_world, impulse_world, sizeof(r->core_push_world));
 }
 
 static void rec_wake_up(void *user_data, void *object)
@@ -375,6 +387,8 @@ TEST(engine_physics, force_replaces_a_near_zero_direction_with_positive_x)
     ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", a, 0, 0) != 0);
     nmo_object_id_t force = block_of(&f, GUID_FORCE, "Force", a, 0, 1);
     ASSERT_TRUE(force != 0);
+    input_vector(&f, BLOCK_PIN(&f, force, 0), 1.0f, 2.0f, 3.0f);
+    fixture_input_int(&f, BLOCK_PIN(&f, force, 1), (int32_t)a);
     input_vector(&f, BLOCK_PIN(&f, force, 2), 0.0f, 0.001f, 0.0f);
     input_float(&f, BLOCK_PIN(&f, force, 4), 5.0f);
     fixture_commit(&f, NULL);
@@ -389,6 +403,8 @@ TEST(engine_physics, force_replaces_a_near_zero_direction_with_positive_x)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1, recorder.constraints);
     ASSERT_EQ(NMO_ENGINE_PHYSICS_FORCE, recorder.last_constraint.kind);
+    ASSERT_TRUE(recorder.last_constraint.anchor_is_core_space);
+    ASSERT_FLOAT_EQ(2.0f, recorder.last_constraint.anchor[1], 0.0f);
     ASSERT_FLOAT_EQ(5.0f, recorder.last_constraint.axis[0], 0.0f);
     ASSERT_FLOAT_EQ(0.0f, recorder.last_constraint.axis[1], 0.0f);
     ASSERT_FLOAT_EQ(0.0f, recorder.last_constraint.axis[2], 0.0f);
@@ -426,6 +442,7 @@ TEST(engine_physics, impulse_in_the_object_space_turns_once)
         .create_object = rec_create_object,
         .destroy_object = rec_destroy_object,
         .push = rec_push,
+        .push_core = rec_push_core,
         .wake_up = rec_wake_up,
     };
     nmo_engine_set_physics_provider(f.engine, &provider);
@@ -433,12 +450,12 @@ TEST(engine_physics, impulse_in_the_object_space_turns_once)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-    ASSERT_EQ(1, r.pushes);
-    /* at its point one below it, down */
-    ASSERT_FLOAT_EQ(3.0f, r.push_at[0], 0.0001f);
-    ASSERT_FLOAT_EQ(3.0f, r.push_at[1], 0.0001f);
-    ASSERT_FLOAT_EQ(0.0f, r.push[0], 0.0001f);
-    ASSERT_FLOAT_EQ(-5.0f, r.push[1], 0.0001f);
+    ASSERT_EQ(0, r.pushes);
+    ASSERT_EQ(1, r.core_pushes);
+    ASSERT_FLOAT_EQ(0.0f, r.core_push_at[0], 0.0001f);
+    ASSERT_FLOAT_EQ(1.0f, r.core_push_at[1], 0.0001f);
+    ASSERT_FLOAT_EQ(5.0f, r.core_push_local[1], 0.0001f);
+    ASSERT_FLOAT_EQ(-5.0f, r.core_push_world[1], 0.0001f);
     fixture_end(&f);
 }
 

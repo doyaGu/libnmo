@@ -513,6 +513,7 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
             c.axis[k] = (float)(d[k] * value);
         }
         if (referential == target) {
+            c.anchor_is_core_space = true;
             set3(c.anchor, position);
         } else {
             eng_vector_t world = to_world(engine, referential, position), local;
@@ -1887,7 +1888,15 @@ static int bb_physics_impulse(blk_t *b)
     if (provider != NULL && provider->wake_up != NULL) {
         provider->wake_up(provider->user_data, handle); /* ensure_in_simulation */
     }
-    if (provider != NULL && provider->push != NULL) {
+    if (provider != NULL && referential == target && provider->push_core != NULL) {
+        eng_vector_t world_impulse = {(float)dir[0], (float)dir[1], (float)dir[2]}, core_impulse;
+        eng_entity_transform_vector(engine, entity_of(engine, target), &core_impulse,
+                                    &world_impulse, -1, true);
+        float core_position[3], core_push[3];
+        set3(core_position, position);
+        set3(core_push, core_impulse);
+        provider->push_core(provider->user_data, handle, core_position, core_push, push);
+    } else if (provider != NULL && provider->push != NULL) {
         provider->push(provider->user_data, handle, at, push);
     }
     IN_OFF(b, 0);

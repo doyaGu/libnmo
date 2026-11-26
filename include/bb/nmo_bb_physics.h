@@ -84,6 +84,7 @@ typedef struct nmo_engine_physics_constraint {
     float anchor2[3];               /* spring or two-anchor ball joint: world anchor on object2 */
     float axis[3];                  /* hinge: the rotation axis; slider: second - first point;
                                        force: the force */
+    bool anchor_is_core_space;      /* force only: anchor is already in the center-of-mass frame */
     bool limited;
     float lower, upper;             /* hinge: radians; slider: along the axis */
     float length, constant, damping, global_damping; /* spring */
@@ -119,6 +120,10 @@ typedef struct nmo_engine_physics_provider {
     void (*destroy_constraint)(void *user_data, void *handle);
     /* An impulse at a point (Physics Impulse) */
     void (*push)(void *user_data, void *object, const float position[3], const float impulse[3]);
+    /* The self-referential Physics Impulse path supplies the redundant center-of-mass-space
+     * point and impulse used by the original rigid-body API, plus the world-space impulse. */
+    void (*push_core)(void *user_data, void *object, const float position_core[3],
+                      const float impulse_core[3], const float impulse_world[3]);
     void (*wake_up)(void *user_data, void *object);
     void (*set_gravity)(void *user_data, const float gravity[3]);
     /* Set Physics Globals' Clean Physics World and Physics Reset: the environment made

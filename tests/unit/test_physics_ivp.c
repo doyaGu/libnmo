@@ -544,6 +544,46 @@ TEST(physics_ivp, recreating_a_body_does_not_restore_its_force)
     fixture_end(&f);
 }
 
+TEST(physics_ivp, a_self_referential_impulse_uses_the_shifted_core_space)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body = box(&f, "Body", 0, 0, 0, 0.5f, 0.5f, 0.5f);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t globals = fixture_block(&f, GUID_GLOBALS, "Zero gravity");
+    nmo_object_id_t physical = physicalize(&f, body, false, "Body");
+    nmo_object_id_t impulse = fixture_block(&f, GUID_IMPULSE, "Core impulse");
+    ASSERT_TRUE(globals != 0 && physical != 0 && impulse != 0);
+    fixture_input_value(&f, BLOCK_PIN(&f, globals, 0), (float[3]){0, 0, 0}, 3u * sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, physical, 7), 0);
+    fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)body);
+    fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)body);
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), (float[3]){1, 0, 0}, 3u * sizeof(float));
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 4), &(float){5.0f}, sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, impulse, 0), 1);
+    fixture_commit(&f, NULL);
+    const nmo_behavior_state_t *state = fixture_state(&f, physical);
+    nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0},
+                                                 3u * sizeof(float)));
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 30; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    }
+    float world[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, body, world));
+    ASSERT_TRUE(world[12] > 0.1f);
+    ASSERT_FLOAT_EQ(0.0f, world[1], 0.0001f);
+    ASSERT_FLOAT_EQ(0.0f, world[4], 0.0001f);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
 TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running)
 {
     engine_fixture_t f;
@@ -588,5 +628,6 @@ REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
 REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);
 REGISTER_TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies);
 REGISTER_TEST(physics_ivp, recreating_a_body_does_not_restore_its_force);
+REGISTER_TEST(physics_ivp, a_self_referential_impulse_uses_the_shifted_core_space);
 REGISTER_TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running);
 TEST_MAIN_END()

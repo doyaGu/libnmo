@@ -502,18 +502,20 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
                                                            ivp_controller_spring, &joint->spring);
     } else if (force) {
         /* PhysicsForceCall: the point in the core's space at its making */
-        float world[3];
-        ivp_transform_r_t object_m, core_m;
-        ivp_object_get_m_world_f_object_AT(a->object, &object_m);
-        ivp_vec3r_t w;
-        ivp_transform_point(&w, &object_m, &anchor);
-        for (int k = 0; k < 3; k++) {
-            world[k] = (float)w.k[k];
+        if (c->anchor_is_core_space) {
+            joint->position_cs = anchor;
+        } else {
+            float world[3];
+            ivp_transform_r_t object_m, core_m;
+            ivp_object_get_m_world_f_object_AT(a->object, &object_m);
+            ivp_vec3r_t w;
+            ivp_transform_point(&w, &object_m, &anchor);
+            for (int k = 0; k < 3; k++) world[k] = (float)w.k[k];
+            ivp_core_t *core = ivp_object_get_core(a->object);
+            ivp_core_calc_at_matrix(core, ivp_environment_get_time(p->env), &core_m);
+            ivp_vec3r_t ws = vec(world);
+            ivp_transform_inv_point(&joint->position_cs, &core_m, &ws);
         }
-        ivp_core_t *core = ivp_object_get_core(a->object);
-        ivp_core_calc_at_matrix(core, ivp_environment_get_time(p->env), &core_m);
-        ivp_vec3r_t ws = vec(world);
-        ivp_transform_inv_point(&joint->position_cs, &core_m, &ws);
         joint->force_ws = axis;
         joint->body = a;
         joint->controller = ivp_environment_create_core_controller(p->env, IVP_CP_ACTUATOR,
@@ -594,6 +596,19 @@ static void push(void *user_data, void *object, const float position[3], const f
         ivp_vec3r_t at = vec(position), by = vec(impulse);
         ivp_object_async_push_ws(body->object, &at, &by);
     }
+}
+
+static void push_core(void *user_data, void *object, const float position_core[3],
+                      const float impulse_core[3], const float impulse_world[3])
+{
+    ivp_body_t *body = (ivp_body_t *)object;
+    (void)user_data;
+    if (body == NULL || body->object == NULL) return;
+    ivp_core_t *core = ivp_object_get_core(body->object);
+    ivp_vec3f_t point = ivp_vec3f(position_core[0], position_core[1], position_core[2]);
+    ivp_vec3f_t local = ivp_vec3f(impulse_core[0], impulse_core[1], impulse_core[2]);
+    ivp_vec3f_t world = ivp_vec3f(impulse_world[0], impulse_world[1], impulse_world[2]);
+    ivp_core_async_push_core(core, &point, &local, &world);
 }
 
 static void wake_up(void *user_data, void *object)
@@ -896,6 +911,7 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .create_constraint = create_constraint,
         .destroy_constraint = destroy_constraint,
         .push = push,
+        .push_core = push_core,
         .wake_up = wake_up,
         .set_gravity = set_gravity,
         .simulate = simulate,
