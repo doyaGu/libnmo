@@ -212,10 +212,10 @@ typedef struct impulse_probe {
     nmo_physics_ivp_t adapter; /* First member, shared with the adapter's hooks. */
     double point[3];
     float linear_x, angular[3];
-    bool move_on_creation;
+    bool move_on_creation, suppress_publication;
     bool asleep_at_query, wake_queued_at_query;
     const impulse_query_reply_t *wide_reply, *narrow_reply;
-    unsigned wide_queries, narrow_queries, world_pushes;
+    unsigned wide_queries, narrow_queries, pose_reads, world_pushes;
 } impulse_probe_t;
 
 static nmo_status_t create_impulse_probe_body(void *data, const nmo_engine_physics_object_t *desc, void **handle)
@@ -290,7 +290,25 @@ static void observe_world_push_f32(void *data, void *handle, const float point[3
     observe_world_push(data, handle, wide, impulse);
 }
 
-static impulse_probe_t *install_world_impulse_probe(nmo_engine_t *engine, bool wide)
+static bool observe_core_pose(void *data, void *handle, nmo_engine_physics_core_pose_t *out)
+{
+    impulse_probe_t *probe = data;
+    probe->pose_reads++;
+    if (!read_core_pose(data, handle, out)) return false;
+    const ivp_body_t *body = handle;
+    probe->asleep_at_query = ivp_object_is_frozen(body->object);
+    probe->wake_queued_at_query = ivp_object_get_core(body->object)->is_in_wakeup_vec;
+    return true;
+}
+
+static void step_impulse_probe(void *data, nmo_engine_t *engine, float seconds)
+{
+    impulse_probe_t *probe = data;
+    if (probe->suppress_publication) ivp_environment_simulate_dtime(probe->adapter.env, seconds);
+    else simulate(data, engine, seconds);
+}
+
+static impulse_probe_t *install_world_impulse_probe(nmo_engine_t *engine, bool wide, bool with_pose)
 {
     impulse_probe_t *probe = calloc(1, sizeof(*probe));
     if (probe == NULL) return NULL;
@@ -298,15 +316,17 @@ static impulse_probe_t *install_world_impulse_probe(nmo_engine_t *engine, bool w
     const nmo_engine_physics_provider_t provider = {
         .user_data = probe, .create_object = create_impulse_probe_body, .destroy_object = destroy_object,
         .wake_up = wake_up, .push = wide ? NULL : observe_world_push_f32,
-        .simulate = simulate, .delete_surfaces = delete_surfaces,
+        .simulate = step_impulse_probe, .delete_surfaces = delete_surfaces,
     };
     const nmo_engine_physics_world_lifecycle_t lifecycle = {close_world, open_world};
     const nmo_engine_physics_provider_extensions_t extensions = {
-        .struct_size = wide ? sizeof(extensions)
+        .struct_size = with_pose ? sizeof(extensions) : wide
+            ? offsetof(nmo_engine_physics_provider_extensions_t, read_core_pose)
             : offsetof(nmo_engine_physics_provider_extensions_t, core_point_to_world_f64),
         .core_point_to_world = query_world_point_f32,
         .core_point_to_world_f64 = query_world_point,
         .push_world_f64 = observe_world_push,
+        .read_core_pose = observe_core_pose,
     };
     if (nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions) != NMO_OK) {
         free(probe);
@@ -346,7 +366,7 @@ TEST(physics_ivp_order, queried_world_points_preserve_small_lever_arms_at_large_
         const float body_pose[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 16777216.0f, 0, 1};
         ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, body_pose, false));
 
-        impulse_probe_t *probe = install_world_impulse_probe(f.engine, wide != 0);
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, wide != 0, false);
         ASSERT_NOT_NULL(probe);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -405,7 +425,7 @@ TEST(physics_ivp_order, wide_world_queries_match_native_impulses_on_rotated_shif
         engine_fixture_t f;
         const nmo_object_id_t done = fixture_rotated_shifted_ball(&f, cases[i].c, cases[i].s, cases[i].z);
         ASSERT_TRUE(done != 0);
-        impulse_probe_t *probe = install_world_impulse_probe(f.engine, true);
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, true, true);
         ASSERT_NOT_NULL(probe);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -414,6 +434,7 @@ TEST(physics_ivp_order, wide_world_queries_match_native_impulses_on_rotated_shif
         ASSERT_EQ(1u, runs(&f, done));
         ASSERT_EQ(1u, probe->wide_queries);
         ASSERT_EQ(0u, probe->narrow_queries);
+        ASSERT_EQ(0u, probe->pose_reads);
         ASSERT_EQ(1u, probe->world_pushes);
         ASSERT_FLOAT_EQ(5.0f, probe->linear_x, 0.0001f);
         for (int axis = 0; axis < 3; axis++) {
@@ -446,7 +467,7 @@ TEST(physics_ivp_order, failed_world_queries_fall_back_without_truncating_the_pu
         engine_fixture_t f;
         const nmo_object_id_t done = fixture_rotated_shifted_ball(&f, 0, 1, 0);
         ASSERT_TRUE(done != 0);
-        impulse_probe_t *probe = install_world_impulse_probe(f.engine, true);
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, true, cases[i].narrow == NULL);
         ASSERT_NOT_NULL(probe);
         probe->wide_reply = cases[i].wide;
         probe->narrow_reply = cases[i].narrow;
@@ -458,6 +479,7 @@ TEST(physics_ivp_order, failed_world_queries_fall_back_without_truncating_the_pu
         ASSERT_EQ(1u, runs(&f, done));
         ASSERT_EQ(1u, probe->wide_queries);
         ASSERT_EQ(1u, probe->narrow_queries);
+        ASSERT_EQ(0u, probe->pose_reads);
         ASSERT_EQ(1u, probe->world_pushes);
         const bool published_pose = cases[i].narrow != NULL;
         ASSERT_TRUE(probe->point[0] == 16777214.0);
@@ -508,7 +530,7 @@ TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_the_first
         ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, identity, false));
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0}, 3u * sizeof(float)));
 
-        impulse_probe_t *probe = install_world_impulse_probe(f.engine, true);
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, true, false);
         ASSERT_NOT_NULL(probe);
         const impulse_query_reply_t unavailable = {false, {0, 0, 0}};
         probe->wide_reply = probe->narrow_reply = &unavailable;
@@ -530,8 +552,9 @@ TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_the_first
 
 TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_revival)
 {
-    for (int mode = 0; mode < 4; mode++) {
+    for (int mode = 0; mode < 6; mode++) {
         const bool revived = (mode & 1) != 0;
+        const bool with_pose = mode >= 4;
         engine_fixture_t f;
         fixture_begin(&f);
         const nmo_object_id_t body = f.owner_id;
@@ -553,8 +576,10 @@ TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_reviva
         const float identity[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, identity, false));
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0}, 3u * sizeof(float)));
-        impulse_probe_t *probe = install_world_impulse_probe(f.engine, mode >= 2);
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, mode >= 2, with_pose);
         ASSERT_NOT_NULL(probe);
+        const impulse_query_reply_t unavailable = {false, {0, 0, 0}};
+        if (with_pose) probe->wide_reply = probe->narrow_reply = &unavailable;
         probe->move_on_creation = true;
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 135.0f));
@@ -562,6 +587,7 @@ TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_reviva
         ivp_object_t *physical = probe->adapter.bodies[0]->object;
         ASSERT_FALSE(ivp_object_is_frozen(physical));
         ASSERT_TRUE(ivp_object_disable_simulation(physical));
+        probe->suppress_publication = with_pose;
         for (int frame = 0; frame < 4; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
         ASSERT_TRUE(ivp_object_is_frozen(physical));
         if (revived) {
@@ -570,6 +596,11 @@ TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_reviva
         }
         ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, edited_pose, false));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(with_pose ? 1u : 0u, probe->pose_reads);
+        if (with_pose) {
+            ASSERT_EQ(1u, probe->wide_queries);
+            ASSERT_EQ(1u, probe->narrow_queries);
+        }
         ASSERT_EQ(!revived, probe->asleep_at_query);
         ASSERT_EQ(!revived, probe->wake_queued_at_query);
         /* NeMo2 stops interpolation at the last PSI when it freezes. */
@@ -620,7 +651,7 @@ TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_na
         fixture_link(&f, f.script_in, BLOCK_IN(&f, impulse, 0), 3);
         fixture_commit(&f, NULL);
 
-        impulse_probe_t *probe = install_world_impulse_probe(f.engine, wide != 0);
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, wide != 0, false);
         ASSERT_NOT_NULL(probe);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));

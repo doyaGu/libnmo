@@ -635,6 +635,22 @@ static void push(void *user_data, void *object, const float position[3], const f
     }
 }
 
+static bool read_core_pose(void *user_data, void *object, nmo_engine_physics_core_pose_t *out)
+{
+    nmo_physics_ivp_t *p = user_data;
+    const ivp_body_t *body = object;
+    if (body == NULL || body->object == NULL || p->env == NULL) return false;
+
+    ivp_transform_r_t core_pose;
+    ivp_core_calc_at_matrix(ivp_object_get_core(body->object),
+                            ivp_environment_get_time(p->env), &core_pose);
+    for (int i = 0; i < 3; i++) {
+        out->center_of_mass[i] = core_pose.pos.k[i];
+        for (int j = 0; j < 3; j++) out->axes[i][j] = core_pose.rot.rows[j].k[i];
+    }
+    return true;
+}
+
 static void push_core(void *user_data, void *object, const float position_core[3],
                       const float impulse_core[3], const float impulse_world[3])
 {
@@ -967,6 +983,7 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
     const nmo_engine_physics_world_lifecycle_t lifecycle = {close_world, open_world};
     const nmo_engine_physics_provider_extensions_t extensions = {
         .struct_size = sizeof(extensions), .push_core = push_core,
+        .read_core_pose = read_core_pose,
     };
     nmo_status_t status = nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions);
     if (status != NMO_OK) {

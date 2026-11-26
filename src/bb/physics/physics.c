@@ -264,6 +264,11 @@ nmo_status_t nmo_engine_replace_physics_provider_ex(
             next_extensions.core_point_to_world_f64 = extensions->core_point_to_world_f64;
             next_extensions.push_world_f64 = extensions->push_world_f64;
         }
+        const size_t with_core_pose = offsetof(nmo_engine_physics_provider_extensions_t, read_core_pose) +
+                                      sizeof(extensions->read_core_pose);
+        if (extensions->struct_size >= with_core_pose) {
+            next_extensions.read_core_pose = extensions->read_core_pose;
+        }
     }
     nmo_engine_physics_world_lifecycle_t hooks = {0};
     if (provider != NULL && lifecycle != NULL && lifecycle->open_world != NULL &&
@@ -1949,6 +1954,24 @@ static void known_core_point_world(const eng_matrix_t *pose, eng_vector_t point,
     world[2] = pose->m[3][2] + x * axes[0].z + y * axes[1].z + z * axes[2].z;
 }
 
+static void core_pose_point_world(const nmo_engine_physics_provider_t *provider,
+                                  const nmo_engine_physics_provider_extensions_t *ext, void *handle,
+                                  const float point[3], double at[3])
+{
+    nmo_engine_physics_core_pose_t pose = {
+        .center_of_mass = {NAN, NAN, NAN},
+        .axes = {{NAN, NAN, NAN}, {NAN, NAN, NAN}, {NAN, NAN, NAN}},
+    };
+    if (!ext->read_core_pose(provider->user_data, handle, &pose)) return;
+    double world[3];
+    for (int i = 0; i < 3; i++) {
+        world[i] = (point[0] * pose.axes[0][i] + point[1] * pose.axes[1][i] +
+                    point[2] * pose.axes[2][i]) + pose.center_of_mass[i];
+        if (!isfinite(world[i])) return;
+    }
+    memcpy(at, world, sizeof(world));
+}
+
 static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
                                void *handle, const eng_vector_t *core_point, double at[3],
                                const float impulse[3])
@@ -1958,22 +1981,26 @@ static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_pr
     if (provider->push == NULL && ext->push_world_f64 == NULL) return;
 
     if (core_point != NULL) {
-        bool resolved_wide = false;
+        bool resolved = false;
         float point[3];
         set3(point, *core_point);
         physics->provider_callbacks++;
         if (ext->push_world_f64 != NULL && ext->core_point_to_world_f64 != NULL) {
             double reported[3] = {NAN, NAN, NAN};
-            resolved_wide = ext->core_point_to_world_f64(provider->user_data, handle, point, reported) &&
-                            isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2]);
-            if (resolved_wide) memcpy(at, reported, sizeof(reported));
+            resolved = ext->core_point_to_world_f64(provider->user_data, handle, point, reported) &&
+                       isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2]);
+            if (resolved) memcpy(at, reported, sizeof(reported));
         }
-        if (!resolved_wide && !engine->shutdown_requested && ext->core_point_to_world != NULL) {
+        if (!resolved && !engine->shutdown_requested && ext->core_point_to_world != NULL) {
             float reported[3] = {NAN, NAN, NAN};
-            if (ext->core_point_to_world(provider->user_data, handle, point, reported) &&
-                isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2])) {
+            resolved = ext->core_point_to_world(provider->user_data, handle, point, reported) &&
+                       isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2]);
+            if (resolved) {
                 for (int i = 0; i < 3; i++) at[i] = reported[i];
             }
+        }
+        if (!resolved && !engine->shutdown_requested && ext->read_core_pose != NULL) {
+            core_pose_point_world(provider, ext, handle, point, at);
         }
         physics->provider_callbacks--;
         if (engine->shutdown_requested) return;

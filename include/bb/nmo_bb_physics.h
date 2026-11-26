@@ -144,6 +144,11 @@ typedef struct nmo_engine_physics_provider {
                                  const nmo_engine_physics_buoyancy_t *buoyancy);
 } nmo_engine_physics_provider_t;
 
+typedef struct nmo_engine_physics_core_pose {
+    double center_of_mass[3]; /* Core origin in world space. */
+    double axes[3][3];       /* World direction of each core-space unit axis. */
+} nmo_engine_physics_core_pose_t;
+
 /** Optional provider capabilities. Initialize struct_size to sizeof this
  * structure. The original provider table has a fixed binary layout. */
 typedef struct nmo_engine_physics_provider_extensions {
@@ -166,6 +171,11 @@ typedef struct nmo_engine_physics_provider_extensions {
                                     double position_world[3]);
     void (*push_world_f64)(void *user_data, void *object, const double position_world[3],
                            const float impulse[3]);
+    /* After the point queries fail, sample the current simulated core on the
+     * borrowed body handle, including while asleep or queued for revival.
+     * The engine uses the sample for this impulse only. Return false if a
+     * current pose is unavailable. This callback is read-only. */
+    bool (*read_core_pose)(void *user_data, void *object, nmo_engine_physics_core_pose_t *out);
 } nmo_engine_physics_provider_extensions_t;
 
 /** Optional paired hooks for providers that can close a world without reopening it.
