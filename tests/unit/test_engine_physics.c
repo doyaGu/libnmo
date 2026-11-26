@@ -716,6 +716,8 @@ TEST(engine_physics, shutdown_and_deletion_cancel_pending_constraints)
 typedef struct listening {
     double now;
     int listens, unlistens;
+    nmo_engine_t *engine;
+    nmo_object_id_t delete_on_clock;
 } listening_t;
 
 static void lis_listen(void *user_data, void *object, bool on)
@@ -731,7 +733,13 @@ static void lis_listen(void *user_data, void *object, bool on)
 
 static double lis_time(void *user_data)
 {
-    return ((listening_t *)user_data)->now;
+    listening_t *l = user_data;
+    if (l->delete_on_clock != 0) {
+        nmo_object_id_t id = l->delete_on_clock;
+        l->delete_on_clock = 0;
+        nmo_engine_destroy_object(l->engine, id);
+    }
+    return l->now;
 }
 
 static nmo_status_t lis_create(void *user_data, const nmo_engine_physics_object_t *object, void **out)
@@ -743,6 +751,7 @@ static nmo_status_t lis_create(void *user_data, const nmo_engine_physics_object_
 
 static void set_listening(engine_fixture_t *f, listening_t *l)
 {
+    l->engine = f->engine;
     nmo_engine_physics_provider_t provider = {
         .user_data = l, .create_object = lis_create, .listen = lis_listen, .time = lis_time};
     nmo_engine_set_physics_provider(f->engine, &provider);
@@ -794,6 +803,7 @@ TEST(engine_physics, coll_detection_reports_collisions)
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", ball, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize floor", floor, 0, 0) != 0);
     nmo_object_id_t detect = block_of(&f, GUID_COLL_DETECTION, "Detect", ball, 0, 0);
     nmo_object_id_t hit = fixture_block(&f, GUID_NOP, "Hit");
     ASSERT_TRUE(detect != 0 && hit != 0);
@@ -842,6 +852,58 @@ TEST(engine_physics, coll_detection_reports_collisions)
     fixture_end(&f);
 }
 
+TEST(engine_physics, collisions_ignore_a_retired_endpoint)
+{
+    for (int mode = 0; mode < 3; mode++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+        ASSERT_TRUE(a != 0 && b != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+        if (mode == 0) {
+            ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Unphysicalize B", b, 1, 2) != 0);
+        }
+        nmo_object_id_t detect = block_of(&f, GUID_COLL_DETECTION, "Detect", a, 0, 1);
+        nmo_object_id_t hit = fixture_block(&f, GUID_NOP, "Hit");
+        ASSERT_TRUE(detect != 0 && hit != 0);
+        fixture_link(&f, BLOCK_OUT(&f, detect, 0), BLOCK_IN(&f, hit, 0), 0);
+        input_float(&f, BLOCK_PIN(&f, detect, 1), 10.0f);
+        input_float(&f, BLOCK_PIN(&f, detect, 2), 0.0f);
+        fixture_commit(&f, NULL);
+        listening_t listener = {.now = 1.0};
+        set_listening(&f, &listener);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        nmo_engine_physics_collision_t event = collision(a, b, 3.0f);
+        nmo_engine_physics_collision(f.engine, &event);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, hit));
+        float last_speed = 0.0f;
+        read_value(&f, BLOCK_POUT(&f, detect, 1), &last_speed, sizeof(last_speed));
+        ASSERT_TRUE(last_speed > 0.0f && last_speed < 1.0f);
+        if (mode == 0) {
+            ASSERT_FALSE(nmo_engine_physics_object(f.engine, b, NULL));
+        } else {
+            listener.delete_on_clock = mode == 1 ? b : a;
+        }
+        listener.now = 2.0;
+        event.speed[1] = 20.0f;
+        nmo_engine_physics_collision(f.engine, &event);
+        ASSERT_EQ(0, listener.delete_on_clock);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, hit));
+        float speed = 0.0f;
+        read_value(&f, BLOCK_POUT(&f, detect, 1), &speed, sizeof(speed));
+        ASSERT_FLOAT_EQ(last_speed, speed, 0.0001f);
+        fixture_end(&f);
+    }
+}
+
 /* "BallNav deactivate" then "activate": Stop drops the listener, the next Create makes a new one */
 TEST(engine_physics, coll_detection_listens_again_after_stop)
 {
@@ -853,6 +915,7 @@ TEST(engine_physics, coll_detection_listens_again_after_stop)
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", ball, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize floor", floor, 0, 0) != 0);
     nmo_object_id_t detect = block_of(&f, GUID_COLL_DETECTION, "Detect", ball, 0, 0);
     nmo_object_id_t hit = fixture_block(&f, GUID_NOP, "Hit");
     ASSERT_TRUE(detect != 0 && hit != 0);
@@ -1977,6 +2040,7 @@ REGISTER_TEST(engine_physics, editing_ball_joint_settings_recreates_the_optional
 REGISTER_TEST(engine_physics, shutdown_and_deletion_cancel_pending_constraints);
 REGISTER_TEST(engine_physics, stop_cancels_pending_collision_and_contact_listeners);
 REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
+REGISTER_TEST(engine_physics, collisions_ignore_a_retired_endpoint);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
 REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_listener);

@@ -758,10 +758,16 @@ static int32_t attribute_named(const nmo_engine_t *engine, nmo_object_id_t objec
  * [0, 1], the normal from the object, and the point (its z left 0, as the
  * DLL leaves it).
  */
+static bool collision_objects_live(nmo_engine_t *engine, const nmo_engine_physics_collision_t *collision)
+{
+    return live_physics_object(engine, collision->object) >= 0 &&
+           live_physics_object(engine, collision->other) >= 0;
+}
+
 static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_collision_t *c)
 {
     eng_physics_t *physics = physics_of(engine);
-    if (physics == NULL || physics->resetting || c == NULL) {
+    if (physics == NULL || physics->resetting || c == NULL || !collision_objects_live(engine, c)) {
         return;
     }
     for (size_t i = 0; i < physics->listeners.count; i++) {
@@ -773,11 +779,15 @@ static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_coll
         blk_t *b = &block;
         int32_t other_id = attribute_named(engine, c->other, "Coll Detection ID", -1);
         bool use_id = get_local_int(b, 1, 0) != 0;
-        if ((use_id && other_id != l->collision_id) || physics_object_index(engine, c->object) < 0) {
+        if (use_id && other_id != l->collision_id) {
             continue;
         }
         double now = physics_now(engine);
-        if (engine->shutdown_requested) return;
+        /* The clock is a provider callback and can retire an endpoint or listener. */
+        if (engine->shutdown_requested || !collision_objects_live(engine, c) ||
+            i >= physics->listeners.count) return;
+        l = &physics->listeners.data[i];
+        if (!l->alive || l->entity != c->object) continue;
         if (now - l->last_time < l->sleep || nmo_engine_block_is_output_active(b, 0)) {
             continue;
         }
