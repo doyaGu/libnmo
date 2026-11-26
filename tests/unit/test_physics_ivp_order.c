@@ -49,6 +49,7 @@
 #define GUID_WAKE_UP NMO_GUID(0x38b851b5, 0x72ca74ac)
 #define GUID_DELETE_SURFACES NMO_GUID(0x53bf75aa, 0x770c7021)
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
+#define GUID_SET_POSITION NMO_GUID(0xe456e78a, 0x456789aa)
 
 static void *order_calloc(size_t count, size_t size);
 static void order_free(void *ptr);
@@ -471,6 +472,62 @@ TEST(physics_ivp_order, failed_world_queries_fall_back_without_truncating_the_pu
     }
 }
 
+TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_the_first_simulation)
+{
+    for (int with_wake = 0; with_wake <= 1; with_wake++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        const nmo_object_id_t body = f.owner_id;
+        const nmo_object_id_t physicalize = fixture_block(&f, GUID_PHYSICALIZE, "Physicalize asleep");
+        const nmo_object_id_t move = fixture_block(&f, GUID_SET_POSITION, "Move entity only");
+        const nmo_object_id_t impulse = self_impulse(&f, body, 0, 0);
+        const nmo_object_id_t done = fixture_block(&f, GUID_NOP, "Done");
+        ASSERT_TRUE(physicalize != 0 && move != 0 && impulse != 0 && done != 0);
+        fixture_input_int(&f, fixture_target(&f, physicalize), (int32_t)body);
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 5), 1);
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 7), 0);
+        fixture_input_int(&f, fixture_target(&f, move), (int32_t)body);
+        fixture_input_value(&f, BLOCK_PIN(&f, move, 0), (float[3]){0, 7, 0}, 3u * sizeof(float));
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, physicalize, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, physicalize, 0), BLOCK_IN(&f, move, 0), 0);
+        nmo_object_id_t upstream = BLOCK_OUT(&f, move, 0);
+        if (with_wake) {
+            const nmo_object_id_t wake = fixture_block(&f, GUID_WAKE_UP, "Queue wake");
+            ASSERT_TRUE(wake != 0);
+            fixture_input_int(&f, fixture_target(&f, wake), (int32_t)body);
+            fixture_link(&f, upstream, BLOCK_IN(&f, wake, 0), 0);
+            upstream = BLOCK_OUT(&f, wake, 0);
+        }
+        fixture_link(&f, upstream, BLOCK_IN(&f, impulse, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, impulse, 0), BLOCK_IN(&f, done, 0), 0);
+        const nmo_behavior_state_t *state = fixture_state(&f, physicalize);
+        ASSERT_NOT_NULL(state);
+        const nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
+        fixture_commit(&f, NULL);
+        const float identity[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, identity, false));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0}, 3u * sizeof(float)));
+
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, true);
+        ASSERT_NOT_NULL(probe);
+        const impulse_query_reply_t unavailable = {false, {0, 0, 0}};
+        probe->wide_reply = probe->narrow_reply = &unavailable;
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, done));
+        ASSERT_EQ(1u, probe->wide_queries);
+        ASSERT_EQ(1u, probe->narrow_queries);
+        ASSERT_EQ(1u, probe->world_pushes);
+        /* NeMo2 takes the original frame's pose. The scene edit reaches Y=7,
+           while the impulse point in the actual core is still at world Y=2. */
+        ASSERT_TRUE(probe->point[1] == 2.0);
+        ASSERT_FLOAT_EQ(5.0f, probe->linear_x, 0.0001f);
+        ASSERT_FLOAT_EQ(-12.5f, probe->angular[2], 0.0001f);
+        nmo_physics_ivp_detach(&probe->adapter);
+        fixture_end(&f);
+    }
+}
+
 TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_revival)
 {
     for (int mode = 0; mode < 4; mode++) {
@@ -592,6 +649,7 @@ REGISTER_TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_
 REGISTER_TEST(physics_ivp_order, queried_world_points_preserve_small_lever_arms_at_large_coordinates);
 REGISTER_TEST(physics_ivp_order, wide_world_queries_match_native_impulses_on_rotated_shifted_bodies);
 REGISTER_TEST(physics_ivp_order, failed_world_queries_fall_back_without_truncating_the_published_core_point);
+REGISTER_TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_the_first_simulation);
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_revival);
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_named_surface);
 TEST_MAIN_END()

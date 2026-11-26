@@ -1462,6 +1462,14 @@ static bool known_core_center(const eng_physics_object_t *object)
     return !object->desc.automatic_mass_center || object->desc.shape == NMO_ENGINE_PHYSICS_BALL;
 }
 
+static void remember_fallback_pose(eng_physics_object_t *object, const eng_matrix_t *pose,
+                                   uint64_t frame)
+{
+    object->fallback_pose = *pose;
+    object->fallback_pose_frame = frame;
+    object->has_fallback_pose = true;
+}
+
 static void remember_simulated_pose(void *user, nmo_object_id_t entity, const eng_matrix_t *matrix)
 {
     nmo_engine_t *engine = user;
@@ -1469,8 +1477,7 @@ static void remember_simulated_pose(void *user, nmo_object_id_t entity, const en
     if (index < 0) return;
     eng_physics_object_t *object = &physics_of(engine)->objects.data[index];
     if (!known_core_center(object)) return;
-    object->published_pose = *matrix;
-    object->pose_for_frame = engine->frame + 1u;
+    remember_fallback_pose(object, matrix, engine->frame + 1u);
 }
 
 /*
@@ -1654,6 +1661,13 @@ static int bb_physicalize(blk_t *b)
     desc.collision_group = object->group;
     object->desc = desc;
     if (provider != NULL && provider->create_object != NULL) {
+        const nmo_engine_physics_provider_extensions_t *ext = &physics_of(engine)->extensions;
+        if (desc.start_frozen && ext->push_world_f64 != NULL && ext->push_core == NULL &&
+            known_core_center(object)) {
+            /* Physicalize samples the entity before any subsequent scene edits.
+             * WakeUp only queues a revival before this frame's simulation. */
+            remember_fallback_pose(object, &engine->entities.data[entity].world, engine->frame);
+        }
         nmo_status_t status = provider->create_object(provider->user_data, &object->desc, &object->handle);
         if (status != NMO_OK) {
             if (object->handle != NULL && provider->destroy_object != NULL) {
@@ -2038,10 +2052,10 @@ static int bb_physics_impulse(blk_t *b)
     if (self && extensions->push_core == NULL && known_core_center(object)) {
         int32_t entity = entity_of(engine, target);
         if (entity >= 0) {
-            /* A pose written by the previous simulate call outranks later
-             * scene edits. A missing publication may hide a simulation step. */
-            const bool fresh = object->pose_for_frame != 0 && object->pose_for_frame == engine->frame;
-            const eng_matrix_t *pose = fresh ? &object->published_pose : &engine->entities.data[entity].world;
+            /* A creation pose or current publication outranks scene edits.
+             * A missing publication after a step may hide movement. */
+            const bool fresh = object->has_fallback_pose && object->fallback_pose_frame == engine->frame;
+            const eng_matrix_t *pose = fresh ? &object->fallback_pose : &engine->entities.data[entity].world;
             known_core_point_world(pose, inputs.position, object->desc.shift_mass_center, at);
         }
     }
