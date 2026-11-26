@@ -106,7 +106,7 @@ static void eng_physics_init(nmo_engine_t *engine)
     physics->gravity[0] = 0.0f;
     physics->gravity[1] = -9.81f;
     physics->gravity[2] = 0.0f;
-    physics->time_factor = 0.001; /* ms to s */
+    physics->time_factor = 0.001f; /* ms to s */
 }
 
 static void eng_free_physics(nmo_engine_t *engine)
@@ -396,6 +396,7 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
     }
     memset(record, 0, sizeof(*record));
     record->desc = c;
+    record->node = node;
     record->alive = true;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->create_constraint != NULL) {
@@ -436,25 +437,23 @@ static bool call_wake_up(nmo_engine_t *engine, int32_t node)
     return true;
 }
 
-/*
- * PhysicsDeleteCollisionSurfacesCall::Call: the polygon shapes kept by
- * surface name dropped once nothing is physical ("Please dephysicalize all
- * objects before calling DeleteCollisionSurfaces!!!" until then).
- */
-static bool call_delete_surfaces(nmo_engine_t *engine)
+static void clear_collision_surfaces(eng_physics_t *physics, const nmo_engine_physics_provider_t *provider)
 {
-    eng_physics_t *physics = physics_of(engine);
-    if (physics->objects.count > 0) {
-        return false;
-    }
     for (size_t i = 0; i < physics->surfaces.count; i++) {
         free(physics->surfaces.data[i]);
     }
     physics->surfaces.count = 0;
-    const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->delete_surfaces != NULL) {
         provider->delete_surfaces(provider->user_data);
     }
+}
+
+/* PhysicsDeleteCollisionSurfacesCall: the named shapes can go when no body uses them. */
+static bool call_delete_surfaces(nmo_engine_t *engine)
+{
+    eng_physics_t *physics = physics_of(engine);
+    if (physics->objects.count > 0) return false;
+    clear_collision_surfaces(physics, provider_of(engine));
     return true;
 }
 
@@ -598,11 +597,12 @@ static int32_t attribute_named(const nmo_engine_t *engine, nmo_object_id_t objec
  */
 void nmo_engine_physics_collision(nmo_engine_t *engine, const nmo_engine_physics_collision_t *c)
 {
-    if (physics_of(engine) == NULL || c == NULL) {
+    eng_physics_t *physics = physics_of(engine);
+    if (physics == NULL || physics->resetting || c == NULL) {
         return;
     }
-    for (size_t i = 0; i < physics_of(engine)->listeners.count; i++) {
-        eng_physics_listener_t *l = &physics_of(engine)->listeners.data[i];
+    for (size_t i = 0; i < physics->listeners.count; i++) {
+        eng_physics_listener_t *l = &physics->listeners.data[i];
         if (!l->alive || l->entity != c->object) {
             continue;
         }
@@ -668,15 +668,16 @@ static void record_remove(nmo_engine_t *engine, size_t index)
 void nmo_engine_physics_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_object_id_t other,
                                 bool started)
 {
-    if (physics_of(engine) == NULL) {
+    eng_physics_t *physics = physics_of(engine);
+    if (physics == NULL || physics->resetting) {
         return;
     }
     int32_t id = attribute_named(engine, other, "Continuous Contact ID", 0) - 1;
     if (id < 0 || physics_object_index(engine, object) < 0) {
         return;
     }
-    for (size_t i = 0; i < physics_of(engine)->contacts.count; i++) {
-        eng_physics_contacts_t *c = &physics_of(engine)->contacts.data[i];
+    for (size_t i = 0; i < physics->contacts.count; i++) {
+        eng_physics_contacts_t *c = &physics->contacts.data[i];
         if (!c->alive || c->entity != object || id >= c->group_count) {
             continue;
         }
@@ -760,6 +761,17 @@ static void contacts_stop(nmo_engine_t *engine, int32_t index)
     }
 }
 
+/* PhysicsContactData's destructor ends each group that was still active. */
+static void end_contact_outputs(blk_t *b, eng_physics_contacts_t *contacts)
+{
+    for (int32_t g = 0; g < contacts->group_count; g++) {
+        if (contacts->groups[g].active) {
+            contacts->groups[g].active = false;
+            OUT_ON(b, 2 * g + 1);
+        }
+    }
+}
+
 /* The listeners and contacts of an object no longer physical, gone with its IVP object */
 static void physics_forget_listeners(nmo_engine_t *engine, nmo_object_id_t entity)
 {
@@ -829,31 +841,61 @@ static bool call_buoyancy(nmo_engine_t *engine, int32_t node)
     return true;
 }
 
-/*
- * CKIpionManager::Reset (PhysicsResetCall::Call): the environment destroyed
- * and made again (default gravity, the time factor back to 0.001), every
- * physical object forgotten and the kept calls with it. The collision
- * surfaces stay.
- */
+static void clear_world_slot(nmo_engine_t *engine, int32_t node, size_t index)
+{
+    eng_node_t *behavior = &engine->nodes.data[node];
+    if (behavior->state_size < sizeof(int32_t)) return;
+    int32_t *slot = behavior->state;
+    if (*slot == (int32_t)index + 1) *slot = 0;
+}
+
+/* CKIpionManager::Reset replaces the world and forgets all handles into it. */
 static void call_reset(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
+    if (physics->resetting) return;
     if (physics->active_call != NULL) {
         physics->reset_requested = true;
         return;
     }
+    physics->resetting = true;
     physics->reset_requested = false;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
+    clear_physics_calls(physics, 0);
+    for (size_t i = 0; i < physics->constraints.count; i++) {
+        clear_world_slot(engine, physics->constraints.data[i].node, i);
+    }
+    for (size_t i = 0; i < physics->listeners.count; i++) {
+        clear_world_slot(engine, physics->listeners.data[i].node, i);
+    }
+    if (provider != NULL && provider->listen != NULL) {
+        for (size_t i = 0; i < physics->objects.count; i++) {
+            const eng_physics_object_t *object = &physics->objects.data[i];
+            if (physics_listened(engine, object->desc.entity)) {
+                provider->listen(provider->user_data, object->handle, false);
+            }
+        }
+    }
+    for (size_t i = 0; i < physics->contacts.count; i++) {
+        eng_physics_contacts_t *contacts = &physics->contacts.data[i];
+        clear_world_slot(engine, contacts->node, i);
+        blk_t block = {engine, contacts->node};
+        if (contacts->alive && eng_find_object(engine, nmo_engine_block_id(&block)) != NULL) {
+            end_contact_outputs(&block, contacts);
+        }
+        free(contacts->groups);
+    }
+    physics->listeners.count = 0;
+    physics->contacts.count = 0;
+    physics->records.count = 0;
+    physics->group_output_count = 0;
     if (provider != NULL && provider->reset != NULL) {
         provider->reset(provider->user_data);
     }
     for (size_t i = 0; i < physics->constraints.count; i++) {
-        eng_physics_constraint_t *c = &physics->constraints.data[i];
-        if (c->alive && provider != NULL && provider->destroy_constraint != NULL) {
-            provider->destroy_constraint(provider->user_data, c->handle);
-        }
-        c->alive = false;
+        release_constraint(&physics->constraints.data[i], provider);
     }
+    physics->constraints.count = 0;
     for (size_t i = 0; i < physics->objects.count; i++) {
         eng_physics_object_t *object = &physics->objects.data[i];
         if (provider != NULL && provider->destroy_object != NULL) {
@@ -862,17 +904,15 @@ static void call_reset(nmo_engine_t *engine)
         physics_free_object(object);
     }
     physics->objects.count = 0;
-    clear_physics_calls(physics, 0);
-    for (size_t i = 0; i < physics->listeners.count; i++) {
-        physics->listeners.data[i].alive = false;
+    clear_collision_surfaces(physics, provider);
+    eng_physics_init(engine);
+    physics->time = 0.0;
+    physics->delta = 0.0;
+    physics->physics_delta = 0.0;
+    if (provider != NULL && provider->reset == NULL && provider->set_gravity != NULL) {
+        provider->set_gravity(provider->user_data, physics->gravity);
     }
-    for (size_t i = 0; i < physics->contacts.count; i++) {
-        contacts_stop(engine, (int32_t)i);
-    }
-    physics->time_factor = 0.001;
-    physics->gravity[0] = 0.0f;
-    physics->gravity[1] = -9.81f;
-    physics->gravity[2] = 0.0f;
+    physics->resetting = false;
 }
 
 static bool call_run(nmo_engine_t *engine, const eng_physics_call_t *call)
@@ -1294,9 +1334,7 @@ static int bb_get_profiler_values(blk_t *b)
 
 /*
  * Set Physics Globals: Set Values sets the gravity and the time factor;
- * Clean Physics World makes the environment again (its gravity the
- * default; CreateEnvironment's new call and contact managers drop the
- * kept calls and contact records). Out either way.
+ * Clean Physics World performs the same reset as Physics Reset. Out either way.
  */
 static int bb_set_physics_globals(blk_t *b)
 {
@@ -1316,14 +1354,7 @@ static int bb_set_physics_globals(blk_t *b)
     }
     if (nmo_engine_block_input_count(b) > 1 && IN_ACTIVE(b, 1)) {
         IN_OFF(b, 1);
-        physics->gravity[0] = 0.0f;
-        physics->gravity[1] = -9.81f;
-        physics->gravity[2] = 0.0f;
-        clear_physics_calls(physics, 0);
-        physics->records.count = 0;
-        if (provider != NULL && provider->reset != NULL) {
-            provider->reset(provider->user_data);
-        }
+        call_reset(b->engine);
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -1469,12 +1500,7 @@ static int bb_physics_continuous_contact(blk_t *b)
             eng_physics_contacts_t *c = &physics_of(b->engine)->contacts.data[*slot - 1];
             if (c->alive) {
                 contacts_stop(b->engine, *slot - 1);
-                for (int32_t g = 0; g < c->group_count; g++) {
-                    if (c->groups[g].active) {
-                        c->groups[g].active = false;
-                        OUT_ON(b, 2 * g + 1);
-                    }
-                }
+                end_contact_outputs(b, c);
                 if (physics_object_index(b->engine, c->entity) >= 0 &&
                     !physics_listened(b->engine, c->entity)) {
                     physics_listen(b->engine, c->entity, false);

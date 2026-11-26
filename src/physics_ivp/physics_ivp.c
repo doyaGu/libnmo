@@ -575,7 +575,14 @@ static void destroy_constraint(void *user_data, void *handle)
     if (joint->alive && p->env != NULL) {
         ivp_environment_remove_controller(p->env, joint->controller);
     }
-    joint->alive = false;
+    for (size_t i = 0; i < p->joint_count; i++) {
+        if (p->joints[i] == joint) {
+            memmove(&p->joints[i], &p->joints[i + 1], (p->joint_count - i - 1u) * sizeof(*p->joints));
+            p->joint_count--;
+            break;
+        }
+    }
+    free(joint);
 }
 
 /* async_push_object_ws */

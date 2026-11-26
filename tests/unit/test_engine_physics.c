@@ -70,6 +70,7 @@ typedef struct recorder {
     nmo_engine_t *engine;
     int objects, destroyed, constraints, constraints_destroyed, pushes, wakes, surfaces_deleted;
     int destroyed_before_last_create;
+    int listens, unlistens;
     nmo_engine_physics_constraint_t last_constraint;
     void *last_object1, *last_object2;
     float gravity[3], push_at[3], push[3];
@@ -150,6 +151,14 @@ static nmo_status_t rec_add_buoyancy(void *user_data, void *object,
 static void rec_reset(void *user_data)
 {
     ((recorder_t *)user_data)->resets++;
+}
+
+static void rec_listen(void *user_data, void *object, bool listen)
+{
+    recorder_t *recorder = user_data;
+    ASSERT_NOT_NULL(object);
+    if (listen) recorder->listens++;
+    else recorder->unlistens++;
 }
 
 static void rec_set_gravity(void *user_data, const float gravity[3])
@@ -985,6 +994,118 @@ TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical)
     fixture_end(&f);
 }
 
+TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinstallation)
+{
+    for (int clean_world = 0; clean_world <= 1; clean_world++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t a = place(&f, "A", 0, 0, 0);
+        nmo_object_id_t missing = place(&f, "No mesh", 0, 0, 0);
+        nmo_object_id_t late = place(&f, "Late", 0, 0, 0);
+        nmo_object_id_t mesh = small_mesh(&f);
+        ASSERT_TRUE(a != 0 && missing != 0 && late != 0 && mesh != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t globals = fixture_block(&f, GUID_GLOBALS, "Set Physics Globals");
+        nmo_object_id_t physicalize = block_of(&f, GUID_PHYSICALIZE, "Physicalize", a, 0, 0);
+        nmo_object_id_t bad_shape = block_of(&f, GUID_PHYSICALIZE, "Reuse without mesh", missing, 0, 3);
+        nmo_object_id_t force = block_of(&f, GUID_FORCE, "Force", a, 0, 1);
+        nmo_object_id_t listener = block_of(&f, GUID_COLL_DETECTION, "Listen", a, 0, 1);
+        ASSERT_TRUE(globals != 0 && physicalize != 0 && bad_shape != 0 && force != 0 && listener != 0);
+        ASSERT_TRUE(block_of(&f, GUID_FORCE, "Pending force", late, 0, 0) != 0);
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize late", late, 0, 4) != 0);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
+        input_vector(&f, BLOCK_PIN(&f, globals, 0), 0.0f, -20.0f, 0.0f);
+        input_float(&f, BLOCK_PIN(&f, globals, 1), 2.0f);
+        const char surface[] = "Shared";
+        fixture_input_value(&f, BLOCK_PIN(&f, physicalize, 10), surface, sizeof(surface));
+        fixture_input_value(&f, BLOCK_PIN(&f, bad_shape, 10), surface, sizeof(surface));
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 11), (int32_t)mesh);
+        nmo_object_id_t reset = clean_world ? globals : fixture_block(&f, GUID_RESET, "Physics Reset");
+        ASSERT_TRUE(reset != 0);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, reset, clean_world ? 1 : 0), 2);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, physicalize, 0), 4);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, force, 0), 5);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, listener, 0), 5);
+        fixture_commit(&f, NULL);
+        recorder_t recorder = {0};
+        const nmo_engine_physics_provider_t provider = {
+            .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+            .create_constraint = rec_create_constraint, .destroy_constraint = rec_destroy_constraint,
+            .set_gravity = rec_set_gravity, .reset = rec_reset, .simulate = rec_simulate,
+            .listen = rec_listen, .delete_surfaces = rec_delete_surfaces,
+        };
+        nmo_engine_set_physics_provider(f.engine, &provider);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1, recorder.constraints);
+        ASSERT_EQ(1, recorder.listens);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1, recorder.resets);
+        ASSERT_EQ(1, recorder.destroyed);
+        ASSERT_EQ(1, recorder.constraints_destroyed);
+        ASSERT_EQ(1, recorder.unlistens);
+        ASSERT_EQ(1, recorder.surfaces_deleted);
+        ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+        ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+        float gravity[3];
+        nmo_engine_physics_gravity(f.engine, gravity);
+        ASSERT_FLOAT_EQ(-9.81f, gravity[1], 0.00001f);
+        ASSERT_FLOAT_EQ(0.005f, recorder.steps[2], 0.00001f);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_FALSE(nmo_engine_physics_object(f.engine, missing, NULL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1, recorder.constraints); /* the pre-reset pending force stayed cancelled */
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_TRUE(nmo_engine_physics_object(f.engine, a, NULL));
+        ASSERT_EQ(2, recorder.constraints);
+        ASSERT_EQ(2, recorder.listens);
+        ASSERT_EQ(1, nmo_engine_physics_constraint_count(f.engine));
+        fixture_end(&f);
+    }
+}
+
+TEST(engine_physics, resetting_an_active_contact_emits_its_off_output)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", b, 1));
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", a, 0, 0);
+    nmo_object_id_t on = fixture_block(&f, GUID_NOP, "On");
+    nmo_object_id_t off = fixture_block(&f, GUID_NOP, "Off");
+    nmo_object_id_t reset = fixture_block(&f, GUID_RESET, "Reset");
+    ASSERT_TRUE(contact != 0 && on != 0 && off != 0 && reset != 0);
+    input_float(&f, BLOCK_PIN(&f, contact, 0), 0.0f);
+    fixture_link(&f, BLOCK_OUT(&f, contact, 0), BLOCK_IN(&f, on, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, contact, 1), BLOCK_IN(&f, off, 0), 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, reset, 0), 3);
+    fixture_commit(&f, NULL);
+    const nmo_behavior_state_t *behavior = fixture_state(&f, contact);
+    const int32_t groups = 5;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine,
+        nmo_behavior_ref_array_get_id(&behavior->local_parameters, 0), &groups, sizeof(groups)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    nmo_engine_physics_contact(f.engine, a, b, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, on));
+    ASSERT_EQ(0u, runs(&f, off));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, off));
+    fixture_end(&f);
+}
+
 TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
 {
     engine_fixture_t f;
@@ -1077,7 +1198,7 @@ TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
     float gravity[3];
     nmo_engine_physics_gravity(f.engine, gravity);
     ASSERT_FLOAT_EQ(-9.81f, gravity[1], 0.0001f);
-    ASSERT_FLOAT_EQ(0.0115625f, r.steps[2], 0.00001f); /* (20 + 3 * 8.75) / 4 * 0.001 */
+    ASSERT_FLOAT_EQ(0.005f, r.steps[2], 0.00001f); /* (20 + 3 * 0) / 4 * 0.001 */
     ASSERT_EQ(1, r.buoyancies);
     fixture_end(&f);
 }
@@ -1099,5 +1220,7 @@ REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
 REGISTER_TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical);
 REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it);
+REGISTER_TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinstallation);
+REGISTER_TEST(engine_physics, resetting_an_active_contact_emits_its_off_output);
 REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
 TEST_MAIN_END()

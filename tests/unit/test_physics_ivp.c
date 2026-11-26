@@ -49,20 +49,26 @@ static nmo_object_id_t box(engine_fixture_t *f, const char *name, float x, float
 }
 
 /* Physicalize `target` with its own mesh as its convex shape, kept as `surface` */
-static nmo_object_id_t physicalize(engine_fixture_t *f, nmo_object_id_t target, bool fixed,
-                                   const char *surface)
+static nmo_object_id_t physicalize_after(engine_fixture_t *f, nmo_object_id_t target, bool fixed,
+                                         const char *surface, uint32_t delay)
 {
     nmo_object_id_t block = fixture_block(f, GUID_PHYSICALIZE, "Physicalize");
     if (block == 0 || fixture_target(f, block) == 0) {
         return 0;
     }
     fixture_input_int(f, fixture_target(f, block), (int32_t)target);
-    fixture_link(f, f->script_in, BLOCK_IN(f, block, 0), 0);
+    fixture_link(f, f->script_in, BLOCK_IN(f, block, 0), delay);
     fixture_input_int(f, BLOCK_PIN(f, block, 0), fixed ? 1 : 0);
     fixture_input_value(f, BLOCK_PIN(f, block, 10), surface, strlen(surface) + 1u);
     const nmo_3dentity_state_t *entity = (const nmo_3dentity_state_t *)fixture_state(f, target);
     fixture_input_int(f, BLOCK_PIN(f, block, 11), (int32_t)nmo_ref_runtime_id(&entity->current_mesh));
     return block;
+}
+
+static nmo_object_id_t physicalize(engine_fixture_t *f, nmo_object_id_t target, bool fixed,
+                                   const char *surface)
+{
+    return physicalize_after(f, target, fixed, surface, 0);
 }
 
 static float position(engine_fixture_t *f, nmo_object_id_t id, int axis)
@@ -173,6 +179,40 @@ TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool)
     }
     ASSERT_FALSE(nmo_engine_physics_object(f.engine, crate, NULL));
     ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
+TEST(physics_ivp, a_reset_rebuilds_named_collision_shapes_from_new_geometry)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t old_floor = box(&f, "Thin floor", 0, 0, 0, 10, 0.5f, 10);
+    nmo_object_id_t new_floor = box(&f, "Thick floor", 0, 0, 0, 10, 2.0f, 10);
+    nmo_object_id_t crate = box(&f, "Crate", 0, 5, 0, 0.5f, 0.5f, 0.5f);
+    ASSERT_TRUE(old_floor != 0 && new_floor != 0 && crate != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, old_floor, true, "Floor surface") != 0);
+    nmo_object_id_t reset = fixture_block(&f, GUID_RESET, "Reset");
+    ASSERT_TRUE(reset != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, reset, 0), 1);
+    ASSERT_TRUE(physicalize_after(&f, new_floor, true, "Floor surface", 2) != 0);
+    ASSERT_TRUE(physicalize_after(&f, crate, false, "Crate surface", 2) != 0);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, old_floor, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+    for (int frame = 0; frame < 240; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    }
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, new_floor, NULL));
+    ASSERT_FLOAT_EQ(2.5f, position(&f, crate, 1), 0.05f);
     nmo_physics_ivp_detach(physics);
     fixture_end(&f);
 }
@@ -395,6 +435,7 @@ TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies)
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
+REGISTER_TEST(physics_ivp, a_reset_rebuilds_named_collision_shapes_from_new_geometry);
 REGISTER_TEST(physics_ivp, a_landing_is_heard_with_its_speed);
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);

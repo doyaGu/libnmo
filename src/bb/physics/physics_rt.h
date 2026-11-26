@@ -24,6 +24,7 @@ typedef struct eng_physics_object {
 typedef struct eng_physics_constraint {
     nmo_engine_physics_constraint_t desc;
     void *handle;
+    int32_t node;
     bool alive; /* not removed by Shutdown */
 } eng_physics_constraint_t;
 
@@ -79,6 +80,7 @@ typedef struct eng_physics {
     eng_physics_calls_t calls, call_batch;
     eng_physics_call_t *active_call; /* stack-owned during immediate calls */
     bool reset_requested;
+    bool resetting;
     ENG_VEC(char *) surfaces; /* the polygon shapes made, by name */
     ENG_VEC(eng_physics_listener_t) listeners;
     ENG_VEC(eng_physics_contacts_t) contacts;
