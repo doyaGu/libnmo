@@ -1048,7 +1048,7 @@ TEST(engine_physics, coll_detection_reports_collisions)
     fixture_end(&f);
 }
 
-TEST(engine_physics, collision_speed_threshold_uses_the_unrounded_vector_length)
+TEST(engine_physics, collision_speed_uses_distinct_threshold_and_output_precision)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
@@ -1077,6 +1077,14 @@ TEST(engine_physics, collision_speed_threshold_uses_the_unrounded_vector_length)
     nmo_engine_physics_collision(f.engine, &event);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, hit));
+
+    event.speed[1] = 1.0f;
+    nmo_engine_physics_collision(f.engine, &event);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, runs(&f, hit));
+    float speed = 0.0f;
+    read_value(&f, BLOCK_POUT(&f, detect, 1), &speed, sizeof(speed));
+    ASSERT_EQ(0x3e10d0c2u, float_bits(speed)); /* float(sqrt(2)) divided by Max Speed */
     fixture_end(&f);
 }
 
@@ -2532,7 +2540,7 @@ REGISTER_TEST(engine_physics, editing_ball_joint_settings_recreates_the_optional
 REGISTER_TEST(engine_physics, shutdown_and_deletion_cancel_pending_constraints);
 REGISTER_TEST(engine_physics, stop_cancels_pending_collision_and_contact_listeners);
 REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
-REGISTER_TEST(engine_physics, collision_speed_threshold_uses_the_unrounded_vector_length);
+REGISTER_TEST(engine_physics, collision_speed_uses_distinct_threshold_and_output_precision);
 REGISTER_TEST(engine_physics, collisions_ignore_a_retired_endpoint);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);

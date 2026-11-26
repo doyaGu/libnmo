@@ -853,11 +853,14 @@ static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_coll
             continue;
         }
         float scaled;
-        if (magnitude < 0.0001) {
-            scaled = 0.000099999997f;
-        } else if (l->max_speed < 0.000099999997f ||
-                   (scaled = (float)(magnitude / l->max_speed)) > 1.0f) {
+        if (magnitude < 0.0001f) {
+            scaled = 0.0001f;
+        } else if (l->max_speed < 0.0001f) {
             scaled = 1.0f;
+        } else {
+            /* The threshold uses the double length, the output division a float. */
+            scaled = (float)magnitude / l->max_speed;
+            if (scaled > 1.0f) scaled = 1.0f;
         }
         uint32_t other = c->other;
         float normal[3], position[3] = {c->point[0], c->point[1], c->point[2]};
