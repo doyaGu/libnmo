@@ -233,6 +233,18 @@ static void rec_simulate(void *user_data, nmo_engine_t *engine, float seconds)
     }
 }
 
+typedef struct profiler_clock {
+    uint64_t now;
+} profiler_clock_t;
+
+static bool read_profiler_clock(void *user, uint64_t *out_ns)
+{
+    profiler_clock_t *clock = user;
+    clock->now += 1000000u;
+    *out_ns = clock->now;
+    return true;
+}
+
 TEST(engine_physics, blocks_feed_the_provider)
 {
     engine_fixture_t f;
@@ -1394,7 +1406,59 @@ TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical)
     ASSERT_EQ(1, r.surfaces_deleted);
     ASSERT_EQ(1u, runs(&f, done));
     read_value(&f, BLOCK_POUT(&f, after, 0), &count, sizeof(count));
-    ASSERT_EQ(0, count);
+    ASSERT_EQ(2, count);
+    fixture_end(&f);
+}
+
+TEST(engine_physics, profiler_reports_and_resets_physics_calls)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0);
+    ASSERT_TRUE(a != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize again", a, 0, 1) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Unphysicalize", a, 1, 2) != 0);
+    nmo_object_id_t profiler = fixture_block(&f, GUID_PROFILER_VALUES, "Profiler");
+    nmo_object_id_t reset = fixture_block(&f, GUID_NOP, "Reset done");
+    ASSERT_TRUE(profiler != 0 && reset != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, profiler, 0), 3);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, profiler, 1), 4);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, profiler, 0), 5);
+    fixture_link(&f, BLOCK_OUT(&f, profiler, 1), BLOCK_IN(&f, reset, 0), 0);
+    fixture_commit(&f, NULL);
+    profiler_clock_t clock = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_monotonic_clock(f.engine, read_profiler_clock, &clock));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 4; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+
+    int32_t calls[3] = {0};
+    float times[2] = {0};
+    for (int i = 0; i < 3; i++) {
+        read_value(&f, BLOCK_POUT(&f, profiler, (size_t)i), &calls[i], sizeof(calls[i]));
+    }
+    for (int i = 0; i < 2; i++) {
+        read_value(&f, BLOCK_POUT(&f, profiler, (size_t)i + 3u), &times[i], sizeof(times[i]));
+    }
+    ASSERT_EQ(3, calls[0]);
+    ASSERT_EQ(2, calls[1]);
+    ASSERT_EQ(1, calls[2]);
+    ASSERT_FLOAT_EQ(1.0f, times[0], 0.0001f);
+    ASSERT_FLOAT_EQ(1.0f, times[1], 0.0001f);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, reset));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    for (int i = 0; i < 3; i++) {
+        read_value(&f, BLOCK_POUT(&f, profiler, (size_t)i), &calls[i], sizeof(calls[i]));
+        ASSERT_EQ(0, calls[i]);
+    }
+    for (int i = 0; i < 2; i++) {
+        read_value(&f, BLOCK_POUT(&f, profiler, (size_t)i + 3u), &times[i], sizeof(times[i]));
+        ASSERT_FLOAT_EQ(0.0f, times[i], 0.0f);
+    }
     fixture_end(&f);
 }
 
@@ -2242,6 +2306,7 @@ REGISTER_TEST(engine_physics, retiring_a_contact_during_a_report_ends_only_activ
 REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_listener);
 REGISTER_TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure);
 REGISTER_TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical);
+REGISTER_TEST(engine_physics, profiler_reports_and_resets_physics_calls);
 REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it);
 REGISTER_TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once);
 REGISTER_TEST(engine_physics, replacing_a_live_provider_retires_its_world_and_opens_an_empty_one);

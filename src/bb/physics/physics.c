@@ -173,6 +173,33 @@ static int32_t live_physics_object(const nmo_engine_t *engine, nmo_object_id_t e
     return index >= 0 && !physics_of(engine)->objects.data[index].retiring ? index : -1;
 }
 
+/* CKIpionManager::GetPhysicsObject(entity, logging) profiles every explicit
+ * lookup, including misses. Internal identity lookups use the unprofiled
+ * overload instead. VxTimeProfiler::Current reports milliseconds. */
+static int32_t profiled_physics_object(blk_t *b, nmo_object_id_t entity)
+{
+    eng_physics_t *physics = physics_of(b->engine);
+    uint64_t before = 0, after = 0;
+    bool timed = nmo_engine_block_monotonic_ns(b, &before);
+    physics->has_physics_calls++;
+    int32_t index = live_physics_object(b->engine, entity);
+    if (timed && nmo_engine_block_monotonic_ns(b, &after) && after >= before) {
+        float elapsed = (float)((double)(after - before) / 1000000.0);
+        physics->dephysicalize_time = elapsed;
+        if (elapsed > physics->has_physics_time) physics->has_physics_time = elapsed;
+    }
+    return index;
+}
+
+static void reset_physics_profiler(eng_physics_t *physics)
+{
+    physics->has_physics_calls = 0;
+    physics->physicalize_calls = 0;
+    physics->dephysicalize_calls = 0;
+    physics->has_physics_time = 0.0f;
+    physics->dephysicalize_time = 0.0f;
+}
+
 static bool physics_has_surface(const nmo_engine_t *engine, const char *name)
 {
     for (size_t i = 0; i < physics_of(engine)->surfaces.count; i++) {
@@ -456,8 +483,8 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
             c.upper = (float)(c.upper * 0.0174532925199433);
         }
     }
-    int32_t first = live_physics_object(engine, target);
-    int32_t second = force ? -1 : live_physics_object(engine, object2);
+    int32_t first = profiled_physics_object(b, target);
+    int32_t second = force || first < 0 ? -1 : profiled_physics_object(b, object2);
     if (first < 0 || (!force && second < 0)) {
         return false; /* until both are physical */
     }
@@ -547,7 +574,7 @@ static bool call_wake_up(nmo_engine_t *engine, int32_t node)
     if (target == 0) {
         return true;
     }
-    int32_t index = physics_object_index(engine, target);
+    int32_t index = profiled_physics_object(&block, target);
     if (index < 0) {
         return false;
     }
@@ -669,7 +696,7 @@ static bool call_coll_detection(nmo_engine_t *engine, eng_physics_call_t *call)
     float min_speed = get_in_float(b, 0, 0.3f), max_speed = get_in_float(b, 1, 0.3f);
     float sleep = get_in_float(b, 2, 0.5f);
     int32_t collision_id = get_in_int(b, 3, 1);
-    if (live_physics_object(engine, target) < 0) {
+    if (profiled_physics_object(b, target) < 0) {
         return false;
     }
     bool listened = physics_listened(engine, target);
@@ -698,7 +725,7 @@ static bool call_continuous_contact(nmo_engine_t *engine, int32_t node)
         return true;
     }
     float delay_start = get_in_float(b, 0, 0.1f), delay_end = get_in_float(b, 1, 0.1f);
-    if (live_physics_object(engine, target) < 0) {
+    if (profiled_physics_object(b, target) < 0) {
         return true;
     }
     for (size_t i = 0; i < physics_of(engine)->contacts.count; i++) {
@@ -766,7 +793,7 @@ static bool collision_objects_live(nmo_engine_t *engine, const nmo_engine_physic
 static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_collision_t *c)
 {
     eng_physics_t *physics = physics_of(engine);
-    if (physics == NULL || physics->resetting || c == NULL || !collision_objects_live(engine, c)) {
+    if (physics == NULL || physics->resetting || c == NULL || live_physics_object(engine, c->object) < 0) {
         return;
     }
     for (size_t i = 0; i < physics->listeners.count; i++) {
@@ -781,6 +808,7 @@ static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_coll
         if (use_id && other_id != l->collision_id) {
             continue;
         }
+        if (profiled_physics_object(b, c->other) < 0) continue;
         double now = physics_now(engine);
         /* The clock is a provider callback and can retire an endpoint or listener. */
         if (engine->shutdown_requested || !collision_objects_live(engine, c) ||
@@ -858,14 +886,15 @@ static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_obj
         return;
     }
     int32_t id = attribute_named(engine, other, "Continuous Contact ID", 0) - 1;
-    if (id < 0 || physics_object_index(engine, object) < 0) {
-        return;
-    }
+    if (id < 0) return;
     for (size_t i = 0; i < physics->contacts.count; i++) {
         eng_physics_contacts_t *c = &physics->contacts.data[i];
-        if (!c->alive || c->entity != object || id >= c->group_count) {
+        if (!c->alive || c->entity != object) {
             continue;
         }
+        blk_t block = {engine, c->node};
+        if (profiled_physics_object(&block, object) < 0) return;
+        if (id >= c->group_count) return;
         eng_contact_group_t *g = &c->groups[id];
         double now = physics_now(engine);
         /* Reading the provider clock may synchronously remove the listened
@@ -897,7 +926,6 @@ static void report_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_obj
             } else if (c->delay_start < now - record->time) {
                 record_remove(engine, r);
                 g->active = true;
-                blk_t block = {engine, c->node};
                 OUT_ON(&block, 2 * id);
                 resumed = true;
             } else {
@@ -1075,7 +1103,7 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     buoyancy.viscosity = get_in_float(b, 9, 0.01f);
     buoyancy.torque_factor = get_in_float(b, 10, 0.0f);
     buoyancy.suction_factor = get_in_float(b, 11, 0.1f);
-    int32_t index = live_physics_object(engine, target);
+    int32_t index = profiled_physics_object(b, target);
     if (index < 0) {
         return false;
     }
@@ -1410,14 +1438,17 @@ static int bb_physicalize(blk_t *b)
     if (entity < 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    int32_t existing = physics_object_index(engine, target);
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (!IN_ACTIVE(b, 0)) {
+        physics_of(engine)->dephysicalize_calls++;
+        (void)profiled_physics_object(b, target);
         IN_OFF(b, 1);
         retire_physical_object(engine, physics_of(engine), target);
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }
+    physics_of(engine)->physicalize_calls++;
+    int32_t existing = profiled_physics_object(b, target);
     IN_OFF(b, 0);
     if (existing >= 0) {
         OUT_ON(b, 0);
@@ -1730,20 +1761,27 @@ static int bb_delete_collision_surfaces(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/*
- * Get Profiler Values: Start puts the number of physical objects in
- * HasPhysicsCalls (Out); Reset clears the manager's profiling counters,
- * which the engine does not keep (ResetOut).
- */
+/* Get Profiler Values: the explicit physics lookups, Physicalize and
+ * Unphysicalize calls, and the last/maximum lookup time in milliseconds. */
 static int bb_get_profiler_values(blk_t *b)
 {
+    eng_physics_t *physics = physics_of(b->engine);
     if (IN_ACTIVE(b, 1)) {
+        reset_physics_profiler(physics);
         IN_OFF(b, 1);
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    int32_t count = (int32_t)physics_of(b->engine)->objects.count;
-    nmo_engine_block_set_output_value(b, 0, &count, sizeof(count));
+    nmo_engine_block_set_output_value(b, 0, &physics->has_physics_calls,
+                                      sizeof(physics->has_physics_calls));
+    nmo_engine_block_set_output_value(b, 1, &physics->physicalize_calls,
+                                      sizeof(physics->physicalize_calls));
+    nmo_engine_block_set_output_value(b, 2, &physics->dephysicalize_calls,
+                                      sizeof(physics->dephysicalize_calls));
+    nmo_engine_block_set_output_value(b, 3, &physics->has_physics_time,
+                                      sizeof(physics->has_physics_time));
+    nmo_engine_block_set_output_value(b, 4, &physics->dephysicalize_time,
+                                      sizeof(physics->dephysicalize_time));
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -1801,7 +1839,7 @@ static int bb_physics_impulse(blk_t *b)
     if (constant) {
         impulse = (float)(impulse * physics_of(engine)->physics_delta);
     }
-    int32_t index = physics_object_index(engine, target);
+    int32_t index = profiled_physics_object(b, target);
     if (index < 0 || physics_of(engine)->objects.data[index].desc.fixed) {
         return NMO_ENGINE_BR_OK;
     }
@@ -1867,6 +1905,7 @@ static int bb_physics_coll_detection(blk_t *b)
             if (nmo_engine_block_target(b) == 0) {
                 return NMO_ENGINE_BR_OWNERERROR;
             }
+            (void)profiled_physics_object(b, nmo_engine_block_target(b));
             physics_call(b, CALL_COLL_DETECTION);
         }
         IN_OFF(b, 0);

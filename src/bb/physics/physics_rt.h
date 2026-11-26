@@ -112,6 +112,11 @@ typedef struct eng_physics {
     double time_factor;   /* m_PhysicsTimeFactor: the step per ms of frame */
     double delta;         /* m_DeltaTime: the frame time, smoothed */
     double physics_delta; /* m_PhysicsDeltaTime: the last step */
+    int32_t has_physics_calls;
+    int32_t physicalize_calls;
+    int32_t dephysicalize_calls;
+    float has_physics_time;
+    float dephysicalize_time;
 } eng_physics_t;
 
 #endif /* NMO_BB_PHYSICS_RT_H */
