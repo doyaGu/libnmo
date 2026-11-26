@@ -598,8 +598,10 @@ TEST(engine_physics, impulse_dispatches_world_points_and_transforms_explicit_cor
         ASSERT_TRUE(body != 0 && reference != 0);
         nmo_3dentity_state_t *entity = fixture_state(&f, body);
         ASSERT_NOT_NULL(entity);
-        entity->world_matrix[0] = -2.0f;
-        entity->world_matrix[5] = -3.0f;
+        /* NeMo2's quarter-turn probe with scale applied to the published entity. */
+        entity->world_matrix[0] = entity->world_matrix[5] = 0.0f;
+        entity->world_matrix[1] = 2.0f;
+        entity->world_matrix[4] = -3.0f;
         f.script_id = fixture_add_script(&f, "Script", &f.script_in);
         fixture_begin_edit(&f);
         nmo_object_id_t physicalize = block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0);
@@ -614,13 +616,13 @@ TEST(engine_physics, impulse_dispatches_world_points_and_transforms_explicit_cor
         fixture_input_int(&f, BLOCK_PIN(&f, external, 1), (int32_t)reference);
         const nmo_object_id_t impulses[] = {relative, external};
         for (size_t i = 0; i < 2; i++) {
-            input_vector(&f, BLOCK_PIN(&f, impulses[i], 0), 0, 1, 0);
-            input_vector(&f, BLOCK_PIN(&f, impulses[i], 2), 0, 1, 0);
+            input_vector(&f, BLOCK_PIN(&f, impulses[i], 0), 1, 0, 0);
+            input_vector(&f, BLOCK_PIN(&f, impulses[i], 2), 1, 0, 0);
             fixture_input_int(&f, BLOCK_PIN(&f, impulses[i], 3), (int32_t)body);
             input_float(&f, BLOCK_PIN(&f, impulses[i], 4), 5.0f);
         }
         fixture_commit(&f, NULL);
-        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){1, 0, 0},
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0},
                                                      3u * sizeof(float)));
         recorder_t recorder = {0};
         const nmo_engine_physics_provider_t provider = {
@@ -637,28 +639,28 @@ TEST(engine_physics, impulse_dispatches_world_points_and_transforms_explicit_cor
         nmo_engine_physics_object_t object;
         ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, &object));
         ASSERT_FALSE(object.automatic_mass_center);
-        ASSERT_FLOAT_EQ(1.0f, object.shift_mass_center[0], 0.0f);
+        ASSERT_FLOAT_EQ(1.0f, object.shift_mass_center[1], 0.0f);
 
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
         ASSERT_EQ(1, recorder.wakes);
         ASSERT_EQ(with_core, recorder.core_pushes);
         ASSERT_EQ(1 - with_core, recorder.pushes);
         if (with_core) {
-            ASSERT_FLOAT_EQ(0.0f, recorder.core_push_at[0], 0.0f);
-            ASSERT_FLOAT_EQ(1.0f, recorder.core_push_at[1], 0.0f);
-            ASSERT_FLOAT_EQ(-5.0f, recorder.core_push_world[1], 0.0f);
+            ASSERT_FLOAT_EQ(1.0f, recorder.core_push_at[0], 0.0f);
+            ASSERT_FLOAT_EQ(0.0f, recorder.core_push_at[1], 0.0f);
+            ASSERT_FLOAT_EQ(5.0f, recorder.core_push_world[1], 0.0f);
         } else {
             ASSERT_FLOAT_EQ(2.0f, recorder.push_at[0], 0.0f);
-            ASSERT_FLOAT_EQ(3.0f, recorder.push_at[1], 0.0f);
-            ASSERT_FLOAT_EQ(-5.0f, recorder.push[1], 0.0f);
+            ASSERT_FLOAT_EQ(5.0f, recorder.push_at[1], 0.0f);
+            ASSERT_FLOAT_EQ(5.0f, recorder.push[1], 0.0f);
         }
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
         ASSERT_EQ(2, recorder.wakes);
         ASSERT_EQ(with_core, recorder.core_pushes);
         ASSERT_EQ(2 - with_core, recorder.pushes);
-        ASSERT_FLOAT_EQ(20.0f, recorder.push_at[0], 0.0f);
-        ASSERT_FLOAT_EQ(31.0f, recorder.push_at[1], 0.0f);
-        ASSERT_FLOAT_EQ(-5.0f, recorder.push[1], 0.0f);
+        ASSERT_FLOAT_EQ(21.0f, recorder.push_at[0], 0.0f);
+        ASSERT_FLOAT_EQ(30.0f, recorder.push_at[1], 0.0f);
+        ASSERT_FLOAT_EQ(5.0f, recorder.push[1], 0.0f);
         fixture_end(&f);
     }
 }
