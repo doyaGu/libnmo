@@ -535,9 +535,18 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
             if (c->limited) {
                 ivp_constraint_template_limit_axis(&t, 2, c->lower, c->upper);
             }
+        } else if (c->kind == NMO_ENGINE_PHYSICS_BALL_JOINT_TWO_ANCHORS) {
+            ivp_transform_r_t reference;
+            ivp_object_get_m_world_f_object_AT(a->object, &reference);
+            ivp_vec3r_t anchor_os, delta_os;
+            ivp_vec3r_t delta = ivp_vec3r(c->anchor2[0] - c->anchor[0],
+                                         c->anchor2[1] - c->anchor[1],
+                                         c->anchor2[2] - c->anchor[2]);
+            ivp_transform_inv_point(&anchor_os, &reference, &anchor);
+            ivp_transform_inv_dir(&delta_os, &reference, &delta);
+            ivp_constraint_template_set_ballsocket_tense_Ros(&t, a->object, &anchor_os, b->object, &delta_os);
         } else {
-            ivp_constraint_template_set_constraint_ws(&t, a->object, &anchor, NULL, 3u, 0u,
-                                                      b->object, NULL);
+            ivp_constraint_template_set_ballsocket_ws(&t, a->object, &anchor, b->object);
         }
         ivp_constraint_init_from_template(&joint->constraint, &t);
         joint->controller = ivp_environment_add_controller(p->env, IVP_CP_CONSTRAINTS,

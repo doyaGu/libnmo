@@ -4,9 +4,12 @@
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_ref.h"
+#include "type/nmo_object_guids.h"
 #include "type/nmo_type_guids.h"
 
 #define GUID_PHYSICALIZE NMO_GUID(0x7522370e, 0x37ec15ec)
+#define GUID_GLOBALS NMO_GUID(0x72af347c, 0x03da71e1)
+#define GUID_BALL_JOINT NMO_GUID(0x5e624f0a, 0x35160450)
 #define GUID_IMPULSE NMO_GUID(0x0c7e39bb, 0x16db20d5)
 #define GUID_BUOYANCY NMO_GUID(0x2c015f2b, 0x5b147512)
 #define GUID_RESET NMO_GUID(0x5714345e, 0x792262ae)
@@ -334,6 +337,61 @@ TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale)
     fixture_end(&f);
 }
 
+TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies)
+{
+    for (int32_t two_anchors = 0; two_anchors <= 1; two_anchors++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t reference = box(&f, "Fixed", 1, 0, 0, 0.1f, 0.1f, 0.1f);
+        nmo_object_id_t attached = box(&f, "Attached", 5, 1, 0, 0.1f, 0.1f, 0.1f);
+        ASSERT_TRUE(reference != 0 && attached != 0);
+        nmo_3dentity_state_t *state = fixture_state(&f, reference);
+        state->world_matrix[0] = state->world_matrix[5] = 0.0f;
+        state->world_matrix[1] = 1.0f;
+        state->world_matrix[4] = -1.0f;
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t globals = fixture_block(&f, GUID_GLOBALS, "Zero gravity");
+        ASSERT_TRUE(globals != 0);
+        const float zero[3] = {0};
+        fixture_input_value(&f, BLOCK_PIN(&f, globals, 0), zero, sizeof(zero));
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
+        ASSERT_TRUE(physicalize(&f, reference, true, "") != 0);
+        ASSERT_TRUE(physicalize(&f, attached, false, "") != 0);
+        nmo_object_id_t joint = fixture_block(&f, GUID_BALL_JOINT, "Ball Joint");
+        ASSERT_TRUE(joint != 0);
+        fixture_input_int(&f, fixture_target(&f, joint), (int32_t)reference);
+        fixture_input_int(&f, BLOCK_PIN(&f, joint, 0), (int32_t)attached);
+        const float anchor[3] = {1, 0, 0};
+        fixture_input_value(&f, BLOCK_PIN(&f, joint, 1), anchor, sizeof(anchor));
+        fixture_input_int(&f, BLOCK_PIN(&f, joint, 2), (int32_t)reference);
+        nmo_object_id_t point = 0, frame = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, joint, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                       CKPGUID_VECTOR, "Position 2", &point));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, joint, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                       CKPGUID_3DENTITY, "Referential 2", &frame));
+        fixture_input_value(&f, point, zero, sizeof(zero));
+        fixture_input_int(&f, frame, (int32_t)attached);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, joint, 0), 1);
+        fixture_commit(&f, NULL);
+        const nmo_behavior_state_t *behavior = fixture_state(&f, joint);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine,
+            nmo_behavior_ref_array_get_id(&behavior->local_parameters, 1), &two_anchors, sizeof(two_anchors)));
+        nmo_physics_ivp_t *physics = NULL;
+        ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        for (int step = 0; step < 60; step++) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+        }
+        ASSERT_EQ(1, nmo_engine_physics_constraint_count(f.engine));
+        ASSERT_FLOAT_EQ(two_anchors ? 1.0f : 5.0f, position(&f, attached, 0), 0.1f);
+        ASSERT_FLOAT_EQ(1.0f, position(&f, attached, 1), 0.1f);
+        ASSERT_FLOAT_EQ(0.0f, position(&f, attached, 2), 0.1f);
+        nmo_physics_ivp_detach(physics);
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
@@ -341,4 +399,5 @@ REGISTER_TEST(physics_ivp, a_landing_is_heard_with_its_speed);
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
 REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);
+REGISTER_TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies);
 TEST_MAIN_END()

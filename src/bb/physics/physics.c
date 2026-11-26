@@ -367,9 +367,14 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
         c.damping = get_in_float(b, 7, 0.1f);
         c.global_damping = get_in_float(b, 8, 0.1f);
     } else {
-        /* Ball Joint: at Position 1, in Referential 1's space */
+        /* Ball Joint: each position uses its own referential. */
         eng_vector_t p = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f);
         set3(c.anchor, to_world(engine, nmo_engine_block_get_input_object(b, 2), p));
+        if (get_local_int(b, 1, 0) != 0 && nmo_engine_block_input_parameter_count(b) >= 5) {
+            eng_vector_t p2 = get_in_vector(b, 3, 0.0f, 0.0f, 0.0f);
+            set3(c.anchor2, to_world(engine, nmo_engine_block_get_input_object(b, 4), p2));
+            c.kind = NMO_ENGINE_PHYSICS_BALL_JOINT_TWO_ANCHORS;
+        }
     }
     eng_physics_constraint_t *record = NULL;
     if (!ENG_VEC_PUSH(physics_of(engine)->constraints, record)) {

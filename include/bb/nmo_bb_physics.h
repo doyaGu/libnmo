@@ -71,16 +71,17 @@ typedef enum nmo_engine_physics_constraint_kind {
     NMO_ENGINE_PHYSICS_SLIDER = 1,
     NMO_ENGINE_PHYSICS_SPRING = 2,
     NMO_ENGINE_PHYSICS_BALL_JOINT = 3,
-    NMO_ENGINE_PHYSICS_FORCE = 4    /* SetPhysicsForce: a constant force on object1 alone */
+    NMO_ENGINE_PHYSICS_FORCE = 4,   /* SetPhysicsForce: a constant force on object1 alone */
+    NMO_ENGINE_PHYSICS_BALL_JOINT_TWO_ANCHORS = 5
 } nmo_engine_physics_constraint_kind_t;
 
 typedef struct nmo_engine_physics_constraint {
     nmo_engine_physics_constraint_kind_t kind;
     nmo_object_id_t object1;        /* the block's target */
     nmo_object_id_t object2;
-    float anchor[3];                /* hinge, slider, ball joint: the joint; spring: on object1;
+    float anchor[3];                /* hinge, slider, ball joint: world anchor; spring: on object1;
                                        force: where it pushes, in object1's own space */
-    float anchor2[3];               /* spring: on object2 */
+    float anchor2[3];               /* spring or two-anchor ball joint: world anchor on object2 */
     float axis[3];                  /* hinge: the rotation axis; slider: second - first point;
                                        force: the force */
     bool limited;
