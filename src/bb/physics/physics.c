@@ -75,19 +75,20 @@ static eng_physics_t *physics_of(const nmo_engine_t *engine)
     return (eng_physics_t *)eng_manager_state(engine, &physics_manager);
 }
 
-static bool matches_call(const eng_physics_call_t *call, nmo_object_id_t behavior, nmo_object_id_t entity)
+static void cancel_behavior_calls(eng_physics_call_t *call, nmo_object_id_t behavior)
 {
-    if (entity != 0) return call->object1 == entity || call->object2 == entity;
-    return behavior == 0 || call->behavior == behavior;
+    for (; call != NULL; call = call->next) {
+        if (behavior == 0 || call->behavior == behavior) call->cancelled = true;
+    }
 }
 
-static void discard_calls(eng_physics_calls_t *queue, nmo_object_id_t behavior, nmo_object_id_t entity)
+static void discard_cancelled_calls(eng_physics_calls_t *queue)
 {
     eng_physics_call_t **next = &queue->head;
     queue->tail = NULL;
     while (*next != NULL) {
         eng_physics_call_t *call = *next;
-        if (matches_call(call, behavior, entity)) {
+        if (call->cancelled) {
             *next = call->next;
             free(call);
         } else {
@@ -97,18 +98,19 @@ static void discard_calls(eng_physics_calls_t *queue, nmo_object_id_t behavior, 
     }
 }
 
-static void clear_matching_calls(eng_physics_t *physics, nmo_object_id_t behavior, nmo_object_id_t entity)
+static void discard_physics_calls(eng_physics_t *physics)
 {
-    for (eng_physics_call_t *call = physics->active_call; call != NULL; call = call->next) {
-        if (matches_call(call, behavior, entity)) call->cancelled = true;
-    }
-    discard_calls(&physics->calls, behavior, entity);
-    discard_calls(&physics->call_batch, behavior, entity);
+    if (physics->inspecting_calls != 0) return;
+    discard_cancelled_calls(&physics->calls);
+    discard_cancelled_calls(&physics->call_batch);
 }
 
 static void clear_physics_calls(eng_physics_t *physics, nmo_object_id_t behavior)
 {
-    clear_matching_calls(physics, behavior, 0);
+    cancel_behavior_calls(physics->active_call, behavior);
+    cancel_behavior_calls(physics->calls.head, behavior);
+    cancel_behavior_calls(physics->call_batch.head, behavior);
+    discard_physics_calls(physics);
 }
 
 static void physics_free_object(eng_physics_object_t *object)
@@ -276,6 +278,36 @@ void nmo_engine_physics_gravity(const nmo_engine_t *engine, float out[3])
 #define CALL_DELETE_SURFACES (-4)
 #define CALL_BUOYANCY (-5)
 
+static void cancel_waiting_calls_on(nmo_engine_t *engine, eng_physics_call_t *call,
+                                    nmo_object_id_t entity)
+{
+    for (; call != NULL; call = call->next) {
+        if (call->cancelled || call->kind == CALL_WAKE_UP || call->kind == CALL_DELETE_SURFACES ||
+            eng_find_object(engine, call->behavior) == NULL) continue;
+        blk_t block = {engine, call->node};
+        if (nmo_engine_block_target(&block) == entity ||
+            (!call->cancelled && call->kind >= 0 && call->kind != NMO_ENGINE_PHYSICS_FORCE &&
+             nmo_engine_block_get_input_object(&block, 0) == entity)) {
+            call->cancelled = true;
+        }
+    }
+}
+
+static void cancel_calls_on(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t entity)
+{
+    /* In-flight calls may still be using the original provider handles. Waiting
+     * calls instead follow the Behavior's current target and Object2. */
+    for (eng_physics_call_t *call = physics->active_call; call != NULL; call = call->next) {
+        if (call->object1 == entity || call->object2 == entity) call->cancelled = true;
+    }
+    /* Resolving a pin may run a parameter operation that cancels calls itself. */
+    physics->inspecting_calls++;
+    cancel_waiting_calls_on(engine, physics->calls.head, entity);
+    cancel_waiting_calls_on(engine, physics->call_batch.head, entity);
+    physics->inspecting_calls--;
+    discard_physics_calls(physics);
+}
+
 /* The constraint a constraint block made (its IVP_Handle local), +1; 0 for none */
 static int32_t *block_constraint(blk_t *b)
 {
@@ -284,7 +316,8 @@ static int32_t *block_constraint(blk_t *b)
 
 static bool physics_busy(const eng_physics_t *physics)
 {
-    return physics->active_call != NULL || physics->simulating || physics->releasing;
+    return physics->active_call != NULL || physics->simulating || physics->releasing ||
+           physics->inspecting_calls != 0;
 }
 
 static void release_constraint(eng_physics_constraint_t *record,
@@ -356,11 +389,11 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
     blk_t block = {engine, call->node};
     blk_t *b = &block;
     nmo_object_id_t target = nmo_engine_block_target(b);
+    call->object1 = target;
     bool force = kind == NMO_ENGINE_PHYSICS_FORCE;
     nmo_object_id_t object2 = force ? 0 : nmo_engine_block_get_input_object(b, 0);
-    call->object1 = target;
     call->object2 = object2;
-    if (target == 0 || (!force && object2 == 0)) {
+    if (call->cancelled || target == 0 || (!force && object2 == 0)) {
         return true;
     }
     nmo_engine_physics_constraint_t c = {.object1 = target, .object2 = object2, .kind = kind};
@@ -1013,7 +1046,7 @@ static void retire_physical_object(nmo_engine_t *engine, eng_physics_t *physics,
     if (index < 0 || physics->objects.data[index].retiring) return;
     physics->objects.data[index].retiring = true;
     physics->releases_pending = true;
-    clear_matching_calls(physics, 0, entity);
+    cancel_calls_on(engine, physics, entity);
     for (size_t i = 0; i < physics->constraints.count; i++) {
         eng_physics_constraint_t *record = &physics->constraints.data[i];
         if (record->alive && (record->desc.object1 == entity || record->desc.object2 == entity)) {
@@ -1199,6 +1232,7 @@ static bool finish_physics_mutations(nmo_engine_t *engine, eng_physics_t *physic
 static void eng_physics_post_process(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
+    if (physics_busy(physics)) return;
     if (finish_physics_mutations(engine, physics)) return;
     if (!physics->world_open) return;
     physics->delta = (engine->delta + physics->delta * 3.0) * 0.25;

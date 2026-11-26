@@ -89,6 +89,7 @@ typedef struct eng_physics {
     ENG_VEC(eng_physics_constraint_t) constraints;
     eng_physics_calls_t calls, call_batch;
     eng_physics_call_t *active_call; /* stack-owned during immediate calls */
+    unsigned inspecting_calls;
     eng_physics_world_reset_t reset_requested;
     bool resetting;
     bool simulating;

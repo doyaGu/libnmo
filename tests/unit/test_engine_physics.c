@@ -1253,6 +1253,49 @@ TEST(engine_physics, removing_a_body_retires_its_dependents)
     }
 }
 
+TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_removed)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t old = place(&f, "Old", 0, 0, 0), other = place(&f, "Other", 1, 0, 0);
+    nmo_object_id_t waiting = place(&f, "Waiting", 2, 0, 0);
+    ASSERT_TRUE(old != 0 && other != 0 && waiting != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize old", old, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize other", other, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Remove old", old, 1, 2) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Restore old", old, 0, 3) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize waiting", waiting, 0, 3) != 0);
+    nmo_object_id_t leaves = block_of(&f, GUID_BALL_JOINT, "Rebind away from old", old, 0, 0);
+    nmo_object_id_t joins = block_of(&f, GUID_SPRING, "Rebind to old", waiting, 0, 0);
+    ASSERT_TRUE(leaves != 0 && joins != 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, leaves, 0), (int32_t)waiting);
+    fixture_input_int(&f, BLOCK_PIN(&f, joins, 0), (int32_t)other);
+    nmo_object_id_t target_source = 0, object2_source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, fixture_target(&f, leaves),
+                                                                    &target_source));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, joins, 0),
+                                                                    &object2_source));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, target_source, &other, sizeof(other)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, object2_source, &old, sizeof(old)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, old, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, nmo_engine_physics_constraint_count(f.engine));
+    nmo_engine_physics_constraint_t joint;
+    ASSERT_TRUE(nmo_engine_physics_constraint(f.engine, 0, &joint));
+    ASSERT_EQ(NMO_ENGINE_PHYSICS_BALL_JOINT, joint.kind);
+    ASSERT_EQ(other, joint.object1);
+    ASSERT_EQ(waiting, joint.object2);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
 {
     engine_fixture_t f;
@@ -1440,5 +1483,6 @@ REGISTER_TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinst
 REGISTER_TEST(engine_physics, resetting_an_active_contact_emits_its_off_output);
 REGISTER_TEST(engine_physics, detaching_a_script_releases_its_constraints_and_listeners);
 REGISTER_TEST(engine_physics, removing_a_body_retires_its_dependents);
+REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_removed);
 REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
 TEST_MAIN_END()
