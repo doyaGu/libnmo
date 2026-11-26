@@ -48,10 +48,14 @@ static nmo_status_t create_body(void *data, const nmo_engine_physics_object_t *d
     if (fixture->surface == NULL) fixture->surface = malloc(1);
     if (fixture->surface == NULL) return NMO_ERR_NOMEM;
     nmo_status_t status = create_handle(fixture, out, &fixture->bodies);
-    if (status == NMO_OK && !desc->automatic_mass_center) {
-        /* The impulse test body's rigid pose is the identity. */
+    if (status == NMO_OK) {
+        /* The impulse fixture simulates with identity rotation. */
         provider_handle_t *body = *out;
-        memcpy(body->center, desc->shift_mass_center, sizeof(body->center));
+        if (desc->automatic_mass_center) {
+            body->center[1] = fixture->automatic_center_y;
+        } else {
+            memcpy(body->center, desc->shift_mass_center, sizeof(body->center));
+        }
     }
     return status;
 }
@@ -100,6 +104,16 @@ static void push_core(void *data, void *value, const float point[3],
     if (owned_handle(fixture, value) == NULL) return;
     fixture->core_pushes++;
     record_impulse(fixture, point, world, point[0] * local[1] - point[1] * local[0]);
+}
+
+static bool core_point_to_world(void *data, void *value, const float core[3], float world[3])
+{
+    physics_provider_fixture_t *fixture = data;
+    provider_handle_t *body = owned_handle(fixture, value);
+    if (body == NULL) return false;
+    fixture->core_point_queries++;
+    for (int i = 0; i < 3; i++) world[i] = core[i] + body->center[i];
+    return fixture->core_point_available;
 }
 
 static void listen_body(void *data, void *value, bool listen)
@@ -164,5 +178,6 @@ void nmo_test_init_physics_provider(physics_provider_fixture_t *fixture, nmo_eng
     *lifecycle = (nmo_engine_physics_world_lifecycle_t){close_world, open_world};
     *extensions = (nmo_engine_physics_provider_extensions_t){
         .struct_size = sizeof(*extensions), .push_core = push_core,
+        .core_point_to_world = core_point_to_world,
     };
 }

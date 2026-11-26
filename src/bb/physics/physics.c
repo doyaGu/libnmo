@@ -253,6 +253,11 @@ nmo_status_t nmo_engine_replace_physics_provider_ex(
         if (extensions->struct_size < prefix) return NMO_ERR_INVALID_ARGUMENT;
         next_extensions.struct_size = sizeof(next_extensions);
         next_extensions.push_core = extensions->push_core;
+        const size_t with_core_point = offsetof(nmo_engine_physics_provider_extensions_t, core_point_to_world) +
+                                       sizeof(extensions->core_point_to_world);
+        if (extensions->struct_size >= with_core_point) {
+            next_extensions.core_point_to_world = extensions->core_point_to_world;
+        }
     }
     nmo_engine_physics_world_lifecycle_t hooks = {0};
     if (provider != NULL && lifecycle != NULL && lifecycle->open_world != NULL &&
@@ -1970,6 +1975,7 @@ static int bb_physics_impulse(blk_t *b)
     void *handle = object->handle;
     if (provider != NULL && provider->wake_up != NULL) {
         provider->wake_up(provider->user_data, handle); /* ensure_in_simulation */
+        if (engine->shutdown_requested) return NMO_ENGINE_BR_OK;
     }
     if (provider != NULL && self && extensions->push_core != NULL) {
         eng_vector_t axes[3];
@@ -1981,6 +1987,18 @@ static int bb_physics_impulse(blk_t *b)
         }
         extensions->push_core(provider->user_data, handle, core_position, core_push, push);
     } else if (provider != NULL && provider->push != NULL) {
+        if (self && extensions->core_point_to_world != NULL) {
+            float core_point[3], reported[3] = {NAN, NAN, NAN};
+            set3(core_point, inputs.position);
+            physics->provider_callbacks++;
+            const bool resolved = extensions->core_point_to_world(provider->user_data, handle,
+                                                                  core_point, reported);
+            physics->provider_callbacks--;
+            if (engine->shutdown_requested) return NMO_ENGINE_BR_OK;
+            if (resolved && isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2])) {
+                memcpy(at, reported, sizeof(at));
+            }
+        }
         provider->push(provider->user_data, handle, at, push);
     }
     IN_OFF(b, 0);

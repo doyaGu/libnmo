@@ -153,6 +153,11 @@ typedef struct nmo_engine_physics_provider_extensions {
      * using their own rigid-body orientation. */
     void (*push_core)(void *user_data, void *object, const float position_core[3],
                       const float impulse_core[3], const float impulse_world[3]);
+    /* For world-only push, resolve a core-space point using the body's
+     * simulated pose and center of mass. Called after wake_up. This is a
+     * read-only query on a borrowed handle. False leaves the fallback in use. */
+    bool (*core_point_to_world)(void *user_data, void *object, const float position_core[3],
+                                float position_world[3]);
 } nmo_engine_physics_provider_extensions_t;
 
 /** Optional paired hooks for providers that can close a world without reopening it.
