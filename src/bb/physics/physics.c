@@ -1549,7 +1549,13 @@ static int cb_physics_coll_detection(blk_t *b, uint32_t message)
 
 static int cb_physics_continuous_contact(blk_t *b, uint32_t message)
 {
-    if (message != NMO_ENGINE_MSG_SETTINGSEDITED && !retire_physics_instance(b, message)) {
+    int32_t groups = 0;
+    if (message == NMO_ENGINE_MSG_SETTINGSEDITED) {
+        groups = get_local_int(b, 0, 0);
+        if (groups > INT32_MAX / 2 || !eng_block_reserve_io_deletions(b, true)) {
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+    } else if (!retire_physics_instance(b, message)) {
         return NMO_ENGINE_BR_OK;
     }
 
@@ -1560,21 +1566,17 @@ static int cb_physics_continuous_contact(blk_t *b, uint32_t message)
     clear_physics_calls(physics_of(b->engine), behavior);
     if (eng_find_object(b->engine, behavior) == NULL) return NMO_ENGINE_BR_OK;
 
-    int32_t groups = get_local_int(b, 0, 0);
-    if (groups > INT32_MAX / 2) return NMO_ENGINE_BR_GENERICERROR;
     /* DeleteOutput destroys the old IO objects and invalidates their links. */
-    for (int pos = nmo_engine_block_output_count(b) - 1; pos >= 0; pos--) {
-        eng_block_remove_io(b, true, (uint32_t)pos, true);
+    while (nmo_engine_block_output_count(b) > 0) {
+        eng_block_remove_io(b, true, 0, true);
     }
+    /* The native callback keeps every successful AddOutput and tries the rest. */
     for (int32_t group = 1; group <= groups; group++) {
         char name[32];
         snprintf(name, sizeof(name), "contact on %d", group);
-        if (!eng_block_append_io(b, true, name)) return NMO_ENGINE_BR_GENERICERROR;
+        (void)eng_block_append_io(b, true, name);
         snprintf(name, sizeof(name), "contact off %d", group);
-        if (!eng_block_append_io(b, true, name)) {
-            eng_block_remove_io(b, true, (uint32_t)nmo_engine_block_output_count(b) - 1u, true);
-            return NMO_ENGINE_BR_GENERICERROR;
-        }
+        (void)eng_block_append_io(b, true, name);
     }
     return NMO_ENGINE_BR_OK;
 }

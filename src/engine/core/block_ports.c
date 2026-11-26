@@ -31,25 +31,30 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
     eng_node_t *node = &engine->nodes.data[block->node];
     uint32_t *first = output ? &node->first_output : &node->first_input;
     uint32_t *count = output ? &node->output_count : &node->input_count;
+    /* Reserve the side tables before publishing an object into the repository. */
+    if (engine->ios.count > INT32_MAX ||
+        !eng_vec_reserve((void **)&engine->ios.data, &engine->ios.capacity,
+                         engine->ios.count + 1u, sizeof(*engine->ios.data)) ||
+        !eng_map_reserve(&engine->io_map, 1)) return false;
     uint32_t next = append_range(engine, *first, *count);
     if (next == UINT32_MAX) return false;
     nmo_object_id_t id = eng_create_runtime_object(engine, NMO_CID_BEHAVIORIO, name);
-    eng_io_t *io = NULL;
-    if (id == 0) return false;
-    if (!ENG_VEC_PUSH(engine->ios, io)) {
-        eng_destroy_object_now(engine, id);
+    if (id == 0) {
+        engine->indexes.count = next;
         return false;
     }
-    int32_t index = (int32_t)(engine->ios.count - 1u);
-    if (!eng_map_put(&engine->io_map, id, index)) {
-        engine->ios.count--;
-        eng_destroy_object_now(engine, id);
-        return false;
-    }
-    *io = (eng_io_t){.id = id, .node = block->node, .is_output = output};
+    int32_t index = (int32_t)engine->ios.count++;
+    engine->ios.data[index] = (eng_io_t){.id = id, .node = block->node, .is_output = output};
+    (void)eng_map_put(&engine->io_map, id, index); /* its slot was reserved above */
     engine->indexes.data[next + (*count)++] = index;
     *first = next;
     return true;
+}
+
+bool eng_block_reserve_io_deletions(nmo_engine_block_t *block, bool output)
+{
+    const eng_node_t *node = &block->engine->nodes.data[block->node];
+    return eng_map_reserve(&block->engine->destroyed, output ? node->output_count : node->input_count);
 }
 
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy)

@@ -1043,6 +1043,99 @@ TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_
     fixture_end(&f);
 }
 
+typedef struct port_edit_allocator {
+    nmo_allocator_t system;
+    int before_failure;
+    int failures;
+} port_edit_allocator_t;
+
+static void *allocate_contact_port(void *user, size_t size, size_t alignment)
+{
+    port_edit_allocator_t *heap = user;
+    if (heap->before_failure >= 0 && heap->before_failure-- == 0) {
+        heap->failures++;
+        return NULL;
+    }
+    return nmo_alloc(&heap->system, size, alignment);
+}
+
+static void free_contact_port(void *user, void *ptr)
+{
+    port_edit_allocator_t *heap = user;
+    nmo_free(&heap->system, ptr);
+}
+
+TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure)
+{
+    const char *names[] = {"contact on 1", "contact off 1", "contact on 2", "contact off 2"};
+    for (int fail = -1; fail < 4; fail++) {
+        port_edit_allocator_t heap = {.system = nmo_allocator_default(), .before_failure = -1};
+        const nmo_allocator_t allocator = {allocate_contact_port, free_contact_port, &heap};
+        engine_fixture_t f;
+        fixture_begin_document_with_allocator(&f, &allocator);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", f.owner_id, 0, 0) != 0);
+        nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", f.owner_id, 0, 0);
+        ASSERT_TRUE(contact != 0);
+        nmo_object_id_t old = BLOCK_OUT(&f, contact, 0);
+        ASSERT_TRUE(old != 0);
+        const nmo_behavior_state_t *state = fixture_state(&f, contact);
+        nmo_object_id_t setting = nmo_behavior_ref_array_get_id(&state->local_parameters, 0);
+        fixture_commit(&f, NULL);
+        listening_t listener = {0};
+        set_listening(&f, &listener);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1, listener.listens);
+        ASSERT_TRUE(eng_create_runtime_object(f.engine, NMO_CID_OBJECT, "Runtime object") != 0);
+        nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, contact)};
+        const int old_outputs = nmo_engine_block_output_count(&block);
+        const int32_t groups = 2;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, setting, &groups, sizeof(groups)));
+        if (fail >= 0) ASSERT_TRUE(eng_map_reserve(&f.engine->destroyed, (size_t)old_outputs));
+        const size_t old_indexes = f.engine->indexes.count;
+        heap.before_failure = fail < 0 ? 0 : fail;
+        int32_t result = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, contact, &result));
+        ASSERT_EQ(1, heap.failures);
+        if (fail < 0) {
+            ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, result);
+            ASSERT_EQ(NMO_CID_BEHAVIORIO, nmo_engine_object_class(f.engine, old));
+            ASSERT_EQ(old_outputs, nmo_engine_block_output_count(&block));
+            ASSERT_EQ(old_indexes, f.engine->indexes.count);
+            ASSERT_EQ(0, listener.unlistens);
+        } else {
+            ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+            ASSERT_EQ(0, nmo_engine_object_class(f.engine, old));
+            ASSERT_EQ(3, nmo_engine_block_output_count(&block));
+            ASSERT_EQ(old_indexes + 6u, f.engine->indexes.count);
+            ASSERT_EQ(1, listener.unlistens);
+            const int missing_port = fail < 3 ? 0 : 1;
+            int pos = 0;
+            for (int i = 0; i < 4; i++) {
+                nmo_object_id_t id = nmo_engine_object_named(f.engine, names[i], NMO_CID_BEHAVIORIO);
+                if (i == missing_port) {
+                    ASSERT_EQ(0, id);
+                } else {
+                    const eng_node_t *node = &f.engine->nodes.data[block.node];
+                    const eng_io_t *io = eng_node_io(f.engine, node, true, pos++);
+                    ASSERT_NOT_NULL(io);
+                    ASSERT_EQ(id, io->id);
+                }
+            }
+        }
+        heap.before_failure = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, contact, &result));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+        ASSERT_EQ(4, nmo_engine_block_output_count(&block));
+        for (int i = 0; i < 4; i++) {
+            ASSERT_TRUE(nmo_engine_object_named(f.engine, names[i], NMO_CID_BEHAVIORIO) != 0);
+        }
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical)
 {
     engine_fixture_t f;
@@ -1644,6 +1737,7 @@ REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
 REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_listener);
+REGISTER_TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure);
 REGISTER_TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical);
 REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it);
 REGISTER_TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once);
