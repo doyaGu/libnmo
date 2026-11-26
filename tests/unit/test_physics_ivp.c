@@ -4,6 +4,7 @@
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_ref.h"
+#include "type/nmo_type_guids.h"
 
 #define GUID_PHYSICALIZE NMO_GUID(0x7522370e, 0x37ec15ec)
 #define GUID_IMPULSE NMO_GUID(0x0c7e39bb, 0x16db20d5)
@@ -216,8 +217,91 @@ TEST(physics_ivp, a_landing_is_heard_with_its_speed)
     fixture_end(&f);
 }
 
+static void assert_offset_ball_collisions(int32_t ball_count)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t support = box(&f, "Support", 0, 0, 0, 0.1f, 0.1f, 0.1f);
+    nmo_object_id_t left = box(&f, "Left", -4, 4, 0, 0.2f, 0.2f, 0.2f);
+    nmo_object_id_t right = box(&f, "Right", 4, 4, 0, 0.2f, 0.2f, 0.2f);
+    ASSERT_TRUE(support != 0 && left != 0 && right != 0);
+    ((nmo_3dentity_state_t *)fixture_state(&f, support))->world_matrix[0] = 2.0f;
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t block = physicalize(&f, support, true, "Support");
+    ASSERT_TRUE(block != 0);
+    ASSERT_TRUE(physicalize(&f, left, false, "Boxes") != 0);
+    ASSERT_TRUE(physicalize(&f, right, false, "Boxes") != 0);
+    const float centers[2][3] = {{-2.0f, 0, 0}, {2.0f, 0, 0}};
+    const float radii[] = {0.75f, 1.25f};
+    for (int32_t i = 0; i < ball_count; i++) {
+        nmo_object_id_t center = 0, radius = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_VECTOR, "Ball Position", &center));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, block, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_FLOAT, "Ball Radius", &radius));
+        fixture_input_value(&f, center, centers[i], sizeof(centers[i]));
+        fixture_input_value(&f, radius, &radii[i], sizeof(radii[i]));
+    }
+    const nmo_object_id_t targets[] = {left, right};
+    nmo_object_id_t detection[2], hit[2];
+    for (size_t i = 0; i < 2; i++) {
+        detection[i] = fixture_block(&f, GUID_COLL_DETECTION, "Observe impact");
+        hit[i] = fixture_block(&f, GUID_NOP, "Hit");
+        ASSERT_TRUE(detection[i] != 0 && hit[i] != 0);
+        fixture_input_int(&f, fixture_target(&f, detection[i]), (int32_t)targets[i]);
+        fixture_input_value(&f, BLOCK_PIN(&f, detection[i], 0), &(float){0.0f}, sizeof(float));
+        fixture_input_value(&f, BLOCK_PIN(&f, detection[i], 1), &(float){20.0f}, sizeof(float));
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, detection[i], 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, detection[i], 0), BLOCK_IN(&f, hit[i], 0), 0);
+    }
+    fixture_commit(&f, NULL);
+    const nmo_behavior_state_t *behavior = fixture_state(&f, block);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine,
+        nmo_behavior_ref_array_get_id(&behavior->local_parameters, 1), &ball_count, sizeof(ball_count)));
+
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 75; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    }
+    nmo_engine_physics_object_t object;
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, support, &object));
+    ASSERT_EQ(NMO_ENGINE_PHYSICS_COMPOUND_BALLS, object.shape);
+    const nmo_engine_physics_ball_t *balls = NULL;
+    ASSERT_EQ(ball_count, nmo_engine_physics_balls(f.engine, support, &balls));
+    for (int32_t i = 0; i < ball_count; i++) {
+        ASSERT_FLOAT_EQ(centers[i][0], balls[i].center[0], 0.0f);
+        ASSERT_FLOAT_EQ(radii[i], balls[i].radius, 0.0f);
+        ASSERT_TRUE(runs(&f, hit[i]) > 0);
+        uint32_t other = 0;
+        float point[3];
+        read_value(&f, BLOCK_POUT(&f, detection[i], 0), &other, sizeof(other));
+        read_value(&f, BLOCK_POUT(&f, detection[i], 3), point, sizeof(point));
+        ASSERT_EQ(support, other);
+        ASSERT_FLOAT_EQ(2.0f * centers[i][0], point[0], 0.4f);
+        ASSERT_FLOAT_EQ(radii[i], point[1], 0.15f);
+    }
+    if (ball_count == 1) ASSERT_EQ(0u, runs(&f, hit[1]));
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
+TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers)
+{
+    assert_offset_ball_collisions(2);
+}
+
+TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center)
+{
+    assert_offset_ball_collisions(1);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
 REGISTER_TEST(physics_ivp, a_landing_is_heard_with_its_speed);
+REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
+REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
 TEST_MAIN_END()

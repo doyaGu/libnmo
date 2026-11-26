@@ -69,6 +69,7 @@ static eng_physics_t *physics_of(const nmo_engine_t *engine)
 static void physics_free_object(eng_physics_object_t *object)
 {
     free(object->meshes);
+    free(object->balls);
     free(object->surface);
     free(object->group);
 }
@@ -151,6 +152,15 @@ bool nmo_engine_physics_object(const nmo_engine_t *engine, nmo_object_id_t entit
         *out = physics_of(engine)->objects.data[index].desc;
     }
     return index >= 0;
+}
+
+int32_t nmo_engine_physics_balls(const nmo_engine_t *engine, nmo_object_id_t entity,
+                                 const nmo_engine_physics_ball_t **out)
+{
+    int32_t index = physics_of(engine) != NULL ? physics_object_index(engine, entity) : -1;
+    const eng_physics_object_t *object = index >= 0 ? &physics_of(engine)->objects.data[index] : NULL;
+    if (out != NULL) *out = object != NULL ? object->balls : NULL;
+    return object != NULL ? object->ball_count : 0;
 }
 
 int32_t nmo_engine_physics_object_count(const nmo_engine_t *engine)
@@ -934,20 +944,26 @@ static int bb_physicalize(blk_t *b)
     convex = convex > 0 ? convex : 0;
     balls = balls > 0 ? balls : 0;
     concave = concave > 0 ? concave : 0;
+    if (11 + (int64_t)convex + 2 * (int64_t)balls + concave > INT32_MAX) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
     nmo_object_id_t *meshes =
         (nmo_object_id_t *)calloc((size_t)convex + (size_t)concave + 1u, sizeof(nmo_object_id_t));
-    if (meshes == NULL) {
+    nmo_engine_physics_ball_t *spheres = balls > 0 ? calloc((size_t)balls, sizeof(*spheres)) : NULL;
+    if (meshes == NULL || (balls > 0 && spheres == NULL)) {
+        free(meshes);
+        free(spheres);
         return NMO_ENGINE_BR_GENERICERROR;
     }
     int pin = 11;
     for (int32_t i = 0; i < convex; i++) {
         meshes[i] = nmo_engine_block_get_input_object(b, pin++);
     }
-    desc.ball_radius = 1.0f;
     for (int32_t i = 0; i < balls; i++) {
-        desc.ball_radius = get_in_float(b, ++pin, desc.ball_radius); /* the radius after each position */
-        ++pin;
+        set3(spheres[i].center, get_in_vector(b, pin++, 0.0f, 0.0f, 0.0f));
+        spheres[i].radius = get_in_float(b, pin++, 1.0f);
     }
+    desc.ball_radius = balls > 0 ? spheres[0].radius : 1.0f;
     for (int32_t i = 0; i < concave; i++) {
         meshes[convex + i] = nmo_engine_block_get_input_object(b, pin++);
     }
@@ -961,7 +977,10 @@ static int bb_physicalize(blk_t *b)
     /* CreatePhysicsObjectOnParameters */
     bool created = true;
     if (surface[0] == '\0' || balls > 0) {
-        desc.shape = NMO_ENGINE_PHYSICS_BALL;
+        bool offset = balls == 1 && !(fabsf(spheres[0].center[0]) <= 0.0001f &&
+                                      fabsf(spheres[0].center[1]) <= 0.0001f &&
+                                      fabsf(spheres[0].center[2]) <= 0.0001f);
+        desc.shape = balls > 1 || offset ? NMO_ENGINE_PHYSICS_COMPOUND_BALLS : NMO_ENGINE_PHYSICS_BALL;
         if (surface[0] == '\0') {
             desc.enable_collision = false;
         }
@@ -987,11 +1006,14 @@ static int bb_physicalize(blk_t *b)
     eng_physics_object_t *object = NULL;
     if (!created || !ENG_VEC_PUSH(physics_of(engine)->objects, object)) {
         free(meshes);
+        free(spheres);
         OUT_ON(b, 0);
         return NMO_ENGINE_BR_OK;
     }
     memset(object, 0, sizeof(*object));
     object->meshes = meshes;
+    object->balls = spheres;
+    object->ball_count = balls;
     object->surface = dup_string(surface);
     object->group = dup_string(group);
     desc.convex = meshes;

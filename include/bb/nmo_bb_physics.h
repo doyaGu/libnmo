@@ -33,9 +33,15 @@ NMO_API nmo_status_t nmo_bb_physics_register(nmo_engine_t *engine);
  */
 
 typedef enum nmo_engine_physics_shape {
-    NMO_ENGINE_PHYSICS_BALL = 0,    /* a ball of the radius (no surface name, or ball shapes) */
-    NMO_ENGINE_PHYSICS_POLYGON = 1  /* the convex and concave meshes, by surface name */
+    NMO_ENGINE_PHYSICS_BALL = 0,    /* a centered sphere */
+    NMO_ENGINE_PHYSICS_POLYGON = 1, /* the convex and concave meshes, by surface name */
+    NMO_ENGINE_PHYSICS_COMPOUND_BALLS = 2 /* private polygon built from offset or multiple balls */
 } nmo_engine_physics_shape_t;
+
+typedef struct nmo_engine_physics_ball {
+    float center[3]; /* unscaled, in entity space */
+    float radius;
+} nmo_engine_physics_ball_t;
 
 typedef struct nmo_engine_physics_object {
     nmo_object_id_t entity;
@@ -158,6 +164,9 @@ NMO_API void nmo_engine_set_physics_provider(nmo_engine_t *engine,
 /** Whether `entity` is physical; `out` (optional) its parameters, valid until the next step. */
 NMO_API bool nmo_engine_physics_object(const nmo_engine_t *engine, nmo_object_id_t entity,
                                        nmo_engine_physics_object_t *out);
+/** The specified ball shapes, valid during create_object and until the next engine step. */
+NMO_API int32_t nmo_engine_physics_balls(const nmo_engine_t *engine, nmo_object_id_t entity,
+                                        const nmo_engine_physics_ball_t **out);
 /** The physical objects, in the order they became physical. */
 NMO_API int32_t nmo_engine_physics_object_count(const nmo_engine_t *engine);
 NMO_API bool nmo_engine_physics_object_at(const nmo_engine_t *engine, int32_t index,

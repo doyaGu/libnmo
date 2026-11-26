@@ -14,6 +14,8 @@
 typedef struct eng_physics_object {
     nmo_engine_physics_object_t desc; /* its arrays and strings are the fields below */
     nmo_object_id_t *meshes;          /* the convex, then the concave */
+    nmo_engine_physics_ball_t *balls;
+    int32_t ball_count;
     char *surface;
     char *group;
     void *handle;

@@ -51,6 +51,8 @@ typedef struct ivp_body {
     ivp_object_t *object; /* NULL once its environment is gone */
     nmo_object_id_t entity;
     ivp_surman_ball_t ball;
+    ivp_compact_surface_t *compound_surface;
+    ivp_surman_polygon_t compound_surman;
     ivp_collision_listener_t listener;
     bool listening;
 } ivp_body_t;
@@ -226,6 +228,18 @@ static int add_concave(nmo_engine_t *engine, ivp_ledge_soup_t *soup, ivp_compact
     return 1;
 }
 
+static ivp_compact_surface_t *finish_surface(ivp_ledge_soup_t *soup, ivp_compact_ledge_t **ledges,
+                                             size_t ledge_count, bool complete)
+{
+    ivp_compact_surface_t *surface = complete && ledge_count > 0 ? ivp_ledge_soup_compile(soup) : NULL;
+    ivp_ledge_soup_destroy(soup);
+    for (size_t i = 0; i < ledge_count; i++) {
+        ivp_compact_ledge_free(NULL, ledges[i]);
+    }
+    free(ledges);
+    return surface;
+}
+
 /* The polygon shape of the surface name, made from the meshes the first time */
 static ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics_object_t *desc)
 {
@@ -238,23 +252,17 @@ static ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics
     ivp_ledge_soup_init(&soup, NULL);
     ivp_compact_ledge_t **ledges = NULL;
     size_t ledge_count = 0;
-    int made = 0;
     for (int32_t i = 0; i < desc->convex_count; i++) {
         if (desc->convex[i] != 0) {
-            made += add_convex(p->engine, &soup, &ledges, &ledge_count, desc->convex[i], desc->scale);
+            add_convex(p->engine, &soup, &ledges, &ledge_count, desc->convex[i], desc->scale);
         }
     }
     for (int32_t i = 0; i < desc->concave_count; i++) {
         if (desc->concave[i] != 0) {
-            made += add_concave(p->engine, &soup, &ledges, &ledge_count, desc->concave[i], desc->scale);
+            add_concave(p->engine, &soup, &ledges, &ledge_count, desc->concave[i], desc->scale);
         }
     }
-    ivp_compact_surface_t *surface = made > 0 && ledge_count > 0 ? ivp_ledge_soup_compile(&soup) : NULL;
-    ivp_ledge_soup_destroy(&soup);
-    for (size_t i = 0; i < ledge_count; i++) {
-        ivp_compact_ledge_free(NULL, ledges[i]);
-    }
-    free(ledges);
+    ivp_compact_surface_t *surface = finish_surface(&soup, ledges, ledge_count, true);
     if (surface == NULL) {
         return NULL; /* "Error: incorrect mesh" */
     }
@@ -272,6 +280,61 @@ static ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics
     shape->surface = surface;
     ivp_surman_polygon_init(&shape->surman, surface);
     return shape;
+}
+
+/* CKIpionManager::AddBallSurface samples axes, face diagonals and body diagonals. */
+static ivp_compact_ledge_t *ball_ledge(const nmo_engine_physics_ball_t *ball, const float scale[3])
+{
+    static const float directions[26][3] = {
+        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1},
+        {1, 1, 0}, {-1, 1, 0}, {1, -1, 0}, {-1, -1, 0},
+        {1, 0, 1}, {-1, 0, 1}, {1, 0, -1}, {-1, 0, -1},
+        {0, 1, 1}, {0, -1, 1}, {0, 1, -1}, {0, -1, -1},
+        {1, 1, 1}, {-1, 1, 1}, {1, -1, 1}, {1, 1, -1},
+        {-1, -1, 1}, {-1, 1, -1}, {1, -1, -1}, {-1, -1, -1},
+    };
+    if (!isfinite(ball->radius) || ball->radius <= 0.0f) return NULL;
+    ivp_vec3f_t points[26];
+    for (size_t i = 0; i < 26; i++) {
+        float unit = i < 6 ? 1.0f : (i < 18 ? 0.707106781f : 0.577350269f);
+        for (size_t axis = 0; axis < 3; axis++) {
+            points[i].k[axis] = (ball->center[axis] + directions[i][axis] * unit * ball->radius) * scale[axis];
+            if (!isfinite(points[i].k[axis])) return NULL;
+        }
+    }
+    return ivp_build_convex_ledge(NULL, points, 26);
+}
+
+/* Each composite has its own surface, independent of the named mesh cache. */
+static ivp_compact_surface_t *compound_ball_surface(nmo_engine_t *engine,
+                                                    const nmo_engine_physics_object_t *desc)
+{
+    const nmo_engine_physics_ball_t *balls = NULL;
+    int32_t count = nmo_engine_physics_balls(engine, desc->entity, &balls);
+    if (count <= 0) return NULL;
+    ivp_compact_ledge_t **ledges = calloc((size_t)count, sizeof(*ledges));
+    if (ledges == NULL) return NULL;
+    ivp_ledge_soup_t soup;
+    ivp_ledge_soup_init(&soup, NULL);
+    size_t ledge_count = 0;
+    bool complete = true;
+    for (int32_t i = 0; i < count; i++) {
+        ivp_compact_ledge_t *ledge = ball_ledge(&balls[i], desc->scale);
+        if (ledge == NULL) continue;
+        if (ivp_ledge_soup_add(&soup, ledge) != 0) {
+            ivp_compact_ledge_free(NULL, ledge);
+            complete = false;
+            break;
+        }
+        ledges[ledge_count++] = ledge;
+    }
+    return finish_surface(&soup, ledges, ledge_count, complete);
+}
+
+static void free_body(ivp_body_t *body)
+{
+    if (body->compound_surface != NULL) ivp_compact_surface_free(NULL, body->compound_surface);
+    free(body);
 }
 
 /* CreatePhysicsObjectOnParameters, FillTemplateInfo, CreatePhysicBall / CreatePhysicsPolygon */
@@ -296,6 +359,15 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
         t.ball_radius = desc->ball_radius;
         ivp_surman_ball_init(&body->ball, desc->ball_radius);
         surman = &body->ball.base;
+    } else if (desc->shape == NMO_ENGINE_PHYSICS_COMPOUND_BALLS) {
+        body->compound_surface = compound_ball_surface(p->engine, desc);
+        if (body->compound_surface == NULL) {
+            free_body(body);
+            return NMO_ERR_INVALID_ARGUMENT;
+        }
+        t.type = IVP_OBJECT_POLYGON;
+        ivp_surman_polygon_init(&body->compound_surman, body->compound_surface);
+        surman = &body->compound_surman.base;
     } else {
         ivp_shape_t *shape = polygon_shape(p, desc);
         if (shape == NULL) {
@@ -330,7 +402,7 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
         if (body->object != NULL) {
             ivp_environment_destroy_object(env, body->object);
         }
-        free(body);
+        free_body(body);
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (!desc->start_frozen) {
@@ -361,7 +433,7 @@ static void destroy_object(void *user_data, void *handle)
             break;
         }
     }
-    free(body);
+    free_body(body);
 }
 
 static ivp_vec3r_t vec(const float v[3])
@@ -820,7 +892,7 @@ void nmo_physics_ivp_detach(nmo_physics_ivp_t *p)
     nmo_engine_set_physics_provider(p->engine, NULL);
     drop_environment(p);
     for (size_t i = 0; i < p->body_count; i++) {
-        free(p->bodies[i]);
+        free_body(p->bodies[i]);
     }
     for (size_t i = 0; i < p->joint_count; i++) {
         free(p->joints[i]);
