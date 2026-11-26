@@ -364,6 +364,37 @@ TEST(engine_physics, blocks_feed_the_provider)
     fixture_end(&f);
 }
 
+TEST(engine_physics, force_replaces_a_near_zero_direction_with_positive_x)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0);
+    ASSERT_TRUE(a != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", a, 0, 0) != 0);
+    nmo_object_id_t force = block_of(&f, GUID_FORCE, "Force", a, 0, 1);
+    ASSERT_TRUE(force != 0);
+    input_vector(&f, BLOCK_PIN(&f, force, 2), 0.0f, 0.001f, 0.0f);
+    input_float(&f, BLOCK_PIN(&f, force, 4), 5.0f);
+    fixture_commit(&f, NULL);
+    recorder_t recorder = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object,
+        .create_constraint = rec_create_constraint, .destroy_constraint = rec_destroy_constraint,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, recorder.constraints);
+    ASSERT_EQ(NMO_ENGINE_PHYSICS_FORCE, recorder.last_constraint.kind);
+    ASSERT_FLOAT_EQ(5.0f, recorder.last_constraint.axis[0], 0.0f);
+    ASSERT_FLOAT_EQ(0.0f, recorder.last_constraint.axis[1], 0.0f);
+    ASSERT_FLOAT_EQ(0.0f, recorder.last_constraint.axis[2], 0.0f);
+    fixture_end(&f);
+}
+
 /* An object pushed in its own space (Referential and Direction Ref itself), as the ball pieces
    are: the point and direction turned into world space once */
 TEST(engine_physics, impulse_in_the_object_space_turns_once)
@@ -2286,6 +2317,7 @@ TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_ret
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics, blocks_feed_the_provider);
+REGISTER_TEST(engine_physics, force_replaces_a_near_zero_direction_with_positive_x);
 REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
 REGISTER_TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active);

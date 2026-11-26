@@ -501,9 +501,15 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
             eng_entity_transform_vector(engine, direction_ref, &v, &direction, -1, false);
         }
         double d[3] = {v.x, v.y, v.z};
-        double length = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        double squared = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        double length = sqrt(squared);
+        if (squared <= 0.0001) {
+            d[0] = 1.0;
+            d[1] = d[2] = 0.0;
+            length = 1.0;
+        }
         for (int k = 0; k < 3; k++) {
-            d[k] = length > 0.0 ? d[k] / length : (k == 0 ? 1.0 : 0.0);
+            d[k] /= length;
             c.axis[k] = (float)(d[k] * value);
         }
         if (referential == target) {
