@@ -206,12 +206,13 @@ static int bb_activate_script(blk_t *b)
         }
         return NMO_ENGINE_BR_OK;
     }
-    /* The old version: the script, then "Reset ?" */
+    /* The old version stores the script first but reads Reset before resolving it. */
+    bool reset = get_in_int(b, 1, 1) != 0;
     nmo_object_id_t script = nmo_engine_block_get_input_object(b, 0);
     if (script == 0) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
-    activate_script(engine, script, get_in_int(b, 1, 1) != 0, true);
+    activate_script(engine, script, reset, true);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -658,12 +659,12 @@ static eng_synchro_t *global_state(blk_t *b)
 static int set_global_state(blk_t *b, bool active)
 {
     IN_OFF(b, 0);
-    OUT_ON(b, 0);
     eng_synchro_t *state = global_state(b);
     if (state == NULL) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
     state->state_active = active;
+    OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 

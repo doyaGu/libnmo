@@ -13,6 +13,7 @@
 #include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "type/nmo_operations.h"
+#include "type/nmo_param_guids.h"
 
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define GUID_ACTIVATE_GLOBAL_STATE NMO_GUID(0x373a615b, 0x769a6d53)
@@ -24,6 +25,7 @@
 #define GUID_READ_STATE NMO_GUID(0x3ab6273f, 0x578f7118)
 #define GUID_OBJECT_RENAME NMO_GUID(0x4cae18cc, 0x03520c5a)
 #define GUID_ATTACH_SCRIPT NMO_GUID(0x1dba5f4a, 0x14481212)
+#define GUID_ACTIVATE_SCRIPT NMO_GUID(0x4c7e7bc3, 0x0b693155)
 #define GUID_GET_CURRENT_SCENE NMO_GUID(0x00dc125f, 0x592b00a8)
 #define GUID_REMOVE_OBJECT_FROM_SCENE NMO_GUID(0x683925f3, 0x6fdd3f16)
 #define GUID_LAUNCH_SCENE NMO_GUID(0x188d6d43, 0x169613dd)
@@ -96,6 +98,32 @@ TEST(engine_narratives, global_states_enter_leave_and_test)
     ASSERT_EQ(1u, runs(&f, no)); /* left by then */
     ASSERT_TRUE(!eng_synchro(f.engine, state)->state_active);
     fixture_end(&f);
+}
+
+TEST(engine_narratives, missing_global_state_consumes_input_without_pulsing_out)
+{
+    const nmo_guid_t blocks[] = {GUID_ACTIVATE_GLOBAL_STATE, GUID_DEACTIVATE_GLOBAL_STATE};
+    for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t block = after(&f, blocks[i], "Missing state", 0, 0);
+        ASSERT_TRUE(block != 0);
+        nmo_object_id_t input = BLOCK_IN(&f, block, 0), output = BLOCK_OUT(&f, block, 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, block, 0), 0);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
+        fixture_commit(&f, &options);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 10.0f));
+        nmo_engine_event_t failure;
+        ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));
+        ASSERT_EQ(block, failure.behavior_id);
+        ASSERT_EQ(NMO_ENGINE_BR_PARAMETERERROR, failure.result);
+        ASSERT_FALSE(nmo_engine_io_is_active(f.engine, input));
+        ASSERT_FALSE(nmo_engine_io_is_active(f.engine, output));
+        fixture_end(&f);
+    }
 }
 
 TEST(engine_narratives, set_ic_save_state_and_read_state_bring_the_object_back)
@@ -178,6 +206,41 @@ TEST(engine_narratives, attach_script_reads_reset_even_without_activation)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     nmo_engine_set_trace(f.engine, observe_reset_input, &observation);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+    ASSERT_EQ(1u, observation.reads);
+    fixture_end(&f);
+}
+
+TEST(engine_narratives, legacy_activate_script_reads_reset_before_missing_script)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t activate = after(&f, GUID_ACTIVATE_SCRIPT, "Legacy Activate Script", 0, 0);
+    ASSERT_TRUE(activate != 0);
+    nmo_object_id_t script_pin = BLOCK_PIN(&f, activate, 0);
+    nmo_object_id_t reset_pin = BLOCK_PIN(&f, activate, 1);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, script_pin, CKPGUID_SCRIPT));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, reset_pin, CKPGUID_BOOL));
+    fixture_input_int(&f, script_pin, 0);
+    nmo_object_id_t value = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                     CKPGUID_BOOL, "Reset source", &value));
+    reset_observation_t observation = {0};
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(f.tx, f.script_id, NMO_OP_GUID_NOT,
+        CKPGUID_BOOL, CKPGUID_BOOL, CKPGUID_NONE, value, 0, 0, &observation.operation));
+    const nmo_parameteroperation_state_t *operation = fixture_state(&f, observation.operation);
+    ASSERT_NOT_NULL(operation);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(operation), reset_pin));
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
+    fixture_commit(&f, &options);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_set_trace(f.engine, observe_reset_input, &observation);
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 10.0f));
+    nmo_engine_event_t failure;
+    ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));
+    ASSERT_EQ(activate, failure.behavior_id);
+    ASSERT_EQ(NMO_ENGINE_BR_PARAMETERERROR, failure.result);
     ASSERT_EQ(1u, observation.reads);
     fixture_end(&f);
 }
@@ -669,9 +732,11 @@ TEST(engine_narratives, launch_scene_resets_the_level_scene_and_objects_leave_it
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_narratives, global_states_enter_leave_and_test);
+    REGISTER_TEST(engine_narratives, missing_global_state_consumes_input_without_pulsing_out);
     REGISTER_TEST(engine_narratives, set_ic_save_state_and_read_state_bring_the_object_back);
     REGISTER_TEST(engine_narratives, object_rename_and_attach_script);
     REGISTER_TEST(engine_narratives, attach_script_reads_reset_even_without_activation);
+    REGISTER_TEST(engine_narratives, legacy_activate_script_reads_reset_before_missing_script);
     REGISTER_TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used);
     REGISTER_TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tree);
     REGISTER_TEST(engine_narratives, failed_attachment_retries_a_vetoed_child_rollback);
