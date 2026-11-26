@@ -17,6 +17,7 @@
 #define GUID_WAKE_UP NMO_GUID(0x38b851b5, 0x72ca74ac)
 #define GUID_BUOYANCY NMO_GUID(0x2c015f2b, 0x5b147512)
 #define GUID_RESET NMO_GUID(0x5714345e, 0x792262ae)
+#define GUID_DELETE_SURFACES NMO_GUID(0x53bf75aa, 0x770c7021)
 #define GUID_COLL_DETECTION NMO_GUID(0x7435488d, 0x201d1188)
 #define GUID_CONTINUOUS_CONTACT NMO_GUID(0x199e4cf1, 0x545a78fe)
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
@@ -290,6 +291,77 @@ TEST(physics_ivp, a_reset_rebuilds_named_collision_shapes_from_new_geometry)
     }
     ASSERT_TRUE(nmo_engine_physics_object(f.engine, new_floor, NULL));
     ASSERT_FLOAT_EQ(2.5f, position(&f, crate, 1), 0.05f);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
+TEST(physics_ivp, clearing_a_named_surface_rebuilds_its_automatic_mass_center)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const char *names[] = {"Original", "Cached", "Rebuilt"};
+    const uint32_t creation[] = {0, 1, 11}, removal[] = {1, 10};
+    nmo_object_id_t bodies[3], blocks[3];
+    for (size_t i = 0; i < 3; i++) {
+        bodies[i] = box(&f, names[i], 0, 0, 0, 1, 1, 1);
+        ASSERT_TRUE(bodies[i] != 0);
+        const nmo_3dentity_state_t *entity = fixture_state(&f, bodies[i]);
+        nmo_mesh_state_t *mesh = (nmo_mesh_state_t *)fixture_state(&f, nmo_ref_runtime_id(&entity->current_mesh));
+        const float center = i == 0 ? 1.0f : 5.0f;
+        for (uint32_t v = 0; v < 8; v++) mesh->vertices[v].position.y += center;
+    }
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    const nmo_object_id_t globals = fixture_block(&f, GUID_GLOBALS, "Zero gravity");
+    const nmo_object_id_t clear = fixture_block(&f, GUID_DELETE_SURFACES, "DeleteCollisionSurfaces");
+    ASSERT_TRUE(globals != 0 && clear != 0);
+    fixture_input_value(&f, BLOCK_PIN(&f, globals, 0), (float[3]){0, 0, 0}, 3u * sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
+    for (size_t i = 0; i < 3; i++) {
+        blocks[i] = physicalize_after(&f, bodies[i], false, "Shared", creation[i]);
+        ASSERT_TRUE(blocks[i] != 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, blocks[i], 5), 1);
+        fixture_input_int(&f, BLOCK_PIN(&f, blocks[i], 6), 0);
+        if (i < 2) {
+            const nmo_object_id_t remove = fixture_block(&f, GUID_PHYSICALIZE, "Unphysicalize");
+            ASSERT_TRUE(remove != 0);
+            fixture_input_int(&f, fixture_target(&f, remove), (int32_t)bodies[i]);
+            fixture_link(&f, f.script_in, BLOCK_IN(&f, remove, 1), removal[i]);
+        }
+        if (i == 0) continue;
+        const nmo_object_id_t impulse = fixture_block(&f, GUID_IMPULSE, "Push through core");
+        ASSERT_TRUE(impulse != 0);
+        fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)bodies[i]);
+        const float point[3] = {1, i == 1 ? 1.0f : 5.0f, 0};
+        fixture_input_value(&f, BLOCK_PIN(&f, impulse, 0), point, sizeof(point));
+        fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), (float[3]){1, 0, 0}, 3u * sizeof(float));
+        fixture_link(&f, BLOCK_OUT(&f, blocks[i], 0), BLOCK_IN(&f, impulse, 0), 0);
+    }
+    fixture_link(&f, BLOCK_OUT(&f, blocks[0], 0), BLOCK_IN(&f, clear, 0), 0);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    for (uint32_t frame = 0; frame < removal[1]; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    }
+    /* The replacement kept the request waiting, reusing the original center Y=1. */
+    float pose[16];
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, bodies[1], NULL));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, bodies[1], pose));
+    ASSERT_TRUE(pose[12] > 0.1f);
+    ASSERT_FLOAT_EQ(0.0f, pose[1], 0.0001f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(0u, nmo_engine_physics_object_count(f.engine));
+    for (int frame = 0; frame < 10; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    }
+    /* Once the pending clear ran, the same name took the rebuilt center Y=5. */
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, bodies[2], NULL));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, bodies[2], pose));
+    ASSERT_TRUE(pose[12] > 0.1f);
+    ASSERT_FLOAT_EQ(0.0f, pose[1], 0.0001f);
     nmo_physics_ivp_detach(physics);
     fixture_end(&f);
 }
@@ -758,6 +830,7 @@ REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, the_newly_awake_child_publishes_before_its_moving_parent);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
 REGISTER_TEST(physics_ivp, a_reset_rebuilds_named_collision_shapes_from_new_geometry);
+REGISTER_TEST(physics_ivp, clearing_a_named_surface_rebuilds_its_automatic_mass_center);
 REGISTER_TEST(physics_ivp, a_landing_is_heard_with_its_speed);
 REGISTER_TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact);
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
