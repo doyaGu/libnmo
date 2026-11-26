@@ -81,7 +81,8 @@ typedef struct nmo_engine_physics_constraint {
     nmo_object_id_t object2;
     float anchor[3];                /* hinge, slider, ball joint: world anchor; spring: on object1;
                                        force: where it pushes, in object1's own space */
-    float anchor2[3];               /* spring or two-anchor ball joint: world anchor on object2 */
+    float anchor2[3];               /* spring/two-anchor ball joint: world anchor on object2;
+                                       non-core force: original world point at creation */
     float axis[3];                  /* hinge: the rotation axis; slider: second - first point;
                                        force: the force */
     bool anchor_is_core_space;      /* force only: anchor is already in the center-of-mass frame */

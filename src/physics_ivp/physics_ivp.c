@@ -505,15 +505,10 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
         if (c->anchor_is_core_space) {
             joint->position_cs = anchor;
         } else {
-            float world[3];
-            ivp_transform_r_t object_m, core_m;
-            ivp_object_get_m_world_f_object_AT(a->object, &object_m);
-            ivp_vec3r_t w;
-            ivp_transform_point(&w, &object_m, &anchor);
-            for (int k = 0; k < 3; k++) world[k] = (float)w.k[k];
+            ivp_transform_r_t core_m;
             ivp_core_t *core = ivp_object_get_core(a->object);
             ivp_core_calc_at_matrix(core, ivp_environment_get_time(p->env), &core_m);
-            ivp_vec3r_t ws = vec(world);
+            ivp_vec3r_t ws = vec(c->anchor2);
             ivp_transform_inv_point(&joint->position_cs, &core_m, &ws);
         }
         joint->force_ws = axis;

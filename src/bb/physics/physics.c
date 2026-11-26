@@ -539,6 +539,8 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
             set3(c.anchor, inputs.position);
         } else {
             eng_vector_t world = to_world(engine, inputs.referential, inputs.position), local;
+            set3(c.anchor2, world);
+            /* Also supply the entity-local point for existing providers. */
             eng_entity_inverse_transform(engine, entity_of(engine, target), &local, &world, -1);
             set3(c.anchor, local);
         }
