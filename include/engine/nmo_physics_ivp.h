@@ -22,8 +22,10 @@ typedef struct nmo_physics_ivp nmo_physics_ivp_t;
 
 /** Make the provider and set it on `engine` (nmo_engine_set_physics_provider). */
 nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **out_physics);
-/** Take the provider off its engine and free it, with its environment. */
+/** Take the provider off its engine and free it when the engine is between callbacks. */
 void nmo_physics_ivp_detach(nmo_physics_ivp_t *physics);
+/** Detach with a status. NMO_ERR_INVALID_STATE leaves the provider and handle intact. */
+nmo_status_t nmo_physics_ivp_try_detach(nmo_physics_ivp_t *physics);
 
 #ifdef __cplusplus
 }

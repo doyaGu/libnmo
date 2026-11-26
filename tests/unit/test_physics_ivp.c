@@ -470,6 +470,39 @@ TEST(physics_ivp, recreating_a_body_does_not_restore_its_force)
     fixture_end(&f);
 }
 
+TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body = box(&f, "Crate", 0, 5, 0, 0.1f, 0.1f, 0.1f);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, body, false, "") != 0);
+    fixture_commit(&f, NULL);
+
+    nmo_physics_ivp_t *old = NULL, *replacement = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &old));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int step = 0; step < 10; step++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, NULL));
+    ASSERT_TRUE(position(&f, body, 1) < 5.0f);
+
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &replacement));
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, body, NULL));
+    nmo_physics_ivp_detach(old);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, NULL));
+    const float y = position(&f, body, 1);
+    for (int step = 0; step < 10; step++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(position(&f, body, 1) < y);
+
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_try_detach(replacement));
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, body, NULL));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
@@ -480,4 +513,5 @@ REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
 REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);
 REGISTER_TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies);
 REGISTER_TEST(physics_ivp, recreating_a_body_does_not_restore_its_force);
+REGISTER_TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running);
 TEST_MAIN_END()

@@ -905,17 +905,25 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .add_buoyancy = add_buoyancy,
     };
     const nmo_engine_physics_world_lifecycle_t lifecycle = {close_world, open_world};
-    nmo_engine_set_physics_provider_with_lifecycle(engine, &provider, &lifecycle);
+    nmo_status_t status = nmo_engine_replace_physics_provider(engine, &provider, &lifecycle);
+    if (status != NMO_OK) {
+        free(p);
+        return status;
+    }
     *out_physics = p;
     return NMO_OK;
 }
 
 void nmo_physics_ivp_detach(nmo_physics_ivp_t *p)
 {
-    if (p == NULL) {
-        return;
-    }
-    nmo_engine_set_physics_provider(p->engine, NULL);
+    (void)nmo_physics_ivp_try_detach(p);
+}
+
+nmo_status_t nmo_physics_ivp_try_detach(nmo_physics_ivp_t *p)
+{
+    if (p == NULL) return NMO_OK;
+    nmo_status_t status = nmo_engine_release_physics_provider(p->engine, p);
+    if (status != NMO_OK && status != NMO_ERR_NOT_FOUND) return status;
     drop_environment(p);
     for (size_t i = 0; i < p->body_count; i++) {
         free_body(p->bodies[i]);
@@ -929,4 +937,5 @@ void nmo_physics_ivp_detach(nmo_physics_ivp_t *p)
     free(p->shapes);
     free(p->liquids);
     free(p);
+    return NMO_OK;
 }
