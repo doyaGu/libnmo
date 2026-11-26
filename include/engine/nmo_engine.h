@@ -51,6 +51,7 @@
  * engine's copy of each array, never the document's.
  *
  * Times are in milliseconds, as CKBehaviorContext::DeltaTime is.
+ * Engine calls belong to the thread that creates the engine, including destruction.
  */
 
 #ifdef __cplusplus

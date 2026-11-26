@@ -116,7 +116,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (engine->started) {
+    if (!eng_engine_on_owner_thread(engine) || engine->started) {
         return NMO_ERR_INVALID_STATE;
     }
     engine->started = true;
@@ -754,12 +754,14 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
 nmo_status_t nmo_engine_step(nmo_engine_t *engine, float delta_ms)
 {
     if (engine == NULL || !isfinite(delta_ms) || delta_ms < 0.0f) return NMO_ERR_INVALID_ARGUMENT;
+    if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     return step_frame(engine, delta_ms, delta_ms);
 }
 
 nmo_status_t nmo_engine_step_elapsed(nmo_engine_t *engine, float elapsed_ms)
 {
     if (engine == NULL || !isfinite(elapsed_ms) || elapsed_ms < 0.0f) return NMO_ERR_INVALID_ARGUMENT;
+    if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     float delta_ms = nmo_engine_frame_delta(engine, elapsed_ms);
     if (!isfinite(delta_ms)) return NMO_ERR_INVALID_ARGUMENT;
     return step_frame(engine, elapsed_ms, delta_ms);

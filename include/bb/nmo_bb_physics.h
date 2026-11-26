@@ -179,7 +179,8 @@ NMO_API void nmo_engine_set_physics_provider(nmo_engine_t *engine,
 NMO_API void nmo_engine_set_physics_provider_with_lifecycle(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle);
-/** Replace the provider between engine callbacks. The old world is retired through
+/** Replace the provider on the engine's creation thread between engine callbacks.
+ * The old world is retired through
  * its own hooks and the new provider starts with an empty world. On
  * NMO_ERR_INVALID_STATE the current provider remains installed. The void setters
  * use the same operation and leave the provider installed if it cannot run. */

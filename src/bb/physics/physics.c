@@ -199,9 +199,10 @@ nmo_status_t nmo_engine_replace_physics_provider(
     const nmo_engine_physics_world_lifecycle_t *lifecycle)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     eng_physics_t *physics = physics_of(engine);
     if (physics == NULL) return NMO_ERR_NOT_SUPPORTED;
-    if (engine->stepping || engine->resetting || engine->owner_change_depth != 0 ||
+    if (engine->ending || engine->stepping || engine->resetting || engine->owner_change_depth != 0 ||
         engine->dynamic.preparing_delete || physics->resetting || physics->changing_provider ||
         physics_busy(physics)) return NMO_ERR_INVALID_STATE;
     if (provider == NULL && !physics->has_provider) return NMO_OK;
@@ -227,6 +228,7 @@ nmo_status_t nmo_engine_replace_physics_provider(
 nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const void *user_data)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     const eng_physics_t *physics = physics_of(engine);
     if (physics == NULL || !physics->has_provider || physics->provider.user_data != user_data) {
         return NMO_ERR_NOT_FOUND;
@@ -751,6 +753,7 @@ static int32_t attribute_named(const nmo_engine_t *engine, nmo_object_id_t objec
  */
 void nmo_engine_physics_collision(nmo_engine_t *engine, const nmo_engine_physics_collision_t *c)
 {
+    if (engine == NULL || !eng_engine_on_owner_thread(engine)) return;
     eng_physics_t *physics = physics_of(engine);
     if (physics == NULL || physics->resetting || c == NULL) {
         return;
@@ -822,6 +825,7 @@ static void record_remove(nmo_engine_t *engine, size_t index)
 void nmo_engine_physics_contact(nmo_engine_t *engine, nmo_object_id_t object, nmo_object_id_t other,
                                 bool started)
 {
+    if (engine == NULL || !eng_engine_on_owner_thread(engine)) return;
     eng_physics_t *physics = physics_of(engine);
     if (physics == NULL || physics->resetting) {
         return;
@@ -1914,6 +1918,7 @@ nmo_status_t nmo_bb_physics_register(nmo_engine_t *engine)
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     bool added = physics_of(engine) != NULL;
     nmo_status_t status = eng_add_manager(engine, &physics_manager, NULL);
     if (status == NMO_OK && !added) {

@@ -17,6 +17,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Each live thread has its own address. The engine never dereferences it. */
+static _Thread_local unsigned char engine_thread_token;
+
+bool eng_engine_on_owner_thread(const nmo_engine_t *engine)
+{
+    return engine->owner_thread == (uintptr_t)&engine_thread_token;
+}
+
 /* ============================================================================
  * Containers
  * ============================================================================ */
@@ -227,6 +235,7 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
         return NMO_ERR_NOMEM;
     }
     engine->workspace = workspace;
+    engine->owner_thread = (uintptr_t)&engine_thread_token;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
     engine->deletion_allocator = nmo_context_get_allocator(ctx);
@@ -279,7 +288,7 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
 
 void nmo_engine_destroy(nmo_engine_t *engine)
 {
-    if (engine == NULL || engine->ending) {
+    if (engine == NULL || !eng_engine_on_owner_thread(engine) || engine->ending) {
         return;
     }
     engine->ending = true;

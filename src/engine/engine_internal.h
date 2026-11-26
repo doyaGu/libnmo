@@ -36,6 +36,7 @@
 
 struct nmo_engine {
     nmo_workspace_t *workspace;
+    uintptr_t owner_thread; /* immutable during the engine's lifetime */
     ENG_VEC(eng_module_t) modules; /* the first is the document the engine was made for */
     /* What blocks give the states of a document without a session of its own (the document the
        engine was made for): made when first needed, gone with the engine */
@@ -134,6 +135,8 @@ struct nmo_engine {
     size_t manager_inactive_sequence;
     bool manager_changing;
 };
+
+bool eng_engine_on_owner_thread(const nmo_engine_t *engine);
 
 /* The next value of the engine's random sequence, as rand() gives one: 0..32767 */
 uint32_t eng_random_u15(nmo_engine_t *engine);
