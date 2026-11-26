@@ -81,8 +81,11 @@ typedef struct recorder {
     nmo_object_id_t mover; /* moved 1 along X each step */
     nmo_object_id_t delete_during_step;
     int bodies_released_during_step, constraints_released_during_step;
+    bool replace_during_step;
+    nmo_status_t replace_result;
     int handles[16];
     int buoyancies, resets;
+    int opened, closed, unlistens_before_close, releases_before_close;
     void *buoyant;
     nmo_engine_physics_buoyancy_t last_buoyancy;
     bool reject_objects, reject_constraints;
@@ -159,6 +162,19 @@ static void rec_reset(void *user_data)
     ((recorder_t *)user_data)->resets++;
 }
 
+static void rec_open_world(void *user_data)
+{
+    ((recorder_t *)user_data)->opened++;
+}
+
+static void rec_close_world(void *user_data)
+{
+    recorder_t *recorder = user_data;
+    recorder->closed++;
+    recorder->unlistens_before_close = recorder->unlistens;
+    recorder->releases_before_close = recorder->destroyed + recorder->constraints_destroyed;
+}
+
 static void rec_listen(void *user_data, void *object, bool listen)
 {
     recorder_t *recorder = user_data;
@@ -179,6 +195,10 @@ static void rec_simulate(void *user_data, nmo_engine_t *engine, float seconds)
         r->steps[r->step_count] = seconds;
     }
     r->step_count++;
+    if (r->replace_during_step) {
+        r->replace_during_step = false;
+        r->replace_result = nmo_engine_replace_physics_provider(engine, NULL, NULL);
+    }
     if (r->delete_during_step != 0) {
         nmo_engine_destroy_object(engine, r->delete_during_step);
         r->delete_during_step = 0;
@@ -1531,6 +1551,83 @@ TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once)
     fixture_end(&f);
 }
 
+TEST(engine_physics, replacing_a_live_provider_retires_its_world_and_opens_an_empty_one)
+{
+    for (int mode = 0; mode < 3; mode++) {
+        const bool paused = mode == 1, paired_hooks = mode != 2;
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t body = place(&f, "Body", 0, 0, 0);
+        nmo_object_id_t late = place(&f, "Late body", 1, 0, 0);
+        ASSERT_TRUE(body != 0 && late != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", late, 1));
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0) != 0);
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize late", late, 0, 4) != 0);
+        ASSERT_TRUE(block_of(&f, GUID_FORCE, "Force", body, 0, 1) != 0);
+        ASSERT_TRUE(block_of(&f, GUID_FORCE, "Pending force", late, 0, 1) != 0);
+        nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", body, 0, 1);
+        ASSERT_TRUE(contact != 0);
+        nmo_object_id_t on = BLOCK_OUT(&f, contact, 0), off = BLOCK_OUT(&f, contact, 1);
+        input_float(&f, BLOCK_PIN(&f, contact, 0), 0.0f);
+        fixture_commit(&f, NULL);
+
+        recorder_t old = {.replace_during_step = true}, next = {0};
+        const nmo_engine_physics_world_lifecycle_t lifecycle = {rec_close_world, rec_open_world};
+        nmo_engine_physics_provider_t provider = {
+            .user_data = &old, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+            .create_constraint = rec_create_constraint, .destroy_constraint = rec_destroy_constraint,
+            .listen = rec_listen, .simulate = rec_simulate, .delete_surfaces = rec_delete_surfaces,
+            .reset = rec_reset,
+        };
+        nmo_engine_set_physics_provider_with_lifecycle(f.engine, &provider, paired_hooks ? &lifecycle : NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, old.replace_result);
+        ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, NULL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        nmo_engine_physics_contact(f.engine, body, late, true);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_TRUE(nmo_engine_io_is_active(f.engine, on));
+        if (paused) ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+        provider.user_data = &next;
+        nmo_engine_set_physics_provider_with_lifecycle(f.engine, &provider, &lifecycle);
+        ASSERT_EQ(paired_hooks ? 1 : 0, old.opened);
+        ASSERT_EQ(paired_hooks ? 1 : 0, old.closed);
+        ASSERT_EQ(paired_hooks ? 1 : 0, old.unlistens_before_close);
+        ASSERT_EQ(1, old.unlistens);
+        ASSERT_EQ(0, old.resets);
+        ASSERT_EQ(0, old.releases_before_close);
+        ASSERT_EQ(1, old.destroyed);
+        ASSERT_EQ(1, old.constraints_destroyed);
+        ASSERT_EQ(1, old.surfaces_deleted);
+        ASSERT_EQ(1, next.opened);
+        ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_release_physics_provider(f.engine, &old));
+        ASSERT_EQ(0, next.objects);
+        ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+        ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+        ASSERT_TRUE(nmo_engine_io_is_active(f.engine, off));
+
+        if (paused) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+            ASSERT_EQ(0, next.step_count);
+            ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(3, old.step_count);
+        ASSERT_EQ(1, next.objects); /* the late body's original graph link still fires */
+        ASSERT_EQ(0, next.constraints); /* the old world's waiting request was cancelled */
+
+        nmo_engine_set_physics_provider(f.engine, NULL);
+        ASSERT_EQ(1, next.closed);
+        ASSERT_EQ(1, next.destroyed);
+        ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics, blocks_feed_the_provider);
 REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
@@ -1550,6 +1647,7 @@ REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears
 REGISTER_TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical);
 REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it);
 REGISTER_TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once);
+REGISTER_TEST(engine_physics, replacing_a_live_provider_retires_its_world_and_opens_an_empty_one);
 REGISTER_TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinstallation);
 REGISTER_TEST(engine_physics, resetting_an_active_contact_emits_its_off_output);
 REGISTER_TEST(engine_physics, detaching_a_script_releases_its_constraints_and_listeners);

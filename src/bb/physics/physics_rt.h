@@ -80,7 +80,8 @@ typedef struct eng_physics_calls {
 typedef enum eng_physics_world_reset {
     ENG_PHYSICS_WORLD_RESET_NONE,
     ENG_PHYSICS_WORLD_RESET_REOPEN,
-    ENG_PHYSICS_WORLD_RESET_CLOSE
+    ENG_PHYSICS_WORLD_RESET_CLOSE,
+    ENG_PHYSICS_WORLD_RESET_REPLACE_PROVIDER
 } eng_physics_world_reset_t;
 
 /* CKIpionManager */
@@ -90,11 +91,13 @@ typedef struct eng_physics {
     eng_physics_calls_t calls, call_batch;
     eng_physics_call_t *active_call; /* stack-owned during immediate calls */
     unsigned inspecting_calls;
+    unsigned provider_callbacks;
     eng_physics_world_reset_t reset_requested;
     bool resetting;
     bool simulating;
     bool releases_pending;
     bool releasing;
+    bool changing_provider;
     bool world_open;
     bool legacy_reset_on_play;
     ENG_VEC(char *) surfaces; /* the polygon shapes made, by name */

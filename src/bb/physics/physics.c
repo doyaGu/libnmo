@@ -60,6 +60,8 @@ static void physics_manager_play(nmo_engine_t *engine, void *state);
 static void physics_manager_sequence_to_be_deleted(nmo_engine_t *engine, void *state,
                                                    const nmo_object_id_t *ids, size_t count);
 static int cb_physics_buoyancy(blk_t *b, uint32_t message);
+static bool physics_busy(const eng_physics_t *physics);
+static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode);
 
 static const eng_manager_desc_t physics_manager = {
     .name = "Ipion Manager",
@@ -189,17 +191,47 @@ void nmo_engine_set_physics_provider_with_lifecycle(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle)
 {
+    (void)nmo_engine_replace_physics_provider(engine, provider, lifecycle);
+}
+
+nmo_status_t nmo_engine_replace_physics_provider(
+    nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+    const nmo_engine_physics_world_lifecycle_t *lifecycle)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     eng_physics_t *physics = physics_of(engine);
-    if (physics == NULL) return;
-    physics->has_provider = provider != NULL;
-    physics->provider = provider != NULL ? *provider : (nmo_engine_physics_provider_t){0};
-    physics->lifecycle = (nmo_engine_physics_world_lifecycle_t){0};
-    physics->legacy_reset_on_play = false;
+    if (physics == NULL) return NMO_ERR_NOT_SUPPORTED;
+    if (engine->stepping || engine->resetting || engine->owner_change_depth != 0 ||
+        engine->dynamic.preparing_delete || physics->resetting || physics->changing_provider ||
+        physics_busy(physics)) return NMO_ERR_INVALID_STATE;
+    if (provider == NULL && !physics->has_provider) return NMO_OK;
+
+    const nmo_engine_physics_provider_t next = provider != NULL ? *provider : (nmo_engine_physics_provider_t){0};
+    nmo_engine_physics_world_lifecycle_t hooks = {0};
     if (provider != NULL && lifecycle != NULL && lifecycle->open_world != NULL &&
         lifecycle->close_world != NULL) {
-        physics->lifecycle = *lifecycle;
-        if (physics->world_open) physics->lifecycle.open_world(provider->user_data);
+        hooks = *lifecycle;
     }
+    const bool was_open = physics->world_open;
+    physics->changing_provider = true;
+    if (was_open) reset_world(engine, ENG_PHYSICS_WORLD_RESET_REPLACE_PROVIDER);
+    physics->has_provider = provider != NULL;
+    physics->provider = next;
+    physics->lifecycle = hooks;
+    physics->legacy_reset_on_play = false;
+    if (was_open) physics_manager_play(engine, physics);
+    physics->changing_provider = false;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const void *user_data)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    const eng_physics_t *physics = physics_of(engine);
+    if (physics == NULL || !physics->has_provider || physics->provider.user_data != user_data) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    return nmo_engine_replace_physics_provider(engine, NULL, NULL);
 }
 
 static const nmo_engine_physics_provider_t *provider_of(const nmo_engine_t *engine)
@@ -318,7 +350,7 @@ static int32_t *block_constraint(blk_t *b)
 static bool physics_busy(const eng_physics_t *physics)
 {
     return physics->active_call != NULL || physics->simulating || physics->releasing ||
-           physics->inspecting_calls != 0;
+           physics->inspecting_calls != 0 || physics->provider_callbacks != 0;
 }
 
 static void release_constraint(eng_physics_constraint_t *record,
@@ -543,9 +575,13 @@ static bool call_delete_surfaces(nmo_engine_t *engine)
 
 static double physics_now(const nmo_engine_t *engine)
 {
+    eng_physics_t *physics = physics_of(engine);
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
-    return provider != NULL && provider->time != NULL ? provider->time(provider->user_data)
-                                                      : physics_of(engine)->time;
+    if (provider == NULL || provider->time == NULL) return physics->time;
+    physics->provider_callbacks++;
+    double now = provider->time(provider->user_data);
+    physics->provider_callbacks--;
+    return now;
 }
 
 /* Whether anything listens to the entity's collisions or contacts */
@@ -575,7 +611,12 @@ static void physics_listen(nmo_engine_t *engine, nmo_object_id_t entity, bool li
     eng_physics_object_t *object = &physics_of(engine)->objects.data[index];
     if (object->listening == listen) return;
     object->listening = listen;
-    if (provider != NULL && provider->listen != NULL) provider->listen(provider->user_data, object->handle, listen);
+    if (provider != NULL && provider->listen != NULL) {
+        eng_physics_t *physics = physics_of(engine);
+        physics->provider_callbacks++;
+        provider->listen(provider->user_data, object->handle, listen);
+        physics->provider_callbacks--;
+    }
 }
 
 static void clear_world_slot(nmo_engine_t *engine, int32_t node, size_t index)
@@ -1142,13 +1183,13 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
         physics->world_open = true;
         if (lifecycle.open_world != NULL) lifecycle.open_world(provider->user_data);
     }
-    if (provider != NULL && lifecycle.open_world == NULL &&
+    if (mode != ENG_PHYSICS_WORLD_RESET_REPLACE_PROVIDER && provider != NULL && lifecycle.open_world == NULL &&
         provider->reset == NULL && provider->set_gravity != NULL) {
         provider->set_gravity(provider->user_data, physics->gravity);
     }
     physics->resetting = false;
     /* A host can request Play while its Context reset is still deferred. */
-    if (!reopen && engine->playing) physics_manager_play(engine, physics);
+    if (mode == ENG_PHYSICS_WORLD_RESET_CLOSE && engine->playing) physics_manager_play(engine, physics);
 }
 
 static bool call_run(nmo_engine_t *engine, eng_physics_call_t *call)
@@ -1832,13 +1873,15 @@ static void physics_manager_play(nmo_engine_t *engine, void *state)
 {
     (void)engine;
     eng_physics_t *physics = state;
-    if (physics->world_open) return; /* ordinary resume */
+    if (physics->world_open || physics->resetting) return;
     physics->world_open = true;
+    physics->provider_callbacks++;
     if (physics->lifecycle.open_world != NULL) {
         physics->lifecycle.open_world(physics->provider.user_data);
     } else if (physics->legacy_reset_on_play && physics->provider.reset != NULL) {
         physics->provider.reset(physics->provider.user_data);
     }
+    physics->provider_callbacks--;
     physics->legacy_reset_on_play = false;
 }
 
