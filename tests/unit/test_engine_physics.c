@@ -89,6 +89,9 @@ typedef struct recorder {
     void *buoyant;
     nmo_engine_physics_buoyancy_t last_buoyancy;
     bool reject_objects, reject_constraints;
+    nmo_object_id_t observed_contact_off, observed_unphysicalized;
+    bool constraint_saw_contact_off, constraint_saw_unphysicalized;
+    bool body_saw_contact_off, body_saw_unphysicalized;
 } recorder_t;
 
 static nmo_status_t rec_create_object(void *user_data, const nmo_engine_physics_object_t *object,
@@ -105,6 +108,14 @@ static void rec_destroy_object(void *user_data, void *handle)
     (void)handle;
     recorder_t *recorder = user_data;
     recorder->constraints_released_before_body = recorder->constraints_destroyed;
+    if (recorder->engine != NULL && recorder->observed_contact_off != 0) {
+        recorder->body_saw_contact_off =
+            nmo_engine_io_is_active(recorder->engine, recorder->observed_contact_off);
+    }
+    if (recorder->engine != NULL && recorder->observed_unphysicalized != 0) {
+        recorder->body_saw_unphysicalized =
+            nmo_engine_io_is_active(recorder->engine, recorder->observed_unphysicalized);
+    }
     recorder->destroyed++;
 }
 
@@ -124,7 +135,16 @@ static nmo_status_t rec_create_constraint(void *user_data, const nmo_engine_phys
 static void rec_destroy_constraint(void *user_data, void *handle)
 {
     (void)handle;
-    ((recorder_t *)user_data)->constraints_destroyed++;
+    recorder_t *recorder = user_data;
+    if (recorder->engine != NULL && recorder->observed_contact_off != 0) {
+        recorder->constraint_saw_contact_off =
+            nmo_engine_io_is_active(recorder->engine, recorder->observed_contact_off);
+    }
+    if (recorder->engine != NULL && recorder->observed_unphysicalized != 0) {
+        recorder->constraint_saw_unphysicalized =
+            nmo_engine_io_is_active(recorder->engine, recorder->observed_unphysicalized);
+    }
+    recorder->constraints_destroyed++;
 }
 
 static void rec_push(void *user_data, void *object, const float position[3], const float impulse[3])
@@ -1661,6 +1681,57 @@ TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings)
     fixture_end(&f);
 }
 
+TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", b, 1));
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", a, 0, 1);
+    nmo_object_id_t joint = block_of(&f, GUID_BALL_JOINT, "Joint", a, 0, 1);
+    nmo_object_id_t remove = block_of(&f, GUID_PHYSICALIZE, "Unphysicalize A", a, 1, 3);
+    nmo_object_id_t removed = fixture_block(&f, GUID_NOP, "Removed");
+    ASSERT_TRUE(contact != 0 && joint != 0 && remove != 0 && removed != 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, joint, 0), (int32_t)b);
+    input_float(&f, BLOCK_PIN(&f, contact, 0), 0.0f);
+    fixture_link(&f, BLOCK_OUT(&f, remove, 1), BLOCK_IN(&f, removed, 0), 0);
+    fixture_commit(&f, NULL);
+
+    recorder_t recorder = {
+        .engine = f.engine,
+        .observed_contact_off = BLOCK_OUT(&f, contact, 1),
+        .observed_unphysicalized = BLOCK_OUT(&f, remove, 1),
+    };
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+        .create_constraint = rec_create_constraint, .destroy_constraint = rec_destroy_constraint,
+        .listen = rec_listen,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    nmo_engine_physics_contact(f.engine, a, b, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 0)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+
+    ASSERT_TRUE(recorder.constraint_saw_contact_off);
+    ASSERT_FALSE(recorder.constraint_saw_unphysicalized);
+    ASSERT_TRUE(recorder.body_saw_contact_off);
+    ASSERT_FALSE(recorder.body_saw_unphysicalized);
+    ASSERT_EQ(1u, runs(&f, removed));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, joint, 1)));
+    ASSERT_EQ(1, recorder.constraints_destroyed);
+    ASSERT_EQ(1, recorder.destroyed);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
 {
     engine_fixture_t f;
@@ -2104,6 +2175,7 @@ REGISTER_TEST(engine_physics, detaching_a_script_releases_its_constraints_and_li
 REGISTER_TEST(engine_physics, removing_a_body_retires_its_dependents);
 REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_removed);
 REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);
+REGISTER_TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2);
 REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
 REGISTER_TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns);
 TEST_MAIN_END()
