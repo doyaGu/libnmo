@@ -253,6 +253,7 @@ jobs:
         with:
           repository: doyaGu/libivp
           path: libivp
+          submodules: recursive
 
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v14
