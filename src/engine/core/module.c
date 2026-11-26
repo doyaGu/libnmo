@@ -458,6 +458,16 @@ nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
     return module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
 }
 
+static const char *runtime_object_name(const nmo_engine_t *engine, nmo_object_id_t id,
+                                       const nmo_object_t *object)
+{
+    int32_t param = eng_map_get(&engine->param_map, id);
+    if (param >= 0 && engine->params.data[param].runtime_name != NULL) {
+        return engine->params.data[param].runtime_name;
+    }
+    return nmo_object_get_name(object);
+}
+
 nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, uint32_t class_id)
 {
     for (size_t m = 0; engine != NULL && !engine->ending && name != NULL && m < engine->modules.count; m++) {
@@ -465,15 +475,16 @@ nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, u
         size_t count = 0;
         nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);
         for (size_t i = 0; objects != NULL && i < count; i++) {
-            const char *object_name = nmo_object_get_name(objects[i]);
             nmo_object_id_t local = nmo_object_get_id(objects[i]);
-            if (eng_module_has(module, local) && object_name != NULL &&
-                strcmp(object_name, name) == 0 &&
-                eng_map_get(&engine->destroyed, eng_module_id(module, local)) < 0 &&
+            if (!eng_module_has(module, local)) continue;
+            nmo_object_id_t id = eng_module_id(module, local);
+            const char *object_name = runtime_object_name(engine, id, objects[i]);
+            if (object_name != NULL && strcmp(object_name, name) == 0 &&
+                eng_map_get(&engine->destroyed, id) < 0 &&
                 (class_id == 0 ||
                  nmo_type_registry_is_class_derived_from(
                      engine->types, (uint32_t)nmo_object_get_class_id(objects[i]), class_id))) {
-                return eng_module_id(module, local);
+                return id;
             }
         }
     }
@@ -763,13 +774,7 @@ nmo_object_id_t nmo_engine_loaded_object(const nmo_engine_t *engine, int32_t fil
 const char *nmo_engine_object_name(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_t *object = eng_find_object(engine, id);
-    if (object != NULL) {
-        int32_t param = eng_map_get(&engine->param_map, id);
-        if (param >= 0 && engine->params.data[param].runtime_name != NULL) {
-            return engine->params.data[param].runtime_name;
-        }
-    }
-    return object != NULL ? nmo_object_get_name(object) : NULL;
+    return object != NULL ? runtime_object_name(engine, id, object) : NULL;
 }
 
 nmo_object_id_t nmo_engine_object_named(const nmo_engine_t *engine, const char *name,

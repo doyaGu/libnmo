@@ -96,6 +96,8 @@ bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
                                 nmo_guid_t type, const char *name);
 bool eng_block_retype_input_chain(nmo_engine_block_t *block, uint32_t pos,
                                  nmo_guid_t type, const char *name);
+bool eng_block_rename_input_sources(nmo_engine_block_t *block, uint32_t count,
+                                    const char *const *names);
 
 typedef struct eng_node {
     nmo_object_id_t id;

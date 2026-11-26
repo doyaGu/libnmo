@@ -1944,6 +1944,29 @@ static int bb_physics_impulse(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+static int cb_physics_impulse(blk_t *b, uint32_t message)
+{
+    if (eng_find_object(b->engine, nmo_engine_block_owner(b)) == NULL) {
+        return NMO_ENGINE_BR_OWNERERROR;
+    }
+    if (message != NMO_ENGINE_MSG_SETTINGSEDITED) return NMO_ENGINE_BR_OK;
+
+    const eng_node_t *node = &b->engine->nodes.data[b->node];
+    const eng_param_t *direction = eng_node_param(b->engine, node->first_pin, node->pin_count, 2);
+    if (direction == NULL) return NMO_ENGINE_BR_GENERICERROR;
+    const char *name = nmo_engine_object_name(b->engine, direction->id);
+    const bool named_direction = name != NULL && strcmp(name, "Direction") == 0;
+    const bool two_points = get_local_int(b, 0, 0) != 0;
+    if (two_points != named_direction) return NMO_ENGINE_BR_OK;
+
+    static const char *const names[2][4] = {
+        {"Position", "Referential", "Direction", "Direction Ref"},
+        {"Position 1", "Referential 1", "Position 2", "Referential 2"},
+    };
+    return eng_block_rename_input_sources(b, 4, names[two_points])
+        ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
+}
+
 /*
  * PhysicsCollDetection: Create listens to the target's collisions (once
  * it is physical) and stays active, Collision for each one heard; Stop
@@ -2007,7 +2030,8 @@ static int bb_physics_continuous_contact(blk_t *b)
 
 static const nmo_engine_block_desc_t eng_physics_blocks[] = {
     {NMO_GUID_INIT(0x7522370e, 0x37ec15ec), "Physicalize", bb_physicalize, NULL, NULL},
-    {NMO_GUID_INIT(0x0c7e39bb, 0x16db20d5), "Physics Impulse", bb_physics_impulse, NULL, NULL},
+    {NMO_GUID_INIT(0x0c7e39bb, 0x16db20d5), "Physics Impulse", bb_physics_impulse,
+     cb_physics_impulse, NULL},
     {NMO_GUID_INIT(0x38b851b5, 0x72ca74ac), "Physics WakeUp", bb_physics_wake_up, NULL, NULL},
     {NMO_GUID_INIT(0x72af347c, 0x03da71e1), "Set Physics Globals", bb_set_physics_globals, NULL, NULL},
     {NMO_GUID_INIT(0x41cd3653, 0x0de60c1d), "Set Physics Hinge", bb_physics_hinge,

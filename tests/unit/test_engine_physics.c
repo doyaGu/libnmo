@@ -476,6 +476,69 @@ TEST(engine_physics, force_replaces_a_near_zero_direction_with_positive_x)
     fixture_end(&f);
 }
 
+TEST(engine_physics, impulse_settings_rename_pins_and_their_real_sources)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t impulse = fixture_block(&f, GUID_IMPULSE, "Impulse");
+    ASSERT_TRUE(impulse != 0);
+    nmo_object_id_t pins[5];
+    for (size_t i = 0; i < 5; i++) {
+        pins[i] = BLOCK_PIN(&f, impulse, i);
+        ASSERT_TRUE(pins[i] != 0);
+    }
+    const nmo_behavior_state_t *state = fixture_state(&f, impulse);
+    ASSERT_NOT_NULL(state);
+    nmo_object_id_t setting = nmo_behavior_ref_array_get_id(&state->local_parameters, 0);
+    nmo_object_id_t sources[3] = {0};
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_VECTOR, "Application point", &sources[0]));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, sources[0], "1,2,3"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, sources[0], pins[0]));
+    nmo_object_id_t shared = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                    CKPGUID_3DENTITY, "Shared input", &shared));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, shared, &sources[1]));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, shared, pins[1]));
+    nmo_object_id_t operation = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD,
+                                                    sources[0], sources[0], 0, &operation));
+    const nmo_parameteroperation_state_t *op = fixture_state(&f, operation);
+    ASSERT_NOT_NULL(op);
+    sources[2] = nmo_parameteroperation_out_id(op);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, sources[2], pins[2]));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_disconnect_parameter(f.tx, pins[3]));
+    fixture_commit(&f, NULL);
+    ASSERT_STR_EQ("Direction", nmo_engine_object_name(f.engine, pins[2]));
+    ASSERT_STR_EQ("Application point", nmo_engine_object_name(f.engine, sources[0]));
+    operation_trace_t trace = {0};
+    nmo_engine_set_trace(f.engine, trace_operations, &trace);
+    const char *const names[2][4] = {
+        {"Position", "Referential", "Direction", "Direction Ref"},
+        {"Position 1", "Referential 1", "Position 2", "Referential 2"},
+    };
+    for (int32_t two_points = 1; two_points >= 0; two_points--) {
+        int32_t result = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, setting, &two_points, sizeof(two_points)));
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, impulse, &result));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+        for (size_t i = 0; i < 4; i++) {
+            ASSERT_STR_EQ(names[two_points][i], nmo_engine_object_name(f.engine, pins[i]));
+            ASSERT_EQ(pins[i], nmo_engine_object_named(f.engine, names[two_points][i], NMO_CID_PARAMETERIN));
+            if (i < 3) ASSERT_STR_EQ(names[two_points][i], nmo_engine_object_name(f.engine, sources[i]));
+        }
+        ASSERT_EQ(sources[0], nmo_engine_object_named(f.engine, names[two_points][0], NMO_CID_PARAMETERLOCAL));
+        ASSERT_EQ(0, nmo_engine_object_named(f.engine, names[!two_points][0], NMO_CID_PARAMETERIN));
+        ASSERT_STR_EQ("Shared input", nmo_engine_object_name(f.engine, shared));
+        ASSERT_STR_EQ("Impulse", nmo_engine_object_name(f.engine, pins[4]));
+    }
+    float position[3];
+    read_value(&f, sources[0], position, sizeof(position));
+    ASSERT_FLOAT_EQ(2.0f, position[1], 0.0f);
+    ASSERT_EQ(0u, trace.count);
+    fixture_end(&f);
+}
+
 /* An object pushed in its own space (Referential and Direction Ref itself), as the ball pieces
    are: the point and direction turned into world space once */
 TEST(engine_physics, impulse_in_the_object_space_turns_once)
@@ -2649,6 +2712,7 @@ REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_bod
 REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);
 REGISTER_TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2);
 REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
+REGISTER_TEST(engine_physics, impulse_settings_rename_pins_and_their_real_sources);
 REGISTER_TEST(engine_physics, impulse_uses_the_float_squared_direction_threshold);
 REGISTER_TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns);
 TEST_MAIN_END()

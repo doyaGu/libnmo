@@ -259,6 +259,55 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
     return true;
 }
 
+/* Rename the input and the value holder at the end of its source chain.
+ * Intermediate shared inputs keep their names. Stage the full edit so the
+ * caller can retry if allocation fails. */
+bool eng_block_rename_input_sources(nmo_engine_block_t *block, uint32_t count,
+                                    const char *const *names)
+{
+    nmo_engine_t *engine = block->engine;
+    const eng_node_t *node = &engine->nodes.data[block->node];
+    if (count == 0) return true;
+    if (count > node->pin_count) return false;
+    struct {
+        eng_param_t *pin, *source;
+        char *pin_name, *source_name;
+    } *edits = calloc(count, sizeof(*edits));
+    if (edits == NULL) return false;
+
+    uint32_t i;
+    for (i = 0; i < count; i++) {
+        edits[i].pin = eng_node_param(engine, node->first_pin, node->pin_count, i);
+        if (edits[i].pin == NULL) break;
+        edits[i].source = eng_param_real_source(engine, edits[i].pin);
+        if (edits[i].source != NULL && eng_find_object(engine, edits[i].source->id) == NULL) {
+            edits[i].source = NULL;
+        }
+        edits[i].pin_name = eng_text_printf("%s", names[i]);
+        if (edits[i].pin_name == NULL) break;
+        if (edits[i].source != NULL) {
+            edits[i].source_name = eng_text_printf("%s", names[i]);
+            if (edits[i].source_name == NULL) break;
+        }
+    }
+    const bool complete = i == count;
+    for (i = 0; i < count; i++) {
+        if (complete) {
+            free(edits[i].pin->runtime_name);
+            edits[i].pin->runtime_name = edits[i].pin_name;
+            if (edits[i].source != NULL) {
+                free(edits[i].source->runtime_name);
+                edits[i].source->runtime_name = edits[i].source_name;
+            }
+        } else {
+            free(edits[i].pin_name);
+            free(edits[i].source_name);
+        }
+    }
+    free(edits);
+    return complete;
+}
+
 bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
                                 nmo_guid_t type, const char *name)
 {
