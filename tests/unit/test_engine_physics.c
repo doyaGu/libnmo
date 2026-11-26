@@ -524,6 +524,40 @@ TEST(engine_physics, impulse_in_the_object_space_turns_once)
     fixture_end(&f);
 }
 
+TEST(engine_physics, impulse_uses_the_float_squared_direction_threshold)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body = place(&f, "Body", 0, 0, 0);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0) != 0);
+    nmo_object_id_t below = block_of(&f, GUID_IMPULSE, "Below cutoff", body, 0, 1);
+    nmo_object_id_t above = block_of(&f, GUID_IMPULSE, "Above cutoff", body, 0, 2);
+    ASSERT_TRUE(below != 0 && above != 0);
+    input_vector(&f, BLOCK_PIN(&f, below, 2), 0.01f, 0.000001f, 0.0f);
+    /* This squared length falls strictly between 0.0001f and 0.0001. */
+    input_vector(&f, BLOCK_PIN(&f, above, 2), 0.01f, 0.000002f, 0.0f);
+    fixture_commit(&f, NULL);
+    recorder_t recorder = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+        .push = rec_push,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, recorder.pushes);
+    ASSERT_FLOAT_EQ(10.0f, recorder.push[0], 0.0f);
+    ASSERT_FLOAT_EQ(0.0f, recorder.push[1], 0.0f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, recorder.pushes);
+    ASSERT_FLOAT_EQ(0.002f, recorder.push[1], 0.000001f);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, negative_time_factor_stops_simulation_time)
 {
     engine_fixture_t f;
@@ -2563,5 +2597,6 @@ REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_bod
 REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);
 REGISTER_TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2);
 REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
+REGISTER_TEST(engine_physics, impulse_uses_the_float_squared_direction_threshold);
 REGISTER_TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns);
 TEST_MAIN_END()

@@ -1902,12 +1902,14 @@ static int bb_physics_impulse(blk_t *b)
         dir[1] = v.y;
         dir[2] = v.z;
     }
-    /* IVP_U_Point::normize, (1, 0, 0) for no direction */
-    double length = sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-    if (length * length <= 0.0001) {
+    /* PhysicsImpulse tests quad_length against a float cutoff before normalizing. */
+    const double squared = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
+    double length = 1.0;
+    if (squared <= 0.0001f) {
         dir[0] = 1.0;
         dir[1] = dir[2] = 0.0;
-        length = 1.0;
+    } else {
+        length = sqrt(squared);
     }
     for (int k = 0; k < 3; k++) {
         dir[k] = dir[k] / length * impulse;
