@@ -1207,8 +1207,13 @@ static void retire_physical_bindings(nmo_engine_t *engine, eng_physics_t *physic
     }
     for (size_t i = 0; i < contacts; i++) {
         const eng_physics_contacts_t contact = physics->contacts.data[i];
-        if (contact.alive &&
-            (contact.entity == entity || physics_binding_matches(engine, contact.node, entity, false))) {
+        if (!contact.alive) continue;
+        const bool current_binding = physics_binding_matches(engine, contact.node, entity, false);
+        if (contact.entity == entity || current_binding) {
+            if (current_binding) {
+                blk_t block = {engine, contact.node};
+                (void)profiled_physics_object(&block, entity);
+            }
             release_contacts(engine, i, true);
         }
     }
@@ -1267,6 +1272,8 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
         clear_world_slot(engine, contacts->node, i);
         blk_t block = {engine, contacts->node};
         if (contacts->alive && eng_find_object(engine, nmo_engine_block_id(&block)) != NULL) {
+            nmo_object_id_t target = nmo_engine_block_target(&block);
+            if (target != 0) (void)profiled_physics_object(&block, target);
             end_contact_outputs(&block, contacts);
         }
         free(contacts->groups);
@@ -1695,7 +1702,11 @@ static int cb_physics_continuous_contact(blk_t *b, uint32_t message)
 
     /* A successful edit retired the old links. Old contacts cannot pulse the new ports. */
     int32_t *slot = nmo_engine_block_state(b, 0);
-    if (slot != NULL && *slot != 0) release_contacts(b->engine, (size_t)*slot - 1u, !edited);
+    if (slot != NULL && *slot != 0) {
+        nmo_object_id_t target = nmo_engine_block_target(b);
+        if (target != 0) (void)profiled_physics_object(b, target);
+        release_contacts(b->engine, (size_t)*slot - 1u, !edited);
+    }
     return NMO_ENGINE_BR_OK;
 }
 
@@ -1954,7 +1965,11 @@ static int bb_physics_continuous_contact(blk_t *b)
         IN_OFF(b, 0);
     } else if (IN_ACTIVE(b, 1)) {
         clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-        if (*slot != 0) release_contacts(b->engine, (size_t)*slot - 1u, true);
+        if (*slot != 0) {
+            nmo_object_id_t target = nmo_engine_block_target(b);
+            if (target != 0) (void)profiled_physics_object(b, target);
+            release_contacts(b->engine, (size_t)*slot - 1u, true);
+        }
         IN_OFF(b, 1);
         return NMO_ENGINE_BR_OK;
     }

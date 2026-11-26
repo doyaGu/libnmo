@@ -1510,6 +1510,30 @@ TEST(engine_physics, profiler_reports_and_resets_physics_calls)
     fixture_end(&f);
 }
 
+TEST(engine_physics, profiler_counts_contact_cleanup_lookup)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0);
+    ASSERT_TRUE(a != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", a, 0, 0) != 0);
+    nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", a, 0, 0);
+    nmo_object_id_t profiler = fixture_block(&f, GUID_PROFILER_VALUES, "Profiler");
+    ASSERT_TRUE(contact != 0 && profiler != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, profiler, 1), 1);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, contact, 1), 2);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, profiler, 0), 3);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 4; frame++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    int32_t lookups = 0;
+    read_value(&f, BLOCK_POUT(&f, profiler, 0), &lookups, sizeof(lookups));
+    ASSERT_EQ(1, lookups);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinstallation)
 {
     for (int clean_world = 0; clean_world <= 1; clean_world++) {
@@ -2356,6 +2380,7 @@ REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears
 REGISTER_TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure);
 REGISTER_TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical);
 REGISTER_TEST(engine_physics, profiler_reports_and_resets_physics_calls);
+REGISTER_TEST(engine_physics, profiler_counts_contact_cleanup_lookup);
 REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it);
 REGISTER_TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once);
 REGISTER_TEST(engine_physics, replacing_a_live_provider_retires_its_world_and_opens_an_empty_one);
