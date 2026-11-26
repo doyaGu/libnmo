@@ -152,13 +152,17 @@ static void delete_surfaces(void *data)
 __declspec(dllexport)
 #endif
 void nmo_test_init_physics_provider(physics_provider_fixture_t *fixture, nmo_engine_physics_provider_t *provider,
-                                    nmo_engine_physics_world_lifecycle_t *lifecycle)
+                                    nmo_engine_physics_world_lifecycle_t *lifecycle,
+                                    nmo_engine_physics_provider_extensions_t *extensions)
 {
     *provider = (nmo_engine_physics_provider_t){
         .user_data = fixture, .create_object = create_body, .destroy_object = destroy_body,
         .create_constraint = create_constraint, .destroy_constraint = destroy_constraint,
-        .push = push, .push_core = push_core,
+        .push = push,
         .listen = listen_body, .delete_surfaces = delete_surfaces,
     };
     *lifecycle = (nmo_engine_physics_world_lifecycle_t){close_world, open_world};
+    *extensions = (nmo_engine_physics_provider_extensions_t){
+        .struct_size = sizeof(*extensions), .push_core = push_core,
+    };
 }

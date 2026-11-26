@@ -85,8 +85,8 @@ typedef struct nmo_engine_physics_constraint {
                                        non-core force: original world point at creation */
     float axis[3];                  /* hinge: the rotation axis; slider: second - first point;
                                        force: the force */
-    bool anchor_is_core_space;      /* force only: anchor is already in the center-of-mass frame */
     bool limited;
+    bool anchor_is_core_space;      /* force only: anchor is already in the center-of-mass frame */
     float lower, upper;             /* hinge: radians; slider: along the axis */
     float length, constant, damping, global_damping; /* spring */
 } nmo_engine_physics_constraint_t;
@@ -122,12 +122,6 @@ typedef struct nmo_engine_physics_provider {
     /* A world-space impulse and point. Without push_core, a self-referential
      * Impulse also uses this hook, at the point transformed by the entity matrix. */
     void (*push)(void *user_data, void *object, const float position[3], const float impulse[3]);
-    /* Self-referential Impulse supplies the authored point in core space, the
-     * impulse projected onto the entity's unit axes, and the world impulse.
-     * Providers with a separate simulated pose can project the world impulse
-     * using their own rigid-body orientation. */
-    void (*push_core)(void *user_data, void *object, const float position_core[3],
-                      const float impulse_core[3], const float impulse_world[3]);
     void (*wake_up)(void *user_data, void *object);
     void (*set_gravity)(void *user_data, const float gravity[3]);
     /* Set Physics Globals' Clean Physics World and Physics Reset: the environment made
@@ -147,6 +141,18 @@ typedef struct nmo_engine_physics_provider {
     nmo_status_t (*add_buoyancy)(void *user_data, void *object,
                                  const nmo_engine_physics_buoyancy_t *buoyancy);
 } nmo_engine_physics_provider_t;
+
+/** Optional provider capabilities. Initialize struct_size to sizeof this
+ * structure. The original provider table has a fixed binary layout. */
+typedef struct nmo_engine_physics_provider_extensions {
+    size_t struct_size;
+    /* Self-referential Impulse supplies the authored point in core space, the
+     * impulse projected onto the entity's unit axes, and the world impulse.
+     * Providers with a separate simulated pose can project the world impulse
+     * using their own rigid-body orientation. */
+    void (*push_core)(void *user_data, void *object, const float position_core[3],
+                      const float impulse_core[3], const float impulse_world[3]);
+} nmo_engine_physics_provider_extensions_t;
 
 /** Optional paired hooks for providers that can close a world without reopening it.
  * close_world stops the world, leaving its handle wrappers valid for the destroy
@@ -197,6 +203,12 @@ NMO_API void nmo_engine_set_physics_provider_with_lifecycle(
 NMO_API nmo_status_t nmo_engine_replace_physics_provider(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle);
+/** Replace the provider with a copied, size-tagged extension table.
+ * NULL extensions are equivalent to nmo_engine_replace_physics_provider. */
+NMO_API nmo_status_t nmo_engine_replace_physics_provider_ex(
+    nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+    const nmo_engine_physics_world_lifecycle_t *lifecycle,
+    const nmo_engine_physics_provider_extensions_t *extensions);
 /** Remove the provider with this user_data. NMO_ERR_NOT_FOUND means it is no longer installed. */
 NMO_API nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const void *user_data);
 /** Whether `entity` is physical; `out` (optional) its parameters, valid until the next step. */

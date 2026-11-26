@@ -106,6 +106,7 @@ typedef struct eng_physics {
     ENG_VEC(eng_contact_record_t) records; /* PhysicsContactManager::m_Data */
     double time;                           /* the steps' total, for a provider without a clock */
     nmo_engine_physics_provider_t provider;
+    nmo_engine_physics_provider_extensions_t extensions;
     nmo_engine_physics_world_lifecycle_t lifecycle;
     bool has_provider;
     float gravity[3];

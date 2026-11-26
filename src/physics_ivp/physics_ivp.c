@@ -914,7 +914,6 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .create_constraint = create_constraint,
         .destroy_constraint = destroy_constraint,
         .push = push,
-        .push_core = push_core,
         .wake_up = wake_up,
         .set_gravity = set_gravity,
         .simulate = simulate,
@@ -924,7 +923,10 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .add_buoyancy = add_buoyancy,
     };
     const nmo_engine_physics_world_lifecycle_t lifecycle = {close_world, open_world};
-    nmo_status_t status = nmo_engine_replace_physics_provider(engine, &provider, &lifecycle);
+    const nmo_engine_physics_provider_extensions_t extensions = {
+        .struct_size = sizeof(extensions), .push_core = push_core,
+    };
+    nmo_status_t status = nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions);
     if (status != NMO_OK) {
         free(p);
         return status;

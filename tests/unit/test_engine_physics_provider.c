@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "../fixtures/physics_provider_legacy.h"
 #include "../fixtures/physics_provider_plugin.h"
 #include "../../src/platform/platform.h"
 
@@ -46,7 +47,8 @@ TEST(engine_physics_provider, releases_module_resources_before_replacement_or_sh
         physics_provider_fixture_t loaded = {0};
         nmo_engine_physics_provider_t provider;
         nmo_engine_physics_world_lifecycle_t lifecycle;
-        init(&loaded, &provider, &lifecycle);
+        nmo_engine_physics_provider_extensions_t extensions;
+        init(&loaded, &provider, &lifecycle, &extensions);
         ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &provider, paired ? &lifecycle : NULL));
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -120,9 +122,10 @@ TEST(engine_physics_provider, self_impulse_fallback_changes_the_lever_arm_on_a_s
         physics_provider_fixture_t loaded = {0};
         nmo_engine_physics_provider_t provider;
         nmo_engine_physics_world_lifecycle_t lifecycle;
-        init(&loaded, &provider, &lifecycle);
-        if (!with_core) provider.push_core = NULL;
-        ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &provider, &lifecycle));
+        nmo_engine_physics_provider_extensions_t extensions;
+        init(&loaded, &provider, &lifecycle, &extensions);
+        ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider_ex(f.engine, &provider, &lifecycle,
+                                                                with_core ? &extensions : NULL));
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
         ASSERT_EQ(1u, runs(&f, done));
@@ -139,7 +142,67 @@ TEST(engine_physics_provider, self_impulse_fallback_changes_the_lever_arm_on_a_s
     nmo_platform_library_close(library);
 }
 
+TEST(engine_physics_provider, loads_the_pre_core_impulse_binary_layout)
+{
+    void *library = nmo_platform_library_open(NMO_TEST_PHYSICS_PROVIDER_LEGACY, NULL);
+    ASSERT_NOT_NULL(library);
+    void *symbol = NULL;
+    ASSERT_EQ(0, nmo_platform_library_symbol(library, "nmo_test_legacy_physics_provider", &symbol, NULL));
+    legacy_physics_provider_fn get_table = NULL;
+    _Static_assert(sizeof(get_table) == sizeof(symbol), "dynamic library symbol pointer size");
+    memcpy(&get_table, &symbol, sizeof(get_table));
+    ASSERT_NOT_NULL(get_table);
+    legacy_physics_observation_t observed = {0};
+    size_t table_size = 0;
+    const void *table = get_table(&observed, &table_size);
+    ASSERT_EQ(table_size, sizeof(nmo_engine_physics_provider_t));
+
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t other = fixture_create(&f, NMO_CID_3DENTITY, "Other");
+    ASSERT_TRUE(other != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t physicalize = fixture_block(&f, NMO_GUID(0x7522370e, 0x37ec15ec), "Physicalize");
+    nmo_object_id_t physicalize_other = fixture_block(&f, NMO_GUID(0x7522370e, 0x37ec15ec), "Physicalize other");
+    nmo_object_id_t impulse = fixture_block(&f, NMO_GUID(0x0c7e39bb, 0x16db20d5), "Impulse");
+    nmo_object_id_t hinge = fixture_block(&f, NMO_GUID(0x41cd3653, 0x0de60c1d), "Hinge");
+    ASSERT_TRUE(physicalize != 0 && physicalize_other != 0 && impulse != 0 && hinge != 0);
+    fixture_input_int(&f, fixture_target(&f, physicalize), (int32_t)f.owner_id);
+    fixture_input_int(&f, fixture_target(&f, physicalize_other), (int32_t)other);
+    fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)f.owner_id);
+    fixture_input_int(&f, fixture_target(&f, hinge), (int32_t)f.owner_id);
+    fixture_input_int(&f, BLOCK_PIN(&f, hinge, 0), (int32_t)other);
+    fixture_input_int(&f, BLOCK_PIN(&f, hinge, 1), (int32_t)f.owner_id);
+    fixture_input_int(&f, BLOCK_PIN(&f, hinge, 2), 1);
+    fixture_input_value(&f, BLOCK_PIN(&f, hinge, 3), &(float){-90.0f}, sizeof(float));
+    fixture_input_value(&f, BLOCK_PIN(&f, hinge, 4), &(float){45.0f}, sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, physicalize, 0), 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, physicalize_other, 0), 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, impulse, 0), 1);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, hinge, 0), 1);
+    fixture_commit(&f, NULL);
+    const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, identity, false));
+
+    nmo_engine_set_physics_provider(f.engine, table);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, observed.pushes);
+    ASSERT_EQ(1u, observed.wakes);
+    ASSERT_EQ(2u, observed.steps);
+    ASSERT_TRUE(observed.limited);
+    ASSERT_FLOAT_EQ(-1.5707963f, observed.lower, 0.000001f);
+    ASSERT_FLOAT_EQ(0.78539816f, observed.upper, 0.000001f);
+    fixture_end(&f);
+    ASSERT_EQ(2u, observed.destroyed);
+    ASSERT_EQ(1u, observed.surfaces);
+    nmo_platform_library_close(library);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics_provider, releases_module_resources_before_replacement_or_shutdown);
 REGISTER_TEST(engine_physics_provider, self_impulse_fallback_changes_the_lever_arm_on_a_shifted_body);
+REGISTER_TEST(engine_physics_provider, loads_the_pre_core_impulse_binary_layout);
 TEST_MAIN_END()

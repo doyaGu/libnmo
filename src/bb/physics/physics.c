@@ -227,6 +227,14 @@ nmo_status_t nmo_engine_replace_physics_provider(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle)
 {
+    return nmo_engine_replace_physics_provider_ex(engine, provider, lifecycle, NULL);
+}
+
+nmo_status_t nmo_engine_replace_physics_provider_ex(
+    nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+    const nmo_engine_physics_world_lifecycle_t *lifecycle,
+    const nmo_engine_physics_provider_extensions_t *extensions)
+{
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     eng_physics_t *physics = physics_of(engine);
@@ -238,6 +246,14 @@ nmo_status_t nmo_engine_replace_physics_provider(
     if (provider == NULL && !physics->has_provider) return NMO_OK;
 
     const nmo_engine_physics_provider_t next = provider != NULL ? *provider : (nmo_engine_physics_provider_t){0};
+    nmo_engine_physics_provider_extensions_t next_extensions = {0};
+    if (provider != NULL && extensions != NULL) {
+        const size_t prefix = offsetof(nmo_engine_physics_provider_extensions_t, push_core) +
+                              sizeof(extensions->push_core);
+        if (extensions->struct_size < prefix) return NMO_ERR_INVALID_ARGUMENT;
+        next_extensions.struct_size = sizeof(next_extensions);
+        next_extensions.push_core = extensions->push_core;
+    }
     nmo_engine_physics_world_lifecycle_t hooks = {0};
     if (provider != NULL && lifecycle != NULL && lifecycle->open_world != NULL &&
         lifecycle->close_world != NULL) {
@@ -250,6 +266,7 @@ nmo_status_t nmo_engine_replace_physics_provider(
     if (!engine->shutdown_requested) {
         physics->has_provider = provider != NULL;
         physics->provider = next;
+        physics->extensions = next_extensions;
         physics->lifecycle = hooks;
         physics->legacy_reset_on_play = false;
         if (was_open) physics_manager_play(engine, physics);
@@ -1929,7 +1946,8 @@ static int bb_physics_impulse(blk_t *b)
     if (provider != NULL && provider->wake_up != NULL) {
         provider->wake_up(provider->user_data, handle); /* ensure_in_simulation */
     }
-    if (provider != NULL && inputs.referential == target && provider->push_core != NULL) {
+    const nmo_engine_physics_provider_extensions_t *extensions = &physics_of(engine)->extensions;
+    if (provider != NULL && inputs.referential == target && extensions->push_core != NULL) {
         eng_vector_t axes[3];
         eng_entity_orientation(engine, entity_of(engine, target), &axes[2], &axes[1], &axes[0], -1);
         float core_position[3], core_push[3];
@@ -1937,7 +1955,7 @@ static int bb_physics_impulse(blk_t *b)
         for (int i = 0; i < 3; i++) {
             core_push[i] = (float)(dir[0] * axes[i].x + dir[1] * axes[i].y + dir[2] * axes[i].z);
         }
-        provider->push_core(provider->user_data, handle, core_position, core_push, push);
+        extensions->push_core(provider->user_data, handle, core_position, core_push, push);
     } else if (provider != NULL && provider->push != NULL) {
         provider->push(provider->user_data, handle, at, push);
     }
@@ -2069,6 +2087,7 @@ static void physics_manager_end(nmo_engine_t *engine, void *state)
     eng_physics_t *physics = state;
     physics->has_provider = false;
     physics->provider = (nmo_engine_physics_provider_t){0};
+    physics->extensions = (nmo_engine_physics_provider_extensions_t){0};
     physics->lifecycle = (nmo_engine_physics_world_lifecycle_t){0};
 }
 

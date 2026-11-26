@@ -569,10 +569,12 @@ TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale)
         .create_object = rec_create_object,
         .destroy_object = rec_destroy_object,
         .push = rec_push,
-        .push_core = rec_push_core,
         .wake_up = rec_wake_up,
     };
-    nmo_engine_set_physics_provider(f.engine, &provider);
+    const nmo_engine_physics_provider_extensions_t extensions = {
+        .struct_size = sizeof(extensions), .push_core = rec_push_core,
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider_ex(f.engine, &provider, NULL, &extensions));
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -623,9 +625,13 @@ TEST(engine_physics, impulse_dispatches_world_points_and_preserves_legacy_fallba
         recorder_t recorder = {0};
         const nmo_engine_physics_provider_t provider = {
             .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
-            .push = rec_push, .push_core = with_core ? rec_push_core : NULL, .wake_up = rec_wake_up,
+            .push = rec_push, .wake_up = rec_wake_up,
         };
-        nmo_engine_set_physics_provider(f.engine, &provider);
+        const nmo_engine_physics_provider_extensions_t extensions = {
+            .struct_size = sizeof(extensions), .push_core = rec_push_core,
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider_ex(f.engine, &provider, NULL,
+                                                                with_core ? &extensions : NULL));
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
         nmo_engine_physics_object_t object;

@@ -14,6 +14,7 @@ typedef struct physics_provider_fixture {
 } physics_provider_fixture_t;
 
 typedef void (*init_physics_provider_fn)(physics_provider_fixture_t *, nmo_engine_physics_provider_t *,
-                                         nmo_engine_physics_world_lifecycle_t *);
+                                         nmo_engine_physics_world_lifecycle_t *,
+                                         nmo_engine_physics_provider_extensions_t *);
 
 #endif
