@@ -2167,7 +2167,7 @@ static int bb_create_decal(blk_t *b)
    object animation */
 typedef struct rec_header {
     int32_t count;
-    float time;        /* the next key's time: one a recorded frame */
+    float frame;       /* the last recorded frame, starting at -1 */
     int32_t step;      /* frames since the last key */
     nmo_object_id_t keyed;
 } rec_header_t;
@@ -2196,7 +2196,7 @@ static rec_entry_t *rec_entries(rec_header_t *h)
 }
 
 /* An object animation of that name made in the level, or the one there emptied of its keys */
-static nmo_object_id_t rec_animation(nmo_engine_t *engine, const char *name)
+static nmo_object_id_t rec_animation(nmo_engine_t *engine, const char *name, nmo_object_id_t entity)
 {
     nmo_object_id_t id = eng_object_named(engine, name, NMO_CID_OBJECTANIMATION);
     if (id == 0) {
@@ -2213,6 +2213,7 @@ static nmo_object_id_t rec_animation(nmo_engine_t *engine, const char *name)
     state->has_length = 1;
     state->length = 0.0f;
     eng_animation_keys_changed(engine, id, state);
+    eng_object_animation_set_entity(engine, id, entity);
     return id;
 }
 
@@ -2287,8 +2288,8 @@ static void rec_set_length(nmo_engine_t *engine, nmo_object_id_t animation, floa
  * Animation Name (made when missing, emptied otherwise); with Use Grouped
  * Animation, Object(s) is a group: a keyed animation of that name gets an
  * object animation "<object>_<name>" each. Every Frame Step frames each
- * object's world matrix gives a position, rotation and scale key at the next
- * whole frame. Off gives the animations their entities and length, and the
+ * object's local matrix gives a position, rotation and scale key at the next
+ * whole frame. Off uses the last recorded frame as the length and outputs the
  * recording as Animation.
  */
 static int bb_animation_recorder(blk_t *b)
@@ -2307,13 +2308,13 @@ static int bb_animation_recorder(blk_t *b)
         if (h == NULL) {
             return NMO_ENGINE_BR_OK;
         }
-        *h = (rec_header_t){count, 0.0f, 0, 0};
+        *h = (rec_header_t){count, -1.0f, 0, 0};
         const char *name = input_string(b, 1);
         name = name != NULL ? name : "";
         rec_entry_t *entries = rec_entries(h);
         memset(entries, 0, (size_t)count * sizeof(rec_entry_t));
         if (!grouped) {
-            entries[0].animation = rec_animation(engine, name);
+            entries[0].animation = rec_animation(engine, name, input);
         } else {
             h->keyed = eng_object_named(engine, name, NMO_CID_KEYEDANIMATION);
             if (h->keyed == 0) {
@@ -2340,7 +2341,7 @@ static int bb_animation_recorder(blk_t *b)
                 memcpy(full, object_name, a);
                 full[a] = '_';
                 memcpy(full + a + 1, name, c + 1u);
-                entries[j].animation = rec_animation(engine, full);
+                entries[j].animation = rec_animation(engine, full, object);
                 free(full);
                 if (refs != NULL && entries[j].animation != 0 &&
                     eng_animation_local_ref(engine, h->keyed, entries[j].animation, &refs[held])) {
@@ -2364,17 +2365,15 @@ static int bb_animation_recorder(blk_t *b)
         nmo_object_id_t result = 0;
         if (grouped) {
             for (int32_t k = 0; k < h->count; k++) {
-                nmo_object_id_t object = nmo_engine_group_object(engine, input, k);
-                if (object != 0 && entries[k].animation != 0) {
-                    eng_object_animation_set_entity(engine, entries[k].animation, object);
-                }
+                rec_set_length(engine, entries[k].animation, h->frame);
             }
-            rec_set_length(engine, h->keyed, h->time);
+            rec_set_length(engine, h->keyed, h->frame);
             result = h->keyed;
-        } else if (entries[0].animation != 0) {
-            rec_set_length(engine, entries[0].animation, h->time);
-            eng_object_animation_set_entity(engine, entries[0].animation, input);
+        } else if (h->count > 0 && entries[0].animation != 0) {
+            rec_set_length(engine, entries[0].animation, h->frame);
             result = entries[0].animation;
+        } else {
+            return NMO_ENGINE_BR_OK;
         }
         set_out(b, 0, &result, sizeof(result));
         h->count = 0;
@@ -2383,24 +2382,24 @@ static int bb_animation_recorder(blk_t *b)
     }
     if (++h->step >= get_in_int(b, 2, 1)) {
         h->step = 0;
+        h->frame += 1.0f;
         for (int32_t i = 0; i < h->count; i++) {
             nmo_object_id_t object = grouped ? nmo_engine_group_object(engine, input, i) : input;
             int32_t index = eng_entity_index(engine, object);
             if (index < 0 || entries[i].animation == 0) {
                 continue;
             }
-            const eng_matrix_t *world = &engine->entities.data[index].world;
+            const eng_matrix_t *local = &engine->entities.data[index].local;
             eng_matrix_t turn;
             eng_vector_t size = {1.0f, 1.0f, 1.0f};
             eng_matrix_identity(&turn);
-            eng_matrix_decompose(world, false, &turn, &size);
+            eng_matrix_decompose(local, false, &turn, &size);
             nmo_quaternion_t q = {0.0f, 0.0f, 0.0f, 1.0f};
             eng_quaternion_from_matrix(&turn, &q);
-            nmo_vector_t position = {world->m[3][0], world->m[3][1], world->m[3][2]};
+            nmo_vector_t position = {local->m[3][0], local->m[3][1], local->m[3][2]};
             nmo_vector_t scale = {size.x, size.y, size.z};
-            rec_add_keys(engine, &entries[i], h->time, &position, &q, &scale);
+            rec_add_keys(engine, &entries[i], h->frame, &position, &q, &scale);
         }
-        h->time += 1.0f;
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }

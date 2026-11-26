@@ -683,42 +683,72 @@ TEST(engine_addons, create_decal_cuts_the_faces_in_the_frustum)
     fixture_end(&f);
 }
 
-TEST(engine_addons, animation_recorder_keys_the_object_each_frame)
+static void assert_animation_recorder_keys_local_transform(bool grouped)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
-    const float origin[3] = {0, 0, 0};
-    nmo_object_id_t box = placed_entity(&f, NMO_CID_3DENTITY, "Box", X_AXIS, Y_AXIS, Z_AXIS, origin, 0);
-    ASSERT_TRUE(box != 0);
+    const float position[3] = {10, 0, 0};
+    nmo_object_id_t parent = placed_entity(&f, NMO_CID_3DENTITY, "Parent", X_AXIS, Y_AXIS, Z_AXIS, position, 0);
+    nmo_object_id_t box = placed_entity(&f, NMO_CID_3DENTITY, "Box", X_AXIS, Y_AXIS, Z_AXIS, position, 0);
+    ASSERT_TRUE(parent != 0 && box != 0);
+    nmo_3dentity_state_t *box_state = (nmo_3dentity_state_t *)fixture_state(&f, box);
+    box_state->parent = nmo_ref_from_id(parent);
+    nmo_object_id_t input = grouped ? a_group(&f, "Boxes", &box, 1) : box;
+    ASSERT_TRUE(input != 0);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     nmo_object_id_t recorder = fixture_block(&f, GUID_ANIMATION_RECORDER, "Recorder");
     ASSERT_TRUE(recorder != 0);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, recorder, 0), 0);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, recorder, 1), 3);
-    fixture_input_int(&f, BLOCK_PIN(&f, recorder, 0), (int32_t)box);
+    fixture_input_int(&f, BLOCK_PIN(&f, recorder, 0), (int32_t)input);
     input_text(&f, BLOCK_PIN(&f, recorder, 1), "Take");
     fixture_commit(&f, NULL);
+    const int32_t use_group = grouped;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local_of(&f, recorder, 1), &use_group, sizeof(use_group)));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const char *object_animation = grouped ? "Box_Take" : "Take";
     for (int i = 0; i < 4; i++) {
-        float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (float)i, 0, 0, 1};
+        float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10.0f + (float)i, 0, 0, 1};
         ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, box, world, false));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        if (i == 0) {
+            nmo_object_id_t recorded = nmo_engine_object_named(f.engine, object_animation, NMO_CID_OBJECTANIMATION);
+            ASSERT_TRUE(recorded != 0);
+            ASSERT_EQ(box, eng_object_animation_entity(f.engine, recorded));
+        }
     }
-    /* keys at frames 0, 1 and 2 (x 0, 1, 2), then Off: a length of 3 on the box */
+    /* Local x at frames 0, 1 and 2 is 0, 1 and 2. Off sets the last frame as the length. */
     nmo_object_id_t take = 0;
     read_value(&f, BLOCK_POUT(&f, recorder, 0), &take, sizeof(take));
     ASSERT_TRUE(take != 0);
-    ASSERT_EQ((int64_t)take, (int64_t)nmo_engine_object_named(f.engine, "Take", NMO_CID_OBJECTANIMATION));
-    const nmo_objectanimation_state_t *state = (const nmo_objectanimation_state_t *)nmo_object_get_state(eng_find_object(f.engine, take));
+    ASSERT_EQ(take, nmo_engine_object_named(f.engine, "Take", grouped ? NMO_CID_KEYEDANIMATION : NMO_CID_OBJECTANIMATION));
+    nmo_object_id_t recorded = nmo_engine_object_named(f.engine, object_animation, NMO_CID_OBJECTANIMATION);
+    ASSERT_TRUE(recorded != 0);
+    const nmo_objectanimation_state_t *state = (const nmo_objectanimation_state_t *)nmo_object_get_state(eng_find_object(f.engine, recorded));
     ASSERT_EQ(3u, state->controller_count);
     ASSERT_EQ(3u, state->controllers[0].key_count);
     const float *keys = (const float *)state->controllers[0].data;
     ASSERT_FLOAT_EQ(2.0f, keys[0 + 4 * 2], 0.0f);
     ASSERT_FLOAT_EQ(2.0f, keys[1 + 4 * 2], 0.0f);
-    ASSERT_FLOAT_EQ(3.0f, state->length, 0.0f);
-    ASSERT_EQ((int64_t)box, (int64_t)eng_object_animation_entity(f.engine, take));
+    ASSERT_FLOAT_EQ(2.0f, state->length, 0.0f);
+    ASSERT_EQ(box, eng_object_animation_entity(f.engine, recorded));
+    if (grouped) {
+        const nmo_keyedanimation_state_t *keyed = (const nmo_keyedanimation_state_t *)nmo_object_get_state(eng_find_object(f.engine, take));
+        ASSERT_EQ(1u, keyed->animation_count);
+        ASSERT_FLOAT_EQ(2.0f, keyed->base.length, 0.0f);
+    }
     fixture_end(&f);
+}
+
+TEST(engine_addons, animation_recorder_keys_local_transform_each_frame)
+{
+    assert_animation_recorder_keys_local_transform(false);
+}
+
+TEST(engine_addons, grouped_animation_recorder_sets_each_animation_length)
+{
+    assert_animation_recorder_keys_local_transform(true);
 }
 
 /* A 4 x 4 ground under a point light at (2, 3, 2), a 1 x 1 plate at height 1.5 over its corner:
@@ -981,7 +1011,8 @@ REGISTER_TEST(engine_addons, volumetric_fog_writes_the_fog_channel_v);
 REGISTER_TEST(engine_addons, lens_flare_fades_its_flares_in);
 REGISTER_TEST(engine_addons, shadow_stencil_draws_volumes_and_the_shadow);
 REGISTER_TEST(engine_addons, create_decal_cuts_the_faces_in_the_frustum);
-REGISTER_TEST(engine_addons, animation_recorder_keys_the_object_each_frame);
+REGISTER_TEST(engine_addons, animation_recorder_keys_local_transform_each_frame);
+REGISTER_TEST(engine_addons, grouped_animation_recorder_sets_each_animation_length);
 REGISTER_TEST(engine_addons, lightmap_lights_the_ground_and_draws_over_it);
 REGISTER_TEST(engine_addons, static_lightmap_makes_a_lightmapped_copy);
 REGISTER_TEST(engine_addons, lightmap_load_draws_the_saved_lightmaps);
