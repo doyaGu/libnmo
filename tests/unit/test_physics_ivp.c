@@ -298,10 +298,47 @@ TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center)
     assert_offset_ball_collisions(1);
 }
 
+TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t parent = box(&f, "Parent", 0, 0, 0, 0.1f, 0.1f, 0.1f);
+    nmo_object_id_t body = box(&f, "Falling", 0, 5, 0, 0.1f, 0.1f, 0.1f);
+    ASSERT_TRUE(parent != 0 && body != 0);
+    ((nmo_3dentity_state_t *)fixture_state(&f, parent))->world_matrix[0] = 2.0f;
+    nmo_3dentity_state_t *body_state = fixture_state(&f, body);
+    body_state->parent = nmo_ref_from_id(parent);
+    body_state->world_matrix[0] = 2.0f;
+    body_state->world_matrix[5] = 3.0f;
+    body_state->world_matrix[10] = 4.0f;
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, body, false, "") != 0);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 30; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f / 60.0f));
+    }
+    float world[16], local[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, body, world));
+    ASSERT_TRUE(nmo_engine_entity_local_matrix(f.engine, body, local));
+    ASSERT_TRUE(world[13] < 4.5f);
+    ASSERT_FLOAT_EQ(2.0f, world[0], 0.0001f);
+    ASSERT_FLOAT_EQ(3.0f, world[5], 0.0001f);
+    ASSERT_FLOAT_EQ(4.0f, world[10], 0.0001f);
+    ASSERT_FLOAT_EQ(1.0f, local[0], 0.0001f);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
 REGISTER_TEST(physics_ivp, a_landing_is_heard_with_its_speed);
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
+REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);
 TEST_MAIN_END()

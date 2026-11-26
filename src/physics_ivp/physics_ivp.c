@@ -14,7 +14,7 @@
  * entity's scale and kept by surface name. Constraints are IVP templates
  * (set_constraint_ws, limited axes), springs IVP springs, a constant force
  * a controller pushing the core each PSI. After each step the moving
- * objects' poses are written back to their entities, without scale. A
+ * objects' poses are written back with the entities' initial world scale. A
  * listened object reports its collisions and friction contacts. A buoyancy
  * makes its object a phantom and floats the cores in it in a liquid.
  */
@@ -41,6 +41,7 @@
 #include <ivp/math/ivp_quat.h>
 #include <ivp/math/ivp_transform.h>
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,7 @@ typedef struct ivp_body {
     struct nmo_physics_ivp *owner;
     ivp_object_t *object; /* NULL once its environment is gone */
     nmo_object_id_t entity;
+    float world_scale[3];
     ivp_surman_ball_t ball;
     ivp_compact_surface_t *compound_surface;
     ivp_surman_polygon_t compound_surman;
@@ -140,16 +142,20 @@ static ivp_environment_t *environment(nmo_physics_ivp_t *p)
 /* The entity's world pose as IVP takes it: its position, and its rotation
  * from the transposed matrix with the axes taken as unit (FillTemplateInfo) */
 static void entity_pose(nmo_engine_t *engine, nmo_object_id_t entity, ivp_vec3r_t *position,
-                        ivp_quatr_t *orientation)
+                        ivp_quatr_t *orientation, float world_scale[3])
 {
     float m[16];
     if (!nmo_engine_entity_world_matrix(engine, entity, m)) {
         *position = ivp_vec3r(0, 0, 0);
         *orientation = ivp_quatr_identity();
+        world_scale[0] = world_scale[1] = world_scale[2] = 1.0f;
         return;
     }
     ivp_mat3r_t rot;
     for (int r = 0; r < 3; r++) {
+        const float *axis = &m[r * 4];
+        float scale = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+        world_scale[r] = fabsf(scale - 1.0f) <= 2.0f * FLT_EPSILON ? 1.0f : scale;
         for (int c = 0; c < 3; c++) {
             rot.rows[r].k[c] = m[c * 4 + r];
         }
@@ -393,7 +399,7 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
         t.mass_center_override = ivp_vec3r(desc->shift_mass_center[0], desc->shift_mass_center[1],
                                            desc->shift_mass_center[2]);
     }
-    entity_pose(p->engine, desc->entity, &t.position, &t.orientation);
+    entity_pose(p->engine, desc->entity, &t.position, &t.orientation, body->world_scale);
     t.client_data = body;
     t.enable_collision_detection = desc->enable_collision;
     t.start_in_simulation = false;
@@ -832,7 +838,8 @@ static void simulate(void *user_data, nmo_engine_t *engine, float seconds)
     }
     ivp_environment_simulate_dtime(p->env, seconds);
     for (size_t i = p->body_count; i-- > 0;) {
-        ivp_object_t *object = p->bodies[i]->object;
+        ivp_body_t *body = p->bodies[i];
+        ivp_object_t *object = body->object;
         if (object == NULL || ivp_object_is_unmoveable(object) || ivp_object_is_frozen(object)) {
             continue;
         }
@@ -841,14 +848,14 @@ static void simulate(void *user_data, nmo_engine_t *engine, float seconds)
         float world[16] = {0};
         for (int r = 0; r < 3; r++) {
             for (int c = 0; c < 3; c++) {
-                world[c * 4 + r] = (float)m.rot.rows[r].k[c];
+                world[c * 4 + r] = (float)m.rot.rows[r].k[c] * body->world_scale[c];
             }
         }
         world[12] = (float)m.pos.k[0];
         world[13] = (float)m.pos.k[1];
         world[14] = (float)m.pos.k[2];
         world[15] = 1.0f;
-        nmo_engine_set_entity_world_matrix(engine, p->bodies[i]->entity, world, false);
+        nmo_engine_set_entity_world_matrix(engine, body->entity, world, false);
     }
 }
 
