@@ -4,7 +4,9 @@
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/nmo_object_edit.h"
+#include "type/nmo_operations.h"
 #include "type/nmo_type_guids.h"
 #include "object/nmo_ref.h"
 
@@ -373,6 +375,69 @@ TEST(engine_physics, blocks_feed_the_provider)
     ASSERT_EQ(1u, runs(&f, out2));
     ASSERT_TRUE(nmo_engine_physics_object(f.engine, b, NULL));
     ASSERT_EQ(2, r.constraints_destroyed); /* the hinge and force went with A */
+    fixture_end(&f);
+}
+
+typedef struct operation_trace {
+    nmo_object_id_t ids[24];
+    size_t count;
+} operation_trace_t;
+
+static void trace_operations(const nmo_engine_event_t *event, void *user)
+{
+    if (event->kind != NMO_ENGINE_EVENT_OPERATION) return;
+    operation_trace_t *trace = user;
+    if (trace->count < sizeof(trace->ids) / sizeof(trace->ids[0])) {
+        trace->ids[trace->count] = event->object_id;
+    }
+    trace->count++;
+}
+
+TEST(engine_physics, force_samples_its_parameters_on_every_creation_attempt)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body = place(&f, "Body", 0, 0, 0);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 2) != 0);
+    nmo_object_id_t force = block_of(&f, GUID_FORCE, "Force", body, 0, 0);
+    ASSERT_TRUE(force != 0);
+    const int pins[] = {0, 2, 4};
+    const nmo_guid_t types[] = {CKPGUID_VECTOR, CKPGUID_VECTOR, CKPGUID_FLOAT};
+    const char *const values[] = {"2,0,0", "0,3,0", "4"};
+    nmo_object_id_t operations[3] = {0};
+    for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); i++) {
+        nmo_object_id_t operand = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                        types[i], "Operand", &operand));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, operand, values[i]));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD,
+                                                        operand, operand, 0, &operations[i]));
+        const nmo_parameteroperation_state_t *op = fixture_state(&f, operations[i]);
+        ASSERT_NOT_NULL(op);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(op),
+                                                            BLOCK_PIN(&f, force, pins[i])));
+    }
+    fixture_commit(&f, NULL);
+    operation_trace_t trace = {0};
+    nmo_engine_set_trace(f.engine, trace_operations, &trace);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (size_t frame = 0; frame < 3; frame++) {
+        const size_t before = trace.count;
+        const size_t attempts = frame == 0 ? 2 : 1; /* initial call and pre-simulation retries */
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(before + attempts * 3, trace.count);
+        for (size_t i = 0; i < attempts * 3; i++) {
+            ASSERT_EQ(operations[i % 3], trace.ids[before + i]);
+        }
+        ASSERT_EQ(frame == 2 ? 1u : 0u, nmo_engine_physics_constraint_count(f.engine));
+    }
+    nmo_engine_physics_constraint_t constraint;
+    ASSERT_TRUE(nmo_engine_physics_constraint(f.engine, 0, &constraint));
+    ASSERT_FLOAT_EQ(4.0f, constraint.anchor[0], 0.0f);
+    ASSERT_FLOAT_EQ(8.0f, constraint.axis[1], 0.0f);
     fixture_end(&f);
 }
 
@@ -2402,6 +2467,7 @@ TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_ret
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics, blocks_feed_the_provider);
+REGISTER_TEST(engine_physics, force_samples_its_parameters_on_every_creation_attempt);
 REGISTER_TEST(engine_physics, force_replaces_a_near_zero_direction_with_positive_x);
 REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);

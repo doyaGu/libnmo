@@ -445,6 +445,23 @@ static void set3(float out[3], eng_vector_t v)
     out[2] = v.z;
 }
 
+typedef struct physics_push_inputs {
+    eng_vector_t position, direction;
+    nmo_object_id_t referential, direction_ref;
+    float magnitude;
+} physics_push_inputs_t;
+
+static physics_push_inputs_t read_push_inputs(blk_t *b)
+{
+    physics_push_inputs_t inputs;
+    inputs.position = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f);
+    inputs.referential = nmo_engine_block_get_input_object(b, 1);
+    inputs.direction = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
+    inputs.direction_ref = nmo_engine_block_get_input_object(b, 3);
+    inputs.magnitude = get_in_float(b, 4, 10.0f);
+    return inputs;
+}
+
 /*
  * PhysicsHingeCall, PhysicsSliderCall, PhysicsSpringCall and
  * PhysicsBallJointCall::Call (and PhysicsForceCall's, on the target
@@ -487,6 +504,10 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
             c.upper = (float)(c.upper * 0.0174532925199433);
         }
     }
+    /* Force evaluates its pins even while the body is still unavailable. */
+    physics_push_inputs_t inputs = {0};
+    if (force) inputs = read_push_inputs(b);
+    if (call->cancelled) return true;
     int32_t first = profiled_physics_object(b, target);
     int32_t second = force || first < 0 ? -1 : profiled_physics_object(b, object2);
     if (first < 0 || (!force && second < 0)) {
@@ -496,13 +517,10 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
         /* PhysicsForceCall: Force Value along Direction (in Direction Ref's
          * space; X for none), at Position (the object's own with the target
          * as Pos Referential, else in Pos Referential's space) */
-        eng_vector_t position = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f), direction = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
-        nmo_object_id_t referential = nmo_engine_block_get_input_object(b, 1);
-        int32_t direction_ref = entity_of(engine, nmo_engine_block_get_input_object(b, 3));
-        float value = get_in_float(b, 4, 10.0f);
-        eng_vector_t v = direction;
+        int32_t direction_ref = entity_of(engine, inputs.direction_ref);
+        eng_vector_t v = inputs.direction;
         if (direction_ref >= 0) {
-            eng_entity_transform_vector(engine, direction_ref, &v, &direction, -1, false);
+            eng_entity_transform_vector(engine, direction_ref, &v, &inputs.direction, -1, false);
         }
         double d[3] = {v.x, v.y, v.z};
         double squared = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
@@ -514,13 +532,13 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
         }
         for (int k = 0; k < 3; k++) {
             d[k] /= length;
-            c.axis[k] = (float)(d[k] * value);
+            c.axis[k] = (float)(d[k] * inputs.magnitude);
         }
-        if (referential == target) {
+        if (inputs.referential == target) {
             c.anchor_is_core_space = true;
-            set3(c.anchor, position);
+            set3(c.anchor, inputs.position);
         } else {
-            eng_vector_t world = to_world(engine, referential, position), local;
+            eng_vector_t world = to_world(engine, inputs.referential, inputs.position), local;
             eng_entity_inverse_transform(engine, entity_of(engine, target), &local, &world, -1);
             set3(c.anchor, local);
         }
@@ -1853,11 +1871,8 @@ static int bb_physics_impulse(blk_t *b)
         return NMO_ENGINE_BR_OWNERERROR;
     }
     bool two_points = get_local_int(b, 0, 0) != 0, constant = get_local_int(b, 1, 0) != 0;
-    eng_vector_t position = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f);
-    nmo_object_id_t referential = nmo_engine_block_get_input_object(b, 1);
-    eng_vector_t direction = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
-    nmo_object_id_t direction_ref = nmo_engine_block_get_input_object(b, 3);
-    double impulse = get_in_float(b, 4, 10.0f);
+    const physics_push_inputs_t inputs = read_push_inputs(b);
+    double impulse = inputs.magnitude;
     if (constant) {
         impulse = (float)(impulse * physics_of(engine)->physics_delta);
     }
@@ -1865,18 +1880,18 @@ static int bb_physics_impulse(blk_t *b)
     if (index < 0 || physics_of(engine)->objects.data[index].desc.fixed) {
         return NMO_ENGINE_BR_OK;
     }
-    eng_vector_t pos = to_world(engine, referential, position);
+    eng_vector_t pos = to_world(engine, inputs.referential, inputs.position);
     double dir[3];
     if (two_points) {
-        eng_vector_t to = to_world(engine, direction_ref, direction);
+        eng_vector_t to = to_world(engine, inputs.direction_ref, inputs.direction);
         dir[0] = (double)to.x - pos.x;
         dir[1] = (double)to.y - pos.y;
         dir[2] = (double)to.z - pos.z;
     } else {
-        eng_vector_t v = direction;
-        int32_t ref = entity_of(engine, direction_ref);
+        eng_vector_t v = inputs.direction;
+        int32_t ref = entity_of(engine, inputs.direction_ref);
         if (ref >= 0) {
-            eng_entity_transform_vector(engine, ref, &v, &direction, -1, false);
+            eng_entity_transform_vector(engine, ref, &v, &inputs.direction, -1, false);
         }
         dir[0] = v.x;
         dir[1] = v.y;
@@ -1903,12 +1918,12 @@ static int bb_physics_impulse(blk_t *b)
     if (provider != NULL && provider->wake_up != NULL) {
         provider->wake_up(provider->user_data, handle); /* ensure_in_simulation */
     }
-    if (provider != NULL && referential == target && provider->push_core != NULL) {
+    if (provider != NULL && inputs.referential == target && provider->push_core != NULL) {
         eng_vector_t world_impulse = {(float)dir[0], (float)dir[1], (float)dir[2]}, core_impulse;
         eng_entity_transform_vector(engine, entity_of(engine, target), &core_impulse,
                                     &world_impulse, -1, true);
         float core_position[3], core_push[3];
-        set3(core_position, position);
+        set3(core_position, inputs.position);
         set3(core_push, core_impulse);
         provider->push_core(provider->user_data, handle, core_position, core_push, push);
     } else if (provider != NULL && provider->push != NULL) {
