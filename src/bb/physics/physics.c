@@ -826,8 +826,13 @@ void nmo_engine_physics_collision(nmo_engine_t *engine, const nmo_engine_physics
 
 static void record_add(nmo_engine_t *engine, int32_t contacts, int32_t id, double time)
 {
+    eng_physics_t *physics = physics_of(engine);
+    for (size_t i = 0; i < physics->records.count; i++) {
+        const eng_contact_record_t *record = &physics->records.data[i];
+        if (record->contacts == contacts && record->id == id) return;
+    }
     eng_contact_record_t *r = NULL;
-    if (ENG_VEC_PUSH(physics_of(engine)->records, r)) {
+    if (ENG_VEC_PUSH(physics->records, r)) {
         *r = (eng_contact_record_t){contacts, id, time};
     }
 }

@@ -1088,6 +1088,48 @@ TEST(engine_physics, continuous_contact_waits_its_delays)
     fixture_end(&f);
 }
 
+TEST(engine_physics, contact_start_delay_deduplicates_pending_group_records)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", b, 1));
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", a, 0, 0);
+    nmo_object_id_t on = fixture_block(&f, GUID_NOP, "On");
+    ASSERT_TRUE(contact != 0 && on != 0);
+    input_float(&f, BLOCK_PIN(&f, contact, 0), 1.0f);
+    fixture_link(&f, BLOCK_OUT(&f, contact, 0), BLOCK_IN(&f, on, 0), 0);
+    fixture_commit(&f, NULL);
+    listening_t listener = {0};
+    set_listening(&f, &listener);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+
+    nmo_engine_physics_contact(f.engine, a, b, true);
+    nmo_engine_physics_contact(f.engine, a, b, false);
+    listener.now = 0.9;
+    nmo_engine_physics_contact(f.engine, a, b, true);
+    nmo_engine_physics_contact(f.engine, a, b, false);
+    listener.now = 2.1;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    listener.now = 2.2;
+    nmo_engine_physics_contact(f.engine, a, b, true);
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 0)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(0u, runs(&f, on));
+    listener.now = 3.3;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, contact, 0)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, on));
+    fixture_end(&f);
+}
+
 TEST(engine_physics, retiring_a_contact_during_a_report_ends_only_active_groups)
 {
     engine_fixture_t f;
@@ -2195,6 +2237,7 @@ REGISTER_TEST(engine_physics, collision_speed_threshold_uses_the_unrounded_vecto
 REGISTER_TEST(engine_physics, collisions_ignore_a_retired_endpoint);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
+REGISTER_TEST(engine_physics, contact_start_delay_deduplicates_pending_group_records);
 REGISTER_TEST(engine_physics, retiring_a_contact_during_a_report_ends_only_active_groups);
 REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_listener);
 REGISTER_TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure);
