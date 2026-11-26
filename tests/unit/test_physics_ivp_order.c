@@ -202,12 +202,19 @@ TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses
     }
 }
 
+typedef struct impulse_query_reply {
+    bool success;
+    double point[3];
+} impulse_query_reply_t;
+
 typedef struct impulse_probe {
     nmo_physics_ivp_t adapter; /* First member, shared with the adapter's hooks. */
     double point[3];
     float linear_x, angular[3];
     bool move_on_creation;
     bool asleep_at_query, wake_queued_at_query;
+    const impulse_query_reply_t *wide_reply, *narrow_reply;
+    unsigned wide_queries, narrow_queries, world_pushes;
 } impulse_probe_t;
 
 static nmo_status_t create_impulse_probe_body(void *data, const nmo_engine_physics_object_t *desc, void **handle)
@@ -222,10 +229,9 @@ static nmo_status_t create_impulse_probe_body(void *data, const nmo_engine_physi
     return status;
 }
 
-static bool query_world_point(void *data, void *handle, const float point[3], double world[3])
+static bool sample_core_world_point(impulse_probe_t *probe, ivp_body_t *body, const float point[3],
+                                    double world[3])
 {
-    impulse_probe_t *probe = data;
-    ivp_body_t *body = handle;
     if (body == NULL || body->object == NULL) return false;
     ivp_transform_r_t core_pose;
     const ivp_core_t *core = ivp_object_get_core(body->object);
@@ -238,11 +244,26 @@ static bool query_world_point(void *data, void *handle, const float point[3], do
     return true;
 }
 
+static bool query_world_point(void *data, void *handle, const float point[3], double world[3])
+{
+    impulse_probe_t *probe = data;
+    probe->wide_queries++;
+    if (probe->wide_reply == NULL) return sample_core_world_point(probe, handle, point, world);
+    memcpy(world, probe->wide_reply->point, sizeof(probe->wide_reply->point));
+    return probe->wide_reply->success;
+}
+
 static bool query_world_point_f32(void *data, void *handle, const float point[3], float world[3])
 {
-    double wide[3];
-    if (!query_world_point(data, handle, point, wide)) return false;
-    for (int i = 0; i < 3; i++) world[i] = (float)wide[i];
+    impulse_probe_t *probe = data;
+    probe->narrow_queries++;
+    if (probe->narrow_reply != NULL) {
+        for (int i = 0; i < 3; i++) world[i] = (float)probe->narrow_reply->point[i];
+        return probe->narrow_reply->success;
+    }
+    double sampled[3];
+    if (!sample_core_world_point(probe, handle, point, sampled)) return false;
+    for (int i = 0; i < 3; i++) world[i] = (float)sampled[i];
     return true;
 }
 
@@ -250,9 +271,11 @@ static void observe_world_push(void *data, void *handle, const double point[3], 
 {
     impulse_probe_t *probe = data;
     ivp_body_t *body = handle;
+    probe->world_pushes++;
+    memcpy(probe->point, point, sizeof(probe->point));
+    if (!isfinite(point[0]) || !isfinite(point[1]) || !isfinite(point[2])) return;
     ivp_vec3r_t at = ivp_vec3r(point[0], point[1], point[2]), by = vec(impulse);
     ivp_object_async_push_ws(body->object, &at, &by);
-    memcpy(probe->point, point, sizeof(probe->point));
     const ivp_core_t *core = ivp_object_get_core(body->object);
     probe->linear_x = (float)(core->speed.k[0] + core->speed_change.k[0]);
     for (int i = 0; i < 3; i++) {
@@ -388,12 +411,61 @@ TEST(physics_ivp_order, wide_world_queries_match_native_impulses_on_rotated_shif
         ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, edited_pose, false));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
         ASSERT_EQ(1u, runs(&f, done));
+        ASSERT_EQ(1u, probe->wide_queries);
+        ASSERT_EQ(0u, probe->narrow_queries);
+        ASSERT_EQ(1u, probe->world_pushes);
         ASSERT_FLOAT_EQ(5.0f, probe->linear_x, 0.0001f);
         for (int axis = 0; axis < 3; axis++) {
             ASSERT_TRUE(isfinite(probe->point[axis]) && isfinite(probe->angular[axis]));
             ASSERT_FLOAT_EQ(cases[i].point[axis], probe->point[axis], 0.000001);
             ASSERT_FLOAT_EQ(cases[i].angular[axis], probe->angular[axis], 0.00001f);
         }
+        nmo_physics_ivp_detach(&probe->adapter);
+        fixture_end(&f);
+    }
+}
+
+TEST(physics_ivp_order, failed_world_queries_fall_back_without_truncating_the_published_core_point)
+{
+    const impulse_query_reply_t declined = {false, {41, 42, 43}};
+    const impulse_query_reply_t nan = {true, {NAN, 42, 43}};
+    const impulse_query_reply_t positive_infinity = {true, {41, INFINITY, 43}};
+    const impulse_query_reply_t negative_infinity = {true, {41, 42, -INFINITY}};
+    const struct {
+        const impulse_query_reply_t *wide, *narrow;
+    } cases[] = {
+        {&declined, NULL},
+        {&nan, NULL},
+        {&declined, &declined},
+        {&positive_infinity, &nan},
+        {&negative_infinity, &positive_infinity},
+        {&declined, &negative_infinity},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        engine_fixture_t f;
+        const nmo_object_id_t done = fixture_rotated_shifted_ball(&f, 0, 1, 0);
+        ASSERT_TRUE(done != 0);
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, true);
+        ASSERT_NOT_NULL(probe);
+        probe->wide_reply = cases[i].wide;
+        probe->narrow_reply = cases[i].narrow;
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        /* The body published its rigid pose. Only the entity pose changes. */
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, edited_pose, false));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, done));
+        ASSERT_EQ(1u, probe->wide_queries);
+        ASSERT_EQ(1u, probe->narrow_queries);
+        ASSERT_EQ(1u, probe->world_pushes);
+        const bool published_pose = cases[i].narrow != NULL;
+        ASSERT_TRUE(probe->point[0] == 16777214.0);
+        ASSERT_TRUE(probe->point[1] == (published_pose ? 16777217.0 : 16777216.0));
+        ASSERT_TRUE(probe->point[2] == 0.0);
+        ASSERT_TRUE(isfinite(probe->angular[2]));
+        ASSERT_FLOAT_EQ(5.0f, probe->linear_x, 0.0001f);
+        const bool exact = published_pose && sizeof(ivp_real_t) > sizeof(float);
+        ASSERT_FLOAT_EQ(exact ? -12.5f : 0.0f, probe->angular[2], 0.0001f);
         nmo_physics_ivp_detach(&probe->adapter);
         fixture_end(&f);
     }
@@ -519,6 +591,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses);
 REGISTER_TEST(physics_ivp_order, queried_world_points_preserve_small_lever_arms_at_large_coordinates);
 REGISTER_TEST(physics_ivp_order, wide_world_queries_match_native_impulses_on_rotated_shifted_bodies);
+REGISTER_TEST(physics_ivp_order, failed_world_queries_fall_back_without_truncating_the_published_core_point);
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_revival);
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_named_surface);
 TEST_MAIN_END()

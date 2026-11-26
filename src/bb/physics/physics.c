@@ -1920,7 +1920,7 @@ static int bb_set_physics_globals(blk_t *b)
 /* Physicalize's explicit center is an unscaled object-space offset. The
  * automatic center of a centered sphere is its origin. */
 static void known_core_point_world(const eng_matrix_t *pose, eng_vector_t point,
-                                    const float center[3], float world[3])
+                                    const float center[3], double world[3])
 {
     eng_vector_t axes[3];
     for (int i = 0; i < 3; i++) {
@@ -1930,46 +1930,45 @@ static void known_core_point_world(const eng_matrix_t *pose, eng_vector_t point,
     const double x = (double)point.x + center[0];
     const double y = (double)point.y + center[1];
     const double z = (double)point.z + center[2];
-    world[0] = (float)(pose->m[3][0] + x * axes[0].x + y * axes[1].x + z * axes[2].x);
-    world[1] = (float)(pose->m[3][1] + x * axes[0].y + y * axes[1].y + z * axes[2].y);
-    world[2] = (float)(pose->m[3][2] + x * axes[0].z + y * axes[1].z + z * axes[2].z);
+    world[0] = pose->m[3][0] + x * axes[0].x + y * axes[1].x + z * axes[2].x;
+    world[1] = pose->m[3][1] + x * axes[0].y + y * axes[1].y + z * axes[2].y;
+    world[2] = pose->m[3][2] + x * axes[0].z + y * axes[1].z + z * axes[2].z;
 }
 
 static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
-                               void *handle, const eng_vector_t *core_point, float at[3],
+                               void *handle, const eng_vector_t *core_point, double at[3],
                                const float impulse[3])
 {
     eng_physics_t *physics = physics_of(engine);
     const nmo_engine_physics_provider_extensions_t *ext = &physics->extensions;
     if (provider->push == NULL && ext->push_world_f64 == NULL) return;
 
-    double world[3] = {NAN, NAN, NAN};
-    bool resolved_wide = false;
     if (core_point != NULL) {
+        bool resolved_wide = false;
         float point[3];
         set3(point, *core_point);
         physics->provider_callbacks++;
         if (ext->push_world_f64 != NULL && ext->core_point_to_world_f64 != NULL) {
-            resolved_wide = ext->core_point_to_world_f64(provider->user_data, handle, point, world) &&
-                            isfinite(world[0]) && isfinite(world[1]) && isfinite(world[2]);
+            double reported[3] = {NAN, NAN, NAN};
+            resolved_wide = ext->core_point_to_world_f64(provider->user_data, handle, point, reported) &&
+                            isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2]);
+            if (resolved_wide) memcpy(at, reported, sizeof(reported));
         }
         if (!resolved_wide && !engine->shutdown_requested && ext->core_point_to_world != NULL) {
             float reported[3] = {NAN, NAN, NAN};
             if (ext->core_point_to_world(provider->user_data, handle, point, reported) &&
                 isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2])) {
-                memcpy(at, reported, sizeof(reported));
+                for (int i = 0; i < 3; i++) at[i] = reported[i];
             }
         }
         physics->provider_callbacks--;
         if (engine->shutdown_requested) return;
     }
     if (ext->push_world_f64 != NULL) {
-        if (!resolved_wide) {
-            for (int i = 0; i < 3; i++) world[i] = at[i];
-        }
-        ext->push_world_f64(provider->user_data, handle, world, impulse);
+        ext->push_world_f64(provider->user_data, handle, at, impulse);
     } else {
-        provider->push(provider->user_data, handle, at, impulse);
+        const float rounded[3] = {(float)at[0], (float)at[1], (float)at[2]};
+        provider->push(provider->user_data, handle, rounded, impulse);
     }
 }
 
@@ -2031,8 +2030,7 @@ static int bb_physics_impulse(blk_t *b)
     /* Keep the entity-transformed point above for two-point direction. The
      * application point itself is core-relative when Referential is the target. */
     float push[3] = {(float)dir[0], (float)dir[1], (float)dir[2]};
-    float at[3];
-    set3(at, pos);
+    double at[3] = {pos.x, pos.y, pos.z};
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     const eng_physics_object_t *object = &physics->objects.data[index];
     const nmo_engine_physics_provider_extensions_t *extensions = &physics->extensions;
