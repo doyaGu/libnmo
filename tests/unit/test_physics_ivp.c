@@ -544,7 +544,7 @@ TEST(physics_ivp, recreating_a_body_does_not_restore_its_force)
     fixture_end(&f);
 }
 
-TEST(physics_ivp, a_self_referential_impulse_uses_the_shifted_core_space)
+TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_pose)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
@@ -560,6 +560,7 @@ TEST(physics_ivp, a_self_referential_impulse_uses_the_shifted_core_space)
     fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
     fixture_input_int(&f, BLOCK_PIN(&f, physical, 7), 0);
     fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)body);
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 0), (float[3]){1, 0, 0}, 3u * sizeof(float));
     fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)body);
     fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), (float[3]){1, 0, 0}, 3u * sizeof(float));
     fixture_input_value(&f, BLOCK_PIN(&f, impulse, 4), &(float){5.0f}, sizeof(float));
@@ -572,7 +573,12 @@ TEST(physics_ivp, a_self_referential_impulse_uses_the_shifted_core_space)
     nmo_physics_ivp_t *physics = NULL;
     ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    for (int frame = 0; frame < 30; frame++) {
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    /* Change the entity transform between steps. The physical object's X
+     * axis still lies along world X, so the self-referential push has no torque. */
+    const float rotated[16] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, rotated, false));
+    for (int frame = 1; frame < 30; frame++) {
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     }
     float world[16];
@@ -628,6 +634,6 @@ REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
 REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);
 REGISTER_TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies);
 REGISTER_TEST(physics_ivp, recreating_a_body_does_not_restore_its_force);
-REGISTER_TEST(physics_ivp, a_self_referential_impulse_uses_the_shifted_core_space);
+REGISTER_TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_pose);
 REGISTER_TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running);
 TEST_MAIN_END()

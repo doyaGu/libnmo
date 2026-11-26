@@ -603,10 +603,18 @@ static void push_core(void *user_data, void *object, const float position_core[3
 {
     ivp_body_t *body = (ivp_body_t *)object;
     (void)user_data;
+    (void)impulse_core;
     if (body == NULL || body->object == NULL) return;
     ivp_core_t *core = ivp_object_get_core(body->object);
+    /* The Behavior's entity matrix can diverge from the physical object's
+     * current rigid pose. NeMo2 projects through the latter at the push. */
+    ivp_transform_r_t object_to_world;
+    ivp_object_get_m_world_f_object_AT(body->object, &object_to_world);
+    ivp_vec3r_t world_direction = vec(impulse_world), object_direction;
+    ivp_transform_inv_dir(&object_direction, &object_to_world, &world_direction);
     ivp_vec3f_t point = ivp_vec3f(position_core[0], position_core[1], position_core[2]);
-    ivp_vec3f_t local = ivp_vec3f(impulse_core[0], impulse_core[1], impulse_core[2]);
+    ivp_vec3f_t local = ivp_vec3f((float)object_direction.k[0], (float)object_direction.k[1],
+                                 (float)object_direction.k[2]);
     ivp_vec3f_t world = ivp_vec3f(impulse_world[0], impulse_world[1], impulse_world[2]);
     ivp_core_async_push_core(core, &point, &local, &world);
 }
