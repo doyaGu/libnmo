@@ -1284,6 +1284,9 @@ TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
     nmo_object_id_t floated = fixture_block(&f, GUID_NOP, "Floated");
     ASSERT_TRUE(physicalize_a != 0 && force != 0 && buoyancy != 0 && partial != 0 &&
                 physicalize_w != 0 && reset != 0 && done != 0 && floated != 0);
+    nmo_object_id_t installed = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, buoyancy, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_BOOL, "IVP_Handle", &installed));
     fixture_link(&f, f.script_in, BLOCK_IN(&f, reset, 0), 2);
     fixture_link(&f, BLOCK_OUT(&f, reset, 0), BLOCK_IN(&f, done, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, buoyancy, 0), BLOCK_IN(&f, floated, 0), 0);
@@ -1321,6 +1324,9 @@ TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
     ASSERT_EQ(0, r.buoyancies);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1, r.buoyancies);
+    int32_t installed_value = 0;
+    read_value(&f, installed, &installed_value, sizeof(installed_value));
+    ASSERT_EQ(1, installed_value);
     ASSERT_EQ(2, r.objects);
     ASSERT_TRUE(r.buoyant == &r.handles[1]);
     ASSERT_EQ(water, r.last_buoyancy.object);
@@ -1347,6 +1353,68 @@ TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
     ASSERT_FLOAT_EQ(-9.81f, gravity[1], 0.0001f);
     ASSERT_FLOAT_EQ(0.005f, r.steps[2], 0.00001f); /* (20 + 3 * 0) / 4 * 0.001 */
     ASSERT_EQ(1, r.buoyancies);
+    read_value(&f, installed, &installed_value, sizeof(installed_value));
+    ASSERT_EQ(0, installed_value);
+    fixture_end(&f);
+}
+
+TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t water = place(&f, "Water", 0, 0, 0);
+    nmo_object_id_t p0 = place(&f, "Origin", 0, 0, 0), p1 = place(&f, "Right", 1, 0, 0);
+    nmo_object_id_t p2 = place(&f, "Plane point", 2, 0, 0), end = place(&f, "Current end", 0.001f, 0, 0);
+    ASSERT_TRUE(water != 0 && p0 != 0 && p1 != 0 && p2 != 0 && end != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", water, 0, 0) != 0);
+    nmo_object_id_t buoyancy = block_of(&f, GUID_BUOYANCY, "Buoyancy", water, 0, 1);
+    nmo_object_id_t reset = fixture_block(&f, GUID_RESET, "Reset");
+    nmo_object_id_t out = fixture_block(&f, GUID_NOP, "Out");
+    ASSERT_TRUE(buoyancy != 0 && reset != 0 && out != 0);
+    nmo_object_id_t rephysicalize = block_of(&f, GUID_PHYSICALIZE, "Rephysicalize", water, 0, 6);
+    ASSERT_TRUE(rephysicalize != 0);
+    const nmo_object_id_t points[] = {p0, p1, p2, p0, end};
+    for (size_t i = 0; i < sizeof(points) / sizeof(points[0]); i++) {
+        fixture_input_int(&f, BLOCK_PIN(&f, buoyancy, i), (int32_t)points[i]);
+    }
+    const nmo_object_id_t in = BLOCK_IN(&f, buoyancy, 0);
+    fixture_link(&f, BLOCK_OUT(&f, buoyancy, 0), BLOCK_IN(&f, out, 0), 0);
+    fixture_link(&f, f.script_in, in, 4);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, reset, 0), 5);
+    fixture_link(&f, f.script_in, in, 7);
+    fixture_commit(&f, NULL);
+    recorder_t recorder = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+        .add_buoyancy = rec_add_buoyancy,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(0, recorder.buoyancies);
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, in));
+    ASSERT_EQ(1u, runs(&f, out));
+
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, p2, matrix));
+    matrix[14] = 1.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, p2, matrix, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, recorder.buoyancies); /* the original request retried */
+    ASSERT_FLOAT_EQ(0.0f, recorder.last_buoyancy.current[0], 0.0f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, recorder.buoyancies);
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, in));
+    ASSERT_EQ(2u, runs(&f, out));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, recorder.buoyancies);
     fixture_end(&f);
 }
 
@@ -1367,6 +1435,7 @@ REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
 REGISTER_TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical);
 REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it);
+REGISTER_TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once);
 REGISTER_TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinstallation);
 REGISTER_TEST(engine_physics, resetting_an_active_contact_emits_its_off_output);
 REGISTER_TEST(engine_physics, detaching_a_script_releases_its_constraints_and_listeners);

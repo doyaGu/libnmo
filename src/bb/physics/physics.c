@@ -58,6 +58,7 @@ static void physics_manager_post_reset(nmo_engine_t *engine, void *state);
 static void physics_manager_play(nmo_engine_t *engine, void *state);
 static void physics_manager_sequence_to_be_deleted(nmo_engine_t *engine, void *state,
                                                    const nmo_object_id_t *ids, size_t count);
+static int cb_physics_buoyancy(blk_t *b, uint32_t message);
 
 static const eng_manager_desc_t physics_manager = {
     .name = "Ipion Manager",
@@ -861,6 +862,44 @@ static void release_contacts(nmo_engine_t *engine, size_t index)
     stop_listening_if_unused(engine, contacts->entity);
 }
 
+static bool buoyancy_has_installed_local(const blk_t *b)
+{
+    nmo_guid_t type;
+    nmo_engine_block_local_data(b, 0, NULL, &type);
+    return nmo_guid_equals(type, CKPGUID_BOOL);
+}
+
+static bool buoyancy_installed(blk_t *b)
+{
+    const nmo_object_id_t *body = nmo_engine_block_state(b, 0);
+    const bool installed = body != NULL && *body != 0;
+    return buoyancy_has_installed_local(b) ? get_local_int(b, 0, installed) != 0 : installed;
+}
+
+static void set_buoyancy_installation(blk_t *b, nmo_object_id_t *body, nmo_object_id_t entity)
+{
+    if (body != NULL) *body = entity;
+    /* Authored CK files can carry the installed flag as a Boolean local. */
+    if (buoyancy_has_installed_local(b)) {
+        const int32_t installed = entity != 0;
+        nmo_engine_block_set_local_value(b, 0, &installed, sizeof(installed));
+    }
+}
+
+static void clear_buoyancy_installations(nmo_engine_t *engine, nmo_object_id_t entity)
+{
+    for (size_t i = 0; i < engine->nodes.count; i++) {
+        const eng_node_t *node = &engine->nodes.data[i];
+        if (node->block == NULL || node->block->desc.callback != cb_physics_buoyancy ||
+            eng_map_get(&engine->destroyed, node->id) >= 0) continue;
+        blk_t block = {engine, (int32_t)i};
+        nmo_object_id_t *body = nmo_engine_block_state(&block, 0);
+        if (entity == 0 || (body != NULL && *body == entity)) {
+            set_buoyancy_installation(&block, body, 0);
+        }
+    }
+}
+
 /*
  * PhysicsBuoyancyCall::Call: once the target is physical, it becomes a
  * phantom with the liquid of the plane through the three surface points in
@@ -873,7 +912,7 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     blk_t *b = &block;
     nmo_object_id_t target = nmo_engine_block_target(b);
     call->object1 = target;
-    if (target == 0) {
+    if (target == 0 || buoyancy_installed(b)) {
         return true;
     }
     int32_t points[5];
@@ -890,13 +929,18 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     for (int i = 0; i < 3; i++) {
         set3(buoyancy.surface[i], eng_entity_position(engine, points[i], -1));
     }
+    const float *p0 = buoyancy.surface[0], *p1 = buoyancy.surface[1], *p2 = buoyancy.surface[2];
+    eng_vector_t a = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+    eng_vector_t c = {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]};
+    eng_vector_t normal = eng_vector_cross(&a, &c);
+    if (normal.x * normal.x + normal.y * normal.y + normal.z * normal.z <= 0.0001f) return false;
     eng_vector_t start = eng_entity_position(engine, points[3], -1);
     eng_vector_t end = eng_entity_position(engine, points[4], -1);
-    double d[3] = {end.x - start.x, end.y - start.y, end.z - start.z};
-    double length = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    for (int k = 0; k < 3; k++) {
-        /* IVP_U_Float_Point::normize; still water for points at the same place */
-        buoyancy.current[k] = length > 0.0 ? (float)(d[k] / length * strength) : 0.0f;
+    float d[3] = {end.x - start.x, end.y - start.y, end.z - start.z};
+    float speed_squared = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    if (speed_squared > 0.0001f) {
+        float scale = strength / sqrtf(speed_squared);
+        for (int k = 0; k < 3; k++) buoyancy.current[k] = d[k] * scale;
     }
     buoyancy.density = get_in_float(b, 6, 998.0f);
     buoyancy.damp_factor = get_in_float(b, 7, 1.0f);
@@ -908,11 +952,14 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     if (index < 0) {
         return false;
     }
+    nmo_object_id_t *body = nmo_engine_block_state(b, sizeof(*body));
+    if (body == NULL) return true;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
-    if (provider != NULL && provider->add_buoyancy != NULL) {
-        provider->add_buoyancy(provider->user_data, physics_of(engine)->objects.data[index].handle,
-                               &buoyancy);
-    }
+    nmo_status_t status = provider != NULL && provider->add_buoyancy != NULL
+        ? provider->add_buoyancy(provider->user_data, physics_of(engine)->objects.data[index].handle,
+                                 &buoyancy)
+        : NMO_OK;
+    if (status == NMO_OK && !call->cancelled) set_buoyancy_installation(b, body, target);
     return true;
 }
 
@@ -980,6 +1027,7 @@ static void retire_physical_object(nmo_engine_t *engine, eng_physics_t *physics,
     for (size_t i = 0; i < physics->contacts.count; i++) {
         if (physics->contacts.data[i].entity == entity) release_contacts(engine, i);
     }
+    clear_buoyancy_installations(engine, entity);
     finish_resource_releases(engine, physics);
 }
 
@@ -1002,6 +1050,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     const nmo_engine_physics_world_lifecycle_t lifecycle = physics->lifecycle;
     clear_physics_calls(physics, 0);
+    clear_buoyancy_installations(engine, 0);
     for (size_t i = 0; i < physics->constraints.count; i++) {
         clear_world_slot(engine, physics->constraints.data[i].node, i);
     }
@@ -1461,15 +1510,23 @@ static int bb_physics_wake_up(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* PhysicsBuoyancy: the target a phantom holding a liquid, now or once it is physical (Out; In
-   stays active, as in the DLL). */
+/* PhysicsBuoyancy installs once while its instance is marked installed. */
 static int bb_physics_buoyancy(blk_t *b)
 {
     if (nmo_engine_block_target(b) == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    physics_call(b, CALL_BUOYANCY);
+    if (!buoyancy_installed(b)) physics_call(b, CALL_BUOYANCY);
+    IN_OFF(b, 0);
     OUT_ON(b, 0);
+    return NMO_ENGINE_BR_OK;
+}
+
+static int cb_physics_buoyancy(blk_t *b, uint32_t message)
+{
+    if (retire_physics_instance(b, message)) {
+        set_buoyancy_installation(b, nmo_engine_block_state(b, 0), 0);
+    }
     return NMO_ENGINE_BR_OK;
 }
 
@@ -1690,7 +1747,7 @@ static const nmo_engine_block_desc_t eng_physics_blocks[] = {
     {NMO_GUID_INIT(0x53bf75aa, 0x770c7021), "DeleteCollisionSurfaces", bb_delete_collision_surfaces,
      NULL, NULL},
     {NMO_GUID_INIT(0x1c8e61d1, 0x32723c6f), "Get Profiler Values", bb_get_profiler_values, NULL, NULL},
-    {NMO_GUID_INIT(0x2c015f2b, 0x5b147512), "PhysicsBuoyancy", bb_physics_buoyancy, NULL, NULL},
+    {NMO_GUID_INIT(0x2c015f2b, 0x5b147512), "PhysicsBuoyancy", bb_physics_buoyancy, cb_physics_buoyancy, NULL},
     {NMO_GUID_INIT(0x5714345e, 0x792262ae), "Physics Reset", bb_physics_reset, NULL, NULL},
 };
 
@@ -1741,7 +1798,8 @@ static void physics_manager_sequence_to_be_deleted(nmo_engine_t *engine, void *s
         if (behavior->block == NULL) continue;
         nmo_engine_block_callback_fn callback = behavior->block->desc.callback;
         if (callback == cb_physics_constraint || callback == cb_physics_ball_joint ||
-            callback == cb_physics_coll_detection || callback == cb_physics_continuous_contact) {
+            callback == cb_physics_coll_detection || callback == cb_physics_continuous_contact ||
+            callback == cb_physics_buoyancy) {
             eng_block_callback(engine, node, NMO_ENGINE_MSG_RESET);
         }
     }
