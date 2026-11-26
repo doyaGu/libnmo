@@ -9,6 +9,8 @@ typedef struct physics_provider_fixture {
     void *world, *surface;
     unsigned bodies, constraints, subscriptions;
     bool bad_handle;
+    unsigned world_pushes, core_pushes;
+    float push_point[3], world_impulse[3], angular_impulse_z;
 } physics_provider_fixture_t;
 
 typedef void (*init_physics_provider_fn)(physics_provider_fixture_t *, nmo_engine_physics_provider_t *,

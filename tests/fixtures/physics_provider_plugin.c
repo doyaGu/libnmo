@@ -1,10 +1,12 @@
 #include "physics_provider_plugin.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct provider_handle {
     physics_provider_fixture_t *owner;
     void *subscription;
+    float center[3];
 } provider_handle_t;
 
 static void note(physics_provider_fixture_t *fixture, char event)
@@ -42,11 +44,16 @@ static nmo_status_t create_handle(physics_provider_fixture_t *fixture, void **ou
 
 static nmo_status_t create_body(void *data, const nmo_engine_physics_object_t *desc, void **out)
 {
-    (void)desc;
     physics_provider_fixture_t *fixture = data;
     if (fixture->surface == NULL) fixture->surface = malloc(1);
     if (fixture->surface == NULL) return NMO_ERR_NOMEM;
-    return create_handle(fixture, out, &fixture->bodies);
+    nmo_status_t status = create_handle(fixture, out, &fixture->bodies);
+    if (status == NMO_OK && !desc->automatic_mass_center) {
+        /* The impulse test body's rigid pose is the identity. */
+        provider_handle_t *body = *out;
+        memcpy(body->center, desc->shift_mass_center, sizeof(body->center));
+    }
+    return status;
 }
 
 static provider_handle_t *owned_handle(physics_provider_fixture_t *fixture, void *value)
@@ -65,6 +72,34 @@ static nmo_status_t create_constraint(void *data, const nmo_engine_physics_const
     physics_provider_fixture_t *fixture = data;
     if (owned_handle(fixture, first) == NULL) return NMO_ERR_INVALID_ARGUMENT;
     return create_handle(fixture, out, &fixture->constraints);
+}
+
+static void record_impulse(physics_provider_fixture_t *fixture, const float point[3],
+                           const float impulse[3], float angular_z)
+{
+    memcpy(fixture->push_point, point, sizeof(fixture->push_point));
+    memcpy(fixture->world_impulse, impulse, sizeof(fixture->world_impulse));
+    fixture->angular_impulse_z = angular_z;
+}
+
+static void push(void *data, void *value, const float point[3], const float impulse[3])
+{
+    physics_provider_fixture_t *fixture = data;
+    provider_handle_t *body = owned_handle(fixture, value);
+    if (body == NULL) return;
+    fixture->world_pushes++;
+    float angular_z = (point[0] - body->center[0]) * impulse[1] -
+                      (point[1] - body->center[1]) * impulse[0];
+    record_impulse(fixture, point, impulse, angular_z);
+}
+
+static void push_core(void *data, void *value, const float point[3],
+                      const float local[3], const float world[3])
+{
+    physics_provider_fixture_t *fixture = data;
+    if (owned_handle(fixture, value) == NULL) return;
+    fixture->core_pushes++;
+    record_impulse(fixture, point, world, point[0] * local[1] - point[1] * local[0]);
 }
 
 static void listen_body(void *data, void *value, bool listen)
@@ -122,6 +157,7 @@ void nmo_test_init_physics_provider(physics_provider_fixture_t *fixture, nmo_eng
     *provider = (nmo_engine_physics_provider_t){
         .user_data = fixture, .create_object = create_body, .destroy_object = destroy_body,
         .create_constraint = create_constraint, .destroy_constraint = destroy_constraint,
+        .push = push, .push_core = push_core,
         .listen = listen_body, .delete_surfaces = delete_surfaces,
     };
     *lifecycle = (nmo_engine_physics_world_lifecycle_t){close_world, open_world};

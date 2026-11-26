@@ -2,6 +2,18 @@
 #include "../fixtures/physics_provider_plugin.h"
 #include "../../src/platform/platform.h"
 
+static init_physics_provider_fn provider_init_symbol(void *library)
+{
+    void *symbol = NULL;
+    if (nmo_platform_library_symbol(library, "nmo_test_init_physics_provider", &symbol, NULL) != 0) {
+        return NULL;
+    }
+    init_physics_provider_fn init = NULL;
+    _Static_assert(sizeof(init) == sizeof(symbol), "dynamic library symbol pointer size");
+    memcpy(&init, &symbol, sizeof(init));
+    return init;
+}
+
 static void count_steps(void *data, nmo_engine_t *engine, float seconds)
 {
     (void)engine;
@@ -15,11 +27,7 @@ TEST(engine_physics_provider, releases_module_resources_before_replacement_or_sh
         bool paired = mode < 2, replace = (mode & 1) == 0;
         void *library = nmo_platform_library_open(NMO_TEST_PHYSICS_PROVIDER, NULL);
         ASSERT_NOT_NULL(library);
-        void *symbol = NULL;
-        ASSERT_EQ(0, nmo_platform_library_symbol(library, "nmo_test_init_physics_provider", &symbol, NULL));
-        init_physics_provider_fn init = NULL;
-        _Static_assert(sizeof(init) == sizeof(symbol), "dynamic library symbol pointer size");
-        memcpy(&init, &symbol, sizeof(init));
+        init_physics_provider_fn init = provider_init_symbol(library);
         ASSERT_NOT_NULL(init);
 
         engine_fixture_t f;
@@ -77,6 +85,61 @@ TEST(engine_physics_provider, releases_module_resources_before_replacement_or_sh
     }
 }
 
+TEST(engine_physics_provider, self_impulse_fallback_changes_the_lever_arm_on_a_shifted_body)
+{
+    void *library = nmo_platform_library_open(NMO_TEST_PHYSICS_PROVIDER, NULL);
+    ASSERT_NOT_NULL(library);
+    const init_physics_provider_fn init = provider_init_symbol(library);
+    ASSERT_NOT_NULL(init);
+    for (unsigned with_core = 0; with_core <= 1; with_core++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t physicalize = fixture_block(&f, NMO_GUID(0x7522370e, 0x37ec15ec), "Physicalize");
+        nmo_object_id_t impulse = fixture_block(&f, NMO_GUID(0x0c7e39bb, 0x16db20d5), "Impulse");
+        nmo_object_id_t done = fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Done");
+        ASSERT_TRUE(physicalize != 0 && impulse != 0 && done != 0);
+        fixture_input_int(&f, fixture_target(&f, physicalize), (int32_t)f.owner_id);
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 7), 0);
+        fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)f.owner_id);
+        fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)f.owner_id);
+        const float axis[3] = {1, 0, 0};
+        fixture_input_value(&f, BLOCK_PIN(&f, impulse, 0), axis, sizeof(axis));
+        fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), axis, sizeof(axis));
+        fixture_input_value(&f, BLOCK_PIN(&f, impulse, 4), &(float){5.0f}, sizeof(float));
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, physicalize, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, physicalize, 0), BLOCK_IN(&f, impulse, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, impulse, 0), BLOCK_IN(&f, done, 0), 0);
+        const nmo_behavior_state_t *state = fixture_state(&f, physicalize);
+        ASSERT_NOT_NULL(state);
+        const nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
+        fixture_commit(&f, NULL);
+        const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, identity, false));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0}, sizeof(axis)));
+
+        physics_provider_fixture_t loaded = {0};
+        nmo_engine_physics_provider_t provider;
+        nmo_engine_physics_world_lifecycle_t lifecycle;
+        init(&loaded, &provider, &lifecycle);
+        if (!with_core) provider.push_core = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider(f.engine, &provider, &lifecycle));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, done));
+        ASSERT_EQ(with_core, loaded.core_pushes);
+        ASSERT_EQ(1u - with_core, loaded.world_pushes);
+        ASSERT_FLOAT_EQ(1.0f, loaded.push_point[0], 0.0f);
+        ASSERT_FLOAT_EQ(0.0f, loaded.push_point[1], 0.0f);
+        ASSERT_FLOAT_EQ(5.0f, loaded.world_impulse[0], 0.0f);
+        ASSERT_FLOAT_EQ(with_core ? 0.0f : 5.0f, loaded.angular_impulse_z, 0.0f);
+        fixture_end(&f);
+        ASSERT_EQ(0u, loaded.bodies);
+        ASSERT_FALSE(loaded.bad_handle);
+    }
+    nmo_platform_library_close(library);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics_provider, releases_module_resources_before_replacement_or_shutdown);
+REGISTER_TEST(engine_physics_provider, self_impulse_fallback_changes_the_lever_arm_on_a_shifted_body);
 TEST_MAIN_END()
