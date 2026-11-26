@@ -1939,6 +1939,57 @@ TEST(engine_physics, removing_a_body_retires_its_dependents)
     }
 }
 
+TEST(engine_physics, spring_samples_referential_one_before_position_two)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 5, 0, 0), b = place(&f, "B", 10, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    nmo_object_id_t spring = block_of(&f, GUID_SPRING, "Spring", a, 0, 1);
+    ASSERT_TRUE(spring != 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, spring, 0), (int32_t)b);
+    input_vector(&f, BLOCK_PIN(&f, spring, 1), 1.0f, 0.0f, 0.0f);
+    nmo_object_id_t reference_text = 0, position = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_STRING, "Reference", &reference_text));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, reference_text, "A"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_VECTOR, "Position", &position));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, position, "4,0,0"));
+    nmo_object_id_t reference_op = 0, position_op = 0;
+    const nmo_guid_t convert = NMO_GUID(0x428009b4, 0x1caa5c78);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, convert,
+                                                    reference_text, 0, 0, &reference_op));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD,
+                                                    position, position, 0, &position_op));
+    const nmo_parameteroperation_state_t *ref = fixture_state(&f, reference_op);
+    const nmo_parameteroperation_state_t *pos = fixture_state(&f, position_op);
+    ASSERT_TRUE(ref != NULL && pos != NULL);
+    const nmo_object_id_t ref_out = nmo_parameteroperation_out_id(ref);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, ref_out, CKPGUID_3DENTITY));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, ref_out, BLOCK_PIN(&f, spring, 2)));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(pos),
+                                                        BLOCK_PIN(&f, spring, 3)));
+    fixture_commit(&f, NULL);
+    operation_trace_t trace = {0};
+    nmo_engine_set_trace(f.engine, trace_operations, &trace);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, trace.count);
+    ASSERT_EQ(reference_op, trace.ids[0]);
+    ASSERT_EQ(position_op, trace.ids[1]);
+    nmo_engine_physics_constraint_t constraint;
+    ASSERT_TRUE(nmo_engine_physics_constraint(f.engine, 0, &constraint));
+    ASSERT_FLOAT_EQ(6.0f, constraint.anchor[0], 0.0f);
+    ASSERT_FLOAT_EQ(8.0f, constraint.anchor2[0], 0.0f);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, spring_waits_for_an_initially_unbound_second_object)
 {
     engine_fixture_t f;
@@ -2592,6 +2643,7 @@ REGISTER_TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinst
 REGISTER_TEST(engine_physics, resetting_an_active_contact_emits_its_off_output);
 REGISTER_TEST(engine_physics, detaching_a_script_releases_its_constraints_and_listeners);
 REGISTER_TEST(engine_physics, removing_a_body_retires_its_dependents);
+REGISTER_TEST(engine_physics, spring_samples_referential_one_before_position_two);
 REGISTER_TEST(engine_physics, spring_waits_for_an_initially_unbound_second_object);
 REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_removed);
 REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);

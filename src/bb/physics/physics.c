@@ -556,14 +556,17 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
         set3(c.anchor, anchor);
         set3(c.axis, direction);
     } else if (kind == NMO_ENGINE_PHYSICS_SPRING) {
-        /* Spring: between a point of each, in its referential's space */
-        eng_vector_t p1 = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f), p2 = get_in_vector(b, 3, 0.0f, 0.0f, 0.0f);
-        set3(c.anchor, to_world(engine, nmo_engine_block_get_input_object(b, 2), p1));
-        set3(c.anchor2, to_world(engine, nmo_engine_block_get_input_object(b, 4), p2));
+        /* Read the whole spring definition before transforming either anchor. */
+        eng_vector_t p1 = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f);
+        nmo_object_id_t ref1 = nmo_engine_block_get_input_object(b, 2);
+        eng_vector_t p2 = get_in_vector(b, 3, 0.0f, 0.0f, 0.0f);
+        nmo_object_id_t ref2 = nmo_engine_block_get_input_object(b, 4);
         c.length = get_in_float(b, 5, 1.0f);
         c.constant = get_in_float(b, 6, 1.0f);
         c.damping = get_in_float(b, 7, 0.1f);
         c.global_damping = get_in_float(b, 8, 0.1f);
+        set3(c.anchor, to_world(engine, ref1, p1));
+        set3(c.anchor2, to_world(engine, ref2, p2));
     } else {
         /* Ball Joint: each position uses its own referential. */
         eng_vector_t p = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f);
