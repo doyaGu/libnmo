@@ -101,7 +101,6 @@ typedef struct eng_physics {
     ENG_VEC(eng_physics_listener_t) listeners;
     ENG_VEC(eng_physics_contacts_t) contacts;
     ENG_VEC(eng_contact_record_t) records; /* PhysicsContactManager::m_Data */
-    int32_t group_output_count;            /* PhysicsContactManager::m_NumberGroupOutput */
     double time;                           /* the steps' total, for a provider without a clock */
     nmo_engine_physics_provider_t provider;
     nmo_engine_physics_world_lifecycle_t lifecycle;

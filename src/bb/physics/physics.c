@@ -26,6 +26,7 @@
 #include "type/nmo_type_query.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -647,7 +648,6 @@ static bool call_continuous_contact(nmo_engine_t *engine, int32_t node)
         return true;
     }
     float delay_start = get_in_float(b, 0, 0.1f), delay_end = get_in_float(b, 1, 0.1f);
-    physics_of(engine)->group_output_count = get_local_int(b, 0, 5);
     if (live_physics_object(engine, target) < 0) {
         return true;
     }
@@ -656,7 +656,10 @@ static bool call_continuous_contact(nmo_engine_t *engine, int32_t node)
             return true; /* the object has its contact data already */
         }
     }
-    int32_t count = physics_of(engine)->group_output_count > 0 ? physics_of(engine)->group_output_count : 0;
+    int32_t count = get_local_int(b, 0, 0);
+    int32_t available = nmo_engine_block_output_count(b) / 2;
+    if (count < 0) count = 0;
+    if (count > available) count = available;
     eng_contact_group_t *groups =
         (eng_contact_group_t *)calloc(count > 0 ? (size_t)count : 1u, sizeof(eng_contact_group_t));
     bool listened = physics_listened(engine, target);
@@ -1110,7 +1113,6 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
     physics->listeners.count = 0;
     physics->contacts.count = 0;
     physics->records.count = 0;
-    physics->group_output_count = 0;
     if (provider != NULL) {
         if (lifecycle.close_world != NULL) {
             lifecycle.close_world(provider->user_data);
@@ -1506,9 +1508,32 @@ static int cb_physics_coll_detection(blk_t *b, uint32_t message)
 
 static int cb_physics_continuous_contact(blk_t *b, uint32_t message)
 {
-    if (retire_physics_instance(b, message)) {
-        int32_t *slot = nmo_engine_block_state(b, 0);
-        if (slot != NULL && *slot != 0) release_contacts(b->engine, (size_t)*slot - 1u);
+    if (message != NMO_ENGINE_MSG_SETTINGSEDITED && !retire_physics_instance(b, message)) {
+        return NMO_ENGINE_BR_OK;
+    }
+
+    int32_t *slot = nmo_engine_block_state(b, 0);
+    if (slot != NULL && *slot != 0) release_contacts(b->engine, (size_t)*slot - 1u);
+    if (message != NMO_ENGINE_MSG_SETTINGSEDITED) return NMO_ENGINE_BR_OK;
+    nmo_object_id_t behavior = nmo_engine_block_id(b);
+    clear_physics_calls(physics_of(b->engine), behavior);
+    if (eng_find_object(b->engine, behavior) == NULL) return NMO_ENGINE_BR_OK;
+
+    int32_t groups = get_local_int(b, 0, 0);
+    if (groups > INT32_MAX / 2) return NMO_ENGINE_BR_GENERICERROR;
+    /* DeleteOutput destroys the old IO objects and invalidates their links. */
+    for (int pos = nmo_engine_block_output_count(b) - 1; pos >= 0; pos--) {
+        eng_block_remove_io(b, true, (uint32_t)pos, true);
+    }
+    for (int32_t group = 1; group <= groups; group++) {
+        char name[32];
+        snprintf(name, sizeof(name), "contact on %d", group);
+        if (!eng_block_append_io(b, true, name)) return NMO_ENGINE_BR_GENERICERROR;
+        snprintf(name, sizeof(name), "contact off %d", group);
+        if (!eng_block_append_io(b, true, name)) {
+            eng_block_remove_io(b, true, (uint32_t)nmo_engine_block_output_count(b) - 1u, true);
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
     }
     return NMO_ENGINE_BR_OK;
 }
