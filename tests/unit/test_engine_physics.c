@@ -77,6 +77,7 @@ typedef struct recorder {
     int buoyancies, resets;
     void *buoyant;
     nmo_engine_physics_buoyancy_t last_buoyancy;
+    bool reject_objects, reject_constraints;
 } recorder_t;
 
 static nmo_status_t rec_create_object(void *user_data, const nmo_engine_physics_object_t *object,
@@ -85,7 +86,7 @@ static nmo_status_t rec_create_object(void *user_data, const nmo_engine_physics_
     recorder_t *r = (recorder_t *)user_data;
     (void)object;
     *out_handle = &r->handles[r->objects++ % 16];
-    return NMO_OK;
+    return r->reject_objects ? NMO_ERR_INVALID_ARGUMENT : NMO_OK;
 }
 
 static void rec_destroy_object(void *user_data, void *handle)
@@ -103,7 +104,7 @@ static nmo_status_t rec_create_constraint(void *user_data, const nmo_engine_phys
     r->last_object1 = object1;
     r->last_object2 = object2;
     *out_handle = r;
-    return NMO_OK;
+    return r->reject_constraints ? NMO_ERR_INVALID_ARGUMENT : NMO_OK;
 }
 
 static void rec_destroy_constraint(void *user_data, void *handle)
@@ -415,6 +416,78 @@ TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_TRUE(nmo_engine_physics_object(f.engine, named, &object));
     ASSERT_EQ(NMO_ENGINE_PHYSICS_POLYGON, object.shape);
+    fixture_end(&f);
+}
+
+TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
+{
+    for (int provider_rejects = 0; provider_rejects <= 1; provider_rejects++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t target = place(&f, "Target", 0.0f, 0.0f, 0.0f);
+        ASSERT_TRUE(target != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t block = block_of(&f, GUID_PHYSICALIZE, "Physicalize", target, 0, 0);
+        ASSERT_TRUE(block != 0);
+        if (!provider_rejects) {
+            const char name[] = "No geometry";
+            fixture_input_value(&f, BLOCK_PIN(&f, block, 10), name, sizeof(name));
+        }
+        nmo_object_id_t output = BLOCK_OUT(&f, block, 0);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
+        fixture_commit(&f, &options);
+        recorder_t recorder = {.reject_objects = true};
+        if (provider_rejects) {
+            const nmo_engine_physics_provider_t provider = {
+                .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+            };
+            nmo_engine_set_physics_provider(f.engine, &provider);
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 20.0f));
+        nmo_engine_event_t failure;
+        ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));
+        ASSERT_EQ(block, failure.behavior_id);
+        ASSERT_EQ(-1, failure.result); /* CKERR_INVALIDPARAMETER */
+        ASSERT_TRUE(nmo_engine_io_is_active(f.engine, output));
+        ASSERT_EQ(provider_rejects, recorder.objects);
+        ASSERT_EQ(provider_rejects, recorder.destroyed);
+        ASSERT_FALSE(nmo_engine_physics_object(f.engine, target, NULL));
+        fixture_end(&f);
+    }
+}
+
+TEST(engine_physics, rejected_constraints_can_be_retried)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t target = place(&f, "Target", 0.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(target != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", target, 0, 0) != 0);
+    nmo_object_id_t force = block_of(&f, GUID_FORCE, "Force", target, 0, 1);
+    ASSERT_TRUE(force != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, force, 0), 2);
+    fixture_commit(&f, NULL);
+    recorder_t recorder = {.reject_constraints = true};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object, .create_constraint = rec_create_constraint,
+        .destroy_constraint = rec_destroy_constraint,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, recorder.constraints);
+    ASSERT_EQ(1, recorder.constraints_destroyed);
+    ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+    recorder.reject_constraints = false;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, recorder.constraints);
+    ASSERT_EQ(1, nmo_engine_physics_constraint_count(f.engine));
     fixture_end(&f);
 }
 
@@ -806,6 +879,8 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics, blocks_feed_the_provider);
 REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
+REGISTER_TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active);
+REGISTER_TEST(engine_physics, rejected_constraints_can_be_retried);
 REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);

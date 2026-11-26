@@ -356,10 +356,16 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
     record->alive = true;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->create_constraint != NULL) {
-        provider->create_constraint(provider->user_data, &c,
-                                    physics_of(engine)->objects.data[first].handle,
-                                    second >= 0 ? physics_of(engine)->objects.data[second].handle : NULL,
-                                    &record->handle);
+        nmo_status_t status = provider->create_constraint(provider->user_data, &c,
+            physics_of(engine)->objects.data[first].handle,
+            second >= 0 ? physics_of(engine)->objects.data[second].handle : NULL, &record->handle);
+        if (status != NMO_OK) {
+            if (record->handle != NULL && provider->destroy_constraint != NULL) {
+                provider->destroy_constraint(provider->user_data, record->handle);
+            }
+            physics_of(engine)->constraints.count--;
+            return true;
+        }
     }
     int32_t *slot = block_constraint(b);
     if (slot != NULL) {
@@ -975,7 +981,8 @@ static int bb_physicalize(blk_t *b)
     set3(desc.scale, eng_entity_scale(engine, entity, true));
 
     /* CreatePhysicsObjectOnParameters */
-    bool created = true;
+    bool valid_shape = true;
+    bool remember_surface = false;
     if (surface[0] == '\0' || balls > 0) {
         bool offset = balls == 1 && !(fabsf(spheres[0].center[0]) <= 0.0001f &&
                                       fabsf(spheres[0].center[1]) <= 0.0001f &&
@@ -995,20 +1002,16 @@ static int bb_physicalize(blk_t *b)
             for (int32_t i = 0; i < concave; i++) {
                 shapes += meshes[convex + i] != 0 ? 1 : 0;
             }
-            char **name = NULL;
-            if (shapes == 0) {
-                created = false; /* "Error: incorrect mesh for %s !" */
-            } else if (ENG_VEC_PUSH(physics_of(engine)->surfaces, name)) {
-                *name = dup_string(surface);
-            }
+            valid_shape = shapes > 0;
+            remember_surface = valid_shape;
         }
     }
     eng_physics_object_t *object = NULL;
-    if (!created || !ENG_VEC_PUSH(physics_of(engine)->objects, object)) {
+    if (!valid_shape || !ENG_VEC_PUSH(physics_of(engine)->objects, object)) {
         free(meshes);
         free(spheres);
         OUT_ON(b, 0);
-        return NMO_ENGINE_BR_OK;
+        return valid_shape ? NMO_ENGINE_BR_GENERICERROR : -1; /* CKERR_INVALIDPARAMETER */
     }
     memset(object, 0, sizeof(*object));
     object->meshes = meshes;
@@ -1016,15 +1019,39 @@ static int bb_physicalize(blk_t *b)
     object->ball_count = balls;
     object->surface = dup_string(surface);
     object->group = dup_string(group);
+    if (object->surface == NULL || object->group == NULL) {
+        physics_free_object(object);
+        physics_of(engine)->objects.count--;
+        OUT_ON(b, 0);
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
     desc.convex = meshes;
     desc.convex_count = convex;
     desc.concave = meshes + convex;
     desc.concave_count = concave;
-    desc.collision_surface = object->surface != NULL ? object->surface : "";
-    desc.collision_group = object->group != NULL ? object->group : "";
+    desc.collision_surface = object->surface;
+    desc.collision_group = object->group;
     object->desc = desc;
     if (provider != NULL && provider->create_object != NULL) {
-        provider->create_object(provider->user_data, &object->desc, &object->handle);
+        nmo_status_t status = provider->create_object(provider->user_data, &object->desc, &object->handle);
+        if (status != NMO_OK) {
+            if (object->handle != NULL && provider->destroy_object != NULL) {
+                provider->destroy_object(provider->user_data, object->handle);
+            }
+            physics_free_object(object);
+            physics_of(engine)->objects.count--;
+            OUT_ON(b, 0);
+            return -1; /* CKERR_INVALIDPARAMETER */
+        }
+    }
+    if (remember_surface) {
+        char *name = dup_string(object->surface);
+        char **slot = NULL;
+        if (name != NULL && ENG_VEC_PUSH(physics_of(engine)->surfaces, slot)) {
+            *slot = name;
+        } else {
+            free(name);
+        }
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
