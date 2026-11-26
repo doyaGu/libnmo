@@ -19,6 +19,7 @@ typedef struct eng_physics_object {
     char *surface;
     char *group;
     void *handle;
+    bool listening;
 } eng_physics_object_t;
 
 typedef struct eng_physics_constraint {
@@ -26,6 +27,7 @@ typedef struct eng_physics_constraint {
     void *handle;
     int32_t node;
     bool alive; /* not removed by Shutdown */
+    bool release_pending;
 } eng_physics_constraint_t;
 
 /* PhysicsCollDetectionListener: a collision listener of a PhysicsCollDetection */
@@ -88,6 +90,7 @@ typedef struct eng_physics {
     eng_physics_world_reset_t reset_requested;
     bool resetting;
     bool simulating;
+    bool releases_pending;
     bool world_open;
     bool legacy_reset_on_play;
     ENG_VEC(char *) surfaces; /* the polygon shapes made, by name */

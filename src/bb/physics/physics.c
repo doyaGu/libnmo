@@ -261,15 +261,32 @@ static int32_t *block_constraint(blk_t *b)
     return (int32_t *)nmo_engine_block_state(b, sizeof(int32_t));
 }
 
+static bool physics_busy(const eng_physics_t *physics)
+{
+    return physics->active_call != NULL || physics->simulating;
+}
+
 static void release_constraint(eng_physics_constraint_t *record,
                                const nmo_engine_physics_provider_t *provider)
 {
     if (!record->alive) return;
     void *handle = record->handle;
     record->alive = false;
+    record->release_pending = false;
     record->handle = NULL;
     if (provider != NULL && provider->destroy_constraint != NULL) {
         provider->destroy_constraint(provider->user_data, handle);
+    }
+}
+
+static void retire_constraint(nmo_engine_t *engine, eng_physics_constraint_t *record)
+{
+    eng_physics_t *physics = physics_of(engine);
+    if (physics_busy(physics)) {
+        record->release_pending = true;
+        physics->releases_pending = true;
+    } else {
+        release_constraint(record, provider_of(engine));
     }
 }
 
@@ -278,7 +295,7 @@ static void clear_block_constraint(blk_t *b, int32_t *slot)
     if (*slot == 0) return;
     eng_physics_constraint_t *record = &physics_of(b->engine)->constraints.data[*slot - 1];
     *slot = 0;
-    release_constraint(record, provider_of(b->engine));
+    retire_constraint(b->engine, record);
 }
 
 static int32_t entity_of(nmo_engine_t *engine, nmo_object_id_t id)
@@ -312,10 +329,10 @@ static void set3(float out[3], eng_vector_t v)
  * Object2 are physical. True when the call is done (made, or never to be:
  * no target or Object2).
  */
-static bool call_constraint(nmo_engine_t *engine, int32_t node,
+static bool call_constraint(nmo_engine_t *engine, const eng_physics_call_t *call,
                             nmo_engine_physics_constraint_kind_t kind)
 {
-    blk_t block = {engine, node};
+    blk_t block = {engine, call->node};
     blk_t *b = &block;
     nmo_object_id_t target = nmo_engine_block_target(b);
     bool force = kind == NMO_ENGINE_PHYSICS_FORCE;
@@ -403,30 +420,23 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
             c.kind = NMO_ENGINE_PHYSICS_BALL_JOINT_TWO_ANCHORS;
         }
     }
-    eng_physics_constraint_t *record = NULL;
-    if (!ENG_VEC_PUSH(physics_of(engine)->constraints, record)) {
-        return true;
-    }
-    memset(record, 0, sizeof(*record));
-    record->desc = c;
-    record->node = node;
-    record->alive = true;
+    eng_physics_t *physics = physics_of(engine);
+    void *handle = NULL;
+    nmo_status_t status = NMO_OK;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->create_constraint != NULL) {
-        nmo_status_t status = provider->create_constraint(provider->user_data, &c,
-            physics_of(engine)->objects.data[first].handle,
-            second >= 0 ? physics_of(engine)->objects.data[second].handle : NULL, &record->handle);
-        if (status != NMO_OK) {
-            if (record->handle != NULL && provider->destroy_constraint != NULL) {
-                provider->destroy_constraint(provider->user_data, record->handle);
-            }
-            physics_of(engine)->constraints.count--;
-            return true;
-        }
+        status = provider->create_constraint(provider->user_data, &c, physics->objects.data[first].handle,
+            second >= 0 ? physics->objects.data[second].handle : NULL, &handle);
     }
-    int32_t *slot = block_constraint(b);
-    if (slot != NULL) {
-        *slot = (int32_t)physics_of(engine)->constraints.count;
+    /* The provider can detach or delete the block while creating its handle. */
+    int32_t *slot = status == NMO_OK && !call->cancelled && eng_find_object(engine, call->behavior) != NULL
+                        ? block_constraint(b) : NULL;
+    eng_physics_constraint_t *record = NULL;
+    if (slot != NULL && *slot == 0 && ENG_VEC_PUSH(physics->constraints, record)) {
+        *record = (eng_physics_constraint_t){.desc = c, .handle = handle, .node = call->node, .alive = true};
+        *slot = (int32_t)physics->constraints.count;
+    } else if (handle != NULL && provider != NULL && provider->destroy_constraint != NULL) {
+        provider->destroy_constraint(provider->user_data, handle);
     }
     return true;
 }
@@ -504,9 +514,29 @@ static void physics_listen(nmo_engine_t *engine, nmo_object_id_t entity, bool li
 {
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     int32_t index = physics_object_index(engine, entity);
-    if (provider != NULL && provider->listen != NULL && index >= 0) {
-        provider->listen(provider->user_data, physics_of(engine)->objects.data[index].handle, listen);
-    }
+    if (index < 0) return;
+    eng_physics_object_t *object = &physics_of(engine)->objects.data[index];
+    if (object->listening == listen) return;
+    object->listening = listen;
+    if (provider != NULL && provider->listen != NULL) provider->listen(provider->user_data, object->handle, listen);
+}
+
+static void stop_listening_if_unused(nmo_engine_t *engine, nmo_object_id_t entity)
+{
+    if (physics_listened(engine, entity)) return;
+    eng_physics_t *physics = physics_of(engine);
+    if (physics_busy(physics)) physics->releases_pending = true;
+    else physics_listen(engine, entity, false);
+}
+
+static void release_collision_listener(blk_t *b, int32_t *slot)
+{
+    if (*slot == 0) return;
+    eng_physics_listener_t *listener = &physics_of(b->engine)->listeners.data[*slot - 1];
+    *slot = 0;
+    if (!listener->alive) return;
+    listener->alive = false;
+    stop_listening_if_unused(b->engine, listener->entity);
 }
 
 /* PhysicsCollDetectionCall::Call: a listener once the target is physical */
@@ -785,6 +815,20 @@ static void end_contact_outputs(blk_t *b, eng_physics_contacts_t *contacts)
     }
 }
 
+static void release_contacts(blk_t *b, int32_t *slot)
+{
+    if (*slot == 0) return;
+    int32_t index = *slot - 1;
+    *slot = 0;
+    eng_physics_contacts_t *contacts = &physics_of(b->engine)->contacts.data[index];
+    if (!contacts->alive) return;
+    contacts_stop(b->engine, index);
+    end_contact_outputs(b, contacts);
+    free(contacts->groups);
+    contacts->groups = NULL;
+    stop_listening_if_unused(b->engine, contacts->entity);
+}
+
 /* The listeners and contacts of an object no longer physical, gone with its IVP object */
 static void physics_forget_listeners(nmo_engine_t *engine, nmo_object_id_t entity)
 {
@@ -862,13 +906,30 @@ static void clear_world_slot(nmo_engine_t *engine, int32_t node, size_t index)
     if (*slot == (int32_t)index + 1) *slot = 0;
 }
 
+static void finish_resource_releases(nmo_engine_t *engine, eng_physics_t *physics)
+{
+    if (!physics->releases_pending || physics_busy(physics)) return;
+    physics->releases_pending = false;
+    for (size_t i = 0; i < physics->constraints.count; i++) {
+        if (physics->constraints.data[i].release_pending) {
+            release_constraint(&physics->constraints.data[i], provider_of(engine));
+        }
+    }
+    for (size_t i = 0; i < physics->objects.count; i++) {
+        const eng_physics_object_t *object = &physics->objects.data[i];
+        if (object->listening && !physics_listened(engine, object->desc.entity)) {
+            physics_listen(engine, object->desc.entity, false);
+        }
+    }
+}
+
 /* OnCKPostReset closes the world. The Reset blocks additionally clear the
  * smoothed time and reopen the world before the next simulation. */
 static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
 {
     eng_physics_t *physics = physics_of(engine);
     if (physics->resetting) return;
-    if (physics->active_call != NULL || physics->simulating) {
+    if (physics_busy(physics)) {
         if (mode > physics->reset_requested) physics->reset_requested = mode;
         return;
     }
@@ -876,6 +937,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
     const bool reopen = mode == ENG_PHYSICS_WORLD_RESET_REOPEN;
     if (!reopen && !physics->world_open) return; /* startup or a repeated Context reset */
     physics->resetting = true;
+    physics->releases_pending = false;
     physics->world_open = false;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     const nmo_engine_physics_world_lifecycle_t lifecycle = physics->lifecycle;
@@ -889,7 +951,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
     if (provider != NULL && provider->listen != NULL) {
         for (size_t i = 0; i < physics->objects.count; i++) {
             const eng_physics_object_t *object = &physics->objects.data[i];
-            if (physics_listened(engine, object->desc.entity)) {
+            if (object->listening) {
                 provider->listen(provider->user_data, object->handle, false);
             }
         }
@@ -954,7 +1016,7 @@ static bool call_run(nmo_engine_t *engine, const eng_physics_call_t *call)
     case CALL_CONTINUOUS_CONTACT: return call_continuous_contact(engine, call->node);
     case CALL_DELETE_SURFACES: return call_delete_surfaces(engine);
     default:
-        return call_constraint(engine, call->node, (nmo_engine_physics_constraint_kind_t)call->kind);
+        return call_constraint(engine, call, (nmo_engine_physics_constraint_kind_t)call->kind);
     }
 }
 
@@ -1022,17 +1084,20 @@ static void eng_physics_post_process(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
     if (process_pending_world_reset(engine, physics)) return;
+    finish_resource_releases(engine, physics);
     if (!physics->world_open) return;
     physics->delta = (engine->delta + physics->delta * 3.0) * 0.25;
     physics->physics_delta = physics->delta * physics->time_factor;
     retry_physics_calls(engine, physics);
     if (process_pending_world_reset(engine, physics)) return;
+    finish_resource_releases(engine, physics);
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->simulate != NULL) {
         physics->simulating = true;
         provider->simulate(provider->user_data, engine, (float)physics->physics_delta);
         physics->simulating = false;
         if (process_pending_world_reset(engine, physics)) return;
+        finish_resource_releases(engine, physics);
     }
     physics->time += physics->physics_delta;
     contacts_process(engine);
@@ -1272,17 +1337,41 @@ static int bb_physics_force(blk_t *b)
     return physics_constraint_block(b, NMO_ENGINE_PHYSICS_FORCE);
 }
 
-/* TT_PhysicsCallback: a reset forgets the constraint (which stays, as in CK) */
+static bool retire_physics_instance(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_RESET && message != NMO_ENGINE_MSG_DETACH &&
+        message != NMO_ENGINE_MSG_DELETE) return false;
+    eng_physics_t *physics = physics_of(b->engine);
+    if (physics->resetting) return false;
+    /* A Context reset during simulation cleans up at the deferred PostReset. */
+    if (message == NMO_ENGINE_MSG_RESET && b->engine->resetting && physics_busy(physics)) return false;
+    clear_physics_calls(physics, nmo_engine_block_id(b));
+    return true;
+}
+
 static int cb_physics_constraint(blk_t *b, uint32_t message)
 {
-    if (message == NMO_ENGINE_MSG_DELETE) {
-        clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
+    if (retire_physics_instance(b, message)) {
+        int32_t *slot = nmo_engine_block_state(b, 0);
+        if (slot != NULL) clear_block_constraint(b, slot);
     }
-    if (message == NMO_ENGINE_MSG_RESET) {
-        int32_t *slot = block_constraint(b);
-        if (slot != NULL) {
-            *slot = 0;
-        }
+    return NMO_ENGINE_BR_OK;
+}
+
+static int cb_physics_coll_detection(blk_t *b, uint32_t message)
+{
+    if (retire_physics_instance(b, message)) {
+        int32_t *slot = nmo_engine_block_state(b, 0);
+        if (slot != NULL) release_collision_listener(b, slot);
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
+static int cb_physics_continuous_contact(blk_t *b, uint32_t message)
+{
+    if (retire_physics_instance(b, message)) {
+        int32_t *slot = nmo_engine_block_state(b, 0);
+        if (slot != NULL) release_contacts(b, slot);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -1491,15 +1580,7 @@ static int bb_physics_coll_detection(blk_t *b)
     } else if (IN_ACTIVE(b, 1)) {
         clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
         IN_OFF(b, 1);
-        if (*slot != 0) {
-            eng_physics_listener_t *l = &physics_of(b->engine)->listeners.data[*slot - 1];
-            bool was = l->alive;
-            l->alive = false;
-            if (was && !physics_listened(b->engine, l->entity)) {
-                physics_listen(b->engine, l->entity, false);
-            }
-            *slot = 0; /* the listener's destructor clears the local: Create listens anew */
-        }
+        release_collision_listener(b, slot);
         return NMO_ENGINE_BR_OK;
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
@@ -1526,23 +1607,7 @@ static int bb_physics_continuous_contact(blk_t *b)
         IN_OFF(b, 0);
     } else if (IN_ACTIVE(b, 1)) {
         clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-        /*
-         * The contact data goes with its listener; its destructor gives the
-         * groups still in contact their "contact off" and clears the local,
-         * so that Create makes new data.
-         */
-        if (*slot != 0 && nmo_engine_block_target(b) != 0) {
-            eng_physics_contacts_t *c = &physics_of(b->engine)->contacts.data[*slot - 1];
-            if (c->alive) {
-                contacts_stop(b->engine, *slot - 1);
-                end_contact_outputs(b, c);
-                if (physics_object_index(b->engine, c->entity) >= 0 &&
-                    !physics_listened(b->engine, c->entity)) {
-                    physics_listen(b->engine, c->entity, false);
-                }
-            }
-            *slot = 0;
-        }
+        release_contacts(b, slot);
         IN_OFF(b, 1);
         return NMO_ENGINE_BR_OK;
     }
@@ -1565,9 +1630,9 @@ static const nmo_engine_block_desc_t eng_physics_blocks[] = {
     {NMO_GUID_INIT(0x56e20c57, 0x0b926068), "SetPhysicsForce", bb_physics_force, cb_physics_constraint,
      NULL},
     {NMO_GUID_INIT(0x7435488d, 0x201d1188), "PhysicsCollDetection", bb_physics_coll_detection,
-     cb_physics_constraint, NULL},
+     cb_physics_coll_detection, NULL},
     {NMO_GUID_INIT(0x199e4cf1, 0x545a78fe), "PhysicsContinuousContact", bb_physics_continuous_contact,
-     NULL, NULL},
+     cb_physics_continuous_contact, NULL},
     {NMO_GUID_INIT(0x53bf75aa, 0x770c7021), "DeleteCollisionSurfaces", bb_delete_collision_surfaces,
      NULL, NULL},
     {NMO_GUID_INIT(0x1c8e61d1, 0x32723c6f), "Get Profiler Values", bb_get_profiler_values, NULL, NULL},
