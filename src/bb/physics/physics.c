@@ -1180,7 +1180,8 @@ static int bb_set_physics_globals(blk_t *b)
     const nmo_engine_physics_provider_t *provider = provider_of(b->engine);
     if (IN_ACTIVE(b, 0)) {
         IN_OFF(b, 0);
-        physics->time_factor = factor * 0.001;
+        if (factor < 0.0f) factor = 0.0f;
+        physics->time_factor = factor * 0.001f;
         set3(physics->gravity, gravity);
         if (provider != NULL && provider->set_gravity != NULL) {
             provider->set_gravity(provider->user_data, physics->gravity);

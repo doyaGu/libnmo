@@ -333,6 +333,28 @@ TEST(engine_physics, impulse_in_the_object_space_turns_once)
     fixture_end(&f);
 }
 
+TEST(engine_physics, negative_time_factor_stops_simulation_time)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t globals = fixture_block(&f, GUID_GLOBALS, "Stop physics time");
+    ASSERT_TRUE(globals != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
+    input_float(&f, BLOCK_PIN(&f, globals, 1), -1.0f);
+    fixture_commit(&f, NULL);
+
+    recorder_t recorder = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .simulate = rec_simulate,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, recorder.step_count);
+    ASSERT_FLOAT_EQ(0.0f, recorder.steps[0], 0.0f);
+    fixture_end(&f);
+}
+
 /* A mesh with a vertex, for a polygon shape */
 static nmo_object_id_t small_mesh(engine_fixture_t *f)
 {
@@ -782,6 +804,7 @@ TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics, blocks_feed_the_provider);
+REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
 REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
