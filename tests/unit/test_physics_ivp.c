@@ -544,7 +544,7 @@ TEST(physics_ivp, recreating_a_body_does_not_restore_its_force)
     fixture_end(&f);
 }
 
-TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_pose)
+static void assert_impulse_uses_the_simulated_core_pose(bool automatic)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
@@ -558,25 +558,50 @@ TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_pose)
     ASSERT_TRUE(globals != 0 && physical != 0 && impulse != 0);
     fixture_input_value(&f, BLOCK_PIN(&f, globals, 0), (float[3]){0, 0, 0}, 3u * sizeof(float));
     fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
-    fixture_input_int(&f, BLOCK_PIN(&f, physical, 7), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, physical, 7), automatic);
+    if (automatic) {
+        nmo_object_id_t center = 0, radius = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, physical, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_VECTOR, "Ball Position", &center));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, physical, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                        CKPGUID_FLOAT, "Ball Radius", &radius));
+        fixture_input_value(&f, center, (float[3]){0, 1, 0}, 3u * sizeof(float));
+        fixture_input_value(&f, radius, &(float){0.5f}, sizeof(float));
+    }
     fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)body);
     fixture_input_value(&f, BLOCK_PIN(&f, impulse, 0), (float[3]){1, 0, 0}, 3u * sizeof(float));
     fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)body);
-    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), (float[3]){1, 0, 0}, 3u * sizeof(float));
+    const float direction[3] = {automatic ? 6.0f : 1.0f, automatic ? 8.0f : 0.0f, 0};
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), direction, sizeof(direction));
     fixture_input_value(&f, BLOCK_PIN(&f, impulse, 4), &(float){5.0f}, sizeof(float));
     fixture_link(&f, f.script_in, BLOCK_IN(&f, impulse, 0), 1);
     fixture_commit(&f, NULL);
     const nmo_behavior_state_t *state = fixture_state(&f, physical);
-    nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
-    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0},
-                                                 3u * sizeof(float)));
+    ASSERT_NOT_NULL(state);
+    if (automatic) {
+        const nmo_object_id_t balls = nmo_behavior_ref_array_get_id(&state->local_parameters, 1);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, balls, &(int32_t){1}, sizeof(int32_t)));
+        const nmo_behavior_state_t *impulse_state = fixture_state(&f, impulse);
+        ASSERT_NOT_NULL(impulse_state);
+        const nmo_object_id_t two_points = nmo_behavior_ref_array_get_id(&impulse_state->local_parameters, 0);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, two_points, &(int32_t){1}, sizeof(int32_t)));
+    } else {
+        const nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0},
+                                                     3u * sizeof(float)));
+    }
     nmo_physics_ivp_t *physics = NULL;
     ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    nmo_engine_physics_object_t desc;
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, &desc));
+    ASSERT_EQ(automatic, desc.automatic_mass_center);
+    ASSERT_EQ(automatic ? NMO_ENGINE_PHYSICS_COMPOUND_BALLS : NMO_ENGINE_PHYSICS_POLYGON, desc.shape);
     /* Change the entity transform between steps. The physical object's X
-     * axis still lies along world X, so the self-referential push has no torque. */
-    const float rotated[16] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+     * axis still lies along world X. In two-point mode, the direction is
+     * the entity-space first point in world space (4, 8, 0) toward (6, 8, 0). */
+    const float rotated[16] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 4, 7, 0, 1};
     ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, rotated, false));
     for (int frame = 1; frame < 30; frame++) {
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -584,10 +609,21 @@ TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_pose)
     float world[16];
     ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, body, world));
     ASSERT_TRUE(world[12] > 0.1f);
+    ASSERT_FLOAT_EQ(0.0f, world[13], 0.0001f);
     ASSERT_FLOAT_EQ(0.0f, world[1], 0.0001f);
     ASSERT_FLOAT_EQ(0.0f, world[4], 0.0001f);
     nmo_physics_ivp_detach(physics);
     fixture_end(&f);
+}
+
+TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_pose)
+{
+    assert_impulse_uses_the_simulated_core_pose(false);
+}
+
+TEST(physics_ivp, a_two_point_impulse_uses_the_simulated_automatic_center)
+{
+    assert_impulse_uses_the_simulated_core_pose(true);
 }
 
 TEST(physics_ivp, an_external_force_anchor_is_installed_against_the_simulated_core_pose)
@@ -681,6 +717,7 @@ REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);
 REGISTER_TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies);
 REGISTER_TEST(physics_ivp, recreating_a_body_does_not_restore_its_force);
 REGISTER_TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_pose);
+REGISTER_TEST(physics_ivp, a_two_point_impulse_uses_the_simulated_automatic_center);
 REGISTER_TEST(physics_ivp, an_external_force_anchor_is_installed_against_the_simulated_core_pose);
 REGISTER_TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running);
 TEST_MAIN_END()
