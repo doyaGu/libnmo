@@ -14,6 +14,7 @@
 #define GUID_IMPULSE NMO_GUID(0x0c7e39bb, 0x16db20d5)
 #define GUID_GLOBALS NMO_GUID(0x72af347c, 0x03da71e1)
 #define GUID_HINGE NMO_GUID(0x41cd3653, 0x0de60c1d)
+#define GUID_SLIDER NMO_GUID(0x2973360e, 0x23d31aa7)
 #define GUID_BALL_JOINT NMO_GUID(0x5e624f0a, 0x35160450)
 #define GUID_FORCE NMO_GUID(0x56e20c57, 0x0b926068)
 #define GUID_COLL_DETECTION NMO_GUID(0x7435488d, 0x201d1188)
@@ -68,6 +69,7 @@ static void input_float(engine_fixture_t *f, nmo_object_id_t pin, float value)
 typedef struct recorder {
     nmo_engine_t *engine;
     int objects, destroyed, constraints, constraints_destroyed, pushes, wakes, surfaces_deleted;
+    int destroyed_before_last_create;
     nmo_engine_physics_constraint_t last_constraint;
     void *last_object1, *last_object2;
     float gravity[3], push_at[3], push[3];
@@ -101,6 +103,7 @@ static nmo_status_t rec_create_constraint(void *user_data, const nmo_engine_phys
 {
     recorder_t *r = (recorder_t *)user_data;
     r->constraints++;
+    r->destroyed_before_last_create = r->constraints_destroyed;
     r->last_constraint = *c;
     r->last_object1 = object1;
     r->last_object2 = object2;
@@ -458,6 +461,85 @@ TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
         ASSERT_FALSE(nmo_engine_physics_object(f.engine, target, NULL));
         fixture_end(&f);
     }
+}
+
+TEST(engine_physics, hinge_create_replaces_the_constraint_using_the_current_referential)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    nmo_object_id_t ref = place(&f, "Joint", 2, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0 && ref != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    nmo_object_id_t hinge = block_of(&f, GUID_HINGE, "Hinge", a, 0, 1);
+    ASSERT_TRUE(hinge != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, hinge, 0), 2);
+    fixture_input_int(&f, BLOCK_PIN(&f, hinge, 0), (int32_t)b);
+    fixture_input_int(&f, BLOCK_PIN(&f, hinge, 1), (int32_t)ref);
+    fixture_commit(&f, NULL);
+    recorder_t recorder = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object,
+        .create_constraint = rec_create_constraint, .destroy_constraint = rec_destroy_constraint,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, recorder.constraints);
+    ASSERT_FLOAT_EQ(2.0f, recorder.last_constraint.anchor[0], 0.0f);
+
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, ref, matrix));
+    matrix[12] = 4.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, ref, matrix, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, recorder.constraints);
+    ASSERT_EQ(1, recorder.destroyed_before_last_create);
+    ASSERT_EQ(1, recorder.constraints_destroyed);
+    ASSERT_FLOAT_EQ(4.0f, recorder.last_constraint.anchor[0], 0.0f);
+    fixture_end(&f);
+}
+
+TEST(engine_physics, hinges_and_sliders_reject_invalid_axes)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    nmo_object_id_t collapsed = place(&f, "No heading", 0, 0, 0);
+    nmo_object_id_t near_point = place(&f, "Near axis end", 0.005f, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0 && collapsed != 0 && near_point != 0);
+    nmo_3dentity_state_t *state = fixture_state(&f, collapsed);
+    state->world_matrix[10] = 0.0f;
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    const nmo_guid_t kinds[] = {GUID_HINGE, GUID_HINGE, GUID_SLIDER, GUID_SLIDER, GUID_SLIDER};
+    const nmo_object_id_t references[] = {0, collapsed, 0, a, a};
+    const nmo_object_id_t endpoints[] = {0, 0, b, near_point, b};
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        nmo_object_id_t joint = block_of(&f, kinds[i], "Joint", a, 0, 1);
+        ASSERT_TRUE(joint != 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, joint, 0), (int32_t)b);
+        fixture_input_int(&f, BLOCK_PIN(&f, joint, 1), (int32_t)references[i]);
+        if (nmo_guid_equals(kinds[i], GUID_SLIDER)) {
+            fixture_input_int(&f, BLOCK_PIN(&f, joint, 2), (int32_t)endpoints[i]);
+        }
+    }
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, nmo_engine_physics_constraint_count(f.engine));
+    nmo_engine_physics_constraint_t constraint;
+    ASSERT_TRUE(nmo_engine_physics_constraint(f.engine, 0, &constraint));
+    ASSERT_EQ(NMO_ENGINE_PHYSICS_SLIDER, constraint.kind);
+    ASSERT_FLOAT_EQ(1.0f, constraint.axis[0], 0.0f);
+    fixture_end(&f);
 }
 
 TEST(engine_physics, rejected_constraints_can_be_retried)
@@ -1005,6 +1087,8 @@ REGISTER_TEST(engine_physics, blocks_feed_the_provider);
 REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
 REGISTER_TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active);
+REGISTER_TEST(engine_physics, hinge_create_replaces_the_constraint_using_the_current_referential);
+REGISTER_TEST(engine_physics, hinges_and_sliders_reject_invalid_axes);
 REGISTER_TEST(engine_physics, rejected_constraints_can_be_retried);
 REGISTER_TEST(engine_physics, pending_constraints_retry_newest_first_after_multiple_frames);
 REGISTER_TEST(engine_physics, editing_ball_joint_settings_recreates_the_optional_inputs);

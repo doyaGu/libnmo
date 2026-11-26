@@ -248,6 +248,26 @@ static int32_t *block_constraint(blk_t *b)
     return (int32_t *)nmo_engine_block_state(b, sizeof(int32_t));
 }
 
+static void release_constraint(eng_physics_constraint_t *record,
+                               const nmo_engine_physics_provider_t *provider)
+{
+    if (!record->alive) return;
+    void *handle = record->handle;
+    record->alive = false;
+    record->handle = NULL;
+    if (provider != NULL && provider->destroy_constraint != NULL) {
+        provider->destroy_constraint(provider->user_data, handle);
+    }
+}
+
+static void clear_block_constraint(blk_t *b, int32_t *slot)
+{
+    if (*slot == 0) return;
+    eng_physics_constraint_t *record = &physics_of(b->engine)->constraints.data[*slot - 1];
+    *slot = 0;
+    release_constraint(record, provider_of(b->engine));
+}
+
 static int32_t entity_of(nmo_engine_t *engine, nmo_object_id_t id)
 {
     return id != 0 ? eng_entity_index(engine, id) : -1;
@@ -290,16 +310,29 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
     if (target == 0 || (!force && object2 == 0)) {
         return true;
     }
+    nmo_engine_physics_constraint_t c = {.object1 = target, .object2 = object2, .kind = kind};
+    bool hinge = kind == NMO_ENGINE_PHYSICS_HINGE;
+    bool slider = kind == NMO_ENGINE_PHYSICS_SLIDER;
+    int32_t axis_start = -1, axis_end = -1;
+    if (hinge || slider) {
+        /* The original callbacks read the reference pins and limits before looking up bodies. */
+        axis_start = entity_of(engine, nmo_engine_block_get_input_object(b, 1));
+        if (slider) axis_end = entity_of(engine, nmo_engine_block_get_input_object(b, 2));
+        if (axis_start < 0 || (slider && axis_end < 0)) return true;
+        int limit_pin = hinge ? 2 : 3;
+        c.limited = get_in_int(b, limit_pin, 0) != 0;
+        c.lower = get_in_float(b, limit_pin + 1, hinge ? -45.0f : -1.0f);
+        c.upper = get_in_float(b, limit_pin + 2, hinge ? 45.0f : 1.0f);
+        if (hinge) {
+            c.lower = (float)(c.lower * 0.0174532925199433);
+            c.upper = (float)(c.upper * 0.0174532925199433);
+        }
+    }
     int32_t first = physics_object_index(engine, target);
     int32_t second = force ? -1 : physics_object_index(engine, object2);
     if (first < 0 || (!force && second < 0)) {
         return false; /* until both are physical */
     }
-    nmo_engine_physics_constraint_t c;
-    memset(&c, 0, sizeof(c));
-    c.object1 = target;
-    c.object2 = object2;
-    c.kind = kind;
     if (force) {
         /* PhysicsForceCall: Force Value along Direction (in Direction Ref's
          * space; X for none), at Position (the object's own with the target
@@ -325,39 +358,19 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
             eng_entity_inverse_transform(engine, entity_of(engine, target), &local, &world, -1);
             set3(c.anchor, local);
         }
-    } else if (kind == NMO_ENGINE_PHYSICS_HINGE) {
-        /* Hinge: about the Joint Referential's direction, at its position */
-        eng_vector_t pos = {0.0f, 0.0f, 0.0f}, dir = {0.0f, 0.0f, 1.0f};
-        int32_t ref = entity_of(engine, nmo_engine_block_get_input_object(b, 1));
-        if (ref >= 0) {
-            eng_vector_t up, right;
-            eng_entity_orientation(engine, ref, &dir, &up, &right, -1);
-            pos = eng_entity_position(engine, ref, -1);
+    } else if (hinge || slider) {
+        eng_vector_t anchor = eng_entity_position(engine, axis_start, -1);
+        eng_vector_t direction;
+        if (hinge) {
+            eng_entity_orientation(engine, axis_start, &direction, NULL, NULL, -1);
+        } else {
+            eng_vector_t end = eng_entity_position(engine, axis_end, -1);
+            direction = (eng_vector_t){end.x - anchor.x, end.y - anchor.y, end.z - anchor.z};
         }
-        c.limited = get_in_int(b, 2, 0) != 0;
-        float lower = get_in_float(b, 3, -45.0f), upper = get_in_float(b, 4, 45.0f);
-        set3(c.anchor, pos);
-        set3(c.axis, dir);
-        c.lower = (float)(lower * 0.0174532925199433);
-        c.upper = (float)(upper * 0.0174532925199433);
-    } else if (kind == NMO_ENGINE_PHYSICS_SLIDER) {
-        /* Slider: along the line from the first axis point to the second */
-        eng_vector_t p1 = {0.0f, 0.0f, 0.0f}, p2 = {0.0f, 0.0f, 0.0f};
-        int32_t a1 = entity_of(engine, nmo_engine_block_get_input_object(b, 1));
-        int32_t a2 = entity_of(engine, nmo_engine_block_get_input_object(b, 2));
-        c.limited = get_in_int(b, 3, 0) != 0;
-        c.lower = get_in_float(b, 4, -1.0f);
-        c.upper = get_in_float(b, 5, 1.0f);
-        if (a1 >= 0) {
-            p1 = eng_entity_position(engine, a1, -1);
-        }
-        if (a2 >= 0) {
-            p2 = eng_entity_position(engine, a2, -1);
-        }
-        set3(c.anchor, p1);
-        c.axis[0] = p2.x - p1.x;
-        c.axis[1] = p2.y - p1.y;
-        c.axis[2] = p2.z - p1.z;
+        double x = direction.x, y = direction.y, z = direction.z;
+        if (x * x + y * y + z * z <= 0.0001f) return true;
+        set3(c.anchor, anchor);
+        set3(c.axis, direction);
     } else if (kind == NMO_ENGINE_PHYSICS_SPRING) {
         /* Spring: between a point of each, in its referential's space */
         eng_vector_t p1 = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f), p2 = get_in_vector(b, 3, 0.0f, 0.0f, 0.0f);
@@ -1130,8 +1143,8 @@ static int bb_physicalize(blk_t *b)
 /*
  * The constraint blocks (Set Physics Hinge, Slider, Spring, Ball Joint,
  * and SetPhysicsForce, whose force is kept the same way):
- * Create makes the constraint, now or once both objects are physical, once
- * (Out1); Shutdown removes it (Out2).
+ * Create makes the constraint now or once both objects are physical (Out1).
+ * Hinge replaces an existing constraint on Create. Shutdown removes it (Out2).
  */
 static int physics_constraint_block(blk_t *b, nmo_engine_physics_constraint_kind_t kind)
 {
@@ -1140,8 +1153,10 @@ static int physics_constraint_block(blk_t *b, nmo_engine_physics_constraint_kind
         return NMO_ENGINE_BR_GENERICERROR;
     }
     if (IN_ACTIVE(b, 0)) {
+        if (kind == NMO_ENGINE_PHYSICS_HINGE) clear_block_constraint(b, slot);
         if (*slot == 0) {
             if (nmo_engine_block_target(b) == 0) {
+                clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
                 return NMO_ENGINE_BR_OWNERERROR;
             }
             physics_call(b, (int)kind);
@@ -1151,15 +1166,7 @@ static int physics_constraint_block(blk_t *b, nmo_engine_physics_constraint_kind
         return NMO_ENGINE_BR_OK;
     }
     if (IN_ACTIVE(b, 1)) clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-    if (*slot != 0) {
-        eng_physics_constraint_t *record = &physics_of(b->engine)->constraints.data[*slot - 1];
-        const nmo_engine_physics_provider_t *provider = provider_of(b->engine);
-        if (record->alive && provider != NULL && provider->destroy_constraint != NULL) {
-            provider->destroy_constraint(provider->user_data, record->handle);
-        }
-        record->alive = false;
-        *slot = 0;
-    }
+    clear_block_constraint(b, slot);
     IN_OFF(b, 1);
     OUT_ON(b, 1);
     return NMO_ENGINE_BR_OK;
