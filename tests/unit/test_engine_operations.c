@@ -216,6 +216,43 @@ TEST(engine_operations, int_comparisons_replace_the_full_ckbool)
     fixture_end(&f);
 }
 
+TEST(engine_operations, float_equality_compares_the_saved_word)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const uint32_t positive_zero = 0;
+    const uint32_t negative_zero = UINT32_C(0x80000000);
+    const uint32_t nan_word = UINT32_C(0x7fc00001);
+    nmo_object_id_t pos = local_value(&f, CKPGUID_FLOAT, "Positive zero", &positive_zero, sizeof(positive_zero));
+    nmo_object_id_t neg = local_value(&f, CKPGUID_FLOAT, "Negative zero", &negative_zero, sizeof(negative_zero));
+    nmo_object_id_t nan = local_value(&f, CKPGUID_FLOAT, "NaN", &nan_word, sizeof(nan_word));
+    nmo_object_id_t eq_zero = operation(&f, NMO_OP_GUID_EQUAL, pos, neg, CKPGUID_BOOL);
+    nmo_object_id_t ne_zero = operation(&f, NMO_OP_GUID_NOT_EQUAL, pos, neg, CKPGUID_BOOL);
+    nmo_object_id_t eq_nan = operation(&f, NMO_OP_GUID_EQUAL, nan, nan, CKPGUID_BOOL);
+    ASSERT_TRUE(pos && neg && nan && eq_zero && ne_zero && eq_nan);
+    nmo_object_id_t first = identity_of(&f, eq_zero, CKPGUID_BOOL, f.script_in);
+    ASSERT_TRUE(first != 0);
+    nmo_object_id_t second = identity_of(&f, ne_zero, CKPGUID_BOOL, BLOCK_OUT(&f, first, 0));
+    ASSERT_TRUE(second != 0);
+    ASSERT_TRUE(identity_of(&f, eq_nan, CKPGUID_BOOL, BLOCK_OUT(&f, second, 0)) != 0);
+    fixture_commit(&f, NULL);
+
+    const uint32_t old = UINT32_C(0xffffff00);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, eq_zero, &old, sizeof(old)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, ne_zero, &old, sizeof(old)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, eq_nan, &old, sizeof(old)));
+    run_frame(&f, 16.0f);
+
+    uint32_t value;
+    read_value(&f, eq_zero, &value, sizeof(value));
+    ASSERT_EQ(0u, value);
+    read_value(&f, ne_zero, &value, sizeof(value));
+    ASSERT_EQ(1u, value);
+    read_value(&f, eq_nan, &value, sizeof(value));
+    ASSERT_EQ(1u, value);
+    fixture_end(&f);
+}
+
 TEST(engine_operations, unbound_function_copies_first_input_without_updating_second)
 {
     engine_fixture_t f;
@@ -681,6 +718,7 @@ TEST(engine_operations, grids_layer_by_name)
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_operations, float_equality_compares_the_saved_word);
     REGISTER_TEST(engine_operations, unbound_function_copies_first_input_without_updating_second);
     REGISTER_TEST(engine_operations, int_comparisons_replace_the_full_ckbool);
     REGISTER_TEST(engine_operations, bool_comparisons_capture_low_byte_truth_before_feedback);

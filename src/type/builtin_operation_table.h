@@ -22,10 +22,10 @@ nmo_status_t nmo_builtin_bool_equal(const void *p1_data, const nmo_type_descript
 nmo_status_t nmo_builtin_bool_not_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
                                   void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
-nmo_status_t nmo_builtin_int_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
+nmo_status_t nmo_builtin_dword_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
                                   void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
-nmo_status_t nmo_builtin_int_not_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
+nmo_status_t nmo_builtin_dword_not_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
                                   void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
 

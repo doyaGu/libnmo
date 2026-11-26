@@ -746,19 +746,19 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     void *zeros1 = NULL, *zeros2 = NULL;
     const void *data1 = eng_operand_data(src1, t1, &zeros1);
     const void *data2 = eng_operand_data(src2, t2, &zeros2);
-    /* The stock INT comparisons take both words after both active reads.
+    /* The stock DWORD comparisons take both words after both active reads.
      * Their scalar callback returns a C bool; the parameter owns a CKBOOL. */
-    const bool int_compare = parameter_operation && (cell->desc.function == nmo_builtin_int_equal ||
-                                                     cell->desc.function == nmo_builtin_int_not_equal);
+    const bool dword_compare = parameter_operation && (cell->desc.function == nmo_builtin_dword_equal ||
+                                                       cell->desc.function == nmo_builtin_dword_not_equal);
     bool comparison = false;
     nmo_status_t status = (t1 != NULL && data1 == NULL) || (t2 != NULL && data2 == NULL)
                               ? NMO_ERR_NOMEM
-                              : cell->desc.function(data1, t1, data2, t2, int_compare ? (void *)&comparison : out->data,
+                              : cell->desc.function(data1, t1, data2, t2, dword_compare ? (void *)&comparison : out->data,
                                                     out->type_desc, cell->desc.user_data);
     free(zeros1);
     free(zeros2);
     if (status != NMO_OK) return status;
-    if (int_compare) return eng_publish_ckbool(engine, out, comparison);
+    if (dword_compare) return eng_publish_ckbool(engine, out, comparison);
     return eng_param_data_changed(engine, out);
 }
 
