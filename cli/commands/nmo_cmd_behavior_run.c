@@ -29,12 +29,6 @@
 
 #include "../../src/platform/platform.h"
 
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-#include <signal.h>
-#include <unistd.h>
-#define RUN_CONTROL_FORK 1
-#endif
-
 #ifdef NMO_HAS_PHYSICS_IVP
 #include "engine/nmo_physics_ivp.h"
 #endif
@@ -1577,24 +1571,20 @@ static bool run_control_steer(run_steer_t *steer, const char *points)
 
 static bool run_control_fork(const char *in, const char *out)
 {
-#ifdef RUN_CONTROL_FORK
-    fflush(stdout);
-    signal(SIGCHLD, SIG_IGN); /* a copy that ends is not waited for */
-    pid_t child = fork();
-    if (child < 0) {
+    nmo_platform_fork_result_t result = nmo_platform_fork();
+    if (result == NMO_PLATFORM_FORK_UNSUPPORTED) {
+        fprintf(stderr, "Error: control cannot fork on this platform\n");
+        return false;
+    }
+    if (result == NMO_PLATFORM_FORK_ERROR) {
         fprintf(stderr, "Error: cannot fork\n");
         return false;
     }
-    if (child == 0 && (freopen(in, "r", stdin) == NULL || freopen(out, "w", stdout) == NULL)) {
-        _exit(3);
+    if (result == NMO_PLATFORM_FORK_CHILD &&
+        (freopen(in, "r", stdin) == NULL || freopen(out, "w", stdout) == NULL)) {
+        _Exit(3);
     }
     return true;
-#else
-    (void)in;
-    (void)out;
-    fprintf(stderr, "Error: control cannot fork on this platform\n");
-    return false;
-#endif
 }
 
 /* The arrow keys a step command holds, held: again each frame, since a window lets go of the
@@ -1641,7 +1631,6 @@ static bool run_control_start(run_control_t *control, run_steer_t *steer, const 
 static int run_control_probe(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
                              const run_state_t *state, char *text)
 {
-#ifdef RUN_CONTROL_FORK
     char *end = NULL;
     unsigned long count = strtoul(text, &end, 10);
     if (end == text) {
@@ -1664,54 +1653,38 @@ static int run_control_probe(nmo_engine_t *engine, run_control_t *control, run_s
     for (const char *c = keys; *c != '\0'; c++) {
         copies += *c == ',';
     }
-    /* The copies are waited for by a pipe each holds open till it ends: copies made by fork
-       commands are the game's children too, and go on, so waiting for children would not do. */
-    int ended[2];
-    if (pipe(ended) != 0) {
+    unsigned char *masks = malloc(copies * sizeof(*masks));
+    if (masks == NULL) {
         return -1;
     }
-    signal(SIGCHLD, SIG_IGN);
-    fflush(stdout);
-    size_t made = 0;
-    bool ok = true;
-    for (char *item = keys; ok && made < copies; made++) {
+    size_t parsed = 0;
+    for (const char *item = keys; parsed < copies; item = end + 1) {
         unsigned long mask = strtoul(item, &end, 10);
-        ok = end != item && mask <= 15 && (*end == ',' || *end == '\0');
-        if (!ok) {
-            break;
-        }
-        pid_t child = fork();
-        if (child == 0) {
-            close(ended[0]);
-            control->probe = 1;
-            control->probe_index = (int)made;
-            control->probe_after = (unsigned)after;
-            control->probe_deaths = state->deaths;
-            control->probe_points = run_strndup(points, strlen(points));
-            run_control_steer(steer, NULL);
-            control->steering = false;
-            control->keys = (unsigned)mask;
-            run_control_keys(engine, control);
-            return (int)count;
-        }
-        ok = child > 0;
-        item = *end == ',' ? end + 1 : end;
+        if (end == item || mask > 15 || (*end != ',' && *end != '\0')) break;
+        masks[parsed++] = (unsigned char)mask;
+        if (*end == '\0') break;
     }
-    close(ended[1]);
-    char byte;
-    while (read(ended[0], &byte, 1) > 0) {
+
+    size_t child_index;
+    nmo_platform_fork_result_t result = nmo_platform_fork_batch(parsed, &child_index);
+    if (result == NMO_PLATFORM_FORK_CHILD) {
+        control->probe = 1;
+        control->probe_index = (int)child_index;
+        control->probe_after = (unsigned)after;
+        control->probe_deaths = state->deaths;
+        control->probe_points = run_strndup(points, strlen(points));
+        run_control_steer(steer, NULL);
+        control->steering = false;
+        control->keys = masks[child_index];
+        free(masks);
+        run_control_keys(engine, control);
+        return (int)count;
     }
-    close(ended[0]);
-    return ok ? 0 : -1;
-#else
-    (void)engine;
-    (void)control;
-    (void)steer;
-    (void)state;
-    (void)text;
-    fprintf(stderr, "Error: control cannot probe on this platform\n");
-    return -1;
-#endif
+    free(masks);
+    if (result == NMO_PLATFORM_FORK_UNSUPPORTED) {
+        fprintf(stderr, "Error: control cannot probe on this platform\n");
+    }
+    return result == NMO_PLATFORM_FORK_PARENT && parsed == copies ? 0 : -1;
 }
 
 /* In a probe's copy, between its two parts and at its end: the frames it steers on for, or its
@@ -1719,7 +1692,6 @@ static int run_control_probe(nmo_engine_t *engine, run_control_t *control, run_s
 static int run_control_probed(nmo_engine_t *engine, const run_state_t *state, run_control_t *control,
                               run_steer_t *steer)
 {
-#ifdef RUN_CONTROL_FORK
     if (control->probe == 1 && control->probe_after > 0 && state->deaths == control->probe_deaths &&
         !state->finished && control->probe_points != NULL &&
         run_control_start(control, steer, control->probe_points, 0)) {
@@ -1737,14 +1709,7 @@ static int run_control_probed(nmo_engine_t *engine, const run_state_t *state, ru
            (double)(control->at[1] - control->before[1]),
            (double)(control->at[2] - control->before[2]));
     fflush(stdout);
-    _exit(0);
-#else
-    (void)engine;
-    (void)state;
-    (void)control;
-    (void)steer;
-    return -1;
-#endif
+    _Exit(0);
 }
 
 static int run_control_command(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,

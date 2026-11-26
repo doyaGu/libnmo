@@ -159,6 +159,19 @@ unsigned long nmo_platform_process_id(void)
     return (unsigned long)GetCurrentProcessId();
 }
 
+nmo_platform_fork_result_t nmo_platform_fork(void)
+{
+    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    return NMO_PLATFORM_FORK_UNSUPPORTED;
+}
+
+nmo_platform_fork_result_t nmo_platform_fork_batch(size_t count, size_t *child_index)
+{
+    (void)count;
+    (void)child_index;
+    return nmo_platform_fork();
+}
+
 char *nmo_platform_executable_path(void)
 {
     for (DWORD capacity = 260;; capacity *= 2) {

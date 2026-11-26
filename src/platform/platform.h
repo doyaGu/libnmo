@@ -42,6 +42,19 @@ char *nmo_platform_executable_path(void);
 /* The user's home directory, malloc'ed; NULL when it is not known */
 char *nmo_platform_home_directory(void);
 
+typedef enum nmo_platform_fork_result {
+    NMO_PLATFORM_FORK_UNSUPPORTED = -2,
+    NMO_PLATFORM_FORK_ERROR = -1,
+    NMO_PLATFORM_FORK_PARENT = 0,
+    NMO_PLATFORM_FORK_CHILD = 1,
+} nmo_platform_fork_result_t;
+
+/* Flush stdout before cloning. The platform reaps exited children. */
+nmo_platform_fork_result_t nmo_platform_fork(void);
+/* Clone count children and return their zero-based index in each child.
+ * The parent waits for this batch, including on partial failure. */
+nmo_platform_fork_result_t nmo_platform_fork_batch(size_t count, size_t *child_index);
+
 /* ---- Terminals ---- */
 
 /* Whether `stream` is an interactive terminal */

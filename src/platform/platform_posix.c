@@ -16,6 +16,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -96,6 +97,71 @@ unsigned long nmo_platform_process_id(void)
 {
     return (unsigned long)getpid();
 }
+
+#if !defined(__EMSCRIPTEN__)
+static bool platform_prepare_fork(void)
+{
+    struct sigaction ignored = {0};
+    ignored.sa_handler = SIG_IGN;
+    return fflush(stdout) == 0 && sigemptyset(&ignored.sa_mask) == 0 &&
+           sigaction(SIGCHLD, &ignored, NULL) == 0;
+}
+
+nmo_platform_fork_result_t nmo_platform_fork(void)
+{
+    if (!platform_prepare_fork()) return NMO_PLATFORM_FORK_ERROR;
+    const pid_t child = fork();
+    if (child < 0) return NMO_PLATFORM_FORK_ERROR;
+    return child == 0 ? NMO_PLATFORM_FORK_CHILD : NMO_PLATFORM_FORK_PARENT;
+}
+
+nmo_platform_fork_result_t nmo_platform_fork_batch(size_t count, size_t *child_index)
+{
+    if (count == 0) return NMO_PLATFORM_FORK_PARENT;
+    int ended[2];
+    if (!platform_prepare_fork() || pipe(ended) != 0) return NMO_PLATFORM_FORK_ERROR;
+
+    int failure = 0;
+    for (size_t i = 0; i < count; i++) {
+        const pid_t child = fork();
+        if (child == 0) {
+            close(ended[0]);
+            /* Keep the writer open until this child exits. */
+            *child_index = i;
+            return NMO_PLATFORM_FORK_CHILD;
+        }
+        if (child < 0) {
+            failure = errno;
+            break;
+        }
+    }
+    close(ended[1]);
+    /* EOF waits for just the children in this batch. */
+    char byte;
+    ssize_t length;
+    do {
+        length = read(ended[0], &byte, sizeof(byte));
+    } while (length > 0 || (length < 0 && errno == EINTR));
+    if (failure == 0 && length < 0) failure = errno;
+    close(ended[0]);
+    if (failure == 0) return NMO_PLATFORM_FORK_PARENT;
+    errno = failure;
+    return NMO_PLATFORM_FORK_ERROR;
+}
+#else
+nmo_platform_fork_result_t nmo_platform_fork(void)
+{
+    errno = ENOSYS;
+    return NMO_PLATFORM_FORK_UNSUPPORTED;
+}
+
+nmo_platform_fork_result_t nmo_platform_fork_batch(size_t count, size_t *child_index)
+{
+    (void)count;
+    (void)child_index;
+    return nmo_platform_fork();
+}
+#endif
 
 char *nmo_platform_executable_path(void)
 {
