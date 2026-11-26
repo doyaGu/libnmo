@@ -1113,6 +1113,54 @@ static void finish_resource_releases(nmo_engine_t *engine, eng_physics_t *physic
     physics->releasing = false;
 }
 
+/* A Behavior can change its bindings without replacing the installed handle. */
+static bool physics_binding_matches(nmo_engine_t *engine, int32_t node,
+                                    nmo_object_id_t entity, bool joint)
+{
+    blk_t block = {engine, node};
+    if (engine->shutdown_requested || eng_find_object(engine, nmo_engine_block_id(&block)) == NULL) {
+        return false;
+    }
+    return nmo_engine_block_target(&block) == entity ||
+           (joint && !engine->shutdown_requested && nmo_engine_block_get_input_object(&block, 0) == entity);
+}
+
+static void retire_physical_bindings(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t entity)
+{
+    /* Demanding a binding can run a parameter operation. Keep provider
+     * handles and queue entries valid while that operation calls back. */
+    physics->inspecting_calls++;
+    cancel_calls_on(engine, physics, entity);
+    const size_t constraints = physics->constraints.count;
+    const size_t listeners = physics->listeners.count;
+    const size_t contacts = physics->contacts.count;
+    for (size_t i = 0; i < constraints; i++) {
+        const eng_physics_constraint_t record = physics->constraints.data[i];
+        if (!record.alive || record.release_pending) continue;
+        if (record.desc.object1 == entity || record.desc.object2 == entity ||
+            physics_binding_matches(engine, record.node, entity, record.desc.kind != NMO_ENGINE_PHYSICS_FORCE)) {
+            clear_world_slot(engine, record.node, i);
+            physics->constraints.data[i].release_pending = true;
+        }
+    }
+    for (size_t i = 0; i < listeners; i++) {
+        const eng_physics_listener_t listener = physics->listeners.data[i];
+        if (listener.alive &&
+            (listener.entity == entity || physics_binding_matches(engine, listener.node, entity, false))) {
+            release_collision_listener(engine, i);
+        }
+    }
+    for (size_t i = 0; i < contacts; i++) {
+        const eng_physics_contacts_t contact = physics->contacts.data[i];
+        if (contact.alive &&
+            (contact.entity == entity || physics_binding_matches(engine, contact.node, entity, false))) {
+            release_contacts(engine, i, true);
+        }
+    }
+    physics->inspecting_calls--;
+    discard_physics_calls(physics);
+}
+
 static void retire_physical_object(nmo_engine_t *engine, eng_physics_t *physics, nmo_object_id_t entity)
 {
     if (physics->resetting) return;
@@ -1120,20 +1168,7 @@ static void retire_physical_object(nmo_engine_t *engine, eng_physics_t *physics,
     if (index < 0 || physics->objects.data[index].retiring) return;
     physics->objects.data[index].retiring = true;
     physics->releases_pending = true;
-    cancel_calls_on(engine, physics, entity);
-    for (size_t i = 0; i < physics->constraints.count; i++) {
-        eng_physics_constraint_t *record = &physics->constraints.data[i];
-        if (record->alive && (record->desc.object1 == entity || record->desc.object2 == entity)) {
-            clear_world_slot(engine, record->node, i);
-            record->release_pending = true;
-        }
-    }
-    for (size_t i = 0; i < physics->listeners.count; i++) {
-        if (physics->listeners.data[i].entity == entity) release_collision_listener(engine, i);
-    }
-    for (size_t i = 0; i < physics->contacts.count; i++) {
-        if (physics->contacts.data[i].entity == entity) release_contacts(engine, i, true);
-    }
+    retire_physical_bindings(engine, physics, entity);
     clear_buoyancy_installations(engine, entity);
     finish_resource_releases(engine, physics);
 }

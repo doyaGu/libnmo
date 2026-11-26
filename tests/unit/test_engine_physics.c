@@ -1483,6 +1483,73 @@ TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_remo
     fixture_end(&f);
 }
 
+TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    nmo_object_id_t c = place(&f, "C", 2, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0 && c != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize C", c, 0, 0) != 0);
+    nmo_object_id_t remove = block_of(&f, GUID_PHYSICALIZE, "Unphysicalize A", a, 1, 2);
+    nmo_object_id_t check = fixture_block(&f, GUID_NOP, "Removed");
+    ASSERT_TRUE(remove != 0 && check != 0);
+    fixture_link(&f, BLOCK_OUT(&f, remove, 1), BLOCK_IN(&f, check, 0), 0);
+
+    nmo_object_id_t joints[] = {
+        block_of(&f, GUID_BALL_JOINT, "Installed on A", b, 0, 1),
+        block_of(&f, GUID_BALL_JOINT, "Rebound to A", b, 0, 1),
+        block_of(&f, GUID_BALL_JOINT, "Unrelated", b, 0, 1),
+    };
+    const nmo_object_id_t original[] = {a, c, c};
+    nmo_object_id_t source[2] = {0};
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_TRUE(joints[i] != 0);
+        nmo_object_id_t pin = BLOCK_PIN(&f, joints[i], 0);
+        fixture_input_int(&f, pin, (int32_t)original[i]);
+        if (i < 2) {
+            ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, pin, &source[i]));
+        }
+    }
+    nmo_object_id_t collision = block_of(&f, GUID_COLL_DETECTION, "Rebound listener", b, 0, 1);
+    ASSERT_TRUE(collision != 0);
+    nmo_object_id_t target = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, fixture_target(&f, collision), &target));
+    fixture_commit(&f, NULL);
+
+    recorder_t recorder = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+        .create_constraint = rec_create_constraint, .destroy_constraint = rec_destroy_constraint, .listen = rec_listen,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(3, recorder.constraints);
+    ASSERT_EQ(1, recorder.listens);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source[0], &c, sizeof(c)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source[1], &a, sizeof(a)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, target, &a, sizeof(a)));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, check));
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, a, NULL));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, b, NULL));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, c, NULL));
+    ASSERT_EQ(2, recorder.constraints_destroyed);
+    ASSERT_EQ(2, recorder.constraints_released_before_body);
+    ASSERT_EQ(1, recorder.unlistens);
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, joints[i], 1)));
+    }
+    fixture_end(&f);
+}
+
 TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
 {
     engine_fixture_t f;
@@ -1923,6 +1990,7 @@ REGISTER_TEST(engine_physics, resetting_an_active_contact_emits_its_off_output);
 REGISTER_TEST(engine_physics, detaching_a_script_releases_its_constraints_and_listeners);
 REGISTER_TEST(engine_physics, removing_a_body_retires_its_dependents);
 REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_removed);
+REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);
 REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
 REGISTER_TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns);
 TEST_MAIN_END()
