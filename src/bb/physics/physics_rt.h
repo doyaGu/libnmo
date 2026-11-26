@@ -63,13 +63,22 @@ typedef struct eng_contact_record {
 typedef struct eng_physics_call {
     int kind;
     int32_t node;
+    nmo_object_id_t behavior;
+    bool cancelled;
+    struct eng_physics_call *next;
 } eng_physics_call_t;
+
+typedef struct eng_physics_calls {
+    eng_physics_call_t *head, *tail;
+} eng_physics_calls_t;
 
 /* CKIpionManager */
 typedef struct eng_physics {
     ENG_VEC(eng_physics_object_t) objects;
     ENG_VEC(eng_physics_constraint_t) constraints;
-    ENG_VEC(eng_physics_call_t) calls;
+    eng_physics_calls_t calls, call_batch;
+    eng_physics_call_t *active_call; /* stack-owned during immediate calls */
+    bool reset_requested;
     ENG_VEC(char *) surfaces; /* the polygon shapes made, by name */
     ENG_VEC(eng_physics_listener_t) listeners;
     ENG_VEC(eng_physics_contacts_t) contacts;

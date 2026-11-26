@@ -491,6 +491,65 @@ TEST(engine_physics, rejected_constraints_can_be_retried)
     fixture_end(&f);
 }
 
+TEST(engine_physics, pending_constraints_retry_newest_first_after_multiple_frames)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t target = place(&f, "Target", 0, 0, 0);
+    ASSERT_TRUE(target != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t older = block_of(&f, GUID_FORCE, "Older", target, 0, 0);
+    nmo_object_id_t newer = block_of(&f, GUID_FORCE, "Newer", target, 0, 1);
+    ASSERT_TRUE(older != 0 && newer != 0);
+    input_vector(&f, BLOCK_PIN(&f, older, 2), 1.0f, 0.0f, 0.0f);
+    input_vector(&f, BLOCK_PIN(&f, newer, 2), 1.0f, 0.0f, 0.0f);
+    input_float(&f, BLOCK_PIN(&f, older, 4), 2.0f);
+    input_float(&f, BLOCK_PIN(&f, newer, 4), 3.0f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", target, 0, 4) != 0);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 4; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, nmo_engine_physics_constraint_count(f.engine));
+    nmo_engine_physics_constraint_t constraint;
+    ASSERT_TRUE(nmo_engine_physics_constraint(f.engine, 0, &constraint));
+    ASSERT_FLOAT_EQ(3.0f, constraint.axis[0], 0.0f);
+    ASSERT_TRUE(nmo_engine_physics_constraint(f.engine, 1, &constraint));
+    ASSERT_FLOAT_EQ(2.0f, constraint.axis[0], 0.0f);
+    fixture_end(&f);
+}
+
+TEST(engine_physics, shutdown_and_deletion_cancel_pending_constraints)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t target = place(&f, "Target", 0, 0, 0);
+    ASSERT_TRUE(target != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t stopped = block_of(&f, GUID_FORCE, "Stopped", target, 0, 0);
+    nmo_object_id_t deleted = block_of(&f, GUID_FORCE, "Deleted", target, 0, 0);
+    ASSERT_TRUE(stopped != 0 && deleted != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, stopped, 1), 1);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", target, 0, 2) != 0);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+    nmo_engine_destroy_object(f.engine, deleted);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, target, NULL));
+    ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+    fixture_end(&f);
+}
+
 /* A provider with a clock the test sets, recording what listens */
 typedef struct listening {
     double now;
@@ -534,6 +593,33 @@ static nmo_engine_physics_collision_t collision(nmo_object_id_t object, nmo_obje
         .object = object, .other = other, .object_first = false,
         .speed = {0.0f, speed, 0.0f}, .normal = {0.0f, 1.0f, 0.0f}, .point = {1.0f, 2.0f, 3.0f}};
     return c;
+}
+
+TEST(engine_physics, stop_cancels_pending_collision_and_contact_listeners)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t target = place(&f, "Target", 0, 0, 0);
+    ASSERT_TRUE(target != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t collision = block_of(&f, GUID_COLL_DETECTION, "Collision", target, 0, 0);
+    nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", target, 0, 0);
+    ASSERT_TRUE(collision != 0 && contact != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, collision, 1), 1);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, contact, 1), 1);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", target, 0, 2) != 0);
+    fixture_commit(&f, NULL);
+    listening_t listener = {0};
+    set_listening(&f, &listener);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 4; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(0, listener.listens);
+    }
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, target, NULL));
+    fixture_end(&f);
 }
 
 TEST(engine_physics, coll_detection_reports_collisions)
@@ -881,6 +967,9 @@ REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
 REGISTER_TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active);
 REGISTER_TEST(engine_physics, rejected_constraints_can_be_retried);
+REGISTER_TEST(engine_physics, pending_constraints_retry_newest_first_after_multiple_frames);
+REGISTER_TEST(engine_physics, shutdown_and_deletion_cancel_pending_constraints);
+REGISTER_TEST(engine_physics, stop_cancels_pending_collision_and_contact_listeners);
 REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
