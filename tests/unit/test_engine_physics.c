@@ -854,7 +854,7 @@ TEST(engine_physics, coll_detection_reports_collisions)
     ASSERT_FLOAT_EQ(0.5f, speed, 0.0001f);
     ASSERT_FLOAT_EQ(-1.0f, normal[1], 0.0001f);
     ASSERT_FLOAT_EQ(2.0f, position[1], 0.0001f);
-    ASSERT_FLOAT_EQ(0.0f, position[2], 0.0001f);
+    ASSERT_FLOAT_EQ(3.0f, position[2], 0.0001f);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, hit));
     /* Within Sleep afterwards: not heard; after it: heard again */
@@ -869,6 +869,38 @@ TEST(engine_physics, coll_detection_reports_collisions)
     ASSERT_EQ(2u, runs(&f, hit));
     read_value(&f, BLOCK_POUT(&f, detect, 1), &speed, sizeof(speed));
     ASSERT_FLOAT_EQ(1.0f, speed, 0.0001f); /* above Max Speed */
+    fixture_end(&f);
+}
+
+TEST(engine_physics, collision_speed_threshold_uses_the_unrounded_vector_length)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+    ASSERT_TRUE(a != 0 && b != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+    nmo_object_id_t detect = block_of(&f, GUID_COLL_DETECTION, "Detect", a, 0, 0);
+    nmo_object_id_t hit = fixture_block(&f, GUID_NOP, "Hit");
+    ASSERT_TRUE(detect != 0 && hit != 0);
+    fixture_link(&f, BLOCK_OUT(&f, detect, 0), BLOCK_IN(&f, hit, 0), 0);
+    input_float(&f, BLOCK_PIN(&f, detect, 0), 1.0f);
+    input_float(&f, BLOCK_PIN(&f, detect, 1), 10.0f);
+    input_float(&f, BLOCK_PIN(&f, detect, 2), 0.0f);
+    fixture_commit(&f, NULL);
+    listening_t listener = {.now = 1.0};
+    set_listening(&f, &listener);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+
+    nmo_engine_physics_collision_t event = collision(a, b, 0.0f);
+    event.speed[0] = 1.0f;
+    event.speed[1] = 0.0001f;
+    nmo_engine_physics_collision(f.engine, &event);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, hit));
     fixture_end(&f);
 }
 
@@ -2159,6 +2191,7 @@ REGISTER_TEST(engine_physics, editing_ball_joint_settings_recreates_the_optional
 REGISTER_TEST(engine_physics, shutdown_and_deletion_cancel_pending_constraints);
 REGISTER_TEST(engine_physics, stop_cancels_pending_collision_and_contact_listeners);
 REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
+REGISTER_TEST(engine_physics, collision_speed_threshold_uses_the_unrounded_vector_length);
 REGISTER_TEST(engine_physics, collisions_ignore_a_retired_endpoint);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);

@@ -755,8 +755,7 @@ static int32_t attribute_named(const nmo_engine_t *engine, nmo_object_id_t objec
  * object as fast as Min Speed, Sleep afterwards after the last and while
  * Collision is not active, with the other object of the Collision ID when
  * "Use Collision ID": the other object, the speed between Min and Max as
- * [0, 1], the normal from the object, and the point (its z left 0, as the
- * DLL leaves it).
+ * [0, 1], the normal from the object, and the world-space contact point.
  */
 static bool collision_objects_live(nmo_engine_t *engine, const nmo_engine_physics_collision_t *collision)
 {
@@ -793,18 +792,18 @@ static void report_collision(nmo_engine_t *engine, const nmo_engine_physics_coll
         }
         double magnitude = sqrt((double)c->speed[0] * c->speed[0] + (double)c->speed[1] * c->speed[1] +
                                 (double)c->speed[2] * c->speed[2]);
-        float speed = (float)magnitude;
-        if (!(speed > l->min_speed)) {
+        if (!(magnitude > l->min_speed)) {
             continue;
         }
         float scaled;
-        if (speed <= 0.000099999997f) {
+        if (magnitude < 0.0001) {
             scaled = 0.000099999997f;
-        } else if (l->max_speed < 0.000099999997f || (scaled = speed / l->max_speed) > 1.0f) {
+        } else if (l->max_speed < 0.000099999997f ||
+                   (scaled = (float)(magnitude / l->max_speed)) > 1.0f) {
             scaled = 1.0f;
         }
         uint32_t other = c->other;
-        float normal[3], position[3] = {c->point[0], c->point[1], 0.0f};
+        float normal[3], position[3] = {c->point[0], c->point[1], c->point[2]};
         for (int k = 0; k < 3; k++) {
             normal[k] = c->object_first ? c->normal[k] : -c->normal[k];
         }
