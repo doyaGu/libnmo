@@ -588,7 +588,7 @@ TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale)
     fixture_end(&f);
 }
 
-TEST(engine_physics, impulse_dispatches_world_points_and_preserves_legacy_fallback)
+TEST(engine_physics, impulse_dispatches_world_points_and_transforms_explicit_core_points)
 {
     for (int with_core = 0; with_core < 2; with_core++) {
         engine_fixture_t f;
@@ -648,8 +648,8 @@ TEST(engine_physics, impulse_dispatches_world_points_and_preserves_legacy_fallba
             ASSERT_FLOAT_EQ(1.0f, recorder.core_push_at[1], 0.0f);
             ASSERT_FLOAT_EQ(-5.0f, recorder.core_push_world[1], 0.0f);
         } else {
-            ASSERT_FLOAT_EQ(3.0f, recorder.push_at[0], 0.0f);
-            ASSERT_FLOAT_EQ(1.0f, recorder.push_at[1], 0.0f);
+            ASSERT_FLOAT_EQ(2.0f, recorder.push_at[0], 0.0f);
+            ASSERT_FLOAT_EQ(3.0f, recorder.push_at[1], 0.0f);
             ASSERT_FLOAT_EQ(-5.0f, recorder.push[1], 0.0f);
         }
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -2788,7 +2788,7 @@ REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_bod
 REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);
 REGISTER_TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2);
 REGISTER_TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale);
-REGISTER_TEST(engine_physics, impulse_dispatches_world_points_and_preserves_legacy_fallback);
+REGISTER_TEST(engine_physics, impulse_dispatches_world_points_and_transforms_explicit_core_points);
 REGISTER_TEST(engine_physics, impulse_settings_rename_pins_and_their_real_sources);
 REGISTER_TEST(engine_physics, impulse_uses_the_float_squared_direction_threshold);
 REGISTER_TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns);

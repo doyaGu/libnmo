@@ -1882,6 +1882,22 @@ static int bb_set_physics_globals(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+/* Physicalize's explicit mass center is an unscaled offset in object space.
+ * A world-only provider can use the core point if it publishes its rigid pose. */
+static void explicit_core_point_world(nmo_engine_t *engine, int32_t entity, eng_vector_t point,
+                                       const float center[3], float world[3])
+{
+    const eng_vector_t origin = eng_entity_position(engine, entity, -1);
+    eng_vector_t right, up, forward;
+    eng_entity_orientation(engine, entity, &forward, &up, &right, -1);
+    const double x = (double)point.x + center[0];
+    const double y = (double)point.y + center[1];
+    const double z = (double)point.z + center[2];
+    world[0] = (float)(origin.x + x * right.x + y * up.x + z * forward.x);
+    world[1] = (float)(origin.y + x * right.y + y * up.y + z * forward.y);
+    world[2] = (float)(origin.z + x * right.z + y * up.z + z * forward.z);
+}
+
 /*
  * Physics Impulse: a push on the target at Position (in Referential's
  * space) along Direction (in Direction Ref's space; or toward the second
@@ -1904,7 +1920,8 @@ static int bb_physics_impulse(blk_t *b)
         impulse = (float)(impulse * physics_of(engine)->physics_delta);
     }
     int32_t index = profiled_physics_object(b, target);
-    if (index < 0 || physics_of(engine)->objects.data[index].desc.fixed) {
+    eng_physics_t *physics = physics_of(engine);
+    if (index < 0 || physics->objects.data[index].desc.fixed) {
         return NMO_ENGINE_BR_OK;
     }
     eng_vector_t pos = to_world(engine, inputs.referential, inputs.position);
@@ -1936,18 +1953,24 @@ static int bb_physics_impulse(blk_t *b)
     for (int k = 0; k < 3; k++) {
         dir[k] = dir[k] / length * impulse;
     }
-    /* A self-reference passes the authored point to the core. A world-only
-     * provider gets the point produced by the entity's ordinary transform. */
+    /* Keep the entity-transformed point above for two-point direction. The
+     * application point itself is core-relative when Referential is the target. */
     float push[3] = {(float)dir[0], (float)dir[1], (float)dir[2]};
     float at[3];
     set3(at, pos);
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
-    void *handle = physics_of(engine)->objects.data[index].handle;
+    const eng_physics_object_t *object = &physics->objects.data[index];
+    const nmo_engine_physics_provider_extensions_t *extensions = &physics->extensions;
+    const bool self = inputs.referential == target;
+    if (self && extensions->push_core == NULL && !object->desc.automatic_mass_center) {
+        explicit_core_point_world(engine, entity_of(engine, target), inputs.position,
+                                   object->desc.shift_mass_center, at);
+    }
+    void *handle = object->handle;
     if (provider != NULL && provider->wake_up != NULL) {
         provider->wake_up(provider->user_data, handle); /* ensure_in_simulation */
     }
-    const nmo_engine_physics_provider_extensions_t *extensions = &physics_of(engine)->extensions;
-    if (provider != NULL && inputs.referential == target && extensions->push_core != NULL) {
+    if (provider != NULL && self && extensions->push_core != NULL) {
         eng_vector_t axes[3];
         eng_entity_orientation(engine, entity_of(engine, target), &axes[2], &axes[1], &axes[0], -1);
         float core_position[3], core_push[3];

@@ -87,7 +87,7 @@ TEST(engine_physics_provider, releases_module_resources_before_replacement_or_sh
     }
 }
 
-TEST(engine_physics_provider, self_impulse_fallback_changes_the_lever_arm_on_a_shifted_body)
+TEST(engine_physics_provider, self_impulse_fallback_preserves_the_lever_arm_for_an_explicit_center)
 {
     void *library = nmo_platform_library_open(NMO_TEST_PHYSICS_PROVIDER, NULL);
     ASSERT_NOT_NULL(library);
@@ -132,9 +132,9 @@ TEST(engine_physics_provider, self_impulse_fallback_changes_the_lever_arm_on_a_s
         ASSERT_EQ(with_core, loaded.core_pushes);
         ASSERT_EQ(1u - with_core, loaded.world_pushes);
         ASSERT_FLOAT_EQ(1.0f, loaded.push_point[0], 0.0f);
-        ASSERT_FLOAT_EQ(0.0f, loaded.push_point[1], 0.0f);
+        ASSERT_FLOAT_EQ(with_core ? 0.0f : 1.0f, loaded.push_point[1], 0.0f);
         ASSERT_FLOAT_EQ(5.0f, loaded.world_impulse[0], 0.0f);
-        ASSERT_FLOAT_EQ(with_core ? 0.0f : 5.0f, loaded.angular_impulse_z, 0.0f);
+        ASSERT_FLOAT_EQ(0.0f, loaded.angular_impulse_z, 0.0f);
         fixture_end(&f);
         ASSERT_EQ(0u, loaded.bodies);
         ASSERT_FALSE(loaded.bad_handle);
@@ -203,6 +203,6 @@ TEST(engine_physics_provider, loads_the_pre_core_impulse_binary_layout)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics_provider, releases_module_resources_before_replacement_or_shutdown);
-REGISTER_TEST(engine_physics_provider, self_impulse_fallback_changes_the_lever_arm_on_a_shifted_body);
+REGISTER_TEST(engine_physics_provider, self_impulse_fallback_preserves_the_lever_arm_for_an_explicit_center);
 REGISTER_TEST(engine_physics_provider, loads_the_pre_core_impulse_binary_layout);
 TEST_MAIN_END()

@@ -119,8 +119,10 @@ typedef struct nmo_engine_physics_provider {
                                       const nmo_engine_physics_constraint_t *constraint,
                                       void *object1, void *object2, void **out_handle);
     void (*destroy_constraint)(void *user_data, void *handle);
-    /* A world-space impulse and point. Without push_core, a self-referential
-     * Impulse also uses this hook, at the point transformed by the entity matrix. */
+    /* A world-space impulse and point. A self-referential Impulse with an
+     * explicit mass center uses the entity's published rigid pose and shifts
+     * the point to that center. With an automatic center only the entity
+     * transform is available to this fallback. */
     void (*push)(void *user_data, void *object, const float position[3], const float impulse[3]);
     void (*wake_up)(void *user_data, void *object);
     void (*set_gravity)(void *user_data, const float gravity[3]);
