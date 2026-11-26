@@ -462,8 +462,12 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
     bool force = kind == NMO_ENGINE_PHYSICS_FORCE;
     nmo_object_id_t object2 = force ? 0 : nmo_engine_block_get_input_object(b, 0);
     call->object2 = object2;
-    if (call->cancelled || target == 0 || (!force && object2 == 0)) {
+    if (call->cancelled || target == 0) {
         return true;
+    }
+    if (!force && object2 == 0) {
+        /* Only the spring keeps trying when its second endpoint is unbound. */
+        return kind != NMO_ENGINE_PHYSICS_SPRING;
     }
     nmo_engine_physics_constraint_t c = {.object1 = target, .object2 = object2, .kind = kind};
     bool hinge = kind == NMO_ENGINE_PHYSICS_HINGE;
