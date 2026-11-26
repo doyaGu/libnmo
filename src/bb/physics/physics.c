@@ -954,14 +954,16 @@ static void end_contact_outputs(blk_t *b, eng_physics_contacts_t *contacts)
     }
 }
 
-static void release_contacts(nmo_engine_t *engine, size_t index)
+static void release_contacts(nmo_engine_t *engine, size_t index, bool pulse_off)
 {
     eng_physics_contacts_t *contacts = &physics_of(engine)->contacts.data[index];
     clear_world_slot(engine, contacts->node, index);
     if (!contacts->alive) return;
     contacts_stop(engine, (int32_t)index);
-    blk_t block = {engine, contacts->node};
-    end_contact_outputs(&block, contacts);
+    if (pulse_off) {
+        blk_t block = {engine, contacts->node};
+        end_contact_outputs(&block, contacts);
+    }
     free(contacts->groups);
     contacts->groups = NULL;
     stop_listening_if_unused(engine, contacts->entity);
@@ -1130,7 +1132,7 @@ static void retire_physical_object(nmo_engine_t *engine, eng_physics_t *physics,
         if (physics->listeners.data[i].entity == entity) release_collision_listener(engine, i);
     }
     for (size_t i = 0; i < physics->contacts.count; i++) {
-        if (physics->contacts.data[i].entity == entity) release_contacts(engine, i);
+        if (physics->contacts.data[i].entity == entity) release_contacts(engine, i, true);
     }
     clear_buoyancy_installations(engine, entity);
     finish_resource_releases(engine, physics);
@@ -1579,37 +1581,28 @@ static int cb_physics_coll_detection(blk_t *b, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
+static void contact_output_name(uint32_t pos, char *name, size_t size)
+{
+    snprintf(name, size, "contact %s %u", pos % 2 == 0 ? "on" : "off", (unsigned)(pos / 2u + 1u));
+}
+
 static int cb_physics_continuous_contact(blk_t *b, uint32_t message)
 {
-    int32_t groups = 0;
-    if (message == NMO_ENGINE_MSG_SETTINGSEDITED) {
-        groups = get_local_int(b, 0, 0);
-        if (groups > INT32_MAX / 2 || !eng_block_reserve_io_deletions(b, true)) {
+    const bool edited = message == NMO_ENGINE_MSG_SETTINGSEDITED;
+    if (edited) {
+        int32_t groups = get_local_int(b, 0, 0);
+        uint32_t count = groups > 0 ? (uint32_t)groups * 2u : 0u;
+        if (groups > INT32_MAX / 2 || !eng_block_replace_outputs(b, count, contact_output_name)) {
             return NMO_ENGINE_BR_GENERICERROR;
         }
+        clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
     } else if (!retire_physics_instance(b, message)) {
         return NMO_ENGINE_BR_OK;
     }
 
+    /* A successful edit retired the old links. Old contacts cannot pulse the new ports. */
     int32_t *slot = nmo_engine_block_state(b, 0);
-    if (slot != NULL && *slot != 0) release_contacts(b->engine, (size_t)*slot - 1u);
-    if (message != NMO_ENGINE_MSG_SETTINGSEDITED) return NMO_ENGINE_BR_OK;
-    nmo_object_id_t behavior = nmo_engine_block_id(b);
-    clear_physics_calls(physics_of(b->engine), behavior);
-    if (eng_find_object(b->engine, behavior) == NULL) return NMO_ENGINE_BR_OK;
-
-    /* DeleteOutput destroys the old IO objects and invalidates their links. */
-    while (nmo_engine_block_output_count(b) > 0) {
-        eng_block_remove_io(b, true, 0, true);
-    }
-    /* The native callback keeps every successful AddOutput and tries the rest. */
-    for (int32_t group = 1; group <= groups; group++) {
-        char name[32];
-        snprintf(name, sizeof(name), "contact on %d", group);
-        (void)eng_block_append_io(b, true, name);
-        snprintf(name, sizeof(name), "contact off %d", group);
-        (void)eng_block_append_io(b, true, name);
-    }
+    if (slot != NULL && *slot != 0) release_contacts(b->engine, (size_t)*slot - 1u, !edited);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -1852,7 +1845,7 @@ static int bb_physics_continuous_contact(blk_t *b)
         IN_OFF(b, 0);
     } else if (IN_ACTIVE(b, 1)) {
         clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-        if (*slot != 0) release_contacts(b->engine, (size_t)*slot - 1u);
+        if (*slot != 0) release_contacts(b->engine, (size_t)*slot - 1u, true);
         IN_OFF(b, 1);
         return NMO_ENGINE_BR_OK;
     }

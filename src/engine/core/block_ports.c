@@ -2,6 +2,7 @@
 #include "../engine_internal.h"
 
 #include "object/nmo_class_ids.h"
+#include "../../session/session_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -51,10 +52,54 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
     return true;
 }
 
-bool eng_block_reserve_io_deletions(nmo_engine_block_t *block, bool output)
+static void discard_staged_io(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    const eng_node_t *node = &block->engine->nodes.data[block->node];
-    return eng_map_reserve(&block->engine->destroyed, output ? node->output_count : node->input_count);
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(engine, id, &local);
+    nmo_object_t *object = NULL;
+    if (module != NULL && nmo_object_repository_take(module->repo, local, &object) == NMO_OK) {
+        nmo_runtime_destroy_object_state(module->session, object);
+        nmo_object_destroy(object);
+    } else {
+        (void)eng_map_put(&engine->destroyed, id, 1);
+    }
+}
+
+bool eng_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
+                               void (*name_at)(uint32_t, char *, size_t))
+{
+    nmo_engine_t *engine = block->engine;
+    eng_node_t *node = &engine->nodes.data[block->node];
+    size_t base = engine->ios.count;
+    if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
+        !eng_vec_reserve((void **)&engine->ios.data, &engine->ios.capacity,
+                         base + count, sizeof(*engine->ios.data)) ||
+        !eng_map_reserve(&engine->io_map, count) ||
+        !eng_map_reserve(&engine->destroyed, (size_t)node->output_count + count)) return false;
+    uint32_t first = eng_alloc_indexes(engine, count);
+    if (first == UINT32_MAX) return false;
+
+    /* Stage all IO objects before changing the owning Behavior or any links. */
+    for (uint32_t i = 0; i < count; i++) {
+        char name[32];
+        name_at(i, name, sizeof(name));
+        nmo_object_id_t id = eng_create_runtime_object(engine, NMO_CID_BEHAVIORIO, name);
+        if (id == 0) {
+            while (i != 0) discard_staged_io(engine, engine->ios.data[base + --i].id);
+            engine->indexes.count = first;
+            return false;
+        }
+        engine->ios.data[base + i] = (eng_io_t){.id = id, .node = block->node, .is_output = true};
+        engine->indexes.data[first + i] = (int32_t)(base + i);
+    }
+    while (node->output_count > 0) eng_block_remove_io(block, true, 0, true);
+    for (uint32_t i = 0; i < count; i++) {
+        (void)eng_map_put(&engine->io_map, engine->ios.data[base + i].id, (int32_t)(base + i));
+    }
+    engine->ios.count = base + count;
+    node->first_output = first;
+    node->output_count = count;
+    return true;
 }
 
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy)

@@ -84,7 +84,8 @@ typedef struct eng_block_entry {
 void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message);
 uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count);
 bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *name);
-bool eng_block_reserve_io_deletions(nmo_engine_block_t *block, bool output);
+bool eng_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
+                               void (*name_at)(uint32_t, char *, size_t));
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy);
 bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind,
                                 nmo_guid_t type, const char *name);
