@@ -1121,6 +1121,24 @@ TEST(engine, strict_block_results_keep_success_and_fail_on_errors)
     }
 }
 
+TEST(engine, call_script_can_execute_a_function_behavior)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t call = fixture_block(&f, GUID_CALL_SCRIPT, "Call");
+    nmo_object_id_t callee = fixture_block(&f, GUID_NOP, "Unlinked callee");
+    ASSERT_TRUE(call && callee);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, call, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, call, 1), (int32_t)callee);
+    fixture_input_int(&f, BLOCK_PIN(&f, call, 2), 0);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, runs(&f, callee));
+    fixture_end(&f);
+}
+
 TEST(engine, strict_call_script_stops_on_nested_errors_and_its_own_iteration_limit)
 {
     for (int loop = 0; loop < 2; loop++) {
@@ -1282,6 +1300,7 @@ REGISTER_TEST(engine, scripts_start_only_when_asked);
 REGISTER_TEST(engine, strict_unknown_stops_flow_and_other_scripts_without_a_trace);
 REGISTER_TEST(engine, strict_block_results_keep_success_and_fail_on_errors);
 REGISTER_TEST(engine, strict_call_script_stops_on_nested_errors_and_its_own_iteration_limit);
+REGISTER_TEST(engine, call_script_can_execute_a_function_behavior);
 REGISTER_TEST(engine, strict_iteration_limit_returns_failure);
 REGISTER_TEST(engine, strict_parameter_operation_failure_keeps_the_original_event);
 REGISTER_TEST(engine, failure_policies_are_opt_in_and_preserve_old_option_sizes);

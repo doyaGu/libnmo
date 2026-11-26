@@ -10,7 +10,9 @@
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
+#include "type/nmo_operations.h"
 
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define GUID_ACTIVATE_GLOBAL_STATE NMO_GUID(0x373a615b, 0x769a6d53)
@@ -123,6 +125,60 @@ TEST(engine_narratives, set_ic_save_state_and_read_state_bring_the_object_back)
     move_x(&f, f.owner_id, 11.0f);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f)); /* Read State */
     ASSERT_FLOAT_EQ(9.0f, x_of(&f, f.owner_id), 0.0f);
+    fixture_end(&f);
+}
+
+typedef struct reset_observation {
+    nmo_object_id_t operation;
+    unsigned reads;
+} reset_observation_t;
+
+static void observe_reset_input(const nmo_engine_event_t *event, void *user_data)
+{
+    reset_observation_t *observation = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION && event->object_id == observation->operation) {
+        observation->reads++;
+    }
+}
+
+TEST(engine_narratives, attach_script_reads_reset_even_without_activation)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t holder = fixture_create(&f, NMO_CID_3DENTITY, "Holder");
+    ASSERT_TRUE(holder != 0);
+    nmo_object_id_t main_owner = f.owner_id;
+    f.owner_id = holder;
+    nmo_object_id_t template_in = 0;
+    nmo_object_id_t template = fixture_add_script(&f, "Template", &template_in);
+    ASSERT_TRUE(template != 0);
+    f.owner_id = main_owner;
+    f.script_id = fixture_add_script(&f, "Main", &f.script_in);
+    fixture_begin_edit(&f);
+
+    nmo_object_id_t attach = after(&f, GUID_ATTACH_SCRIPT, "Attach", 0, 0);
+    ASSERT_TRUE(attach != 0);
+    target_of(&f, attach, main_owner);
+    fixture_input_int(&f, BLOCK_PIN(&f, attach, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, attach, 1), (int32_t)template);
+    fixture_input_int(&f, BLOCK_PIN(&f, attach, 2), 0);
+
+    nmo_object_id_t value = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_BOOL, "Reset source", &value));
+    reset_observation_t observation = {0};
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(f.tx, f.script_id, NMO_OP_GUID_NOT,
+        CKPGUID_BOOL, CKPGUID_BOOL, CKPGUID_NONE, value, 0, 0, &observation.operation));
+    const nmo_parameteroperation_state_t *operation = fixture_state(&f, observation.operation);
+    ASSERT_NOT_NULL(operation);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(operation),
+                                                        BLOCK_PIN(&f, attach, 3)));
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_set_trace(f.engine, observe_reset_input, &observation);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+    ASSERT_EQ(1u, observation.reads);
     fixture_end(&f);
 }
 
@@ -615,6 +671,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_narratives, global_states_enter_leave_and_test);
     REGISTER_TEST(engine_narratives, set_ic_save_state_and_read_state_bring_the_object_back);
     REGISTER_TEST(engine_narratives, object_rename_and_attach_script);
+    REGISTER_TEST(engine_narratives, attach_script_reads_reset_even_without_activation);
     REGISTER_TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used);
     REGISTER_TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tree);
     REGISTER_TEST(engine_narratives, failed_attachment_retries_a_vetoed_child_rollback);

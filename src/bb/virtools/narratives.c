@@ -294,7 +294,7 @@ static int bb_deactivate_object(blk_t *b)
 }
 
 /*
- * Call Script: run a script now, within this block. With "Wait For
+ * Call Script: run the referenced Behavior now, within this block. With "Wait For
  * Completion?" until it ends (deactivating it after too many runs or an
  * infinite loop), else one frame of it; either way it ends inactive.
  */
@@ -303,7 +303,7 @@ static int bb_call_script(blk_t *b)
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     nmo_object_id_t script_id = nmo_engine_block_get_input_object(b, 1);
     int32_t script = script_id != 0 ? eng_map_get(&engine->node_map, script_id) : -1;
-    if (script < 0 || (engine->nodes.data[script].flags & CKBEHAVIOR_SCRIPT) == 0) {
+    if (script < 0) {
         nmo_engine_block_activate_output(b, 0, true);
         return NMO_ENGINE_BR_OK; /* In stays active, as in CK2 */
     }
@@ -773,8 +773,10 @@ static int bb_attach_script(blk_t *b)
     }
     nmo_engine_block_set_output_value(b, 0, &copy, sizeof(copy));
     eng_attach_copied_script(engine, copy, target);
-    if (get_in_int(b, 2, 1) != 0) {
-        nmo_engine_activate_script(engine, copy, true, get_in_int(b, 3, 1) != 0);
+    bool activate = get_in_int(b, 2, 1) != 0;
+    bool reset = get_in_int(b, 3, 1) != 0;
+    if (activate) {
+        nmo_engine_activate_script(engine, copy, true, reset);
         if (!nmo_engine_object_is_active(engine, target)) {
             nmo_engine_activate_object(engine, target, true);
         }
