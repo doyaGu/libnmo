@@ -81,7 +81,7 @@ typedef enum eng_physics_world_reset {
     ENG_PHYSICS_WORLD_RESET_NONE,
     ENG_PHYSICS_WORLD_RESET_REOPEN,
     ENG_PHYSICS_WORLD_RESET_CLOSE,
-    ENG_PHYSICS_WORLD_RESET_REPLACE_PROVIDER
+    ENG_PHYSICS_WORLD_RESET_RETIRE
 } eng_physics_world_reset_t;
 
 /* CKIpionManager */

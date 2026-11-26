@@ -167,7 +167,8 @@ NMO_API void nmo_engine_physics_collision(nmo_engine_t *engine,
 NMO_API void nmo_engine_physics_contact(nmo_engine_t *engine, nmo_object_id_t object,
                                         nmo_object_id_t other, bool started);
 
-/** Give the engine a physics provider (copied); NULL for none. */
+/** Give the engine a physics provider (copied); NULL for none. Keep its code and
+ * user_data valid until replacement, removal or engine destruction completes. */
 NMO_API void nmo_engine_set_physics_provider(nmo_engine_t *engine,
                                              const nmo_engine_physics_provider_t *provider);
 /** Supply paired world hooks alongside the copied provider. They use its user_data.

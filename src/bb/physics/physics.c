@@ -54,6 +54,7 @@ static char *dup_string(const char *text)
 
 /* CKIpionManager: its state is the manager's */
 static void physics_manager_destroy(nmo_engine_t *engine, void *state);
+static void physics_manager_end(nmo_engine_t *engine, void *state);
 static void physics_manager_post_process(nmo_engine_t *engine, void *state);
 static void physics_manager_post_reset(nmo_engine_t *engine, void *state);
 static void physics_manager_play(nmo_engine_t *engine, void *state);
@@ -66,6 +67,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode);
 static const eng_manager_desc_t physics_manager = {
     .name = "Ipion Manager",
     .state_size = sizeof(eng_physics_t),
+    .end = physics_manager_end,
     .destroy = physics_manager_destroy,
     .post_process = physics_manager_post_process,
     .post_reset = physics_manager_post_reset,
@@ -215,7 +217,7 @@ nmo_status_t nmo_engine_replace_physics_provider(
     }
     const bool was_open = physics->world_open;
     physics->changing_provider = true;
-    if (was_open) reset_world(engine, ENG_PHYSICS_WORLD_RESET_REPLACE_PROVIDER);
+    if (was_open) reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
     physics->has_provider = provider != NULL;
     physics->provider = next;
     physics->lifecycle = hooks;
@@ -1187,7 +1189,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
         physics->world_open = true;
         if (lifecycle.open_world != NULL) lifecycle.open_world(provider->user_data);
     }
-    if (mode != ENG_PHYSICS_WORLD_RESET_REPLACE_PROVIDER && provider != NULL && lifecycle.open_world == NULL &&
+    if (mode != ENG_PHYSICS_WORLD_RESET_RETIRE && provider != NULL && lifecycle.open_world == NULL &&
         provider->reset == NULL && provider->set_gravity != NULL) {
         provider->set_gravity(provider->user_data, physics->gravity);
     }
@@ -1861,6 +1863,12 @@ static void physics_manager_destroy(nmo_engine_t *engine, void *state)
 {
     (void)state;
     eng_free_physics(engine);
+}
+
+static void physics_manager_end(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
 }
 
 static void physics_manager_post_process(nmo_engine_t *engine, void *state)
