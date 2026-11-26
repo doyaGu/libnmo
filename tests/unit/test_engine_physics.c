@@ -539,19 +539,18 @@ TEST(engine_physics, impulse_settings_rename_pins_and_their_real_sources)
     fixture_end(&f);
 }
 
-/* An object pushed in its own space (Referential and Direction Ref itself), as the ball pieces
-   are: the point and direction turned into world space once */
-TEST(engine_physics, impulse_in_the_object_space_turns_once)
+TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
     nmo_object_id_t piece = place(&f, "Piece", 3.0f, 4.0f, 0.0f);
     ASSERT_TRUE(piece != 0);
-    /* turned half way about Z: its Y axis points down */
+    /* Turn halfway about Z and scale each axis differently. */
     nmo_3dentity_state_t *state = (nmo_3dentity_state_t *)fixture_state(&f, piece);
     ASSERT_NOT_NULL(state);
-    state->world_matrix[0] = -1.0f;
-    state->world_matrix[5] = -1.0f;
+    state->world_matrix[0] = -2.0f;
+    state->world_matrix[5] = -3.0f;
+    state->world_matrix[10] = 4.0f;
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     nmo_object_id_t physicalize = block_of(&f, GUID_PHYSICALIZE, "Physicalize", piece, 0, 0);
@@ -585,6 +584,77 @@ TEST(engine_physics, impulse_in_the_object_space_turns_once)
     ASSERT_FLOAT_EQ(5.0f, r.core_push_local[1], 0.0001f);
     ASSERT_FLOAT_EQ(-5.0f, r.core_push_world[1], 0.0001f);
     fixture_end(&f);
+}
+
+TEST(engine_physics, impulse_dispatches_world_points_and_preserves_legacy_fallback)
+{
+    for (int with_core = 0; with_core < 2; with_core++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t body = place(&f, "Body", 3, 4, 0);
+        nmo_object_id_t reference = place(&f, "External reference", 20, 30, 0);
+        ASSERT_TRUE(body != 0 && reference != 0);
+        nmo_3dentity_state_t *entity = fixture_state(&f, body);
+        ASSERT_NOT_NULL(entity);
+        entity->world_matrix[0] = -2.0f;
+        entity->world_matrix[5] = -3.0f;
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t physicalize = block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0);
+        nmo_object_id_t relative = block_of(&f, GUID_IMPULSE, "Self", body, 0, 1);
+        nmo_object_id_t external = block_of(&f, GUID_IMPULSE, "External", body, 0, 2);
+        ASSERT_TRUE(physicalize != 0 && relative != 0 && external != 0);
+        const nmo_behavior_state_t *state = fixture_state(&f, physicalize);
+        ASSERT_NOT_NULL(state);
+        const nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 7), 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, relative, 1), (int32_t)body);
+        fixture_input_int(&f, BLOCK_PIN(&f, external, 1), (int32_t)reference);
+        const nmo_object_id_t impulses[] = {relative, external};
+        for (size_t i = 0; i < 2; i++) {
+            input_vector(&f, BLOCK_PIN(&f, impulses[i], 0), 0, 1, 0);
+            input_vector(&f, BLOCK_PIN(&f, impulses[i], 2), 0, 1, 0);
+            fixture_input_int(&f, BLOCK_PIN(&f, impulses[i], 3), (int32_t)body);
+            input_float(&f, BLOCK_PIN(&f, impulses[i], 4), 5.0f);
+        }
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){1, 0, 0},
+                                                     3u * sizeof(float)));
+        recorder_t recorder = {0};
+        const nmo_engine_physics_provider_t provider = {
+            .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+            .push = rec_push, .push_core = with_core ? rec_push_core : NULL, .wake_up = rec_wake_up,
+        };
+        nmo_engine_set_physics_provider(f.engine, &provider);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        nmo_engine_physics_object_t object;
+        ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, &object));
+        ASSERT_FALSE(object.automatic_mass_center);
+        ASSERT_FLOAT_EQ(1.0f, object.shift_mass_center[0], 0.0f);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1, recorder.wakes);
+        ASSERT_EQ(with_core, recorder.core_pushes);
+        ASSERT_EQ(1 - with_core, recorder.pushes);
+        if (with_core) {
+            ASSERT_FLOAT_EQ(0.0f, recorder.core_push_at[0], 0.0f);
+            ASSERT_FLOAT_EQ(1.0f, recorder.core_push_at[1], 0.0f);
+            ASSERT_FLOAT_EQ(-5.0f, recorder.core_push_world[1], 0.0f);
+        } else {
+            ASSERT_FLOAT_EQ(3.0f, recorder.push_at[0], 0.0f);
+            ASSERT_FLOAT_EQ(1.0f, recorder.push_at[1], 0.0f);
+            ASSERT_FLOAT_EQ(-5.0f, recorder.push[1], 0.0f);
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(2, recorder.wakes);
+        ASSERT_EQ(with_core, recorder.core_pushes);
+        ASSERT_EQ(2 - with_core, recorder.pushes);
+        ASSERT_FLOAT_EQ(20.0f, recorder.push_at[0], 0.0f);
+        ASSERT_FLOAT_EQ(31.0f, recorder.push_at[1], 0.0f);
+        ASSERT_FLOAT_EQ(-5.0f, recorder.push[1], 0.0f);
+        fixture_end(&f);
+    }
 }
 
 TEST(engine_physics, impulse_uses_the_float_squared_direction_threshold)
@@ -2711,7 +2781,8 @@ REGISTER_TEST(engine_physics, spring_waits_for_an_initially_unbound_second_objec
 REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_body_is_removed);
 REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);
 REGISTER_TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2);
-REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
+REGISTER_TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale);
+REGISTER_TEST(engine_physics, impulse_dispatches_world_points_and_preserves_legacy_fallback);
 REGISTER_TEST(engine_physics, impulse_settings_rename_pins_and_their_real_sources);
 REGISTER_TEST(engine_physics, impulse_uses_the_float_squared_direction_threshold);
 REGISTER_TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns);

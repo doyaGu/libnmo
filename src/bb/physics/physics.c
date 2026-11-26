@@ -1917,9 +1917,8 @@ static int bb_physics_impulse(blk_t *b)
     for (int k = 0; k < 3; k++) {
         dir[k] = dir[k] / length * impulse;
     }
-    /* Both are in world space now. With the object as its own referential CK pushes its core
-       at the object space point (async_push_core): the same push when the core sits at the
-       object's origin, as it does without an automatic mass center (the ball pieces'). */
+    /* A self-reference passes the authored point to the core. A world-only
+     * provider gets the point produced by the entity's ordinary transform. */
     float push[3] = {(float)dir[0], (float)dir[1], (float)dir[2]};
     float at[3];
     set3(at, pos);
@@ -1929,12 +1928,13 @@ static int bb_physics_impulse(blk_t *b)
         provider->wake_up(provider->user_data, handle); /* ensure_in_simulation */
     }
     if (provider != NULL && inputs.referential == target && provider->push_core != NULL) {
-        eng_vector_t world_impulse = {(float)dir[0], (float)dir[1], (float)dir[2]}, core_impulse;
-        eng_entity_transform_vector(engine, entity_of(engine, target), &core_impulse,
-                                    &world_impulse, -1, true);
+        eng_vector_t axes[3];
+        eng_entity_orientation(engine, entity_of(engine, target), &axes[2], &axes[1], &axes[0], -1);
         float core_position[3], core_push[3];
         set3(core_position, inputs.position);
-        set3(core_push, core_impulse);
+        for (int i = 0; i < 3; i++) {
+            core_push[i] = (float)(dir[0] * axes[i].x + dir[1] * axes[i].y + dir[2] * axes[i].z);
+        }
         provider->push_core(provider->user_data, handle, core_position, core_push, push);
     } else if (provider != NULL && provider->push != NULL) {
         provider->push(provider->user_data, handle, at, push);

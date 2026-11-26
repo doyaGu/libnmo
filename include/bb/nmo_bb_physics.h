@@ -118,10 +118,13 @@ typedef struct nmo_engine_physics_provider {
                                       const nmo_engine_physics_constraint_t *constraint,
                                       void *object1, void *object2, void **out_handle);
     void (*destroy_constraint)(void *user_data, void *handle);
-    /* An impulse at a point (Physics Impulse) */
+    /* A world-space impulse and point. Without push_core, a self-referential
+     * Impulse also uses this hook, at the point transformed by the entity matrix. */
     void (*push)(void *user_data, void *object, const float position[3], const float impulse[3]);
-    /* The self-referential Physics Impulse path supplies the redundant center-of-mass-space
-     * point and impulse used by the original rigid-body API, plus the world-space impulse. */
+    /* Self-referential Impulse supplies the authored point in core space, the
+     * impulse projected onto the entity's unit axes, and the world impulse.
+     * Providers with a separate simulated pose can project the world impulse
+     * using their own rigid-body orientation. */
     void (*push_core)(void *user_data, void *object, const float position_core[3],
                       const float impulse_core[3], const float impulse_world[3]);
     void (*wake_up)(void *user_data, void *object);
