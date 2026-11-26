@@ -546,6 +546,57 @@ TEST(engine_physics, negative_time_factor_stops_simulation_time)
     fixture_end(&f);
 }
 
+static uint32_t float_bits(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+TEST(engine_physics, physics_step_and_constant_force_use_the_stored_frame_times)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body = place(&f, "Body", 0, 0, 0);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t globals = fixture_block(&f, GUID_GLOBALS, "Time Factor");
+    ASSERT_TRUE(globals != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
+    input_float(&f, BLOCK_PIN(&f, globals, 1), 1.37f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0) != 0);
+    nmo_object_id_t impulse = block_of(&f, GUID_IMPULSE, "Constant Force", body, 0, 1);
+    ASSERT_TRUE(impulse != 0);
+    const nmo_behavior_state_t *state = fixture_state(&f, impulse);
+    ASSERT_NOT_NULL(state);
+    nmo_object_id_t constant_force = nmo_behavior_ref_array_get_id(&state->local_parameters, 1);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, constant_force, "TRUE"));
+    input_vector(&f, BLOCK_PIN(&f, impulse, 2), 1.0f, 0.0f, 0.0f);
+    input_float(&f, BLOCK_PIN(&f, impulse, 4), 10.0f);
+    fixture_commit(&f, NULL);
+
+    recorder_t recorder = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+        .simulate = rec_simulate, .push = rec_push,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 53.096f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.582f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(3, recorder.step_count);
+    /* Second step multiplies the unrounded smoothing result. Third step
+     * reads the rounded smoothing result saved by the second step. */
+    ASSERT_EQ(0x3c94f982u, float_bits(recorder.steps[0]));
+    ASSERT_EQ(0x3c9e4190u, float_bits(recorder.steps[1]));
+    ASSERT_EQ(0x3caecea9u, float_bits(recorder.steps[2]));
+    ASSERT_EQ(1, recorder.pushes);
+    ASSERT_EQ(0x3e3a37e2u, float_bits(recorder.push[0])); /* 10 times the first stored step */
+    fixture_end(&f);
+}
+
 /* A mesh with a vertex, for a polygon shape */
 static nmo_object_id_t small_mesh(engine_fixture_t *f)
 {
@@ -2470,6 +2521,7 @@ REGISTER_TEST(engine_physics, blocks_feed_the_provider);
 REGISTER_TEST(engine_physics, force_samples_its_parameters_on_every_creation_attempt);
 REGISTER_TEST(engine_physics, force_replaces_a_near_zero_direction_with_positive_x);
 REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
+REGISTER_TEST(engine_physics, physics_step_and_constant_force_use_the_stored_frame_times);
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
 REGISTER_TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active);
 REGISTER_TEST(engine_physics, hinge_create_replaces_the_constraint_using_the_current_referential);

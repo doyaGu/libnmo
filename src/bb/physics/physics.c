@@ -1327,8 +1327,8 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
     eng_physics_init(engine);
     physics->time = 0.0;
     if (reopen && !engine->shutdown_requested) {
-        physics->delta = 0.0;
-        physics->physics_delta = 0.0;
+        physics->delta = 0.0f;
+        physics->physics_delta = 0.0f;
         physics->world_open = true;
         if (lifecycle.open_world != NULL) lifecycle.open_world(provider->user_data);
     }
@@ -1431,14 +1431,16 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     if (physics_busy(physics)) return;
     if (finish_physics_mutations(engine, physics)) return;
     if (!physics->world_open) return;
-    physics->delta = (engine->delta + physics->delta * 3.0) * 0.25;
-    physics->physics_delta = physics->delta * physics->time_factor;
+    /* NeMo2 rounds both stores independently from the same VxScalar intermediate. */
+    const double smoothed = (engine->delta + physics->delta * 3.0) * 0.25;
+    physics->delta = (float)smoothed;
+    physics->physics_delta = (float)(smoothed * physics->time_factor);
     retry_physics_calls(engine, physics);
     if (finish_physics_mutations(engine, physics)) return;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->simulate != NULL) {
         physics->simulating = true;
-        provider->simulate(provider->user_data, engine, (float)physics->physics_delta);
+        provider->simulate(provider->user_data, engine, physics->physics_delta);
         physics->simulating = false;
         if (finish_physics_mutations(engine, physics)) return;
     }

@@ -109,9 +109,9 @@ typedef struct eng_physics {
     nmo_engine_physics_world_lifecycle_t lifecycle;
     bool has_provider;
     float gravity[3];
-    double time_factor;   /* m_PhysicsTimeFactor: the step per ms of frame */
-    double delta;         /* m_DeltaTime: the frame time, smoothed */
-    double physics_delta; /* m_PhysicsDeltaTime: the last step */
+    float time_factor;   /* m_PhysicsTimeFactor: the step per ms of frame */
+    float delta;         /* m_DeltaTime: the frame time, smoothed */
+    float physics_delta; /* m_PhysicsDeltaTime: the last step */
     int32_t has_physics_calls;
     int32_t physicalize_calls;
     int32_t dephysicalize_calls;
