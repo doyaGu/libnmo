@@ -356,7 +356,7 @@ static nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest
             return NMO_ERR_NOMEM;
         }
         eng_param_copy_bytes(engine, dest->id, dest->data, dest->size,
-                             source->id, source->data, source->size, source->type);
+                             source->id, source->data, source->size, dest->type);
     }
 #ifdef NMO_KERNEL_PROBE_COPIES
     nmo_kernel_probe_copy(engine, source, dest, NMO_OK);
