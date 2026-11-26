@@ -17,6 +17,12 @@ typedef struct eng_matrix {
     float m[4][4];
 } eng_matrix_t;
 
+/* A scoped observer of direct host writes to entity world matrices. */
+typedef struct eng_host_world_write_observer {
+    void (*write)(void *user, nmo_object_id_t entity, const eng_matrix_t *world);
+    void *user;
+} eng_host_world_write_observer_t;
+
 typedef struct eng_vector {
     float x, y, z;
 } eng_vector_t;

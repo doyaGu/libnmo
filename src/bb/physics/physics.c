@@ -1451,6 +1451,22 @@ static bool finish_physics_mutations(nmo_engine_t *engine, eng_physics_t *physic
     return engine->shutdown_requested || process_pending_world_reset(engine, physics);
 }
 
+static bool known_core_center(const eng_physics_object_t *object)
+{
+    return !object->desc.automatic_mass_center || object->desc.shape == NMO_ENGINE_PHYSICS_BALL;
+}
+
+static void remember_simulated_pose(void *user, nmo_object_id_t entity, const eng_matrix_t *matrix)
+{
+    nmo_engine_t *engine = user;
+    const int32_t index = live_physics_object(engine, entity);
+    if (index < 0) return;
+    eng_physics_object_t *object = &physics_of(engine)->objects.data[index];
+    if (!known_core_center(object)) return;
+    object->published_pose = *matrix;
+    object->pose_for_frame = engine->frame + 1u;
+}
+
 /*
  * CKIpionManager::PostProcess: the frame time smoothed (a quarter of the
  * new one, three of the last), the kept calls tried again, then a step.
@@ -1469,9 +1485,16 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     if (finish_physics_mutations(engine, physics)) return;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->simulate != NULL) {
+        const eng_host_world_write_observer_t previous = engine->host_world_write_observer;
+        if (provider->push != NULL && physics->extensions.push_core == NULL) {
+            engine->host_world_write_observer = (eng_host_world_write_observer_t){
+                .write = remember_simulated_pose, .user = engine,
+            };
+        }
         physics->simulating = true;
         provider->simulate(provider->user_data, engine, physics->physics_delta);
         physics->simulating = false;
+        engine->host_world_write_observer = previous;
         if (finish_physics_mutations(engine, physics)) return;
     }
     physics->time += physics->physics_delta;
@@ -1889,18 +1912,20 @@ static int bb_set_physics_globals(blk_t *b)
 
 /* Physicalize's explicit center is an unscaled object-space offset. The
  * automatic center of a centered sphere is its origin. */
-static void known_core_point_world(nmo_engine_t *engine, int32_t entity, eng_vector_t point,
+static void known_core_point_world(const eng_matrix_t *pose, eng_vector_t point,
                                     const float center[3], float world[3])
 {
-    const eng_vector_t origin = eng_entity_position(engine, entity, -1);
-    eng_vector_t right, up, forward;
-    eng_entity_orientation(engine, entity, &forward, &up, &right, -1);
+    eng_vector_t axes[3];
+    for (int i = 0; i < 3; i++) {
+        axes[i] = (eng_vector_t){pose->m[i][0], pose->m[i][1], pose->m[i][2]};
+        eng_vector_normalize(&axes[i]);
+    }
     const double x = (double)point.x + center[0];
     const double y = (double)point.y + center[1];
     const double z = (double)point.z + center[2];
-    world[0] = (float)(origin.x + x * right.x + y * up.x + z * forward.x);
-    world[1] = (float)(origin.y + x * right.y + y * up.y + z * forward.y);
-    world[2] = (float)(origin.z + x * right.z + y * up.z + z * forward.z);
+    world[0] = (float)(pose->m[3][0] + x * axes[0].x + y * axes[1].x + z * axes[2].x);
+    world[1] = (float)(pose->m[3][1] + x * axes[0].y + y * axes[1].y + z * axes[2].y);
+    world[2] = (float)(pose->m[3][2] + x * axes[0].z + y * axes[1].z + z * axes[2].z);
 }
 
 /*
@@ -1967,10 +1992,15 @@ static int bb_physics_impulse(blk_t *b)
     const eng_physics_object_t *object = &physics->objects.data[index];
     const nmo_engine_physics_provider_extensions_t *extensions = &physics->extensions;
     const bool self = inputs.referential == target;
-    if (self && extensions->push_core == NULL &&
-        (!object->desc.automatic_mass_center || object->desc.shape == NMO_ENGINE_PHYSICS_BALL)) {
-        known_core_point_world(engine, entity_of(engine, target), inputs.position,
-                               object->desc.shift_mass_center, at);
+    if (self && extensions->push_core == NULL && known_core_center(object)) {
+        int32_t entity = entity_of(engine, target);
+        if (entity >= 0) {
+            /* A pose written by the previous simulate call outranks later
+             * scene edits. A missing publication may hide a simulation step. */
+            const bool fresh = object->pose_for_frame != 0 && object->pose_for_frame == engine->frame;
+            const eng_matrix_t *pose = fresh ? &object->published_pose : &engine->entities.data[entity].world;
+            known_core_point_world(pose, inputs.position, object->desc.shift_mass_center, at);
+        }
     }
     void *handle = object->handle;
     if (provider != NULL && provider->wake_up != NULL) {

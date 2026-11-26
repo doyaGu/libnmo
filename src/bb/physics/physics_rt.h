@@ -19,6 +19,8 @@ typedef struct eng_physics_object {
     char *surface;
     char *group;
     void *handle;
+    eng_matrix_t published_pose;
+    uint64_t pose_for_frame; /* 0 until published; used in the immediately following frame */
     bool listening;
     bool retiring;
 } eng_physics_object_t;

@@ -1509,6 +1509,9 @@ nmo_status_t nmo_engine_set_entity_world_matrix(nmo_engine_t *engine, nmo_object
     eng_matrix_t m;
     memcpy(m.m, matrix, sizeof(m.m));
     eng_entity_set_world_matrix(engine, index, &m, keep_children);
+    if (eng_engine_on_owner_thread(engine) && engine->host_world_write_observer.write != NULL) {
+        engine->host_world_write_observer.write(engine->host_world_write_observer.user, entity_id, &m);
+    }
     return NMO_OK;
 }
 

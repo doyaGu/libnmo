@@ -668,6 +668,99 @@ TEST(engine_physics, impulse_separates_world_points_from_known_core_points)
     }
 }
 
+static void publish_first_simulated_pose(void *user, nmo_engine_t *engine, float seconds)
+{
+    recorder_t *r = user;
+    (void)seconds;
+    if (r->step_count++ == 0) {
+        const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(engine, r->mover, identity, false));
+    }
+}
+
+TEST(engine_physics, world_push_uses_only_fresh_provider_published_poses)
+{
+    const struct {
+        bool automatic, unresolved_center;
+        uint32_t delay;
+        float point[2];
+    } cases[] = {
+        {true, false, 1, {1, 0}},  /* centered sphere, fresh publication */
+        {false, false, 1, {1, 1}}, /* explicit offset, fresh publication */
+        {true, false, 2, {4, 8}},  /* centered sphere, missing publication */
+        {false, false, 2, {3, 8}}, /* explicit offset, missing publication */
+        {true, true, 1, {4, 8}},   /* automatic hull center, fresh publication */
+    };
+    for (size_t mode = 0; mode < sizeof(cases) / sizeof(cases[0]); mode++) {
+        const bool automatic = cases[mode].automatic;
+        const bool unresolved_center = cases[mode].unresolved_center;
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        const nmo_object_id_t body = place(&f, "Body", 0, 0, 0);
+        ASSERT_TRUE(body != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        const nmo_object_id_t physicalize = block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0);
+        const nmo_object_id_t impulse = block_of(&f, GUID_IMPULSE, "Impulse", body, 0,
+                                                 cases[mode].delay);
+        ASSERT_TRUE(physicalize != 0 && impulse != 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 7), automatic);
+        const nmo_behavior_state_t *state = fixture_state(&f, physicalize);
+        ASSERT_NOT_NULL(state);
+        const nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
+        const nmo_object_id_t ball_count = nmo_behavior_ref_array_get_id(&state->local_parameters, 1);
+        if (unresolved_center) {
+            nmo_object_id_t center = 0, radius = 0;
+            ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, physicalize, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                            CKPGUID_VECTOR, "Ball Position", &center));
+            ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, physicalize, NMO_SCRIPT_EDIT_PARAM_IN,
+                                                            CKPGUID_FLOAT, "Ball Radius", &radius));
+            input_vector(&f, center, 0, 1, 0);
+            input_float(&f, radius, 0.5f);
+        }
+        input_vector(&f, BLOCK_PIN(&f, impulse, 0), 1, 0, 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)body);
+        input_vector(&f, BLOCK_PIN(&f, impulse, 2), 6, 8, 0);
+        input_float(&f, BLOCK_PIN(&f, impulse, 4), 5);
+        const nmo_behavior_state_t *impulse_state = fixture_state(&f, impulse);
+        ASSERT_NOT_NULL(impulse_state);
+        const nmo_object_id_t two_points = nmo_behavior_ref_array_get_id(&impulse_state->local_parameters, 0);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0}, 3u * sizeof(float)));
+        if (unresolved_center) {
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, ball_count, &(int32_t){1}, sizeof(int32_t)));
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, two_points, &(int32_t){1}, sizeof(int32_t)));
+
+        recorder_t r = {.mover = body};
+        const nmo_engine_physics_provider_t provider = {
+            .user_data = &r, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+            .push = rec_push, .simulate = publish_first_simulated_pose,
+        };
+        nmo_engine_set_physics_provider(f.engine, &provider);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        nmo_engine_physics_object_t object;
+        ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, &object));
+        ASSERT_EQ(unresolved_center ? NMO_ENGINE_PHYSICS_COMPOUND_BALLS : NMO_ENGINE_PHYSICS_BALL,
+                  object.shape);
+        /* Matches the native probe: after physics publishes, only the entity moves. */
+        const float entity_pose[16] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 4, 7, 0, 1};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, entity_pose, false));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        if (cases[mode].delay == 2) {
+            ASSERT_EQ(0, r.pushes);
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        }
+        ASSERT_EQ(1, r.pushes);
+        ASSERT_FLOAT_EQ(cases[mode].point[0], r.push_at[0], 0.0f);
+        ASSERT_FLOAT_EQ(cases[mode].point[1], r.push_at[1], 0.0f);
+        ASSERT_FLOAT_EQ(5.0f, r.push[0], 0.0f);
+        ASSERT_FLOAT_EQ(0.0f, r.push[1], 0.0f);
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_physics, impulse_uses_the_float_squared_direction_threshold)
 {
     engine_fixture_t f;
@@ -2794,6 +2887,7 @@ REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindin
 REGISTER_TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2);
 REGISTER_TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale);
 REGISTER_TEST(engine_physics, impulse_separates_world_points_from_known_core_points);
+REGISTER_TEST(engine_physics, world_push_uses_only_fresh_provider_published_poses);
 REGISTER_TEST(engine_physics, impulse_settings_rename_pins_and_their_real_sources);
 REGISTER_TEST(engine_physics, impulse_uses_the_float_squared_direction_threshold);
 REGISTER_TEST(engine_physics, destroy_from_provider_callbacks_ends_after_the_callback_returns);

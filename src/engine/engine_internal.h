@@ -67,6 +67,7 @@ struct nmo_engine {
     ENG_VEC(eng_array_t) arrays;
     ENG_VEC(eng_group_t) groups;
     ENG_VEC(eng_entity_t) entities;
+    eng_host_world_write_observer_t host_world_write_observer;
     eng_curves_t curves;
     eng_portals_t portals;
     eng_synchros_t synchros;
