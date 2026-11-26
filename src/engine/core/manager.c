@@ -268,6 +268,18 @@ void eng_managers_post_process(nmo_engine_t *engine)
     eng_managers_lifecycle(engine, ENG_MANAGER_POST_PROCESS);
 }
 
+void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_id_t *ids, size_t count)
+{
+    if (count == 0) return;
+    const size_t manager_count = engine->managers.count;
+    for (size_t i = 0; i < manager_count; i++) {
+        const eng_manager_t *manager = &engine->managers.data[i];
+        if (manager->active && manager->desc->sequence_to_be_deleted != NULL) {
+            manager->desc->sequence_to_be_deleted(engine, manager->state, ids, count);
+        }
+    }
+}
+
 void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args)
 {
     for (size_t i = 0; i < engine->managers.count; i++) {

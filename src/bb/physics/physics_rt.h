@@ -20,6 +20,7 @@ typedef struct eng_physics_object {
     char *group;
     void *handle;
     bool listening;
+    bool retiring;
 } eng_physics_object_t;
 
 typedef struct eng_physics_constraint {
@@ -67,6 +68,7 @@ typedef struct eng_physics_call {
     int kind;
     int32_t node;
     nmo_object_id_t behavior;
+    nmo_object_id_t object1, object2; /* endpoints observed by the latest attempt */
     bool cancelled;
     struct eng_physics_call *next;
 } eng_physics_call_t;
@@ -91,6 +93,7 @@ typedef struct eng_physics {
     bool resetting;
     bool simulating;
     bool releases_pending;
+    bool releasing;
     bool world_open;
     bool legacy_reset_on_play;
     ENG_VEC(char *) surfaces; /* the polygon shapes made, by name */

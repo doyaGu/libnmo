@@ -72,6 +72,9 @@ typedef struct eng_manager_desc {
     eng_manager_hook_t post_launch_scene;
     /* CKBaseManager::GetFunctionPriority for each lifecycle hook. Higher runs first. */
     int lifecycle_priority[ENG_MANAGER_PHASE_COUNT];
+    /* Objects in a committed deletion batch are still live for this hook. */
+    void (*sequence_to_be_deleted)(nmo_engine_t *engine, void *state, const nmo_object_id_t *ids,
+                                   size_t count);
     /* The font manager's (CKFontManager::GetFont(font)->m_FontCoordinates): font `font`'s 256
        characters as ustart, vstart, uwidth, uprewidth, upostwidth, vwidth; false for no font
        made. Only the font manager has it. */
@@ -100,6 +103,7 @@ void eng_managers_reset(nmo_engine_t *engine);
 void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
 void eng_restore_inactive_managers(nmo_engine_t *engine);
 void eng_managers_post_process(nmo_engine_t *engine);
+void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_id_t *ids, size_t count);
 void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args);
 /* A font's character coordinates from the manager that has them, for the packs that cannot
    reach the font manager; false when no manager has the font */

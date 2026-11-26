@@ -71,7 +71,7 @@ static void input_float(engine_fixture_t *f, nmo_object_id_t pin, float value)
 typedef struct recorder {
     nmo_engine_t *engine;
     int objects, destroyed, constraints, constraints_destroyed, pushes, wakes, surfaces_deleted;
-    int destroyed_before_last_create;
+    int destroyed_before_last_create, constraints_released_before_body;
     int listens, unlistens;
     nmo_engine_physics_constraint_t last_constraint;
     void *last_object1, *last_object2;
@@ -79,6 +79,8 @@ typedef struct recorder {
     float steps[8];
     int step_count;
     nmo_object_id_t mover; /* moved 1 along X each step */
+    nmo_object_id_t delete_during_step;
+    int bodies_released_during_step, constraints_released_during_step;
     int handles[16];
     int buoyancies, resets;
     void *buoyant;
@@ -98,7 +100,9 @@ static nmo_status_t rec_create_object(void *user_data, const nmo_engine_physics_
 static void rec_destroy_object(void *user_data, void *handle)
 {
     (void)handle;
-    ((recorder_t *)user_data)->destroyed++;
+    recorder_t *recorder = user_data;
+    recorder->constraints_released_before_body = recorder->constraints_destroyed;
+    recorder->destroyed++;
 }
 
 static nmo_status_t rec_create_constraint(void *user_data, const nmo_engine_physics_constraint_t *c,
@@ -175,6 +179,12 @@ static void rec_simulate(void *user_data, nmo_engine_t *engine, float seconds)
         r->steps[r->step_count] = seconds;
     }
     r->step_count++;
+    if (r->delete_during_step != 0) {
+        nmo_engine_destroy_object(engine, r->delete_during_step);
+        r->delete_during_step = 0;
+        r->bodies_released_during_step = r->destroyed;
+        r->constraints_released_during_step = r->constraints_destroyed;
+    }
     float m[16];
     if (nmo_engine_physics_object(engine, r->mover, NULL) &&
         nmo_engine_entity_world_matrix(engine, r->mover, m)) {
@@ -298,7 +308,7 @@ TEST(engine_physics, blocks_feed_the_provider)
     ASSERT_EQ(1, r.destroyed);
     ASSERT_EQ(1u, runs(&f, out2));
     ASSERT_TRUE(nmo_engine_physics_object(f.engine, b, NULL));
-    ASSERT_EQ(1, r.constraints_destroyed); /* the hinge shut down */
+    ASSERT_EQ(2, r.constraints_destroyed); /* the hinge and force went with A */
     fixture_end(&f);
 }
 
@@ -1171,6 +1181,78 @@ TEST(engine_physics, detaching_a_script_releases_its_constraints_and_listeners)
     fixture_end(&f);
 }
 
+TEST(engine_physics, removing_a_body_retires_its_dependents)
+{
+    for (int mode = 0; mode < 3; mode++) {
+        bool deleting = mode != 0;
+        bool during_simulation = mode == 2;
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t a = place(&f, "A", 0, 0, 0), b = place(&f, "B", 1, 0, 0);
+        nmo_object_id_t c = place(&f, "C", 2, 0, 0);
+        ASSERT_TRUE(a != 0 && b != 0 && c != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", a, 1));
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize A", a, 0, 0) != 0);
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize B", b, 0, 0) != 0);
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize C", c, 0, 4) != 0);
+        if (!deleting) {
+            ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Unphysicalize B", b, 1, 3) != 0);
+            ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Rephysicalize B", b, 0, 4) != 0);
+        }
+        nmo_object_id_t spring = block_of(&f, GUID_SPRING, "Spring from A to B", a, 0, 1);
+        nmo_object_id_t waiting = block_of(&f, GUID_BALL_JOINT, "Joint waiting for C", c, 0, 1);
+        nmo_object_id_t contact = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contact", b, 0, 1);
+        ASSERT_TRUE(spring != 0 && waiting != 0 && contact != 0);
+        ASSERT_TRUE(block_of(&f, GUID_FORCE, "Force on A", a, 0, 1) != 0);
+        ASSERT_TRUE(block_of(&f, GUID_FORCE, "Force on B", b, 0, 1) != 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, spring, 0), (int32_t)b);
+        fixture_input_int(&f, BLOCK_PIN(&f, waiting, 0), (int32_t)b);
+        input_float(&f, BLOCK_PIN(&f, contact, 0), 0.0f);
+        nmo_object_id_t on = fixture_block(&f, GUID_NOP, "On"), off = fixture_block(&f, GUID_NOP, "Off");
+        ASSERT_TRUE(on != 0 && off != 0);
+        fixture_link(&f, BLOCK_OUT(&f, contact, 0), BLOCK_IN(&f, on, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, contact, 1), BLOCK_IN(&f, off, 0), 0);
+        if (!deleting) {
+            fixture_link(&f, f.script_in, BLOCK_IN(&f, spring, 0), 5);
+            fixture_link(&f, f.script_in, BLOCK_IN(&f, contact, 0), 5);
+        }
+        fixture_commit(&f, NULL);
+        recorder_t recorder = {0};
+        const nmo_engine_physics_provider_t provider = {
+            .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+            .create_constraint = rec_create_constraint, .destroy_constraint = rec_destroy_constraint,
+            .listen = rec_listen, .simulate = rec_simulate,
+        };
+        nmo_engine_set_physics_provider(f.engine, &provider);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(3, recorder.constraints);
+        nmo_engine_physics_contact(f.engine, b, a, true);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        if (during_simulation) recorder.delete_during_step = b;
+        else if (deleting) nmo_engine_destroy_object(f.engine, b);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(0, recorder.bodies_released_during_step);
+        ASSERT_EQ(0, recorder.constraints_released_during_step);
+        if (!deleting || during_simulation) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, on));
+        ASSERT_EQ(1u, runs(&f, off));
+        ASSERT_EQ(1, recorder.destroyed);
+        ASSERT_EQ(2, recorder.constraints_destroyed);
+        ASSERT_EQ(2, recorder.constraints_released_before_body);
+        ASSERT_EQ(1, recorder.unlistens);
+        ASSERT_EQ(!deleting, nmo_engine_physics_object(f.engine, b, NULL));
+        ASSERT_EQ(3, recorder.constraints); /* the deferred joint stayed cancelled */
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(deleting ? 3 : 4, recorder.constraints);
+        ASSERT_EQ(deleting ? 1 : 2, recorder.listens);
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
 {
     engine_fixture_t f;
@@ -1288,5 +1370,6 @@ REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it
 REGISTER_TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinstallation);
 REGISTER_TEST(engine_physics, resetting_an_active_contact_emits_its_off_output);
 REGISTER_TEST(engine_physics, detaching_a_script_releases_its_constraints_and_listeners);
+REGISTER_TEST(engine_physics, removing_a_body_retires_its_dependents);
 REGISTER_TEST(engine_physics, impulse_in_the_object_space_turns_once);
 TEST_MAIN_END()

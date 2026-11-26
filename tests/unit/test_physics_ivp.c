@@ -10,6 +10,7 @@
 #define GUID_PHYSICALIZE NMO_GUID(0x7522370e, 0x37ec15ec)
 #define GUID_GLOBALS NMO_GUID(0x72af347c, 0x03da71e1)
 #define GUID_BALL_JOINT NMO_GUID(0x5e624f0a, 0x35160450)
+#define GUID_FORCE NMO_GUID(0x56e20c57, 0x0b926068)
 #define GUID_IMPULSE NMO_GUID(0x0c7e39bb, 0x16db20d5)
 #define GUID_BUOYANCY NMO_GUID(0x2c015f2b, 0x5b147512)
 #define GUID_RESET NMO_GUID(0x5714345e, 0x792262ae)
@@ -432,6 +433,43 @@ TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies)
     }
 }
 
+TEST(physics_ivp, recreating_a_body_does_not_restore_its_force)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body = box(&f, "Crate", 0, 0, 0, 0.1f, 0.1f, 0.1f);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, body, false, "") != 0);
+    ASSERT_TRUE(physicalize_after(&f, body, false, "", 10) != 0);
+    nmo_object_id_t force = fixture_block(&f, GUID_FORCE, "Force");
+    nmo_object_id_t remove = fixture_block(&f, GUID_PHYSICALIZE, "Unphysicalize");
+    ASSERT_TRUE(force != 0 && remove != 0);
+    fixture_input_int(&f, fixture_target(&f, force), (int32_t)body);
+    fixture_input_int(&f, fixture_target(&f, remove), (int32_t)body);
+    const float direction[3] = {1.0f, 0.0f, 0.0f};
+    fixture_input_value(&f, BLOCK_PIN(&f, force, 2), direction, sizeof(direction));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, force, 0), 1);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, remove, 1), 9);
+    fixture_commit(&f, NULL);
+
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int step = 0; step < 9; step++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(position(&f, body, 0) > 0.01f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, body, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, NULL));
+    float x = position(&f, body, 0);
+    for (int step = 0; step < 30; step++) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_FLOAT_EQ(x, position(&f, body, 0), 0.001f);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
@@ -441,4 +479,5 @@ REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
 REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);
 REGISTER_TEST(physics_ivp, ball_joint_aligns_two_anchors_on_rotated_bodies);
+REGISTER_TEST(physics_ivp, recreating_a_body_does_not_restore_its_force);
 TEST_MAIN_END()

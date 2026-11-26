@@ -1216,6 +1216,7 @@ static void finish_deletions(copy_set_t *set, eng_array_shortcut_copy_t *shortcu
             eng_block_callback(engine, index, NMO_ENGINE_MSG_DETACH);
         }
     }
+    eng_managers_sequence_to_be_deleted(engine, set->ids.data, set->ids.count);
     destroy_retired_values(engine, values, value_count, false);
     for (size_t i = 0; i < set->ids.count; ++i) {
         eng_notify_parameter_delete(engine, set->ids.data[i]);
