@@ -139,6 +139,14 @@ typedef struct nmo_engine_physics_provider {
                                  const nmo_engine_physics_buoyancy_t *buoyancy);
 } nmo_engine_physics_provider_t;
 
+/** Optional paired hooks for providers that can close a world without reopening it.
+ * close_world stops the world, leaving its handle wrappers valid for the destroy
+ * callbacks. open_world starts an empty world with default gravity. */
+typedef struct nmo_engine_physics_world_lifecycle {
+    void (*close_world)(void *user_data);
+    void (*open_world)(void *user_data);
+} nmo_engine_physics_world_lifecycle_t;
+
 /* A collision of a listened object (IVP_Event_Collision before its impact) */
 typedef struct nmo_engine_physics_collision {
     nmo_object_id_t object;  /* the listened object */
@@ -162,6 +170,12 @@ NMO_API void nmo_engine_physics_contact(nmo_engine_t *engine, nmo_object_id_t ob
 /** Give the engine a physics provider (copied); NULL for none. */
 NMO_API void nmo_engine_set_physics_provider(nmo_engine_t *engine,
                                              const nmo_engine_physics_provider_t *provider);
+/** Supply paired world hooks alongside the copied provider. They use its user_data.
+ * PostReset only closes the world. Play opens it again. The Reset blocks close
+ * and reopen it within the same execution. A missing pair uses provider.reset. */
+NMO_API void nmo_engine_set_physics_provider_with_lifecycle(
+    nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+    const nmo_engine_physics_world_lifecycle_t *lifecycle);
 /** Whether `entity` is physical; `out` (optional) its parameters, valid until the next step. */
 NMO_API bool nmo_engine_physics_object(const nmo_engine_t *engine, nmo_object_id_t entity,
                                        nmo_engine_physics_object_t *out);

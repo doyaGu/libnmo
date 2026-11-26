@@ -73,14 +73,22 @@ typedef struct eng_physics_calls {
     eng_physics_call_t *head, *tail;
 } eng_physics_calls_t;
 
+typedef enum eng_physics_world_reset {
+    ENG_PHYSICS_WORLD_RESET_NONE,
+    ENG_PHYSICS_WORLD_RESET_REOPEN,
+    ENG_PHYSICS_WORLD_RESET_CLOSE
+} eng_physics_world_reset_t;
+
 /* CKIpionManager */
 typedef struct eng_physics {
     ENG_VEC(eng_physics_object_t) objects;
     ENG_VEC(eng_physics_constraint_t) constraints;
     eng_physics_calls_t calls, call_batch;
     eng_physics_call_t *active_call; /* stack-owned during immediate calls */
-    bool reset_requested;
+    eng_physics_world_reset_t reset_requested;
     bool resetting;
+    bool world_open;
+    bool legacy_reset_on_play;
     ENG_VEC(char *) surfaces; /* the polygon shapes made, by name */
     ENG_VEC(eng_physics_listener_t) listeners;
     ENG_VEC(eng_physics_contacts_t) contacts;
@@ -88,6 +96,7 @@ typedef struct eng_physics {
     int32_t group_output_count;            /* PhysicsContactManager::m_NumberGroupOutput */
     double time;                           /* the steps' total, for a provider without a clock */
     nmo_engine_physics_provider_t provider;
+    nmo_engine_physics_world_lifecycle_t lifecycle;
     bool has_provider;
     float gravity[3];
     double time_factor;   /* m_PhysicsTimeFactor: the step per ms of frame */

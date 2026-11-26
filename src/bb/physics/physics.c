@@ -54,12 +54,16 @@ static char *dup_string(const char *text)
 /* CKIpionManager: its state is the manager's */
 static void physics_manager_destroy(nmo_engine_t *engine, void *state);
 static void physics_manager_post_process(nmo_engine_t *engine, void *state);
+static void physics_manager_post_reset(nmo_engine_t *engine, void *state);
+static void physics_manager_play(nmo_engine_t *engine, void *state);
 
 static const eng_manager_desc_t physics_manager = {
     .name = "Ipion Manager",
     .state_size = sizeof(eng_physics_t),
     .destroy = physics_manager_destroy,
     .post_process = physics_manager_post_process,
+    .post_reset = physics_manager_post_reset,
+    .play = physics_manager_play,
 };
 
 static eng_physics_t *physics_of(const nmo_engine_t *engine)
@@ -154,14 +158,23 @@ static bool physics_has_surface(const nmo_engine_t *engine, const char *name)
 void nmo_engine_set_physics_provider(nmo_engine_t *engine,
                                      const nmo_engine_physics_provider_t *provider)
 {
-    if (physics_of(engine) == NULL) {
-        return;
-    }
-    physics_of(engine)->has_provider = provider != NULL;
-    if (provider != NULL) {
-        physics_of(engine)->provider = *provider;
-    } else {
-        memset(&physics_of(engine)->provider, 0, sizeof(physics_of(engine)->provider));
+    nmo_engine_set_physics_provider_with_lifecycle(engine, provider, NULL);
+}
+
+void nmo_engine_set_physics_provider_with_lifecycle(
+    nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+    const nmo_engine_physics_world_lifecycle_t *lifecycle)
+{
+    eng_physics_t *physics = physics_of(engine);
+    if (physics == NULL) return;
+    physics->has_provider = provider != NULL;
+    physics->provider = provider != NULL ? *provider : (nmo_engine_physics_provider_t){0};
+    physics->lifecycle = (nmo_engine_physics_world_lifecycle_t){0};
+    physics->legacy_reset_on_play = false;
+    if (provider != NULL && lifecycle != NULL && lifecycle->open_world != NULL &&
+        lifecycle->close_world != NULL) {
+        physics->lifecycle = *lifecycle;
+        if (physics->world_open) physics->lifecycle.open_world(provider->user_data);
     }
 }
 
@@ -849,18 +862,23 @@ static void clear_world_slot(nmo_engine_t *engine, int32_t node, size_t index)
     if (*slot == (int32_t)index + 1) *slot = 0;
 }
 
-/* CKIpionManager::Reset replaces the world and forgets all handles into it. */
-static void call_reset(nmo_engine_t *engine)
+/* OnCKPostReset closes the world. The Reset blocks additionally clear the
+ * smoothed time and reopen the world before the next simulation. */
+static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
 {
     eng_physics_t *physics = physics_of(engine);
     if (physics->resetting) return;
     if (physics->active_call != NULL) {
-        physics->reset_requested = true;
+        if (mode > physics->reset_requested) physics->reset_requested = mode;
         return;
     }
+    physics->reset_requested = ENG_PHYSICS_WORLD_RESET_NONE;
+    const bool reopen = mode == ENG_PHYSICS_WORLD_RESET_REOPEN;
+    if (!reopen && !physics->world_open) return; /* startup or a repeated Context reset */
     physics->resetting = true;
-    physics->reset_requested = false;
+    physics->world_open = false;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
+    const nmo_engine_physics_world_lifecycle_t lifecycle = physics->lifecycle;
     clear_physics_calls(physics, 0);
     for (size_t i = 0; i < physics->constraints.count; i++) {
         clear_world_slot(engine, physics->constraints.data[i].node, i);
@@ -889,8 +907,13 @@ static void call_reset(nmo_engine_t *engine)
     physics->contacts.count = 0;
     physics->records.count = 0;
     physics->group_output_count = 0;
-    if (provider != NULL && provider->reset != NULL) {
-        provider->reset(provider->user_data);
+    if (provider != NULL) {
+        if (lifecycle.close_world != NULL) {
+            lifecycle.close_world(provider->user_data);
+        } else if (provider->reset != NULL) {
+            if (reopen) provider->reset(provider->user_data);
+            else physics->legacy_reset_on_play = true;
+        }
     }
     for (size_t i = 0; i < physics->constraints.count; i++) {
         release_constraint(&physics->constraints.data[i], provider);
@@ -907,9 +930,14 @@ static void call_reset(nmo_engine_t *engine)
     clear_collision_surfaces(physics, provider);
     eng_physics_init(engine);
     physics->time = 0.0;
-    physics->delta = 0.0;
-    physics->physics_delta = 0.0;
-    if (provider != NULL && provider->reset == NULL && provider->set_gravity != NULL) {
+    if (reopen) {
+        physics->delta = 0.0;
+        physics->physics_delta = 0.0;
+        physics->world_open = true;
+        if (lifecycle.open_world != NULL) lifecycle.open_world(provider->user_data);
+    }
+    if (provider != NULL && lifecycle.open_world == NULL &&
+        provider->reset == NULL && provider->set_gravity != NULL) {
         provider->set_gravity(provider->user_data, physics->gravity);
     }
     physics->resetting = false;
@@ -984,15 +1012,16 @@ static void retry_physics_calls(nmo_engine_t *engine, eng_physics_t *physics)
 static void eng_physics_post_process(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
-    if (physics->reset_requested) {
-        call_reset(engine);
+    if (physics->reset_requested != ENG_PHYSICS_WORLD_RESET_NONE) {
+        reset_world(engine, physics->reset_requested);
         return;
     }
+    if (!physics->world_open) return;
     physics->delta = (engine->delta + physics->delta * 3.0) * 0.25;
     physics->physics_delta = physics->delta * physics->time_factor;
     retry_physics_calls(engine, physics);
-    if (physics->reset_requested) {
-        call_reset(engine);
+    if (physics->reset_requested != ENG_PHYSICS_WORLD_RESET_NONE) {
+        reset_world(engine, physics->reset_requested);
         return;
     }
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
@@ -1298,7 +1327,7 @@ static int bb_physics_buoyancy(blk_t *b)
 /* Physics Reset: the physics made again, every object no longer physical. */
 static int bb_physics_reset(blk_t *b)
 {
-    call_reset(b->engine);
+    reset_world(b->engine, ENG_PHYSICS_WORLD_RESET_REOPEN);
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -1354,7 +1383,7 @@ static int bb_set_physics_globals(blk_t *b)
     }
     if (nmo_engine_block_input_count(b) > 1 && IN_ACTIVE(b, 1)) {
         IN_OFF(b, 1);
-        call_reset(b->engine);
+        reset_world(b->engine, ENG_PHYSICS_WORLD_RESET_REOPEN);
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -1550,6 +1579,26 @@ static void physics_manager_post_process(nmo_engine_t *engine, void *state)
 {
     (void)state;
     eng_physics_post_process(engine);
+}
+
+static void physics_manager_post_reset(nmo_engine_t *engine, void *state)
+{
+    (void)state;
+    reset_world(engine, ENG_PHYSICS_WORLD_RESET_CLOSE);
+}
+
+static void physics_manager_play(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    eng_physics_t *physics = state;
+    if (physics->world_open) return; /* ordinary resume */
+    physics->world_open = true;
+    if (physics->lifecycle.open_world != NULL) {
+        physics->lifecycle.open_world(physics->provider.user_data);
+    } else if (physics->legacy_reset_on_play && physics->provider.reset != NULL) {
+        physics->provider.reset(physics->provider.user_data);
+    }
+    physics->legacy_reset_on_play = false;
 }
 
 nmo_status_t nmo_bb_physics_register(nmo_engine_t *engine)

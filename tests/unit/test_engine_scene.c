@@ -219,6 +219,116 @@ TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities)
     fixture_end(&f);
 }
 
+typedef struct physics_lifecycle_log {
+    unsigned created, destroyed, resets, simulated, opened, closed;
+    float seconds;
+} physics_lifecycle_log_t;
+
+static nmo_status_t record_physics_body(void *user, const nmo_engine_physics_object_t *desc, void **out)
+{
+    (void)desc;
+    physics_lifecycle_log_t *log = user;
+    log->created++;
+    *out = log;
+    return NMO_OK;
+}
+
+static void release_physics_body(void *user, void *handle)
+{
+    physics_lifecycle_log_t *log = user;
+    ASSERT_TRUE(handle == log);
+    log->destroyed++;
+}
+
+static void reset_physics_provider(void *user)
+{
+    ((physics_lifecycle_log_t *)user)->resets++;
+}
+
+static void open_physics_world(void *user)
+{
+    ((physics_lifecycle_log_t *)user)->opened++;
+}
+
+static void close_physics_world(void *user)
+{
+    ((physics_lifecycle_log_t *)user)->closed++;
+}
+
+static void simulate_physics_world(void *user, nmo_engine_t *engine, float seconds)
+{
+    (void)engine;
+    physics_lifecycle_log_t *log = user;
+    log->simulated++;
+    log->seconds = seconds;
+}
+
+static void check_context_physics_lifecycle(bool paired_hooks)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    place(&f, f.owner_id, 2, 0);
+    nmo_object_id_t body = fixture_block(&f, NMO_GUID(0x7522370e, 0x37ec15ec), "Physicalize");
+    ASSERT_TRUE(body != 0);
+    fixture_input_int(&f, fixture_target(&f, body), (int32_t)f.owner_id);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, body, 0), 0);
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene_with_flags(&f, ids, ics, 2, NULL, CK_SCENEOBJECT_START_ACTIVATE);
+    fixture_commit(&f, NULL);
+    physics_lifecycle_log_t log = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &log, .create_object = record_physics_body, .destroy_object = release_physics_body,
+        .reset = reset_physics_provider, .simulate = simulate_physics_world,
+    };
+    const nmo_engine_physics_world_lifecycle_t hooks = {close_physics_world, open_physics_world};
+    if (paired_hooks) nmo_engine_set_physics_provider_with_lifecycle(f.engine, &provider, &hooks);
+    else nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_EQ(paired_hooks ? 1u : 0u, log.opened);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, log.created);
+    ASSERT_EQ(2u, log.simulated);
+    ASSERT_FLOAT_EQ(0.00875f, log.seconds, 0.00001f);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, f.owner_id, NULL));
+    ASSERT_EQ(0u, log.resets);
+    ASSERT_EQ(2u, log.simulated);
+    ASSERT_EQ(paired_hooks ? 1u : 0u, log.opened);
+    ASSERT_EQ(0u, log.closed);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_FALSE(nmo_engine_is_playing(f.engine));
+    ASSERT_EQ(1u, log.destroyed);
+    ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(0u, log.resets);
+    ASSERT_EQ(2u, log.simulated);
+    ASSERT_EQ(paired_hooks ? 1u : 0u, log.closed);
+    ASSERT_EQ(paired_hooks ? 1u : 0u, log.opened);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    ASSERT_EQ(paired_hooks ? 0u : 1u, log.resets);
+    ASSERT_EQ(paired_hooks ? 2u : 0u, log.opened);
+    ASSERT_EQ(0, nmo_engine_physics_object_count(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, log.created);
+    ASSERT_EQ(3u, log.simulated);
+    ASSERT_FLOAT_EQ(0.0115625f, log.seconds, 0.00001f);
+    fixture_end(&f);
+}
+
+TEST(engine_scene, context_reset_retires_the_physics_world_until_play)
+{
+    check_context_physics_lifecycle(true);
+    check_context_physics_lifecycle(false);
+}
+
 typedef struct level_less_reset_log {
     unsigned manager_resets;
     unsigned behavior_resets;
@@ -1956,6 +2066,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
     REGISTER_TEST(engine_scene, reset_without_a_level_runs_managers_before_reporting_the_missing_level);
     REGISTER_TEST(engine_scene, managers_observe_lifecycle_phases_and_per_hook_priorities);
+    REGISTER_TEST(engine_scene, context_reset_retires_the_physics_world_until_play);
     REGISTER_TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step);
     REGISTER_TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices);
     REGISTER_TEST(engine_scene, input_lifecycle_discards_old_events_and_restores_reset_cursor);

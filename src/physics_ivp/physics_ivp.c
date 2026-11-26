@@ -3,7 +3,7 @@
  * @brief The engine's physics provider on libivp, doing what physics_RT's
  *        CKIpionManager does with IVP (the reference is physics_RT.dll).
  *
- * The environment is made at the first object, with CK's gravity
+ * The environment is opened on Play, with CK's gravity
  * (0, -9.81, 0), ordering two balls' contact by their entities' IDs, not
  * by where their bodies sit in memory. An object takes its entity's world
  * pose (its matrix read as unit axes, as VxQuaternion::FromMatrix reads
@@ -824,13 +824,16 @@ static void drop_environment(nmo_physics_ivp_t *p)
     drop_liquids(p);
 }
 
-/* Set Physics Globals' Clean Physics World: DeleteEnvironment, CreateEnvironment */
-static void reset(void *user_data)
+static void close_world(void *user_data)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     drop_environment(p);
     p->gravity = ivp_vec3r(0, -9.81, 0);
-    environment(p);
+}
+
+static void open_world(void *user_data)
+{
+    environment(user_data);
 }
 
 /* CKIpionManager::DeleteCollisionSurface: the polygon shapes freed (no object uses them) */
@@ -895,14 +898,14 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .push = push,
         .wake_up = wake_up,
         .set_gravity = set_gravity,
-        .reset = reset,
         .simulate = simulate,
         .listen = listen_object,
         .time = now,
         .delete_surfaces = delete_surfaces,
         .add_buoyancy = add_buoyancy,
     };
-    nmo_engine_set_physics_provider(engine, &provider);
+    const nmo_engine_physics_world_lifecycle_t lifecycle = {close_world, open_world};
+    nmo_engine_set_physics_provider_with_lifecycle(engine, &provider, &lifecycle);
     *out_physics = p;
     return NMO_OK;
 }
