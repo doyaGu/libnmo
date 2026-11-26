@@ -8,8 +8,8 @@
  * level 1 differently (the player ball hitting P_Ball_Wood_MF). The provider
  * orders them by entity ID, as Ballanced's CKIpionManager does by CK_ID.
  *
- * The provider is compiled into this test with its body records taken from a
- * pool, so a run can place the second ball's body below the first one's.
+ * The provider is compiled into this test so a run can place the second
+ * ball's body below the first one's or register only its world-space hooks.
  */
 #include "engine_fixture.h"
 
@@ -37,6 +37,7 @@
 #include <ivp/dynamics/ivp_object.h>
 #include <ivp/dynamics/ivp_phantom.h>
 #include <ivp/events/ivp_listener_collision.h>
+#include <ivp/events/ivp_listener_object.h>
 #include <ivp/geometry/ivp_compact_surface.h>
 #include <ivp/geometry/ivp_surman.h>
 #include <ivp/math/ivp_quat.h>
@@ -195,6 +196,118 @@ TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses
     }
 }
 
+typedef struct impulse_probe {
+    nmo_physics_ivp_t adapter; /* First member, shared with the adapter's hooks. */
+    double point[3];
+    float linear_x, angular_z;
+} impulse_probe_t;
+
+static bool query_world_point(void *data, void *handle, const float point[3], double world[3])
+{
+    impulse_probe_t *probe = data;
+    ivp_body_t *body = handle;
+    if (body == NULL || body->object == NULL) return false;
+    ivp_transform_r_t core_pose;
+    ivp_core_calc_at_matrix(ivp_object_get_core(body->object),
+                            ivp_environment_get_time(probe->adapter.env), &core_pose);
+    ivp_vec3r_t at = vec(point), result;
+    ivp_transform_point(&result, &core_pose, &at);
+    for (int i = 0; i < 3; i++) world[i] = result.k[i];
+    return true;
+}
+
+static bool query_world_point_f32(void *data, void *handle, const float point[3], float world[3])
+{
+    double wide[3];
+    if (!query_world_point(data, handle, point, wide)) return false;
+    for (int i = 0; i < 3; i++) world[i] = (float)wide[i];
+    return true;
+}
+
+static void observe_world_push(void *data, void *handle, const double point[3], const float impulse[3])
+{
+    impulse_probe_t *probe = data;
+    ivp_body_t *body = handle;
+    ivp_vec3r_t at = ivp_vec3r(point[0], point[1], point[2]), by = vec(impulse);
+    ivp_object_async_push_ws(body->object, &at, &by);
+    memcpy(probe->point, point, sizeof(probe->point));
+    const ivp_core_t *core = ivp_object_get_core(body->object);
+    probe->linear_x = (float)(core->speed.k[0] + core->speed_change.k[0]);
+    probe->angular_z = (float)(core->rot_speed.k[2] + core->rot_speed_change.k[2]);
+}
+
+static void observe_world_push_f32(void *data, void *handle, const float point[3], const float impulse[3])
+{
+    const double wide[] = {point[0], point[1], point[2]};
+    observe_world_push(data, handle, wide, impulse);
+}
+
+static impulse_probe_t *install_world_impulse_probe(nmo_engine_t *engine, bool wide)
+{
+    impulse_probe_t *probe = calloc(1, sizeof(*probe));
+    if (probe == NULL) return NULL;
+    probe->adapter.engine = engine;
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = probe, .create_object = create_object, .destroy_object = destroy_object,
+        .wake_up = wake_up, .push = wide ? NULL : observe_world_push_f32,
+        .simulate = simulate, .delete_surfaces = delete_surfaces,
+    };
+    const nmo_engine_physics_world_lifecycle_t lifecycle = {close_world, open_world};
+    const nmo_engine_physics_provider_extensions_t extensions = {
+        .struct_size = wide ? sizeof(extensions)
+            : offsetof(nmo_engine_physics_provider_extensions_t, core_point_to_world_f64),
+        .core_point_to_world = query_world_point_f32,
+        .core_point_to_world_f64 = query_world_point,
+        .push_world_f64 = observe_world_push,
+    };
+    if (nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions) != NMO_OK) {
+        free(probe);
+        return NULL;
+    }
+    return probe;
+}
+
+TEST(physics_ivp_order, queried_world_points_preserve_small_lever_arms_at_large_coordinates)
+{
+    for (int wide = 0; wide <= 1; wide++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        const nmo_object_id_t physicalize = fixture_block(&f, NMO_GUID(0x7522370e, 0x37ec15ec), "Physicalize");
+        const nmo_object_id_t impulse = fixture_block(&f, NMO_GUID(0x0c7e39bb, 0x16db20d5), "Impulse");
+        ASSERT_TRUE(physicalize != 0 && impulse != 0);
+        fixture_input_int(&f, fixture_target(&f, physicalize), (int32_t)f.owner_id);
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 5), 1);
+        fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)f.owner_id);
+        fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)f.owner_id);
+        fixture_input_value(&f, BLOCK_PIN(&f, impulse, 0), (float[3]){0, 1, 0}, 3u * sizeof(float));
+        fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), (float[3]){1, 0, 0}, 3u * sizeof(float));
+        fixture_input_value(&f, BLOCK_PIN(&f, impulse, 4), &(float){5.0f}, sizeof(float));
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, physicalize, 0), 0);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, impulse, 0), 1);
+        fixture_commit(&f, NULL);
+        const float body_pose[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 16777216.0f, 0, 1};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, body_pose, false));
+
+        impulse_probe_t *probe = install_world_impulse_probe(f.engine, wide != 0);
+        ASSERT_NOT_NULL(probe);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        /* The scene can move independently of the frozen body. */
+        const float edited[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 7, 0, 1};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, edited, false));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        const bool exact = wide != 0 && sizeof(ivp_real_t) > sizeof(float);
+        ASSERT_TRUE(probe->point[1] == (exact ? 16777217.0 : 16777216.0));
+        ASSERT_FLOAT_EQ(5.0f, probe->linear_x, 0.0001f);
+        /* NeMo2's native core impulse yields -12.5. Its float world pin
+           rounds the point onto the axis and yields zero instead. */
+        ASSERT_FLOAT_EQ(exact ? -12.5f : 0.0f, probe->angular_z, 0.0001f);
+        nmo_physics_ivp_detach(&probe->adapter);
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses);
+REGISTER_TEST(physics_ivp_order, queried_world_points_preserve_small_lever_arms_at_large_coordinates);
 TEST_MAIN_END()

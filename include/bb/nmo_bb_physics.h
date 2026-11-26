@@ -159,6 +159,13 @@ typedef struct nmo_engine_physics_provider_extensions {
      * read-only query on a borrowed handle. False leaves the fallback in use. */
     bool (*core_point_to_world)(void *user_data, void *object, const float position_core[3],
                                 float position_world[3]);
+    /* When both hooks are present, the engine tries the wider query before
+     * the float query. It follows the same borrowing and failure rules.
+     * push_world_f64, when present, handles all world-space impulses. */
+    bool (*core_point_to_world_f64)(void *user_data, void *object, const float position_core[3],
+                                    double position_world[3]);
+    void (*push_world_f64)(void *user_data, void *object, const double position_world[3],
+                           const float impulse[3]);
 } nmo_engine_physics_provider_extensions_t;
 
 /** Optional paired hooks for providers that can close a world without reopening it.

@@ -258,6 +258,12 @@ nmo_status_t nmo_engine_replace_physics_provider_ex(
         if (extensions->struct_size >= with_core_point) {
             next_extensions.core_point_to_world = extensions->core_point_to_world;
         }
+        const size_t with_world_f64 = offsetof(nmo_engine_physics_provider_extensions_t, push_world_f64) +
+                                      sizeof(extensions->push_world_f64);
+        if (extensions->struct_size >= with_world_f64) {
+            next_extensions.core_point_to_world_f64 = extensions->core_point_to_world_f64;
+            next_extensions.push_world_f64 = extensions->push_world_f64;
+        }
     }
     nmo_engine_physics_world_lifecycle_t hooks = {0};
     if (provider != NULL && lifecycle != NULL && lifecycle->open_world != NULL &&
@@ -1486,7 +1492,8 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL && provider->simulate != NULL) {
         const eng_host_world_write_observer_t previous = engine->host_world_write_observer;
-        if (provider->push != NULL && physics->extensions.push_core == NULL) {
+        if ((provider->push != NULL || physics->extensions.push_world_f64 != NULL) &&
+            physics->extensions.push_core == NULL) {
             engine->host_world_write_observer = (eng_host_world_write_observer_t){
                 .write = remember_simulated_pose, .user = engine,
             };
@@ -1928,6 +1935,44 @@ static void known_core_point_world(const eng_matrix_t *pose, eng_vector_t point,
     world[2] = (float)(pose->m[3][2] + x * axes[0].z + y * axes[1].z + z * axes[2].z);
 }
 
+static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+                               void *handle, const eng_vector_t *core_point, float at[3],
+                               const float impulse[3])
+{
+    eng_physics_t *physics = physics_of(engine);
+    const nmo_engine_physics_provider_extensions_t *ext = &physics->extensions;
+    if (provider->push == NULL && ext->push_world_f64 == NULL) return;
+
+    double world[3] = {NAN, NAN, NAN};
+    bool resolved_wide = false;
+    if (core_point != NULL) {
+        float point[3];
+        set3(point, *core_point);
+        physics->provider_callbacks++;
+        if (ext->push_world_f64 != NULL && ext->core_point_to_world_f64 != NULL) {
+            resolved_wide = ext->core_point_to_world_f64(provider->user_data, handle, point, world) &&
+                            isfinite(world[0]) && isfinite(world[1]) && isfinite(world[2]);
+        }
+        if (!resolved_wide && !engine->shutdown_requested && ext->core_point_to_world != NULL) {
+            float reported[3] = {NAN, NAN, NAN};
+            if (ext->core_point_to_world(provider->user_data, handle, point, reported) &&
+                isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2])) {
+                memcpy(at, reported, sizeof(reported));
+            }
+        }
+        physics->provider_callbacks--;
+        if (engine->shutdown_requested) return;
+    }
+    if (ext->push_world_f64 != NULL) {
+        if (!resolved_wide) {
+            for (int i = 0; i < 3; i++) world[i] = at[i];
+        }
+        ext->push_world_f64(provider->user_data, handle, world, impulse);
+    } else {
+        provider->push(provider->user_data, handle, at, impulse);
+    }
+}
+
 /*
  * Physics Impulse: a push on the target at Position (in Referential's
  * space) along Direction (in Direction Ref's space; or toward the second
@@ -2016,20 +2061,9 @@ static int bb_physics_impulse(blk_t *b)
             core_push[i] = (float)(dir[0] * axes[i].x + dir[1] * axes[i].y + dir[2] * axes[i].z);
         }
         extensions->push_core(provider->user_data, handle, core_position, core_push, push);
-    } else if (provider != NULL && provider->push != NULL) {
-        if (self && extensions->core_point_to_world != NULL) {
-            float core_point[3], reported[3] = {NAN, NAN, NAN};
-            set3(core_point, inputs.position);
-            physics->provider_callbacks++;
-            const bool resolved = extensions->core_point_to_world(provider->user_data, handle,
-                                                                  core_point, reported);
-            physics->provider_callbacks--;
-            if (engine->shutdown_requested) return NMO_ENGINE_BR_OK;
-            if (resolved && isfinite(reported[0]) && isfinite(reported[1]) && isfinite(reported[2])) {
-                memcpy(at, reported, sizeof(at));
-            }
-        }
-        provider->push(provider->user_data, handle, at, push);
+    } else if (provider != NULL) {
+        push_world_impulse(engine, provider, handle, self ? &inputs.position : NULL, at, push);
+        if (engine->shutdown_requested) return NMO_ENGINE_BR_OK;
     }
     IN_OFF(b, 0);
     OUT_ON(b, 0);
