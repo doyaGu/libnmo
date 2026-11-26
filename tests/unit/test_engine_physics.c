@@ -886,6 +886,64 @@ static nmo_object_id_t small_mesh(engine_fixture_t *f)
     return mesh;
 }
 
+TEST(engine_physics, a_recreated_body_does_not_inherit_the_previous_world_push_pose)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const nmo_object_id_t body = place(&f, "Body", 0, 0, 0);
+    const nmo_object_id_t mesh = small_mesh(&f);
+    ASSERT_TRUE(body != 0 && mesh != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    const nmo_object_id_t first = block_of(&f, GUID_PHYSICALIZE, "Create body", body, 0, 0);
+    const nmo_object_id_t remove = block_of(&f, GUID_PHYSICALIZE, "Unphysicalize", body, 1, 1);
+    const nmo_object_id_t recreate = fixture_block(&f, GUID_PHYSICALIZE, "Recreate body");
+    const nmo_object_id_t impulse = fixture_block(&f, GUID_IMPULSE, "Core impulse");
+    ASSERT_TRUE(first != 0 && remove != 0 && recreate != 0 && impulse != 0);
+    fixture_input_int(&f, fixture_target(&f, recreate), (int32_t)body);
+    fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)body);
+    fixture_link(&f, BLOCK_OUT(&f, remove, 1), BLOCK_IN(&f, recreate, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, recreate, 0), BLOCK_IN(&f, impulse, 0), 0);
+    const nmo_object_id_t physicalize[] = {first, recreate};
+    nmo_object_id_t shifts[2];
+    for (size_t i = 0; i < 2; i++) {
+        fixture_input_value(&f, BLOCK_PIN(&f, physicalize[i], 10), "Shared", sizeof("Shared"));
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize[i], 11), (int32_t)mesh);
+        fixture_input_int(&f, BLOCK_PIN(&f, physicalize[i], 7), 0);
+        const nmo_behavior_state_t *state = fixture_state(&f, physicalize[i]);
+        ASSERT_NOT_NULL(state);
+        shifts[i] = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
+    }
+    fixture_input_int(&f, BLOCK_PIN(&f, recreate, 5), 1);
+    input_vector(&f, BLOCK_PIN(&f, impulse, 0), 1, 0, 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)body);
+    input_vector(&f, BLOCK_PIN(&f, impulse, 2), 1, 0, 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shifts[0], (float[3]){0, 1, 0}, 3 * sizeof(float)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shifts[1], (float[3]){0, 5, 0}, 3 * sizeof(float)));
+
+    recorder_t recorder = {.mover = body};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+        .push = rec_push, .wake_up = rec_wake_up, .simulate = publish_first_simulated_pose,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    const float new_pose[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 7, 0, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, new_pose, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, recorder.objects);
+    ASSERT_EQ(1, recorder.destroyed);
+    ASSERT_EQ(1, recorder.wakes);
+    ASSERT_EQ(1, recorder.pushes);
+    /* The old pose was published one step ago, but the rebuilt body was
+       initialized at (4, 7, 0) with its own explicit center offset. */
+    ASSERT_FLOAT_EQ(5.0f, recorder.push_at[0], 0.0f);
+    ASSERT_FLOAT_EQ(12.0f, recorder.push_at[1], 0.0f);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name)
 {
     engine_fixture_t f;
@@ -2853,6 +2911,7 @@ REGISTER_TEST(engine_physics, force_replaces_a_near_zero_direction_with_positive
 REGISTER_TEST(engine_physics, negative_time_factor_stops_simulation_time);
 REGISTER_TEST(engine_physics, physics_step_and_constant_force_use_the_stored_frame_times);
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
+REGISTER_TEST(engine_physics, a_recreated_body_does_not_inherit_the_previous_world_push_pose);
 REGISTER_TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active);
 REGISTER_TEST(engine_physics, hinge_create_replaces_the_constraint_using_the_current_referential);
 REGISTER_TEST(engine_physics, hinges_and_sliders_reject_invalid_axes);
