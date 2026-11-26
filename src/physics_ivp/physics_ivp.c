@@ -36,6 +36,7 @@
 #include <ivp/dynamics/ivp_object.h>
 #include <ivp/dynamics/ivp_phantom.h>
 #include <ivp/events/ivp_listener_collision.h>
+#include <ivp/events/ivp_listener_object.h>
 #include <ivp/geometry/ivp_compact_surface.h>
 #include <ivp/geometry/ivp_surman.h>
 #include <ivp/math/ivp_quat.h>
@@ -52,6 +53,7 @@ typedef struct ivp_body {
     ivp_object_t *object; /* NULL once its environment is gone */
     nmo_object_id_t entity;
     float world_scale[3];
+    struct ivp_body *previous_awake, *next_awake;
     ivp_surman_ball_t ball;
     ivp_compact_surface_t *compound_surface;
     ivp_surman_polygon_t compound_surman;
@@ -93,6 +95,8 @@ struct nmo_physics_ivp {
     size_t shape_count;
     ivp_body_t **bodies;
     size_t body_count;
+    ivp_listener_object_t object_listener;
+    ivp_body_t *last_awake;
     ivp_joint_t **joints;
     size_t joint_count;
     /* CKIpionManager::m_LiquidSurfaces: the liquids' surfaces, which their buoyancy reads */
@@ -123,6 +127,37 @@ static bool body_order_less(const void *a, const void *b)
     return first < second;
 }
 
+static void remove_awake_body(ivp_body_t *body)
+{
+    ivp_body_t *next = body->next_awake;
+    ivp_body_t *previous = body->previous_awake;
+    if (next != NULL) next->previous_awake = previous;
+    else if (body->owner->last_awake == body) body->owner->last_awake = previous;
+    if (previous != NULL) previous->next_awake = next;
+    body->previous_awake = body->next_awake = NULL;
+}
+
+/* CKIpionManager's movable list follows revival, including waking through
+ * contact. Maintain it without allocating from the simulation callbacks. */
+static void object_revived(ivp_listener_object_t *listener, ivp_event_object_t *event)
+{
+    (void)listener;
+    ivp_body_t *body = ivp_object_get_client_data(event->real_object);
+    if (body == NULL || ivp_object_is_unmoveable(event->real_object)) return;
+    nmo_physics_ivp_t *p = body->owner;
+    if (body->next_awake != NULL || p->last_awake == body) return;
+    body->previous_awake = p->last_awake;
+    if (p->last_awake != NULL) p->last_awake->next_awake = body;
+    p->last_awake = body;
+}
+
+static void object_left_simulation(ivp_listener_object_t *listener, ivp_event_object_t *event)
+{
+    (void)listener;
+    ivp_body_t *body = ivp_object_get_client_data(event->real_object);
+    if (body != NULL) remove_awake_body(body);
+}
+
 /* CKIpionManager::CreateEnvironment */
 static ivp_environment_t *environment(nmo_physics_ivp_t *p)
 {
@@ -134,6 +169,12 @@ static ivp_environment_t *environment(nmo_physics_ivp_t *p)
         if (p->env != NULL) {
             ivp_environment_set_client_data_compare(p->env, body_order_less);
             ivp_environment_set_gravity(p->env, &p->gravity);
+            p->object_listener = (ivp_listener_object_t){
+                .event_object_revived = object_revived,
+                .event_object_frozen = object_left_simulation,
+                .event_object_deleted = object_left_simulation,
+            };
+            ivp_environment_add_listener_object_global(p->env, &p->object_listener);
         }
     }
     return p->env;
@@ -431,6 +472,7 @@ static void destroy_object(void *user_data, void *handle)
         }
         ivp_environment_destroy_object(p->env, body->object);
     }
+    remove_awake_body(body);
     body->object = NULL;
     for (size_t i = 0; i < p->body_count; i++) {
         if (p->bodies[i] == body) {
@@ -827,6 +869,7 @@ static void drop_liquids(nmo_physics_ivp_t *p)
 /* The environment's objects and controllers gone (their handles stay, inert) */
 static void drop_environment(nmo_physics_ivp_t *p)
 {
+    while (p->last_awake != NULL) remove_awake_body(p->last_awake);
     for (size_t i = 0; i < p->joint_count; i++) {
         p->joints[i]->alive = false;
     }
@@ -866,7 +909,7 @@ static void delete_surfaces(void *user_data)
     p->shape_count = 0;
 }
 
-/* simulate_dtime, then each moving object's pose to its entity */
+/* simulate_dtime, then publish in reverse revival order. */
 static void simulate(void *user_data, nmo_engine_t *engine, float seconds)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
@@ -874,8 +917,7 @@ static void simulate(void *user_data, nmo_engine_t *engine, float seconds)
         return;
     }
     ivp_environment_simulate_dtime(p->env, seconds);
-    for (size_t i = p->body_count; i-- > 0;) {
-        ivp_body_t *body = p->bodies[i];
+    for (ivp_body_t *body = p->last_awake; body != NULL; body = body->previous_awake) {
         ivp_object_t *object = body->object;
         if (object == NULL || ivp_object_is_unmoveable(object) || ivp_object_is_frozen(object)) {
             continue;

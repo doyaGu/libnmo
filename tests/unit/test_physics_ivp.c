@@ -14,6 +14,7 @@
 #define GUID_BALL_JOINT NMO_GUID(0x5e624f0a, 0x35160450)
 #define GUID_FORCE NMO_GUID(0x56e20c57, 0x0b926068)
 #define GUID_IMPULSE NMO_GUID(0x0c7e39bb, 0x16db20d5)
+#define GUID_WAKE_UP NMO_GUID(0x38b851b5, 0x72ca74ac)
 #define GUID_BUOYANCY NMO_GUID(0x2c015f2b, 0x5b147512)
 #define GUID_RESET NMO_GUID(0x5714345e, 0x792262ae)
 #define GUID_COLL_DETECTION NMO_GUID(0x7435488d, 0x201d1188)
@@ -148,6 +149,53 @@ TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed)
     }
     ASSERT_TRUE(position(&f, crate, 0) > landed + 0.2f); /* 2 along X, against the friction */
     ASSERT_FLOAT_EQ(1.0f, position(&f, crate, 1), 0.05f);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
+TEST(physics_ivp, the_newly_awake_child_publishes_before_its_moving_parent)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const nmo_object_id_t parent = box(&f, "Parent", 0, 0, 0, 1, 1, 1);
+    const nmo_object_id_t child = box(&f, "Child", 10, 0, 0, 1, 1, 1);
+    ASSERT_TRUE(parent != 0 && child != 0);
+    nmo_3dentity_state_t *child_state = (nmo_3dentity_state_t *)fixture_state(&f, child);
+    child_state->parent = nmo_ref_from_id(parent);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    const nmo_object_id_t globals = fixture_block(&f, GUID_GLOBALS, "Zero gravity");
+    const nmo_object_id_t sleeping_child = physicalize(&f, child, false, "");
+    const nmo_object_id_t moving_parent = physicalize_after(&f, parent, false, "", 1);
+    const nmo_object_id_t impulse = fixture_block(&f, GUID_IMPULSE, "Move parent");
+    const nmo_object_id_t wake = fixture_block(&f, GUID_WAKE_UP, "Wake child");
+    ASSERT_TRUE(globals != 0 && sleeping_child != 0 && moving_parent != 0 && impulse != 0 && wake != 0);
+    fixture_input_value(&f, BLOCK_PIN(&f, globals, 0), (float[3]){0, 0, 0}, 3u * sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, sleeping_child, 5), 1);
+    fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)parent);
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), (float[3]){1, 0, 0}, 3u * sizeof(float));
+    fixture_link(&f, BLOCK_OUT(&f, moving_parent, 0), BLOCK_IN(&f, impulse, 0), 0);
+    fixture_input_int(&f, fixture_target(&f, wake), (int32_t)child);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, wake, 0), 2);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(parent, nmo_engine_entity_parent(f.engine, child));
+
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 100.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 100.0f));
+    const float parent_before = position(&f, parent, 0);
+    ASSERT_TRUE(parent_before > 0.01f);
+    ASSERT_FLOAT_EQ(10.0f + parent_before, position(&f, child, 0), 0.0001f);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 100.0f));
+    const float parent_delta = position(&f, parent, 0) - parent_before;
+    ASSERT_TRUE(parent_delta > 0.01f);
+    /* NeMo2 publishes the revived child at its simulated X=10, then
+       the parent's update carries it for the rest of that frame. */
+    ASSERT_FLOAT_EQ(10.0f + parent_delta, position(&f, child, 0), 0.0001f);
     nmo_physics_ivp_detach(physics);
     fixture_end(&f);
 }
@@ -707,6 +755,7 @@ TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp, a_crate_falls_onto_the_floor_and_is_pushed);
+REGISTER_TEST(physics_ivp, the_newly_awake_child_publishes_before_its_moving_parent);
 REGISTER_TEST(physics_ivp, a_light_crate_floats_in_a_buoyancy_pool);
 REGISTER_TEST(physics_ivp, a_reset_rebuilds_named_collision_shapes_from_new_geometry);
 REGISTER_TEST(physics_ivp, a_landing_is_heard_with_its_speed);

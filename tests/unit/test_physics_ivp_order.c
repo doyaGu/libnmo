@@ -55,10 +55,11 @@ static void order_free(void *ptr);
 static ivp_body_t pool[3];
 static int pool_order[3];
 static int pool_used;
+static bool use_body_pool;
 
 static void *order_calloc(size_t count, size_t size)
 {
-    if (count == 1u && size == sizeof(ivp_body_t) && pool_used < 3) {
+    if (use_body_pool && count == 1u && size == sizeof(ivp_body_t) && pool_used < 3) {
         ivp_body_t *body = &pool[pool_order[pool_used++]];
         memset(body, 0, sizeof(*body));
         return body;
@@ -150,6 +151,7 @@ static bool run_balls(bool second_below, float out[2][16])
     bool ok = floor != 0 && resting != 0 && rolling != 0 && f.engine != NULL &&
               nmo_physics_ivp_attach(f.engine, &p) == NMO_OK;
     void *handles[3] = {NULL, NULL, NULL};
+    use_body_pool = true;
     if (ok) {
         nmo_engine_physics_object_t desc = physical(floor);
         desc.shape = NMO_ENGINE_PHYSICS_POLYGON;
@@ -164,6 +166,7 @@ static bool run_balls(bool second_below, float out[2][16])
         ok = ok && create_object(p, &desc, &handles[2]) == NMO_OK;
         ok = ok && pool_used == 3 && (((char *)handles[2] < (char *)handles[1]) == second_below);
     }
+    use_body_pool = false;
     if (ok) {
         const float at[3] = {-3.0f, 1.0f, 0.3f}, impulse[3] = {6.0f, 0.0f, 0.0f};
         push(p, handles[2], at, impulse);
