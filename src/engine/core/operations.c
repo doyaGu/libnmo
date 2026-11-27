@@ -22,6 +22,8 @@
  */
 
 #include "../engine_internal.h"
+#include "../../type/scalar_words.h"
+#include "../../type/parameter_math.h"
 
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_object.h"
@@ -337,7 +339,7 @@ static nmo_status_t op_int_from_float(nmo_engine_t *engine, eng_param_t *src1, e
                                       eng_param_t *out)
 {
     (void)src2;
-    return write_u32(engine, out, (uint32_t)(int32_t)param_float(src1));
+    return write_u32(engine, out, trunc_low_word(param_float(src1)));
 }
 
 /* CKIntSetBool, CKBoolSetInt (the value is a whole int there) */
@@ -934,26 +936,45 @@ static nmo_status_t op_get_specular_power(nmo_engine_t *engine, eng_param_t *src
     return material != NULL ? write_floats(engine, out, &material->desc.power, 1) : NMO_OK;
 }
 
-/* CKFloatPerSecondFloat: the value per second of the last frame's delta */
-static nmo_status_t op_per_second_float(nmo_engine_t *engine, eng_param_t *src1,
-                                        eng_param_t *src2, eng_param_t *out)
+/* The timer scale is stored as FLOAT before the active input getter runs.
+ * VECTOR has its own registered factor and samples the whole input once. */
+static nmo_status_t per_second(nmo_engine_t *engine, eng_param_t *src, eng_param_t *out,
+                               bool vector, bool active)
 {
-    (void)src2;
-    const float value = param_float(src1) * (engine->delta * 0.001f);
-    return write_floats(engine, out, &value, 1u);
+    const float scale = nmo_param_scale(engine->delta, vector ? 0.0001f : 0.001f);
+    if (active) {
+        eng_param_update(engine, src);
+        if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    }
+    const size_t count = vector ? 3 : 1;
+    float result[3];
+    for (size_t i = 0; i < count; ++i)
+        result[i] = nmo_param_scale(param_component(src, i), scale);
+    return write_floats(engine, out, result, count);
 }
 
-/* CKVectorPerSecondVector: the plugin scales by a tenth of the delta in seconds */
-static nmo_status_t op_per_second_vector(nmo_engine_t *engine, eng_param_t *src1,
-                                         eng_param_t *src2, eng_param_t *out)
+static nmo_status_t op_per_second_float(nmo_engine_t *engine, eng_param_t *src,
+                                        eng_param_t *unused, eng_param_t *out)
 {
-    (void)src2;
-    const float scale = engine->delta * 0.0001f;
-    float v[3];
-    for (size_t i = 0; i < 3; i++) {
-        v[i] = param_component(src1, i) * scale;
-    }
-    return write_floats(engine, out, v, 3u);
+    (void)unused;
+    return per_second(engine, src, out, false, false);
+}
+
+static nmo_status_t op_per_second_vector(nmo_engine_t *engine, eng_param_t *src,
+                                         eng_param_t *unused, eng_param_t *out)
+{
+    (void)unused;
+    return per_second(engine, src, out, true, false);
+}
+
+bool eng_per_second_binding(eng_builtin_op_fn fn)
+{
+    return fn == op_per_second_float || fn == op_per_second_vector;
+}
+
+nmo_status_t eng_per_second_active(nmo_engine_t *engine, eng_builtin_op_fn fn, eng_param_t *src, eng_param_t *out)
+{
+    return per_second(engine, src, out, fn == op_per_second_vector, true);
 }
 
 /* The plugin's rand() scaled to [0, 1), from the engine's own sequence */
@@ -982,6 +1003,13 @@ static nmo_status_t op_random_int(nmo_engine_t *engine, eng_param_t *src1, eng_p
     }
     const int32_t value = low + (int32_t)eng_random_u15(engine) % range;
     return write_u32(engine, out, (uint32_t)value);
+}
+
+eng_scalar_reads_t eng_random_reads(eng_builtin_op_fn fn)
+{
+    if (fn == op_random_int) return ENG_READ_RANDOM_INT;
+    if (fn == op_random_float) return ENG_READ_RANDOM_FLOAT;
+    return ENG_READ_DEFAULT;
 }
 
 /* CKBoolRandom */

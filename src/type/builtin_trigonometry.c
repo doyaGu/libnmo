@@ -8,7 +8,10 @@
 
 #include "type/nmo_operations.h"
 #include "core/nmo_error.h"
+#include "builtin_operation_table.h"
+#include "parameter_math.h"
 #include <math.h>
+#include <string.h>
 
 /* ============================================================================
  * Float Trigonometry Operations
@@ -77,6 +80,37 @@ static nmo_status_t op_acos_float(
 
     *(float *)result_data = acosf(a);
     NMO_RETURN_OK();
+}
+
+/* The registry also serves direct libm calls. Only bound Behavior callbacks
+ * use the selected parameter math implementation. */
+#define DEFINE_BOUND_TRIG(name, op) \
+    static nmo_status_t name(const void *input, const nmo_type_descriptor_t *t1, \
+                             const void *unused, const nmo_type_descriptor_t *t2, \
+                             void *output, const nmo_type_descriptor_t *out_type, void *user_data) \
+    { \
+        (void)t1; (void)unused; (void)t2; (void)out_type; (void)user_data; \
+        float value; \
+        memcpy(&value, input, sizeof(value)); \
+        value = op(value); \
+        memcpy(output, &value, sizeof(value)); \
+        NMO_RETURN_OK(); \
+    }
+
+DEFINE_BOUND_TRIG(bound_sin_float, nmo_param_sin)
+DEFINE_BOUND_TRIG(bound_cos_float, nmo_param_cos)
+DEFINE_BOUND_TRIG(bound_tan_float, nmo_param_tan)
+DEFINE_BOUND_TRIG(bound_asin_float, nmo_param_asin)
+DEFINE_BOUND_TRIG(bound_acos_float, nmo_param_acos)
+#undef DEFINE_BOUND_TRIG
+
+nmo_operation_fn nmo_bound_trigonometry(nmo_operation_fn fn)
+{
+    if (fn == op_sin_float) return bound_sin_float;
+    if (fn == op_cos_float) return bound_cos_float;
+    if (fn == op_tan_float) return bound_tan_float;
+    if (fn == op_acos_float) return bound_acos_float;
+    return fn == op_asin_float ? bound_asin_float : fn;
 }
 
 static nmo_status_t op_atan_float(

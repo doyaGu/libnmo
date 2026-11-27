@@ -10,6 +10,7 @@
 #include "type/nmo_operations.h"
 #include "type/nmo_operation_system.h"
 #include "builtin_operation_table.h"
+#include "parameter_math.h"
 #include "core/nmo_error.h"
 #include "core/nmo_logger.h"
 #include <math.h>
@@ -257,7 +258,7 @@ static nmo_status_t op_add_float(
 
     const float a = *(const float *)p1_data;
     const float b = *(const float *)p2_data;
-    *(float *)result_data = a + b;
+    *(float *)result_data = nmo_param_add(a, b);
 
     NMO_RETURN_OK();
 }
@@ -269,7 +270,7 @@ static nmo_status_t op_subtract_float(
 
     const float a = *(const float *)p1_data;
     const float b = *(const float *)p2_data;
-    *(float *)result_data = a - b;
+    *(float *)result_data = nmo_param_subtract(a, b);
 
     NMO_RETURN_OK();
 }
@@ -281,7 +282,7 @@ static nmo_status_t op_multiply_float(
 
     const float a = *(const float *)p1_data;
     const float b = *(const float *)p2_data;
-    *(float *)result_data = a * b;
+    *(float *)result_data = nmo_param_multiply(a, b);
 
     NMO_RETURN_OK();
 }
@@ -299,7 +300,7 @@ static nmo_status_t op_divide_float(
                                 "Division by zero");
     }
 
-    *(float *)result_data = a / b;
+    *(float *)result_data = nmo_param_divide(a, b);
     NMO_RETURN_OK();
 }
 
@@ -325,9 +326,10 @@ static nmo_status_t op_negate_float(
 ) {
     (void)p1_type; (void)p2_data; (void)p2_type; (void)result_type; (void)user_data;
 
-    const float a = *(const float *)p1_data;
-    *(float *)result_data = -a;
-
+    float value;
+    memcpy(&value, p1_data, sizeof(value));
+    value = nmo_param_negate(value);
+    memcpy(result_data, &value, sizeof(value));
     NMO_RETURN_OK();
 }
 
@@ -336,9 +338,10 @@ static nmo_status_t op_abs_float(
 ) {
     (void)p1_type; (void)p2_data; (void)p2_type; (void)result_type; (void)user_data;
 
-    const float a = *(const float *)p1_data;
-    *(float *)result_data = fabsf(a);
-
+    float value;
+    memcpy(&value, p1_data, sizeof(value));
+    value = nmo_param_absolute(value);
+    memcpy(result_data, &value, sizeof(value));
     NMO_RETURN_OK();
 }
 
@@ -389,6 +392,23 @@ static nmo_status_t op_multiply_double(
     const double b = *(const double *)p2_data;
     *(double *)result_data = a * b;
     NMO_RETURN_OK();
+}
+
+bool nmo_builtin_samples_arithmetic(nmo_operation_fn fn)
+{
+    return fn == op_add_int || fn == op_subtract_int || fn == op_multiply_int ||
+           fn == op_add_float || fn == op_subtract_float || fn == op_multiply_float;
+}
+
+bool nmo_builtin_is_int_modulo(nmo_operation_fn fn)
+{
+    return fn == op_modulo_int;
+}
+
+bool nmo_builtin_is_scalar_division(nmo_operation_fn fn, bool *floating)
+{
+    *floating = fn == op_divide_float;
+    return *floating || fn == op_divide_int;
 }
 
 static nmo_status_t op_divide_double(

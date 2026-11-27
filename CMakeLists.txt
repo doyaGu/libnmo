@@ -37,6 +37,7 @@ option(NMO_BUILD_TESTS "Build unit tests" ON)
 option(NMO_BUILD_TOOLS "Build CLI tools" ON)
 option(NMO_BUILD_EXAMPLES "Build examples" OFF)
 option(NMO_BUILD_ENGINE "Build the Behavior engine and its dependent modules" ON)
+option(NMO_ENABLE_X87_EMULATION "Match historical CK2 parameter floating-point results" OFF)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
 option(NMO_BUILD_SHARED "Build shared library" OFF)
 option(NMO_MINGW_STATIC_RUNTIME "Link MinGW CLI executables with the static runtime" OFF)
@@ -281,8 +282,15 @@ set(NMO_OBJECT_SOURCES
     src/object/nmo_ref_enumerate.c
 )
 
+if(NMO_ENABLE_X87_EMULATION)
+    set(NMO_PARAMETER_MATH_SOURCE src/type/parameter_math_x87.c)
+else()
+    set(NMO_PARAMETER_MATH_SOURCE src/type/parameter_math_native.c)
+endif()
+
 # Type System sources
 set(NMO_TYPE_SOURCES
+    ${NMO_PARAMETER_MATH_SOURCE}
     src/type/object_ancestor_state.c
     src/type/interface_chunk_types.c
     src/type/type_registry.c

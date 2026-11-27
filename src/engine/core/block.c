@@ -328,25 +328,17 @@ uint64_t nmo_engine_block_reset_generation(const nmo_engine_block_t *block)
     return eng_block_node(block)->reset_generation;
 }
 
-/* xorshift64*: the next 64 mixed bits of the engine's random sequence */
-static uint64_t eng_random_bits(nmo_engine_t *engine)
+uint32_t eng_random_u15(nmo_engine_t *engine)
 {
-    uint64_t x = engine->random_state;
-    x ^= x >> 12;
-    x ^= x << 25;
-    x ^= x >> 27;
-    engine->random_state = x;
-    return x * 0x2545F4914F6CDD1Dull;
+    /* ParameterOperations.dll imports MSVCRT.rand. Share its sequence with
+     * block draws while keeping each engine's seed independent. */
+    engine->random_state = engine->random_state * 214013u + 2531011u;
+    return (engine->random_state >> 16) & 0x7fffu;
 }
 
 double nmo_engine_block_random(nmo_engine_block_t *block)
 {
-    return (double)(eng_random_bits(block->engine) >> 11) * (1.0 / 9007199254740992.0);
-}
-
-uint32_t eng_random_u15(nmo_engine_t *engine)
-{
-    return (uint32_t)(eng_random_bits(engine) >> 49);
+    return eng_random_u15(block->engine) / 32768.0;
 }
 
 /* ---- IOs ---- */

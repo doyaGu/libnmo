@@ -249,7 +249,7 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     if (!engine->iteration_budget_override) {
         engine->options.max_iterations = NMO_ENGINE_DEFAULT_MAX_ITERATIONS;
     }
-    engine->random_state = (uint64_t)engine->options.random_seed * 0x9E3779B97F4A7C15ull + 1u;
+    engine->random_state = engine->options.random_seed;
     /* CKTimeManager's constructor */
     engine->time_settings = (nmo_engine_time_settings_t){0x10u | 0x1u, 60.0f, 60.0f, 1.0f, 1.0f,
                                                          200.0f};

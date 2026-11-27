@@ -15,6 +15,9 @@
  */
 
 #include "../engine_internal.h"
+#include "../../type/builtin_operation_table.h"
+#include "../../type/scalar_words.h"
+#include "../../type/parameter_math.h"
 
 #include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"
@@ -95,12 +98,6 @@ static nmo_status_t write_floats(nmo_engine_t *engine, eng_param_t *out, const f
     return eng_param_write(engine, out, values, count * sizeof(float));
 }
 
-/* (int)(x) as the plugin's (__int64) cast of a float or double: toward zero */
-static int32_t to_int(double value)
-{
-    return (int32_t)(int64_t)value;
-}
-
 /* HandleDivByZeroFloat/Int: a zero divisor becomes one, said on the console */
 static void divide_by_zero(nmo_engine_t *engine, float *divisor)
 {
@@ -132,41 +129,43 @@ static nmo_status_t write_matrix(nmo_engine_t *engine, eng_param_t *out, const e
 
 static nmo_status_t op_atan2(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, (float)atan2(read_float(a), read_float(b)));
+    const float x = read_float(b);
+    const float y = read_float(a);
+    return write_float(e, o, nmo_param_atan2(y, x));
 }
 
 static nmo_status_t op_f_add_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, read_float(a) + (float)read_int(b));
+    return write_float(e, o, nmo_param_mixed_difference(read_float(a), -(double)read_int(b)));
 }
 
 static nmo_status_t op_f_sub_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, (float)(read_float(a) - (double)read_int(b)));
+    return write_float(e, o, nmo_param_mixed_difference(read_float(a), read_int(b)));
 }
 
 static nmo_status_t op_f_sub_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, (float)((double)read_int(a) - read_float(b)));
+    return write_float(e, o, nmo_param_mixed_difference(read_int(a), read_float(b)));
 }
 
 static nmo_status_t op_f_mul_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_float(e, o, (float)((double)read_int(b) * read_float(a)));
+    return write_float(e, o, nmo_param_mixed_product(read_int(b), read_float(a)));
 }
 
 static nmo_status_t op_f_div_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     int32_t divisor = read_int(b);
     divide_by_zero_int(e, &divisor);
-    return write_float(e, o, (float)(read_float(a) / (double)divisor));
+    return write_float(e, o, nmo_param_mixed_quotient(read_float(a), divisor));
 }
 
 static nmo_status_t op_f_div_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float divisor = read_float(b);
     divide_by_zero(e, &divisor);
-    return write_float(e, o, (float)((double)read_int(a) / divisor));
+    return write_float(e, o, nmo_param_mixed_quotient(read_int(a), divisor));
 }
 
 /* In a ParameterOperation each native GetReadDataPtr(TRUE) resolves its pin
@@ -201,9 +200,7 @@ nmo_status_t eng_mixed_extremum(nmo_engine_t *engine, eng_param_t *first, eng_pa
     if (!float_result) {
         float value;
         memcpy(&value, &word, sizeof(value));
-        /* The x87 conversion truncates to signed 64 bits and stores EAX.
-         * Its indefinite integer for an invalid conversion has zero low bits. */
-        word = value >= -0x1p63 && value < 0x1p63 ? (uint32_t)(int64_t)value : 0;
+        word = trunc_low_word(value);
     }
     return active ? eng_publish_word(engine, out, word) : eng_param_write(engine, out, &word, sizeof(word));
 }
@@ -220,37 +217,87 @@ static nmo_status_t op_f_min_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
 
 static nmo_status_t op_i_add_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    float sum = (float)read_int(a) + read_float(b);
-    return write_dword(e, o, to_int(sum));
+    const uint32_t sum = (uint32_t)read_int(a) + trunc_low_word(read_float(b));
+    return eng_param_write(e, o, &sum, sizeof(sum));
 }
 
 static nmo_status_t op_i_sub_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, to_int((double)read_int(a) - read_float(b)));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_difference(read_int(a), read_float(b))));
 }
 
 static nmo_status_t op_i_sub_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, to_int(read_float(a) - (double)read_int(b)));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_difference(read_float(a), read_int(b))));
 }
 
 static nmo_status_t op_i_mul_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, to_int((double)read_int(a) * read_float(b)));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_product(read_int(a), read_float(b))));
 }
 
 static nmo_status_t op_i_div_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     float divisor = read_float(b);
     divide_by_zero(e, &divisor);
-    return write_dword(e, o, to_int((double)read_int(a) / divisor));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_quotient(read_int(a), divisor)));
 }
 
 static nmo_status_t op_i_div_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     int32_t divisor = read_int(b);
     divide_by_zero_int(e, &divisor);
-    return write_dword(e, o, to_int(read_float(a) / (double)divisor));
+    return write_dword(e, o, (int32_t)trunc_low_word(nmo_param_mixed_quotient(read_float(a), divisor)));
+}
+
+nmo_status_t eng_eval_sampled(nmo_engine_t *e, const eng_op_lookup_t *binding, eng_scalar_reads_t order,
+                              eng_param_t *left_pin, eng_param_t *right_pin, eng_param_t *out)
+{
+    eng_scalar_word_t left, right;
+    if (order == ENG_READ_LEFT_RIGHT || order == ENG_READ_INT_MODULO || order == ENG_READ_RANDOM_FLOAT) {
+        if (!eng_demand_word(e, left_pin, &left) || !eng_demand_word(e, right_pin, &right))
+            return NMO_ERR_VALIDATION_FAILED;
+    } else {
+        if (!eng_demand_word(e, right_pin, &right)) return NMO_ERR_VALIDATION_FAILED;
+        if (order == ENG_READ_INT_DIVISOR) divide_by_zero_int(e, &right.integer);
+        if (order == ENG_READ_FLOAT_DIVISOR) divide_by_zero(e, &right.real);
+        if (!eng_demand_word(e, left_pin, &left)) return NMO_ERR_VALIDATION_FAILED;
+    }
+
+    if (order == ENG_READ_INT_MODULO) {
+        const int64_t remainder = right.integer ? (int64_t)left.integer % right.integer : 0;
+        const uint32_t word = (uint32_t)remainder + (remainder < 0 ? right.bits : 0);
+        return eng_publish_word(e, out, word);
+    }
+    if (order == ENG_READ_RANDOM_INT || order == ENG_READ_RANDOM_FLOAT) {
+        int32_t range = 0;
+        if (order == ENG_READ_RANDOM_INT) {
+            range = (int32_t)(right.bits - left.bits + 1u);
+            divide_by_zero_int(e, &range);
+        }
+        eng_scalar_word_t again, result;
+        if (!eng_demand_word(e, left_pin, &again)) return NMO_ERR_VALIDATION_FAILED;
+        const int32_t draw = (int32_t)eng_random_u15(e);
+        if (order == ENG_READ_RANDOM_INT) result.bits = again.bits + (uint32_t)(draw % range);
+        else {
+            const float unit = (float)draw * 3.0518499e-05f;
+            /* CK2's single-precision mode rounds the product before adding
+             * the first sample. Keep compilers from contracting it to FMA. */
+            volatile float offset = unit * (right.real - again.real);
+            result.real = left.real + offset;
+        }
+        return eng_publish_word(e, out, result.bits);
+    }
+    if (binding->builtin) {
+        eng_param_t a = {.data = (uint8_t *)&left, .size = sizeof(left)};
+        eng_param_t b = {.data = (uint8_t *)&right, .size = sizeof(right)};
+        return binding->builtin(e, &a, &b, out);
+    }
+    eng_scalar_word_t result;
+    const nmo_operation_desc_t *desc = &binding->cell->desc;
+    nmo_status_t status = desc->function(&left, left_pin->type_desc, &right, right_pin->type_desc,
+                                         &result, out->type_desc, desc->user_data);
+    return status == NMO_OK ? eng_publish_word(e, out, result.bits) : status;
 }
 
 static nmo_status_t op_i_max_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
@@ -286,11 +333,34 @@ static nmo_status_t op_i_xor(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
     return write_dword(e, o, read_int(a) ^ read_int(b));
 }
 
+/* Select a demand schedule by the actual bound function, including registry
+ * overrides. Each active getter can publish into the other operand. */
+eng_scalar_reads_t eng_scalar_reads(const eng_op_lookup_t *binding)
+{
+    if (binding->cell) {
+        const nmo_operation_fn fn = binding->cell->desc.function;
+        bool floating;
+        if (nmo_builtin_is_scalar_division(fn, &floating))
+            return floating ? ENG_READ_FLOAT_DIVISOR : ENG_READ_INT_DIVISOR;
+        if (nmo_builtin_is_int_modulo(fn)) return ENG_READ_INT_MODULO;
+        if (nmo_builtin_samples_arithmetic(fn)) return ENG_READ_LEFT_RIGHT;
+    }
+    const eng_builtin_op_fn fn = binding->builtin;
+    if (fn == op_f_div_fi || fn == op_i_div_fi) return ENG_READ_INT_DIVISOR;
+    if (fn == op_f_div_if || fn == op_i_div_if) return ENG_READ_FLOAT_DIVISOR;
+    if (fn == op_f_add_fi || fn == op_i_add_if || fn == op_f_mul_fi || fn == op_i_mul_if ||
+        fn == op_i_sub_if || fn == op_i_sub_fi || fn == op_f_sub_if || fn == op_f_sub_fi ||
+        fn == op_i_and || fn == op_i_or || fn == op_i_xor)
+        return ENG_READ_LEFT_RIGHT;
+    if (fn == op_atan2) return ENG_READ_RIGHT_LEFT;
+    return eng_random_reads(fn);
+}
+
 /* CKBoolNotBool: true without an operand */
 static nmo_status_t op_b_not(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     (void)b;
-    return write_dword(e, o, a != NULL && a->data != NULL ? read_int(a) == 0 : 1);
+    return write_dword(e, o, (uint8_t)read_int(a) == 0);
 }
 
 /* Each binary32 and signed INT operand is exactly representable in double. */

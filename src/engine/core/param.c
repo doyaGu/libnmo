@@ -32,6 +32,17 @@ void eng_param_update(nmo_engine_t *engine, eng_param_t *param)
     }
 }
 
+bool eng_demand_word(nmo_engine_t *engine, eng_param_t *pin, eng_scalar_word_t *sample)
+{
+    eng_param_t *source = eng_param_real_source(engine, pin);
+    eng_param_update(engine, source);
+    if (engine->failed) return false;
+    sample->bits = 0;
+    if (source && source->data)
+        memcpy(sample, source->data, source->size < sizeof(*sample) ? source->size : sizeof(*sample));
+    return true;
+}
+
 static void remap_object_value(nmo_engine_t *engine, eng_param_t *param,
                                nmo_object_id_t from, nmo_object_id_t to, nmo_class_id_t class_id)
 {
@@ -765,7 +776,15 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
         return NMO_ERR_INVALID_STATE; /* CKERR_NOTINITIALIZED */
     }
+    if (parameter_operation) {
+        const eng_scalar_reads_t order = eng_scalar_reads(&binding);
+        if (order != ENG_READ_DEFAULT)
+            return eng_eval_sampled(engine, &binding, order, binding.swap ? in2 : in1,
+                                    binding.swap ? in1 : in2, out);
+    }
     if (parameter_operation && binding.builtin != NULL) {
+        if (eng_per_second_binding(binding.builtin))
+            return eng_per_second_active(engine, binding.builtin, src1, out);
         bool float_result, minimum;
         if (eng_mixed_extremum_binding(binding.builtin, &float_result, &minimum)) {
             return eng_mixed_extremum(engine, binding.swap ? in2 : in1, binding.swap ? in1 : in2,
@@ -840,7 +859,8 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     const void *data2 = eng_operand_data(src2, t2, &zeros2);
     /* These stock scalar callbacks write a C bool. The bound parameter
      * operation publishes the result as a full CKBOOL. */
-    const nmo_operation_fn fn = cell->desc.function;
+    const nmo_operation_fn fn = parameter_operation && eng_is_none_type(in2)
+        ? nmo_bound_inverse(nmo_bound_trigonometry(cell->desc.function)) : cell->desc.function;
     const bool publish_ckbool = parameter_operation &&
         (fn == nmo_builtin_bool_not || fn == nmo_builtin_dword_equal || fn == nmo_builtin_dword_not_equal);
     bool bool_result = false;

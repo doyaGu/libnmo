@@ -21,6 +21,9 @@
 #include "core/nmo_color.h"
 #include "core/nmo_error.h"
 #include "core/nmo_math.h"
+#include "builtin_operation_table.h"
+#include "scalar_words.h"
+#include "parameter_math.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -77,7 +80,8 @@ MATH_OP(op_sqrt_float)
 {
     MATH_UNUSED();
     (void)p2_data;
-    write_float(result_data, sqrtf(read_float(p1_data)));
+    const float x = read_float(p1_data);
+    write_float(result_data, nmo_param_sqrt(x));
     NMO_RETURN_OK();
 }
 
@@ -95,7 +99,7 @@ MATH_OP(op_inverse_int_to_float)
 {
     MATH_UNUSED();
     (void)p2_data;
-    write_float(result_data, 1.0f / (float)read_int(p1_data));
+    write_float(result_data, (float)(1.0 / (double)read_int(p1_data)));
     NMO_RETURN_OK();
 }
 
@@ -113,21 +117,33 @@ MATH_OP(op_inverse_float_to_int)
     NMO_RETURN_OK();
 }
 
-/* CKFloatDegreToRadianFloat: the plugin's constant */
+MATH_OP(bound_inverse_float_to_int)
+{
+    MATH_UNUSED();
+    (void)p2_data;
+    const uint32_t word = trunc_low_word(1.0f / read_float(p1_data));
+    memcpy(result_data, &word, sizeof(word));
+    NMO_RETURN_OK();
+}
+
+nmo_operation_fn nmo_bound_inverse(nmo_operation_fn fn)
+{
+    return fn == op_inverse_float_to_int ? bound_inverse_float_to_int : fn;
+}
+
 MATH_OP(op_deg_to_rad)
 {
     MATH_UNUSED();
     (void)p2_data;
-    write_float(result_data, read_float(p1_data) * 0.017453292f);
+    write_float(result_data, nmo_param_scale(read_float(p1_data), 0x1.1df46ap-6f));
     NMO_RETURN_OK();
 }
 
-/* CKFloatRadianToDegreFloat: the plugin's constant */
 MATH_OP(op_rad_to_deg)
 {
     MATH_UNUSED();
     (void)p2_data;
-    write_float(result_data, read_float(p1_data) * 57.295776f);
+    write_float(result_data, nmo_param_scale(read_float(p1_data), 0x1.ca5dc0p+5f));
     NMO_RETURN_OK();
 }
 
