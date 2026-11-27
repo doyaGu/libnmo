@@ -4803,6 +4803,73 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
     nmo_session_close_with_context(ctx, session);
 }
 
+TEST(edit_plan, array_sizing_checks_counts_and_growth_before_allocation)
+{
+    const size_t width = sizeof(nmo_edit_op_t);
+    const size_t limit = SIZE_MAX / width;
+    size_t total;
+    ASSERT_TRUE(edit_array_count(0, 0, width, &total));
+    ASSERT_EQ(0u, total);
+    ASSERT_TRUE(edit_array_count(limit - 1u, 1u, width, &total));
+    ASSERT_EQ(limit, total);
+    ASSERT_TRUE(!edit_array_count(limit, 1u, width, &total));
+    ASSERT_TRUE(!edit_array_count(SIZE_MAX, 1u, width, &total));
+    ASSERT_EQ(limit, total);
+    ASSERT_EQ(8u, edit_array_growth(0u, 1u, width));
+    ASSERT_EQ(32u, edit_array_growth(8u, 17u, width));
+    ASSERT_EQ(limit, edit_array_growth(limit - 1u, limit, width));
+}
+
+TEST(edit_plan, append_and_clone_preserve_plan_on_size_rejection)
+{
+    nmo_edit_plan_t *plan = NULL;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_operation(plan, 42u));
+    nmo_edit_op_t *original = plan->ops;
+    size_t capacity = plan->capacity;
+    size_t limit = SIZE_MAX / sizeof(*original);
+
+    /* Supply only the boundary count. Rejection must precede any array access. */
+    plan->count = limit;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_edit_plan_add_remove_operation(plan, 43u));
+    ASSERT_EQ(limit, plan->count);
+    plan->count = limit + 1u;
+    nmo_edit_plan_t *clone = NULL;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_edit_plan_clone(plan, &clone));
+    ASSERT_NULL(clone);
+    ASSERT_EQ(limit + 1u, plan->count);
+    ASSERT_TRUE(original == plan->ops);
+    ASSERT_EQ(capacity, plan->capacity);
+    ASSERT_EQ(42u, original[0].primary_id);
+
+    plan->count = 1u;
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_operation(plan, 43u));
+    ASSERT_EQ(NMO_OK, nmo_edit_plan_clone(plan, &clone));
+    ASSERT_EQ(43u, clone->ops[1].primary_id);
+    nmo_edit_plan_destroy(clone);
+    nmo_edit_plan_destroy(plan);
+}
+
+TEST(edit_plan, report_rejects_unrepresentable_operation_indices)
+{
+    nmo_edit_report_t report;
+    ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
+    ASSERT_EQ(NMO_OK, nmo_edit_report_add_operation_handle(&report, 0, "first", 11u));
+    nmo_edit_operation_result_t *original = report.operations;
+    const size_t indices[] = {SIZE_MAX / sizeof(*original), SIZE_MAX};
+    for (size_t i = 0; i < sizeof(indices) / sizeof(indices[0]); ++i) {
+        ASSERT_EQ(NMO_ERR_NOMEM, nmo_edit_report_add_operation_handle(&report, indices[i],
+                                                                      "later", 22u));
+        ASSERT_TRUE(report.operations == original);
+        ASSERT_EQ(1u, report.operation_count);
+        ASSERT_EQ(1u, original->handle_count);
+        ASSERT_STR_EQ("first", original->handles[0].name);
+    }
+    ASSERT_EQ(NMO_OK, nmo_edit_report_add_operation_handle(&report, 1u, "later", 22u));
+    ASSERT_EQ(22u, report.operations[1].handles[0].id);
+    nmo_edit_report_dispose(&report);
+}
+
 static size_t merge_allocations_left;
 
 static void *merge_alloc_until_failure(size_t size)
@@ -5232,6 +5299,9 @@ REGISTER_TEST(edit_plan, executor_replace_bb_dry_run_rolls_back);
 REGISTER_TEST(edit_plan, executor_folds_closed_graph_in_transaction);
 REGISTER_TEST(edit_plan, executor_fold_dry_run_rolls_back);
 REGISTER_TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks);
+REGISTER_TEST(edit_plan, array_sizing_checks_counts_and_growth_before_allocation);
+REGISTER_TEST(edit_plan, append_and_clone_preserve_plan_on_size_rejection);
+REGISTER_TEST(edit_plan, report_rejects_unrepresentable_operation_indices);
 REGISTER_TEST(edit_plan, report_merge_is_atomic_at_each_allocation);
 REGISTER_TEST(edit_plan, report_merge_rejects_alias_and_unrepresentable_sizes);
 REGISTER_TEST(edit_plan, report_semantic_risk_merge_deduplicates);
