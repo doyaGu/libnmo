@@ -136,6 +136,7 @@ void eng_free_sounds(nmo_engine_t *engine)
     free_sound_instances(engine);
     free(engine->media.instances.data);
     free(engine->media.voices.data);
+    free(engine->media.voice_tones);
     for (size_t i = 0; i < engine->media.waves.count; i++) {
         free(engine->media.waves.data[i].name);
         free(engine->media.waves.data[i].data);
@@ -493,9 +494,29 @@ bool nmo_engine_sound_listener(const nmo_engine_t *engine, nmo_object_id_t *out_
     return true;
 }
 
+static nmo_engine_voice_t *append_voice(eng_media_t *media, bool include_tones, float tone)
+{
+    size_t index = media->voices.count;
+    if (include_tones && !eng_vec_reserve((void **)&media->voice_tones, &media->voice_tones_capacity,
+                                         index + 1u, sizeof(*media->voice_tones))) {
+        return NULL;
+    }
+    nmo_engine_voice_t *voice;
+    if (!ENG_VEC_PUSH(media->voices, voice)) return NULL;
+    if (include_tones) media->voice_tones[index] = tone;
+    return voice;
+}
+
 const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_count)
 {
+    return nmo_engine_voices_with_tones(engine, out_count, NULL);
+}
+
+const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, size_t *out_count,
+                                                      const float **out_tones)
+{
     *out_count = 0;
+    if (out_tones != NULL) *out_tones = NULL;
     if (engine == NULL) {
         return NULL;
     }
@@ -503,30 +524,26 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
     const float global_gain = eng_sound_listener_settings(engine)->global_gain;
     for (size_t i = 0; i < engine->media.sounds.count; i++) {
         const eng_sound_t *sound = &engine->media.sounds.data[i];
-        nmo_engine_voice_t *voice = NULL;
-        if (!sound->playing || sound->file == NULL || !ENG_VEC_PUSH(engine->media.voices, voice)) {
-            continue;
-        }
+        if (!sound->playing || sound->file == NULL) continue;
+        nmo_engine_voice_t *voice = append_voice(&engine->media, out_tones != NULL, sound->equalization);
+        if (voice == NULL) continue;
         *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = sound->file,
                                       .start = sound->starts, .position = sound->position,
                                       .gain = eng_sound_gain(sound), .pitch = sound->pitch,
-                                      .equalization = sound->equalization,
                                       .pan = sound->pan, .loop = sound->loop, .paused = sound->paused};
         eng_voice_place(engine, sound, voice, global_gain);
     }
     for (size_t i = 0; i < engine->media.instances.count; i++) {
         const eng_sound_instance_t *instance = &engine->media.instances.data[i];
-        nmo_engine_voice_t *voice = NULL;
-        if (instance->file == NULL || !ENG_VEC_PUSH(engine->media.voices, voice)) {
-            continue;
-        }
+        if (instance->file == NULL) continue;
+        nmo_engine_voice_t *voice = append_voice(&engine->media, out_tones != NULL, instance->equalization);
+        if (voice == NULL) continue;
         const eng_sound_placement_t *place = &instance->placement;
         /* Instance keys count apart from object IDs: from the top of the range down. */
         *voice = (nmo_engine_voice_t){
             .key = UINT32_MAX - instance->key, .sound = instance->sound, .file = instance->file,
             .position = instance->position, .gain = instance->gain * global_gain,
             .pitch = instance->pitch, .pan = instance->pan, .priority = instance->priority,
-            .equalization = instance->equalization,
             .paused = engine->media.instances_paused,
             .type = place->background ? CK_WAVESOUND_BACKGROUND : CK_WAVESOUND_POINT,
             .cone = {instance->cone[0], instance->cone[1], instance->cone[2]},
@@ -538,6 +555,7 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
         }
     }
     *out_count = engine->media.voices.count;
+    if (out_tones != NULL && *out_count != 0) *out_tones = engine->media.voice_tones;
     return engine->media.voices.data;
 }
 

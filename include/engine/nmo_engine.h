@@ -1028,7 +1028,6 @@ typedef struct nmo_engine_voice {
     float min_distance, max_distance;
     bool mute_after_max;
     float world_position[3], world_direction[3];
-    float equalization;   /* per-source Global Tone from Sound Manager Setup */
 } nmo_engine_voice_t;
 
 /**
@@ -1040,8 +1039,13 @@ typedef struct nmo_engine_voice {
 NMO_API bool nmo_engine_sound_listener(const nmo_engine_t *engine, nmo_object_id_t *out_listener,
                                        float *out_distance_factor, float *out_doppler_factor,
                                        float *out_global_gain);
-/** The voices to hear this frame, `*out_count` of them; valid until the next step. */
+/** The voices to hear this frame. The engine owns the array until the next voice query or step. */
 NMO_API const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_count);
+/** Also return each voice's Global Tone from Sound Manager Setup. When out_tones is
+ * supplied, (*out_tones)[i] belongs to voice i and has the same lifetime as the
+ * voices array. An empty result sets *out_tones to NULL. */
+NMO_API const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, size_t *out_count,
+                                                              const float **out_tones);
 /* ---- MIDI ---- */
 
 /**

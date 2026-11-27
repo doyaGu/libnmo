@@ -140,6 +140,8 @@ typedef struct eng_media {
     bool sound_provider_active;
     uint32_t instance_keys;
     ENG_VEC(nmo_engine_voice_t) voices;
+    float *voice_tones;  /* indexed by voices, allocated when requested */
+    size_t voice_tones_capacity;
     ENG_VEC(eng_texture_t) textures;
 } eng_media_t;
 
