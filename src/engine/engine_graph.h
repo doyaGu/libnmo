@@ -89,6 +89,9 @@ bool eng_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy);
 bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind,
                                 nmo_guid_t type, const char *name);
+bool eng_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, uint32_t count,
+                                 nmo_guid_t (*describe)(uint32_t, char *, size_t, const void *),
+                                 const void *data);
 bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
                                 nmo_guid_t type, const char *name);
 void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos);

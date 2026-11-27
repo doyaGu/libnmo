@@ -52,7 +52,7 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
     return true;
 }
 
-static void discard_staged_io(nmo_engine_t *engine, nmo_object_id_t id)
+static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
@@ -85,7 +85,7 @@ bool eng_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
         name_at(i, name, sizeof(name));
         nmo_object_id_t id = eng_create_runtime_object(engine, NMO_CID_BEHAVIORIO, name);
         if (id == 0) {
-            while (i != 0) discard_staged_io(engine, engine->ios.data[base + --i].id);
+            while (i != 0) discard_staged_object(engine, engine->ios.data[base + --i].id);
             engine->indexes.count = first;
             return false;
         }
@@ -228,6 +228,53 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     free(param->runtime_name);
     eng_param_release_data(param);
     *param = (eng_param_t){.source = -1, .owner_node = -1, .operation = -1};
+}
+
+bool eng_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, uint32_t count,
+                                 nmo_guid_t (*describe)(uint32_t, char *, size_t, const void *),
+                                 const void *data)
+{
+    nmo_engine_t *engine = block->engine;
+    eng_node_t *node = &engine->nodes.data[block->node];
+    if (prefix > node->pin_count) prefix = node->pin_count;
+    size_t base = engine->params.count;
+    if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
+        !eng_vec_reserve((void **)&engine->params.data, &engine->params.capacity,
+                         base + count, sizeof(*engine->params.data)) ||
+        !eng_map_reserve(&engine->param_map, count) ||
+        !eng_map_reserve(&engine->destroyed, (size_t)(node->pin_count - prefix) + count)) return false;
+    uint32_t first = eng_alloc_indexes(engine, (size_t)prefix + count);
+    if (first == UINT32_MAX) return false;
+    if (prefix != 0) {
+        memcpy(&engine->indexes.data[first], &engine->indexes.data[node->first_pin],
+               (size_t)prefix * sizeof(*engine->indexes.data));
+    }
+
+    /* Publish the new range only once every unbound input has been created. */
+    for (uint32_t i = 0; i < count; i++) {
+        char name[32];
+        nmo_guid_t type = describe(i, name, sizeof(name), data);
+        const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, type);
+        nmo_object_id_t id = desc != NULL ? eng_create_runtime_object(engine, NMO_CID_PARAMETERIN, name) : 0;
+        if (id == 0) {
+            while (i != 0) discard_staged_object(engine, engine->params.data[base + --i].id);
+            engine->indexes.count = first;
+            return false;
+        }
+        engine->params.data[base + i] = (eng_param_t){.id = id, .kind = ENG_PARAM_INPUT,
+            .type = type, .type_desc = desc, .source = -1, .owner_node = block->node, .operation = -1};
+        engine->indexes.data[first + prefix + i] = (int32_t)(base + i);
+    }
+    while (node->pin_count > prefix) {
+        eng_block_remove_parameter(block, ENG_PARAM_INPUT, node->pin_count - 1u);
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        (void)eng_map_put(&engine->param_map, engine->params.data[base + i].id, (int32_t)(base + i));
+    }
+    engine->params.count = base + count;
+    node->first_pin = first;
+    node->pin_count = prefix + count;
+    return true;
 }
 
 static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,

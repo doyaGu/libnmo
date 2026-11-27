@@ -19,6 +19,7 @@
 #include "physics_rt.h"
 
 #include "format/nmo_object.h"
+#include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
@@ -1566,6 +1567,58 @@ static const nmo_mesh_state_t *mesh_state(nmo_engine_t *engine, nmo_object_id_t 
  * make none ("Error: incorrect mesh"). Of the balls, the last radius
  * counts. Out1 or Out2 either way.
  */
+#define PHYSICALIZE_SURFACE_PIN 10
+#define PHYSICALIZE_SHAPE_PIN 11
+
+static nmo_guid_t physicalize_shape_pin(uint32_t pos, char *name, size_t size, const void *data)
+{
+    const uint32_t *counts = data;
+    if (pos < counts[0]) {
+        snprintf(name, size, "convex %u", (unsigned)(pos + 1u));
+        return CKPGUID_MESH;
+    }
+    pos -= counts[0];
+    if (pos / 2u < counts[1]) {
+        bool radius = (pos % 2u) != 0;
+        snprintf(name, size, "ball %s %u", radius ? "radius" : "position", (unsigned)(pos / 2u + 1u));
+        return radius ? CKPGUID_FLOAT : CKPGUID_VECTOR;
+    }
+    snprintf(name, size, "concave %u", (unsigned)(pos - 2u * counts[1] + 1u));
+    return CKPGUID_MESH;
+}
+
+static int cb_physicalize(blk_t *b, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_ATTACH) {
+        nmo_object_id_t owner = nmo_engine_block_owner(b);
+        if (owner == 0) return NMO_ENGINE_BR_OWNERERROR;
+        if (nmo_engine_object_class(b->engine, owner) != NMO_CID_3DOBJECT) return NMO_ENGINE_BR_OK;
+        eng_param_t *convex = input_source(b, PHYSICALIZE_SHAPE_PIN, false);
+        if (convex == NULL) return NMO_ENGINE_BR_OK;
+        const nmo_3dentity_state_t *entity = nmo_type_query_object_get_ancestor_state_by_guid(
+            b->engine->types, eng_find_object(b->engine, owner), CKPGUID_3DENTITY);
+        nmo_object_id_t mesh = entity != NULL ? eng_object_ref(b->engine, owner, &entity->current_mesh) : 0;
+        const char *name = mesh != 0 ? nmo_engine_object_name(b->engine, mesh) : NULL;
+        if (name == NULL) return NMO_ENGINE_BR_OK;
+        eng_param_write(b->engine, convex, &mesh, sizeof(mesh));
+        eng_param_t *surface = input_source(b, PHYSICALIZE_SURFACE_PIN, false);
+        if (surface != NULL) eng_param_write(b->engine, surface, name, strlen(name) + 1u);
+    } else if (message == NMO_ENGINE_MSG_SETTINGSEDITED) {
+        uint32_t counts[3];
+        for (int i = 0; i < 3; i++) {
+            int32_t value = get_local_int(b, i, i == 0 ? 1 : 0);
+            counts[i] = value > 0 ? (uint32_t)value : 0u;
+        }
+        uint64_t count = counts[0] + 2ull * counts[1] + counts[2];
+        if (count > INT32_MAX - PHYSICALIZE_SHAPE_PIN ||
+            !eng_block_replace_input_tail(b, PHYSICALIZE_SHAPE_PIN, (uint32_t)count,
+                                          physicalize_shape_pin, counts)) {
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
 static int bb_physicalize(blk_t *b)
 {
     nmo_engine_t *engine = b->engine;
@@ -1603,13 +1656,13 @@ static int bb_physicalize(blk_t *b)
     desc.automatic_mass_center = get_in_int(b, 7, 1) != 0;
     desc.linear_damping = get_in_float(b, 8, 0.1f);
     desc.rotation_damping = get_in_float(b, 9, 0.1f);
-    const char *surface = get_in_string(b, 10);
+    const char *surface = get_in_string(b, PHYSICALIZE_SURFACE_PIN);
     int32_t convex = get_local_int(b, 0, 1), balls = get_local_int(b, 1, 0),
             concave = get_local_int(b, 2, 0);
     convex = convex > 0 ? convex : 0;
     balls = balls > 0 ? balls : 0;
     concave = concave > 0 ? concave : 0;
-    if (11 + (int64_t)convex + 2 * (int64_t)balls + concave > INT32_MAX) {
+    if (PHYSICALIZE_SHAPE_PIN + (int64_t)convex + 2 * (int64_t)balls + concave > INT32_MAX) {
         return NMO_ENGINE_BR_GENERICERROR;
     }
     nmo_object_id_t *meshes =
@@ -1620,7 +1673,7 @@ static int bb_physicalize(blk_t *b)
         free(spheres);
         return NMO_ENGINE_BR_GENERICERROR;
     }
-    int pin = 11;
+    int pin = PHYSICALIZE_SHAPE_PIN;
     for (int32_t i = 0; i < convex; i++) {
         meshes[i] = nmo_engine_block_get_input_object(b, pin++);
     }
@@ -2239,7 +2292,7 @@ static int bb_physics_continuous_contact(blk_t *b)
 }
 
 static const nmo_engine_block_desc_t eng_physics_blocks[] = {
-    {NMO_GUID_INIT(0x7522370e, 0x37ec15ec), "Physicalize", bb_physicalize, NULL, NULL},
+    {NMO_GUID_INIT(0x7522370e, 0x37ec15ec), "Physicalize", bb_physicalize, cb_physicalize, NULL},
     {NMO_GUID_INIT(0x0c7e39bb, 0x16db20d5), "Physics Impulse", bb_physics_impulse,
      cb_physics_impulse, NULL},
     {NMO_GUID_INIT(0x38b851b5, 0x72ca74ac), "Physics WakeUp", bb_physics_wake_up, NULL, NULL},

@@ -1040,6 +1040,83 @@ TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name)
     fixture_end(&f);
 }
 
+TEST(engine_physics, physicalize_attach_initializes_the_new_owners_mesh)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t receiver = place(&f, "New owner", 0, 0, 0);
+    nmo_object_id_t mesh = fixture_create(&f, NMO_CID_MESH, "New owner's mesh");
+    nmo_3dentity_state_t *entity = fixture_state(&f, receiver);
+    ASSERT_TRUE(entity != NULL && mesh != 0);
+    entity->current_mesh = nmo_ref_from_id(mesh);
+    nmo_object_id_t block = fixture_block(&f, GUID_PHYSICALIZE, "Physicalize");
+    ASSERT_TRUE(block != 0);
+    nmo_object_id_t convex = BLOCK_PIN(&f, block, 11);
+    nmo_object_id_t surface = BLOCK_PIN(&f, block, 10);
+    fixture_input_int(&f, convex, 0);
+    const char original[] = "Old surface";
+    fixture_input_value(&f, surface, original, sizeof(original));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_TRUE(eng_attach_script(f.engine, f.script_id, receiver));
+    const void *data = NULL;
+    size_t size = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, convex, &data, &size, NULL));
+    ASSERT_EQ(sizeof(mesh), size);
+    ASSERT_EQ(mesh, *(const nmo_object_id_t *)data);
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, surface, &data, &size, NULL));
+    ASSERT_STR_EQ("New owner's mesh", (const char *)data);
+    fixture_end(&f);
+}
+
+TEST(engine_physics, editing_physicalize_recreates_the_shape_inputs)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_PHYSICALIZE, "Physicalize");
+    ASSERT_TRUE(block != 0);
+    const nmo_behavior_state_t *state = fixture_state(&f, block);
+    nmo_object_id_t previous = BLOCK_PIN(&f, block, 11);
+    nmo_object_id_t surface = BLOCK_PIN(&f, block, 10);
+    nmo_object_id_t settings[3];
+    for (size_t i = 0; i < 3; i++) settings[i] = nmo_behavior_ref_array_get_id(&state->local_parameters, i);
+    const char original[] = "Existing surface";
+    nmo_object_id_t source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, surface, &source));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, original, sizeof(original)));
+    const int32_t counts[] = {2, 1, 1};
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, settings[i], &counts[i], sizeof(counts[i])));
+    }
+    const char *names[] = {"convex 1", "convex 2", "ball position 1", "ball radius 1", "concave 1"};
+    nmo_object_id_t pins[5] = {0};
+    for (int edit = 0; edit < 2; edit++) {
+        int32_t result = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, block, &result));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, result);
+        ASSERT_EQ(0, nmo_engine_object_class(f.engine, previous));
+        for (size_t i = 0; i < 5; i++) {
+            ASSERT_EQ(0, nmo_engine_object_class(f.engine, pins[i]));
+            pins[i] = nmo_engine_object_named(f.engine, names[i], NMO_CID_PARAMETERIN);
+            ASSERT_TRUE(pins[i] != 0);
+            const void *value = NULL;
+            ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_engine_param_value(f.engine, pins[i], &value, NULL, NULL));
+        }
+    }
+    const int32_t negative = -1;
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, settings[i], &negative, sizeof(negative)));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_settings_edited(f.engine, block, NULL));
+    for (size_t i = 0; i < 5; i++) ASSERT_EQ(0, nmo_engine_object_class(f.engine, pins[i]));
+    const void *data = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, surface, &data, NULL, NULL));
+    ASSERT_STR_EQ("Existing surface", (const char *)data);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
 {
     for (int provider_rejects = 0; provider_rejects <= 1; provider_rejects++) {
@@ -2964,6 +3041,8 @@ REGISTER_TEST(engine_physics, physics_step_and_constant_force_use_the_stored_fra
 REGISTER_TEST(engine_physics, polygon_shapes_need_a_mesh_or_their_name);
 REGISTER_TEST(engine_physics, a_recreated_body_does_not_inherit_the_previous_world_push_pose);
 REGISTER_TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active);
+REGISTER_TEST(engine_physics, physicalize_attach_initializes_the_new_owners_mesh);
+REGISTER_TEST(engine_physics, editing_physicalize_recreates_the_shape_inputs);
 REGISTER_TEST(engine_physics, hinge_create_replaces_the_constraint_using_the_current_referential);
 REGISTER_TEST(engine_physics, hinges_and_sliders_reject_invalid_axes);
 REGISTER_TEST(engine_physics, rejected_constraints_can_be_retried);
