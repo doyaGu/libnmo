@@ -185,6 +185,16 @@ void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *de
     return NULL;
 }
 
+void *eng_active_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc)
+{
+    if (engine == NULL || desc == NULL) return NULL;
+    size_t index = nmo_guid_is_null(desc->guid) ? manager_index(engine, desc)
+                                                : active_guid(engine, desc->guid);
+    if (index == SIZE_MAX) return NULL;
+    const eng_manager_t *manager = &engine->managers.data[index];
+    return manager->active && manager->desc == desc ? manager->state : NULL;
+}
+
 bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6])
 {
     for (size_t i = 0; i < engine->managers.count; i++) {

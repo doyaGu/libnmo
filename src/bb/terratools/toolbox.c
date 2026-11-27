@@ -415,39 +415,49 @@ static int bb_push_button2(blk_t *b)
  * by the frame time (On/Reset and Off restart it, Pause and Play stop and
  * resume it), in Elapsed Time.
  */
+typedef struct tt_time {
+    float elapsed;
+    bool running;
+} tt_time_t;
+
+static const eng_manager_desc_t tt_time_manager = {
+    .name = "TT Time Manager",
+    .guid = NMO_GUID_INIT(0x60632e28, 0x7d3b3c7d),
+    .state_size = sizeof(tt_time_t),
+};
+
 static int bb_tt_timer(blk_t *b)
 {
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    tt_time_t *clock = eng_active_manager_state(b->engine, &tt_time_manager);
+    if (clock == NULL) return NMO_ENGINE_BR_OWNERERROR;
     if (IN_ACTIVE(b, 0)) {
-        eng_tt(engine)->timing = true;
-        eng_tt(engine)->time = 0.0f;
+        clock->running = true;
+        clock->elapsed = 0.0f;
         IN_OFF(b, 0);
         OUT_ON(b, 0);
     }
     if (IN_ACTIVE(b, 1)) {
-        eng_tt(engine)->timing = false;
+        clock->running = false;
         IN_OFF(b, 1);
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
     }
     if (IN_ACTIVE(b, 2)) {
-        eng_tt(engine)->timing = true;
+        clock->running = true;
         IN_OFF(b, 2);
         OUT_ON(b, 2);
         return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
     }
     if (IN_ACTIVE(b, 3)) {
-        eng_tt(engine)->timing = true;
-        eng_tt(engine)->time = 0.0f;
+        clock->running = true;
+        clock->elapsed = 0.0f;
         IN_OFF(b, 3);
         OUT_ON(b, 3);
         return NMO_ENGINE_BR_OK;
     }
     float delta = nmo_engine_block_delta_time(b);
-    float elapsed = eng_tt(engine)->time + delta;
-    if (eng_tt(engine)->timing) {
-        eng_tt(engine)->time += delta;
-    }
+    float elapsed = clock->elapsed + delta;
+    if (clock->running) clock->elapsed = elapsed;
     set_out(b, 0, &elapsed, sizeof(elapsed));
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
@@ -1188,7 +1198,8 @@ static int bb_get_time(blk_t *b)
         IN_OFF(b, 0);
         OUT_ON(b, 0);
     }
-    set_out_float(b, 0, eng_tt(b->engine)->time);
+    const tt_time_t *clock = eng_active_manager_state(b->engine, &tt_time_manager);
+    set_out_float(b, 0, clock != NULL ? clock->elapsed : 0.0f);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -5322,7 +5333,15 @@ nmo_status_t eng_register_tt_toolbox(nmo_engine_t *engine)
     if (status != NMO_OK) {
         return status;
     }
-    eng_tt(engine)->timing = true;
+    if (eng_manager_state(engine, &tt_time_manager) == NULL) {
+        void *state = NULL;
+        status = eng_add_manager(engine, &tt_time_manager, &state);
+        if (status != NMO_OK && status != NMO_ERR_ALREADY_EXISTS) return status;
+        /* NeMo2 initializes the clock at construction. Its activation hooks
+         * leave the time and pause state alone. */
+        tt_time_t *clock = state;
+        clock->running = true;
+    }
     status = eng_add_manager(engine, &toolbox_render, NULL);
     if (status != NMO_OK) {
         return status;

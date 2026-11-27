@@ -33,6 +33,7 @@
 #define GUID_LIST_DRIVER NMO_GUID(0x62d00456, 0x30eb4245)
 #define GUID_LIST_SCREEN_MODES NMO_GUID(0x4e7a0194, 0x040328fd)
 #define GUID_TT_TIMER NMO_GUID(0x6ac67901, 0x7d2a6059)
+#define GUID_TT_GET_TIME NMO_GUID(0x3e715746, 0x45ce3b5a)
 #define GUID_SPLIT_STRING NMO_GUID(0x5ae74e2f, 0x799c49b5)
 #define GUID_LOAD_STRING NMO_GUID(0x391555d6, 0x42f2500e)
 #define GUID_LINEAR_VOLUME NMO_GUID(0x09b335b3, 0x12d17cdc)
@@ -667,6 +668,81 @@ TEST(engine_tt, timer_and_strings)
     const void *loaded = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, BLOCK_POUT(&f, load, 0), &loaded, NULL, NULL));
     ASSERT_STR_EQ("one\ntwo", (const char *)loaded);
+    fixture_end(&f);
+}
+
+typedef struct timer_observation {
+    nmo_object_id_t timer;
+    int result;
+} timer_observation_t;
+
+static void record_timer_result(const nmo_engine_event_t *event, void *user_data)
+{
+    timer_observation_t *observation = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_EXECUTE && event->behavior_id == observation->timer) {
+        observation->result = event->result;
+    }
+}
+
+TEST(engine_tt, inactive_time_manager_preserves_timer_and_get_time_writes_zero)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t timer = fixture_block(&f, GUID_TT_TIMER, "Timer");
+    nmo_object_id_t read = fixture_block(&f, GUID_TT_GET_TIME, "Get Time");
+    nmo_object_id_t timer_exit = fixture_block(&f, GUID_NOP, "Timer Exit");
+    nmo_object_id_t read_exit = fixture_block(&f, GUID_NOP, "Get Time Exit");
+    nmo_object_id_t elapsed = BLOCK_POUT(&f, timer, 0), time = BLOCK_POUT(&f, read, 0);
+    nmo_object_id_t inputs[4];
+    for (size_t i = 0; i < 4; i++) {
+        inputs[i] = BLOCK_IN(&f, timer, i);
+        fixture_link(&f, f.script_in, inputs[i], 0);
+        fixture_link(&f, BLOCK_OUT(&f, timer, i), BLOCK_IN(&f, timer_exit, 0), 0);
+    }
+    nmo_object_id_t read_input = BLOCK_IN(&f, read, 0);
+    fixture_link(&f, f.script_in, read_input, 0);
+    fixture_link(&f, BLOCK_OUT(&f, read, 0), BLOCK_IN(&f, read_exit, 0), 0);
+    fixture_commit(&f, NULL);
+    const eng_manager_desc_t *manager = NULL;
+    for (size_t i = 0; i < f.engine->managers.count; i++) {
+        const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+        if (nmo_guid_equals(desc->guid, NMO_GUID(0x60632e28, 0x7d3b3c7d))) manager = desc;
+    }
+    ASSERT_NOT_NULL(manager);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_block_t timer_block = {f.engine, eng_map_get(&f.engine->node_map, timer)};
+    nmo_engine_block_fn timer_fn = f.engine->nodes.data[timer_block.node].fn;
+    f.engine->delta = 31.0f;
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, timer_fn(&timer_block));
+    nmo_engine_block_activate_input(&timer_block, 1, true);
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, timer_fn(&timer_block));
+    nmo_engine_block_activate_output(&timer_block, 1, false);
+
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, manager, false));
+    const float sentinel = 73.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, elapsed, &sentinel, sizeof(sentinel)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, time, &sentinel, sizeof(sentinel)));
+    timer_observation_t observation = {.timer = timer, .result = NMO_ENGINE_BR_OK};
+    nmo_engine_set_trace(f.engine, record_timer_result, &observation);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(NMO_ENGINE_BR_OWNERERROR, observation.result);
+    for (size_t i = 0; i < 4; i++) ASSERT_TRUE(nmo_engine_io_is_active(f.engine, inputs[i]));
+    ASSERT_EQ(0u, runs(&f, timer_exit));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, read_input));
+    ASSERT_EQ(1u, runs(&f, read_exit));
+    float value;
+    read_value(&f, elapsed, &value, sizeof(value));
+    ASSERT_FLOAT_EQ(sentinel, value, 0.0f);
+    read_value(&f, time, &value, sizeof(value));
+    ASSERT_FLOAT_EQ(0.0f, value, 0.0f);
+
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, manager, true));
+    for (int i = 0; i < 4; i++) nmo_engine_block_activate_input(&timer_block, i, false);
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, timer_fn(&timer_block));
+    nmo_engine_block_t reader = {f.engine, eng_map_get(&f.engine->node_map, read)};
+    ASSERT_EQ(NMO_ENGINE_BR_OK, f.engine->nodes.data[reader.node].fn(&reader));
+    read_value(&f, time, &value, sizeof(value));
+    ASSERT_FLOAT_EQ(31.0f, value, 0.0f);
     fixture_end(&f);
 }
 
@@ -2761,6 +2837,7 @@ REGISTER_TEST(engine_tt, read_registry_reads_what_the_host_set);
 REGISTER_TEST(engine_tt, drivers_and_screen_modes_fill_their_arrays);
 REGISTER_TEST(engine_tt, a_host_screen_mode_sizes_the_render_context);
 REGISTER_TEST(engine_tt, timer_and_strings);
+REGISTER_TEST(engine_tt, inactive_time_manager_preserves_timer_and_get_time_writes_zero);
 REGISTER_TEST(engine_tt, linear_volume_maps_the_volume);
 REGISTER_TEST(engine_tt, preload_textures_counts_each_texture_once);
 REGISTER_TEST(engine_tt, convert_pixel_uses_the_screen_mode);

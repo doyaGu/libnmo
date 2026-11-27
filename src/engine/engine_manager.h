@@ -96,6 +96,8 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
 nmo_status_t eng_set_manager_active(nmo_engine_t *engine, const eng_manager_desc_t *desc, bool active);
 /* The state of the manager added with `desc`; NULL when it was not added */
 void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc);
+/* State of this descriptor only while it is the active provider. */
+void *eng_active_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc);
 
 /* core/manager.c: the hooks, for the core */
 void eng_managers_pre_process(nmo_engine_t *engine);

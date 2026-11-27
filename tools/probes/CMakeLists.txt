@@ -167,7 +167,8 @@ set(toolbox "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_Toolbox_RT")
 add_executable(behavior_toolbox_nemo2_probe behavior_toolbox_nemo2_probe.cpp
     "${toolbox}/Behaviors/WriteBack.cpp" "${toolbox}/Behaviors/ReplacePath.cpp"
     "${toolbox}/Behaviors/GetFullAngle.cpp" "${toolbox}/Behaviors/IsObjectActive.cpp"
-    "${toolbox}/Behaviors/OperationSystem.cpp" "${toolbox}/Behaviors/Timer.cpp")
+    "${toolbox}/Behaviors/OperationSystem.cpp" "${toolbox}/Behaviors/Timer.cpp"
+    "${toolbox}/Behaviors/GetTime.cpp" "${toolbox}/TimeManager.cpp")
 target_compile_features(behavior_toolbox_nemo2_probe PRIVATE cxx_std_17)
 target_compile_definitions(behavior_toolbox_nemo2_probe PRIVATE CK_LIB)
 target_include_directories(behavior_toolbox_nemo2_probe PRIVATE "${toolbox}")

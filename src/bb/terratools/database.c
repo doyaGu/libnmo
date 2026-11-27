@@ -383,7 +383,7 @@ static void tt_manager_destroy(nmo_engine_t *engine, void *state)
     free(tt->video_textures.slots);
 }
 
-/* The Terratools time, database and debug managers, and what TT Sky, TT Simple Shadow,
+/* The Terratools database and debug managers, and what TT Sky, TT Simple Shadow,
    TT_PreloadTextures and the particle systems keep */
 static const eng_manager_desc_t tt_manager = {
     .name = "TT Managers",

@@ -105,8 +105,6 @@ typedef struct eng_nemo_array {
 } eng_nemo_array_t;
 
 typedef struct eng_tt {
-    float time;   /* TT Time Manager: TT_Timer's time, and whether it runs */
-    bool timing;
     char *database_file; /* TT Database Manager: TT Set Database Properties */
     bool database_crypted;
     ENG_VEC(char *) database_arrays; /* the arrays it saves (DatabaseManager::Register) */

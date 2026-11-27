@@ -1,4 +1,4 @@
-/* Known-red pinned NeMo2 Toolbox CPU acceptances; no external files are written.
+/* NeMo2 Toolbox CPU acceptances.
  * Compile with absolute NMO_TEST_DATA_DIR, out of tree. */
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
@@ -19,7 +19,32 @@ TEST(toolbox,operation_system){engine_fixture_t f;fixture_begin(&f);nmo_object_i
 /* This acceptance is for the recorded macOS/Linux host domain; Windows is outside this case. */
 int expected=0;
 printf("OS id=%d expected=%d\n",actual,expected);fixture_end(&f);ASSERT_EQ(expected,actual);}
-TEST(toolbox,timer_manager_absent){engine_fixture_t f;fixture_begin(&f);nmo_object_id_t id=fixture_block(&f,TIMER,"Timer");ASSERT_TRUE(id);fixture_commit(&f,NULL);ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_ALL));nmo_engine_block_t b=block_handle(&f,id);int result=execute(&b);bool active=nmo_engine_block_is_input_active(&b,0);printf("no timer manager result=%d in=%d expected=OWNERERROR,1\n",result,active);fixture_end(&f);ASSERT_TRUE(result==NMO_ENGINE_BR_OWNERERROR&&active);}
+TEST(toolbox, timer_manager_absent)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t timer = fixture_block(&f, TIMER, "Timer");
+    ASSERT_TRUE(timer != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const eng_manager_desc_t *manager = NULL;
+    for (size_t i = 0; i < f.engine->managers.count; i++) {
+        const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+        if (nmo_guid_equals(desc->guid, NMO_GUID(0x60632e28, 0x7d3b3c7d))) manager = desc;
+    }
+    ASSERT_NOT_NULL(manager);
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, manager, false));
+    nmo_engine_block_t block = block_handle(&f, timer);
+    float value = 73.0f;
+    nmo_object_id_t elapsed = BLOCK_POUT(&f, timer, 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, elapsed, &value, sizeof(value)));
+    ASSERT_EQ(NMO_ENGINE_BR_OWNERERROR, execute(&block));
+    ASSERT_TRUE(nmo_engine_block_is_input_active(&block, 0));
+    for (int i = 0; i < 4; i++) ASSERT_FALSE(nmo_engine_block_is_output_active(&block, i));
+    read_value(&f, elapsed, &value, sizeof(value));
+    ASSERT_FLOAT_EQ(73.0f, value, 0.0f);
+    fixture_end(&f);
+}
 TEST_MAIN_BEGIN()
 REGISTER_TEST(toolbox,write_back_vector);REGISTER_TEST(toolbox,replace_matching_path);REGISTER_TEST(toolbox,full_angle_large_finite);REGISTER_TEST(toolbox,is_object_active_null);REGISTER_TEST(toolbox,operation_system);REGISTER_TEST(toolbox,timer_manager_absent);
 TEST_MAIN_END()
