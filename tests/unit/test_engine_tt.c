@@ -2966,17 +2966,26 @@ TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames)
     nmo_object_id_t read = fixture_block(&f, GUID_READ_ARRAY, "Read");
     nmo_object_id_t write = fixture_block(&f, GUID_WRITE_ARRAY, "Write");
     nmo_object_id_t read_again = fixture_block(&f, GUID_READ_ARRAY, "Read Again");
+    nmo_object_id_t write_empty = fixture_block(&f, GUID_WRITE_ARRAY, "Write Empty");
+    nmo_object_id_t read_empty = fixture_block(&f, GUID_READ_ARRAY, "Read Empty");
     nmo_object_id_t uninstall = fixture_block(&f, GUID_UNINSTALL_ARRAY, "Uninstall");
     nmo_object_id_t read_none = fixture_block(&f, GUID_READ_ARRAY, "Read None");
     nmo_object_id_t write_none = fixture_block(&f, GUID_WRITE_ARRAY, "Write None");
     nmo_object_id_t done = fixture_block(&f, GUID_NOP, "Done");
-    const nmo_object_id_t blocks[] = {install, read, write, read_again, uninstall, read_none, write_none};
+    const nmo_object_id_t blocks[] = {install, read, write, read_again, write_empty,
+                                      read_empty, uninstall, read_none, write_none};
+    nmo_object_id_t cmo_sources[sizeof(blocks) / sizeof(*blocks)];
+    char cmo[130];
+    memset(cmo, 'x', sizeof(cmo) - 1);
+    cmo[sizeof(cmo) - 1] = '\0';
     /* one block a frame */
     fixture_link(&f, f.script_in, BLOCK_IN(&f, install, 0), 0);
     for (size_t i = 0; i < sizeof(blocks) / sizeof(*blocks); i++) {
         ASSERT_TRUE(blocks[i] != 0);
         fixture_input_int(&f, BLOCK_PIN(&f, blocks[i], 0), (int32_t)array);
-        input_text(&f, BLOCK_PIN(&f, blocks[i], 1), "level.cmo");
+        ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(
+                    f.tx, BLOCK_PIN(&f, blocks[i], 1), &cmo_sources[i]));
+        fixture_input_int(&f, BLOCK_PIN(&f, blocks[i], 2), 1);
         if (i > 0) {
             fixture_link(&f, BLOCK_OUT(&f, blocks[i - 1], 0), BLOCK_IN(&f, blocks[i], 0), 1);
         }
@@ -2989,12 +2998,20 @@ TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames)
                                                      NMO_GUID(0u, 0u)));
     ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, -1, NULL));
     set_int_cell_value(&f, array, 0, 5);
-    nmo_engine_cell_t text = {.type = CKARRAYTYPE_STRING, .text = "a"};
+    char long_text[560];
+    memset(long_text, 'a', sizeof(long_text) - 1);
+    long_text[sizeof(long_text) - 1] = '\0';
+    nmo_engine_cell_t text = {.type = CKARRAYTYPE_STRING, .text = long_text};
     ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 1, &text));
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* Install keeps 5, "a" */
+    for (size_t i = 0; i < sizeof(blocks) / sizeof(*blocks); ++i) {
+        cmo[124] = (char)('a' + i);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, cmo_sources[i], cmo, sizeof(cmo)));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, install));
+    ASSERT_EQ(1, nmo_engine_console_line_count(f.engine));
     set_int_cell_value(&f, array, 0, 9);
     text.text = "b";
     ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 1, &text));
@@ -3004,7 +3021,13 @@ TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames)
     ASSERT_EQ(5, cell_int(&f, array, 0, 0));
     nmo_engine_cell_t cell = {0};
     ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 1, &cell));
-    ASSERT_STR_EQ("a", cell.text);
+    ASSERT_NOT_NULL(cell.text);
+    ASSERT_EQ(511u, strlen(cell.text));
+    ASSERT_TRUE(memcmp(long_text, cell.text, 511) == 0);
+    nmo_engine_console_line_t message;
+    ASSERT_TRUE(nmo_engine_console_line(f.engine, 0, &message));
+    ASSERT_FALSE(message.beep);
+    ASSERT_EQ(127u, strlen(message.text));
     set_int_cell_value(&f, array, 0, 7);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* Write keeps 7 */
     ASSERT_EQ(1u, runs(&f, write));
@@ -3013,13 +3036,26 @@ TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* Read Again */
     ASSERT_EQ(1u, runs(&f, read_again));
     ASSERT_EQ(7, cell_int(&f, array, 0, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 1, &cell));
+    ASSERT_NOT_NULL(cell.text);
+    ASSERT_EQ(127u, strlen(cell.text));
+    text.text = "";
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 1, &text));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    text.text = "retained";
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 1, &text));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 1, &cell));
+    ASSERT_STR_EQ("retained", cell.text);
     set_int_cell_value(&f, array, 0, 0);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* Uninstall forgets it */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* so Read None changes nothing */
     ASSERT_EQ(1u, runs(&f, read_none));
+    ASSERT_EQ(0, nmo_engine_console_line_count(f.engine));
     ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, read_none, 0)));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* Write None still passes Out */
     ASSERT_EQ(1u, runs(&f, write_none));
+    ASSERT_EQ(0, nmo_engine_console_line_count(f.engine));
     ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, write_none, 0)));
     ASSERT_EQ(1u, runs(&f, done));
     ASSERT_EQ(0, cell_int(&f, array, 0, 0));

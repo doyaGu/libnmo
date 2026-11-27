@@ -112,7 +112,7 @@ typedef struct eng_nemo_element {
 
 /* CNemoArray: an array's first row kept across CMOs, by the CMO's name and the array's */
 typedef struct eng_nemo_array {
-    char *cmo, *name;
+    char cmo[125], name[125];
     ENG_VEC(eng_nemo_element_t) elements;
 } eng_nemo_array_t;
 

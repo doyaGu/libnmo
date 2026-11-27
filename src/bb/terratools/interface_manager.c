@@ -297,8 +297,6 @@ static void free_nemo_array(eng_nemo_array_t *nemo)
         free(nemo->elements.data[i].data);
     }
     free(nemo->elements.data);
-    free(nemo->cmo);
-    free(nemo->name);
 }
 
 void eng_free_tt_interface(nmo_engine_t *engine)
@@ -559,14 +557,14 @@ static int bb_is_rookie(blk_t *b)
 static eng_nemo_array_t *nemo_find(nmo_engine_t *engine, const char *cmo, nmo_object_id_t array)
 {
     eng_tt_t *tt = eng_tt(engine);
-    if (array == 0 || eng_find_array(engine, array) == NULL) {
+    if (cmo == NULL || array == 0 || eng_find_array(engine, array) == NULL) {
         return NULL;
     }
     const char *name = nmo_engine_object_name(engine, array);
     for (size_t i = 0; i < tt->nemo_arrays.count; i++) {
         eng_nemo_array_t *nemo = &tt->nemo_arrays.data[i];
-        if (strcmp(nemo->cmo, cmo != NULL ? cmo : "") == 0 &&
-            strcmp(nemo->name, name != NULL ? name : "") == 0) {
+        if (strncmp(nemo->cmo, cmo, sizeof(nemo->cmo) - 1) == 0 &&
+            strncmp(nemo->name, name != NULL ? name : "", sizeof(nemo->name) - 1) == 0) {
             return nemo;
         }
     }
@@ -574,12 +572,15 @@ static eng_nemo_array_t *nemo_find(nmo_engine_t *engine, const char *cmo, nmo_ob
 }
 
 /* An element takes a cell's value (CNemoElement::SetValue / SetString) */
-static bool nemo_set(eng_nemo_element_t *element, const nmo_engine_cell_t *cell)
+static bool nemo_set(eng_nemo_element_t *element, const nmo_engine_cell_t *cell, size_t text_capacity)
 {
     char *text = NULL;
     void *data = NULL;
     if (cell->type == CKARRAYTYPE_STRING) {
-        text = text_copy(cell->text);
+        const char *value = cell->text != NULL ? cell->text : "";
+        size_t length = strlen(value);
+        if (length >= text_capacity) length = text_capacity - 1;
+        text = eng_text_copy(value, length);
         if (text == NULL) {
             return false;
         }
@@ -598,12 +599,14 @@ static bool nemo_set(eng_nemo_element_t *element, const nmo_engine_cell_t *cell)
 }
 
 /* CNemoArray's constructor: the array's first row, one element a column (none without rows) */
-static void nemo_add(nmo_engine_t *engine, const char *cmo, nmo_object_id_t array)
+static bool nemo_add(nmo_engine_t *engine, const char *cmo, nmo_object_id_t array)
 {
     eng_tt_t *tt = eng_tt(engine);
     const char *name = nmo_engine_object_name(engine, array);
-    eng_nemo_array_t nemo = {text_copy(cmo), text_copy(name), {0}};
-    bool ok = nemo.cmo != NULL && nemo.name != NULL;
+    eng_nemo_array_t nemo = {0};
+    strncpy(nemo.cmo, cmo, sizeof(nemo.cmo) - 1);
+    if (name != NULL) strncpy(nemo.name, name, sizeof(nemo.name) - 1);
+    bool ok = true;
     int32_t columns = nmo_engine_array_row_count(engine, array) > 0
                           ? nmo_engine_array_column_count(engine, array) : 0;
     for (int32_t c = 0; ok && c < columns; c++) {
@@ -613,15 +616,16 @@ static void nemo_add(nmo_engine_t *engine, const char *cmo, nmo_object_id_t arra
              ENG_VEC_PUSH(nemo.elements, element);
         if (ok) {
             *element = (eng_nemo_element_t){0};
-            ok = nemo_set(element, &cell);
+            ok = nemo_set(element, &cell, 512);
         }
     }
     eng_nemo_array_t *slot = NULL;
     if (!ok || !ENG_VEC_PUSH(tt->nemo_arrays, slot)) {
         free_nemo_array(&nemo);
-        return;
+        return false;
     }
     *slot = nemo;
+    return true;
 }
 
 /* CNemoArray::Read: the kept values into the first row, column by column while the types agree,
@@ -641,6 +645,12 @@ static void nemo_read(nmo_engine_t *engine, const eng_nemo_array_t *nemo, nmo_ob
         if (element->type == type) {
             nmo_engine_cell_t cell = {type, element->value, element->text, element->data,
                                       element->size, element->parameter_type};
+            if (type == CKARRAYTYPE_STRING &&
+                (cell.text == NULL || cell.text[0] == '\0' ||
+                 (nmo_engine_array_key_column(engine, array) == c &&
+                  nmo_engine_array_find_row(engine, array, c, &cell, 1) >= 0))) {
+                continue;
+            }
             nmo_engine_array_set_cell(engine, array, 0, c, &cell);
         }
     }
@@ -662,25 +672,33 @@ static void nemo_write(nmo_engine_t *engine, eng_nemo_array_t *nemo, nmo_object_
         }
         nmo_engine_cell_t cell = {0};
         if (nmo_engine_array_get_cell(engine, array, 0, column, &cell) == NMO_OK) {
-            nemo_set(element, &cell);
+            nemo_set(element, &cell, 128);
         }
         column++;
     }
 }
 
-/*
- * TT Install Array / TT Uninstall Array: keep the array's first row for the
- * CMO when it is not kept yet / forget it. The "show message" box is not
- * shown. In goes off.
- */
+static void nemo_report(blk_t *b, nmo_object_id_t array, const char *cmo, const char *action,
+                         size_t capacity)
+{
+    if (get_in_int(b, 2, 0) != 0) {
+        char text[256];
+        const char *name = nmo_engine_object_name(b->engine, array);
+        snprintf(text, capacity, " '%s'  from file '%s' %s", name != NULL ? name : "", cmo, action);
+        eng_console(b->engine, text, false);
+    }
+}
+
+/* TT Install Array / TT Uninstall Array retain or forget the first row for this CMO. */
 static int bb_install_array(blk_t *b)
 {
     IN_OFF(b, 0);
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
     const char *cmo = input_string(b, 1);
-    if (array != 0 && eng_find_array(b->engine, array) != NULL &&
-        nemo_find(b->engine, cmo, array) == NULL) {
-        nemo_add(b->engine, cmo, array);
+    if (array == 0 || cmo == NULL || eng_find_array(b->engine, array) == NULL) {
+        eng_console(b->engine, "InstallArray: invalid array or cmo", true);
+    } else if (nemo_find(b->engine, cmo, array) == NULL && nemo_add(b->engine, cmo, array)) {
+        nemo_report(b, array, cmo, "installed to manager", 256);
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -690,13 +708,17 @@ static int bb_uninstall_array(blk_t *b)
 {
     IN_OFF(b, 0);
     eng_tt_t *tt = eng_tt(b->engine);
-    eng_nemo_array_t *nemo = nemo_find(b->engine, input_string(b, 1),
-                                       nmo_engine_block_get_input_object(b, 0));
-    if (nemo != NULL) {
+    nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
+    const char *cmo = input_string(b, 1);
+    eng_nemo_array_t *nemo = nemo_find(b->engine, cmo, array);
+    if (array == 0 || cmo == NULL || eng_find_array(b->engine, array) == NULL) {
+        eng_console(b->engine, "UninstallArray: invalid array or cmo", true);
+    } else if (nemo != NULL) {
         size_t index = (size_t)(nemo - tt->nemo_arrays.data);
         free_nemo_array(nemo);
         memmove(nemo, nemo + 1, (tt->nemo_arrays.count - index - 1) * sizeof(*nemo));
         tt->nemo_arrays.count--;
+        nemo_report(b, array, cmo, "uninstalled from manager", 256);
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -707,9 +729,13 @@ static int bb_read_array(blk_t *b)
 {
     IN_OFF(b, 0);
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
-    eng_nemo_array_t *nemo = nemo_find(b->engine, input_string(b, 1), array);
-    if (nemo != NULL) {
+    const char *cmo = input_string(b, 1);
+    eng_nemo_array_t *nemo = nemo_find(b->engine, cmo, array);
+    if (array == 0 || cmo == NULL || eng_find_array(b->engine, array) == NULL) {
+        eng_console(b->engine, "ReadArray: invalid array or cmo", true);
+    } else if (nemo != NULL) {
         nemo_read(b->engine, nemo, array);
+        nemo_report(b, array, cmo, "read from manager", 128);
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -719,9 +745,13 @@ static int bb_write_array(blk_t *b)
 {
     IN_OFF(b, 0);
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
-    eng_nemo_array_t *nemo = nemo_find(b->engine, input_string(b, 1), array);
-    if (nemo != NULL) {
+    const char *cmo = input_string(b, 1);
+    eng_nemo_array_t *nemo = nemo_find(b->engine, cmo, array);
+    if (array == 0 || cmo == NULL || eng_find_array(b->engine, array) == NULL) {
+        eng_console(b->engine, "WriteArray: invalid array or cmo", true);
+    } else if (nemo != NULL) {
         nemo_write(b->engine, nemo, array);
+        nemo_report(b, array, cmo, "written to manager", 256);
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
