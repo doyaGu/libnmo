@@ -7,6 +7,7 @@
 #include "../../type/builtin_operation_table.h"
 
 #include "type/nmo_object_guids.h"
+#include "type/nmo_operations.h"
 #include "type/nmo_type_guids.h"
 
 #include <stdlib.h>
@@ -681,6 +682,37 @@ static nmo_status_t eng_parameter_binary_bool(nmo_engine_t *engine, eng_param_t 
     return eng_publish_word(engine, out, value);
 }
 
+/* Only the stock bindings observed with disconnected inputs accept them.
+ * Other callbacks still require real sources, including aliases of these functions. */
+static nmo_status_t eng_missing_operand(nmo_engine_t *engine, const eng_op_lookup_t *binding,
+                                        eng_param_t *left, eng_param_t *right, eng_param_t *out)
+{
+    if (!binding->cell || !nmo_guid_equals(out->type, CKPGUID_BOOL)) return NMO_ERR_INVALID_STATE;
+    const nmo_operation_fn fn = binding->cell->desc.function;
+    const nmo_guid_t first = eng_type_guid(binding->t1), second = eng_type_guid(binding->t2);
+    if (nmo_guid_equals(first, CKPGUID_BOOL)) {
+        if (binding->t2 == NULL && fn == nmo_builtin_bool_not && nmo_guid_equals(binding->guid, NMO_OP_GUID_NOT))
+            return eng_publish_word(engine, out, 1);
+        if (nmo_guid_equals(second, CKPGUID_BOOL) &&
+            ((fn == nmo_builtin_bool_and && nmo_guid_equals(binding->guid, NMO_OP_GUID_AND)) ||
+             (fn == nmo_builtin_bool_or && nmo_guid_equals(binding->guid, NMO_OP_GUID_OR)) ||
+             (fn == nmo_builtin_bool_xor && nmo_guid_equals(binding->guid, NMO_OP_GUID_XOR)) ||
+             (fn == nmo_builtin_bool_equal && nmo_guid_equals(binding->guid, NMO_OP_GUID_EQUAL)) ||
+             (fn == nmo_builtin_bool_not_equal && nmo_guid_equals(binding->guid, NMO_OP_GUID_NOT_EQUAL))))
+            return eng_parameter_binary_bool(engine, left, right, out, fn);
+    }
+    if (nmo_guid_equals(first, CKPGUID_INT) && nmo_guid_equals(second, CKPGUID_INT) &&
+        ((fn == nmo_builtin_dword_equal && nmo_guid_equals(binding->guid, NMO_OP_GUID_EQUAL)) ||
+         (fn == nmo_builtin_dword_not_equal && nmo_guid_equals(binding->guid, NMO_OP_GUID_NOT_EQUAL)))) {
+        /* Evaluate the connected source for its effects. A missing pointer
+         * compares unequal to every live DWORD, including one holding zero. */
+        eng_param_update(engine, left ? left : right);
+        if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+        return eng_publish_word(engine, out, fn == nmo_builtin_dword_equal ? left == right : left != right);
+    }
+    return NMO_ERR_INVALID_STATE;
+}
+
 typedef union {
     int32_t integer;
     float real;
@@ -773,7 +805,7 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     eng_param_t *src2 = eng_is_none_type(in2) ? NULL : eng_param_real_source(engine, in2);
     if (parameter_operation &&
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
-        return NMO_ERR_INVALID_STATE; /* CKERR_NOTINITIALIZED */
+        return eng_missing_operand(engine, &binding, src1, src2, out);
     }
     const eng_scalar_reads_t order = eng_scalar_reads(&binding);
     if (order != ENG_READ_DEFAULT)
