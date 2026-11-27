@@ -149,6 +149,13 @@ typedef struct nmo_engine_physics_core_pose {
     double axes[3][3];       /* World direction of each core-space unit axis. */
 } nmo_engine_physics_core_pose_t;
 
+typedef struct nmo_engine_physics_impulse {
+    double world_direction[3]; /* Before the cutoff, normalization and scaling. */
+    float point[3];            /* Authored core point or transformed world point. */
+    float magnitude;           /* Includes frame-time scaling for Constant Force. */
+    bool point_in_core;
+} nmo_engine_physics_impulse_t;
+
 /** Optional provider capabilities. Initialize struct_size to sizeof this
  * structure. The original provider table has a fixed binary layout. */
 typedef struct nmo_engine_physics_provider_extensions {
@@ -176,6 +183,9 @@ typedef struct nmo_engine_physics_provider_extensions {
      * The engine uses the sample for this impulse only. Return false if a
      * current pose is unavailable. This callback is read-only. */
     bool (*read_core_pose)(void *user_data, void *object, nmo_engine_physics_core_pose_t *out);
+    /* Apply the complete impulse in the simulation's own arithmetic, after
+     * wake_up. This takes precedence over the point-query and push hooks. */
+    void (*apply_impulse)(void *user_data, void *object, const nmo_engine_physics_impulse_t *impulse);
 } nmo_engine_physics_provider_extensions_t;
 
 /** Optional paired hooks for providers that can close a world without reopening it.

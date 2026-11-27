@@ -588,6 +588,57 @@ TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale)
     fixture_end(&f);
 }
 
+static void move_referential_on_wake(void *user, void *handle)
+{
+    recorder_t *recorder = user;
+    rec_wake_up(user, handle);
+    const float pose[] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 4, 7, 0, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(recorder->engine, recorder->mover, pose, false));
+}
+
+TEST(engine_physics, impulse_samples_referentials_after_waking_the_body)
+{
+    for (int32_t two_points = 0; two_points < 2; two_points++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        const nmo_object_id_t body = place(&f, "Body", 0, 0, 0);
+        const nmo_object_id_t reference = place(&f, "Referential", 0, 0, 0);
+        ASSERT_TRUE(body != 0 && reference != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        const nmo_object_id_t create = block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0);
+        const nmo_object_id_t impulse = block_of(&f, GUID_IMPULSE, "Impulse", body, 0, 1);
+        ASSERT_TRUE(create != 0 && impulse != 0);
+        input_vector(&f, BLOCK_PIN(&f, impulse, 0), 1, 0, 0);
+        input_vector(&f, BLOCK_PIN(&f, impulse, 2), 3, 0, 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)reference);
+        fixture_input_int(&f, BLOCK_PIN(&f, impulse, 3), (int32_t)reference);
+        input_float(&f, BLOCK_PIN(&f, impulse, 4), 5);
+        const nmo_behavior_state_t *state = fixture_state(&f, impulse);
+        ASSERT_NOT_NULL(state);
+        const nmo_object_id_t mode = nmo_behavior_ref_array_get_id(&state->local_parameters, 0);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, mode, &two_points, sizeof(two_points)));
+
+        recorder_t recorder = {.engine = f.engine, .mover = reference};
+        const nmo_engine_physics_provider_t provider = {
+            .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+            .push = rec_push, .wake_up = move_referential_on_wake,
+        };
+        nmo_engine_set_physics_provider(f.engine, &provider);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1, recorder.wakes);
+        ASSERT_EQ(1, recorder.pushes);
+        ASSERT_FLOAT_EQ(4.0f, recorder.push_at[0], 0.0f);
+        ASSERT_FLOAT_EQ(8.0f, recorder.push_at[1], 0.0f);
+        ASSERT_FLOAT_EQ(0.0f, recorder.push[0], 0.0f);
+        ASSERT_FLOAT_EQ(5.0f, recorder.push[1], 0.0f);
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_physics, impulse_separates_world_points_from_known_core_points)
 {
     for (int mode = 0; mode < 3; mode++) {
@@ -2945,6 +2996,7 @@ REGISTER_TEST(engine_physics, pending_joints_follow_rebound_endpoints_when_a_bod
 REGISTER_TEST(engine_physics, dephysicalize_retires_installed_and_current_bindings);
 REGISTER_TEST(engine_physics, dephysicalize_ends_contacts_before_releasing_handles_and_activating_out2);
 REGISTER_TEST(engine_physics, impulse_core_projection_uses_rotation_without_entity_scale);
+REGISTER_TEST(engine_physics, impulse_samples_referentials_after_waking_the_body);
 REGISTER_TEST(engine_physics, impulse_separates_world_points_from_known_core_points);
 REGISTER_TEST(engine_physics, world_push_uses_only_fresh_provider_published_poses);
 REGISTER_TEST(engine_physics, impulse_settings_rename_pins_and_their_real_sources);

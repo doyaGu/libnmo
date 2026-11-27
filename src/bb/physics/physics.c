@@ -269,6 +269,11 @@ nmo_status_t nmo_engine_replace_physics_provider_ex(
         if (extensions->struct_size >= with_core_pose) {
             next_extensions.read_core_pose = extensions->read_core_pose;
         }
+        const size_t with_apply_impulse = offsetof(nmo_engine_physics_provider_extensions_t, apply_impulse) +
+                                          sizeof(extensions->apply_impulse);
+        if (extensions->struct_size >= with_apply_impulse) {
+            next_extensions.apply_impulse = extensions->apply_impulse;
+        }
     }
     nmo_engine_physics_world_lifecycle_t hooks = {0};
     if (provider != NULL && lifecycle != NULL && lifecycle->open_world != NULL &&
@@ -1505,7 +1510,7 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     if (provider != NULL && provider->simulate != NULL) {
         const eng_host_world_write_observer_t previous = engine->host_world_write_observer;
         if ((provider->push != NULL || physics->extensions.push_world_f64 != NULL) &&
-            physics->extensions.push_core == NULL) {
+            physics->extensions.push_core == NULL && physics->extensions.apply_impulse == NULL) {
             engine->host_world_write_observer = (eng_host_world_write_observer_t){
                 .write = remember_simulated_pose, .user = engine,
             };
@@ -1668,7 +1673,7 @@ static int bb_physicalize(blk_t *b)
     if (provider != NULL && provider->create_object != NULL) {
         const nmo_engine_physics_provider_extensions_t *ext = &physics_of(engine)->extensions;
         if (desc.start_frozen && ext->push_world_f64 != NULL && ext->push_core == NULL &&
-            known_core_center(object)) {
+            ext->apply_impulse == NULL && known_core_center(object)) {
             /* Physicalize samples the entity before any subsequent scene edits.
              * WakeUp only queues a revival before this frame's simulation. */
             remember_fallback_pose(object, &engine->entities.data[entity].world, engine->frame);
@@ -1984,7 +1989,6 @@ static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_pr
         bool resolved = false;
         float point[3];
         set3(point, *core_point);
-        physics->provider_callbacks++;
         if (ext->push_world_f64 != NULL && ext->core_point_to_world_f64 != NULL) {
             double reported[3] = {NAN, NAN, NAN};
             resolved = ext->core_point_to_world_f64(provider->user_data, handle, point, reported) &&
@@ -2002,7 +2006,6 @@ static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_pr
         if (!resolved && !engine->shutdown_requested && ext->read_core_pose != NULL) {
             core_pose_point_world(provider, ext, handle, point, at);
         }
-        physics->provider_callbacks--;
         if (engine->shutdown_requested) return;
     }
     if (ext->push_world_f64 != NULL) {
@@ -2013,48 +2016,35 @@ static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_pr
     }
 }
 
-/*
- * Physics Impulse: a push on the target at Position (in Referential's
- * space) along Direction (in Direction Ref's space; or toward the second
- * point, with "2 pos instead of dir"), of Impulse (per second with
- * "Constant Force"). With the target as Referential, the point and the
- * direction are the object's own. Nothing, not even Out, for a target
- * that is not a movable physical object.
- */
-static int bb_physics_impulse(blk_t *b)
+static void dispatch_impulse(nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+                              const eng_physics_object_t *object, const physics_push_inputs_t *inputs,
+                              bool two_points, float magnitude)
 {
-    nmo_engine_t *engine = b->engine;
-    nmo_object_id_t target = nmo_engine_block_target(b);
-    if (target == 0) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    bool two_points = get_local_int(b, 0, 0) != 0, constant = get_local_int(b, 1, 0) != 0;
-    const physics_push_inputs_t inputs = read_push_inputs(b);
-    double impulse = inputs.magnitude;
-    if (constant) {
-        impulse = (float)(impulse * physics_of(engine)->physics_delta);
-    }
-    int32_t index = profiled_physics_object(b, target);
-    eng_physics_t *physics = physics_of(engine);
-    if (index < 0 || physics->objects.data[index].desc.fixed) {
-        return NMO_ENGINE_BR_OK;
-    }
-    eng_vector_t pos = to_world(engine, inputs.referential, inputs.position);
-    double dir[3];
+    const nmo_object_id_t target = object->desc.entity;
+    const bool self = inputs->referential == target;
+    const nmo_engine_physics_provider_extensions_t *ext = &physics_of(engine)->extensions;
+    const eng_vector_t pos = to_world(engine, inputs->referential, inputs->position);
+    nmo_engine_physics_impulse_t request = {.magnitude = magnitude, .point_in_core = self};
+    set3(request.point, self ? inputs->position : pos);
+    double *dir = request.world_direction;
     if (two_points) {
-        eng_vector_t to = to_world(engine, inputs.direction_ref, inputs.direction);
+        eng_vector_t to = to_world(engine, inputs->direction_ref, inputs->direction);
         dir[0] = (double)to.x - pos.x;
         dir[1] = (double)to.y - pos.y;
         dir[2] = (double)to.z - pos.z;
     } else {
-        eng_vector_t v = inputs.direction;
-        int32_t ref = entity_of(engine, inputs.direction_ref);
+        eng_vector_t v = inputs->direction;
+        int32_t ref = entity_of(engine, inputs->direction_ref);
         if (ref >= 0) {
-            eng_entity_transform_vector(engine, ref, &v, &inputs.direction, -1, false);
+            eng_entity_transform_vector(engine, ref, &v, &inputs->direction, -1, false);
         }
         dir[0] = v.x;
         dir[1] = v.y;
         dir[2] = v.z;
+    }
+    if (ext->apply_impulse != NULL) {
+        ext->apply_impulse(provider->user_data, object->handle, &request);
+        return;
     }
     /* PhysicsImpulse tests quad_length against a float cutoff before normalizing. */
     const double squared = dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2];
@@ -2066,42 +2056,65 @@ static int bb_physics_impulse(blk_t *b)
         length = sqrt(squared);
     }
     for (int k = 0; k < 3; k++) {
-        dir[k] = dir[k] / length * impulse;
+        dir[k] = dir[k] / length * magnitude;
     }
     /* Keep the entity-transformed point above for two-point direction. The
      * application point itself is core-relative when Referential is the target. */
     float push[3] = {(float)dir[0], (float)dir[1], (float)dir[2]};
     double at[3] = {pos.x, pos.y, pos.z};
-    const nmo_engine_physics_provider_t *provider = provider_of(engine);
-    const eng_physics_object_t *object = &physics->objects.data[index];
-    const nmo_engine_physics_provider_extensions_t *extensions = &physics->extensions;
-    const bool self = inputs.referential == target;
-    if (self && extensions->push_core == NULL && known_core_center(object)) {
+    if (self && ext->push_core != NULL) {
+        eng_vector_t axes[3];
+        eng_entity_orientation(engine, entity_of(engine, target), &axes[2], &axes[1], &axes[0], -1);
+        float core_push[3];
+        for (int i = 0; i < 3; i++) {
+            core_push[i] = (float)(dir[0] * axes[i].x + dir[1] * axes[i].y + dir[2] * axes[i].z);
+        }
+        ext->push_core(provider->user_data, object->handle, request.point, core_push, push);
+        return;
+    }
+    if (self && known_core_center(object)) {
         int32_t entity = entity_of(engine, target);
         if (entity >= 0) {
             /* A creation pose or current publication outranks scene edits.
              * A missing publication after a step may hide movement. */
             const bool fresh = object->has_fallback_pose && object->fallback_pose_frame == engine->frame;
             const eng_matrix_t *pose = fresh ? &object->fallback_pose : &engine->entities.data[entity].world;
-            known_core_point_world(pose, inputs.position, object->desc.shift_mass_center, at);
+            known_core_point_world(pose, inputs->position, object->desc.shift_mass_center, at);
         }
     }
-    void *handle = object->handle;
-    if (provider != NULL && provider->wake_up != NULL) {
-        provider->wake_up(provider->user_data, handle); /* ensure_in_simulation */
-        if (engine->shutdown_requested) return NMO_ENGINE_BR_OK;
-    }
-    if (provider != NULL && self && extensions->push_core != NULL) {
-        eng_vector_t axes[3];
-        eng_entity_orientation(engine, entity_of(engine, target), &axes[2], &axes[1], &axes[0], -1);
-        float core_position[3], core_push[3];
-        set3(core_position, inputs.position);
-        for (int i = 0; i < 3; i++) {
-            core_push[i] = (float)(dir[0] * axes[i].x + dir[1] * axes[i].y + dir[2] * axes[i].z);
+    push_world_impulse(engine, provider, object->handle, self ? &inputs->position : NULL, at, push);
+}
+
+/*
+ * Physics Impulse reads its pins before looking up the target body and
+ * wakes it before sampling either referential's transform.
+ */
+static int bb_physics_impulse(blk_t *b)
+{
+    nmo_engine_t *engine = b->engine;
+    const nmo_object_id_t target = nmo_engine_block_target(b);
+    if (target == 0) return NMO_ENGINE_BR_OWNERERROR;
+    eng_physics_t *physics = physics_of(engine);
+    const bool two_points = get_local_int(b, 0, 0) != 0;
+    const bool constant = get_local_int(b, 1, 0) != 0;
+    const physics_push_inputs_t inputs = read_push_inputs(b);
+    const float magnitude = constant ? inputs.magnitude * physics->physics_delta : inputs.magnitude;
+    int32_t index = profiled_physics_object(b, target);
+    if (index < 0 || physics->objects.data[index].desc.fixed) return NMO_ENGINE_BR_OK;
+
+    const nmo_engine_physics_provider_t *provider = provider_of(engine);
+    if (provider != NULL) {
+        void *handle = physics->objects.data[index].handle;
+        physics->provider_callbacks++;
+        if (provider->wake_up != NULL) {
+            provider->wake_up(provider->user_data, handle);
+            index = live_physics_object(engine, target);
         }
-        extensions->push_core(provider->user_data, handle, core_position, core_push, push);
-    } else if (provider != NULL) {
-        push_world_impulse(engine, provider, handle, self ? &inputs.position : NULL, at, push);
+        if (!engine->shutdown_requested && physics->reset_requested == ENG_PHYSICS_WORLD_RESET_NONE &&
+            index >= 0 && physics->objects.data[index].handle == handle) {
+            dispatch_impulse(engine, provider, &physics->objects.data[index], &inputs, two_points, magnitude);
+        }
+        physics->provider_callbacks--;
         if (engine->shutdown_requested) return NMO_ENGINE_BR_OK;
     }
     IN_OFF(b, 0);

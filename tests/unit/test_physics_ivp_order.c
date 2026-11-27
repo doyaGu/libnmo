@@ -203,6 +203,67 @@ TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses
     }
 }
 
+typedef struct impulse_execution_trace {
+    const nmo_physics_ivp_t *adapter;
+    nmo_object_id_t impulse;
+    double omega;
+} impulse_execution_trace_t;
+
+static void trace_impulse_motion(const nmo_engine_event_t *event, void *user)
+{
+    impulse_execution_trace_t *trace = user;
+    if (event->kind != NMO_ENGINE_EVENT_EXECUTE || event->behavior_id != trace->impulse ||
+        trace->adapter->body_count != 1) return;
+    const ivp_core_t *core = ivp_object_get_core(trace->adapter->bodies[0]->object);
+    trace->omega = core->rot_speed.k[2] + core->rot_speed_change.k[2];
+}
+
+TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_impulse)
+{
+    if (sizeof(ivp_real_t) == sizeof(float)) TEST_SKIP("Double-precision IVP required");
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_object_id_t body = f.owner_id;
+    const nmo_object_id_t physicalize = fixture_block(&f, GUID_PHYSICALIZE, "Physicalize");
+    const nmo_object_id_t impulse = fixture_block(&f, GUID_IMPULSE, "Near-parallel impulse");
+    const nmo_object_id_t done = fixture_block(&f, GUID_NOP, "Done");
+    ASSERT_TRUE(physicalize != 0 && impulse != 0 && done != 0);
+    fixture_input_int(&f, fixture_target(&f, physicalize), (int32_t)body);
+    fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 5), 1);
+    fixture_input_int(&f, BLOCK_PIN(&f, physicalize, 7), 0);
+    fixture_input_int(&f, fixture_target(&f, impulse), (int32_t)body);
+    fixture_input_int(&f, BLOCK_PIN(&f, impulse, 1), (int32_t)body);
+    const float c = 0.866025403784f, s = 0.5f;
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 0), (float[3]){1, 0, 0}, 3u * sizeof(float));
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 2), (float[3]){c, s, 0}, 3u * sizeof(float));
+    fixture_input_value(&f, BLOCK_PIN(&f, impulse, 4), &(float){1000.0f}, sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, physicalize, 0), 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, impulse, 0), 1);
+    fixture_link(&f, BLOCK_OUT(&f, impulse, 0), BLOCK_IN(&f, done, 0), 0);
+    const nmo_behavior_state_t *state = fixture_state(&f, physicalize);
+    ASSERT_NOT_NULL(state);
+    const nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
+    fixture_commit(&f, NULL);
+    const float pose[] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const float edited[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 7, 0, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, pose, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0}, 3u * sizeof(float)));
+    nmo_physics_ivp_t *adapter = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &adapter));
+    impulse_execution_trace_t trace = {.adapter = adapter, .impulse = impulse, .omega = NAN};
+    nmo_engine_set_trace(f.engine, trace_impulse_motion, &trace);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 0.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, edited, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 0.0f));
+    ASSERT_EQ(1u, runs(&f, done));
+    ASSERT_TRUE(isfinite(trace.omega));
+    ASSERT_FLOAT_EQ(8.95268112799e-6, trace.omega, 0.0000001);
+    nmo_engine_set_trace(f.engine, NULL, NULL);
+    nmo_physics_ivp_detach(adapter);
+    fixture_end(&f);
+}
+
 typedef struct impulse_query_reply {
     bool success;
     double point[3];
@@ -766,6 +827,7 @@ TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_na
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses);
+REGISTER_TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_impulse);
 REGISTER_TEST(physics_ivp_order, queried_world_points_preserve_small_lever_arms_at_large_coordinates);
 REGISTER_TEST(physics_ivp_order, wide_world_queries_match_native_impulses_on_rotated_shifted_bodies);
 REGISTER_TEST(physics_ivp_order, failed_world_queries_fall_back_without_truncating_the_published_core_point);

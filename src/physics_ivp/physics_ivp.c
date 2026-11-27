@@ -651,25 +651,47 @@ static bool read_core_pose(void *user_data, void *object, nmo_engine_physics_cor
     return true;
 }
 
+static void push_core_impulse(ivp_body_t *body, const float point_core[3], const ivp_vec3r_t *world)
+{
+    ivp_core_t *core = ivp_object_get_core(body->object);
+    /* NeMo2 projects the double-precision impulse through the simulated
+     * object's rotation before storing either direction as a float. */
+    ivp_transform_r_t object_to_world;
+    ivp_object_get_m_world_f_object_AT(body->object, &object_to_world);
+    ivp_vec3r_t object_direction;
+    ivp_transform_inv_dir(&object_direction, &object_to_world, world);
+    const ivp_vec3f_t point = ivp_vec3f(point_core[0], point_core[1], point_core[2]);
+    const ivp_vec3f_t local = ivp_vec3f_from_r(&object_direction), rounded_world = ivp_vec3f_from_r(world);
+    ivp_core_async_push_core(core, &point, &local, &rounded_world);
+}
+
 static void push_core(void *user_data, void *object, const float position_core[3],
                       const float impulse_core[3], const float impulse_world[3])
 {
-    ivp_body_t *body = (ivp_body_t *)object;
     (void)user_data;
     (void)impulse_core;
+    ivp_body_t *body = object;
     if (body == NULL || body->object == NULL) return;
-    ivp_core_t *core = ivp_object_get_core(body->object);
-    /* The Behavior's entity matrix can diverge from the physical object's
-     * current rigid pose. NeMo2 projects through the latter at the push. */
-    ivp_transform_r_t object_to_world;
-    ivp_object_get_m_world_f_object_AT(body->object, &object_to_world);
-    ivp_vec3r_t world_direction = vec(impulse_world), object_direction;
-    ivp_transform_inv_dir(&object_direction, &object_to_world, &world_direction);
-    ivp_vec3f_t point = ivp_vec3f(position_core[0], position_core[1], position_core[2]);
-    ivp_vec3f_t local = ivp_vec3f((float)object_direction.k[0], (float)object_direction.k[1],
-                                 (float)object_direction.k[2]);
-    ivp_vec3f_t world = ivp_vec3f(impulse_world[0], impulse_world[1], impulse_world[2]);
-    ivp_core_async_push_core(core, &point, &local, &world);
+    const ivp_vec3r_t world = vec(impulse_world);
+    push_core_impulse(body, position_core, &world);
+}
+
+static void apply_impulse(void *user_data, void *object, const nmo_engine_physics_impulse_t *impulse)
+{
+    (void)user_data;
+    ivp_body_t *body = object;
+    if (body == NULL || body->object == NULL) return;
+    const double *dir = impulse->world_direction;
+    ivp_vec3r_t world = ivp_vec3r(dir[0], dir[1], dir[2]);
+    if (ivp_vec3r_dot(&world, &world) <= 0.0001f) world = ivp_vec3r(1, 0, 0);
+    else (void)ivp_vec3r_normalize(&world);
+    ivp_vec3r_scale(&world, &world, impulse->magnitude);
+    if (impulse->point_in_core) {
+        push_core_impulse(body, impulse->point, &world);
+    } else {
+        const ivp_vec3r_t point = vec(impulse->point);
+        ivp_object_async_push_ws(body->object, &point, &world);
+    }
 }
 
 static void wake_up(void *user_data, void *object)
@@ -984,6 +1006,7 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
     const nmo_engine_physics_provider_extensions_t extensions = {
         .struct_size = sizeof(extensions), .push_core = push_core,
         .read_core_pose = read_core_pose,
+        .apply_impulse = sizeof(ivp_real_t) == sizeof(double) ? apply_impulse : NULL,
     };
     nmo_status_t status = nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions);
     if (status != NMO_OK) {
