@@ -753,14 +753,15 @@ static nmo_status_t op_m_from_e(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
     return write_matrix(e, o, &m);
 }
 
-/* CKQuaternionSetMatrix: FromMatrix(non-unit), the identity when it fails */
+/* CKQuaternionSetMatrix: degenerate input propagates through row normalization. */
 static nmo_status_t op_q_from_m(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     (void)b;
     eng_matrix_t m;
     read_matrix(a, &m);
-    nmo_quaternion_t q = {0.0f, 0.0f, 0.0f, 1.0f};
-    eng_quaternion_from_matrix(&m, &q);
+    nmo_quaternion_t q;
+    if (!eng_quaternion_from_matrix(&m, &q))
+        q = (nmo_quaternion_t){NAN, NAN, NAN, NAN};
     return write_floats(e, o, &q.x, 4);
 }
 
@@ -800,12 +801,39 @@ static nmo_status_t op_e_from_q(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
     return write_floats(e, o, angles, 3);
 }
 
+static bool quaternion_needs_wide_products(const nmo_quaternion_t *q)
+{
+    const float components[] = {q->x, q->y, q->z, q->w};
+    for (size_t i = 0; i < 4; i++) {
+        float magnitude = fabsf(components[i]);
+        if (magnitude != 0.0f && !(magnitude >= 0x1p-60f && magnitude < 0x1p61f)) return true;
+    }
+    return false;
+}
+
+/* VxMath stores each ordinary quaternion product in binary32 before adding. */
+static float quaternion_sum(float a, float b, float c, float d, float e, float f,
+                            float g, float h)
+{
+    volatile float first = a * b, second = c * d, third = e * f, fourth = g * h;
+    return ((first + second) + third) + fourth;
+}
+
 /* Vx3DQuaternionMultiply */
 static nmo_status_t op_q_mul(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     nmo_quaternion_t l, r;
     read_dwords(a, &l, 4);
     read_dwords(b, &r, 4);
+    if (!quaternion_needs_wide_products(&l) && !quaternion_needs_wide_products(&r)) {
+        const float result[] = {
+            quaternion_sum(l.x, r.w, l.w, r.x, l.y, r.z, -l.z, r.y),
+            quaternion_sum(l.y, r.w, l.w, r.y, l.z, r.x, -l.x, r.z),
+            quaternion_sum(l.z, r.w, l.w, r.z, l.x, r.y, -l.y, r.x),
+            quaternion_sum(l.w, r.w, -l.x, r.x, -l.y, r.y, -l.z, r.z),
+        };
+        return write_floats(e, o, result, 4);
+    }
     const double x = l.x, y = l.y, z = l.z, w = l.w;
     const float q[4] = {
         (float)(x * r.w + w * r.x + y * r.z - z * r.y),
@@ -822,6 +850,15 @@ static nmo_status_t op_q_div(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
     nmo_quaternion_t p, q;
     read_dwords(a, &p, 4);
     read_dwords(b, &q, 4);
+    if (!quaternion_needs_wide_products(&p) && !quaternion_needs_wide_products(&q)) {
+        const float result[] = {
+            quaternion_sum(p.x, q.w, -p.w, q.x, -p.z, q.y, p.y, q.z),
+            quaternion_sum(p.y, q.w, -p.w, q.y, -p.x, q.z, p.z, q.x),
+            quaternion_sum(p.z, q.w, -p.w, q.z, -p.y, q.x, p.x, q.y),
+            quaternion_sum(p.z, q.z, p.y, q.y, p.x, q.x, p.w, q.w),
+        };
+        return write_floats(e, o, result, 4);
+    }
     const double x = p.x, y = p.y, z = p.z, w = p.w;
     const float r[4] = {
         (float)(q.w * x - q.x * w - z * q.y + y * q.z),

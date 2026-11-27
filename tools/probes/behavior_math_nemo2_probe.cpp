@@ -96,7 +96,8 @@ static void bb_samples(CKContext *c)
         CKBehavior b(c);
         VxQuaternion a(0.18257418f, 0.36514837f, 0.54772258f, 0.73029673f),
             q(-0.51639777f, 0.25819889f, 0.25819889f, 0.77459669f);
-        float t = (float)i * .131f - .1f;
+        volatile float scaled = (float)i * .131f;
+        float t = scaled - .1f;
         bind_input(c, &b, CKPGUID_QUATERNION, &a, 16);
         bind_input(c, &b, CKPGUID_QUATERNION, &q, 16);
         bind_input(c, &b, CKPGUID_PERCENTAGE, &t, 4);
@@ -160,19 +161,29 @@ int main()
     CK2dCurve def;
     curve_samples("curve_default", def);
     CK2dCurve mixed;
-    while (mixed.GetControlPointCount())
-        mixed.DeleteControlPoint(mixed.GetControlPoint(0));
+    CKStateChunk *saved = CreateCKStateChunk(CKCHNK_2DCURVE, nullptr);
+    if (saved == nullptr)
+        return 4;
+    saved->StartWrite();
+    saved->SetDataVersion(7);
+    saved->WriteIdentifier(0x100);
+    XSObjectArray points;
+    points.Resize(3);
+    points.Fill(0);
+    points.Save(saved, nullptr);
+    saved->WriteFloat(0.0f);
     const float xy[3][2] = {{0, 0}, {.4f, .9f}, {1, 1}};
-    for (auto &p : xy)
-        mixed.AddControlPoint(Vx2DVector(p[0], p[1]));
     for (int i = 0; i < 3; i++) {
-        auto *p = mixed.GetControlPoint(i);
-        p->UseTCB(FALSE);
-        p->SetInTangent(Vx2DVector(.3f, .7f));
-        p->SetOutTangent(Vx2DVector(.3f, -.5f));
-        p->SetLinear(i == 0);
+        saved->WriteDword(0x10000001u | (i == 0 ? 2u : 0u));
+        const float record[] = {xy[i][0], xy[i][1], 0, 0, 0, 0, 0, .3f, .7f, .3f, -.5f};
+        for (float value : record)
+            saved->WriteFloat(value);
     }
-    mixed.Update();
+    saved->CloseChunk();
+    const CKERROR loaded = mixed.Read(saved);
+    DeleteCKStateChunk(saved);
+    if (loaded != CK_OK)
+        return 4;
     curve_samples("curve_mixed", mixed);
     VxVector magnitude_sample(1.0e20f, 1.0e20f, 1.0e20f);
     float magnitude_result = Magnitude(magnitude_sample);

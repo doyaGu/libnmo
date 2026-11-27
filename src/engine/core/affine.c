@@ -356,6 +356,13 @@ bool eng_matrix_from_quaternion(eng_matrix_t *matrix, const nmo_quaternion_t *qu
     return true;
 }
 
+static float weighted_component(float a, double left, float b, double right)
+{
+    volatile double first = a * left;
+    volatile double second = b * right;
+    return (float)(first + second);
+}
+
 nmo_quaternion_t eng_quaternion_slerp(float step, nmo_quaternion_t a, nmo_quaternion_t b)
 {
     double t = step;
@@ -366,8 +373,10 @@ nmo_quaternion_t eng_quaternion_slerp(float step, nmo_quaternion_t a, nmo_quater
         double angle = acos(cosine), inverse = 1/sin(angle);
         left = sin((1-t)*angle)*inverse; right = sign*sin(t*angle)*inverse;
     }
-    return (nmo_quaternion_t){(float)(a.x*left+b.x*right),(float)(a.y*left+b.y*right),
-        (float)(a.z*left+b.z*right),(float)(a.w*left+b.w*right)};
+    return (nmo_quaternion_t){
+        weighted_component(a.x, left, b.x, right), weighted_component(a.y, left, b.y, right),
+        weighted_component(a.z, left, b.z, right), weighted_component(a.w, left, b.w, right),
+    };
 }
 
 /* Vx3DQuaternionSnuggle's scale permutation. Its returned quaternion is not

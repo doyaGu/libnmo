@@ -110,27 +110,10 @@ static int bb_interpolator_int(blk_t *b)
 /* Slerp (VxQuaternionDetail::Interpolate) */
 static void quaternion_slerp(double t, const float a[4], const float c[4], float r[4])
 {
-    double dot = (((double)a[2] * c[2] + (double)a[1] * c[1]) + (double)a[0] * c[0]) +
-                 (double)a[3] * c[3];
-    double sign = dot < 0.0 ? -1.0 : 1.0;
-    double cosine = dot < 0.0 ? -dot : dot;
-    if (t == 0.0) {
-        memcpy(r, a, 4 * sizeof(float));
-    } else if (t == 1.0) {
-        for (int i = 0; i < 4; i++) {
-            r[i] = (float)(sign * c[i]);
-        }
-    } else if (!(cosine < 0.99)) {
-        for (int i = 0; i < 4; i++) {
-            r[i] = (float)(a[i] + t * (sign * c[i] - a[i]));
-        }
-    } else {
-        double angle = acos(cosine), phase = t * angle, inverse_sine = 1.0 / sin(angle);
-        for (int i = 0; i < 4; i++) {
-            double tangent = (sign * c[i] - cosine * a[i]) * inverse_sine;
-            r[i] = (float)(a[i] * cos(phase) + tangent * sin(phase));
-        }
-    }
+    const nmo_quaternion_t first = {a[0], a[1], a[2], a[3]};
+    const nmo_quaternion_t second = {c[0], c[1], c[2], c[3]};
+    const nmo_quaternion_t result = eng_quaternion_slerp((float)t, first, second);
+    memcpy(r, &result, sizeof(result));
 }
 
 static int bb_interpolator_quaternion(blk_t *b)

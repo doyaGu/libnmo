@@ -126,7 +126,8 @@ static void bb_samples(void)
     float a[4] = {.18257418f, .36514837f, .54772258f, .73029673f},
           b[4] = {-.51639777f, .25819889f, .25819889f, .77459669f};
     for (int i = 0; i < 12; i++) {
-        float t = (float)i * .131f - .1f;
+        volatile float scaled = (float)i * .131f;
+        float t = scaled - .1f;
         char name[64];
         snprintf(name, sizeof(name), "bb_slerp_%d", i);
         run_bb(name, NMO_GUID(0x35503950, 0x2dde7a65), CKPGUID_QUATERNION, a, b, &t, 4);
@@ -188,7 +189,7 @@ int main(void)
     free(data);
     fixture_end(&f);
     eng_vector_t magnitude_sample = {1.0e20f, 1.0e20f, 1.0e20f};
-    float magnitude_result = eng_vector_magnitude(&magnitude_sample);
+    float magnitude_result = eng_vector_magnitude_rounded_square(&magnitude_sample);
     dump("free_magnitude_large", 0, &magnitude_result, 4);
     bb_samples();
     bb_read_order();

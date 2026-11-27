@@ -192,28 +192,30 @@ void eng_matrix_from_rotation(eng_matrix_t *result, const eng_vector_t *axis, fl
 void eng_matrix_from_euler(eng_matrix_t *result, float ax, float ay, float az)
 {
     float cx = 1.0f, sx = 0.0f, cy = 1.0f, sy = 0.0f, cz = 1.0f, sz = 0.0f;
-    if (fabsf(ax) > 1e-8f) {
+    if (!(fabsf(ax) <= 1e-8f)) {
         sx = (float)sin(ax);
         cx = (float)cos(ax);
     }
-    if (fabsf(ay) > 1e-8f) {
+    if (!(fabsf(ay) <= 1e-8f)) {
         sy = (float)sin(ay);
         cy = (float)cos(ay);
     }
-    if (fabsf(az) > 1e-8f) {
+    if (!(fabsf(az) <= 1e-8f)) {
         sz = (float)sin(az);
         cz = (float)cos(az);
     }
     const float cxcz = cx * cz, cxsz = cx * sz, sxcz = sx * cz, sxsz = sx * sz;
+    volatile float sxcz_sin_y = sxcz * sy, sxsz_sin_y = sxsz * sy;
+    volatile float cxcz_sin_y = cxcz * sy, cxsz_sin_y = cxsz * sy;
     eng_matrix_identity(result);
     result->m[0][0] = cz * cy;
     result->m[0][1] = sz * cy;
     result->m[0][2] = -sy;
-    result->m[1][0] = sxcz * sy - cxsz;
-    result->m[1][1] = sxsz * sy + cxcz;
+    result->m[1][0] = sxcz_sin_y - cxsz;
+    result->m[1][1] = sxsz_sin_y + cxcz;
     result->m[1][2] = sx * cy;
-    result->m[2][0] = cxcz * sy + sxsz;
-    result->m[2][1] = cxsz * sy - sxcz;
+    result->m[2][0] = cxcz_sin_y + sxsz;
+    result->m[2][1] = cxsz_sin_y - sxcz;
     result->m[2][2] = cx * cy;
 }
 

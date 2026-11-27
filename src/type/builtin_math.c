@@ -63,12 +63,18 @@ static void write_float(void *data, float value)
 /* VxVector::Normalize: a zero vector stays zero; the length is wide */
 static nmo_vector_t vector_normalized(nmo_vector_t v)
 {
+    volatile float x_squared = v.x * v.x, y_squared = v.y * v.y, z_squared = v.z * v.z;
+    const float stored_square = (x_squared + y_squared) + z_squared;
+    if (stored_square >= 0x1p-100f && stored_square <= 0x1p100f) {
+        const float length = sqrtf(stored_square);
+        return (nmo_vector_t){v.x / length, v.y / length, v.z / length};
+    }
     const double square = ((double)v.x * v.x + (double)v.y * v.y) + (double)v.z * v.z;
     if (square > 0.0) {
-        const double length = sqrt(square);
-        v.x = (float)(v.x / length);
-        v.y = (float)(v.y / length);
-        v.z = (float)(v.z / length);
+        const double inverse = 1.0 / sqrt(square);
+        v.x = (float)(v.x * inverse);
+        v.y = (float)(v.y * inverse);
+        v.z = (float)(v.z * inverse);
     }
     return v;
 }
@@ -268,10 +274,11 @@ MATH_OP(op_reflect_vector)
     memcpy(&normal, p2_data, sizeof(normal));
     const nmo_vector_t negated = {-incident.x, -incident.y, -incident.z};
     normal = vector_normalized(normal);
-    const float dot = normal.x * negated.x + normal.y * negated.y + normal.z * negated.z;
+    volatile float x = normal.x * negated.x, y = normal.y * negated.y, z = normal.z * negated.z;
+    const float dot = (x + y) + z;
     const float twice = dot + dot;
-    const nmo_vector_t result = {normal.x * twice - negated.x, normal.y * twice - negated.y,
-                                 normal.z * twice - negated.z};
+    volatile float rx = normal.x * twice, ry = normal.y * twice, rz = normal.z * twice;
+    const nmo_vector_t result = {rx - negated.x, ry - negated.y, rz - negated.z};
     memcpy(result_data, &result, sizeof(result));
     NMO_RETURN_OK();
 }

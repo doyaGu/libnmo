@@ -73,6 +73,11 @@ else()
     target_link_libraries(nmo_engine PUBLIC nmo)
     set(NMO_ENGINE_PC_LIBS "-lnmo_engine")
 endif()
+# Curve results are exposed directly to scripts. Preserve the individual
+# binary32 operations used by NeMo2's Hermite and length calculations.
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/core/curve.c"
+    TARGET_DIRECTORY nmo nmo_engine
+    PROPERTIES COMPILE_OPTIONS "$<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
 add_library(nmo::engine ALIAS nmo_engine)
 set_target_properties(nmo_engine PROPERTIES EXPORT_NAME engine)
 
