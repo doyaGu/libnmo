@@ -149,6 +149,35 @@ static void character_rotation_samples(CKContext *c) {
                     double(frame), double(pose.y), double(pose.w));
     }
 }
+
+static void character_tcb_samples(CKContext *c) {
+    auto *channel = static_cast<CKObjectAnimation *>(c->CreateObject(CKCID_OBJECTANIMATION));
+    require(channel != nullptr, "create TCB animation");
+    auto *position = channel->CreateController(CKANIMATION_TCBPOS_CONTROL);
+    auto *rotation = channel->CreateController(CKANIMATION_TCBROT_CONTROL);
+    require(position && rotation, "create TCB controllers");
+    VxVector positions[] = {{123.125f,-0.125f,8.625f}, {-17.25f,2.5f,0.125f}, {0.75f,1.125f,-16.25f}};
+    VxQuaternion rotations[] = {{0.0f,0.0f,0.0f,1.0f}, {-0.5f,-0.5f,-0.5f,-0.5f},
+                                {0.0f,0.70710678f,0.0f,0.70710678f}};
+    const float frames[] = {0.0f,2.75f,10.0f};
+    const float shape[][5] = {{0.15f,0.0f,0.0f,0.0f,0.65f}, {-0.2f,0.35f,-0.28f,0.75f,0.29f},
+                              {0.81f,0.0f,0.0f,0.4f,0.0f}};
+    for (int i = 0; i < 3; ++i) {
+        const float *s = shape[i];
+        CKTCBPositionKey p(frames[i], positions[i], s[0],s[1],s[2],s[3],s[4]);
+        CKTCBRotationKey q(frames[i], rotations[i], s[0],s[1],s[2],s[3],s[4]);
+        require(position->AddKey(&p) == i && rotation->AddKey(&q) == i, "add TCB keys");
+    }
+    for (float frame : {0.125f,1.25f,2.5f,2.75f,3.125f,6.625f,9.875f}) {
+        VxVector p;
+        VxQuaternion q;
+        require(channel->EvaluatePosition(frame, p) && channel->EvaluateRotation(frame, q),
+                "evaluate TCB controllers");
+        std::printf("character_tcb_frame frame=%a x=%a y=%a z=%a qx=%a qy=%a qz=%a qw=%a\n",
+                    double(frame),double(p.x),double(p.y),double(p.z),
+                    double(q.x),double(q.y),double(q.z),double(q.w));
+    }
+}
 static int nop(const CKBehaviorContext &ctx) {
     ++calls[ctx.Behavior->GetID()];
     ctx.Behavior->ActivateInput(0, FALSE);
@@ -2148,6 +2177,7 @@ int main(int argc, char **argv) {
         {"same_frame_character", same_frame_character},
         {"global_animation_pose", global_animation_pose},
         {"character_rotation_samples", character_rotation_samples},
+        {"character_tcb_samples", character_tcb_samples},
         {"runtime_save_callbacks", runtime_save_callbacks},
         {"attach_class", attach_class}, {"attach_priority", attach_priority},
         {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},

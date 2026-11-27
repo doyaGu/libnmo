@@ -1105,6 +1105,71 @@ TEST(engine_character, linear_body_rotation_matches_native_float_samples)
     fixture_end(&f);
 }
 
+TEST(engine_character, tcb_body_pose_matches_native_float_samples)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body, actor = character(&f,&body);
+    nmo_object_id_t animation = clip(&f,"TCB",actor,body,10,0,0);
+    nmo_keyedanimation_state_t *keyed = fixture_state(&f,animation);
+    nmo_object_id_t channel = nmo_ref_runtime_id(&keyed->animation_ids[0]);
+    nmo_objectanimation_state_t *part = fixture_state(&f,channel);
+    float position[][9] = {
+        {0,123.125f,-0.125f,8.625f, 0.15f,0,0,0,0.65f},
+        {2.75f,-17.25f,2.5f,0.125f, -0.2f,0.35f,-0.28f,0.75f,0.29f},
+        {10,0.75f,1.125f,-16.25f, 0.81f,0,0,0.4f,0},
+    };
+    float rotation[][10] = {
+        {0,0,0,0,1, 0.15f,0,0,0,0.65f},
+        {2.75f,-0.5f,-0.5f,-0.5f,-0.5f, -0.2f,0.35f,-0.28f,0.75f,0.29f},
+        {10,0,0.70710678f,0,0.70710678f, 0.81f,0,0,0.4f,0},
+    };
+    nmo_objanim_controller_t controllers[] = {
+        {0x347e4a01u,COUNT(position),sizeof(position),position},
+        {0x45b52a02u,COUNT(rotation),sizeof(rotation),rotation},
+    };
+    part->controllers = controllers;
+    part->controller_count = COUNT(controllers);
+    fixture_begin_edit(&f);
+    fixture_commit_bare(&f,NULL);
+    /* NeMo2 character_tcb_samples, including the interior key with opposite sign. */
+    const struct { float frame, position[3], rotation[4]; } samples[] = {
+        {0x1p-3f,{0x1.e96bap+6f,-0x1.bf1ebap-4f,0x1.1348e4p+3f},
+         {0x1.241fa6p-9f,0x1.26206p-9f,0x1.241fa6p-9f,0x1.fffa6cp-1f}},
+        {0x1.4p+0f,{0x1.5340c2p+5f,0x1.83343ap+0f,0x1.79112cp+2f},
+         {-0x1.7e64p-4f,0x1.260b72p-9f,-0x1.7e64p-4f,0x1.fb8448p-1f}},
+        {0x1.4p+1f,{-0x1.0f8c06p+4f,0x1.40cd36p+1f,0x1.56bf92p-2f},
+         {0x1.01e7e8p-1f,0x1.facfc6p-2f,0x1.01e7e8p-1f,0x1.fd8114p-2f}},
+        {0x1.6p+1f,{-0x1.14p+4f,0x1.4p+1f,0x1p-3f},
+         {0x1p-1f,0x1p-1f,0x1p-1f,0x1p-1f}},
+        {0x1.9p+1f,{-0x1.1e6ce8p+4f,0x1.40f262p+1f,0x1.48f92cp-8f},
+         {-0x1.ffc126p-2f,-0x1.01bf1cp-1f,-0x1.ffc126p-2f,-0x1.fcfa1ep-2f}},
+        {0x1.a8p+2f,{-0x1.eee33cp+3f,0x1.ca033ap+0f,-0x1.652fa8p+3f},
+         {-0x1.9e4308p-3f,-0x1.786c4ap-1f,-0x1.9e4306p-3f,-0x1.3aa3cp-1f}},
+        {0x1.3cp+3f,{0x1.7ee458p-1f,0x1.201062p+0f,-0x1.03f21ap+4f},
+         {-0x1.f9c2d6p-15f,-0x1.6a09eep-1f,-0x1.f9c2d6p-15f,-0x1.6a09ep-1f}},
+    };
+    size_t mismatches = 0;
+    for (size_t i = 0; i < COUNT(samples); ++i) {
+        eng_animation_pose_t pose = eng_animation_sample_pose(f.engine,channel,samples[i].frame);
+        ASSERT_EQ(ENG_ANIM_POSITION | ENG_ANIM_ROTATION,pose.present);
+        const float actual[] = {pose.position.x,pose.position.y,pose.position.z,
+                                pose.rotation.x,pose.rotation.y,pose.rotation.z,pose.rotation.w};
+        const float *expected = samples[i].position;
+        for (size_t j = 0; j < COUNT(actual); ++j) {
+            if (j == 3) expected = samples[i].rotation;
+            if (memcmp(expected,&actual[j],sizeof(float)) != 0) {
+                fprintf(stderr,"TCB frame %a component %zu: expected %a, got %a\n",
+                        (double)samples[i].frame,j,(double)*expected,(double)actual[j]);
+                ++mismatches;
+            }
+            ++expected;
+        }
+    }
+    fixture_end(&f);
+    ASSERT_EQ(0u,mismatches);
+}
+
 TEST(engine_character, loaded_character_controls_remap_parameters_and_execute_all_animation_formats)
 {
     const nmo_objectanimation_format_t formats[] = {CKOBJANIM_FORMAT_CONTROLLERS,
@@ -2016,6 +2081,7 @@ REGISTER_TEST(engine_character, bodypart_frame_bypasses_exclusion_uses_child_dur
 REGISTER_TEST(engine_character, forced_bodypart_frames_keep_secondary_exclusivity_and_zero_length_channels_unchanged);
 REGISTER_TEST(engine_character, global_playback_takes_over_automatic_characters_without_stopping_their_scripts);
 REGISTER_TEST(engine_character, linear_body_rotation_matches_native_float_samples);
+REGISTER_TEST(engine_character, tcb_body_pose_matches_native_float_samples);
 REGISTER_TEST(engine_character, loaded_character_controls_remap_parameters_and_execute_all_animation_formats);
 REGISTER_TEST(engine_character, runtime_playback_settings_drive_clocks_interrupts_and_copies_without_editing_sources);
 REGISTER_TEST(engine_character, automatic_processing_can_resume_and_register_a_late_scriptless_character);

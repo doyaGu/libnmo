@@ -137,7 +137,7 @@ static void anim_linear_vector(const nmo_objanim_controller_t *c, float time, en
 /* VxQuaternionInterpolate: slerp on the shorter arc, linear when the two are within acos 0.99 */
 static anim_quat_t anim_slerp(double t, anim_quat_t a, anim_quat_t b)
 {
-    double dot = (double)a.x * b.x + (double)a.y * b.y + (double)a.z * b.z + (double)a.w * b.w;
+    double dot = ((double)a.z * b.z + (double)a.y * b.y) + (double)a.x * b.x + (double)a.w * b.w;
     double sign = dot < 0.0 ? -1.0 : 1.0, cosine = dot < 0.0 ? -dot : dot;
     double wa = 1.0 - t, wb = sign * t;
     if (cosine < 0.99) {
@@ -188,7 +188,7 @@ static anim_quat_t anim_quat_scale(double s, anim_quat_t q)
 
 static float anim_quat_dot(anim_quat_t a, anim_quat_t b)
 {
-    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    return (a.x * b.x + a.y * b.y) + (a.z * b.z + a.w * b.w);
 }
 
 /* Vx3DQuaternionMultiply */
@@ -201,14 +201,40 @@ static anim_quat_t anim_quat_multiply(anim_quat_t l, anim_quat_t r)
                          (float)(w * r.w - x * r.x - y * r.y - z * r.z)};
 }
 
+/* NeMo2's portable SSE2 quaternion path rounds products in binary32 in
+ * this range. Outside it, VxMath widens to protect small or large products. */
+static bool anim_quat_product_needs_wide(anim_quat_t a, anim_quat_t b)
+{
+    const float values[] = {a.x,a.y,a.z,a.w,b.x,b.y,b.z,b.w};
+    for (size_t i = 0; i < sizeof(values) / sizeof(*values); ++i) {
+        float magnitude = fabsf(values[i]);
+        if (magnitude != 0.0f && !(magnitude >= 0x1p-60f && magnitude < 0x1p61f))
+            return true;
+    }
+    return false;
+}
+
+static anim_quat_t anim_tcb_quat_multiply(anim_quat_t l, anim_quat_t r)
+{
+    if (anim_quat_product_needs_wide(l, r)) return anim_quat_multiply(l, r);
+    return (anim_quat_t){l.x * r.w + l.w * r.x + l.y * r.z - l.z * r.y,
+                         l.y * r.w + l.w * r.y + l.z * r.x - l.x * r.z,
+                         l.z * r.w + l.w * r.z + l.x * r.y - l.y * r.x,
+                         l.w * r.w - l.x * r.x - l.y * r.y - l.z * r.z};
+}
+
 /* LnDif(p, q): Ln of Vx3DQuaternionDivide(q, p), conjugate(p) * q */
 static anim_quat_t anim_quat_ln_dif(anim_quat_t p, anim_quat_t q)
 {
-    double x = q.x, y = q.y, z = q.z, w = q.w;
-    anim_quat_t d = {(float)(p.w * x - p.x * w - z * p.y + y * p.z),
-                     (float)(y * p.w - w * p.y - x * p.z + z * p.x),
-                     (float)(z * p.w - w * p.z - y * p.x + x * p.y),
-                     (float)(z * p.z + y * p.y + x * p.x + p.w * w)};
+    anim_quat_t d;
+    if (anim_quat_product_needs_wide(p, q)) {
+        d = anim_quat_multiply((anim_quat_t){-p.x,-p.y,-p.z,p.w}, q);
+    } else {
+        d = (anim_quat_t){p.w * q.x - p.x * q.w - q.z * p.y + q.y * p.z,
+                          q.y * p.w - q.w * p.y - q.x * p.z + q.z * p.x,
+                          q.z * p.w - q.w * p.z - q.y * p.x + q.x * p.y,
+                          q.z * p.z + q.y * p.y + q.x * p.x + p.w * q.w};
+    }
     double magnitude = sqrt((double)d.x * d.x + (double)d.y * d.y + (double)d.z * d.z);
     double scale = magnitude > 0.0 ? atan2(magnitude, (double)d.w) / magnitude : magnitude;
     return (anim_quat_t){(float)(scale * d.x), (float)(scale * d.y), (float)(scale * d.z), 0.0f};
@@ -414,8 +440,8 @@ static void anim_tcb_tangents(const anim_tcb_key_t *keys, uint32_t count, uint32
     b = anim_quat_scale(factors.out_next - 1.0f, next);
     anim_quat_t outgoing = {0.5f * (a.x + b.x), 0.5f * (a.y + b.y), 0.5f * (a.z + b.z),
                             0.5f * (a.w + b.w)};
-    *in = anim_quat_multiply(key->rot, anim_quat_exp(incoming));
-    *out = anim_quat_multiply(key->rot, anim_quat_exp(outgoing));
+    *in = anim_tcb_quat_multiply(key->rot, anim_quat_exp(incoming));
+    *out = anim_tcb_quat_multiply(key->rot, anim_quat_exp(outgoing));
 }
 
 /* RCKTCBRotationController::Evaluate */
