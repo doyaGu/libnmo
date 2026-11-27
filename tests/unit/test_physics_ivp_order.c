@@ -20,30 +20,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The provider's headers first, so the allocation macros below reach only its own code */
-#include "engine/nmo_physics_ivp.h"
-#include "bb/nmo_bb_physics.h"
-#include <ivp/builder/ivp_build_ledge.h>
-#include <ivp/builder/ivp_build_ledge_soup.h>
-#include <ivp/builder/ivp_build_surface.h>
-#include <ivp/controllers/ivp_actuator_spring.h>
-#include <ivp/controllers/ivp_constraint.h>
-#include <ivp/controllers/ivp_constraint_types.h>
-#include <ivp/controllers/ivp_controller.h>
-#include <ivp/controllers/ivp_controller_buoyancy.h>
-#include <ivp/controllers/ivp_liquid_surface.h>
-#include <ivp/dynamics/ivp_core.h>
-#include <ivp/dynamics/ivp_environment.h>
-#include <ivp/dynamics/ivp_object.h>
-#include <ivp/dynamics/ivp_phantom.h>
-#include <ivp/events/ivp_listener_collision.h>
-#include <ivp/events/ivp_listener_object.h>
-#include <ivp/geometry/ivp_compact_surface.h>
-#include <ivp/geometry/ivp_surman.h>
-#include <ivp/math/ivp_quat.h>
-#include <ivp/math/ivp_transform.h>
-#include <math.h>
-
 #define GUID_PHYSICALIZE NMO_GUID(0x7522370e, 0x37ec15ec)
 #define GUID_IMPULSE NMO_GUID(0x0c7e39bb, 0x16db20d5)
 #define GUID_WAKE_UP NMO_GUID(0x38b851b5, 0x72ca74ac)
@@ -51,13 +27,7 @@
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define GUID_SET_POSITION NMO_GUID(0xe456e78a, 0x456789aa)
 
-static void *order_calloc(size_t count, size_t size);
-static void order_free(void *ptr);
-#define calloc(count, size) order_calloc(count, size)
-#define free(ptr) order_free(ptr)
 #include "../../src/physics_ivp/physics_ivp.c"
-#undef calloc
-#undef free
 
 /* The body records (the floor's, then the two balls'), handed out in `pool_order` */
 static ivp_body_t pool[3];
@@ -65,21 +35,20 @@ static int pool_order[3];
 static int pool_used;
 static bool use_body_pool;
 
-static void *order_calloc(size_t count, size_t size)
+static void *order_allocate(void *user, size_t size, size_t alignment)
 {
-    if (use_body_pool && count == 1u && size == sizeof(ivp_body_t) && pool_used < 3) {
-        ivp_body_t *body = &pool[pool_order[pool_used++]];
-        memset(body, 0, sizeof(*body));
-        return body;
+    if (use_body_pool && size == sizeof(ivp_body_t) && pool_used < 3) {
+        return &pool[pool_order[pool_used++]];
     }
-    return calloc(count, size);
+    return nmo_alloc(user, size, alignment);
 }
 
-static void order_free(void *ptr)
+static void order_free(void *user, void *ptr)
 {
-    if ((char *)ptr < (char *)&pool[0] || (char *)ptr > (char *)&pool[2]) {
-        free(ptr);
+    for (size_t i = 0; i < 3; i++) {
+        if (ptr == &pool[i]) return;
     }
+    nmo_free(user, ptr);
 }
 
 /* A 3D object at (x, y, z) whose mesh is a box of half sizes `hx, hy, hz` */
@@ -146,8 +115,10 @@ static bool run_balls(bool second_below, float out[2][16])
     pool_order[0] = 0;
     pool_order[1] = second_below ? 2 : 1;
     pool_order[2] = second_below ? 1 : 2;
+    nmo_allocator_t system = nmo_allocator_default();
+    const nmo_allocator_t allocator = {order_allocate, order_free, &system};
     engine_fixture_t f;
-    fixture_begin_document(&f);
+    fixture_begin_document_with_allocator(&f, &allocator);
     nmo_object_id_t floor_mesh = 0;
     nmo_object_id_t floor = entity(&f, "Floor", 0.0f, 0.0f, 0.0f, 10.0f, 0.5f, 10.0f, &floor_mesh);
     nmo_object_id_t resting = entity(&f, "Resting", 0.0f, 1.0f, 0.0f, 0.5f, 0.5f, 0.5f, NULL);
@@ -388,9 +359,11 @@ static void step_impulse_probe(void *data, nmo_engine_t *engine, float seconds)
 
 static impulse_probe_t *install_world_impulse_probe(nmo_engine_t *engine, bool wide, bool with_pose)
 {
-    impulse_probe_t *probe = calloc(1, sizeof(*probe));
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    impulse_probe_t *probe = nmo_alloc_zeroed_array(allocator, 1, sizeof(*probe), 16);
     if (probe == NULL) return NULL;
-    probe->adapter.engine = engine;
+    initialize_adapter(&probe->adapter, engine);
+    probe->adapter.gravity = ivp_vec3r(0, 0, 0);
     const nmo_engine_physics_provider_t provider = {
         .user_data = probe, .create_object = create_impulse_probe_body, .destroy_object = destroy_object,
         .wake_up = wake_up, .push = wide ? NULL : observe_world_push_f32,
@@ -407,7 +380,7 @@ static impulse_probe_t *install_world_impulse_probe(nmo_engine_t *engine, bool w
         .read_core_pose = observe_core_pose,
     };
     if (nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions) != NMO_OK) {
-        free(probe);
+        nmo_free(allocator, probe);
         return NULL;
     }
     return probe;

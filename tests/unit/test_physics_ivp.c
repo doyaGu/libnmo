@@ -825,6 +825,77 @@ TEST(physics_ivp, a_self_referential_force_keeps_its_lever_arm_at_large_coordina
     fixture_end(&f);
 }
 
+typedef struct physics_test_heap {
+    nmo_allocator_t base;
+    int before_failure;
+    int failures;
+} physics_test_heap_t;
+
+static void *allocate_physics_test_memory(void *data, size_t size, size_t alignment)
+{
+    physics_test_heap_t *heap = data;
+    if (heap->before_failure == 0) {
+        heap->before_failure = -1;
+        heap->failures++;
+        return NULL;
+    }
+    if (heap->before_failure > 0) heap->before_failure--;
+    return nmo_alloc(&heap->base, size, alignment);
+}
+
+static void free_physics_test_memory(void *data, void *ptr)
+{
+    physics_test_heap_t *heap = data;
+    nmo_free(&heap->base, ptr);
+}
+
+TEST(physics_ivp, context_allocator_owns_the_adapter_world_and_cached_mesh)
+{
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking;
+    physics_test_heap_t heap = {
+        .base = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats), .before_failure = -1,
+    };
+    const nmo_allocator_t allocator = {allocate_physics_test_memory, free_physics_test_memory, &heap};
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    nmo_object_id_t body = box(&f, "Body", 0, 4, 0, 0.5f, 0.5f, 0.5f);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t block = physicalize(&f, body, false, "Cached mesh");
+    ASSERT_TRUE(block != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 1);
+    fixture_commit(&f, NULL);
+    size_t before = stats.total_allocations;
+    nmo_physics_ivp_t *physics = NULL;
+    heap.before_failure = 0;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_TRUE(physics == NULL);
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_TRUE(stats.total_allocations > before);
+    before = stats.total_allocations;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(stats.total_allocations > before);
+    /* Six behavior-layer allocations, then the wrapper and body list,
+     * then the first mesh buffer allocated by the IVP adapter. */
+    heap.before_failure = 8;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2, heap.failures);
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, body, NULL));
+    for (int frame = 0; frame < 4; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    }
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, NULL));
+    ASSERT_TRUE(position(&f, body, 1) < 4.0f);
+    before = stats.total_frees;
+    nmo_physics_ivp_detach(physics);
+    ASSERT_TRUE(stats.total_frees > before);
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, body, NULL));
+    fixture_end(&f);
+    ASSERT_EQ(0u, stats.current_bytes);
+}
+
 TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running)
 {
     engine_fixture_t f;
@@ -875,5 +946,6 @@ REGISTER_TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_po
 REGISTER_TEST(physics_ivp, a_two_point_impulse_uses_the_simulated_automatic_center);
 REGISTER_TEST(physics_ivp, an_external_force_anchor_is_installed_against_the_simulated_core_pose);
 REGISTER_TEST(physics_ivp, a_self_referential_force_keeps_its_lever_arm_at_large_coordinates);
+REGISTER_TEST(physics_ivp, context_allocator_owns_the_adapter_world_and_cached_mesh);
 REGISTER_TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running);
 TEST_MAIN_END()

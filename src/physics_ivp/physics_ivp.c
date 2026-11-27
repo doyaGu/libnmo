@@ -22,6 +22,7 @@
 #include "engine/nmo_physics_ivp.h"
 #include "bb/nmo_bb_physics.h"
 #include "../core/rotation.h"
+#include "../core/allocator_util.h"
 
 #include <ivp/builder/ivp_build_ledge.h>
 #include <ivp/builder/ivp_build_ledge_soup.h>
@@ -90,30 +91,62 @@ typedef struct ivp_joint {
 
 struct nmo_physics_ivp {
     nmo_engine_t *engine;
+    nmo_allocator_t *allocator;
+    ivp_allocator_t ivp_allocator;
+    size_t allocation_failures;
     ivp_environment_t *env;
     ivp_vec3r_t gravity;
     ivp_shape_t **shapes;
-    size_t shape_count;
+    size_t shape_count, shape_capacity;
     ivp_body_t **bodies;
-    size_t body_count;
+    size_t body_count, body_capacity;
     ivp_listener_object_t object_listener;
     ivp_body_t *last_awake;
     ivp_joint_t **joints;
-    size_t joint_count;
+    size_t joint_count, joint_capacity;
     /* CKIpionManager::m_LiquidSurfaces: the liquids' surfaces, which their buoyancy reads */
     ivp_liquid_t **liquids;
-    size_t liquid_count;
+    size_t liquid_count, liquid_capacity;
 };
 
-static bool push_pointer(void ***items, size_t *count, void *item)
+enum { IVP_STORAGE_ALIGNMENT = 16 };
+
+static void *allocate_ivp(size_t size, void *ctx)
 {
-    void **grown = (void **)realloc(*items, (*count + 1u) * sizeof(void *));
-    if (grown == NULL) {
-        return false;
-    }
-    grown[(*count)++] = item;
-    *items = grown;
-    return true;
+    nmo_physics_ivp_t *p = ctx;
+    void *data = nmo_alloc(p->allocator, size, IVP_STORAGE_ALIGNMENT);
+    if (data == NULL) p->allocation_failures++;
+    return data;
+}
+
+static void *resize_ivp(void *old, size_t old_size, size_t new_size, void *ctx)
+{
+    nmo_physics_ivp_t *p = ctx;
+    void *data = nmo_realloc_copy(p->allocator, old, old_size, new_size, IVP_STORAGE_ALIGNMENT);
+    if (data == NULL && new_size != 0) p->allocation_failures++;
+    return data;
+}
+
+static void free_ivp(void *data, size_t size, void *ctx)
+{
+    (void)size;
+    nmo_physics_ivp_t *p = ctx;
+    nmo_free(p->allocator, data);
+}
+
+static void initialize_adapter(nmo_physics_ivp_t *p, nmo_engine_t *engine)
+{
+    p->engine = engine;
+    p->allocator = nmo_engine_get_allocator(engine);
+    p->ivp_allocator = (ivp_allocator_t){allocate_ivp, resize_ivp, free_ivp, p};
+    p->gravity = ivp_vec3r(0, -9.81, 0);
+}
+
+static void free_shape(nmo_physics_ivp_t *p, ivp_shape_t *shape)
+{
+    ivp_compact_surface_free(&p->ivp_allocator, shape->surface);
+    nmo_free(p->allocator, shape->name);
+    nmo_free(p->allocator, shape);
 }
 
 /* Which of two balls' bodies comes first in their contact: IVP compares the objects'
@@ -166,6 +199,7 @@ static ivp_environment_t *environment(nmo_physics_ivp_t *p)
         ivp_environment_config_t config;
         ivp_environment_config_init(&config);
         config.gravity = p->gravity;
+        config.allocator = &p->ivp_allocator;
         p->env = ivp_environment_create(&config);
         if (p->env != NULL) {
             ivp_environment_set_client_data_compare(p->env, body_order_less);
@@ -208,85 +242,80 @@ static void entity_pose(nmo_engine_t *engine, nmo_object_id_t entity, ivp_vec3r_
     *position = ivp_vec3r(m[12], m[13], m[14]);
 }
 
-/* AddConvexSurface: the mesh's points, each once, scaled, as a convex hull */
-static int add_convex(nmo_engine_t *engine, ivp_ledge_soup_t *soup, ivp_compact_ledge_t ***ledges,
-                      size_t *ledge_count, nmo_object_id_t mesh, const float scale[3])
+static bool add_ledge(ivp_ledge_soup_t *soup, ivp_compact_ledge_t *ledge)
 {
-    int32_t count = nmo_engine_mesh_vertex_count(engine, mesh);
-    if (count <= 0) {
-        return 0;
+    if (ivp_ledge_soup_add(soup, ledge) == 0) return true;
+    ivp_compact_ledge_free(soup->alloc, ledge);
+    return false;
+}
+
+/* AddConvexSurface: the mesh's points, each once, scaled, as a convex hull */
+static bool add_convex(nmo_physics_ivp_t *p, ivp_ledge_soup_t *soup,
+                       nmo_object_id_t mesh, const float scale[3])
+{
+    int32_t count = nmo_engine_mesh_vertex_count(p->engine, mesh);
+    if (count <= 0) return true;
+    ivp_vec3f_t *points = nmo_alloc_zeroed_array(p->allocator, (size_t)count,
+                                               sizeof(*points), IVP_STORAGE_ALIGNMENT);
+    float (*raw)[3] = nmo_alloc_zeroed_array(p->allocator, (size_t)count, sizeof(*raw), 0);
+    if (points == NULL || raw == NULL) {
+        nmo_free(p->allocator, points);
+        nmo_free(p->allocator, raw);
+        return false;
     }
-    ivp_vec3f_t *points = (ivp_vec3f_t *)calloc((size_t)count, sizeof(ivp_vec3f_t));
-    float (*raw)[3] = (float (*)[3])calloc((size_t)count, sizeof(float[3]));
     int n = 0;
-    for (int32_t i = 0; points != NULL && raw != NULL && i < count; i++) {
-        float p[3];
-        if (!nmo_engine_mesh_vertex(engine, mesh, i, p)) {
-            continue;
-        }
+    for (int32_t i = 0; i < count; i++) {
+        float point[3];
+        if (!nmo_engine_mesh_vertex(p->engine, mesh, i, point)) continue;
         int k = 0;
-        while (k < n && memcmp(raw[k], p, sizeof(p)) != 0) {
-            k++;
-        }
+        while (k < n && memcmp(raw[k], point, sizeof(point)) != 0) k++;
         if (k == n) {
-            memcpy(raw[n], p, sizeof(p));
-            for (int c = 0; c < 3; c++) {
-                points[n].k[c] = p[c] * scale[c];
-            }
+            memcpy(raw[n], point, sizeof(point));
+            for (int c = 0; c < 3; c++) points[n].k[c] = point[c] * scale[c];
             n++;
         }
     }
-    ivp_compact_ledge_t *ledge = n > 0 ? ivp_build_convex_ledge(NULL, points, n) : NULL;
-    free(points);
-    free(raw);
-    if (ledge == NULL) {
-        return 0;
-    }
-    if (!push_pointer((void ***)ledges, ledge_count, ledge)) {
-        ivp_compact_ledge_free(NULL, ledge);
-        return 0;
-    }
-    ivp_ledge_soup_add(soup, ledge);
-    return 1;
+    const size_t failures = p->allocation_failures;
+    ivp_compact_ledge_t *ledge = n > 0 ? ivp_build_convex_ledge(soup->alloc, points, n) : NULL;
+    nmo_free(p->allocator, points);
+    nmo_free(p->allocator, raw);
+    return ledge != NULL ? add_ledge(soup, ledge) : p->allocation_failures == failures;
 }
 
 /* AddConcaveSurface: each face as a two sided triangle */
-static int add_concave(nmo_engine_t *engine, ivp_ledge_soup_t *soup, ivp_compact_ledge_t ***ledges,
-                       size_t *ledge_count, nmo_object_id_t mesh, const float scale[3])
+static bool add_concave(nmo_physics_ivp_t *p, ivp_ledge_soup_t *soup,
+                        nmo_object_id_t mesh, const float scale[3])
 {
-    int32_t faces = nmo_engine_mesh_face_count(engine, mesh);
+    int32_t faces = nmo_engine_mesh_face_count(p->engine, mesh);
     for (int32_t f = 0; f < faces; f++) {
         int32_t v[3];
-        ivp_vec3f_t points[3];
-        bool ok = nmo_engine_mesh_face(engine, mesh, f, v);
+        ivp_vec3f_t points[3] = {0};
+        bool ok = nmo_engine_mesh_face(p->engine, mesh, f, v);
         for (int k = 0; ok && k < 3; k++) {
-            float p[3];
-            ok = nmo_engine_mesh_vertex(engine, mesh, v[k], p);
-            for (int c = 0; ok && c < 3; c++) {
-                points[k].k[c] = p[c] * scale[c];
-            }
+            float point[3];
+            ok = nmo_engine_mesh_vertex(p->engine, mesh, v[k], point);
+            for (int c = 0; ok && c < 3; c++) points[k].k[c] = point[c] * scale[c];
         }
-        ivp_compact_ledge_t *ledge = ok ? ivp_build_convex_ledge(NULL, points, 3) : NULL;
-        if (ledge != NULL) {
-            if (push_pointer((void ***)ledges, ledge_count, ledge)) {
-                ivp_ledge_soup_add(soup, ledge);
-            } else {
-                ivp_compact_ledge_free(NULL, ledge);
-            }
+        if (ok) {
+            const size_t failures = p->allocation_failures;
+            ivp_compact_ledge_t *ledge = ivp_build_convex_ledge(soup->alloc, points, 3);
+            if (ledge != NULL ? !add_ledge(soup, ledge) : p->allocation_failures != failures) return false;
         }
     }
-    return 1;
+    return true;
 }
 
-static ivp_compact_surface_t *finish_surface(ivp_ledge_soup_t *soup, ivp_compact_ledge_t **ledges,
-                                             size_t ledge_count, bool complete)
+static ivp_compact_surface_t *finish_surface(ivp_ledge_soup_t *soup, bool complete)
 {
-    ivp_compact_surface_t *surface = complete && ledge_count > 0 ? ivp_ledge_soup_compile(soup) : NULL;
-    ivp_ledge_soup_destroy(soup);
-    for (size_t i = 0; i < ledge_count; i++) {
-        ivp_compact_ledge_free(NULL, ledges[i]);
+    ivp_ledge_soup_template_t options;
+    ivp_ledge_soup_template_init(&options);
+    options.free_input_compact_ledges = true;
+    ivp_compact_surface_t *surface = complete ? ivp_ledge_soup_compile_ex(soup, &options) : NULL;
+    /* On success the builder consumes the ledges; on failure it leaves them. */
+    for (int i = 0; i < soup->n_ledges; i++) {
+        ivp_compact_ledge_free(soup->alloc, (ivp_compact_ledge_t *)soup->ledges[i]);
     }
-    free(ledges);
+    ivp_ledge_soup_destroy(soup);
     return surface;
 }
 
@@ -294,46 +323,39 @@ static ivp_compact_surface_t *finish_surface(ivp_ledge_soup_t *soup, ivp_compact
 static ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics_object_t *desc)
 {
     for (size_t i = 0; i < p->shape_count; i++) {
-        if (strcmp(p->shapes[i]->name, desc->collision_surface) == 0) {
-            return p->shapes[i];
-        }
+        if (strcmp(p->shapes[i]->name, desc->collision_surface) == 0) return p->shapes[i];
     }
     ivp_ledge_soup_t soup;
-    ivp_ledge_soup_init(&soup, NULL);
-    ivp_compact_ledge_t **ledges = NULL;
-    size_t ledge_count = 0;
-    for (int32_t i = 0; i < desc->convex_count; i++) {
-        if (desc->convex[i] != 0) {
-            add_convex(p->engine, &soup, &ledges, &ledge_count, desc->convex[i], desc->scale);
-        }
+    ivp_ledge_soup_init(&soup, &p->ivp_allocator);
+    bool complete = true;
+    for (int32_t i = 0; complete && i < desc->convex_count; i++) {
+        if (desc->convex[i] != 0) complete = add_convex(p, &soup, desc->convex[i], desc->scale);
     }
-    for (int32_t i = 0; i < desc->concave_count; i++) {
-        if (desc->concave[i] != 0) {
-            add_concave(p->engine, &soup, &ledges, &ledge_count, desc->concave[i], desc->scale);
-        }
+    for (int32_t i = 0; complete && i < desc->concave_count; i++) {
+        if (desc->concave[i] != 0) complete = add_concave(p, &soup, desc->concave[i], desc->scale);
     }
-    ivp_compact_surface_t *surface = finish_surface(&soup, ledges, ledge_count, true);
-    if (surface == NULL) {
-        return NULL; /* "Error: incorrect mesh" */
-    }
-    ivp_shape_t *shape = (ivp_shape_t *)calloc(1, sizeof(*shape));
-    size_t length = strlen(desc->collision_surface);
-    char *name = (char *)malloc(length + 1u);
-    if (shape == NULL || name == NULL || !push_pointer((void ***)&p->shapes, &p->shape_count, shape)) {
-        free(shape);
-        free(name);
-        ivp_compact_surface_free(NULL, surface);
+    ivp_compact_surface_t *surface = finish_surface(&soup, complete);
+    if (surface == NULL) return NULL;
+    ivp_shape_t *shape = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*shape), IVP_STORAGE_ALIGNMENT);
+    char *name = nmo_strdup(p->allocator, desc->collision_surface);
+    if (shape == NULL || name == NULL ||
+        !nmo_reserve_items(p->allocator, (void **)&p->shapes, p->shape_count, &p->shape_capacity,
+                           p->shape_count + 1u, sizeof(*p->shapes))) {
+        nmo_free(p->allocator, shape);
+        nmo_free(p->allocator, name);
+        ivp_compact_surface_free(&p->ivp_allocator, surface);
         return NULL;
     }
-    memcpy(name, desc->collision_surface, length + 1u);
     shape->name = name;
     shape->surface = surface;
     ivp_surman_polygon_init(&shape->surman, surface);
+    p->shapes[p->shape_count++] = shape;
     return shape;
 }
 
 /* CKIpionManager::AddBallSurface samples axes, face diagonals and body diagonals. */
-static ivp_compact_ledge_t *ball_ledge(const nmo_engine_physics_ball_t *ball, const float scale[3])
+static ivp_compact_ledge_t *ball_ledge(const ivp_allocator_t *allocator,
+                                       const nmo_engine_physics_ball_t *ball, const float scale[3])
 {
     static const float directions[26][3] = {
         {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1},
@@ -352,39 +374,33 @@ static ivp_compact_ledge_t *ball_ledge(const nmo_engine_physics_ball_t *ball, co
             if (!isfinite(points[i].k[axis])) return NULL;
         }
     }
-    return ivp_build_convex_ledge(NULL, points, 26);
+    return ivp_build_convex_ledge(allocator, points, 26);
 }
 
 /* Each composite has its own surface, independent of the named mesh cache. */
-static ivp_compact_surface_t *compound_ball_surface(nmo_engine_t *engine,
+static ivp_compact_surface_t *compound_ball_surface(nmo_physics_ivp_t *p,
                                                     const nmo_engine_physics_object_t *desc)
 {
     const nmo_engine_physics_ball_t *balls = NULL;
-    int32_t count = nmo_engine_physics_balls(engine, desc->entity, &balls);
+    int32_t count = nmo_engine_physics_balls(p->engine, desc->entity, &balls);
     if (count <= 0) return NULL;
-    ivp_compact_ledge_t **ledges = calloc((size_t)count, sizeof(*ledges));
-    if (ledges == NULL) return NULL;
     ivp_ledge_soup_t soup;
-    ivp_ledge_soup_init(&soup, NULL);
-    size_t ledge_count = 0;
+    ivp_ledge_soup_init(&soup, &p->ivp_allocator);
     bool complete = true;
-    for (int32_t i = 0; i < count; i++) {
-        ivp_compact_ledge_t *ledge = ball_ledge(&balls[i], desc->scale);
-        if (ledge == NULL) continue;
-        if (ivp_ledge_soup_add(&soup, ledge) != 0) {
-            ivp_compact_ledge_free(NULL, ledge);
-            complete = false;
-            break;
-        }
-        ledges[ledge_count++] = ledge;
+    for (int32_t i = 0; complete && i < count; i++) {
+        const size_t failures = p->allocation_failures;
+        ivp_compact_ledge_t *ledge = ball_ledge(&p->ivp_allocator, &balls[i], desc->scale);
+        complete = ledge != NULL ? add_ledge(&soup, ledge) : p->allocation_failures == failures;
     }
-    return finish_surface(&soup, ledges, ledge_count, complete);
+    return finish_surface(&soup, complete);
 }
 
 static void free_body(ivp_body_t *body)
 {
-    if (body->compound_surface != NULL) ivp_compact_surface_free(NULL, body->compound_surface);
-    free(body);
+    if (body->compound_surface != NULL) {
+        ivp_compact_surface_free(&body->owner->ivp_allocator, body->compound_surface);
+    }
+    nmo_free(body->owner->allocator, body);
 }
 
 /* CreatePhysicsObjectOnParameters, FillTemplateInfo, CreatePhysicBall / CreatePhysicsPolygon */
@@ -394,9 +410,14 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     *out_handle = NULL;
     ivp_environment_t *env = environment(p);
-    ivp_body_t *body = (ivp_body_t *)calloc(1, sizeof(*body));
+    ivp_body_t *body = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*body), IVP_STORAGE_ALIGNMENT);
     if (env == NULL || body == NULL) {
-        free(body);
+        nmo_free(p->allocator, body);
+        return NMO_ERR_NOMEM;
+    }
+    if (!nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count, &p->body_capacity,
+                           p->body_count + 1u, sizeof(*p->bodies))) {
+        nmo_free(p->allocator, body);
         return NMO_ERR_NOMEM;
     }
     body->owner = p;
@@ -404,13 +425,14 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     const ivp_surman_t *surman = NULL;
     ivp_object_template_t t;
     ivp_object_template_init(&t);
+    const size_t previous_shapes = p->shape_count;
     if (desc->shape == NMO_ENGINE_PHYSICS_BALL) {
         t.type = IVP_OBJECT_BALL;
         t.ball_radius = desc->ball_radius;
         ivp_surman_ball_init(&body->ball, desc->ball_radius);
         surman = &body->ball.base;
     } else if (desc->shape == NMO_ENGINE_PHYSICS_COMPOUND_BALLS) {
-        body->compound_surface = compound_ball_surface(p->engine, desc);
+        body->compound_surface = compound_ball_surface(p, desc);
         if (body->compound_surface == NULL) {
             free_body(body);
             return NMO_ERR_INVALID_ARGUMENT;
@@ -421,7 +443,7 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     } else {
         ivp_shape_t *shape = polygon_shape(p, desc);
         if (shape == NULL) {
-            free(body);
+            nmo_free(p->allocator, body);
             return NMO_ERR_INVALID_ARGUMENT;
         }
         t.type = IVP_OBJECT_POLYGON;
@@ -448,13 +470,12 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     t.enable_collision_detection = desc->enable_collision;
     t.start_in_simulation = false;
     body->object = ivp_environment_create_object(env, &t, surman);
-    if (body->object == NULL || !push_pointer((void ***)&p->bodies, &p->body_count, body)) {
-        if (body->object != NULL) {
-            ivp_environment_destroy_object(env, body->object);
-        }
+    if (body->object == NULL) {
+        if (p->shape_count > previous_shapes) free_shape(p, p->shapes[--p->shape_count]);
         free_body(body);
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    p->bodies[p->body_count++] = body;
     if (!desc->start_frozen) {
         ivp_object_ensure_in_simulation(body->object);
     }
@@ -533,8 +554,13 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
     if (p->env == NULL || a == NULL || a->object == NULL || (!force && (b == NULL || b->object == NULL))) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    ivp_joint_t *joint = (ivp_joint_t *)calloc(1, sizeof(*joint));
+    ivp_joint_t *joint = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*joint), IVP_STORAGE_ALIGNMENT);
     if (joint == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    if (!nmo_reserve_items(p->allocator, (void **)&p->joints, p->joint_count, &p->joint_capacity,
+                           p->joint_count + 1u, sizeof(*p->joints))) {
+        nmo_free(p->allocator, joint);
         return NMO_ERR_NOMEM;
     }
     joint->kind = c->kind;
@@ -599,14 +625,11 @@ static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_
         joint->controller = ivp_environment_add_controller(p->env, IVP_CP_CONSTRAINTS,
                                                            ivp_controller_constraint, &joint->constraint);
     }
-    if (!ivp_controller_handle_is_valid(joint->controller) ||
-        !push_pointer((void ***)&p->joints, &p->joint_count, joint)) {
-        if (ivp_controller_handle_is_valid(joint->controller)) {
-            ivp_environment_remove_controller(p->env, joint->controller);
-        }
-        free(joint);
+    if (!ivp_controller_handle_is_valid(joint->controller)) {
+        nmo_free(p->allocator, joint);
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    p->joints[p->joint_count++] = joint;
     joint->alive = true;
     *out_handle = joint;
     return NMO_OK;
@@ -629,7 +652,7 @@ static void destroy_constraint(void *user_data, void *handle)
             break;
         }
     }
-    free(joint);
+    nmo_free(p->allocator, joint);
 }
 
 /* async_push_object_ws */
@@ -817,6 +840,15 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     if (p->env == NULL || body == NULL || body->object == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    ivp_liquid_t *liquid = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*liquid), IVP_STORAGE_ALIGNMENT);
+    ivp_buoyancy_state_t *t = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*t), IVP_STORAGE_ALIGNMENT);
+    if (liquid == NULL || t == NULL ||
+        !nmo_reserve_items(p->allocator, (void **)&p->liquids, p->liquid_count, &p->liquid_capacity,
+                           p->liquid_count + 1u, sizeof(*p->liquids))) {
+        nmo_free(p->allocator, liquid);
+        nmo_free(p->allocator, t);
+        return NMO_ERR_NOMEM;
+    }
     ivp_template_phantom_t phantom_template;
     ivp_template_phantom_init(&phantom_template);
     phantom_template.manage_intruding_cores = true;
@@ -825,6 +857,8 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
         phantom = ivp_object_convert_to_phantom(body->object, &phantom_template);
     }
     if (phantom == NULL) {
+        nmo_free(p->allocator, liquid);
+        nmo_free(p->allocator, t);
         return NMO_ERR_INVALID_ARGUMENT;
     }
     /* IVP_U_Float_Hesse::calc_hesse and normize, in its float and double steps */
@@ -847,14 +881,6 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
             n[k] = (float)(n[k] * inv);
         }
         hesse = (float)(hesse * inv);
-    }
-    ivp_liquid_t *liquid = (ivp_liquid_t *)calloc(1, sizeof(*liquid));
-    ivp_buoyancy_state_t *t = (ivp_buoyancy_state_t *)calloc(1, sizeof(*t));
-    if (liquid == NULL || t == NULL ||
-        !push_pointer((void ***)&p->liquids, &p->liquid_count, liquid)) {
-        free(liquid);
-        free(t);
-        return NMO_ERR_NOMEM;
     }
     /* libivp's plane: the normal out of the liquid, normal . x = height on it */
     ivp_vec3r_t out_normal = ivp_vec3r(-n[0], -n[1], -n[2]);
@@ -883,10 +909,12 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     t->viscosity_input_factor = b->suction_factor;
     liquid->attacher =
         ivp_buoyancy_attacher_create(p->env, t, ivp_controller_phantom_get_intruding_cores(phantom));
-    free(t);
+    nmo_free(p->allocator, t);
     if (liquid->attacher == NULL) {
+        nmo_free(p->allocator, liquid);
         return NMO_ERR_NOMEM;
     }
+    p->liquids[p->liquid_count++] = liquid;
     ivp_buoyancy_attacher_set_deleted_listener(liquid->attacher, attacher_deleted, liquid);
     return NMO_OK;
 }
@@ -907,7 +935,7 @@ static void detach_liquids(nmo_physics_ivp_t *p)
 static void drop_liquids(nmo_physics_ivp_t *p)
 {
     for (size_t i = 0; i < p->liquid_count; i++) {
-        free(p->liquids[i]);
+        nmo_free(p->allocator, p->liquids[i]);
     }
     p->liquid_count = 0;
 }
@@ -948,9 +976,7 @@ static void delete_surfaces(void *user_data)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     for (size_t i = 0; i < p->shape_count; i++) {
-        ivp_compact_surface_free(NULL, p->shapes[i]->surface);
-        free(p->shapes[i]->name);
-        free(p->shapes[i]);
+        free_shape(p, p->shapes[i]);
     }
     p->shape_count = 0;
 }
@@ -989,12 +1015,13 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
     if (engine == NULL || out_physics == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)calloc(1, sizeof(*p));
+    *out_physics = NULL;
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    nmo_physics_ivp_t *p = nmo_alloc_zeroed_array(allocator, 1, sizeof(*p), IVP_STORAGE_ALIGNMENT);
     if (p == NULL) {
         return NMO_ERR_NOMEM;
     }
-    p->engine = engine;
-    p->gravity = ivp_vec3r(0, -9.81, 0);
+    initialize_adapter(p, engine);
     nmo_engine_physics_provider_t provider = {
         .user_data = p,
         .create_object = create_object,
@@ -1018,7 +1045,7 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
     };
     nmo_status_t status = nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions);
     if (status != NMO_OK) {
-        free(p);
+        nmo_free(p->allocator, p);
         return status;
     }
     *out_physics = p;
@@ -1040,13 +1067,13 @@ nmo_status_t nmo_physics_ivp_try_detach(nmo_physics_ivp_t *p)
         free_body(p->bodies[i]);
     }
     for (size_t i = 0; i < p->joint_count; i++) {
-        free(p->joints[i]);
+        nmo_free(p->allocator, p->joints[i]);
     }
     delete_surfaces(p);
-    free(p->bodies);
-    free(p->joints);
-    free(p->shapes);
-    free(p->liquids);
-    free(p);
+    nmo_free(p->allocator, p->bodies);
+    nmo_free(p->allocator, p->joints);
+    nmo_free(p->allocator, p->shapes);
+    nmo_free(p->allocator, p->liquids);
+    nmo_free(p->allocator, p);
     return NMO_OK;
 }
