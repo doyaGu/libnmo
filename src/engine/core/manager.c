@@ -5,6 +5,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../../core/allocator_util.h"
 
 #include <stdlib.h>
 
@@ -100,12 +101,13 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
     }
     bool native = !nmo_guid_is_null(desc->guid);
     bool active = active_guid(engine, desc->guid) == SIZE_MAX;
-    void *state = desc->state_size != 0 ? calloc(1, desc->state_size) : NULL;
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    void *state = desc->state_size != 0 ? nmo_alloc_zeroed_array(allocator, 1, desc->state_size, 0) : NULL;
     if (desc->state_size != 0 && state == NULL) return NMO_ERR_NOMEM;
     if (!eng_vec_reserve((void **)&engine->managers.data, &engine->managers.capacity,
                          engine->managers.count + 1, sizeof(*engine->managers.data)) ||
         (active && native && !reserve_native_manager(engine))) {
-        free(state);
+        nmo_free(allocator, state);
         return NMO_ERR_NOMEM;
     }
     size_t index = engine->managers.count++;
@@ -299,7 +301,7 @@ void eng_free_managers(nmo_engine_t *engine)
         if (manager->desc->destroy != NULL) {
             manager->desc->destroy(engine, manager->state);
         }
-        free(manager->state);
+        nmo_free(nmo_engine_get_allocator(engine), manager->state);
     }
     free(engine->managers.data);
     free(engine->manager_buckets);

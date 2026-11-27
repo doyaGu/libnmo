@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../../core/allocator_util.h"
 
 #include "format/nmo_object.h"
 #include "type/nmo_object_guids.h"
@@ -320,7 +321,7 @@ void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size)
 {
     eng_node_t *node = eng_block_node(block);
     if (node->state == NULL && size > 0) {
-        node->state = calloc(1, size);
+        node->state = nmo_alloc_zeroed_array(nmo_engine_get_allocator(block->engine), 1, size, 0);
         node->state_size = node->state != NULL ? size : 0u;
     }
     return size <= node->state_size ? node->state : NULL;
