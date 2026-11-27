@@ -138,6 +138,10 @@ nmo_status_t edit_op_copy(
     nmo_edit_op_t *dst,
     const nmo_edit_op_t *src);
 
+/* allocate must return storage that free() can release. */
+nmo_status_t edit_report_merge_with_alloc(nmo_edit_report_t *into, nmo_edit_report_t *from,
+                                          void *(*allocate)(size_t));
+
 nmo_status_t edit_report_prepare(nmo_edit_report_t *report,
                                         const nmo_edit_plan_t *plan,
                                         bool dry_run);

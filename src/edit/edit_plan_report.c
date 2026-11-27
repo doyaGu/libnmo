@@ -43,65 +43,86 @@ void nmo_edit_report_dispose(nmo_edit_report_t *report)
     memset(report, 0, sizeof(*report));
 }
 
-/* Append `count` items of `size` bytes from `*from` to `*into`; the arrays are malloc'd. */
-static nmo_status_t edit_report_append_items(void **into, size_t *into_count, size_t *into_capacity,
-                                             void *from, size_t count, size_t size)
+typedef struct report_append {
+    void *original;
+    size_t original_count;
+    const void *suffix;
+    size_t suffix_count;
+    size_t item_size;
+    void *joined;
+} report_append_t;
+
+/* Until all arrays are ready, the two reports still own every element. */
+static bool prepare_report_append(report_append_t *part, void *(*allocate)(size_t))
 {
-    if (count == 0u) {
-        return NMO_OK;
+    if (part->suffix_count == 0u) {
+        return true;
     }
-    void *items = realloc(*into, (*into_count + count) * size);
-    if (items == NULL) {
-        return NMO_ERR_NOMEM;
+    size_t limit = SIZE_MAX / part->item_size;
+    if (part->original_count > limit || part->suffix_count > limit - part->original_count) {
+        return false;
     }
-    memcpy((char *)items + *into_count * size, from, count * size);
-    *into = items;
-    *into_count += count;
-    if (into_capacity != NULL) {
-        *into_capacity = *into_count;
+    size_t prefix_bytes = part->original_count * part->item_size;
+    size_t suffix_bytes = part->suffix_count * part->item_size;
+    part->joined = allocate(prefix_bytes + suffix_bytes);
+    if (part->joined == NULL) {
+        return false;
     }
-    return NMO_OK;
+    if (prefix_bytes != 0u) {
+        memcpy(part->joined, part->original, prefix_bytes);
+    }
+    memcpy((char *)part->joined + prefix_bytes, part->suffix, suffix_bytes);
+    return true;
 }
 
-nmo_status_t nmo_edit_report_merge(nmo_edit_report_t *into, nmo_edit_report_t *from)
+static void *finish_report_append(report_append_t *part, size_t *count, size_t *capacity)
 {
-    if (into == NULL || from == NULL) {
+    if (part->suffix_count == 0u) {
+        return part->original;
+    }
+    free(part->original);
+    *count += part->suffix_count;
+    if (capacity != NULL) {
+        *capacity = *count;
+    }
+    return part->joined;
+}
+
+nmo_status_t edit_report_merge_with_alloc(nmo_edit_report_t *into, nmo_edit_report_t *from,
+                                          void *(*allocate)(size_t))
+{
+    if (into == NULL || from == NULL || into == from || allocate == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    /* a fresh report (nothing merged yet) takes `from`'s outcome */
     const bool into_empty = into->operation_count == 0u && into->status == NMO_OK;
-    size_t operation_count = into->operation_count;
-    nmo_status_t rc = edit_report_append_items(
-        (void **)&into->operations, &operation_count, NULL, from->operations,
-        from->operation_count, sizeof(*from->operations));
-    if (rc == NMO_OK) {
-        into->operation_count = operation_count;
-        /* the operations' strings and handles moved with them */
-        free(from->operations);
-        from->operations = NULL;
-        from->operation_count = 0u;
-        rc = edit_report_append_items((void **)&into->changed_objects, &into->changed_object_count,
-                                      NULL, from->changed_objects, from->changed_object_count,
-                                      sizeof(*from->changed_objects));
+#define REPORT_APPEND(items, count) \
+    {into->items, into->count, from->items, from->count, sizeof(*from->items), NULL}
+    report_append_t operations = REPORT_APPEND(operations, operation_count);
+    report_append_t changed = REPORT_APPEND(changed_objects, changed_object_count);
+    report_append_t created = REPORT_APPEND(created_objects, created_object_count);
+    report_append_t deleted = REPORT_APPEND(deleted_objects, deleted_object_count);
+    report_append_t risks = REPORT_APPEND(semantic_risks, semantic_risk_count);
+#undef REPORT_APPEND
+    report_append_t *parts[] = {&operations, &changed, &created, &deleted, &risks};
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); ++i) {
+        if (!prepare_report_append(parts[i], allocate)) {
+            for (size_t j = 0; j < i; ++j) {
+                free(parts[j]->joined);
+            }
+            return NMO_ERR_NOMEM;
+        }
     }
-    if (rc == NMO_OK) {
-        rc = edit_report_append_items((void **)&into->created_objects, &into->created_object_count,
-                                      &into->created_object_capacity, from->created_objects,
-                                      from->created_object_count, sizeof(*from->created_objects));
-    }
-    if (rc == NMO_OK) {
-        rc = edit_report_append_items((void **)&into->deleted_objects, &into->deleted_object_count,
-                                      &into->deleted_object_capacity, from->deleted_objects,
-                                      from->deleted_object_count, sizeof(*from->deleted_objects));
-    }
-    if (rc == NMO_OK) {
-        rc = edit_report_append_items((void **)&into->semantic_risks, &into->semantic_risk_count,
-                                      &into->semantic_risk_capacity, from->semantic_risks,
-                                      from->semantic_risk_count, sizeof(*from->semantic_risks));
-    }
-    if (rc != NMO_OK) {
-        return rc;
-    }
+
+    into->operations = finish_report_append(&operations, &into->operation_count, NULL);
+    into->changed_objects = finish_report_append(&changed, &into->changed_object_count, NULL);
+    into->created_objects = finish_report_append(&created, &into->created_object_count,
+                                                 &into->created_object_capacity);
+    into->deleted_objects = finish_report_append(&deleted, &into->deleted_object_count,
+                                                 &into->deleted_object_capacity);
+    into->semantic_risks = finish_report_append(&risks, &into->semantic_risk_count,
+                                                &into->semantic_risk_capacity);
+    /* Dispose the source array, leaving its nested allocations with the destination. */
+    from->operation_count = 0u;
     if (into->status == NMO_OK) {
         into->status = from->status;
     }
@@ -118,6 +139,11 @@ nmo_status_t nmo_edit_report_merge(nmo_edit_report_t *into, nmo_edit_report_t *f
     }
     nmo_edit_report_dispose(from);
     return NMO_OK;
+}
+
+nmo_status_t nmo_edit_report_merge(nmo_edit_report_t *into, nmo_edit_report_t *from)
+{
+    return edit_report_merge_with_alloc(into, from, malloc);
 }
 
 nmo_status_t nmo_edit_report_set_output_path(

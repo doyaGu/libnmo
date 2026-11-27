@@ -797,8 +797,10 @@ NMO_API nmo_status_t nmo_edit_report_init(nmo_edit_report_t *report);
 NMO_API void nmo_edit_report_dispose(nmo_edit_report_t *report);
 /*
  * Append report `from` (of a later plan run in the same transaction) to
- * `into`: its operations, object impacts and risks move over, its failure
- * wins. `from` is left empty. `into` may be freshly initialized.
+ * `into`, preserving order and the first failure status. On success, `from`
+ * is empty. On error, both reports retain their contents and ownership and
+ * may be retried or disposed independently. The reports must be distinct
+ * and initialized. `into` may be empty.
  */
 NMO_API nmo_status_t nmo_edit_report_merge(nmo_edit_report_t *into, nmo_edit_report_t *from);
 
