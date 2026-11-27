@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "libnmo_commit": "15d0320c818f183e289d0d8427485a920fe51145",
+  "libnmo_commit": "9232ad4231cf4492464e2e83f1bc01b2b21f9738",
   "nemo2_commit": "90c8aad941603517ce7da47f975a742b98e9c743",
   "nemo2_building_blocks_commit": "8fbcbc0ebc33736b4d66d7d6f0c89caf2938e279",
   "archive": "virtools-behavior-model/archive/libnmo-behavior-audit",
@@ -8,9 +8,11 @@
   "scope": "列出仍待核准的历史条目。两侧以 GUID 定位声明仅表示找到了入口。没有入口位置的条目继续开放。",
   "summary": {
     "original_pending": 416,
-    "now_have_semantic_evidence": 32,
-    "pending": 384,
-    "both_declarations_located": 133
+    "now_have_semantic_evidence": 104,
+    "pending": 312,
+    "both_declarations_located": 80,
+    "round_start_pending": 384,
+    "round_have_semantic_evidence": 72
   },
   "entries": {
     "PAR-D05": {
@@ -21,16 +23,6 @@
     "PAR-D06": {
       "title": "通用字节复制未实现目标类型 CopyFunction 和资源契约",
       "historical_source": "docs/behavior-compatibility.md:161",
-      "status": "needs_recheck"
-    },
-    "PAR-D10": {
-      "title": "建立 SharedSource 环未在连接时拒绝",
-      "historical_source": "docs/behavior-compatibility.md:165",
-      "status": "needs_recheck"
-    },
-    "PAR-D11": {
-      "title": "建立 Output destination 环未在连接时拒绝",
-      "historical_source": "docs/behavior-compatibility.md:166",
       "status": "needs_recheck"
     },
     "PAR-D13": {
@@ -48,19 +40,9 @@
       "historical_source": "docs/behavior-compatibility.md:170",
       "status": "needs_recheck"
     },
-    "PAR-D17": {
-      "title": "Input/Output enabled 的运行状态与 API 缺失；通用读取本身不阻断",
-      "historical_source": "docs/behavior-compatibility.md:172",
-      "status": "needs_recheck"
-    },
     "PAR-D18": {
       "title": "注册表零输入签名被非空 input1 条件屏蔽",
       "historical_source": "docs/behavior-compatibility.md:173",
-      "status": "needs_recheck"
-    },
-    "PAR-D20": {
-      "title": "CK 兼容输出 getter 缺少默认 Update，须与只读观察分离",
-      "historical_source": "docs/behavior-compatibility.md:175",
       "status": "needs_recheck"
     },
     "PAR-D21": {
@@ -76,41 +58,6 @@
     "PAR-D23": {
       "title": "Op 无函数的正常通过被当作运算失败，严格策略可错误中止",
       "historical_source": "docs/behavior-compatibility.md:178",
-      "status": "needs_recheck"
-    },
-    "PAR-D24": {
-      "title": "合法跨脚本参数连接被编辑作用域政策屏蔽，缺少完整底层入口",
-      "historical_source": "docs/behavior-compatibility.md:179",
-      "status": "needs_recheck"
-    },
-    "PAR-D25": {
-      "title": "Input SetType 缺少明确的 UpdateSource 模式",
-      "historical_source": "docs/behavior-compatibility.md:180",
-      "status": "needs_recheck"
-    },
-    "MSG-D04": {
-      "title": "普通保留的当前场景资格过滤，包括广播",
-      "historical_source": "docs/behavior-compatibility.md:191",
-      "status": "needs_recheck"
-    },
-    "MSG-D05": {
-      "title": "BodyPart→Character 的普通转发与 Group wait 特例",
-      "historical_source": "docs/behavior-compatibility.md:192",
-      "status": "needs_recheck"
-    },
-    "MSG-D06": {
-      "title": "删除目标、出口和接收对象时的等待及普通保留清扫",
-      "historical_source": "docs/behavior-compatibility.md:193",
-      "status": "needs_recheck"
-    },
-    "MSG-D10": {
-      "title": "非 BeObject 派生 class 的广播范围错误",
-      "historical_source": "docs/behavior-compatibility.md:197",
-      "status": "needs_recheck"
-    },
-    "MSG-D12": {
-      "title": "无脚本 BeObject 不能开启普通保留及广播接收",
-      "historical_source": "docs/behavior-compatibility.md:199",
       "status": "needs_recheck"
     },
     "MSG-D17": {
@@ -173,16 +120,6 @@
       "historical_source": "docs/behavior-compatibility.md:284",
       "status": "needs_recheck"
     },
-    "PAR-D50": {
-      "title": "Input SetDirectSource/ShareSourceWith 除继承兼容外，还检查描述符 Cid 的双向 class 派生关系；L 编辑连接只做类型 GUID 兼容，…",
-      "historical_source": "docs/behavior-compatibility.md:287",
-      "status": "needs_recheck"
-    },
-    "PAR-D51": {
-      "title": "运行时类型描述缺失时，L `eng_types_compatible` 允许“相同 size”即复制，未知 GUID 与已知类型之间也可互拷；B IsCompatibleWith …",
-      "historical_source": "docs/behavior-compatibility.md:288",
-      "status": "needs_recheck"
-    },
     "PAR-D52": {
       "title": "相同四元组重复注册，B 最后一次赋值生效，甚至可置空；L 同 priority 不覆盖，且 engine builtin 优先于 registry，用户更高 priority 的相…",
       "historical_source": "docs/behavior-compatibility.md:289",
@@ -191,11 +128,6 @@
     "PAR-D54": {
       "title": "独立删除参数/运算后，B PreDelete/CheckPreDeletion 会解除 owner arrays、operation pin 和来源/目的引用，CheckPostD…",
       "historical_source": "docs/behavior-compatibility.md:291",
-      "status": "needs_recheck"
-    },
-    "PAR-D55": {
-      "title": "B Get/SetStringValue 仅调用当前描述符已配置的 StringFunction，注册类型不会自动继承祖先 StringFunction；L param_text …",
-      "historical_source": "docs/behavior-compatibility.md:292",
       "status": "needs_recheck"
     },
     "PAR-D56": {
@@ -246,16 +178,6 @@
     "OBJ-D15": {
       "title": "完整文件装载选项和引用复用缺失",
       "historical_source": "docs/behavior-compatibility.md:335",
-      "status": "needs_recheck"
-    },
-    "OBJ-D20": {
-      "title": "Object Load 的 Dynamic 选项应用过晚",
-      "historical_source": "docs/behavior-compatibility.md:340",
-      "status": "needs_recheck"
-    },
-    "OBJ-D21": {
-      "title": "Object Load 输出集合错误包含内部对象",
-      "historical_source": "docs/behavior-compatibility.md:341",
       "status": "needs_recheck"
     },
     "BB-D01": {
@@ -427,20 +349,6 @@
       ],
       "nemo2_declaration": [
         "Source/BuildingBlocks/MeshModifiers/Behaviors/LevelOfDetail.cpp:34"
-      ]
-    },
-    "BB-D16": {
-      "title": "Create String `4BCD2F9D-382652E2`",
-      "historical_source": "docs/behavior-compatibility.md:365",
-      "status": "needs_recheck",
-      "guids": [
-        "4BCD2F9D-382652E2"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/CreateString.cpp:34"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/strings.c:363"
       ]
     },
     "BB-D17": {
@@ -681,300 +589,6 @@
         "src/bb/virtools/logics/array.c:1121"
       ]
     },
-    "BB-D34": {
-      "title": "Change Value If `07253EDB-4D1237ED`",
-      "historical_source": "docs/behavior-compatibility.md:383",
-      "status": "needs_recheck",
-      "guids": [
-        "07253EDB-4D1237ED"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayChangeValueIf.cpp:41"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1111"
-      ]
-    },
-    "BB-D35": {
-      "title": "Get Key Row `49064205-10E72F7A`",
-      "historical_source": "docs/behavior-compatibility.md:384",
-      "status": "needs_recheck",
-      "guids": [
-        "49064205-10E72F7A"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/GetArray.cpp:38"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1103"
-      ]
-    },
-    "BB-D36": {
-      "title": "Remove Key Row `0F8334EA-279A40CD`",
-      "historical_source": "docs/behavior-compatibility.md:385",
-      "status": "needs_recheck",
-      "guids": [
-        "0F8334EA-279A40CD"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/RemoveArray.cpp:35"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1102"
-      ]
-    },
-    "BB-D37": {
-      "title": "Get Nearest `0FAC60AD-1BD31AC9`",
-      "historical_source": "docs/behavior-compatibility.md:386",
-      "status": "needs_recheck",
-      "guids": [
-        "0FAC60AD-1BD31AC9"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetNearest.cpp:39"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1117"
-      ]
-    },
-    "BB-D38": {
-      "title": "Iterator `198F0AF9-0268249F`",
-      "historical_source": "docs/behavior-compatibility.md:387",
-      "status": "needs_recheck",
-      "guids": [
-        "198F0AF9-0268249F"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayIterator.cpp:40"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1099"
-      ]
-    },
-    "BB-D39": {
-      "title": "Add Row `1C7E5DC6-3F6423C2`",
-      "historical_source": "docs/behavior-compatibility.md:388",
-      "status": "needs_recheck",
-      "guids": [
-        "1C7E5DC6-3F6423C2"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/AddArray.cpp:39"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1098"
-      ]
-    },
-    "BB-D40": {
-      "title": "Set Key Row `2FFF4C63-4FCB1B94`",
-      "historical_source": "docs/behavior-compatibility.md:389",
-      "status": "needs_recheck",
-      "guids": [
-        "2FFF4C63-4FCB1B94"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArraySet.cpp:36"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1129"
-      ]
-    },
-    "BB-D41": {
-      "title": "Set Cell `30ED1C6D-4A3B7067`",
-      "historical_source": "docs/behavior-compatibility.md:390",
-      "status": "needs_recheck",
-      "guids": [
-        "30ED1C6D-4A3B7067"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArraySetElement.cpp:37"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1095"
-      ]
-    },
-    "BB-D42": {
-      "title": "Get Row `33B77F41-07B95C45`",
-      "historical_source": "docs/behavior-compatibility.md:391",
-      "status": "needs_recheck",
-      "guids": [
-        "33B77F41-07B95C45"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetLine.cpp:37"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1096"
-      ]
-    },
-    "BB-D43": {
-      "title": "Get Cell `33B99F51-07D95C45`",
-      "historical_source": "docs/behavior-compatibility.md:392",
-      "status": "needs_recheck",
-      "guids": [
-        "33B99F51-07D95C45"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetElement.cpp:34"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1094"
-      ]
-    },
-    "BB-D44": {
-      "title": "Column Product `39F64A9A-682B721C`",
-      "historical_source": "docs/behavior-compatibility.md:393",
-      "status": "needs_recheck",
-      "guids": [
-        "39F64A9A-682B721C"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayProduct.cpp:34"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1120"
-      ]
-    },
-    "BB-D45": {
-      "title": "Column Sum `49124252-1BE909A4`",
-      "historical_source": "docs/behavior-compatibility.md:394",
-      "status": "needs_recheck",
-      "guids": [
-        "49124252-1BE909A4"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArraySum.cpp:34"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1114"
-      ]
-    },
-    "BB-D46": {
-      "title": "Test Cell `4E6C6DA8-636904FC`",
-      "historical_source": "docs/behavior-compatibility.md:395",
-      "status": "needs_recheck",
-      "guids": [
-        "4E6C6DA8-636904FC"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayTestRow.cpp:35"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1108"
-      ]
-    },
-    "BB-D47": {
-      "title": "Column Transform `4F8F0DFE-7C517321`",
-      "historical_source": "docs/behavior-compatibility.md:396",
-      "status": "needs_recheck",
-      "guids": [
-        "4F8F0DFE-7C517321"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayColumnTransform.cpp:35"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1119"
-      ]
-    },
-    "BB-D48": {
-      "title": "Value Count `534377DE-75FD478A`",
-      "historical_source": "docs/behavior-compatibility.md:397",
-      "status": "needs_recheck",
-      "guids": [
-        "534377DE-75FD478A"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayValueCount.cpp:34"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1107"
-      ]
-    },
-    "BB-D49": {
-      "title": "Remove Row If `57865622-662D2FEE`",
-      "historical_source": "docs/behavior-compatibility.md:398",
-      "status": "needs_recheck",
-      "guids": [
-        "57865622-662D2FEE"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayRemoveIf.cpp:39"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1106"
-      ]
-    },
-    "BB-D50": {
-      "title": "Set Row `62E87901-2DF007DD`",
-      "historical_source": "docs/behavior-compatibility.md:399",
-      "status": "needs_recheck",
-      "guids": [
-        "62E87901-2DF007DD"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArraySetLine.cpp:35"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1097"
-      ]
-    },
-    "BB-D51": {
-      "title": "Iterator If `6BEC4BE6-12D64C7C`",
-      "historical_source": "docs/behavior-compatibility.md:400",
-      "status": "needs_recheck",
-      "guids": [
-        "6BEC4BE6-12D64C7C"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayIteratorIf.cpp:40"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1100"
-      ]
-    },
-    "BB-D52": {
-      "title": "Get Lowest `71B25ED7-3C365A30`",
-      "historical_source": "docs/behavior-compatibility.md:401",
-      "status": "needs_recheck",
-      "guids": [
-        "71B25ED7-3C365A30"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetLowest.cpp:32"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1116"
-      ]
-    },
-    "BB-D53": {
-      "title": "Get Highest `46F71E13-13D26F61`",
-      "historical_source": "docs/behavior-compatibility.md:402",
-      "status": "needs_recheck",
-      "guids": [
-        "46F71E13-13D26F61"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetHighest.cpp:32"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1115"
-      ]
-    },
-    "BB-D54": {
-      "title": "Row Search `78863443-45AF59B6`",
-      "historical_source": "docs/behavior-compatibility.md:403",
-      "status": "needs_recheck",
-      "guids": [
-        "78863443-45AF59B6"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ArraySearch.cpp:40"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1104"
-      ]
-    },
     "BB-D55": {
       "title": "Calculator `4BC209B8-5B3679B0`",
       "historical_source": "docs/behavior-compatibility.md:404",
@@ -1036,34 +650,6 @@
         "src/bb/virtools/move_to.c:125"
       ]
     },
-    "PLUG-D04": {
-      "title": "`012D010B-013D010B` Joystick Waiter",
-      "historical_source": "docs/behavior-compatibility.md:414",
-      "status": "needs_recheck",
-      "guids": [
-        "012D010B-013D010B"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Controllers/Behaviors/JoystickWaiter.cpp:54"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/controllers.c:952"
-      ]
-    },
-    "PLUG-D05": {
-      "title": "`014D010B-015D010B` Mouse Waiter",
-      "historical_source": "docs/behavior-compatibility.md:415",
-      "status": "needs_recheck",
-      "guids": [
-        "014D010B-015D010B"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Controllers/Behaviors/MouseWaiter.cpp:54"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/controllers.c:958"
-      ]
-    },
     "PLUG-D06": {
       "title": "`016D010B-017D010B` Key Waiter",
       "historical_source": "docs/behavior-compatibility.md:416",
@@ -1089,21 +675,7 @@
         "Source/BuildingBlocks/Narratives/Behaviors/SoundLoader.cpp:69"
       ],
       "libnmo_declaration": [
-        "src/bb/virtools/narratives.c:902"
-      ]
-    },
-    "PLUG-D08": {
-      "title": "`033E30A1-42F452FC` TT_ParameterMapper",
-      "historical_source": "docs/behavior-compatibility.md:418",
-      "status": "needs_recheck",
-      "guids": [
-        "033E30A1-42F452FC"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/ParameterMapper.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5283"
+        "src/bb/virtools/narratives.c:909"
       ]
     },
     "PLUG-D09": {
@@ -1162,20 +734,6 @@
         "src/bb/virtools/visuals.c:3990"
       ]
     },
-    "PLUG-D13": {
-      "title": "`0C4966D8-6C0C6D14` Set Euler Orientation",
-      "historical_source": "docs/behavior-compatibility.md:423",
-      "status": "needs_recheck",
-      "guids": [
-        "0C4966D8-6C0C6D14"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/3DTrans/Behaviors/SetEulerOrientation.cpp:32"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/3dtransfo.c:818"
-      ]
-    },
     "PLUG-D15": {
       "title": "`0D360136-63D0633B` Set LOD Attribute",
       "historical_source": "docs/behavior-compatibility.md:425",
@@ -1218,34 +776,6 @@
         "src/bb/virtools/cameras.c:850"
       ]
     },
-    "PLUG-D18": {
-      "title": "`12F31E27-4CEA0BF5` TT Find SubString",
-      "historical_source": "docs/behavior-compatibility.md:428",
-      "status": "needs_recheck",
-      "guids": [
-        "12F31E27-4CEA0BF5"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/FindSubString.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5274"
-      ]
-    },
-    "PLUG-D19": {
-      "title": "`14367C05-635B24F9` Deactivate Script",
-      "historical_source": "docs/behavior-compatibility.md:429",
-      "status": "needs_recheck",
-      "guids": [
-        "14367C05-635B24F9"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Narratives/Behaviors/DeactivateScript.cpp:33"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/narratives.c:906"
-      ]
-    },
     "PLUG-D20": {
       "title": "`151AAAAA-FFD5BDBC` Set Fog",
       "historical_source": "docs/behavior-compatibility.md:430",
@@ -1260,20 +790,6 @@
         "src/bb/virtools/world_environments.c:441"
       ]
     },
-    "PLUG-D21": {
-      "title": "`1616120F-5B2F48CE` 2D Picking",
-      "historical_source": "docs/behavior-compatibility.md:431",
-      "status": "needs_recheck",
-      "guids": [
-        "1616120F-5B2F48CE"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Interface/Behaviors/2dPick.cpp:38"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/interface.c:2105"
-      ]
-    },
     "PLUG-D22": {
       "title": "`173E60FF-4DB14BCC` TT_BitmapFont",
       "historical_source": "docs/behavior-compatibility.md:432",
@@ -1285,49 +801,7 @@
         "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/BitmapFont.cpp:22"
       ],
       "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5317"
-      ]
-    },
-    "PLUG-D23": {
-      "title": "`17E75566-0C5625A6` Grid Path Solver",
-      "historical_source": "docs/behavior-compatibility.md:433",
-      "status": "needs_recheck",
-      "guids": [
-        "17E75566-0C5625A6"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Grids/GridPathSolver.cpp:108"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/grid_path.c:3466"
-      ]
-    },
-    "PLUG-D25": {
-      "title": "`1AF2274B-6B8C1524` Key Event",
-      "historical_source": "docs/behavior-compatibility.md:435",
-      "status": "needs_recheck",
-      "guids": [
-        "1AF2274B-6B8C1524"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Controllers/Behaviors/KeyEvent.cpp:35"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/controllers.c:954"
-      ]
-    },
-    "PLUG-D26": {
-      "title": "`1F49612E-6CD63DE0` Switch On Key",
-      "historical_source": "docs/behavior-compatibility.md:436",
-      "status": "needs_recheck",
-      "guids": [
-        "1F49612E-6CD63DE0"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Controllers/Behaviors/SwitchOnKey.cpp:37"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/controllers.c:957"
+        "src/bb/terratools/toolbox.c:5313"
       ]
     },
     "PLUG-D27": {
@@ -1386,34 +860,6 @@
         "src/bb/virtools/cameras.c:847"
       ]
     },
-    "PLUG-D31": {
-      "title": "`254074C1-22C0397E` Switch If Square",
-      "historical_source": "docs/behavior-compatibility.md:441",
-      "status": "needs_recheck",
-      "guids": [
-        "254074C1-22C0397E"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Grids/Behaviors/SwitchIfSquare.cpp:45"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/grids.c:728"
-      ]
-    },
-    "PLUG-D32": {
-      "title": "`2A2A63CA-00826175` TT Scaleable Proximity",
-      "historical_source": "docs/behavior-compatibility.md:442",
-      "status": "needs_recheck",
-      "guids": [
-        "2A2A63CA-00826175"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/ScaleableProximity.cpp:28"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5271"
-      ]
-    },
     "PLUG-D33": {
       "title": "`2B557187-02027BAF` LOD Manager Options",
       "historical_source": "docs/behavior-compatibility.md:443",
@@ -1450,7 +896,7 @@
         "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SkyAround.cpp:89"
       ],
       "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5318"
+        "src/bb/terratools/toolbox.c:5314"
       ]
     },
     "PLUG-D36": {
@@ -1464,7 +910,7 @@
         "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/HighMapMeshform.cpp:22"
       ],
       "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5302"
+        "src/bb/terratools/toolbox.c:5298"
       ]
     },
     "PLUG-D37": {
@@ -1534,7 +980,7 @@
         "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/PMSMeshdeform.cpp:50"
       ],
       "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5305"
+        "src/bb/terratools/toolbox.c:5301"
       ]
     },
     "PLUG-D42": {
@@ -1549,20 +995,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/mesh_modifiers.c:2253"
-      ]
-    },
-    "PLUG-D44": {
-      "title": "`3C392558-419D2680` TT Set_2DSprite",
-      "historical_source": "docs/behavior-compatibility.md:454",
-      "status": "needs_recheck",
-      "guids": [
-        "3C392558-419D2680"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/Set2DSprite.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5262"
       ]
     },
     "PLUG-D45": {
@@ -1590,7 +1022,7 @@
         "Source/BuildingBlocks/Narratives/Behaviors/ObjectCopier.cpp:28"
       ],
       "libnmo_declaration": [
-        "src/bb/virtools/narratives.c:916"
+        "src/bb/virtools/narratives.c:923"
       ]
     },
     "PLUG-D47": {
@@ -1619,20 +1051,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/midi.c:209"
-      ]
-    },
-    "PLUG-D49": {
-      "title": "`408E30B5-22A07ADA` TT Set_3DSprite",
-      "historical_source": "docs/behavior-compatibility.md:459",
-      "status": "needs_recheck",
-      "guids": [
-        "408E30B5-22A07ADA"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/Set3DSprite.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5327"
       ]
     },
     "PLUG-D50": {
@@ -1691,20 +1109,6 @@
         "src/bb/virtools/collisions.c:4664"
       ]
     },
-    "PLUG-D55": {
-      "title": "`4C7E7BC3-0B693155` Activate Script",
-      "historical_source": "docs/behavior-compatibility.md:465",
-      "status": "needs_recheck",
-      "guids": [
-        "4C7E7BC3-0B693155"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Narratives/Behaviors/ActivateScript.cpp:35"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/narratives.c:905"
-      ]
-    },
     "PLUG-D56": {
       "title": "`4DCF4CA0-474E25EC` TT_SceneStencilShadow",
       "historical_source": "docs/behavior-compatibility.md:466",
@@ -1716,7 +1120,7 @@
         "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SceneStencilShadow.cpp:58"
       ],
       "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5322"
+        "src/bb/terratools/toolbox.c:5318"
       ]
     },
     "PLUG-D57": {
@@ -1730,21 +1134,7 @@
         "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SinusMeshdeform.cpp:53"
       ],
       "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5304"
-      ]
-    },
-    "PLUG-D58": {
-      "title": "`4FBB3808-4A99083C` TT_KeySwitch",
-      "historical_source": "docs/behavior-compatibility.md:468",
-      "status": "needs_recheck",
-      "guids": [
-        "4FBB3808-4A99083C"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/KeySwitch.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5291"
+        "src/bb/terratools/toolbox.c:5300"
       ]
     },
     "PLUG-D59": {
@@ -1759,90 +1149,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/materials.c:1596"
-      ]
-    },
-    "PLUG-D60": {
-      "title": "`51BD5521-672C67BF` TT SpeedOMeter",
-      "historical_source": "docs/behavior-compatibility.md:470",
-      "status": "needs_recheck",
-      "guids": [
-        "51BD5521-672C67BF"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Gravity_RT/Behaviors/SpeedOMeter.cpp:23"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/gravity.c:1353"
-      ]
-    },
-    "PLUG-D61": {
-      "title": "`53DA65C4-6F0F194A` Multi Mesh Morpher",
-      "historical_source": "docs/behavior-compatibility.md:471",
-      "status": "needs_recheck",
-      "guids": [
-        "53DA65C4-6F0F194A"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/MeshModifiers/Behaviors/MultiMeshMorpher.cpp:24"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/mesh_modifiers.c:2261"
-      ]
-    },
-    "PLUG-D62": {
-      "title": "`56204F09-611101E8` Multi Collision Detection",
-      "historical_source": "docs/behavior-compatibility.md:472",
-      "status": "needs_recheck",
-      "guids": [
-        "56204F09-611101E8"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Collision/Behaviors/MultiDetectCollision.cpp:54"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/collisions.c:4652"
-      ]
-    },
-    "PLUG-D63": {
-      "title": "`56204F19-682801E8` Collision Detection",
-      "historical_source": "docs/behavior-compatibility.md:473",
-      "status": "needs_recheck",
-      "guids": [
-        "56204F19-682801E8"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Collision/Behaviors/DetectCollision.cpp:52"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/collisions.c:4650"
-      ]
-    },
-    "PLUG-D64": {
-      "title": "`56680B62-23083054` TT Set_2DSprite_old",
-      "historical_source": "docs/behavior-compatibility.md:474",
-      "status": "needs_recheck",
-      "guids": [
-        "56680B62-23083054"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/Set2DSpriteOld.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5326"
-      ]
-    },
-    "PLUG-D65": {
-      "title": "`594A136E-58135EF9` TT Joystick Waiter",
-      "historical_source": "docs/behavior-compatibility.md:475",
-      "status": "needs_recheck",
-      "guids": [
-        "594A136E-58135EF9"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/JoystickWaiter.cpp:23"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5247"
       ]
     },
     "PLUG-D66": {
@@ -1929,48 +1235,6 @@
         "src/bb/virtools/addons.c:2428"
       ]
     },
-    "PLUG-D73": {
-      "title": "`6D0A6DD3-43765DF4` Character Grid Path Follow",
-      "historical_source": "docs/behavior-compatibility.md:483",
-      "status": "needs_recheck",
-      "guids": [
-        "6D0A6DD3-43765DF4"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Grids/CharacterGridPathFollow.cpp:104"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/grid_path.c:3467"
-      ]
-    },
-    "PLUG-D74": {
-      "title": "`6E407FCF-0EFF06A5` Set MipMap Texture",
-      "historical_source": "docs/behavior-compatibility.md:484",
-      "status": "needs_recheck",
-      "guids": [
-        "6E407FCF-0EFF06A5"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Materials-Textures/Behaviors/CreateMipMapTexture.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/materials.c:1599"
-      ]
-    },
-    "PLUG-D75": {
-      "title": "`74D12456-6F481719` Grid Path Init",
-      "historical_source": "docs/behavior-compatibility.md:485",
-      "status": "needs_recheck",
-      "guids": [
-        "74D12456-6F481719"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Grids/GridPathInit.cpp:45"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/grid_path.c:3465"
-      ]
-    },
     "PLUG-D77": {
       "title": "`75B066AF-70371B90` Twist",
       "historical_source": "docs/behavior-compatibility.md:487",
@@ -1985,20 +1249,6 @@
         "src/bb/virtools/mesh_modifiers.c:2255"
       ]
     },
-    "PLUG-D78": {
-      "title": "`761B7E64-2B4C6911` PushButton",
-      "historical_source": "docs/behavior-compatibility.md:488",
-      "status": "needs_recheck",
-      "guids": [
-        "761B7E64-2B4C6911"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Interface/Behaviors/PushButton.cpp:39"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/interface.c:2104"
-      ]
-    },
     "PLUG-D79": {
       "title": "`76926718-7EE807D5` Lens Flare",
       "historical_source": "docs/behavior-compatibility.md:489",
@@ -2011,20 +1261,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/addons.c:2433"
-      ]
-    },
-    "PLUG-D81": {
-      "title": "`7BAC6DA2-1CBE76ED` Layer Slider",
-      "historical_source": "docs/behavior-compatibility.md:491",
-      "status": "needs_recheck",
-      "guids": [
-        "7BAC6DA2-1CBE76ED"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Grids/Behaviors/LayerSlider.cpp:59"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/grids.c:730"
       ]
     },
     "PLUG-D82": {
@@ -2053,62 +1289,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/mesh_modifiers.c:2256"
-      ]
-    },
-    "PLUG-D84": {
-      "title": "`7E9A4415-199E4EB3` TT CheckCurveCollision",
-      "historical_source": "docs/behavior-compatibility.md:494",
-      "status": "needs_recheck",
-      "guids": [
-        "7E9A4415-199E4EB3"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/CheckCurveCollision.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/terratools/toolbox.c:5298"
-      ]
-    },
-    "PLUG-D85": {
-      "title": "`7FC54C91-3F486670` Edit 2D Entity",
-      "historical_source": "docs/behavior-compatibility.md:495",
-      "status": "needs_recheck",
-      "guids": [
-        "7FC54C91-3F486670"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Visuals/Behaviors/Display2dSprite.cpp:32"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/visuals.c:3970"
-      ]
-    },
-    "PLUG-D86": {
-      "title": "`936334FC-F243684F` Create System Font",
-      "historical_source": "docs/behavior-compatibility.md:496",
-      "status": "needs_recheck",
-      "guids": [
-        "936334FC-F243684F"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Interface/Behaviors/CreateSystemFont.cpp:53"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/interface.c:2096"
-      ]
-    },
-    "PLUG-D87": {
-      "title": "`DACFBD61-7A6E65E7` Set Font Properties",
-      "historical_source": "docs/behavior-compatibility.md:497",
-      "status": "needs_recheck",
-      "guids": [
-        "DACFBD61-7A6E65E7"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Interface/Behaviors/SetFontProperties.cpp:46"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/interface.c:2100"
       ]
     },
     "PLUG-D88": {
@@ -2737,21 +1917,6 @@
       "historical_source": "docs/behavior-render-resource-semantics.md:534",
       "status": "needs_recheck"
     },
-    "DATA-D03": {
-      "title": "静态：合法非文件State中的Parameter子chunk，N重建并Load参数；L eng_cell_load遇到无独立参数对象时直接保留零值",
-      "historical_source": "docs/behavior-data-semantics.md:68",
-      "status": "needs_recheck"
-    },
-    "DATA-D11": {
-      "title": "静态：N Shuffle每行消耗一次原始15位Random再模行数；L先从unit浮点乘32768重建整数，即使底层Random修复也不能保证r=32767一致",
-      "historical_source": "docs/behavior-data-semantics.md:76",
-      "status": "needs_recheck"
-    },
-    "STR-D02": {
-      "title": "静态/平台：N LoadString用本平台text模式；POSIX保留CRLF，L无条件删CR；ArraySave的L又无条件LF→CRLF，而N WriteElements使用本平台text模式",
-      "historical_source": "docs/behavior-data-semantics.md:82",
-      "status": "needs_recheck"
-    },
     "GRP-D02": {
       "title": "静态能力缺口：N AddObjectFront/InsertObjectAt/MoveObjectUp/Down及common-class查询、反向成员位可独立操作；L只有尾加/删除/清空与枚举",
       "historical_source": "docs/behavior-data-semantics.md:84",
@@ -3142,5 +2307,7 @@
       "historical_source": "docs/behavior-toolbox-visual-semantics.md:428",
       "status": "needs_recheck"
     }
-  }
+  },
+  "nemo2_ck2_commit": "18acd1338ee7ff724cf4d2b1f0594ecffe002749",
+  "nemo2_vxmath_commit": "636873e04bcf017b590cfdf6a626d02c1224a63e"
 }
