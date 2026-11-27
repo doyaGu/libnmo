@@ -75,9 +75,9 @@ static void hsv_to_rgb(float h, float s, float v, float *r, float *g, float *bl)
 static int interpolate_floats(blk_t *b, size_t count)
 {
     float a[4] = {0}, c[4] = {0}, r[4];
-    float value = get_in_float(b, 2, 0.0f);
     nmo_engine_block_get_input_value(b, 0, a, count * sizeof(float));
     nmo_engine_block_get_input_value(b, 1, c, count * sizeof(float));
+    float value = get_in_float(b, 2, 0.0f);
     for (size_t i = 0; i < count; i++) {
         r[i] = a[i] + (c[i] - a[i]) * value;
     }
@@ -98,7 +98,8 @@ static int bb_interpolator_four(blk_t *b) { return interpolate_floats(b, 4); }
 
 static int bb_interpolator_int(blk_t *b)
 {
-    int32_t a = get_in_int(b, 0, 0), c = get_in_int(b, 1, 0);
+    int32_t a = get_in_int(b, 0, 0);
+    int32_t c = get_in_int(b, 1, 0);
     float value = get_in_float(b, 2, 0.0f);
     set_out_int(b, 0, (int32_t)(a + (c - a) * value));
     IN_OFF(b, 0);
@@ -135,9 +136,9 @@ static void quaternion_slerp(double t, const float a[4], const float c[4], float
 static int bb_interpolator_quaternion(blk_t *b)
 {
     float a[4] = {0, 0, 0, 1}, c[4] = {0, 0, 0, 1}, r[4];
-    double t = get_in_float(b, 2, 0.0f);
     nmo_engine_block_get_input_value(b, 0, a, sizeof(a));
     nmo_engine_block_get_input_value(b, 1, c, sizeof(c));
+    double t = get_in_float(b, 2, 0.0f);
     quaternion_slerp(t, a, c, r);
     nmo_engine_block_set_output_value(b, 0, r, sizeof(r));
     IN_OFF(b, 0);
@@ -347,12 +348,12 @@ static int bb_interpolator_matrix(blk_t *b)
 static int bb_interpolator_orientation(blk_t *b)
 {
     bool unit = get_local_int(b, 0, 0) != 0;
-    int32_t ea = input_entity(b, 0), ec = input_entity(b, 1);
-    if (ea < 0 || ec < 0) {
-        return NMO_ENGINE_BR_PARAMETERERROR;
-    }
     float qa[4], qc[4], q[4], m[4][4];
+    int32_t ea = input_entity(b, 0);
+    if (ea < 0) return NMO_ENGINE_BR_PARAMETERERROR;
     quaternion_from_matrix((const float (*)[4])b->engine->entities.data[ea].world.m, unit, qa);
+    int32_t ec = input_entity(b, 1);
+    if (ec < 0) return NMO_ENGINE_BR_PARAMETERERROR;
     quaternion_from_matrix((const float (*)[4])b->engine->entities.data[ec].world.m, unit, qc);
     quaternion_slerp(get_in_float(b, 2, 0.0f), qa, qc, q);
     quaternion_to_matrix(q, m);
