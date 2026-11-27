@@ -1404,8 +1404,30 @@ TEST(engine_arrays, array_input_operations_run_only_for_cells_that_request_them)
     fixture_end(&f);
 }
 
+TEST(engine_arrays, writing_a_row_preserves_the_existing_sort_marker)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t array = create_array(&f, -1, 3, keys, weights, names);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t set_row = array_block(&f, NMO_GUID(0x62e87901, 0x2df007dd), "Set Row", array);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, set_row, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, set_row, 0), 0);
+    nmo_object_id_t key = add_param(&f, set_row, NMO_SCRIPT_EDIT_PARAM_IN, CKPGUID_INT, "Key");
+    fixture_input_int(&f, key, 99);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_array_sort(f.engine, array, 0, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_EQ(99, cell_int(&f, array, 0, 0));
+    ASSERT_EQ(2, nmo_engine_array_highest_row(f.engine, array, 0));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_arrays, array_input_operations_run_only_for_cells_that_request_them);
+REGISTER_TEST(engine_arrays, writing_a_row_preserves_the_existing_sort_marker);
 REGISTER_TEST(engine_arrays, fill_group_by_class_skips_private_objects);
 REGISTER_TEST(engine_arrays, get_cell_reads_a_cell_or_reports_not_found);
 REGISTER_TEST(engine_arrays, set_cell_and_add_row_change_the_engine_copy);
