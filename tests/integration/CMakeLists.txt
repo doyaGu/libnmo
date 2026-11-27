@@ -91,6 +91,20 @@ if(TARGET nmo_engine)
                           nmo_bb_terratools nmo_engine nmo_edit)
 endif()
 
+if(TARGET nmo_engine AND NOT NMO_BUILD_SHARED)
+    add_executable(test_player_render_size test_player_render_size.c)
+    target_include_directories(test_player_render_size PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(test_player_render_size PRIVATE nmo_engine)
+    set(player_size_graph "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/player-render-size.nmo")
+    add_test(NAME test_player_render_size COMMAND test_player_render_size "${player_size_graph}")
+    if(TARGET nmo_view AND NOT CMAKE_CROSSCOMPILING)
+        target_link_libraries(test_player_render_size PRIVATE nmo_view)
+        add_test(NAME test_player_render_size_window COMMAND test_player_render_size "${player_size_graph}" --window)
+        set_tests_properties(test_player_render_size_window PROPERTIES
+            ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+    endif()
+endif()
+
 # Observe copies in param.c before the next destination is published. The
 # static link lets the probe supply its instrumented copy of this one object.
 if(TARGET nmo_engine AND TARGET nmo_bb_virtools AND Python3_Interpreter_FOUND AND

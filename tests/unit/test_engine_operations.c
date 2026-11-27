@@ -804,8 +804,8 @@ TEST(engine_operations, render_context_and_mouse_getters)
     nmo_engine_set_mouse_position(f.engine, -5.5f, 700.0f);
 
     run_frame(&f, 16.0f);
-    /* The default screen mode is 640 by 480 */
-    ASSERT_EQ(640u, read_id(&f, read_width));
+    /* This graph runs without a player render context. */
+    ASSERT_EQ(0u, read_id(&f, read_width));
     float rect[4] = {1, 1, 1, 1};
     read_value(&f, BLOCK_POUT(&f, read_view, 0), rect, sizeof(rect));
     ASSERT_FLOAT_EQ(0.0f, rect[0], 0.0f);
