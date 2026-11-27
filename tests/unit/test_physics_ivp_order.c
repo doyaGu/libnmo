@@ -824,7 +824,12 @@ TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_na
 typedef struct buoyancy_failure_heap {
     nmo_allocator_t base;
     size_t fail_size;
+    size_t fail_at;
+    size_t allocation_attempts;
     unsigned failures;
+    bool measuring;
+    bool sustain_failure;
+    bool out_of_memory;
     bool track_liquid;
     void *liquid, *attacher;
     char releases[3];
@@ -834,8 +839,16 @@ typedef struct buoyancy_failure_heap {
 static void *allocate_buoyancy_test_memory(void *user, size_t size, size_t alignment)
 {
     buoyancy_failure_heap_t *heap = user;
-    if (heap->fail_size != 0 && size == heap->fail_size) {
+    if (heap->measuring) heap->allocation_attempts++;
+    if ((heap->fail_size != 0 && size == heap->fail_size) ||
+        (heap->fail_at != 0 && heap->allocation_attempts == heap->fail_at)) {
         heap->fail_size = 0;
+        heap->fail_at = 0;
+        heap->out_of_memory = heap->sustain_failure;
+        heap->failures++;
+        return NULL;
+    }
+    if (heap->out_of_memory) {
         heap->failures++;
         return NULL;
     }
@@ -859,8 +872,24 @@ static void free_buoyancy_test_memory(void *user, void *ptr)
     nmo_free(&heap->base, ptr);
 }
 
-static void assert_buoyancy_installation_rollback(bool fail_core)
+typedef struct {
+    nmo_object_id_t buoyancy;
+    buoyancy_failure_heap_t *heap;
+} buoyancy_failure_trace_t;
+
+static void recover_allocator_after_buoyancy(const nmo_engine_event_t *event, void *user)
 {
+    buoyancy_failure_trace_t *trace = user;
+    if (event->kind == NMO_ENGINE_EVENT_EXECUTE && event->behavior_id == trace->buoyancy) {
+        trace->heap->measuring = false;
+        trace->heap->out_of_memory = false;
+    }
+}
+
+static void check_buoyancy_installation(bool initial_overlap, bool sustain_failure,
+                                        size_t fail_at, size_t *measure_attempts)
+{
+    const bool measure_installation = measure_attempts != NULL;
     nmo_allocator_stats_t stats = {0};
     nmo_allocator_tracking_t tracking;
     buoyancy_failure_heap_t heap = {
@@ -869,28 +898,35 @@ static void assert_buoyancy_installation_rollback(bool fail_core)
     const nmo_allocator_t allocator = {allocate_buoyancy_test_memory, free_buoyancy_test_memory, &heap};
     engine_fixture_t f;
     fixture_begin_document_with_allocator(&f, &allocator);
-    nmo_object_id_t pool_mesh = 0, crate_mesh = 0;
+    nmo_object_id_t pool_mesh = 0, crate_mesh = 0, later_mesh = 0;
     nmo_object_id_t pool_body = entity(&f, "Pool", 0, 0, 0, 5, 0.5f, 5, &pool_mesh);
-    nmo_object_id_t crate = entity(&f, "Crate", 0, fail_core ? 0.75f : 2.0f, 0,
+    nmo_object_id_t crate = entity(&f, "Crate", 0, initial_overlap ? 0.75f : 2.0f, 0,
                                   0.5f, 0.5f, 0.5f, &crate_mesh);
+    const bool separate_later_body = initial_overlap && sustain_failure;
+    nmo_object_id_t later_body = separate_later_body
+        ? entity(&f, "Later crate", 3.0f, 2.0f, 0, 0.5f, 0.5f, 0.5f, &later_mesh) : crate;
     nmo_object_id_t x = entity(&f, "Surface X", 1, 0, 0, 0.1f, 0.1f, 0.1f, NULL);
     nmo_object_id_t z = entity(&f, "Surface Z", 0, 0, 1, 0.1f, 0.1f, 0.1f, NULL);
-    ASSERT_TRUE(pool_body != 0 && crate != 0 && x != 0 && z != 0);
+    ASSERT_TRUE(pool_body != 0 && crate != 0 && later_body != 0 && x != 0 && z != 0);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
-    const nmo_object_id_t bodies[2] = {pool_body, crate}, meshes[2] = {pool_mesh, crate_mesh};
-    for (int i = 0; i < 2; i++) {
+    const nmo_object_id_t bodies[] = {pool_body, crate, later_body};
+    const nmo_object_id_t meshes[] = {pool_mesh, crate_mesh, later_mesh};
+    const char *names[] = {"Pool", "Crate", "Later crate"};
+    const int body_count = separate_later_body ? 3 : 2;
+    for (int i = 0; i < body_count; i++) {
         nmo_object_id_t physical = fixture_block(&f, GUID_PHYSICALIZE, "Physicalize");
         ASSERT_TRUE(physical != 0);
         fixture_input_int(&f, fixture_target(&f, physical), (int32_t)bodies[i]);
         fixture_input_int(&f, BLOCK_PIN(&f, physical, 11), (int32_t)meshes[i]);
-        const char *name = i == 0 ? "Pool" : "Crate";
+        const char *name = names[i];
         fixture_input_value(&f, BLOCK_PIN(&f, physical, 10), name, strlen(name) + 1u);
         fixture_input_int(&f, BLOCK_PIN(&f, physical, 0), i == 0);
-        fixture_input_int(&f, BLOCK_PIN(&f, physical, 5), i == 1 && fail_core);
-        fixture_link(&f, f.script_in, BLOCK_IN(&f, physical, 0), 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, physical, 5), i == 1 && initial_overlap);
+        const bool later = sustain_failure && bodies[i] == later_body;
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, physical, 0), later ? 2 : 0);
     }
-    if (fail_core) {
+    if (initial_overlap) {
         nmo_object_id_t wake = fixture_block(&f, GUID_WAKE_UP, "Wake crate");
         ASSERT_TRUE(wake != 0);
         fixture_input_int(&f, fixture_target(&f, wake), (int32_t)crate);
@@ -922,19 +958,52 @@ static void assert_buoyancy_installation_rollback(bool fail_core)
     ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-    heap.fail_size = fail_core ? sizeof(ivp_buoyancy_core_data_t) : sizeof(ivp_buoyancy_attacher_t);
+    buoyancy_failure_trace_t trace = {.buoyancy = buoyancy, .heap = &heap};
+    if (sustain_failure || measure_installation) {
+        nmo_engine_set_trace(f.engine, recover_allocator_after_buoyancy, &trace);
+    }
+    heap.sustain_failure = sustain_failure;
+    heap.measuring = measure_installation || fail_at != 0;
+    heap.fail_at = fail_at;
+    if (!heap.measuring) {
+        heap.fail_size = initial_overlap
+            ? sizeof(ivp_buoyancy_core_data_t) : sizeof(ivp_buoyancy_attacher_t);
+    }
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-    ASSERT_EQ(1u, heap.failures);
+    ASSERT_FALSE(heap.measuring);
     ASSERT_EQ(1u, runs(&f, out));
     int32_t value = 0;
     read_value(&f, installed, &value, sizeof(value));
+    if (measure_installation) {
+        ASSERT_EQ(1, value);
+        *measure_attempts = heap.allocation_attempts;
+        nmo_physics_ivp_detach(physics);
+        fixture_end(&f);
+        ASSERT_EQ(0u, stats.current_bytes);
+        return;
+    }
+    ASSERT_TRUE(heap.failures >= 1u);
+    ASSERT_FALSE(heap.out_of_memory);
+    if (sustain_failure) {
+        nmo_engine_set_trace(f.engine, NULL, NULL);
+        ASSERT_FALSE(nmo_engine_physics_object(f.engine, later_body, NULL));
+    } else {
+        ASSERT_EQ(1u, heap.failures);
+    }
+    heap.sustain_failure = false;
     ASSERT_EQ(0, value);
     for (int frame = 2; frame < 100; frame++) {
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     }
     float pose[16];
+    ASSERT_TRUE(nmo_engine_physics_object(f.engine, crate, NULL));
     ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, crate, pose));
     ASSERT_TRUE(pose[13] > 0.9f && pose[13] < 1.2f);
+    if (separate_later_body) {
+        ASSERT_TRUE(nmo_engine_physics_object(f.engine, later_body, NULL));
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, later_body, pose));
+        ASSERT_TRUE(pose[13] > 0.9f && pose[13] < 1.2f);
+    }
     heap.track_liquid = true;
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -944,9 +1013,10 @@ static void assert_buoyancy_installation_rollback(bool fail_core)
     ASSERT_EQ(1, value);
     ASSERT_NOT_NULL(heap.attacher);
     ASSERT_NOT_NULL(heap.liquid);
+    unsigned failures = heap.failures;
     heap.fail_size = sizeof(ivp_buoyancy_attacher_t);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-    ASSERT_EQ(2u, heap.failures);
+    ASSERT_EQ(failures + 1u, heap.failures);
     ASSERT_NOT_NULL(heap.attacher); /* The failed install did not touch the existing phantom. */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_FALSE(nmo_engine_physics_object(f.engine, pool_body, NULL));
@@ -962,12 +1032,37 @@ static void assert_buoyancy_installation_rollback(bool fail_core)
 
 TEST(physics_ivp_order, a_failed_buoyancy_installation_leaves_the_pool_solid)
 {
-    assert_buoyancy_installation_rollback(false);
+    check_buoyancy_installation(false, false, 0, NULL);
 }
 
 TEST(physics_ivp_order, a_failed_initial_buoyancy_attachment_restores_solid_contacts)
 {
-    assert_buoyancy_installation_rollback(true);
+    check_buoyancy_installation(true, false, 0, NULL);
+}
+
+TEST(physics_ivp_order, the_pool_stays_solid_for_later_bodies_after_sustained_allocation_failure)
+{
+    check_buoyancy_installation(false, true, 0, NULL);
+}
+
+static void check_buoyancy_allocation_attempts(bool initial_overlap)
+{
+    size_t allocation_attempts = 0;
+    check_buoyancy_installation(initial_overlap, true, 0, &allocation_attempts);
+    ASSERT_TRUE(allocation_attempts > 0);
+    for (size_t attempt = 1; attempt <= allocation_attempts; attempt++) {
+        check_buoyancy_installation(initial_overlap, true, attempt, NULL);
+    }
+}
+
+TEST(physics_ivp_order, any_failed_installation_allocation_allows_later_contacts_and_retry)
+{
+    check_buoyancy_allocation_attempts(false);
+}
+
+TEST(physics_ivp_order, any_failed_attachment_keeps_existing_and_later_contacts)
+{
+    check_buoyancy_allocation_attempts(true);
 }
 
 TEST_MAIN_BEGIN()
@@ -982,4 +1077,7 @@ REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_aft
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_named_surface);
 REGISTER_TEST(physics_ivp_order, a_failed_buoyancy_installation_leaves_the_pool_solid);
 REGISTER_TEST(physics_ivp_order, a_failed_initial_buoyancy_attachment_restores_solid_contacts);
+REGISTER_TEST(physics_ivp_order, the_pool_stays_solid_for_later_bodies_after_sustained_allocation_failure);
+REGISTER_TEST(physics_ivp_order, any_failed_installation_allocation_allows_later_contacts_and_retry);
+REGISTER_TEST(physics_ivp_order, any_failed_attachment_keeps_existing_and_later_contacts);
 TEST_MAIN_END()
