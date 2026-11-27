@@ -1480,6 +1480,27 @@ static void remember_fallback_pose(eng_physics_object_t *object, const eng_matri
     object->has_fallback_pose = true;
 }
 
+/* FillTemplateInfo converts the transposed entity basis to a float
+ * quaternion. The core's resulting rigid basis is used at creation. */
+static void remember_initial_fallback_pose(eng_physics_object_t *object,
+                                           const eng_matrix_t *entity_pose, uint64_t frame)
+{
+    eng_matrix_t transposed = *entity_pose;
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) transposed.m[r][c] = entity_pose->m[c][r];
+    }
+    nmo_quaternion_t q;
+    eng_quaternion_from_unit_matrix(&transposed, &q);
+    eng_matrix_t rotation;
+    if (!eng_matrix_from_quaternion(&rotation, &q)) return;
+
+    eng_matrix_t pose = *entity_pose;
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) pose.m[r][c] = rotation.m[c][r];
+    }
+    remember_fallback_pose(object, &pose, frame);
+}
+
 static void remember_simulated_pose(void *user, nmo_object_id_t entity, const eng_matrix_t *matrix)
 {
     nmo_engine_t *engine = user;
@@ -1676,7 +1697,7 @@ static int bb_physicalize(blk_t *b)
             ext->apply_impulse == NULL && known_core_center(object)) {
             /* Physicalize samples the entity before any subsequent scene edits.
              * WakeUp only queues a revival before this frame's simulation. */
-            remember_fallback_pose(object, &engine->entities.data[entity].world, engine->frame);
+            remember_initial_fallback_pose(object, &engine->entities.data[entity].world, engine->frame);
         }
         nmo_status_t status = provider->create_object(provider->user_data, &object->desc, &object->handle);
         if (status != NMO_OK) {

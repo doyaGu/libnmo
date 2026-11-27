@@ -21,6 +21,7 @@
 
 #include "engine/nmo_physics_ivp.h"
 #include "bb/nmo_bb_physics.h"
+#include "../core/rotation.h"
 
 #include <ivp/builder/ivp_build_ledge.h>
 #include <ivp/builder/ivp_build_ledge_soup.h>
@@ -192,16 +193,18 @@ static void entity_pose(nmo_engine_t *engine, nmo_object_id_t entity, ivp_vec3r_
         world_scale[0] = world_scale[1] = world_scale[2] = 1.0f;
         return;
     }
-    ivp_mat3r_t rot;
+    float rotation[3][3];
     for (int r = 0; r < 3; r++) {
         const float *axis = &m[r * 4];
         float scale = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
         world_scale[r] = fabsf(scale - 1.0f) <= 2.0f * FLT_EPSILON ? 1.0f : scale;
         for (int c = 0; c < 3; c++) {
-            rot.rows[r].k[c] = m[c * 4 + r];
+            rotation[r][c] = m[c * 4 + r];
         }
     }
-    ivp_quat_from_mat3(orientation, &rot);
+    float q[4];
+    nmo_quaternion_from_rotation_rows((const float (*)[3])rotation, q);
+    *orientation = (ivp_quatr_t){.x = q[0], .y = q[1], .z = q[2], .w = q[3]};
     *position = ivp_vec3r(m[12], m[13], m[14]);
 }
 

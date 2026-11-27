@@ -9,6 +9,7 @@
  * A reflection is kept in the signed principal scales and the rotation is proper.
  */
 #include "../engine_transform.h"
+#include "../../core/rotation.h"
 
 #include <math.h>
 #include <string.h>
@@ -288,29 +289,6 @@ static void affine_spectral(const float symmetric[3][3], float eigenvectors[3][3
     }
 }
 
-/* Vx3DQuaternionFromMatrix: unit rotation rows to x,y,z,w. */
-static void affine_quaternion(const float matrix[3][3], float q[4])
-{
-    double trace = (double)matrix[1][1] + matrix[2][2] + matrix[0][0];
-    if (trace >= 0) {
-        double root = sqrt(trace + 1), factor = 0.5 / root;
-        q[3] = (float)(root * 0.5);
-        q[0] = (float)(((double)matrix[2][1] - matrix[1][2]) * factor);
-        q[1] = (float)(((double)matrix[0][2] - matrix[2][0]) * factor);
-        q[2] = (float)(((double)matrix[1][0] - matrix[0][1]) * factor);
-    } else {
-        int i = matrix[1][1] > matrix[0][0] ? 1 : 0;
-        if (matrix[2][2] > matrix[i][i]) i = 2;
-        int j = (i + 1) % 3, k = (j + 1) % 3;
-        double root = sqrt(((double)matrix[i][i] - ((double)matrix[k][k] + matrix[j][j])) + 1);
-        double factor = 0.5 / root;
-        q[i] = (float)(root * 0.5);
-        q[j] = (float)(((double)matrix[j][i] + matrix[i][j]) * factor);
-        q[k] = (float)(((double)matrix[k][i] + matrix[i][k]) * factor);
-        q[3] = (float)(((double)matrix[k][j] - matrix[j][k]) * factor);
-    }
-}
-
 static void affine_rotation(const float q[4], eng_matrix_t *rotation)
 {
     double x = q[0], y = q[1], z = q[2], w = q[3];
@@ -341,7 +319,7 @@ bool eng_quaternion_from_matrix(const eng_matrix_t *matrix, nmo_quaternion_t *ou
         int a = (c+1)%3, b = (c+2)%3;
         rows[2][c] = (float)((double)rows[0][a]*rows[1][b]-(double)rows[0][b]*rows[1][a]);
     }
-    affine_quaternion((const float (*)[3])rows, q);
+    nmo_quaternion_from_rotation_rows((const float (*)[3])rows, q);
     for (int i = 0; i < 4; i++) if (!isfinite(q[i])) return false;
     *out = (nmo_quaternion_t){q[0],q[1],q[2],q[3]};
     return true;
@@ -354,7 +332,7 @@ void eng_quaternion_from_unit_matrix(const eng_matrix_t *matrix, nmo_quaternion_
     for (int r = 0; r < 3; r++) {
         for (int c = 0; c < 3; c++) rows[r][c] = matrix->m[r][c];
     }
-    affine_quaternion((const float (*)[3])rows, q);
+    nmo_quaternion_from_rotation_rows((const float (*)[3])rows, q);
     *out = (nmo_quaternion_t){q[0],q[1],q[2],q[3]};
 }
 
@@ -461,7 +439,7 @@ bool eng_matrix_decompose(const eng_matrix_t *matrix, bool principal_axes,
         if (scale != NULL) {
             float eigenvectors[3][3];
             affine_spectral((const float (*)[3])symmetric, eigenvectors, values);
-            affine_quaternion((const float (*)[3])eigenvectors, q);
+            nmo_quaternion_from_rotation_rows((const float (*)[3])eigenvectors, q);
             affine_permute_scale(q, values);
             for (int i = 0; i < 3; i++) values[i] *= reflection;
         }
@@ -482,7 +460,7 @@ bool eng_matrix_decompose(const eng_matrix_t *matrix, bool principal_axes,
     }
     eng_matrix_t result = {{{0.0f}}};
     if (rotation != NULL) {
-        affine_quaternion((const float (*)[3])rows, q);
+        nmo_quaternion_from_rotation_rows((const float (*)[3])rows, q);
         affine_rotation(q, &result);
         if (principal_axes) {
             for (int r = 0; r < 3; r++) for (int c = r + 1; c < 3; c++) {

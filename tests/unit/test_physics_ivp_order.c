@@ -218,9 +218,8 @@ static void trace_impulse_motion(const nmo_engine_event_t *event, void *user)
     trace->omega = core->rot_speed.k[2] + core->rot_speed_change.k[2];
 }
 
-TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_impulse)
+static void assert_native_impulse_projection(const float scale[3], double expected, double tolerance)
 {
-    if (sizeof(ivp_real_t) == sizeof(float)) TEST_SKIP("Double-precision IVP required");
     engine_fixture_t f;
     fixture_begin(&f);
     const nmo_object_id_t body = f.owner_id;
@@ -244,7 +243,10 @@ TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_i
     ASSERT_NOT_NULL(state);
     const nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
     fixture_commit(&f, NULL);
-    const float pose[] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const float pose[] = {
+        c * scale[0], s * scale[0], 0, 0, -s * scale[1], c * scale[1], 0, 0,
+        0, 0, scale[2], 0, 0, 0, 0, 1,
+    };
     const float edited[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 7, 0, 1};
     ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, pose, false));
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0}, 3u * sizeof(float)));
@@ -258,10 +260,17 @@ TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_i
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 0.0f));
     ASSERT_EQ(1u, runs(&f, done));
     ASSERT_TRUE(isfinite(trace.omega));
-    ASSERT_FLOAT_EQ(8.95268112799e-6, trace.omega, 0.0000001);
+    ASSERT_FLOAT_EQ(expected, trace.omega, tolerance);
     nmo_engine_set_trace(f.engine, NULL, NULL);
     nmo_physics_ivp_detach(adapter);
     fixture_end(&f);
+}
+
+TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_impulse)
+{
+    if (sizeof(ivp_real_t) == sizeof(float)) TEST_SKIP("Double-precision IVP required");
+    assert_native_impulse_projection((float[3]){1, 1, 1}, 8.95268112799e-6, 0.00000001);
+    assert_native_impulse_projection((float[3]){2, 3, 2}, -333.4402771, 0.00005);
 }
 
 typedef struct impulse_query_reply {
@@ -570,7 +579,9 @@ TEST(physics_ivp_order, failed_world_queries_fall_back_without_truncating_the_pu
 
 TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_the_first_simulation)
 {
-    for (int with_wake = 0; with_wake <= 1; with_wake++) {
+    for (int mode = 0; mode < 4; mode++) {
+        const bool with_wake = (mode & 1) != 0;
+        const bool scaled = mode >= 2;
         engine_fixture_t f;
         fixture_begin(&f);
         const nmo_object_id_t body = f.owner_id;
@@ -601,7 +612,10 @@ TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_the_first
         const nmo_object_id_t shift = nmo_behavior_ref_array_get_id(&state->local_parameters, 3);
         fixture_commit(&f, NULL);
         const float identity[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, identity, false));
+        const float c = 0.866025403784f;
+        const float scaled_pose[] = {2 * c, 1, 0, 0, -1.5f, 3 * c, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1};
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, body, scaled ? scaled_pose : identity,
+                                                            false));
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, shift, (float[3]){0, 1, 0}, 3u * sizeof(float)));
 
         impulse_probe_t *probe = install_world_impulse_probe(f.engine, true, false);
@@ -614,11 +628,13 @@ TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_the_first
         ASSERT_EQ(1u, probe->wide_queries);
         ASSERT_EQ(1u, probe->narrow_queries);
         ASSERT_EQ(1u, probe->world_pushes);
-        /* NeMo2 takes the original frame's pose. The scene edit reaches Y=7,
-           while the impulse point in the actual core is still at world Y=2. */
-        ASSERT_TRUE(probe->point[1] == 2.0);
+        /* NeMo2 samples the physicalized matrix before the scene edit.
+           Nonuniform scale also affects the initial quaternion conversion. */
+        ASSERT_TRUE(isfinite(probe->point[0]) && isfinite(probe->point[1]));
+        ASSERT_FLOAT_EQ(scaled ? -1.2220797204 : 0, probe->point[0], 0.000001);
+        ASSERT_FLOAT_EQ(scaled ? 1.5831996579 : 2, probe->point[1], 0.000001);
         ASSERT_FLOAT_EQ(5.0f, probe->linear_x, 0.0001f);
-        ASSERT_FLOAT_EQ(-12.5f, probe->angular[2], 0.0001f);
+        ASSERT_FLOAT_EQ(scaled ? -9.8949985504 : -12.5, probe->angular[2], 0.0001);
         nmo_physics_ivp_detach(&probe->adapter);
         fixture_end(&f);
     }
