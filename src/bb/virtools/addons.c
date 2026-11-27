@@ -607,7 +607,7 @@ static int bb_hardware_level(blk_t *b)
 static int bb_set_listener_properties(blk_t *b)
 {
     eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
-    if (manager.interface == NULL) return NMO_ENGINE_BR_OK;
+    if (manager.service == NULL) return NMO_ENGINE_BR_OK;
     eng_listener_settings_t values = {0};
     unsigned mask = 0;
     if (nmo_engine_block_get_input_value(b, 0, &values.global_gain, sizeof(float)) == NMO_OK) {
@@ -622,7 +622,7 @@ static int bb_set_listener_properties(blk_t *b)
     if (nmo_engine_block_get_input_value(b, 3, &values.distance_factor, sizeof(float)) == NMO_OK) {
         mask |= ENG_LISTENER_DISTANCE;
     }
-    if (mask != 0) manager.interface->update_listener(manager.state, mask, &values);
+    if (mask != 0) manager.service->update_listener(manager.state, mask, &values);
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;

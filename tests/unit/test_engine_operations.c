@@ -377,7 +377,7 @@ static void check_two_comparison_reads(engine_fixture_t *f, nmo_object_id_t resu
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, result, old, sizeof(old)));
     run_frame(f, 16.0f);
 
-    uint32_t word;
+    uint32_t word = 0;
     read_value(f, BLOCK_POUT(f, first, 0), &word, sizeof(word));
     ASSERT_EQ(first_result, word);
     read_value(f, BLOCK_POUT(f, second, 0), &word, sizeof(word));

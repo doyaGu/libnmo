@@ -193,10 +193,10 @@ const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *
     size_t index = active_guid(engine, guid);
     if (index == SIZE_MAX) return NULL;
     const eng_manager_t *manager = &engine->managers.data[index];
-    const eng_manager_interface_t *interface = manager->desc->interface;
-    if (interface == NULL || !nmo_guid_equals(interface->guid, guid)) return NULL;
+    const eng_manager_interface_t *service = manager->desc->service;
+    if (service == NULL || !nmo_guid_equals(service->guid, guid)) return NULL;
     if (out_state != NULL) *out_state = manager->state;
-    return interface;
+    return service;
 }
 
 bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6])

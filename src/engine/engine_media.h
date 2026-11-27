@@ -16,7 +16,7 @@ struct eng_range;
 struct eng_sound_manager_interface;
 
 typedef struct eng_sound_manager_ref {
-    const struct eng_sound_manager_interface *interface;
+    const struct eng_sound_manager_interface *service;
     void *state;
 } eng_sound_manager_ref_t;
 

@@ -292,7 +292,7 @@ static bool migrate_script(nmo_engine_t *engine, nmo_object_id_t script_id, nmo_
     int32_t root = begin_owner_change(engine, script);
     if (root < 0) return false;
 
-    script_destination_t dest;
+    script_destination_t dest = {0};
     bool ready = !can_add || (eng_reserve_script_scene_storage(engine, script_id, owner_id) &&
                               prepare_destination(engine, owner_id, &dest));
     bool added = false;

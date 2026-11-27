@@ -431,7 +431,8 @@ static int bb_create_game_info(blk_t *b)
             path = b->engine->host.default_registry_path;
             if (path[0] == '\0') path = "\"Software\\\\Virtools\\\\Settings\"";
         }
-        strncpy(info->reg_subkey, path, sizeof(info->reg_subkey) - 1);
+        snprintf(info->reg_subkey, sizeof(info->reg_subkey), "%.*s",
+                 (int)sizeof(info->reg_subkey) - 1, path);
         info->handle = ++tt->game_infos_made;
         tt->game_info = info;
         set_out_int(b, 0, info->handle);

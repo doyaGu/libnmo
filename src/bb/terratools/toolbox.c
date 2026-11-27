@@ -429,7 +429,7 @@ static const eng_manager_desc_t tt_time_manager = {
     .name = "TT Time Manager",
     .guid = ENG_TT_TIME_MANAGER_GUID,
     .state_size = sizeof(eng_tt_clock_t),
-    .interface = &tt_time_interface.base,
+    .service = &tt_time_interface.base,
 };
 
 static eng_tt_clock_t *tt_clock(nmo_engine_t *engine)

@@ -902,14 +902,14 @@ static void clock_end(nmo_engine_t *engine, void *state) { record_clock_hook(eng
 
 TEST(engine_tt, replaced_time_manager_preserves_each_clock_and_routes_timer_outputs)
 {
-    static const eng_tt_time_interface_t interface = {
+    static const eng_tt_time_interface_t service = {
         .base = {ENG_TT_TIME_MANAGER_GUID}, .clock = recorded_clock,
     };
     static const eng_manager_desc_t descriptions[] = {
         {.name = "Test Clock A", .guid = ENG_TT_TIME_MANAGER_GUID, .state_size = sizeof(clock_recorder_t),
-         .init = clock_init, .end = clock_end, .interface = &interface.base},
+         .init = clock_init, .end = clock_end, .service = &service.base},
         {.name = "Test Clock B", .guid = ENG_TT_TIME_MANAGER_GUID, .state_size = sizeof(clock_recorder_t),
-         .init = clock_init, .end = clock_end, .interface = &interface.base},
+         .init = clock_init, .end = clock_end, .service = &service.base},
     };
     engine_fixture_t f;
     fixture_begin(&f);

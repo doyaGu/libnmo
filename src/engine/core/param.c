@@ -317,7 +317,7 @@ bool eng_param_resize(eng_param_t *param, size_t size)
         if (data == NULL) return false;
     } else {
         nmo_allocator_t *allocator = param->data_allocator;
-        data = allocator != NULL ? nmo_alloc(allocator, size, _Alignof(max_align_t)) : malloc(size);
+        data = allocator != NULL ? nmo_alloc(allocator, size, NMO_MAX_ALIGN) : malloc(size);
         if (data == NULL) return false;
         /* A callback can grow a source after its array split was prepared.
          * Keep the old value until every replacement can hold the new size. */

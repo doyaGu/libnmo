@@ -90,7 +90,7 @@ typedef struct eng_manager_desc {
        characters as ustart, vstart, uwidth, uprewidth, upostwidth, vwidth; false for no font
        made. Only the font manager has it. */
     bool (*font_coordinates)(nmo_engine_t *engine, void *state, int32_t font, float out[256][6]);
-    const eng_manager_interface_t *interface;
+    const eng_manager_interface_t *service;
 } eng_manager_desc_t;
 
 typedef struct eng_manager {

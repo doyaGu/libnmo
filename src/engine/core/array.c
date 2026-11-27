@@ -2079,7 +2079,7 @@ bool eng_reserve_array_shortcut_values(eng_array_shortcut_copy_t *copies, size_t
     eng_array_shortcut_copy_t *failed = NULL;
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next_for_source) {
         if (size <= copy->capacity) continue;
-        copy->growth = nmo_alloc(copy->allocator, size, _Alignof(max_align_t));
+        copy->growth = nmo_alloc(copy->allocator, size, NMO_MAX_ALIGN);
         if (copy->growth == NULL) {
             failed = copy;
             break;

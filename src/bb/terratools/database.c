@@ -54,7 +54,7 @@ static const eng_manager_desc_t database_manager = {
     .guid = TT_DATABASE_MANAGER_GUID,
     .state_size = sizeof(database_manager_t),
     .destroy = database_destroy,
-    .interface = &database_interface,
+    .service = &database_interface,
 };
 
 static database_manager_t *database_state(blk_t *b)

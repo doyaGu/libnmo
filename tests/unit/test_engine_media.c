@@ -1635,10 +1635,10 @@ TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values)
     ASSERT_NOT_NULL(desc);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     eng_sound_manager_ref_t provider = eng_sound_manager(f.engine);
-    ASSERT_NOT_NULL(provider.interface);
+    ASSERT_NOT_NULL(provider.service);
     const eng_listener_settings_t values = {.global_gain = 0.25f, .rolloff_factor = 2.0f};
-    provider.interface->set_listener(provider.state, f.owner_id);
-    provider.interface->update_listener(provider.state, ENG_LISTENER_GAIN | ENG_LISTENER_ROLLOFF, &values);
+    provider.service->set_listener(provider.state, f.owner_id);
+    provider.service->update_listener(provider.state, ENG_LISTENER_GAIN | ENG_LISTENER_ROLLOFF, &values);
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, desc, false));
     const float sentinel = 73.0f;
     for (size_t i = 0; i < 2; i++) {
@@ -1735,7 +1735,7 @@ static const eng_sound_manager_interface_t recording_sound_interface = {
 
 static const eng_manager_desc_t replacement_sound_manager = {
     .name = "Test Sound Manager", .guid = ENG_SOUND_MANAGER_GUID, .state_size = sizeof(sound_recorder_t),
-    .init = recording_sound_init, .end = recording_sound_end, .interface = &recording_sound_interface.base,
+    .init = recording_sound_init, .end = recording_sound_end, .service = &recording_sound_interface.base,
 };
 
 TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script)
@@ -1768,8 +1768,8 @@ TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_
     ASSERT_NOT_NULL(stock);
     eng_sound_manager_ref_t original = eng_sound_manager(f.engine);
     const eng_listener_settings_t original_values = {.global_gain = 0.25f, .rolloff_factor = 2.0f};
-    original.interface->update_listener(original.state, ENG_LISTENER_GAIN | ENG_LISTENER_ROLLOFF, &original_values);
-    original.interface->set_listener(original.state, f.owner_id);
+    original.service->update_listener(original.state, ENG_LISTENER_GAIN | ENG_LISTENER_ROLLOFF, &original_values);
+    original.service->set_listener(original.state, f.owner_id);
     void *state;
     ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &replacement_sound_manager, &state));
     sound_recorder_t *recorder = state;
@@ -1843,7 +1843,7 @@ TEST(engine_media, wave_sound_queries_the_manager_it_was_created_with)
     const eng_manager_desc_t *stock = stock_sound_manager(f.engine);
     ASSERT_NOT_NULL(stock);
     eng_sound_manager_ref_t original = eng_sound_manager(f.engine);
-    original.interface->set_listener(original.state, f.owner_id);
+    original.service->set_listener(original.state, f.owner_id);
     const float original_world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1};
     const float other_world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1};
     ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, original_world, false));

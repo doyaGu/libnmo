@@ -830,7 +830,7 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
         (faces > 0 && source->faces != NULL && staged.faces == NULL) ||
         (source->group_count > 0 && source->groups != NULL && staged.groups == NULL)) goto fail;
     for (size_t c = 0; c < source->channels.count; c++) {
-        nmo_engine_channel_t *slot;
+        nmo_engine_channel_t *slot = NULL;
         if (!ENG_VEC_PUSH(staged.channels, slot)) goto fail;
         *slot = source->channels.data[c];
         const float *uvs = slot->uvs;

@@ -309,7 +309,7 @@ static void stock_set_source_tone(nmo_engine_t *engine, void *state, nmo_object_
 {
     (void)state;
     eng_sound_t *sound = eng_sound(engine, id);
-    if (sound != NULL && sound->manager.interface != NULL) {
+    if (sound != NULL && sound->manager.service != NULL) {
         sound->equalization = tone;
     }
 }
@@ -325,7 +325,7 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 {
     static const eng_manager_desc_t sound_manager = {
         .name = "Sound Manager", .guid = ENG_SOUND_MANAGER_GUID,
-        .state_size = sizeof(eng_stock_sound_manager_t), .interface = &stock_sound_interface.base,
+        .state_size = sizeof(eng_stock_sound_manager_t), .service = &stock_sound_interface.base,
         .init = sounds_initialize, .end = sounds_shutdown,
         .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
         .pre_launch_scene = sounds_pre_launch,
@@ -336,7 +336,7 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
                                   float min_delay, const eng_sound_placement_t *placement)
 {
-    if (!engine->media.sound_provider_active || sound->manager.interface != &stock_sound_interface ||
+    if (!engine->media.sound_provider_active || sound->manager.service != &stock_sound_interface ||
         sound->no_duplicate || sound->length <= 0.0f) {
         return 0;
     }
@@ -390,7 +390,7 @@ static float eng_sound_gain(const eng_sound_t *sound)
 eng_sound_manager_ref_t eng_sound_manager(const nmo_engine_t *engine)
 {
     eng_sound_manager_ref_t manager;
-    manager.interface = (const eng_sound_manager_interface_t *)
+    manager.service = (const eng_sound_manager_interface_t *)
         eng_active_manager_interface(engine, (nmo_guid_t)ENG_SOUND_MANAGER_GUID, &manager.state);
     return manager;
 }
@@ -398,14 +398,14 @@ eng_sound_manager_ref_t eng_sound_manager(const nmo_engine_t *engine)
 const eng_listener_settings_t *eng_sound_listener_settings(const nmo_engine_t *engine)
 {
     eng_sound_manager_ref_t manager = eng_sound_manager(engine);
-    return manager.interface != NULL ? manager.interface->settings(manager.state) : &default_listener;
+    return manager.service != NULL ? manager.service->settings(manager.state) : &default_listener;
 }
 
 nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t *sound)
 {
     eng_sound_manager_ref_t manager = sound->manager;
-    if (manager.interface == NULL) return 0;
-    nmo_object_id_t listener = manager.interface->settings(manager.state)->listener;
+    if (manager.service == NULL) return 0;
+    nmo_object_id_t listener = manager.service->settings(manager.state)->listener;
     return listener != 0 && eng_entity_index(engine, listener) >= 0 ? listener : engine->render.camera;
 }
 
@@ -561,7 +561,7 @@ bool nmo_engine_sound_is_playing(const nmo_engine_t *engine, nmo_object_id_t sou
 /* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
 void eng_sound_play(blk_t *b, eng_sound_t *sound, bool loop, float fade_in)
 {
-    if (!b->engine->media.sound_provider_active || sound->manager.interface != &stock_sound_interface) return;
+    if (!b->engine->media.sound_provider_active || sound->manager.service != &stock_sound_interface) return;
     sound->playing = true;
     sound->paused = false;
     sound->position = 0.0f;
@@ -965,19 +965,19 @@ bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object
         .sprite = source->sprite,
     };
     for (size_t i = 0; i < source->files.count; i++) {
-        char **slot;
+        char **slot = NULL;
         if (!ENG_VEC_PUSH(staged.files, slot)) goto fail;
         const char *file = source->files.data[i];
         if (file != NULL && (*slot = eng_text_printf("%s", file)) == NULL) goto fail;
     }
     for (size_t i = 0; i < source->surfaces.count; i++) {
-        eng_surface_t *slot;
+        eng_surface_t *slot = NULL;
         if (!ENG_VEC_PUSH(staged.surfaces, slot) || !copy_texture_surface(slot, &source->surfaces.data[i])) {
             goto fail;
         }
     }
     for (size_t i = 0; i < source->levels.count; i++) {
-        eng_surface_t *slot;
+        eng_surface_t *slot = NULL;
         if (!ENG_VEC_PUSH(staged.levels, slot) || !copy_texture_surface(slot, &source->levels.data[i])) {
             goto fail;
         }
