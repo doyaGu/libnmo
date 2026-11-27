@@ -26,12 +26,13 @@
 /* The engine's state of sound `id`, made the first time; NULL when `id` is no CKWaveSound. */
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
 {
+    if (id == 0 || eng_map_get(&engine->destroyed, id) >= 0) return NULL;
     for (size_t i = 0; i < engine->media.sounds.count; i++) {
         if (engine->media.sounds.data[i].id == id) {
             return &engine->media.sounds.data[i];
         }
     }
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
+    nmo_object_t *object = eng_find_object(engine, id);
     if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_WAVESOUND) {
         return NULL;
     }
@@ -42,6 +43,7 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     }
     memset(sound, 0, sizeof(*sound));
     sound->id = id;
+    sound->manager = eng_sound_manager(engine);
     sound->length = state != NULL && state->has_duration ? (float)state->duration : 0.0f;
     /* CKWaveSound's settings as the file has them, else its defaults */
     bool settings = state != NULL && state->has_data2;
@@ -74,6 +76,34 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
         eng_sound_set_file(sound, state->wave_file_name);
     }
     return sound;
+}
+
+nmo_status_t eng_load_sounds(nmo_engine_t *engine, const eng_range_t *range)
+{
+    const eng_module_t *module = &engine->modules.data[range->module];
+    size_t count = 0;
+    nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);
+    for (size_t i = 0; objects != NULL && i < count; i++) {
+        const nmo_object_t *object = objects[i];
+        nmo_object_id_t local = nmo_object_get_id(object);
+        if (local >= range->first && local <= range->last &&
+            nmo_object_get_class_id(object) == NMO_CID_WAVESOUND &&
+            eng_sound(engine, eng_module_id(module, local)) == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+    }
+    return NMO_OK;
+}
+
+bool eng_copy_sound_manager(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    const eng_sound_t *source = eng_sound(engine, original);
+    if (source == NULL) return false;
+    eng_sound_manager_ref_t manager = source->manager;
+    eng_sound_t *sound = eng_sound(engine, copy);
+    if (sound == NULL) return false;
+    sound->manager = manager;
+    return true;
 }
 
 void eng_sound_set_file(eng_sound_t *sound, const char *name)
@@ -255,16 +285,17 @@ static void stock_set_instance_gain(nmo_engine_t *engine, void *state, uint32_t 
     }
 }
 
+static const eng_sound_manager_interface_t stock_sound_interface = {
+    .base = {ENG_SOUND_MANAGER_GUID},
+    .settings = stock_listener_settings, .update_listener = stock_update_listener,
+    .set_listener = stock_set_listener, .set_instance_gain = stock_set_instance_gain,
+};
+
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 {
-    static const eng_sound_manager_interface_t interface = {
-        .base = {ENG_SOUND_MANAGER_GUID},
-        .settings = stock_listener_settings, .update_listener = stock_update_listener,
-        .set_listener = stock_set_listener, .set_instance_gain = stock_set_instance_gain,
-    };
     static const eng_manager_desc_t sound_manager = {
         .name = "Sound Manager", .guid = ENG_SOUND_MANAGER_GUID,
-        .state_size = sizeof(eng_stock_sound_manager_t), .interface = &interface.base,
+        .state_size = sizeof(eng_stock_sound_manager_t), .interface = &stock_sound_interface.base,
         .init = sounds_initialize, .end = sounds_shutdown,
         .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
         .pre_launch_scene = sounds_pre_launch,
@@ -274,7 +305,7 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 
 uint32_t eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain)
 {
-    if (!engine->media.sound_provider_active) return 0;
+    if (!engine->media.sound_provider_active || sound->manager.interface != &stock_sound_interface) return 0;
     double now = engine->time;
     if (sound->last_instance >= 0.0 && now - sound->last_instance < (double)min_delay) {
         return 0;
@@ -328,6 +359,14 @@ const eng_listener_settings_t *eng_sound_listener_settings(const nmo_engine_t *e
 {
     eng_sound_manager_ref_t manager = eng_sound_manager(engine);
     return manager.interface != NULL ? manager.interface->settings(manager.state) : &default_listener;
+}
+
+nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t *sound)
+{
+    eng_sound_manager_ref_t manager = sound->manager;
+    if (manager.interface == NULL) return 0;
+    nmo_object_id_t listener = manager.interface->settings(manager.state)->listener;
+    return listener != 0 && eng_entity_index(engine, listener) >= 0 ? listener : engine->render.camera;
 }
 
 /* A voice's 3D settings: its sound's, its position and direction in the world */
@@ -467,7 +506,7 @@ bool nmo_engine_sound_is_playing(const nmo_engine_t *engine, nmo_object_id_t sou
 /* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
 void eng_sound_play(blk_t *b, eng_sound_t *sound, bool loop, float fade_in)
 {
-    if (!b->engine->media.sound_provider_active) return;
+    if (!b->engine->media.sound_provider_active || sound->manager.interface != &stock_sound_interface) return;
     sound->playing = true;
     sound->paused = false;
     sound->position = 0.0f;

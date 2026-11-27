@@ -1725,17 +1725,19 @@ static void recording_instance_gain(nmo_engine_t *engine, void *state, uint32_t 
     recorder->instance_gain = gain;
 }
 
+static const eng_sound_manager_interface_t recording_sound_interface = {
+    .base = {ENG_SOUND_MANAGER_GUID},
+    .settings = recording_listener_settings, .update_listener = recording_update_listener,
+    .set_listener = recording_set_listener, .set_instance_gain = recording_instance_gain,
+};
+
+static const eng_manager_desc_t replacement_sound_manager = {
+    .name = "Test Sound Manager", .guid = ENG_SOUND_MANAGER_GUID, .state_size = sizeof(sound_recorder_t),
+    .init = recording_sound_init, .end = recording_sound_end, .interface = &recording_sound_interface.base,
+};
+
 TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script)
 {
-    static const eng_sound_manager_interface_t interface = {
-        .base = {ENG_SOUND_MANAGER_GUID},
-        .settings = recording_listener_settings, .update_listener = recording_update_listener,
-        .set_listener = recording_set_listener, .set_instance_gain = recording_instance_gain,
-    };
-    static const eng_manager_desc_t replacement = {
-        .name = "Test Sound Manager", .guid = ENG_SOUND_MANAGER_GUID, .state_size = sizeof(sound_recorder_t),
-        .init = recording_sound_init, .end = recording_sound_end, .interface = &interface.base,
-    };
     engine_fixture_t f;
     fixture_begin(&f);
     nmo_object_id_t sound = create_sound(&f, 1000);
@@ -1767,12 +1769,12 @@ TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_
     original.interface->update_listener(original.state, ENG_LISTENER_GAIN | ENG_LISTENER_ROLLOFF, &original_values);
     original.interface->set_listener(original.state, f.owner_id);
     void *state;
-    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &replacement, &state));
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &replacement_sound_manager, &state));
     sound_recorder_t *recorder = state;
     ASSERT_EQ(0u, recorder->initializations);
     ASSERT_TRUE(eng_sound_manager(f.engine).state == original.state);
 
-    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &replacement, true));
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &replacement_sound_manager, true));
     ASSERT_EQ(1u, recorder->initializations);
     ASSERT_TRUE(recorder->visible_at_init);
     ASSERT_FALSE(f.engine->media.sound_provider_active);
@@ -1824,6 +1826,52 @@ TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_
     ASSERT_EQ(4u, recorder->updates);
     ASSERT_EQ(ear, recorder->listener.listener);
     ASSERT_FLOAT_EQ(0.5f, recorder->listener.global_gain, 0.0f);
+    fixture_end(&f);
+}
+
+TEST(engine_media, wave_sound_queries_the_manager_it_was_created_with)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t existing = create_sound(&f, 1000);
+    nmo_object_id_t other_listener = fixture_create(&f, NMO_CID_3DENTITY, "Replacement Listener");
+    ASSERT_TRUE(existing != 0 && other_listener != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    const eng_manager_desc_t *stock = stock_sound_manager(f.engine);
+    ASSERT_NOT_NULL(stock);
+    eng_sound_manager_ref_t original = eng_sound_manager(f.engine);
+    original.interface->set_listener(original.state, f.owner_id);
+    const float original_world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1};
+    const float other_world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, original_world, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, other_listener, other_world, false));
+    void *state;
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &replacement_sound_manager, &state));
+    sound_recorder_t *recorder = state;
+    recorder->listener.listener = other_listener;
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &replacement_sound_manager, true));
+    nmo_object_id_t added = eng_create_object(f.engine, NMO_CID_WAVESOUND, "New Wave");
+    nmo_object_id_t copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_copy_objects(f.engine, &existing, 1, false, &copy));
+    ASSERT_TRUE(added != 0 && copy != 0 && copy != existing);
+
+    eng_builtin_op_fn distance = eng_operation_builtin_query(NMO_GUID(0x265c7d00, 0x5c8f1702),
+                                                            CKPGUID_FLOAT, CKPGUID_WAVESOUND,
+                                                            NMO_GUID(0, 0));
+    ASSERT_NOT_NULL(distance);
+    nmo_object_id_t waves[] = {existing, copy, added};
+    const float expected[] = {9.0f, 9.0f, 25.0f};
+    for (size_t phase = 0; phase < 2; phase++) {
+        for (size_t i = 0; i < sizeof(waves) / sizeof(*waves); i++) {
+            float result = -1.0f;
+            eng_param_t in = {.data = (uint8_t *)&waves[i], .size = sizeof(waves[i])};
+            eng_param_t out = {.kind = ENG_PARAM_OUTPUT, .data = (uint8_t *)&result, .size = sizeof(result)};
+            ASSERT_EQ(NMO_OK, distance(f.engine, &in, NULL, &out));
+            ASSERT_FLOAT_EQ(expected[i], result, 0.0f);
+        }
+        if (phase == 0) ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, stock, true));
+    }
     fixture_end(&f);
 }
 
@@ -2396,6 +2444,7 @@ TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values);
 REGISTER_TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script);
+REGISTER_TEST(engine_media, wave_sound_queries_the_manager_it_was_created_with);
 REGISTER_TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_manager);
 REGISTER_TEST(engine_media, switching_device_providers_clears_published_input_and_audio);
 REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);

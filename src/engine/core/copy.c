@@ -1066,6 +1066,7 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
             goto done;
         }
         if ((class_id == NMO_CID_MESH && !eng_copy_mesh_values(engine, original, copy)) ||
+            (class_id == NMO_CID_WAVESOUND && !eng_copy_sound_manager(engine, original, copy)) ||
             (derives(engine, class_id, NMO_CID_TEXTURE) && !eng_copy_texture(engine, original, copy))) {
             status = NMO_ERR_NOMEM;
             goto done;

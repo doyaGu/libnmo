@@ -397,6 +397,9 @@ nmo_status_t eng_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_
         status = eng_load_entities(engine, &range);
     }
     if (status == NMO_OK) {
+        status = eng_load_sounds(engine, &range);
+    }
+    if (status == NMO_OK) {
         status = eng_load_animations(engine, &range);
     }
     if (status == NMO_OK) {
@@ -504,6 +507,11 @@ nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, u
  */
 nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_id, const char *name)
 {
+    if (class_id == NMO_CID_WAVESOUND &&
+        !eng_vec_reserve((void **)&engine->media.sounds.data, &engine->media.sounds.capacity,
+                         engine->media.sounds.count + 1u, sizeof(eng_sound_t))) {
+        return 0;
+    }
     int32_t index = -1;
     if (engine->modules.count > 0 && engine->modules.data[engine->modules.count - 1u].created) {
         index = (int32_t)engine->modules.count - 1;
@@ -539,7 +547,9 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         local == 0 || local > ENG_CREATED_CAPACITY) {
         return 0;
     }
-    return module->offset + local;
+    nmo_object_id_t id = module->offset + local;
+    if (class_id == NMO_CID_WAVESOUND) eng_sound(engine, id);
+    return id;
 }
 
 nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const char *name)

@@ -2,6 +2,12 @@
 // CKSoundManager. No SDL audio device is opened; these are API/IO assertions,
 // not tests of decoded PCM, 3D mixer output or hardware timing.
 #include "CKAll.h"
+#ifdef NMO_PROBE_SOUND_ENTITY
+#include "RCK3dEntity.h"
+#include "RCKRenderManager.h"
+#include "RCKRenderObject.h"
+extern void SetProcessorSpecific_FunctionsPtr();
+#endif
 #include <cstdio>
 #include <stdexcept>
 #include <cmath>
@@ -23,6 +29,7 @@ public:
  CK_SOUNDMANAGER_CAPS listener_mask = {};
  int listener_updates = 0;
  int listener_changes = 0;
+ int listener_reads = 0;
  int instance_updates = 0;
  float instance_gain = 0;
  void *instance_handle = nullptr;
@@ -33,6 +40,10 @@ public:
  void SetListener(CK3dEntity *entity)override{
      ++listener_changes;
      CKSoundManager::SetListener(entity);
+ }
+ CK3dEntity *GetListener()override{
+     ++listener_reads;
+     return CKSoundManager::GetListener();
  }
  CKERROR record(char event){
      if(label) calls += m_Context->GetManagerByGuid(SOUND_MANAGER_GUID) == this ? event : '?';
@@ -120,6 +131,16 @@ static void replace_manager(CKContext *c)
     auto *original = new Recorder(c, 'A');
     original->listener.m_GlobalGain = 0.25f;
     original->listener.m_RollOff = 2.0f;
+#ifdef NMO_PROBE_SOUND_ENTITY
+    auto *first_ear = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
+    auto *other_ear = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY));
+    require(first_ear && other_ear, "listeners");
+    VxVector first_position(3, 0, 0), other_position(5, 0, 0);
+    first_ear->SetPosition(&first_position);
+    other_ear->SetPosition(&other_position);
+    original->SetListener(first_ear);
+#endif
+    int original_listener_changes = original->listener_changes;
     auto *wave = static_cast<CKWaveSound *>(c->CreateObject(CKCID_WAVESOUND));
     require(wave != nullptr, "wave created with original manager");
     Recorder::calls.clear();
@@ -153,10 +174,14 @@ static void replace_manager(CKContext *c)
             "Listener Properties also applies one masked update and passes its pulse");
 
     auto *listener = block(c, SetListener);
+#ifdef NMO_PROBE_SOUND_ENTITY
+    CK_ID listener_id = other_ear->GetID();
+    pin(listener, CKPGUID_3DENTITY, &listener_id);
+#endif
     listener->ActivateInput(0);
     require(listener->Execute(16.0f) == CKBR_OK && !listener->IsInputActive(0) &&
             listener->IsOutputActive(0) && replacement->listener_changes == 1 &&
-            original->listener_changes == 0, "listener setter targets the active manager");
+            original->listener_changes == original_listener_changes, "listener setter targets the active manager");
 
     auto *instance = block(c, DoPlaySoundInstance);
     require(instance->SetOwner(wave, FALSE) == CK_OK, "instance target");
@@ -170,6 +195,25 @@ static void replace_manager(CKContext *c)
     require(replacement->instance_updates == 1 && replacement->instance_handle == nullptr &&
             replacement->instance_gain == gain && original->instance_updates == 0,
             "even without a source the gain targets the active manager");
+
+    auto *new_wave = static_cast<CKWaveSound *>(c->CreateObject(CKCID_WAVESOUND));
+    auto *copy = static_cast<CKWaveSound *>(c->CopyObject(wave));
+    require(new_wave && copy, "make a new wave and copy an existing one during replacement");
+    auto distance_of = [](CKWaveSound *sound) {
+        VxVector position, direction;
+        float distance = 73.0f;
+        sound->GetSound3DInformation(position, direction, distance);
+        return distance;
+    };
+#ifdef NMO_PROBE_SOUND_ENTITY
+    constexpr float first_distance = 9.0f, other_distance = 25.0f;
+#else
+    constexpr float first_distance = 73.0f, other_distance = 73.0f;
+#endif
+    require(distance_of(wave) == first_distance && distance_of(copy) == first_distance &&
+            distance_of(new_wave) == other_distance, "each wave uses its own manager's listener distance");
+    require(original->listener_reads == 2 && replacement->listener_reads == 1,
+            "existing and copied waves query their original manager, and new waves query the replacement");
 
     auto *fade = block(c, FadeIn);
     int delay = 10;
@@ -193,11 +237,47 @@ static void replace_manager(CKContext *c)
     c->ActivateManager(original, TRUE);
     require(Recorder::calls == "aBbA", "sound restore ends replacement before initializing original");
     require(original->listener.m_GlobalGain == 0.25f && original->listener.m_RollOff == 2.0f &&
-            original->listener_changes == 0 && replacement->listener_changes == 1,
+            original->listener_changes == original_listener_changes && replacement->listener_changes == 1,
             "reactivation preserves each manager's settings and listener");
     check_fade(CKBR_OK, 10.0f, true);
     require(original->listener.m_GlobalGain == 1.0f && replacement->listener.m_GlobalGain == 0.5f,
             "continuation updates the restored provider using retained elapsed time");
+    require(distance_of(new_wave) == other_distance && original->listener_reads == 2 && replacement->listener_reads == 2,
+            "a wave keeps the replacement as its manager after restoration");
 }
 
-int main(){require(CKStartUp()==CK_OK,"startup");struct Case{const char*name;void(*run)(CKContext*);}cases[]={{"fade_zero",fade_zero},{"fade_negative",fade_negative},{"rolloff",rolloff},{"velocity",velocity},{"missing_manager",missing_manager},{"replace_manager",replace_manager}};int failed=0;for(auto&t:cases){CKContext*c=nullptr;try{require(CKCreateContext(&c,nullptr,0,0)==CK_OK,"context");t.run(c);std::printf("PASS %s\n",t.name);}catch(const std::exception&e){++failed;std::printf("FAIL %s: %s\n",t.name,e.what());}if(c)CKCloseContext(c);}CKShutdown();std::printf("%zu passed, %d failed\n",sizeof(cases)/sizeof(*cases)-failed,failed);return failed!=0;}
+int main()
+{
+#ifdef NMO_PROBE_SOUND_ENTITY
+    SetProcessorSpecific_FunctionsPtr();
+#endif
+    require(CKStartUp() == CK_OK, "startup");
+#ifdef NMO_PROBE_SOUND_ENTITY
+    CKCLASSREGISTERCID(RCKRenderObject, CKCID_BEOBJECT);
+    CKCLASSREGISTERCID(RCK3dEntity, CKCID_RENDEROBJECT);
+    CKBuildClassHierarchyTable();
+#endif
+    const struct { const char *name; void (*run)(CKContext *); } cases[] = {
+        {"fade_zero", fade_zero}, {"fade_negative", fade_negative}, {"rolloff", rolloff},
+        {"velocity", velocity}, {"missing_manager", missing_manager}, {"replace_manager", replace_manager},
+    };
+    int failed = 0;
+    for (const auto &test : cases) {
+        CKContext *context = nullptr;
+        try {
+            require(CKCreateContext(&context, nullptr, 0, 0) == CK_OK, "context");
+#ifdef NMO_PROBE_SOUND_ENTITY
+            new RCKRenderManager(context);
+#endif
+            test.run(context);
+            std::printf("PASS %s\n", test.name);
+        } catch (const std::exception &error) {
+            ++failed;
+            std::printf("FAIL %s: %s\n", test.name, error.what());
+        }
+        if (context != nullptr) CKCloseContext(context);
+    }
+    CKShutdown();
+    std::printf("%zu passed, %d failed\n", sizeof(cases) / sizeof(*cases) - failed, failed);
+    return failed != 0;
+}

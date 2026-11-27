@@ -191,12 +191,13 @@ static int bb_play_sound_instance(blk_t *b)
     float min_delay = get_in_float(b, 4, 0.0f);
     /* Active parameter reads can grow the engine's sound table. */
     eng_sound_t *sound = eng_sound(b->engine, id);
-    uint32_t instance = sound != NULL ? eng_sound_play_instance(b->engine, sound, min_delay, 1.0f) : 0;
+    bool has_sound = sound != NULL;
+    uint32_t instance = has_sound ? eng_sound_play_instance(b->engine, sound, min_delay, 1.0f) : 0;
     eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
     if (manager.interface == NULL) return NMO_ENGINE_BR_OK;
     float gain = get_in_float(b, 5, 1.0f);
     manager.interface->set_instance_gain(b->engine, manager.state, instance, gain);
-    if (sound != NULL) eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, id, 0);
+    if (has_sound) eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, id, 0);
     return NMO_ENGINE_BR_OK;
 }
 

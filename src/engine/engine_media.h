@@ -11,10 +11,18 @@
 #include "engine_manager.h"
 
 struct nmo_bitmap_slots;
+struct eng_range;
+struct eng_sound_manager_interface;
+
+typedef struct eng_sound_manager_ref {
+    const struct eng_sound_manager_interface *interface;
+    void *state;
+} eng_sound_manager_ref_t;
 
 /* A sound as the engine plays it: no audio, its position in time and its settings. */
 typedef struct eng_sound {
     nmo_object_id_t id;
+    eng_sound_manager_ref_t manager; /* CKWaveSound caches its manager when created. */
     char *file;       /* the wave file it names (Sound Load's, else the file's); NULL for none */
     float length;     /* ms, as the file records it; 0 when it does not */
     float position;   /* ms since it started */
@@ -99,11 +107,6 @@ typedef struct eng_sound_manager_interface {
     void (*set_instance_gain)(nmo_engine_t *engine, void *state, uint32_t key, float gain);
 } eng_sound_manager_interface_t;
 
-typedef struct eng_sound_manager_ref {
-    const eng_sound_manager_interface_t *interface;
-    void *state;
-} eng_sound_manager_ref_t;
-
 /* A WAV file's PCM data and format (WAVEFORMATEX), read once */
 typedef struct eng_wave {
     char *name;
@@ -136,11 +139,17 @@ void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 /* The PCM data and format of the WAV file `name` names (through the file resolver), read the
    first time it is asked for; NULL when it is no readable WAV file */
 const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name);
-/* The engine's state of sound `id`, made the first time; NULL when `id` is no CKWaveSound. */
+/* Capture the selected manager as wave objects enter the engine. */
+nmo_status_t eng_load_sounds(nmo_engine_t *engine, const struct eng_range *range);
+/* The engine's state of sound `id`; NULL when `id` is no CKWaveSound. */
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id);
+/* CKWaveSound::Copy keeps the original's manager across a manager switch. */
+bool eng_copy_sound_manager(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* The active provider that implements the Sound Manager interface. */
 eng_sound_manager_ref_t eng_sound_manager(const nmo_engine_t *engine);
 const eng_listener_settings_t *eng_sound_listener_settings(const nmo_engine_t *engine);
+/* The sound's own manager supplies its listener, even when another manager is active. */
+nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t *sound);
 /* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
 void eng_sound_play(nmo_engine_block_t *b, eng_sound_t *sound, bool loop, float fade_in);
 /* CKWaveSound::PlayMinion: return the new instance's key, or zero without a source. */

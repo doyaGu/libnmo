@@ -178,6 +178,13 @@ add_test(NAME behavior_toolbox_nemo2_probe COMMAND behavior_toolbox_nemo2_probe)
 # Optional CPU RenderEngine audit. Build the pinned source independently first;
 # the Null backend does not establish real device or pixel-output equivalence.
 if(NEMO2_RENDER_AUDIT_BUILD_DIR)
+    target_compile_features(behavior_physics_audio_nemo2_probe PRIVATE cxx_std_20)
+    target_compile_definitions(behavior_physics_audio_nemo2_probe PRIVATE NMO_PROBE_SOUND_ENTITY)
+    target_include_directories(behavior_physics_audio_nemo2_probe PRIVATE
+        "${NEMO2_SOURCE_DIR}/Source/RenderEngine/include")
+    target_link_libraries(behavior_physics_audio_nemo2_probe PRIVATE
+        "${NEMO2_RENDER_AUDIT_BUILD_DIR}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}CK2_3DStatic${CMAKE_STATIC_LIBRARY_SUFFIX}"
+        "${NEMO2_RENDER_AUDIT_BUILD_DIR}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}CKRasterizerLib${CMAKE_STATIC_LIBRARY_SUFFIX}")
     add_executable(behavior_core_fixes_nemo2_probe behavior_core_fixes_nemo2_probe.cpp
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp"
         "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/SetMaterialEffect.cpp"

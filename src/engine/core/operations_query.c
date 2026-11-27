@@ -1735,20 +1735,15 @@ static nmo_status_t op_get_sound_length(nmo_engine_t *engine, eng_param_t *src1,
     return sound != NULL ? write_float(engine, out, (float)(int64_t)sound->length) : NMO_OK;
 }
 
-/*
- * CKFloatGetDistanceFromListenerWaveSound: CKWaveSound::GetSound3DInformation,
- * the length of the sound's position taken through the listener's Transform
- * into its attached object's space (CK2.dll's order); nothing without a listener.
- */
+/* CKWaveSound::GetSound3DInformation uses its own manager's listener and
+ * returns the squared length after Transform (with the attachment as reference). */
 static nmo_status_t op_get_sound_distance(nmo_engine_t *engine, eng_param_t *src1,
                                           eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
     const eng_sound_t *sound = param_sound(engine, src1);
-    nmo_object_id_t listener = 0;
-    if (sound == NULL || !nmo_engine_sound_listener(engine, &listener, NULL, NULL, NULL)) {
-        return NMO_OK;
-    }
+    if (sound == NULL) return NMO_OK;
+    nmo_object_id_t listener = eng_wave_listener(engine, sound);
     int32_t index = listener != 0 ? eng_entity_index(engine, listener) : -1;
     if (index < 0) {
         return NMO_OK;
@@ -1757,7 +1752,8 @@ static nmo_status_t op_get_sound_distance(nmo_engine_t *engine, eng_param_t *src
     const eng_vector_t place = {sound->place[0], sound->place[1], sound->place[2]};
     eng_vector_t v;
     eng_entity_transform(engine, index, &v, &place, ref);
-    return write_float(engine, out, (float)sqrt(v.x * v.x + v.y * v.y + v.z * v.z));
+    const double x = v.x, y = v.y, z = v.z;
+    return write_float(engine, out, (float)((x * x + y * y) + z * z));
 }
 
 /* CKIntGetCurrentTexture, CKIntGetCurrentSprite: the slot shown now */
