@@ -1916,6 +1916,52 @@ TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_m
     fixture_end(&f);
 }
 
+TEST(engine_media, point_sound_instances_keep_their_placement_and_limit_only_live_sources)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t sound = create_sound(&f, 10);
+    nmo_wavesound_state_t *saved = fixture_state(&f, sound);
+    saved->base.file_name = "short.wav";
+    nmo_object_id_t play = fixture_block(&f, GUID_PLAY_SOUND_INSTANCE, "Instance");
+    fixture_input_int(&f, fixture_target(&f, play), (int32_t)sound);
+    fixture_input_int(&f, BLOCK_PIN(&f, play, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, play, 1), (int32_t)f.owner_id);
+    const float position[] = {2, 3, 4}, direction[] = {0, 1, 0};
+    fixture_input_value(&f, BLOCK_PIN(&f, play, 2), position, sizeof(position));
+    fixture_input_value(&f, BLOCK_PIN(&f, play, 3), direction, sizeof(direction));
+    input_float(&f, BLOCK_PIN(&f, play, 4), 100.0f);
+    input_float(&f, BLOCK_PIN(&f, play, 5), 0.5f);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, play, 0), 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, world, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    size_t count = 0;
+    const nmo_engine_voice_t *voices = nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(CK_WAVESOUND_POINT, voices[0].type);
+    ASSERT_FLOAT_EQ(7, voices[0].world_position[0], 0);
+    ASSERT_FLOAT_EQ(1, voices[0].world_direction[1], 0);
+    ASSERT_FLOAT_EQ(0.5f, voices[0].gain, 0);
+    uint32_t first = voices[0].key;
+
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    voices = nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(first, voices[0].key);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 12));
+    voices = nmo_engine_voices(f.engine, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_TRUE(voices[0].key != first);
+    ASSERT_EQ(CK_WAVESOUND_BACKGROUND, eng_sound(f.engine, sound)->type);
+    fixture_end(&f);
+}
+
 TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
 {
     engine_fixture_t f;
@@ -2413,7 +2459,7 @@ TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
     ASSERT_NOT_NULL(audio);
     nmo_engine_block_t b = {f.engine, eng_map_get(&f.engine->node_map, f.script_id)};
     eng_sound_play(&b, audio, true, 0);
-    eng_sound_play_instance(f.engine, audio, 0, 1);
+    eng_sound_play_instance(f.engine, audio, 0, NULL);
     ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, id));
     ASSERT_EQ(1u, f.engine->media.instances.count);
 
@@ -2424,7 +2470,7 @@ TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
     ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, id));
     ASSERT_EQ(0u, f.engine->media.instances.count);
     eng_sound_play(&b, audio, true, 0);
-    eng_sound_play_instance(f.engine, audio, 0, 1);
+    eng_sound_play_instance(f.engine, audio, 0, NULL);
     ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, id));
     ASSERT_EQ(0u, f.engine->media.instances.count);
     nmo_engine_set_key(f.engine, 30, true);
@@ -2446,6 +2492,7 @@ REGISTER_TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_
 REGISTER_TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script);
 REGISTER_TEST(engine_media, wave_sound_queries_the_manager_it_was_created_with);
 REGISTER_TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_manager);
+REGISTER_TEST(engine_media, point_sound_instances_keep_their_placement_and_limit_only_live_sources);
 REGISTER_TEST(engine_media, switching_device_providers_clears_published_input_and_audio);
 REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);
 REGISTER_TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_locals);

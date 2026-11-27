@@ -553,7 +553,7 @@ TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, sound_id));
-    eng_sound_play_instance(f.engine, sound, 0, 1);
+    eng_sound_play_instance(f.engine, sound, 0, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     size_t count = 0;
     const nmo_engine_voice_t *voices = nmo_engine_voices(f.engine, &count);

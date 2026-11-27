@@ -53,6 +53,7 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     sound->type = settings && (state->state_flags & CK_WAVESOUND_ALLTYPE) != 0
                       ? state->state_flags & CK_WAVESOUND_ALLTYPE
                       : CK_WAVESOUND_BACKGROUND;
+    sound->no_duplicate = state != NULL && (state->state_flags & CK_WAVESOUND_NODUPLICATE) != 0;
     sound->priority = settings ? state->priority : 0.5f;
     sound->cone[0] = settings ? state->cone_in_angle : 360.0f;
     sound->cone[1] = settings ? state->cone_out_angle : 360.0f;
@@ -67,7 +68,6 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     } else {
         sound->heading[2] = 1.0f;
     }
-    sound->last_instance = -1.0;
     /* CKSound's file name, else the one older wave sounds kept */
     if (state != NULL && state->base.file_name != NULL && state->base.file_name[0] != '\0') {
         eng_sound_set_file(sound, state->base.file_name);
@@ -114,7 +114,16 @@ void eng_sound_set_file(eng_sound_t *sound, const char *name)
         memcpy(copy, name, length + 1);
         free(sound->file);
         sound->file = copy;
+        ++sound->source_generation;
     }
+}
+
+static void free_sound_instances(nmo_engine_t *engine)
+{
+    for (size_t i = 0; i < engine->media.instances.count; ++i) {
+        free(engine->media.instances.data[i].file);
+    }
+    engine->media.instances.count = 0;
 }
 
 void eng_free_sounds(nmo_engine_t *engine)
@@ -123,6 +132,7 @@ void eng_free_sounds(nmo_engine_t *engine)
         free(engine->media.sounds.data[i].file);
     }
     free(engine->media.sounds.data);
+    free_sound_instances(engine);
     free(engine->media.instances.data);
     free(engine->media.voices.data);
     for (size_t i = 0; i < engine->media.waves.count; i++) {
@@ -154,9 +164,11 @@ void eng_sounds_begin_frame(nmo_engine_t *engine)
     size_t kept = 0;
     for (size_t i = 0; i < engine->media.instances.count; i++) {
         eng_sound_instance_t *instance = &engine->media.instances.data[i];
-        instance->position += engine->delta;
+        if (!engine->media.instances_paused) instance->position += engine->delta;
         if (instance->position < instance->length) {
             engine->media.instances.data[kept++] = *instance;
+        } else {
+            free(instance->file);
         }
     }
     engine->media.instances.count = kept;
@@ -189,9 +201,8 @@ static void sounds_reset(nmo_engine_t *engine, void *state)
         eng_sound_t *sound = &engine->media.sounds.data[i];
         eng_sound_stop(sound, 0);
         sound->paused = false;
-        sound->last_instance = -1;
     }
-    engine->media.instances.count = 0;
+    free_sound_instances(engine);
     engine->media.instances_paused = false;
 }
 
@@ -232,7 +243,11 @@ static void sounds_pre_launch(nmo_engine_t *engine, void *state)
     size_t kept = 0;
     for (size_t i = 0; i < engine->media.instances.count; i++) {
         eng_sound_instance_t instance = engine->media.instances.data[i];
-        if (eng_scene_contains(next, instance.sound)) engine->media.instances.data[kept++] = instance;
+        if (eng_scene_contains(next, instance.sound)) {
+            engine->media.instances.data[kept++] = instance;
+        } else {
+            free(instance.file);
+        }
     }
     engine->media.instances.count = kept;
 }
@@ -246,7 +261,11 @@ void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
     size_t kept = 0;
     for (size_t i = 0; i < engine->media.instances.count; i++) {
         eng_sound_instance_t instance = engine->media.instances.data[i];
-        if (instance.sound != id) engine->media.instances.data[kept++] = instance;
+        if (instance.sound != id) {
+            engine->media.instances.data[kept++] = instance;
+        } else {
+            free(instance.file);
+        }
     }
     engine->media.instances.count = kept;
 }
@@ -303,24 +322,43 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
     return eng_add_manager(engine, &sound_manager, NULL);
 }
 
-uint32_t eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain)
+uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
+                                  float min_delay, const eng_sound_placement_t *placement)
 {
-    if (!engine->media.sound_provider_active || sound->manager.interface != &stock_sound_interface) return 0;
-    double now = engine->time;
-    if (sound->last_instance >= 0.0 && now - sound->last_instance < (double)min_delay) {
+    if (!engine->media.sound_provider_active || sound->manager.interface != &stock_sound_interface ||
+        sound->no_duplicate || sound->length <= 0.0f) {
+        return 0;
+    }
+    float now = (float)engine->time;
+    if (min_delay > 0.0f) {
+        for (size_t i = 0; i < engine->media.instances.count; ++i) {
+            const eng_sound_instance_t *other = &engine->media.instances.data[i];
+            if (other->sound == sound->id && other->source_generation == sound->source_generation &&
+                now - other->started_at < min_delay) {
+                return 0;
+            }
+        }
+    }
+    char *file = sound->file != NULL ? eng_text_copy(sound->file, strlen(sound->file)) : NULL;
+    if (sound->file != NULL && file == NULL) {
         return 0;
     }
     eng_sound_instance_t *instance = NULL;
-    if (sound->length <= 0.0f || !ENG_VEC_PUSH(engine->media.instances, instance)) {
+    if (!ENG_VEC_PUSH(engine->media.instances, instance)) {
+        free(file);
         return 0;
     }
-    sound->last_instance = now;
     if (engine->media.instance_keys == UINT32_MAX) engine->media.instance_keys = 0;
-    instance->key = ++engine->media.instance_keys;
-    instance->sound = sound->id;
-    instance->position = 0.0f;
-    instance->length = sound->length;
-    instance->gain = gain;
+    *instance = (eng_sound_instance_t){
+        .key = ++engine->media.instance_keys, .sound = sound->id, .file = file,
+        .source_generation = sound->source_generation, .started_at = now,
+        .length = sound->length, .gain = 1.0f,
+        .pitch = sound->pitch, .pan = sound->pan, .priority = sound->priority,
+        .cone = {sound->cone[0], sound->cone[1], sound->cone[2]},
+        .min_distance = sound->min_distance, .max_distance = sound->max_distance,
+        .mute_after_max = sound->mute_after_max,
+        .placement = placement != NULL ? *placement : (eng_sound_placement_t){.background = true},
+    };
     return instance->key;
 }
 
@@ -335,16 +373,6 @@ static float eng_sound_gain(const eng_sound_t *sound)
         gain *= sound->fade_left / sound->fade_out;
     }
     return gain;
-}
-
-static const char *eng_sound_file(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    for (size_t i = 0; i < engine->media.sounds.count; i++) {
-        if (engine->media.sounds.data[i].id == id) {
-            return engine->media.sounds.data[i].file;
-        }
-    }
-    return NULL;
 }
 
 eng_sound_manager_ref_t eng_sound_manager(const nmo_engine_t *engine)
@@ -369,6 +397,23 @@ nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t 
     return listener != 0 && eng_entity_index(engine, listener) >= 0 ? listener : engine->render.camera;
 }
 
+static void eng_place_voice(nmo_engine_t *engine, nmo_engine_voice_t *voice, nmo_object_id_t object,
+                            eng_vector_t position, eng_vector_t direction)
+{
+    int32_t attached = eng_entity_index(engine, object);
+    if (attached >= 0) {
+        eng_vector_t local = position;
+        eng_entity_transform(engine, attached, &position, &local, -1);
+        local = direction;
+        eng_entity_transform_vector(engine, attached, &direction, &local, -1, false);
+    }
+    eng_vector_normalize(&direction);
+    voice->world_position[0] = position.x, voice->world_position[1] = position.y;
+    voice->world_position[2] = position.z;
+    voice->world_direction[0] = direction.x, voice->world_direction[1] = direction.y;
+    voice->world_direction[2] = direction.z;
+}
+
 /* A voice's 3D settings: its sound's, its position and direction in the world */
 static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_engine_voice_t *voice,
                             float global_gain)
@@ -382,18 +427,7 @@ static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_
     voice->mute_after_max = sound->mute_after_max;
     eng_vector_t position = {sound->place[0], sound->place[1], sound->place[2]};
     eng_vector_t direction = {sound->heading[0], sound->heading[1], sound->heading[2]};
-    int32_t attached = sound->attached != 0 ? eng_entity_index(engine, sound->attached) : -1;
-    if (attached >= 0) {
-        eng_vector_t local = position;
-        eng_entity_transform(engine, attached, &position, &local, -1);
-        local = direction;
-        eng_entity_transform_vector(engine, attached, &direction, &local, -1, false);
-    }
-    eng_vector_normalize(&direction);
-    voice->world_position[0] = position.x, voice->world_position[1] = position.y;
-    voice->world_position[2] = position.z;
-    voice->world_direction[0] = direction.x, voice->world_direction[1] = direction.y;
-    voice->world_direction[2] = direction.z;
+    eng_place_voice(engine, voice, sound->attached, position, direction);
 }
 
 /*
@@ -469,18 +503,25 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
     }
     for (size_t i = 0; i < engine->media.instances.count; i++) {
         const eng_sound_instance_t *instance = &engine->media.instances.data[i];
-        const char *file = eng_sound_file(engine, instance->sound);
-        eng_sound_t *sound = file != NULL ? eng_sound(engine, instance->sound) : NULL;
         nmo_engine_voice_t *voice = NULL;
-        if (sound == NULL || !ENG_VEC_PUSH(engine->media.voices, voice)) {
+        if (instance->file == NULL || !ENG_VEC_PUSH(engine->media.voices, voice)) {
             continue;
         }
-        /* Instance keys count apart from object IDs: from the top of the range down */
-        *voice = (nmo_engine_voice_t){.key = UINT32_MAX - instance->key, .sound = instance->sound,
-                                      .file = file, .position = instance->position,
-                                      .gain = instance->gain, .pitch = sound->pitch, .pan = sound->pan,
-                                      .paused = engine->media.instances_paused};
-        eng_voice_place(engine, sound, voice, global_gain);
+        const eng_sound_placement_t *place = &instance->placement;
+        /* Instance keys count apart from object IDs: from the top of the range down. */
+        *voice = (nmo_engine_voice_t){
+            .key = UINT32_MAX - instance->key, .sound = instance->sound, .file = instance->file,
+            .position = instance->position, .gain = instance->gain * global_gain,
+            .pitch = instance->pitch, .pan = instance->pan, .priority = instance->priority,
+            .paused = engine->media.instances_paused,
+            .type = place->background ? CK_WAVESOUND_BACKGROUND : CK_WAVESOUND_POINT,
+            .cone = {instance->cone[0], instance->cone[1], instance->cone[2]},
+            .min_distance = instance->min_distance, .max_distance = instance->max_distance,
+            .mute_after_max = instance->mute_after_max,
+        };
+        if (!place->background) {
+            eng_place_voice(engine, voice, place->attached, place->position, place->direction);
+        }
     }
     *out_count = engine->media.voices.count;
     return engine->media.voices.data;

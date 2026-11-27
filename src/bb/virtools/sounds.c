@@ -171,9 +171,7 @@ static int cb_panning_control(blk_t *b, uint32_t message)
 
 /*
  * Play Sound Instance: an instance of the target sound (PlayMinion) at the
- * Volume input, unless one started less than Min Delay ago. The instance
- * is placed as its sound is: its own 2D, Object, Position and Direction
- * are not kept.
+ * Volume input, unless a live minion of this source is inside Min Delay.
  */
 static int bb_play_sound_instance(blk_t *b)
 {
@@ -184,15 +182,16 @@ static int bb_play_sound_instance(blk_t *b)
         return NMO_ENGINE_BR_OK;
     }
     /* NeMo2 reads the placement pins before attempting to make the minion. */
-    (void)get_in_int(b, 0, 0);
-    (void)nmo_engine_block_get_input_object(b, 1);
-    (void)get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
-    (void)get_in_vector(b, 3, 0.0f, 0.0f, 1.0f);
+    eng_sound_placement_t placement;
+    placement.background = get_in_int(b, 0, 0) != 0;
+    placement.attached = nmo_engine_block_get_input_object(b, 1);
+    placement.position = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
+    placement.direction = get_in_vector(b, 3, 0.0f, 0.0f, 1.0f);
     float min_delay = get_in_float(b, 4, 0.0f);
     /* Active parameter reads can grow the engine's sound table. */
     eng_sound_t *sound = eng_sound(b->engine, id);
     bool has_sound = sound != NULL;
-    uint32_t instance = has_sound ? eng_sound_play_instance(b->engine, sound, min_delay, 1.0f) : 0;
+    uint32_t instance = has_sound ? eng_sound_play_instance(b->engine, sound, min_delay, &placement) : 0;
     eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
     if (manager.interface == NULL) return NMO_ENGINE_BR_OK;
     float gain = get_in_float(b, 5, 1.0f);

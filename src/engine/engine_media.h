@@ -9,6 +9,7 @@
 
 #include "engine_base.h"
 #include "engine_manager.h"
+#include "engine_transform.h"
 
 struct nmo_bitmap_slots;
 struct eng_range;
@@ -30,11 +31,12 @@ typedef struct eng_sound {
     float fade_out;   /* the fade out's whole length */
     float fade_in;    /* ms of the fade in, from the start */
     float gain, pitch, pan;
-    double last_instance; /* the engine time an instance last started; < 0 for never */
+    uint32_t source_generation;
     uint32_t starts;
     bool playing;
     bool paused;
     bool loop;
+    bool no_duplicate;
     /* CKWaveSound's 3D settings */
     uint32_t type;               /* CK_WAVESOUND_TYPE */
     float priority;
@@ -47,12 +49,23 @@ typedef struct eng_sound {
     float velocity[3];  /* what the sound manager set as the source's velocity */
 } eng_sound_t;
 
+typedef struct eng_sound_placement {
+    bool background;
+    nmo_object_id_t attached;
+    eng_vector_t position, direction;
+} eng_sound_placement_t;
+
 /* An instance of a sound (CKWaveSound::PlayMinion): it plays once, then goes */
 typedef struct eng_sound_instance {
     uint32_t key;
     nmo_object_id_t sound;
-    float position, length;
-    float gain;
+    char *file;
+    uint32_t source_generation;
+    float started_at, position, length;
+    float gain, pitch, pan, priority;
+    float cone[3], min_distance, max_distance;
+    bool mute_after_max;
+    eng_sound_placement_t placement;
 } eng_sound_instance_t;
 
 /* An AVI movie's frames, decoded as they are asked for */
@@ -153,7 +166,8 @@ nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t 
 /* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
 void eng_sound_play(nmo_engine_block_t *b, eng_sound_t *sound, bool loop, float fade_in);
 /* CKWaveSound::PlayMinion: return the new instance's key, or zero without a source. */
-uint32_t eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain);
+uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
+                                  float min_delay, const eng_sound_placement_t *placement);
 /* Sound Load: the sound plays `name` from now on. */
 void eng_sound_set_file(eng_sound_t *sound, const char *name);
 /* CKWaveSound::Stop: now, or once the fade out is over. */
