@@ -1,6 +1,7 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_array.h"
 #include "../../src/engine/engine_module.h"
+#include "../../src/engine/engine_transform.h"
 
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_chunk.h"
@@ -691,7 +692,7 @@ TEST(engine_transform, speedometer_measures_the_target_speed)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f));
     ASSERT_FLOAT_EQ(0.0f, output_float(&f, absolute, 0), 0.0001f);
     ASSERT_FLOAT_EQ(0.0f, output_float(&f, relative, 1), 0.0001f);
-    ASSERT_FLOAT_EQ(1.0f, output_float(&f, flat, 1), 0.0001f); /* 0 / 0: NaN reads as 1 */
+    ASSERT_FLOAT_EQ(0.0f, output_float(&f, flat, 1), 0.0001f); /* NeMo2 reports zero for zero range. */
     move_to(&f, ball, 5.0f);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1000.0f));
     ASSERT_FLOAT_EQ(5.0f, output_float(&f, absolute, 0), 0.0001f);
@@ -994,6 +995,32 @@ TEST(engine_transform, box_box_intersection_tests_oriented_boxes)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, outputs[0][1])); /* False */
     ASSERT_EQ(1u, runs(&f, outputs[1][0])); /* True */
+    fixture_end(&f);
+}
+
+TEST(engine_transform, large_finite_box_centers_remain_separated)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t a = fixture_create(&f, NMO_CID_3DENTITY, "Positive Box");
+    nmo_object_id_t b = fixture_create(&f, NMO_CID_3DENTITY, "Negative Box");
+    nmo_object_id_t test = fixture_block(&f, GUID_BOX_BOX_INTERSECTION, "Intersection");
+    nmo_object_id_t yes = fixture_block(&f, GUID_NOP, "Overlap");
+    nmo_object_id_t no = fixture_block(&f, GUID_NOP, "Separate");
+    fixture_input_int(&f, BLOCK_PIN(&f, test, 0), (int32_t)a);
+    fixture_input_int(&f, BLOCK_PIN(&f, test, 1), (int32_t)b);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, test, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, test, 0), BLOCK_IN(&f, yes, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, test, 1), BLOCK_IN(&f, no, 0), 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const eng_vector_t amin = {1.0e38f, -1.0f, -1.0f}, amax = {3.0e38f, 1.0f, 1.0f};
+    const eng_vector_t bmin = {-3.0e38f, -1.0f, -1.0f}, bmax = {-1.0e38f, 1.0f, 1.0f};
+    eng_entity_set_user_box(f.engine, eng_entity_index(f.engine, a), &amin, &amax, true);
+    eng_entity_set_user_box(f.engine, eng_entity_index(f.engine, b), &bmin, &bmax, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(0u, runs(&f, yes));
+    ASSERT_EQ(1u, runs(&f, no));
     fixture_end(&f);
 }
 
@@ -1767,6 +1794,7 @@ REGISTER_TEST(engine_transform, speedometer_measures_the_target_speed);
 REGISTER_TEST(engine_transform, tt_extra_circles_flies_away_and_homes_in);
 REGISTER_TEST(engine_transform, ray_intersection_finds_the_nearest_face);
 REGISTER_TEST(engine_transform, box_box_intersection_tests_oriented_boxes);
+REGISTER_TEST(engine_transform, large_finite_box_centers_remain_separated);
 REGISTER_TEST(engine_transform, collision_intersection_tests_spheres_boxes_faces_and_the_frustum);
 REGISTER_TEST(engine_transform, floors_are_declared_found_kept_on_and_slid_within);
 REGISTER_TEST(engine_transform, object_keep_on_floor_v2_keeps_points_boxes_and_the_boundary);

@@ -39,30 +39,18 @@ typedef struct obb {
     float extent[3];
 } obb_t;
 
+static void obb_create(eng_vector_t min, eng_vector_t max, const eng_matrix_t *m, obb_t *out);
+
 static void obb_from(nmo_engine_t *engine, int32_t entity, obb_t *out)
 {
     eng_vector_t min, max;
     eng_entity_local_box(engine, entity, &min, &max);
-    const eng_matrix_t *m = &engine->entities.data[entity].world;
-    eng_vector_t center = {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f, (min.z + max.z) * 0.5f}, c;
-    eng_vector_transform(&c, m, &center);
-    out->center[0] = c.x;
-    out->center[1] = c.y;
-    out->center[2] = c.z;
-    const float half[3] = {(max.x - min.x) * 0.5f, (max.y - min.y) * 0.5f, (max.z - min.z) * 0.5f};
-    for (int i = 0; i < 3; i++) {
-        double length = sqrt((double)m->m[i][0] * m->m[i][0] + (double)m->m[i][1] * m->m[i][1] +
-                             (double)m->m[i][2] * m->m[i][2]);
-        for (int k = 0; k < 3; k++) {
-            out->axis[i][k] = length > 0.0 ? (float)(m->m[i][k] / length) : 0.0f;
-        }
-        out->extent[i] = (float)(length * half[i]);
-    }
+    obb_create(min, max, &engine->entities.data[entity].world, out);
 }
 
-static float dot3(const float *a, const float *b)
+static double dot3(const float *a, const float *b)
 {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    return (double)a[0] * b[0] + (double)a[1] * b[1] + (double)a[2] * b[2];
 }
 
 /* VxIntersect::OBBOBB: no separating axis among the fifteen */
@@ -73,18 +61,17 @@ static bool obb_overlap(const obb_t *a, const obb_t *b)
     float r[3][3], abs_r[3][3], ta[3];
     for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 3; j++) {
-            r[i][j] = dot3(a->axis[i], b->axis[j]);
+            r[i][j] = (float)dot3(a->axis[i], b->axis[j]);
             abs_r[i][j] = fabsf(r[i][j]);
         }
-        ta[i] = dot3(t, a->axis[i]);
-        if (fabsf(ta[i]) > a->extent[i] + abs_r[i][0] * b->extent[0] + abs_r[i][1] * b->extent[1] +
-                               abs_r[i][2] * b->extent[2]) {
+        ta[i] = (float)dot3(t, a->axis[i]);
+        if (fabsf(ta[i]) > a->extent[i] + dot3(abs_r[i], b->extent)) {
             return false;
         }
     }
     for (int j = 0; j < 3; j++) {
-        if (fabsf(dot3(t, b->axis[j])) > b->extent[j] + abs_r[0][j] * a->extent[0] +
-                                             abs_r[1][j] * a->extent[1] + abs_r[2][j] * a->extent[2]) {
+        const float projection[] = {abs_r[0][j], abs_r[1][j], abs_r[2][j]};
+        if (fabs(dot3(t, b->axis[j])) > b->extent[j] + dot3(projection, a->extent)) {
             return false;
         }
     }
@@ -92,10 +79,10 @@ static bool obb_overlap(const obb_t *a, const obb_t *b)
         int i1 = (i + 1) % 3, i2 = (i + 2) % 3;
         for (int j = 0; j < 3; j++) {
             int j1 = (j + 1) % 3, j2 = (j + 2) % 3;
-            float distance = fabsf(ta[i2] * r[i1][j] - ta[i1] * r[i2][j]);
-            float reach = a->extent[i1] * abs_r[i2][j] + a->extent[i2] * abs_r[i1][j] +
-                          b->extent[j1] * abs_r[i][j2] + b->extent[j2] * abs_r[i][j1];
-            if (distance > reach) {
+            double distance = fabs((double)ta[i2] * r[i1][j] - (double)ta[i1] * r[i2][j]);
+            double reach_a = (double)a->extent[i1] * abs_r[i2][j] + (double)a->extent[i2] * abs_r[i1][j];
+            double reach_b = (double)b->extent[j1] * abs_r[i][j2] + (double)b->extent[j2] * abs_r[i][j1];
+            if (distance > reach_a + reach_b) {
                 return false;
             }
         }
@@ -2588,21 +2575,27 @@ static bool manager_box(nmo_engine_t *engine, int32_t *index, bool hierarchy, bo
 }
 
 /* VxOBB::Create: a box through a matrix */
+static float box_midpoint(float a, float b)
+{
+    return (float)(((double)a + b) * 0.5);
+}
+
 static void obb_create(eng_vector_t min, eng_vector_t max, const eng_matrix_t *m, obb_t *out)
 {
-    eng_vector_t center = v3((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f, (min.z + max.z) * 0.5f), c;
+    eng_vector_t center = v3(box_midpoint(min.x, max.x), box_midpoint(min.y, max.y),
+                             box_midpoint(min.z, max.z)), c;
     eng_vector_transform(&c, m, &center);
     out->center[0] = c.x;
     out->center[1] = c.y;
     out->center[2] = c.z;
-    const float size[3] = {max.x - min.x, max.y - min.y, max.z - min.z};
+    const double half[3] = {((double)max.x - min.x) * 0.5, ((double)max.y - min.y) * 0.5,
+                            ((double)max.z - min.z) * 0.5};
     for (int i = 0; i < 3; i++) {
-        float length = sqrtf(m->m[i][0] * m->m[i][0] + m->m[i][1] * m->m[i][1] + m->m[i][2] * m->m[i][2]);
-        float inv = 1.0f / length;
+        double length = sqrt(dot3(m->m[i], m->m[i]));
         for (int k = 0; k < 3; k++) {
-            out->axis[i][k] = inv * m->m[i][k];
+            out->axis[i][k] = length > 0.0 ? (float)(m->m[i][k] / length) : 0.0f;
         }
-        out->extent[i] = size[i] * length * 0.5f;
+        out->extent[i] = (float)(half[i] * length);
     }
 }
 
@@ -2610,13 +2603,13 @@ static void obb_create(eng_vector_t min, eng_vector_t max, const eng_matrix_t *m
 static void obb_aligned(eng_vector_t min, eng_vector_t max, obb_t *out)
 {
     memset(out, 0, sizeof(*out));
-    out->center[0] = (min.x + max.x) * 0.5f;
-    out->center[1] = (min.y + max.y) * 0.5f;
-    out->center[2] = (min.z + max.z) * 0.5f;
+    out->center[0] = box_midpoint(min.x, max.x);
+    out->center[1] = box_midpoint(min.y, max.y);
+    out->center[2] = box_midpoint(min.z, max.z);
     out->axis[0][0] = out->axis[1][1] = out->axis[2][2] = 1.0f;
-    out->extent[0] = (max.x - min.x) * 0.5f;
-    out->extent[1] = (max.y - min.y) * 0.5f;
-    out->extent[2] = (max.z - min.z) * 0.5f;
+    out->extent[0] = (float)(((double)max.x - min.x) * 0.5);
+    out->extent[1] = (float)(((double)max.y - min.y) * 0.5);
+    out->extent[2] = (float)(((double)max.z - min.z) * 0.5);
 }
 
 /* CollisionManager::BoxBoxIntersection: world boxes compared aligned, local ones through their matrices */
@@ -3391,10 +3384,9 @@ static int bb_multi_collision_detection(blk_t *b)
  * ============================================================================ */
 
 /*
- * CollBallFace::DetectCollisionWithBallAndFace (the DLL's): the ball (in the
+ * CollBallFace::DetectCollisionWithBallAndFace: the ball (in the
  * face's space) within its radius above the face; the contact on the face,
- * an edge or a corner. As in the DLL, the third corner is tried under the
- * second's flag.
+ * an edge or a corner. Each corner has its own eligibility flag.
  */
 static bool ball_face(const entity_faces_t *f, int32_t face, eng_vector_t ball, float radius, eng_vector_t *contact)
 {
@@ -3406,24 +3398,27 @@ static bool ball_face(const entity_faces_t *f, int32_t face, eng_vector_t ball, 
     }
     eng_vector_t posb = face_vertex(f, f->indices[face * 3 + 1]), posc = face_vertex(f, f->indices[face * 3 + 2]);
     eng_vector_t n_ab = vsub(posb, posa);
-    float mab = eng_vector_magnitude(&n_ab);
-    n_ab = v3(n_ab.x / mab, n_ab.y / mab, n_ab.z / mab);
+    float mab = eng_vector_magnitude_rounded_square(&n_ab);
+    const float inv_ab = 1.0f / mab;
+    n_ab = v3(n_ab.x * inv_ab, n_ab.y * inv_ab, n_ab.z * inv_ab);
     eng_vector_t e_ab = eng_vector_cross(&n_ab, &norm);
     float ab = pos_posa.x * e_ab.x + pos_posa.y * e_ab.y + pos_posa.z * e_ab.z;
     if (ab >= radius) {
         return false;
     }
     eng_vector_t n_ac = vsub(posc, posa);
-    float mac = eng_vector_magnitude(&n_ac);
-    n_ac = v3(n_ac.x / mac, n_ac.y / mac, n_ac.z / mac);
+    float mac = eng_vector_magnitude_rounded_square(&n_ac);
+    const float inv_ac = 1.0f / mac;
+    n_ac = v3(n_ac.x * inv_ac, n_ac.y * inv_ac, n_ac.z * inv_ac);
     eng_vector_t e_ac = eng_vector_cross(&norm, &n_ac);
     float ac = pos_posa.x * e_ac.x + pos_posa.y * e_ac.y + pos_posa.z * e_ac.z;
     if (ac >= radius) {
         return false;
     }
     eng_vector_t n_bc = vsub(posc, posb);
-    float mbc = eng_vector_magnitude(&n_bc);
-    n_bc = v3(n_bc.x / mbc, n_bc.y / mbc, n_bc.z / mbc);
+    float mbc = eng_vector_magnitude_rounded_square(&n_bc);
+    const float inv_bc = 1.0f / mbc;
+    n_bc = v3(n_bc.x * inv_bc, n_bc.y * inv_bc, n_bc.z * inv_bc);
     eng_vector_t e_bc = eng_vector_cross(&n_bc, &norm), pos_posb = vsub(ball, posb);
     float bc = pos_posb.x * e_bc.x + pos_posb.y * e_bc.y + pos_posb.z * e_bc.z;
     if (bc >= radius) {
@@ -3476,16 +3471,16 @@ static bool ball_face(const entity_faces_t *f, int32_t face, eng_vector_t ball, 
             corners &= 0x011;
         }
     }
-    if ((corners & 0x100) && eng_vector_magnitude(&pos_posa) < radius) {
+    if ((corners & 0x100) && eng_vector_magnitude_rounded_square(&pos_posa) < radius) {
         *contact = posa;
         return true;
     }
-    if ((corners & 0x010) && eng_vector_magnitude(&pos_posb) < radius) {
+    if ((corners & 0x010) && eng_vector_magnitude_rounded_square(&pos_posb) < radius) {
         *contact = posb;
         return true;
     }
     eng_vector_t pos_posc = vsub(ball, posc);
-    if ((corners & 0x010) && eng_vector_magnitude(&pos_posc) < radius) {
+    if ((corners & 0x001) && eng_vector_magnitude_rounded_square(&pos_posc) < radius) {
         *contact = posc;
         return true;
     }

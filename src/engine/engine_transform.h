@@ -96,6 +96,7 @@ nmo_quaternion_t eng_quaternion_slerp(float step, nmo_quaternion_t a, nmo_quater
 void eng_vector_transform(eng_vector_t *result, const eng_matrix_t *m, const eng_vector_t *v);
 void eng_vector_rotate(eng_vector_t *result, const eng_matrix_t *m, const eng_vector_t *v);
 float eng_vector_magnitude(const eng_vector_t *v);
+float eng_vector_magnitude_rounded_square(const eng_vector_t *v);
 void eng_vector_normalize(eng_vector_t *v);
 eng_vector_t eng_vector_cross(const eng_vector_t *a, const eng_vector_t *b);
 void eng_matrix_from_rotation(eng_matrix_t *result, const eng_vector_t *axis, float angle);

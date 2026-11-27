@@ -131,6 +131,14 @@ float eng_vector_magnitude(const eng_vector_t *v)
     return (float)sqrt((x * x + y * y) + z * z);
 }
 
+/* VxMath's free Magnitude stores the squared length before taking its root. */
+float eng_vector_magnitude_rounded_square(const eng_vector_t *v)
+{
+    const long double x = v->x, y = v->y, z = v->z;
+    const float square = (float)(((x * x) + (y * y)) + (z * z));
+    return sqrtf(square);
+}
+
 /* VxVector::Normalize: unchanged when it has no length. */
 void eng_vector_normalize(eng_vector_t *v)
 {
