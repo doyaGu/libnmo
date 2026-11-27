@@ -20,6 +20,7 @@
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_ref.h"
 #include "../../src/engine/engine_internal.h"
+#include "../../src/bb/terratools/terratools.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -743,6 +744,113 @@ TEST(engine_tt, inactive_time_manager_preserves_timer_and_get_time_writes_zero)
     ASSERT_EQ(NMO_ENGINE_BR_OK, f.engine->nodes.data[reader.node].fn(&reader));
     read_value(&f, time, &value, sizeof(value));
     ASSERT_FLOAT_EQ(31.0f, value, 0.0f);
+    fixture_end(&f);
+}
+
+typedef struct clock_recorder {
+    char *events;
+    size_t *count;
+    char label;
+    unsigned initializations;
+    eng_tt_clock_t clock;
+} clock_recorder_t;
+
+static eng_tt_clock_t *recorded_clock(void *state)
+{
+    clock_recorder_t *recorder = state;
+    return &recorder->clock;
+}
+
+static void record_clock_hook(nmo_engine_t *engine, void *state, bool init)
+{
+    clock_recorder_t *recorder = state;
+    if (recorder->events == NULL || *recorder->count >= 4) return;
+    void *current;
+    eng_active_manager_interface(engine, (nmo_guid_t)ENG_TT_TIME_MANAGER_GUID, &current);
+    recorder->events[(*recorder->count)++] =
+        current == state ? recorder->label + (init ? 0 : 'a' - 'A') : '?';
+}
+
+static void clock_init(nmo_engine_t *engine, void *state)
+{
+    clock_recorder_t *recorder = state;
+    recorder->initializations++;
+    record_clock_hook(engine, state, true);
+}
+static void clock_end(nmo_engine_t *engine, void *state) { record_clock_hook(engine, state, false); }
+
+TEST(engine_tt, replaced_time_manager_preserves_each_clock_and_routes_timer_outputs)
+{
+    static const eng_tt_time_interface_t interface = {
+        .base = {ENG_TT_TIME_MANAGER_GUID}, .clock = recorded_clock,
+    };
+    static const eng_manager_desc_t descriptions[] = {
+        {.name = "Test Clock A", .guid = ENG_TT_TIME_MANAGER_GUID, .state_size = sizeof(clock_recorder_t),
+         .init = clock_init, .end = clock_end, .interface = &interface.base},
+        {.name = "Test Clock B", .guid = ENG_TT_TIME_MANAGER_GUID, .state_size = sizeof(clock_recorder_t),
+         .init = clock_init, .end = clock_end, .interface = &interface.base},
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t timer = fixture_block(&f, GUID_TT_TIMER, "Timer");
+    nmo_object_id_t read = fixture_block(&f, GUID_TT_GET_TIME, "Get Time");
+    nmo_object_id_t elapsed = BLOCK_POUT(&f, timer, 0), time = BLOCK_POUT(&f, read, 0);
+    nmo_object_id_t pause = BLOCK_IN(&f, timer, 1), paused = BLOCK_OUT(&f, timer, 1);
+    nmo_object_id_t read_in = BLOCK_IN(&f, read, 0), read_out = BLOCK_OUT(&f, read, 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    void *state;
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &descriptions[0], &state));
+    clock_recorder_t *a = state;
+    ASSERT_EQ(0u, a->initializations);
+    a->clock = (eng_tt_clock_t){.elapsed = 31.0f, .running = false};
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &descriptions[0], true));
+    char events[5] = "";
+    size_t count = 0;
+    a->events = events;
+    a->count = &count;
+    a->label = 'A';
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &descriptions[1], &state));
+    clock_recorder_t *b = state;
+    ASSERT_EQ(0u, b->initializations);
+    *b = (clock_recorder_t){.events = events, .count = &count, .label = 'B', .clock = {70.0f, true}};
+
+    nmo_engine_block_t timer_block = {f.engine, eng_map_get(&f.engine->node_map, timer)};
+    nmo_engine_block_t read_block = {f.engine, eng_map_get(&f.engine->node_map, read)};
+    nmo_engine_block_fn timer_fn = f.engine->nodes.data[timer_block.node].fn;
+    nmo_engine_block_fn read_fn = f.engine->nodes.data[read_block.node].fn;
+    const float times[] = {31.0f, 70.0f, 31.0f};
+    const char *expected_events[] = {"", "aB", "aBbA"};
+    f.engine->delta = 5.0f;
+    for (size_t phase = 0; phase < 3; phase++) {
+        if (phase != 0) {
+            ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &descriptions[2 - phase], true));
+        }
+        ASSERT_STR_EQ(expected_events[phase], events);
+        nmo_engine_block_activate_input(&read_block, 0, true);
+        nmo_engine_block_activate_output(&read_block, 0, false);
+        ASSERT_EQ(NMO_ENGINE_BR_OK, read_fn(&read_block));
+        ASSERT_FALSE(nmo_engine_io_is_active(f.engine, read_in));
+        ASSERT_TRUE(nmo_engine_io_is_active(f.engine, read_out));
+        float value;
+        read_value(&f, time, &value, sizeof(value));
+        ASSERT_FLOAT_EQ(times[phase], value, 0.0f);
+
+        ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, timer_fn(&timer_block));
+        if (phase == 1) {
+            ASSERT_FLOAT_EQ(75.0f, b->clock.elapsed, 0.0f);
+            nmo_engine_block_activate_input(&timer_block, 1, true);
+            ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, timer_fn(&timer_block));
+            ASSERT_FALSE(nmo_engine_io_is_active(f.engine, pause));
+            ASSERT_TRUE(nmo_engine_io_is_active(f.engine, paused));
+            ASSERT_FALSE(b->clock.running);
+        }
+        read_value(&f, elapsed, &value, sizeof(value));
+        ASSERT_FLOAT_EQ(times[phase] + 5.0f, value, 0.0f);
+        ASSERT_FLOAT_EQ(31.0f, a->clock.elapsed, 0.0f);
+        ASSERT_FALSE(a->clock.running);
+    }
+    ASSERT_FLOAT_EQ(75.0f, b->clock.elapsed, 0.0f);
     fixture_end(&f);
 }
 
@@ -2838,6 +2946,7 @@ REGISTER_TEST(engine_tt, drivers_and_screen_modes_fill_their_arrays);
 REGISTER_TEST(engine_tt, a_host_screen_mode_sizes_the_render_context);
 REGISTER_TEST(engine_tt, timer_and_strings);
 REGISTER_TEST(engine_tt, inactive_time_manager_preserves_timer_and_get_time_writes_zero);
+REGISTER_TEST(engine_tt, replaced_time_manager_preserves_each_clock_and_routes_timer_outputs);
 REGISTER_TEST(engine_tt, linear_volume_maps_the_volume);
 REGISTER_TEST(engine_tt, preload_textures_counts_each_texture_once);
 REGISTER_TEST(engine_tt, convert_pixel_uses_the_screen_mode);

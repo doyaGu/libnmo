@@ -415,20 +415,34 @@ static int bb_push_button2(blk_t *b)
  * by the frame time (On/Reset and Off restart it, Pause and Play stop and
  * resume it), in Elapsed Time.
  */
-typedef struct tt_time {
-    float elapsed;
-    bool running;
-} tt_time_t;
+static eng_tt_clock_t *stock_tt_clock(void *state)
+{
+    return state;
+}
+
+static const eng_tt_time_interface_t tt_time_interface = {
+    .base = {ENG_TT_TIME_MANAGER_GUID},
+    .clock = stock_tt_clock,
+};
 
 static const eng_manager_desc_t tt_time_manager = {
     .name = "TT Time Manager",
-    .guid = NMO_GUID_INIT(0x60632e28, 0x7d3b3c7d),
-    .state_size = sizeof(tt_time_t),
+    .guid = ENG_TT_TIME_MANAGER_GUID,
+    .state_size = sizeof(eng_tt_clock_t),
+    .interface = &tt_time_interface.base,
 };
+
+static eng_tt_clock_t *tt_clock(nmo_engine_t *engine)
+{
+    void *state;
+    const eng_tt_time_interface_t *provider = (const eng_tt_time_interface_t *)
+        eng_active_manager_interface(engine, (nmo_guid_t)ENG_TT_TIME_MANAGER_GUID, &state);
+    return provider != NULL ? provider->clock(state) : NULL;
+}
 
 static int bb_tt_timer(blk_t *b)
 {
-    tt_time_t *clock = eng_active_manager_state(b->engine, &tt_time_manager);
+    eng_tt_clock_t *clock = tt_clock(b->engine);
     if (clock == NULL) return NMO_ENGINE_BR_OWNERERROR;
     if (IN_ACTIVE(b, 0)) {
         clock->running = true;
@@ -1198,7 +1212,7 @@ static int bb_get_time(blk_t *b)
         IN_OFF(b, 0);
         OUT_ON(b, 0);
     }
-    const tt_time_t *clock = eng_active_manager_state(b->engine, &tt_time_manager);
+    const eng_tt_clock_t *clock = tt_clock(b->engine);
     set_out_float(b, 0, clock != NULL ? clock->elapsed : 0.0f);
     return NMO_ENGINE_BR_OK;
 }
@@ -5339,7 +5353,7 @@ nmo_status_t eng_register_tt_toolbox(nmo_engine_t *engine)
         if (status != NMO_OK && status != NMO_ERR_ALREADY_EXISTS) return status;
         /* NeMo2 initializes the clock at construction. Its activation hooks
          * leave the time and pause state alone. */
-        tt_time_t *clock = state;
+        eng_tt_clock_t *clock = state;
         clock->running = true;
     }
     status = eng_add_manager(engine, &toolbox_render, NULL);

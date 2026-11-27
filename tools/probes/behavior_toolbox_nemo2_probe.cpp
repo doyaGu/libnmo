@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 extern int WriteBack(const CKBehaviorContext&);
 extern int ReplacePath(const CKBehaviorContext&);
 extern int GetFullAngle(const CKBehaviorContext&);
@@ -64,4 +65,78 @@ static void no_timer_manager(CKContext *c)
     time->GetValue(&value);
     require(value == 31.0f, "reactivation retains time and pause state");
 }
-int main(){require(CKStartUp()==CK_OK,"startup");struct Case{const char*name;void(*run)(CKContext*);}tests[]={{"write_back_vector",write_back},{"replace_matching_path",replace_path},{"full_angle_large_finite",full_angle},{"is_object_active_null",missing_object},{"operation_system",platform},{"timer_manager_absent",no_timer_manager}};int failed=0;for(auto&t:tests){CKContext*c=nullptr;try{require(CKCreateContext(&c,nullptr,0,0)==CK_OK,"context");t.run(c);printf("PASS %s\n",t.name);}catch(const std::exception&e){failed++;printf("FAIL %s: %s\n",t.name,e.what());}if(c)CKCloseContext(c);}CKShutdown();printf("%d passed, %d failed\n",6-failed,failed);return failed!=0;}
+class RecordingClock : public TimeManager {
+public:
+    static std::string calls;
+    RecordingClock(CKContext *context, char label) : TimeManager(context), label(label) {}
+    CKERROR OnCKInit() override { return record(label); }
+    CKERROR OnCKEnd() override { return record(label + ('a' - 'A')); }
+
+private:
+    char label;
+    CKERROR record(char event)
+    {
+        calls += GetManager(m_Context) == this ? event : '?';
+        return CK_OK;
+    }
+};
+
+std::string RecordingClock::calls;
+
+static void replace_timer_manager(CKContext *c)
+{
+    auto *original = new RecordingClock(c, 'A');
+    original->Elapse(31.0f);
+    original->Pause();
+    RecordingClock::calls.clear();
+    auto *replacement = new RecordingClock(c, 'B');
+    replacement->Elapse(70.0f);
+    require(RecordingClock::calls.empty() && TimeManager::GetManager(c) == original,
+            "duplicate clock registers inactive");
+
+    auto *timer = block(c, Timer);
+    for (int i = 1; i < 4; ++i) {
+        timer->AddInput(const_cast<char *>("In"));
+        timer->AddOutput(const_cast<char *>("Out"));
+    }
+    timer->CreateOutputParameter(const_cast<char *>("Elapsed"), CKPGUID_TIME);
+    auto *read = block(c, GetTime);
+    read->CreateOutputParameter(const_cast<char *>("Time"), CKPGUID_TIME);
+    CKBehaviorContext frame{};
+    frame.Context = c;
+    frame.DeltaTime = 5.0f;
+    auto check_read = [&](float expected) {
+        frame.Behavior = read;
+        read->ActivateInput(0);
+        read->ActivateOutput(0, FALSE);
+        require(GetTime(frame) == CKBR_OK && !read->IsInputActive(0) && read->IsOutputActive(0),
+                "GetTime passes the pulse");
+        float time = -1.0f;
+        read->GetOutputParameterValue(0, &time);
+        require(time == expected, "GetTime reads the selected clock");
+    };
+    check_read(31.0f);
+    c->ActivateManager(replacement, TRUE);
+    require(RecordingClock::calls == "aB", "clock end then init, each visible by GUID");
+    check_read(70.0f);
+    frame.Behavior = timer;
+    require(Timer(frame) == CKBR_ACTIVATENEXTFRAME, "running timer continues");
+    require(replacement->Now() == 75.0f && original->Now() == 31.0f, "only current clock advances");
+    timer->ActivateInput(1);
+    require(Timer(frame) == CKBR_ACTIVATENEXTFRAME && !timer->IsInputActive(1) &&
+            timer->IsOutputActive(1), "Pause consumes only its input and pulses its output");
+    float elapsed = -1.0f;
+    timer->GetOutputParameterValue(0, &elapsed);
+    require(elapsed == 75.0f, "Pause preserves elapsed output");
+
+    c->ActivateManager(original, TRUE);
+    require(RecordingClock::calls == "aBbA", "clock restore reverses the callback order");
+    check_read(31.0f);
+    frame.Behavior = timer;
+    require(Timer(frame) == CKBR_ACTIVATENEXTFRAME, "restored paused timer continues");
+    timer->GetOutputParameterValue(0, &elapsed);
+    require(elapsed == 36.0f && original->Now() == 31.0f && replacement->Now() == 75.0f,
+            "timer output includes delta while paused; each clock retains its own time");
+}
+
+int main(){require(CKStartUp()==CK_OK,"startup");struct Case{const char*name;void(*run)(CKContext*);}tests[]={{"write_back_vector",write_back},{"replace_matching_path",replace_path},{"full_angle_large_finite",full_angle},{"is_object_active_null",missing_object},{"operation_system",platform},{"timer_manager_absent",no_timer_manager},{"replace_timer_manager",replace_timer_manager}};int failed=0;for(auto&t:tests){CKContext*c=nullptr;try{require(CKCreateContext(&c,nullptr,0,0)==CK_OK,"context");t.run(c);printf("PASS %s\n",t.name);}catch(const std::exception&e){failed++;printf("FAIL %s: %s\n",t.name,e.what());}if(c)CKCloseContext(c);}CKShutdown();printf("%zu passed, %d failed\n",sizeof(tests)/sizeof(*tests)-failed,failed);return failed!=0;}

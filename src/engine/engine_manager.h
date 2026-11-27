@@ -47,6 +47,11 @@ typedef enum eng_manager_phase {
 
 typedef void (*eng_manager_hook_t)(nmo_engine_t *engine, void *state);
 
+/* The first member of a manager's optional service interface. */
+typedef struct eng_manager_interface {
+    nmo_guid_t guid;
+} eng_manager_interface_t;
+
 typedef struct eng_manager_desc {
     const char *name;
     nmo_guid_t guid; /* native CKBaseManager identity, if one is modeled */
@@ -79,6 +84,7 @@ typedef struct eng_manager_desc {
        characters as ustart, vstart, uwidth, uprewidth, upostwidth, vwidth; false for no font
        made. Only the font manager has it. */
     bool (*font_coordinates)(nmo_engine_t *engine, void *state, int32_t font, float out[256][6]);
+    const eng_manager_interface_t *interface;
 } eng_manager_desc_t;
 
 typedef struct eng_manager {
@@ -96,8 +102,10 @@ nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *des
 nmo_status_t eng_set_manager_active(nmo_engine_t *engine, const eng_manager_desc_t *desc, bool active);
 /* The state of the manager added with `desc`; NULL when it was not added */
 void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc);
-/* State of this descriptor only while it is the active provider. */
-void *eng_active_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc);
+/* Resolve the active instance's interface and state. Sharing a GUID alone does
+   not declare support for the interface. */
+const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *engine,
+                                                           nmo_guid_t guid, void **out_state);
 
 /* core/manager.c: the hooks, for the core */
 void eng_managers_pre_process(nmo_engine_t *engine);
