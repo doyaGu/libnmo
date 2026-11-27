@@ -232,22 +232,25 @@ TEST(engine_tt, load_database_fills_the_array_of_its_name)
     write_database("tt.tdb");
     engine_fixture_t f;
     fixture_begin_document(&f);
-    nmo_object_id_t scores = fixture_create(&f, NMO_CID_DATAARRAY, "Scores");
-    ASSERT_TRUE(scores != 0);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     nmo_object_id_t set = fixture_block(&f, GUID_SET_DATABASE_PROPERTIES, "Set");
+    nmo_object_id_t empty = fixture_block(&f, GUID_SET_DATABASE_PROPERTIES, "Empty");
     nmo_object_id_t load = fixture_block(&f, GUID_LOAD_DATABASE, "Load");
     nmo_object_id_t missing = fixture_block(&f, GUID_LOAD_DATABASE, "Missing");
     nmo_object_id_t loaded = fixture_block(&f, GUID_NOP, "Loaded");
     nmo_object_id_t failed = fixture_block(&f, GUID_NOP, "Failed");
     ASSERT_TRUE(set != 0 && load != 0 && missing != 0 && loaded != 0 && failed != 0);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, set, 0), 0);
-    fixture_link(&f, BLOCK_OUT(&f, set, 0), BLOCK_IN(&f, load, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, set, 0), BLOCK_IN(&f, empty, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, empty, 0), BLOCK_IN(&f, load, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, load, 0), BLOCK_IN(&f, loaded, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, loaded, 0), BLOCK_IN(&f, missing, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, missing, 1), BLOCK_IN(&f, failed, 0), 0);
     input_text(&f, BLOCK_PIN(&f, set, 0), "tt.tdb");
+    input_text(&f, BLOCK_PIN(&f, empty, 0), "");
+    fixture_input_int(&f, BLOCK_PIN(&f, empty, 1), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, load, 0), 2);
     input_text(&f, BLOCK_PIN(&f, load, 1), "Scores");
     input_text(&f, BLOCK_PIN(&f, missing, 1), "Nothing");
     fixture_commit(&f, NULL);
@@ -257,6 +260,9 @@ TEST(engine_tt, load_database_fills_the_array_of_its_name)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, loaded));
     ASSERT_EQ(1u, runs(&f, failed));
+    nmo_object_id_t scores = eng_object_named(f.engine, "Scores", NMO_CID_DATAARRAY);
+    ASSERT_TRUE(scores != 0);
+    ASSERT_TRUE(eng_scene_contains(eng_current_scene(f.engine), scores));
     ASSERT_EQ(3, nmo_engine_array_column_count(f.engine, scores));
     ASSERT_EQ(2, nmo_engine_array_row_count(f.engine, scores));
     ASSERT_EQ(CKARRAYTYPE_STRING, nmo_engine_array_column_type(f.engine, scores, 0));
@@ -269,7 +275,65 @@ TEST(engine_tt, load_database_fills_the_array_of_its_name)
     ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, scores, 1, 2, &cell));
     memcpy(&ratio, &cell.value, sizeof(ratio));
     ASSERT_FLOAT_EQ(0.25f, ratio, 0.0001f);
+
     fixture_end(&f);
+}
+
+TEST(engine_tt, database_load_clears_matched_tables_only_with_an_active_manager)
+{
+    tdb_t file = {0};
+    tdb_text(&file, "Scores");
+    tdb_int(&file, 4);
+    tdb_int(&file, -1); /* a matched chunk whose payload is shorter than its header */
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", NMO_TEST_SCRATCH_DIR, "bad-db.tdb");
+    FILE *out = fopen(path, "wb");
+    ASSERT_NOT_NULL(out);
+    ASSERT_EQ(file.size, fwrite(file.data, 1, file.size, out));
+    fclose(out);
+
+    for (int active = 0; active < 2; ++active) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Scores");
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t set = fixture_block(&f, GUID_SET_DATABASE_PROPERTIES, "Set");
+        nmo_object_id_t load = fixture_block(&f, GUID_LOAD_DATABASE, "Load");
+        nmo_object_id_t reg = fixture_block(&f, GUID_REGISTER_ARRAY, "Register");
+        nmo_object_id_t ok = fixture_block(&f, GUID_NOP, "Registered");
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, set, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, set, active ? 0 : 1), BLOCK_IN(&f, load, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, load, 1), BLOCK_IN(&f, reg, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, reg, 0), BLOCK_IN(&f, ok, 0), 0);
+        input_text(&f, BLOCK_PIN(&f, set, 0), "bad-db.tdb");
+        fixture_input_int(&f, BLOCK_PIN(&f, set, 1), 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, load, 0), 2);
+        input_text(&f, BLOCK_PIN(&f, load, 1), "Scores");
+        fixture_input_int(&f, BLOCK_PIN(&f, reg, 0), (int32_t)array);
+        fixture_commit(&f, NULL);
+        nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, array, -1, CKARRAYTYPE_INT,
+                                                        NMO_GUID_NULL));
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, -1, NULL));
+        const eng_manager_desc_t *database = NULL;
+        for (size_t i = 0; i < f.engine->managers.count; ++i) {
+            const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+            if (nmo_guid_equals(desc->guid, NMO_GUID(0x4db6188e, 0x287e1410))) database = desc;
+        }
+        ASSERT_NOT_NULL(database);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        if (!active) ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, database, false));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+        ASSERT_EQ(!active, nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, load, 0)));
+        ASSERT_EQ(!active, nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, reg, 0)));
+        ASSERT_EQ(0, nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, set, 0)));
+        ASSERT_EQ(!active, nmo_engine_array_column_count(f.engine, array));
+        ASSERT_EQ(!active, nmo_engine_array_row_count(f.engine, array));
+        ASSERT_EQ((unsigned)active, runs(&f, ok));
+        fixture_end(&f);
+    }
+    remove(path);
 }
 
 /* A host writer keeping what was written */
@@ -3021,6 +3085,7 @@ TEST(engine_tt, player_active_uses_the_current_interface_mode)
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_tt, player_active_uses_the_current_interface_mode);
 REGISTER_TEST(engine_tt, load_database_fills_the_array_of_its_name);
+REGISTER_TEST(engine_tt, database_load_clears_matched_tables_only_with_an_active_manager);
 REGISTER_TEST(engine_tt, save_database_writes_the_registered_arrays);
 REGISTER_TEST(engine_tt, register_array_registers_once_and_clear_forgets);
 REGISTER_TEST(engine_tt, system_values_come_from_the_host);

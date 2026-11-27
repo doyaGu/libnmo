@@ -22,19 +22,48 @@
  * TT Database Manager
  * ============================================================================ */
 
-/* DatabaseManager::Clear: no array registered, no database file */
-static void database_clear(nmo_engine_t *engine)
+#define TT_DATABASE_MANAGER_GUID NMO_GUID_INIT(0x4db6188e, 0x287e1410)
+
+typedef struct database_manager {
+    char *file;
+    bool crypted;
+    ENG_VEC(char *) arrays;
+} database_manager_t;
+
+static void database_clear(database_manager_t *manager)
 {
-    free(eng_tt(engine)->database_file);
-    eng_tt(engine)->database_file = NULL;
-    for (size_t i = 0; i < eng_tt(engine)->database_arrays.count; i++) {
-        free(eng_tt(engine)->database_arrays.data[i]);
+    free(manager->file);
+    manager->file = NULL;
+    for (size_t i = 0; i < manager->arrays.count; i++) {
+        free(manager->arrays.data[i]);
     }
-    free(eng_tt(engine)->database_arrays.data);
-    eng_tt(engine)->database_arrays.data = NULL;
-    eng_tt(engine)->database_arrays.count = eng_tt(engine)->database_arrays.capacity = 0;
+    free(manager->arrays.data);
+    manager->arrays.data = NULL;
+    manager->arrays.count = manager->arrays.capacity = 0;
 }
 
+static void database_destroy(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    database_clear(state);
+}
+
+static const eng_manager_interface_t database_interface = {.guid = TT_DATABASE_MANAGER_GUID};
+static const eng_manager_desc_t database_manager = {
+    .name = "TT Database Manager",
+    .guid = TT_DATABASE_MANAGER_GUID,
+    .state_size = sizeof(database_manager_t),
+    .destroy = database_destroy,
+    .interface = &database_interface,
+};
+
+static database_manager_t *database_state(blk_t *b)
+{
+    void *state = NULL;
+    const eng_manager_interface_t *service =
+        eng_active_manager_interface(b->engine, database_manager.guid, &state);
+    return service == &database_interface ? state : NULL;
+}
 
 static unsigned char rotl8(unsigned char value, int shift)
 {
@@ -58,10 +87,10 @@ static size_t string_size(const unsigned char *data, size_t size, size_t offset)
 }
 
 /* DatabaseManager::Register: an array to save, once; 21 when it is already there */
-static int database_register(nmo_engine_t *engine, const char *array_name)
+static int database_register(database_manager_t *manager, const char *array_name)
 {
-    for (size_t i = 0; i < eng_tt(engine)->database_arrays.count; i++) {
-        if (strcmp(eng_tt(engine)->database_arrays.data[i], array_name) == 0) {
+    for (size_t i = 0; i < manager->arrays.count; i++) {
+        if (strcmp(manager->arrays.data[i], array_name) == 0) {
             return 21;
         }
     }
@@ -71,7 +100,7 @@ static int database_register(nmo_engine_t *engine, const char *array_name)
     if (copy != NULL) {
         memcpy(copy, array_name, size);
     }
-    if (copy == NULL || !ENG_VEC_PUSH(eng_tt(engine)->database_arrays, slot)) {
+    if (copy == NULL || !ENG_VEC_PUSH(manager->arrays, slot)) {
         free(copy);
         return 0;
     }
@@ -83,24 +112,24 @@ static int database_register(nmo_engine_t *engine, const char *array_name)
  * DatabaseManager::Load: the array of that name from the database file into
  * the data array of that name, its columns, key column and rows replaced.
  * 1 when loaded, 31 when the file cannot be read, 32 when its content is
- * wrong, 33 when it has no such array (or the engine has no array of that
- * name, which the original would make). With `auto_register` the array is
- * registered for saving once found, before it is read.
+ * wrong, 33 when it has no such array. A matched chunk replaces the old
+ * shape before its payload is checked.
  */
-static int database_load(nmo_engine_t *engine, const char *array_name, bool auto_register)
+static int database_load(nmo_engine_t *engine, database_manager_t *manager,
+                         const char *array_name, bool auto_register)
 {
     if (array_name == NULL) {
         return 33;
     }
-    if (eng_tt(engine)->database_file == NULL || eng_tt(engine)->database_file[0] == '\0') {
+    if (manager->file == NULL || manager->file[0] == '\0') {
         return 31;
     }
     size_t size = 0;
-    unsigned char *data = eng_read_file(engine, eng_tt(engine)->database_file, &size);
+    unsigned char *data = eng_read_file(engine, manager->file, &size);
     if (data == NULL) {
         return 31;
     }
-    if (eng_tt(engine)->database_crypted) {
+    if (manager->crypted) {
         for (size_t i = 0; i < size; i++) {
             data[i] = (unsigned char)-(rotl8(data[i], 3) ^ 0xAF);
         }
@@ -123,14 +152,31 @@ static int database_load(nmo_engine_t *engine, const char *array_name, bool auto
         }
         pos += name_size + sizeof(int32_t) + (size_t)array_size;
     }
-    nmo_object_id_t array = found ? eng_object_named(engine, array_name, NMO_CID_DATAARRAY) : 0;
-    if (!found || eng_find_array(engine, array) == NULL) {
+    if (!found) {
         free(data);
         return 33;
     }
-
+    nmo_object_id_t array = eng_object_named(engine, array_name, NMO_CID_DATAARRAY);
+    if (array == 0) {
+        array = eng_create_runtime_object(engine, NMO_CID_DATAARRAY, array_name);
+        if (array == 0 || eng_add_array(engine, array) != NMO_OK ||
+            !eng_scene_insert(eng_current_scene(engine), array,
+                              CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET)) {
+            if (array != 0) nmo_engine_destroy_object(engine, array);
+            free(data);
+            return 32;
+        }
+    }
+    nmo_engine_array_clear(engine, array);
+    while (nmo_engine_array_column_count(engine, array) > 0) {
+        int32_t last = nmo_engine_array_column_count(engine, array) - 1;
+        if (nmo_engine_array_remove_column(engine, array, last) != NMO_OK) {
+            free(data);
+            return 32;
+        }
+    }
     if (auto_register) {
-        database_register(engine, array_name);
+        database_register(manager, array_name);
     }
     const unsigned char *table = data + pos + name_size + sizeof(int32_t);
     size_t table_size = (size_t)array_size;
@@ -141,11 +187,6 @@ static int database_load(nmo_engine_t *engine, const char *array_name, bool auto
         free(data);
         return 32;
     }
-    nmo_engine_array_clear(engine, array);
-    while (nmo_engine_array_column_count(engine, array) > 0) {
-        nmo_engine_array_remove_column(engine, array, nmo_engine_array_column_count(engine, array) - 1);
-    }
-
     size_t offset = 12;
     for (int32_t c = 0; c < columns; c++) {
         size_t column_name = string_size(table, table_size, offset);
@@ -156,13 +197,19 @@ static int database_load(nmo_engine_t *engine, const char *array_name, bool auto
             free(data);
             return 32;
         }
-        nmo_engine_array_insert_column(engine, array, -1, type, NMO_GUID(0u, 0u));
-        nmo_engine_array_set_column_name(engine, array, c, (const char *)table + offset);
+        if (nmo_engine_array_insert_column(engine, array, -1, type, NMO_GUID_NULL) != NMO_OK ||
+            nmo_engine_array_set_column_name(engine, array, c, (const char *)table + offset) != NMO_OK) {
+            free(data);
+            return 32;
+        }
         offset += column_name + sizeof(int32_t);
     }
-    eng_find_array(engine, array)->key_column = key;
+    nmo_engine_array_set_key_column(engine, array, key);
     for (int32_t r = 0; r < rows; r++) {
-        nmo_engine_array_insert_row(engine, array, -1, NULL);
+        if (nmo_engine_array_insert_row(engine, array, -1, NULL) != NMO_OK) {
+            free(data);
+            return 32;
+        }
     }
     /* Column by column */
     for (int32_t c = 0; c < columns; c++) {
@@ -186,7 +233,10 @@ static int database_load(nmo_engine_t *engine, const char *array_name, bool auto
                 cell.value = (uint32_t)value;
                 offset += sizeof(int32_t);
             }
-            nmo_engine_array_set_cell(engine, array, r, c, &cell);
+            if (nmo_engine_array_set_cell(engine, array, r, c, &cell) != NMO_OK) {
+                free(data);
+                return 32;
+            }
         }
     }
     free(data);
@@ -197,21 +247,30 @@ static int database_load(nmo_engine_t *engine, const char *array_name, bool auto
 static int bb_set_database_properties(blk_t *b)
 {
     IN_OFF(b, 0);
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
-    const char *file = input_string(b, 0);
-    if (file == NULL) {
+    database_manager_t *manager = database_state(b);
+    if (manager == NULL) {
+        eng_console(b->engine, "TT_SetDatabaseProperties: dm==NULL.", true);
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    size_t length = strlen(file);
-    char *copy = (char *)malloc(length + 1u);
-    if (copy == NULL) {
-        return NMO_ENGINE_BR_GENERICERROR;
+    const char *file = input_string(b, 0);
+    int32_t crypted = get_in_int(b, 1, 1);
+    if (file == NULL) {
+        eng_console(b->engine, "TT_SetDatabaseProperties: No file specified", true);
+        OUT_ON(b, 1);
+        return NMO_ENGINE_BR_OK;
     }
-    memcpy(copy, file, length + 1u);
-    free(eng_tt(engine)->database_file);
-    eng_tt(engine)->database_file = copy;
-    eng_tt(engine)->database_crypted = get_in_int(b, 1, 1) != 0;
+    if (file[0] != '\0') {
+        size_t length = strlen(file) + 1;
+        char *copy = malloc(length);
+        if (copy == NULL) {
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+        memcpy(copy, file, length);
+        free(manager->file);
+        manager->file = copy;
+        manager->crypted = crypted != 0;
+    }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
@@ -219,11 +278,24 @@ static int bb_set_database_properties(blk_t *b)
 /* TT Load Database: OK when the array loaded, Error otherwise. */
 static int bb_load_database(blk_t *b)
 {
+    database_manager_t *manager = database_state(b);
+    if (manager == NULL) {
+        eng_console(b->engine, "TT_LoadDatabase: dm==NULL.", true);
+        OUT_ON(b, 1);
+        return NMO_ENGINE_BR_OK;
+    }
     if (IN_ACTIVE(b, 0)) {
         IN_OFF(b, 0);
     }
-    int result = database_load(nmo_engine_block_engine(b), input_string(b, 1),
-                               get_in_int(b, 0, 1) != 0);
+    bool auto_register = get_in_int(b, 0, 1) == 1;
+    const char *name = input_string(b, 1);
+    int result = database_load(b->engine, manager, name, auto_register);
+    const char *error = result == 31 ? "TT_LoadDatabase: Error when opening file" :
+                        result == 32 ? "TT_LoadDatabase: File content error" :
+                        result == 33 ? "TT_LoadDatabase: There is no array in the file or the specified array does not exist" : NULL;
+    if (error != NULL) {
+        eng_console(b->engine, error, true);
+    }
     OUT_ON(b, result == 1 ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
@@ -273,14 +345,14 @@ static bool database_put_i32(database_bytes_t *out, int32_t value)
  * the database file through the host's writer. 1 when saved, 41 when there
  * is no file or it cannot be written, 42 when a registered array is gone.
  */
-static int database_save(nmo_engine_t *engine)
+static int database_save(nmo_engine_t *engine, const database_manager_t *manager)
 {
-    if (eng_tt(engine)->database_file == NULL || eng_tt(engine)->database_file[0] == '\0') {
+    if (manager->file == NULL || manager->file[0] == '\0') {
         return 41;
     }
     database_bytes_t file = {NULL, 0u, 0u};
-    for (size_t n = 0; n < eng_tt(engine)->database_arrays.count; n++) {
-        const char *array_name = eng_tt(engine)->database_arrays.data[n];
+    for (size_t n = 0; n < manager->arrays.count; n++) {
+        const char *array_name = manager->arrays.data[n];
         nmo_object_id_t array = eng_object_named(engine, array_name, NMO_CID_DATAARRAY);
         if (array == 0 || eng_find_array(engine, array) == NULL) {
             free(file.data);
@@ -320,7 +392,7 @@ static int database_save(nmo_engine_t *engine)
     if (file.data == NULL) {
         return 41;
     }
-    if (eng_tt(engine)->database_crypted) {
+    if (manager->crypted) {
         for (size_t i = 0; i < file.size; i++) {
             unsigned char x = (unsigned char)((unsigned char)-file.data[i] ^ 0xAFu);
             file.data[i] = (unsigned char)((x >> 3) | (x << 5));
@@ -328,7 +400,7 @@ static int database_save(nmo_engine_t *engine)
     }
     nmo_status_t status = engine->host.write_file != NULL
                               ? engine->host.write_file(engine->host.write_file_user_data,
-                                                   eng_tt(engine)->database_file, file.data, file.size)
+                                                   manager->file, file.data, file.size)
                               : NMO_ERR_NOT_SUPPORTED;
     free(file.data);
     return status == NMO_OK ? 1 : 41;
@@ -338,7 +410,19 @@ static int database_save(nmo_engine_t *engine)
 static int bb_save_database(blk_t *b)
 {
     IN_OFF(b, 0);
-    OUT_ON(b, database_save(nmo_engine_block_engine(b)) == 1 ? 0 : 1);
+    const database_manager_t *manager = database_state(b);
+    if (manager == NULL) {
+        eng_console(b->engine, "TT_SaveDatabase: dm==NULL.", true);
+        OUT_ON(b, 1);
+        return NMO_ENGINE_BR_OK;
+    }
+    int result = database_save(b->engine, manager);
+    if (result == 41) {
+        eng_console(b->engine, "TT_SaveDatabase: File content error", true);
+    } else if (result == 42) {
+        eng_console(b->engine, "TT_SaveDatabase: A registered array is no longer available! File was NOT saved", true);
+    }
+    OUT_ON(b, result == 1 ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -349,15 +433,27 @@ static int bb_save_database(blk_t *b)
  */
 static int bb_register_array(blk_t *b)
 {
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    database_manager_t *manager = database_state(b);
+    if (manager == NULL) {
+        eng_console(b->engine, "TT_RegisterArray: dm==NULL.", true);
+        OUT_ON(b, 1);
+        return NMO_ENGINE_BR_OK;
+    }
     if (IN_ACTIVE(b, 0)) {
         IN_OFF(b, 0);
         nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
-        const char *name = array != 0 ? nmo_engine_object_name(engine, array) : NULL;
-        OUT_ON(b, name != NULL && database_register(engine, name) == 1 ? 0 : 1);
+        const char *name = array != 0 ? nmo_engine_object_name(b->engine, array) : NULL;
+        int result = name != NULL ? database_register(manager, name) : 0;
+        if (result != 1) {
+            const char *error = name == NULL ? "TT_RegisterArray: No array specified" :
+                                result == 21 ? "TT_RegisterArray: Array is already registered" :
+                                "TT_RegisterArray: Error in registration";
+            eng_console(b->engine, error, true);
+        }
+        OUT_ON(b, result == 1 ? 0 : 1);
     } else if (IN_ACTIVE(b, 1)) {
         IN_OFF(b, 1);
-        database_clear(engine);
+        database_clear(manager);
         OUT_ON(b, 0);
     }
     return NMO_ENGINE_BR_OK;
@@ -371,53 +467,16 @@ static const nmo_engine_block_desc_t eng_tt_database_blocks[] = {
     {NMO_GUID_INIT(0x348773dc, 0x19ae6322), "TT Register Array", bb_register_array, NULL, NULL},
 };
 
-static void tt_manager_destroy(nmo_engine_t *engine, void *state)
-{
-    eng_tt_t *tt = (eng_tt_t *)state;
-    database_clear(engine);
-    eng_free_tt_interface(engine);
-    eng_free_emitters(engine);
-    free(tt->skies.data);
-    free(tt->shadows.data);
-    free(tt->real_shadows.data);
-    free(tt->video_textures.slots);
-}
-
-/* The Terratools database and debug managers, and what TT Sky, TT Simple Shadow,
-   TT_PreloadTextures and the particle systems keep */
-static const eng_manager_desc_t tt_manager = {
-    .name = "TT Managers",
-    .state_size = sizeof(eng_tt_t),
-    .destroy = tt_manager_destroy,
-};
-
-eng_tt_t *eng_tt(const nmo_engine_t *engine)
-{
-    return (eng_tt_t *)eng_manager_state(engine, &tt_manager);
-}
-
-nmo_status_t eng_tt_add(nmo_engine_t *engine)
-{
-    if (eng_tt(engine) != NULL) {
-        return NMO_OK;
-    }
-    eng_tt_t *tt = NULL;
-    nmo_status_t status = eng_add_manager(engine, &tt_manager, (void **)&tt);
-    if (status == NMO_OK) {
-        tt->database_crypted = true;
-        tt->task_switch = true; /* InterfaceManager's constructor */
-        /* the DLL's initial motor settings */
-        tt->motor_volume = 1.0f;
-        tt->motor_global_volume = 1.0f;
-        tt->motor_bands[0] = (eng_motor_band_t){2.0f, 0.5f, 5.0f, 0.0f, 0.0f, 0.0f};
-        tt->motor_bands[1] = (eng_motor_band_t){2.0f, 0.5f, 10.0f, 5.0f, 0.0f, 0.0f};
-        tt->motor_bands[2] = (eng_motor_band_t){2.0f, 0.5f, 20.0f, 10.0f, 0.0f, 0.0f};
-    }
-    return status;
-}
-
 nmo_status_t eng_register_tt_database(nmo_engine_t *engine)
 {
-    nmo_status_t status = eng_tt_add(engine);
-    return status == NMO_OK ? ENG_REGISTER_BLOCKS(engine, eng_tt_database_blocks) : status;
+    bool added = eng_manager_state(engine, &database_manager) != NULL;
+    void *state = NULL;
+    nmo_status_t status = eng_add_manager(engine, &database_manager, &state);
+    if (status != NMO_OK) {
+        return status;
+    }
+    if (!added) {
+        ((database_manager_t *)state)->crypted = true;
+    }
+    return ENG_REGISTER_BLOCKS(engine, eng_tt_database_blocks);
 }

@@ -117,9 +117,6 @@ typedef struct eng_nemo_array {
 } eng_nemo_array_t;
 
 typedef struct eng_tt {
-    char *database_file; /* TT Database Manager: TT Set Database Properties */
-    bool database_crypted;
-    ENG_VEC(char *) database_arrays; /* the arrays it saves (DatabaseManager::Register) */
     bool debug_mode; /* CTTDebugManager::m_DebugMode, which TT_DebugON sets */
     bool chrono_on;  /* TT_Chrono's chronoOn, one for every chronometer */
     eng_map_t video_textures; /* the textures TT_PreloadTextures put in video memory */
@@ -140,7 +137,7 @@ typedef struct eng_tt {
     ENG_VEC(eng_nemo_array_t) nemo_arrays;
 } eng_tt_t;
 
-/* database.c: the Terratools managers' state, added once with the first TT DLL;
+/* terratools.c: the shared Terratools state, added once with the first consumer;
    eng_tt() is NULL before */
 nmo_status_t eng_tt_add(nmo_engine_t *engine);
 eng_tt_t *eng_tt(const nmo_engine_t *engine);
