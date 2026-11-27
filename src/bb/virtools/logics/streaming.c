@@ -11,6 +11,7 @@
 
 #include "type/nmo_type_guids.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -307,25 +308,46 @@ static int bb_all_but_one(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
+static int cb_all_but_one(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    int count = nmo_engine_block_input_count(b);
+    int outputs = nmo_engine_block_output_count(b);
+    while (outputs < count) {
+        char name[32];
+        snprintf(name, sizeof(name), "Out %d", outputs);
+        if (!eng_block_append_io(b, true, name)) return NMO_ENGINE_BR_GENERICERROR;
+        outputs++;
+    }
+    while (outputs > count) eng_block_remove_io(b, true, (uint32_t)--outputs, true);
+    return NMO_ENGINE_BR_OK;
+}
+
 static int bb_random_switch(blk_t *b)
 {
     IN_OFF(b, 0);
     bool forbid_twice = get_local_int(b, 0, 0) != 0;
     int32_t old_out = forbid_twice ? get_local_int(b, 1, 0) : -1;
     int count = nmo_engine_block_input_parameter_count(b);
+    float local[8];
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(b->engine);
+    float *coefficients = count <= (int)(sizeof(local) / sizeof(*local)) ? local
+        : nmo_alloc(allocator, (size_t)count * sizeof(*coefficients), _Alignof(float));
+    if (coefficients == NULL) return NMO_ENGINE_BR_GENERICERROR;
     float sum = 0.0f;
     for (int c = 0; c < count; c++) {
         if (c != old_out) {
-            sum += get_in_float(b, c, 1.0f);
+            coefficients[c] = get_in_float(b, c, 1.0f);
+            sum += coefficients[c];
         }
     }
-    float res = sum * (float)nmo_engine_block_random(b);
+    float res = sum * (float)eng_random_u15(b->engine) / 32767.0f;
     sum = 0.0f;
     for (int c = 0; c < count; c++) {
         if (c == old_out) {
             continue;
         }
-        sum += get_in_float(b, c, 1.0f);
+        sum += coefficients[c];
         if (res <= sum) {
             OUT_ON(b, c);
             if (forbid_twice) {
@@ -334,6 +356,24 @@ static int bb_random_switch(blk_t *b)
             break;
         }
     }
+    if (coefficients != local) nmo_free(allocator, coefficients);
+    return NMO_ENGINE_BR_OK;
+}
+
+static int cb_random_switch(blk_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    int outputs = nmo_engine_block_output_count(b);
+    int pins = nmo_engine_block_input_parameter_count(b);
+    while (pins < outputs) {
+        char name[32];
+        snprintf(name, sizeof(name), "Coef %d", pins);
+        if (!eng_block_append_parameter(b, ENG_PARAM_INPUT, CKPGUID_FLOAT, name)) {
+            return NMO_ENGINE_BR_GENERICERROR;
+        }
+        pins++;
+    }
+    while (pins > outputs) eng_block_remove_parameter(b, ENG_PARAM_INPUT, (uint32_t)--pins);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -610,8 +650,8 @@ static const nmo_engine_block_desc_t eng_logics_streaming_blocks[] = {
      NULL},
     {NMO_GUID_INIT(0x7160133a, 0x1f2532fe), "Keep Active", bb_keep_active, NULL, NULL},
     {NMO_GUID_INIT(0x271b61af, 0x41b44d43), "One At A Time", bb_one_at_a_time, cb_one_at_a_time, NULL},
-    {NMO_GUID_INIT(0x7ebc16ce, 0x75ba1301), "All But One", bb_all_but_one, NULL, NULL},
-    {NMO_GUID_INIT(0x79d72fde, 0x2e9d0912), "Random Switch", bb_random_switch, NULL, NULL},
+    {NMO_GUID_INIT(0x7ebc16ce, 0x75ba1301), "All But One", bb_all_but_one, cb_all_but_one, NULL},
+    {NMO_GUID_INIT(0x79d72fde, 0x2e9d0912), "Random Switch", bb_random_switch, cb_random_switch, NULL},
     {NMO_GUID_INIT(0x010015a6, 0xef597665), "While", bb_while, NULL, NULL},
     {NMO_GUID_INIT(0xfefefefe, 0xfefefefe), "Bool Event", bb_bool_event, NULL, NULL},
     {NMO_GUID_INIT(0xe5f22514, 0x12dfffee), "Specific Bool Event", bb_specific_bool_event,
