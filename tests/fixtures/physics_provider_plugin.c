@@ -162,6 +162,29 @@ static void delete_surfaces(void *data)
     note(fixture, 's');
 }
 
+static void simulate_frame(void *data, nmo_engine_t *engine, float seconds)
+{
+    (void)engine;
+    (void)seconds;
+    note(data, 'S');
+}
+
+static double frame_time(void *data)
+{
+    note(data, 'T');
+    return 0.0;
+}
+
+static void publish_frame(void *data, nmo_engine_t *engine)
+{
+    physics_provider_fixture_t *fixture = data;
+    note(fixture, 'P');
+    if (fixture->request_shutdown != NULL) {
+        fixture->request_shutdown(engine);
+        note(fixture, 'R');
+    }
+}
+
 #ifdef _WIN32
 __declspec(dllexport)
 #endif
@@ -174,10 +197,13 @@ void nmo_test_init_physics_provider(physics_provider_fixture_t *fixture, nmo_eng
         .create_constraint = create_constraint, .destroy_constraint = destroy_constraint,
         .push = push,
         .listen = listen_body, .delete_surfaces = delete_surfaces,
+        .simulate = fixture->trace_frame_phases ? simulate_frame : NULL,
+        .time = fixture->trace_frame_phases ? frame_time : NULL,
     };
     *lifecycle = (nmo_engine_physics_world_lifecycle_t){close_world, open_world};
     *extensions = (nmo_engine_physics_provider_extensions_t){
         .struct_size = sizeof(*extensions), .push_core = push_core,
         .core_point_to_world = core_point_to_world,
+        .publish_poses = fixture->trace_frame_phases ? publish_frame : NULL,
     };
 }

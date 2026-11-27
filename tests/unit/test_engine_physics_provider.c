@@ -24,6 +24,42 @@ static void count_steps(void *data, nmo_engine_t *engine, float seconds)
     (*(unsigned *)data)++;
 }
 
+TEST(engine_physics_provider, module_publishes_after_the_contact_clock_and_defers_shutdown)
+{
+    void *library = nmo_platform_library_open(NMO_TEST_PHYSICS_PROVIDER, NULL);
+    ASSERT_NOT_NULL(library);
+    init_physics_provider_fn init = provider_init_symbol(library);
+    ASSERT_NOT_NULL(init);
+    for (int stepped = 0; stepped <= 1; stepped++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t physicalize = fixture_block(&f, NMO_GUID(0x7522370e, 0x37ec15ec), "Physicalize");
+        ASSERT_TRUE(physicalize != 0);
+        fixture_input_int(&f, fixture_target(&f, physicalize), (int32_t)f.owner_id);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, physicalize, 0), 0);
+        fixture_commit(&f, NULL);
+        physics_provider_fixture_t loaded = {
+            .trace_frame_phases = true, .request_shutdown = nmo_engine_destroy,
+        };
+        nmo_engine_physics_provider_t provider;
+        nmo_engine_physics_world_lifecycle_t lifecycle;
+        nmo_engine_physics_provider_extensions_t extensions;
+        init(&loaded, &provider, &lifecycle, &extensions);
+        if (!stepped) extensions.struct_size = offsetof(nmo_engine_physics_provider_extensions_t, publish_poses);
+        ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider_ex(f.engine, &provider, &lifecycle, &extensions));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        loaded.event_count = 0;
+        loaded.events[0] = '\0';
+        ASSERT_EQ(stepped ? NMO_ERR_INVALID_STATE : NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_STR_EQ(stepped ? "STPRXbs" : "ST", loaded.events);
+        ASSERT_EQ(stepped ? 0u : 1u, loaded.bodies);
+        ASSERT_EQ(!stepped, nmo_engine_physics_object(f.engine, f.owner_id, NULL));
+        ASSERT_FALSE(loaded.bad_handle);
+        fixture_end(&f);
+    }
+    nmo_platform_library_close(library);
+}
+
 TEST(engine_physics_provider, releases_module_resources_before_replacement_or_shutdown)
 {
     for (int mode = 0; mode < 4; mode++) {
@@ -280,6 +316,7 @@ TEST(engine_physics_provider, loads_the_pre_core_impulse_binary_layout)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_physics_provider, releases_module_resources_before_replacement_or_shutdown);
+REGISTER_TEST(engine_physics_provider, module_publishes_after_the_contact_clock_and_defers_shutdown);
 REGISTER_TEST(engine_physics_provider, self_impulse_fallback_preserves_the_lever_arm_for_an_explicit_center);
 REGISTER_TEST(engine_physics_provider, world_push_uses_the_simulated_core_with_an_automatic_center);
 REGISTER_TEST(engine_physics_provider, loads_the_pre_core_impulse_binary_layout);

@@ -14,6 +14,8 @@ typedef struct physics_provider_fixture {
     float automatic_center_y;
     bool core_point_available;
     unsigned core_point_queries;
+    bool trace_frame_phases;
+    void (*request_shutdown)(nmo_engine_t *);
 } physics_provider_fixture_t;
 
 typedef void (*init_physics_provider_fn)(physics_provider_fixture_t *, nmo_engine_physics_provider_t *,
