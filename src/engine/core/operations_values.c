@@ -169,20 +169,53 @@ static nmo_status_t op_f_div_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
     return write_float(e, o, (float)((double)read_int(a) / divisor));
 }
 
-/* CKFloatMaxFloatInt: the float when the integer is below it, else the integer */
-static nmo_status_t op_f_max_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
+/* In a ParameterOperation each native GetReadDataPtr(TRUE) resolves its pin
+ * again. The Op BB supplies values that its caller has already updated. */
+static eng_param_t *extremum_source(nmo_engine_t *engine, eng_param_t *operand, bool active)
 {
-    const float f = read_float(a);
-    const int32_t i = read_int(b);
-    return write_float(e, o, (double)i < f ? f : (float)i);
+    if (!active) return operand;
+    eng_param_t *src = eng_param_real_source(engine, operand);
+    eng_param_update(engine, src);
+    return src;
 }
 
-/* CKFloatMinFloatInt: the float when the integer is above it, else the integer */
+nmo_status_t eng_mixed_extremum(nmo_engine_t *engine, eng_param_t *first, eng_param_t *second,
+                                eng_param_t *out, bool float_result, bool minimum, bool active)
+{
+    eng_param_t *a = extremum_source(engine, first, active);
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    const double lhs = float_result ? (double)read_float(a) : (double)read_int(a);
+    eng_param_t *b = extremum_source(engine, second, active);
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    const double rhs = float_result ? (double)read_int(b) : (double)read_float(b);
+    const bool take_first = minimum ? lhs < rhs : lhs > rhs;
+    eng_param_t *winner = extremum_source(engine, take_first ? first : second, active);
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    uint32_t word;
+    if (take_first == float_result) {
+        read_dwords(winner, &word, 1);
+    } else {
+        const float rounded = (float)read_int(winner);
+        memcpy(&word, &rounded, sizeof(word));
+    }
+    if (!float_result) {
+        float value;
+        memcpy(&value, &word, sizeof(value));
+        /* The x87 conversion truncates to signed 64 bits and stores EAX.
+         * Its indefinite integer for an invalid conversion has zero low bits. */
+        word = value >= -0x1p63 && value < 0x1p63 ? (uint32_t)(int64_t)value : 0;
+    }
+    return active ? eng_publish_word(engine, out, word) : eng_param_write(engine, out, &word, sizeof(word));
+}
+
+static nmo_status_t op_f_max_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
+{
+    return eng_mixed_extremum(e, a, b, o, true, false, false);
+}
+
 static nmo_status_t op_f_min_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    const float f = read_float(a);
-    const int32_t i = read_int(b);
-    return write_float(e, o, (double)i > f ? f : (float)i);
+    return eng_mixed_extremum(e, a, b, o, true, true, false);
 }
 
 static nmo_status_t op_i_add_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
@@ -220,20 +253,21 @@ static nmo_status_t op_i_div_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
     return write_dword(e, o, to_int(read_float(a) / (double)divisor));
 }
 
-/* CKIntMaxIntFloat: the float (truncated) when the integer is at most it, else the integer */
 static nmo_status_t op_i_max_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    const int32_t i = read_int(a);
-    const float f = read_float(b);
-    return write_dword(e, o, (double)i <= f ? to_int(f) : i);
+    return eng_mixed_extremum(e, a, b, o, false, false, false);
 }
 
-/* CKIntMinIntFloat: the float (truncated) when the integer is at least it, else the integer */
 static nmo_status_t op_i_min_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    const int32_t i = read_int(a);
-    const float f = read_float(b);
-    return write_dword(e, o, (double)i >= f ? to_int(f) : i);
+    return eng_mixed_extremum(e, a, b, o, false, true, false);
+}
+
+bool eng_mixed_extremum_binding(eng_builtin_op_fn fn, bool *float_result, bool *minimum)
+{
+    *float_result = fn == op_f_min_fi || fn == op_f_max_fi;
+    *minimum = fn == op_i_min_if || fn == op_f_min_fi;
+    return *float_result || *minimum || fn == op_i_max_if;
 }
 
 /* CKIntAndIntInt (0 without a second operand), CKIntOrIntInt, CKIntXorIntInt (the first) */
@@ -259,55 +293,74 @@ static nmo_status_t op_b_not(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
     return write_dword(e, o, a != NULL && a->data != NULL ? read_int(a) == 0 : 1);
 }
 
-/* The Float and Integer comparisons, each side as the plugin orders it */
+/* Each binary32 and signed INT operand is exactly representable in double. */
+static bool equal(double a, double b) { return a == b; }
+static bool not_equal(double a, double b) { return a != b; }
+static bool less(double a, double b) { return a < b; }
+static bool less_equal(double a, double b) { return a <= b; }
+static bool greater(double a, double b) { return a > b; }
+static bool greater_equal(double a, double b) { return a >= b; }
+
 static nmo_status_t op_b_inf_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (double)read_int(b) > read_float(a));
+    return write_dword(e, o, less(read_float(a), read_int(b)));
 }
 
 static nmo_status_t op_b_infeq_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, !((double)read_int(b) < read_float(a)));
+    return write_dword(e, o, less_equal(read_float(a), read_int(b)));
 }
 
 static nmo_status_t op_b_sup_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (double)read_int(b) < read_float(a));
+    return write_dword(e, o, greater(read_float(a), read_int(b)));
 }
 
 static nmo_status_t op_b_supeq_fi(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (double)read_int(b) <= read_float(a));
+    return write_dword(e, o, greater_equal(read_float(a), read_int(b)));
 }
 
 static nmo_status_t op_b_inf_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (double)read_int(a) < read_float(b));
+    return write_dword(e, o, less(read_int(a), read_float(b)));
 }
 
 static nmo_status_t op_b_infeq_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (double)read_int(a) <= read_float(b));
+    return write_dword(e, o, less_equal(read_int(a), read_float(b)));
 }
 
 static nmo_status_t op_b_sup_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (double)read_int(a) > read_float(b));
+    return write_dword(e, o, greater(read_int(a), read_float(b)));
 }
 
 static nmo_status_t op_b_supeq_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, !((double)read_int(a) < read_float(b)));
+    return write_dword(e, o, greater_equal(read_int(a), read_float(b)));
 }
 
-static nmo_status_t op_b_eq_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
+static nmo_status_t eng_equal_int_float(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (double)read_int(a) == read_float(b));
+    return write_dword(e, o, equal(read_int(a), read_float(b)));
 }
 
-static nmo_status_t op_b_neq_if(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
+static nmo_status_t eng_not_equal_int_float(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    return write_dword(e, o, (double)read_int(a) != read_float(b));
+    return write_dword(e, o, not_equal(read_int(a), read_float(b)));
+}
+
+eng_numeric_comparison_fn eng_mixed_comparison_binding(eng_builtin_op_fn fn, bool *float_first)
+{
+    *float_first = fn == op_b_inf_fi || fn == op_b_infeq_fi || fn == op_b_sup_fi || fn == op_b_supeq_fi;
+    if (fn == op_b_inf_if || fn == op_b_inf_fi) return less;
+    if (fn == op_b_infeq_if || fn == op_b_infeq_fi) return less_equal;
+    if (fn == op_b_sup_if || fn == op_b_sup_fi) return greater;
+    if (fn == op_b_supeq_if || fn == op_b_supeq_fi) return greater_equal;
+    if (fn == eng_equal_int_float) return equal;
+    if (fn == eng_not_equal_int_float) return not_equal;
+    return NULL;
 }
 
 /* CKGenericEqual1..4Dword, CKBoolEqualMatrixMatrix and their Not Equal: the bytes compared */
@@ -997,8 +1050,8 @@ static const value_op_t value_ops[] = {
     {VO_SUPERIOR, B, I, F, op_b_sup_if},
     {VO_INFERIOR_OR_EQUAL, B, I, F, op_b_infeq_if},
     {VO_SUPERIOR_OR_EQUAL, B, I, F, op_b_supeq_if},
-    {VO_EQUAL, B, I, F, op_b_eq_if},
-    {VO_NOT_EQUAL, B, I, F, op_b_neq_if},
+    {VO_EQUAL, B, I, F, eng_equal_int_float},
+    {VO_NOT_EQUAL, B, I, F, eng_not_equal_int_float},
     {VO_OPPOSITE, V, V, N, op_v_opposite},
     {VO_MAX, V, V, V, op_v_max},
     {VO_MIN, V, V, V, op_v_min},

@@ -5,12 +5,15 @@
 
 #include <stddef.h>
 
-/* The engine selects the stock binary BOOL operand order by the bound function.
- * A registry override of the same signature has its own implementation. */
+/* The engine recognizes the bound stock functions for operand order and CKBOOL
+ * storage. A registry override of the same signature has its own implementation. */
 nmo_status_t nmo_builtin_bool_and(const void *p1_data, const nmo_type_descriptor_t *p1_type,
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
                                   void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
 nmo_status_t nmo_builtin_bool_or(const void *p1_data, const nmo_type_descriptor_t *p1_type,
+                                  const void *p2_data, const nmo_type_descriptor_t *p2_type,
+                                  void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
+nmo_status_t nmo_builtin_bool_not(const void *p1_data, const nmo_type_descriptor_t *p1_type,
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
                                   void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
 nmo_status_t nmo_builtin_bool_xor(const void *p1_data, const nmo_type_descriptor_t *p1_type,
@@ -28,6 +31,9 @@ nmo_status_t nmo_builtin_dword_equal(const void *p1_data, const nmo_type_descrip
 nmo_status_t nmo_builtin_dword_not_equal(const void *p1_data, const nmo_type_descriptor_t *p1_type,
                                   const void *p2_data, const nmo_type_descriptor_t *p2_type,
                                   void *result_data, const nmo_type_descriptor_t *result_type, void *user_data);
+bool nmo_builtin_is_int_order(nmo_operation_fn fn);
+bool nmo_builtin_is_float_order(nmo_operation_fn fn);
+bool nmo_builtin_is_scalar_extremum(nmo_operation_fn fn, bool *floating);
 
 /*
  * Row constructors for the builtin operation tables. Each row registers one

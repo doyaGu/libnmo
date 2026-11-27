@@ -638,11 +638,10 @@ static const void *eng_operand_data(const eng_param_t *src, const nmo_type_descr
     return *zeros;
 }
 
-static nmo_status_t eng_publish_ckbool(nmo_engine_t *engine, eng_param_t *out, bool value)
+nmo_status_t eng_publish_word(nmo_engine_t *engine, eng_param_t *out, uint32_t result)
 {
-    /* The native function writes one CKBOOL in place, including when its
+    /* The native function writes one word in place, including when its
      * binding is inherited by a type with additional storage. */
-    uint32_t result = value;
     size_t needed = out->type_desc->size;
     if (needed < sizeof(result)) needed = sizeof(result);
     if (out->size < needed && !eng_param_resize(out, needed)) return NMO_ERR_NOMEM;
@@ -668,7 +667,70 @@ static nmo_status_t eng_parameter_binary_bool(nmo_engine_t *engine, eng_param_t 
                                  &right_value, right ? right->type_desc : NULL, &value, out->type_desc, NULL);
         if (status != NMO_OK) return status;
     }
-    return eng_publish_ckbool(engine, out, value);
+    return eng_publish_word(engine, out, value);
+}
+
+typedef union {
+    int32_t integer;
+    float real;
+} eng_order_scalar_t;
+
+static const void *eng_order_sample(const eng_param_t *source, bool floating, eng_order_scalar_t *sample)
+{
+    if (floating) {
+        eng_param_read_floats(source, &sample->real, 1);
+        return &sample->real;
+    }
+    sample->integer = eng_param_read_int(source);
+    return &sample->integer;
+}
+
+static double eng_numeric_sample(const eng_param_t *source, bool floating)
+{
+    if (!floating) return eng_param_read_int(source);
+    float value;
+    eng_param_read_floats(source, &value, 1);
+    return value;
+}
+
+static nmo_status_t eng_parameter_order(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
+                                        eng_param_t *out, nmo_operation_fn fn, bool floating)
+{
+    eng_order_scalar_t a, b;
+    eng_param_update(engine, left);
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    /* Capture each operand as its active read returns. A right-hand
+     * publication can replace the word in left before the comparison. */
+    const void *lhs = eng_order_sample(left, floating, &a);
+    eng_param_update(engine, right);
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    const void *rhs = eng_order_sample(right, floating, &b);
+    bool result;
+    nmo_status_t status = fn(lhs, left->type_desc, rhs, right->type_desc, &result, out->type_desc, NULL);
+    if (status != NMO_OK) return status;
+    return eng_publish_word(engine, out, result);
+}
+
+static nmo_status_t eng_parameter_extremum(nmo_engine_t *engine, eng_param_t *left_pin, eng_param_t *right,
+                                           eng_param_t *out, nmo_operation_fn fn, bool floating)
+{
+    eng_param_update(engine, right);
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    eng_order_scalar_t a = {0}, b = {0}, result;
+    if (!floating && right) b.integer = eng_param_read_int(right);
+    eng_param_t *left = eng_param_real_source(engine, left_pin);
+    eng_param_update(engine, left);
+    if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+    /* INT captured the right value on return. FLOAT kept its source storage
+     * and loads both words after any nested publication by the left getter. */
+    if (floating && right) eng_param_read_floats(right, &b.real, 1);
+    if (left) eng_order_sample(left, floating, &a);
+    nmo_status_t status = fn(&a, left ? left->type_desc : NULL, &b, right ? right->type_desc : NULL,
+                             &result, out->type_desc, NULL);
+    if (status != NMO_OK) return status;
+    uint32_t bits;
+    memcpy(&bits, &result, sizeof(bits));
+    return eng_publish_word(engine, out, bits);
 }
 
 nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_param_t *in1,
@@ -703,12 +765,42 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
         return NMO_ERR_INVALID_STATE; /* CKERR_NOTINITIALIZED */
     }
+    if (parameter_operation && binding.builtin != NULL) {
+        bool float_result, minimum;
+        if (eng_mixed_extremum_binding(binding.builtin, &float_result, &minimum)) {
+            return eng_mixed_extremum(engine, binding.swap ? in2 : in1, binding.swap ? in1 : in2,
+                                      out, float_result, minimum, true);
+        }
+        bool float_first;
+        eng_numeric_comparison_fn compare = eng_mixed_comparison_binding(binding.builtin, &float_first);
+        if (compare) {
+            eng_param_t *left = binding.swap ? src2 : src1;
+            eng_param_t *right = binding.swap ? src1 : src2;
+            eng_param_update(engine, left);
+            if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+            /* Retain the first value before the second demand can publish back into it. */
+            const double lhs = eng_numeric_sample(left, float_first);
+            eng_param_update(engine, right);
+            if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+            const double rhs = eng_numeric_sample(right, !float_first);
+            return eng_publish_word(engine, out, compare(lhs, rhs));
+        }
+    }
     if (parameter_operation && binding.cell != NULL) {
         nmo_operation_fn fn = binding.cell->desc.function;
+        eng_param_t *left = binding.swap ? src2 : src1;
+        eng_param_t *right = binding.swap ? src1 : src2;
+        bool floating;
+        if (nmo_builtin_is_scalar_extremum(fn, &floating)) {
+            return eng_parameter_extremum(engine, binding.swap ? in2 : in1, right, out, fn, floating);
+        }
+        const bool float_order = nmo_builtin_is_float_order(fn);
+        if (float_order || nmo_builtin_is_int_order(fn)) {
+            return eng_parameter_order(engine, left, right, out, fn, float_order);
+        }
         if (fn == nmo_builtin_bool_and || fn == nmo_builtin_bool_or || fn == nmo_builtin_bool_xor ||
             fn == nmo_builtin_bool_equal || fn == nmo_builtin_bool_not_equal) {
-            return eng_parameter_binary_bool(engine, binding.swap ? src2 : src1, binding.swap ? src1 : src2,
-                                             out, fn);
+            return eng_parameter_binary_bool(engine, left, right, out, fn);
         }
     }
     eng_param_update(engine, src1);
@@ -746,19 +838,20 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     void *zeros1 = NULL, *zeros2 = NULL;
     const void *data1 = eng_operand_data(src1, t1, &zeros1);
     const void *data2 = eng_operand_data(src2, t2, &zeros2);
-    /* The stock DWORD comparisons take both words after both active reads.
-     * Their scalar callback returns a C bool; the parameter owns a CKBOOL. */
-    const bool dword_compare = parameter_operation && (cell->desc.function == nmo_builtin_dword_equal ||
-                                                       cell->desc.function == nmo_builtin_dword_not_equal);
-    bool comparison = false;
+    /* These stock scalar callbacks write a C bool. The bound parameter
+     * operation publishes the result as a full CKBOOL. */
+    const nmo_operation_fn fn = cell->desc.function;
+    const bool publish_ckbool = parameter_operation &&
+        (fn == nmo_builtin_bool_not || fn == nmo_builtin_dword_equal || fn == nmo_builtin_dword_not_equal);
+    bool bool_result = false;
     nmo_status_t status = (t1 != NULL && data1 == NULL) || (t2 != NULL && data2 == NULL)
                               ? NMO_ERR_NOMEM
-                              : cell->desc.function(data1, t1, data2, t2, dword_compare ? (void *)&comparison : out->data,
-                                                    out->type_desc, cell->desc.user_data);
+                              : fn(data1, t1, data2, t2, publish_ckbool ? (void *)&bool_result : out->data,
+                                   out->type_desc, cell->desc.user_data);
     free(zeros1);
     free(zeros2);
     if (status != NMO_OK) return status;
-    if (dword_compare) return eng_publish_ckbool(engine, out, comparison);
+    if (publish_ckbool) return eng_publish_word(engine, out, bool_result);
     return eng_param_data_changed(engine, out);
 }
 

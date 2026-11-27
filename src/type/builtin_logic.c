@@ -43,13 +43,12 @@ nmo_status_t nmo_builtin_bool_or(
     NMO_RETURN_OK();
 }
 
-static nmo_status_t op_not_bool(
+nmo_status_t nmo_builtin_bool_not(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type, void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
     (void)p1_type; (void)p2_data; (void)p2_type; (void)result_type; (void)user_data;
 
-    const bool a = *(const bool *)p1_data;
-    *(bool *)result_data = !a;
+    *(bool *)result_data = *(const unsigned char *)p1_data == 0;
 
     NMO_RETURN_OK();
 }
@@ -416,6 +415,10 @@ static nmo_status_t op_greater_equal_int(
     NMO_RETURN_OK();
 }
 
+bool nmo_builtin_is_int_order(nmo_operation_fn fn) {
+    return fn == op_less_int || fn == op_less_equal_int || fn == op_greater_int || fn == op_greater_equal_int;
+}
+
 static nmo_status_t op_min_int(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type, void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
@@ -492,6 +495,10 @@ static nmo_status_t op_greater_equal_float(
     NMO_RETURN_OK();
 }
 
+bool nmo_builtin_is_float_order(nmo_operation_fn fn) {
+    return fn == op_less_float || fn == op_less_equal_float || fn == op_greater_float || fn == op_greater_equal_float;
+}
+
 static nmo_status_t op_min_float(
     const void *p1_data, const nmo_type_descriptor_t *p1_type, const void *p2_data, const nmo_type_descriptor_t *p2_type, void *result_data, const nmo_type_descriptor_t *result_type, void *user_data
 ) {
@@ -499,7 +506,7 @@ static nmo_status_t op_min_float(
 
     const float a = *(const float *)p1_data;
     const float b = *(const float *)p2_data;
-    *(float *)result_data = (a < b) ? a : b;
+    memmove(result_data, a < b ? p1_data : p2_data, sizeof(float));
 
     NMO_RETURN_OK();
 }
@@ -511,9 +518,14 @@ static nmo_status_t op_max_float(
 
     const float a = *(const float *)p1_data;
     const float b = *(const float *)p2_data;
-    *(float *)result_data = (a > b) ? a : b;
+    memmove(result_data, a > b ? p1_data : p2_data, sizeof(float));
 
     NMO_RETURN_OK();
+}
+
+bool nmo_builtin_is_scalar_extremum(nmo_operation_fn fn, bool *floating) {
+    *floating = fn == op_min_float || fn == op_max_float;
+    return *floating || fn == op_min_int || fn == op_max_int;
 }
 
 /* ============================================================================
@@ -560,7 +572,7 @@ nmo_status_t nmo_register_logic_operations(
             .p2_type_guid = {0, 0}, /* Unary operation */
             .result_type_guid = CKPGUID_BOOL,
             .flags = NMO_OP_UNARY,
-            .function = op_not_bool,
+            .function = nmo_builtin_bool_not,
             .priority = 100,
             .user_data = NULL
         },

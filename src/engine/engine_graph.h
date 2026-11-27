@@ -242,6 +242,12 @@ bool eng_operation_available(nmo_engine_t *engine, nmo_guid_t operation, nmo_gui
 /* The plugin's operations on values the registry lacks (operations_values.c) */
 eng_builtin_op_fn eng_operation_builtin_values(nmo_guid_t operation, nmo_guid_t result,
                                                nmo_guid_t input1, nmo_guid_t input2);
+typedef bool (*eng_numeric_comparison_fn)(double left, double right);
+eng_numeric_comparison_fn eng_mixed_comparison_binding(eng_builtin_op_fn fn, bool *float_first);
+nmo_status_t eng_publish_word(nmo_engine_t *engine, eng_param_t *out, uint32_t word);
+bool eng_mixed_extremum_binding(eng_builtin_op_fn fn, bool *float_result, bool *minimum);
+nmo_status_t eng_mixed_extremum(nmo_engine_t *engine, eng_param_t *first, eng_param_t *second,
+                                eng_param_t *out, bool float_result, bool minimum, bool active);
 bool eng_param_resize(eng_param_t *param, size_t size);
 void eng_param_release_data(eng_param_t *param);
 void eng_param_copy_bytes(nmo_engine_t *engine, nmo_object_id_t destination,
