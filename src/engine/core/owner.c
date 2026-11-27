@@ -160,6 +160,24 @@ static bool prepare_destination(nmo_engine_t *engine, nmo_object_id_t owner_id, 
     return true;
 }
 
+/* Copy has already remapped the owners. Install the live collection before
+ * sending the ATTACH callbacks for the copied behaviors. */
+bool eng_install_copied_scripts(nmo_engine_t *engine, nmo_object_id_t owner,
+                                uint32_t first, uint32_t count)
+{
+    int32_t index = eng_map_get(&engine->object_map, owner);
+    if (index < 0) {
+        if (count == 0) return true;
+        script_destination_t dest;
+        if (!prepare_destination(engine, owner, &dest)) return false;
+        index = dest.owner_index;
+        engine->objects.data[index].active = false;
+    }
+    engine->objects.data[index].first_script = first;
+    engine->objects.data[index].script_count = count;
+    return true;
+}
+
 static void restore_tree_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner)
 {
     eng_node_t *item = &engine->nodes.data[node];

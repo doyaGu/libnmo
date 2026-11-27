@@ -24,6 +24,7 @@ typedef struct eng_ic {
     bool attributes_only;
     bool has_array;
     eng_array_t array;
+    struct eng_grid_snapshot *grid;
     bool has_matrix;
     bool has_entity_flags;
     uint32_t entity_flags;
@@ -46,6 +47,10 @@ typedef struct eng_ic {
     eng_light_t light;
     bool has_sprite3d;
     eng_sprite3d_t sprite3d;
+    bool has_entity_2d;
+    eng_2d_t entity_2d;
+    bool has_animation_step;
+    float animation_step;
     uint32_t curve_mask;
     eng_curve_properties_t curve_properties;
     bool has_curve_points;
@@ -104,6 +109,8 @@ typedef struct eng_retired_parameter_value {
 typedef struct eng_dynamic {
     /* The objects created or loaded as dynamic (CK_OBJECTCREATION_DYNAMIC), in that order */
     ENG_VEC(nmo_object_id_t) objects;
+    const nmo_object_id_t *deleting_ids;
+    size_t deleting_count;
     bool delete_all; /* DeleteAllDynamicObjects, done at the end of the frame */
     /* While behaviors run (m_DeferDestroyObjects), destroyed objects wait here for the
        end of the frame (CKObjectManager::PostProcess) */
@@ -163,6 +170,8 @@ void eng_free_scene_memberships(nmo_engine_t *engine);
 /* CKBeObject::RemoveScript and AddScript have separate callback and membership phases. */
 bool eng_remove_script(nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t script);
 bool eng_add_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
+bool eng_install_copied_scripts(nmo_engine_t *engine, nmo_object_id_t owner,
+                                uint32_t first, uint32_t count);
 bool eng_attach_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
 void eng_attach_copied_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_object_id_t owner);
 void eng_retire_behavior(nmo_engine_t *engine, int32_t node);
@@ -198,6 +207,7 @@ void eng_free_saved_states(nmo_engine_t *engine);
 /* core/module.c */
 /* Count `id` among the dynamic objects (CK_OBJECTCREATION_DYNAMIC) */
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id);
+bool eng_is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id);
 
 /* core/copy.c */
 void eng_default_copy_dependencies(eng_dependencies_t *deps);

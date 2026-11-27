@@ -671,6 +671,7 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
         object = &engine->objects.data[o];
         object->first_script = first;
         for (size_t i = 0; i < views.count; i++) {
+            if (!B_IN(b, list[i].script_id)) continue;
             int32_t node = eng_map_get(&engine->node_map, B_ID(b, list[i].script_id));
             if (B_ID(b, list[i].owner_id) != object->id || node < 0) {
                 continue;

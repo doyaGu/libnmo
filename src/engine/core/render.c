@@ -92,6 +92,17 @@ nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_
     return NMO_OK;
 }
 
+static void release_mesh_copy(eng_mesh_copy_t *copy)
+{
+    free(copy->vertices);
+    free(copy->colors);
+    free(copy->speculars);
+    for (size_t c = 0; c < copy->channels.count; c++) free((void *)copy->channels.data[c].uvs);
+    free(copy->channels.data);
+    free(copy->faces);
+    free(copy->groups);
+}
+
 void eng_free_render(nmo_engine_t *engine)
 {
     eng_render_t *render = &engine->render;
@@ -135,16 +146,7 @@ void eng_free_render(nmo_engine_t *engine)
     }
     free(render->meshes.data);
     for (size_t i = 0; i < render->mesh_copies.count; i++) {
-        eng_mesh_copy_t *copy = &render->mesh_copies.data[i];
-        free(copy->vertices);
-        free(copy->colors);
-        free(copy->speculars);
-        for (size_t c = 0; c < copy->channels.count; c++) {
-            free((void *)copy->channels.data[c].uvs);
-        }
-        free(copy->channels.data);
-        free(copy->faces);
-        free(copy->groups);
+        release_mesh_copy(&render->mesh_copies.data[i]);
     }
     free(render->mesh_copies.data);
     free(render->camera_states.data);
@@ -762,6 +764,59 @@ eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh)
     eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh);
     const nmo_mesh_state_t *state = copy == NULL ? eng_mesh_state(engine, mesh) : NULL;
     return copy != NULL ? copy : state != NULL ? eng_make_mesh_copy(engine, mesh, state) : NULL;
+}
+
+static void *copy_mesh_buffer(const void *source, size_t count, size_t stride)
+{
+    if (source == NULL || count == 0 || count > SIZE_MAX / stride) return NULL;
+    void *data = malloc(count * stride);
+    if (data != NULL) memcpy(data, source, count * stride);
+    return data;
+}
+
+bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    const eng_mesh_copy_t *source = eng_mesh_copy_find(engine, original);
+    if (source == NULL) return true;
+    const nmo_mesh_state_t *state = eng_mesh_state(engine, original);
+    if (state == NULL) return false;
+    size_t vertices = state->vertex_count, faces = state->face_count;
+    eng_mesh_copy_t staged = {
+        .mesh = copy, .prelit = source->prelit, .geometry_changed = source->geometry_changed,
+        .bary_center = source->bary_center, .radius = source->radius, .flags = source->flags,
+        .group_count = source->group_count,
+    };
+    staged.vertices = copy_mesh_buffer(source->vertices, vertices, sizeof(*staged.vertices));
+    staged.colors = copy_mesh_buffer(source->colors, vertices, sizeof(*staged.colors));
+    staged.speculars = copy_mesh_buffer(source->speculars, vertices, sizeof(*staged.speculars));
+    staged.faces = copy_mesh_buffer(source->faces, faces, sizeof(*staged.faces));
+    if (source->group_count > 0) {
+        staged.groups = copy_mesh_buffer(source->groups, (size_t)source->group_count, sizeof(*staged.groups));
+    }
+    if ((vertices > 0 && (staged.vertices == NULL || (source->colors != NULL && staged.colors == NULL) ||
+                          (source->speculars != NULL && staged.speculars == NULL))) ||
+        (faces > 0 && source->faces != NULL && staged.faces == NULL) ||
+        (source->group_count > 0 && source->groups != NULL && staged.groups == NULL)) goto fail;
+    for (size_t c = 0; c < source->channels.count; c++) {
+        nmo_engine_channel_t *slot;
+        if (!ENG_VEC_PUSH(staged.channels, slot)) goto fail;
+        *slot = source->channels.data[c];
+        const float *uvs = slot->uvs;
+        slot->uvs = copy_mesh_buffer(uvs, vertices, 2u * sizeof(float));
+        if (uvs != NULL && vertices != 0 && slot->uvs == NULL) goto fail;
+    }
+    eng_mesh_copy_t *dest = eng_mesh_copy_find(engine, copy);
+    if (dest == NULL) {
+        if (!ENG_VEC_PUSH(engine->render.mesh_copies, dest)) goto fail;
+    } else {
+        release_mesh_copy(dest);
+    }
+    staged.version = ++engine->render.mesh_version;
+    *dest = staged;
+    return true;
+fail:
+    release_mesh_copy(&staged);
+    return false;
 }
 
 bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh, nmo_engine_mesh_t *out)
@@ -1933,7 +1988,15 @@ void eng_2d_destroy(nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t at = eng_map_get(&engine->render.entity_2d_map, id);
     if (at >= 0) {
-        engine->render.entities_2d.data[at].destroyed = true;
+        eng_2d_t *removed = &engine->render.entities_2d.data[at];
+        nmo_object_id_t parent = removed->parent;
+        removed->destroyed = true;
+        for (size_t i = 0; i < engine->render.entities_2d.count; i++) {
+            eng_2d_t *child = &engine->render.entities_2d.data[i];
+            if (!child->destroyed && child->parent == id) {
+                eng_2d_set_parent(engine, child->id, parent);
+            }
+        }
     }
 }
 

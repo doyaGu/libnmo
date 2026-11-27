@@ -40,6 +40,7 @@
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
 #include "../../runtime/runtime_internal.h"
+#include "../../core/allocator_util.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -156,7 +157,7 @@ typedef struct copy_set {
     nmo_engine_t *engine;
     const eng_dependencies_t *deps;
     bool deleting;              /* CK_DEPENDENCIES_DELETE rather than COPY */
-    const eng_module_t *module; /* the originals' module: the session copied in (copying) */
+    bool parent_dynamic;
     const eng_module_t *current; /* the module of the object being prepared */
     ENG_VEC(nmo_object_id_t) ids; /* engine IDs, in the order they were added */
     eng_map_t index;
@@ -237,27 +238,17 @@ static void prepare_beobject(copy_set_t *set, nmo_object_t *object)
         return;
     }
     uint32_t mask = class_dependencies(set->deps, NMO_CID_BEOBJECT);
-    if (set->deleting) {
+    if (set->deleting || (mask & 1u)) {
         nmo_object_id_t owner = eng_module_id(set->current, nmo_object_get_id(object));
         int32_t index = eng_map_get(&engine->object_map, owner);
         if (index >= 0) {
             const eng_object_t *entry = &engine->objects.data[index];
             for (uint32_t i = 0; i < entry->script_count; ++i) {
                 int32_t script = *eng_index(engine, entry->first_script + i);
-                prepare(set, engine->nodes.data[script].id);
-            }
-        }
-    } else if (mask & 1u) {
-        for (size_t i = 0; i < be->scripts.count; i++) {
-            nmo_object_id_t local = nmo_beobject_script_array_get_id(&be->scripts, i);
-            nmo_object_t *script = local != 0 ? nmo_object_repository_find_by_id(set->current->repo, local)
-                                              : NULL;
-            const nmo_behavior_state_t *state =
-                script != NULL && nmo_object_get_class_id(script) == NMO_CID_BEHAVIOR
-                    ? (const nmo_behavior_state_t *)nmo_object_get_state(script)
-                    : NULL;
-            if (state != NULL && (state->flags & CKBEHAVIOR_LOCKED) == 0) {
-                prepare(set, eng_module_id(set->current, local));
+                const eng_node_t *node = &engine->nodes.data[script];
+                if (set->deleting || (node->flags & CKBEHAVIOR_LOCKED) == 0) {
+                    prepare(set, node->id);
+                }
             }
         }
     }
@@ -342,16 +333,26 @@ static void prepare_3dentity(copy_set_t *set, nmo_object_t *object, nmo_object_i
 /* RCKMesh::PrepareDependencies: its materials */
 static void prepare_mesh(copy_set_t *set, nmo_object_t *object)
 {
-    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)ancestor_state(
-        set->engine, object, CKPGUID_MESH);
+    nmo_engine_t *engine = set->engine;
+    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)ancestor_state(engine, object, CKPGUID_MESH);
     if (state == NULL || (class_dependencies(set->deps, NMO_CID_MESH) & 1u) == 0) {
         return;
     }
-    for (uint32_t i = 0; i < state->material_group_count; i++) {
-        prepare_ref(set, &state->material_groups[i].material);
+    nmo_object_id_t id = eng_module_id(set->current, nmo_object_get_id(object));
+    const eng_mesh_copy_t *live = eng_mesh_copy_find(engine, id);
+    if (live != NULL && live->groups != NULL) {
+        for (int32_t i = 0; i < live->group_count; i++) prepare(set, live->groups[i]);
+    } else {
+        for (uint32_t i = 0; i < state->material_group_count; i++) {
+            prepare_ref(set, &state->material_groups[i].material);
+        }
     }
-    for (uint32_t i = 0; i < state->material_channel_count; i++) {
-        prepare_ref(set, &state->material_channels[i].material);
+    if (live != NULL) {
+        for (size_t i = 0; i < live->channels.count; i++) prepare(set, live->channels.data[i].material);
+    } else {
+        for (uint32_t i = 0; i < state->material_channel_count; i++) {
+            prepare_ref(set, &state->material_channels[i].material);
+        }
     }
 }
 
@@ -367,6 +368,9 @@ static void prepare_material(copy_set_t *set, nmo_object_t *object)
         for (int i = 0; i < 4; i++) {
             prepare_ref(set, &state->textures[i]);
         }
+        nmo_engine_material_t runtime;
+        nmo_object_id_t id = eng_module_id(set->current, nmo_object_get_id(object));
+        if (nmo_engine_material(set->engine, id, &runtime)) prepare(set, runtime.texture);
     }
     prepare_ref(set, &state->effect_parameter);
 }
@@ -428,8 +432,7 @@ static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_
 
 /*
  * PrepareDependencies of an object: itself once, then what its classes
- * bring along. Only objects of the originals' session can be copied;
- * deleting, any object the engine has not destroyed.
+ * bring along, with the dynamic/static boundary of CKObject::PrepareDependencies.
  */
 static void prepare(copy_set_t *set, nmo_object_id_t id)
 {
@@ -440,12 +443,11 @@ static void prepare(copy_set_t *set, nmo_object_id_t id)
     if (module == NULL || eng_map_get(&set->index, id) >= 0) {
         return;
     }
-    if (set->deleting ? eng_map_get(&engine->destroyed, id) >= 0
-                      : module->repo != set->module->repo) {
-        return;
-    }
+    if (eng_map_get(&engine->destroyed, id) >= 0) return;
     nmo_object_t *object = nmo_object_repository_find_by_id(module->repo, local);
     if (object == NULL) return;
+    bool dynamic = eng_is_dynamic(engine, id);
+    if (set->parent_dynamic && !dynamic) return;
     if (set->ids.count > INT32_MAX || !reserve_collected_id(set) ||
         !eng_map_put(&set->index, id, (int32_t)set->ids.count)) {
         set->status = NMO_ERR_NOMEM;
@@ -453,9 +455,12 @@ static void prepare(copy_set_t *set, nmo_object_id_t id)
     }
     set->ids.data[set->ids.count++] = id;
     const eng_module_t *outer = set->current;
+    const bool outer_dynamic = set->parent_dynamic;
     set->current = module;
+    set->parent_dynamic = dynamic;
     prepare_object(set, object, id);
     set->current = outer;
+    set->parent_dynamic = outer_dynamic;
 }
 
 static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_t id)
@@ -504,11 +509,15 @@ static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_
             prepare_ref(set, &sprite->material);
         }
     } else if (derives(engine, class_id, NMO_CID_2DENTITY)) {
-        const nmo_2dentity_state_t *entity =
-            (const nmo_2dentity_state_t *)ancestor_state(engine, object, CKPGUID_2DENTITY);
-        if (entity != NULL && entity->has_material &&
-            (class_dependencies(set->deps, NMO_CID_2DENTITY) & 1u)) {
-            prepare_ref(set, &entity->material);
+        uint32_t mask = class_dependencies(set->deps, NMO_CID_2DENTITY);
+        const eng_2d_t *entity = eng_2d_entity(engine, id);
+        if (entity != NULL && (mask & 1u)) prepare(set, entity->material);
+        if (mask & 2u) {
+            eng_load_2d_entities(engine);
+            for (size_t i = 0; i < engine->render.entities_2d.count; i++) {
+                const eng_2d_t *child = &engine->render.entities_2d.data[i];
+                if (!child->destroyed && child->parent == id) prepare(set, child->id);
+            }
         }
     } else if (derives(engine, class_id, NMO_CID_MESH)) {
         prepare_mesh(set, object);
@@ -662,7 +671,9 @@ static void copy_param_value(nmo_engine_t *engine, const copy_set_t *set,
     eng_param_t *source = &engine->params.data[from];
     eng_param_t *dest = &engine->params.data[to];
     dest->setting = source->setting;
-    if (source->data == NULL || eng_param_copy(engine, dest, source, false) != NMO_OK) {
+    /* CKParameterOut::Copy temporarily has no destinations. Copying a value
+     * cannot publish it to live parameters outside the copied graph. */
+    if (source->data == NULL || eng_param_copy_value(engine, dest, source, false) != NMO_OK) {
         return;
     }
     if (nmo_guid_equals(dest->type,CKPGUID_OBJECTARRAY)) {
@@ -708,6 +719,69 @@ static void copy_entity(nmo_engine_t *engine, const copy_set_t *set, const nmo_o
     nmo_object_id_t exclusive_copy = copy_of(set, copies, exclusive);
     engine->entities.data[to].exclusive_animation = exclusive_copy != 0 ? exclusive_copy : exclusive;
     eng_entity_set_world_matrix(engine, to, &world, true);
+}
+
+static nmo_object_id_t remap_copy_reference(const copy_set_t *set, const nmo_object_id_t *copies,
+                                             nmo_object_id_t reference, bool remap)
+{
+    nmo_object_id_t mapped = remap ? copy_of(set, copies, reference) : 0;
+    return mapped != 0 ? mapped : reference;
+}
+
+static void copy_render_values(nmo_engine_t *engine, const copy_set_t *set,
+                               const nmo_object_id_t *copies, nmo_object_id_t original,
+                               nmo_object_id_t copy)
+{
+    eng_mesh_copy_t *mesh = eng_mesh_copy_find(engine, copy);
+    if (mesh != NULL && (class_dependencies(set->deps, NMO_CID_MESH) & 1u) != 0) {
+        for (int32_t i = 0; mesh->groups != NULL && i < mesh->group_count; i++) {
+            mesh->groups[i] = remap_copy_reference(set, copies, mesh->groups[i], true);
+        }
+        for (size_t i = 0; i < mesh->channels.count; i++) {
+            nmo_engine_channel_t *channel = &mesh->channels.data[i];
+            channel->material = remap_copy_reference(set, copies, channel->material, true);
+        }
+    }
+    nmo_engine_material_t material;
+    if (nmo_engine_material(engine, original, &material)) {
+        eng_material_t *dest = eng_material(engine, copy);
+        if (dest != NULL) {
+            material.texture = remap_copy_reference(set, copies, material.texture,
+                (class_dependencies(set->deps, NMO_CID_MATERIAL) & 1u) != 0);
+            material.texgen_referential = remap_copy_reference(set, copies,
+                                                               material.texgen_referential, true);
+            dest->desc = material;
+        }
+    }
+    const eng_light_t *light = eng_light(engine, original);
+    if (light != NULL) {
+        eng_light_t state = *light;
+        eng_light_t *dest = eng_light(engine, copy);
+        if (dest != NULL) {
+            state.id = copy;
+            nmo_object_id_t target = remap_copy_reference(set, copies, state.target,
+                (class_dependencies(set->deps, NMO_CID_TARGETLIGHT) & 1u) != 0);
+            state.target = dest->target;
+            *dest = state;
+            eng_set_light_target(engine, copy, target);
+        }
+    }
+    const eng_2d_t *entity = eng_2d_entity(engine, original);
+    if (entity != NULL) {
+        eng_2d_t state = *entity;
+        eng_2d_t *dest = eng_2d_entity(engine, copy);
+        if (dest != NULL) {
+            uint32_t mask = class_dependencies(set->deps, NMO_CID_2DENTITY);
+            state.id = copy;
+            state.parent = remap_copy_reference(set, copies, state.parent, (mask & 2u) != 0);
+            state.material = remap_copy_reference(set, copies, state.material, (mask & 1u) != 0);
+            *dest = state;
+        }
+    }
+    int32_t visibility = eng_object_visibility(engine, original);
+    if (visibility != eng_object_visibility(engine, copy)) {
+        eng_set_object_visibility(engine, copy, visibility);
+    }
 }
 
 /* CKBehaviorLink::Copy copies the countdown but clears IN_DELAYED_LIST.
@@ -881,152 +955,151 @@ static nmo_status_t name_copy(nmo_engine_t *engine, nmo_object_repository_t *rep
     return status;
 }
 
-/*
- * Copy the originals of one session with what their dependencies bring;
- * `out_copies[i]` gets the copy of `ids[i]` for each of them in the session.
- */
-static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo_object_id_t *ids,
-                                 int32_t count, const eng_dependencies_t *deps, bool activate,
-                                 bool dynamic, nmo_object_id_t *out_copies)
+static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source,
+                                 const copy_set_t *set, nmo_object_id_t *copies, bool dynamic)
 {
-    copy_set_t set;
-    memset(&set, 0, sizeof(set));
-    set.engine = engine;
-    set.deps = deps;
-    set.module = &engine->modules.data[source];
-    set.current = set.module;
-    for (int32_t i = 0; i < count; i++) {
-        const eng_module_t *module = eng_module_of(engine, ids[i], NULL);
-        if (module != NULL && module->repo == set.module->repo) {
-            prepare(&set, ids[i]);
-        }
+    const eng_module_t *module = &engine->modules.data[source];
+    nmo_object_repository_t *repo = module->repo;
+    size_t count = 0;
+    for (size_t i = 0; i < set->ids.count; i++) {
+        const eng_module_t *origin = eng_module_of(engine, set->ids.data[i], NULL);
+        if (origin != NULL && origin->repo == repo) count++;
     }
-    if (set.status != NMO_OK) {
-        release_copy_set(&set);
-        return set.status;
-    }
-    nmo_status_t status = NMO_OK;
-    size_t n = set.ids.count;
-    eng_array_t *arrays = NULL;
-    nmo_object_id_t *locals = n > 0 ? (nmo_object_id_t *)malloc(n * sizeof(nmo_object_id_t)) : NULL;
-    nmo_object_id_t *copies = n > 0 ? (nmo_object_id_t *)calloc(n, sizeof(nmo_object_id_t)) : NULL;
-    if (n == 0 || locals == NULL || copies == NULL) {
-        status = n == 0 ? NMO_OK : NMO_ERR_NOMEM;
-        goto done;
-    }
-    for (size_t i = 0; i < n; i++) {
-        eng_module_of(engine, set.ids.data[i], &locals[i]);
-        const eng_array_t *array = eng_find_array(engine, set.ids.data[i]);
-        if (array == NULL) continue;
-        if (arrays == NULL) {
-            if (n > SIZE_MAX / sizeof(*arrays)) {
-                status = NMO_ERR_NOMEM;
-                goto done;
-            }
-            arrays = nmo_alloc(engine->deletion_allocator, n * sizeof(*arrays), _Alignof(eng_array_t));
-            if (arrays == NULL) {
-                status = NMO_ERR_NOMEM;
-                goto done;
-            }
-            memset(arrays, 0, n * sizeof(*arrays));
+    if (count == 0) return NMO_OK;
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    nmo_object_id_t *locals = nmo_alloc(allocator, count * sizeof(*locals), _Alignof(nmo_object_id_t));
+    size_t *indices = nmo_alloc(allocator, count * sizeof(*indices), _Alignof(size_t));
+    nmo_status_t status = NMO_ERR_NOMEM;
+    if (locals == NULL || indices == NULL) goto done;
+    size_t selected = 0;
+    for (size_t i = 0; i < set->ids.count; i++) {
+        nmo_object_id_t local;
+        const eng_module_t *origin = eng_module_of(engine, set->ids.data[i], &local);
+        if (origin != NULL && origin->repo == repo) {
+            indices[selected] = i;
+            locals[selected++] = local;
         }
-        if (!eng_array_clone(engine, &arrays[i], array, true)) {
-            status = NMO_ERR_NOMEM;
-            goto done;
-        }
-        arrays[i].id = array->id;
     }
 
-    /* The copies take increasing IDs in their originals' order: they are the IDs new after the copy */
-    nmo_object_repository_t *repo = set.module->repo;
-    nmo_session_t *session = set.module->session;
-    size_t before = 0;
+    /* The session assigns copy IDs in request order. Discover them before a
+     * copied object's live state or callbacks can observe the results. */
+    size_t before = 0, after = 0;
     nmo_object_id_t *existing = repository_ids(repo, &before);
-    if (existing == NULL && before > 0) {
-        status = NMO_ERR_NOMEM;
-        goto done;
-    }
-    status = nmo_session_copy_objects(session, locals, n, 0u, NULL);
-    size_t after = 0;
+    if (existing == NULL && before != 0) goto done;
+    status = nmo_session_copy_objects(module->session, locals, count, 0u, NULL);
     nmo_object_id_t *now = status == NMO_OK ? repository_ids(repo, &after) : NULL;
-    if (status == NMO_OK && after != before + n) {
+    if (status == NMO_OK && (now == NULL || after != before + count)) {
         status = now == NULL ? NMO_ERR_NOMEM : NMO_ERR_INVALID_STATE;
     }
     size_t added = 0;
     for (size_t i = 0; status == NMO_OK && i < after; i++) {
-        if (bsearch(&now[i], existing, before, sizeof(*existing), compare_ids) == NULL && added < n) {
+        if (bsearch(&now[i], existing, before, sizeof(*existing), compare_ids) == NULL && added < count) {
             locals[added++] = now[i];
         }
     }
     free(existing);
     free(now);
-    if (status != NMO_OK) {
+    if (status != NMO_OK) goto done;
+    if (added != count) {
+        status = NMO_ERR_INVALID_STATE;
         goto done;
     }
-    nmo_object_id_t first = locals[0], last = locals[n - 1];
-    size_t first_node = engine->nodes.count, first_object = engine->objects.count;
-    size_t first_link = engine->links.count;
-    int32_t module = copies_module(engine, source, first, last);
-    if (module < 0) {
+    int32_t copied_module = copies_module(engine, source, locals[0], locals[count - 1u]);
+    if (copied_module < 0) {
         status = NMO_ERR_NOMEM;
         goto done;
     }
-    status = eng_load_range(engine, module, first, last);
-    if (status != NMO_OK) {
-        goto done;
+    status = eng_load_range(engine, copied_module, locals[0], locals[count - 1u]);
+    if (status != NMO_OK) goto done;
+    for (size_t i = 0; i < count; i++) {
+        status = name_copy(engine, repo, locals[i], set->deps);
+        if (status != NMO_OK) goto done;
+        copies[indices[i]] = eng_module_id(&engine->modules.data[copied_module], locals[i]);
+        if (dynamic) eng_mark_dynamic(engine, copies[indices[i]]);
     }
-    for (size_t i = 0; status == NMO_OK && i < n; i++) {
-        status = name_copy(engine, engine->modules.data[module].repo, locals[i], deps);
-    }
-    if (status != NMO_OK) {
-        goto done;
-    }
-    for (size_t i = 0; i < n; i++) {
-        copies[i] = eng_module_id(&engine->modules.data[module], locals[i]);
-        if (dynamic) {
-            eng_mark_dynamic(engine, copies[i]);
-        }
-    }
+done:
+    nmo_free(allocator, indices);
+    nmo_free(allocator, locals);
+    return status;
+}
+
+static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
+                                const nmo_object_id_t *copies, eng_array_t *arrays,
+                                size_t first_node, size_t first_object, size_t first_link, bool activate)
+{
+    const size_t n = set->ids.count;
+    const eng_dependencies_t *deps = set->deps;
+    nmo_status_t status = NMO_OK;
     /* Copies are in no scene until added to one, as after a load */
     for (size_t o = first_object; o < engine->objects.count; o++) {
         engine->objects.data[o].active = false;
     }
     eng_bind_blocks(engine, first_node);
 
+    for (size_t i = 0; i < n; i++) {
+        int32_t owner = eng_map_get(&engine->object_map, set->ids.data[i]);
+        if (owner < 0) continue;
+        const eng_object_t *source = &engine->objects.data[owner];
+        uint32_t first = 0, count = 0;
+        if (source->script_count != 0 && (class_dependencies(deps, NMO_CID_BEOBJECT) & 1u)) {
+            first = eng_alloc_indexes(engine, source->script_count);
+            if (first == UINT32_MAX) return NMO_ERR_NOMEM;
+            for (uint32_t s = 0; s < source->script_count; s++) {
+                int32_t node = *eng_index(engine, source->first_script + s);
+                nmo_object_id_t script = copy_of(set, copies, engine->nodes.data[node].id);
+                int32_t index = script != 0 ? eng_map_get(&engine->node_map, script) : -1;
+                if (index >= 0) *eng_index(engine, first + count++) = index;
+            }
+        }
+        if (!eng_install_copied_scripts(engine, copies[i], first, count)) return NMO_ERR_NOMEM;
+    }
+
     /* Each copy takes its original's state (Copy, then RemapDependencies) */
     for (size_t i = 0; i < n; i++) {
-        nmo_object_id_t original = set.ids.data[i], copy = copies[i];
-        copy_behavior_state(engine, &set, copies, original, copy);
-        copy_param_value(engine, &set, copies, original, copy);
-        eng_copy_attributes(engine, original, copy, set.ids.data, copies, n);
+        nmo_object_id_t original = set->ids.data[i], copy = copies[i];
+        copy_behavior_state(engine, set, copies, original, copy);
+        copy_param_value(engine, set, copies, original, copy);
+        uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, original);
+        if ((class_id == NMO_CID_GRID || class_id == NMO_CID_LAYER) &&
+            !eng_grid_copy_values(engine, original, copy)) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
+        if ((class_id == NMO_CID_MESH && !eng_copy_mesh_values(engine, original, copy)) ||
+            (derives(engine, class_id, NMO_CID_TEXTURE) && !eng_copy_texture(engine, original, copy))) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
+        eng_copy_attributes(engine, original, copy, set->ids.data, copies, n);
         eng_copy_camera_state(engine, original, copy);
-        eng_copy_sprite3d(engine, original, copy, set.ids.data, copies, n);
+        eng_copy_sprite3d(engine, original, copy, set->ids.data, copies, n);
         eng_copy_curve_properties(engine, original, copy);
-        eng_copy_curve_points(engine, original, copy, set.ids.data, copies, n);
+        eng_copy_curve_points(engine, original, copy, set->ids.data, copies, n);
         eng_copy_curvepoint_properties(engine, original, copy);
-        eng_copy_place_portals(engine,original,copy,set.ids.data,copies,n,(class_dependencies(deps,NMO_CID_PLACE) & 1u) != 0);
+        eng_copy_place_portals(engine,original,copy,set->ids.data,copies,n,(class_dependencies(deps,NMO_CID_PLACE) & 1u) != 0);
         if (arrays != NULL && arrays[i].id != 0) eng_install_array_copy(engine, copy, &arrays[i]);
-        eng_copy_group(engine, original, copy, set.ids.data, copies, n);
-        eng_copy_animation(engine, original, copy, set.ids.data, copies, n);
+        eng_copy_group(engine, original, copy, set->ids.data, copies, n);
+        eng_copy_animation(engine, original, copy, set->ids.data, copies, n);
         eng_copy_animation_keys(engine,original,copy,(class_dependencies(deps,NMO_CID_CHARACTER) & 1u) != 0);
-        eng_copy_kinematic_chain(engine, original, copy, set.ids.data, copies, n);
-        eng_copy_character(engine, original, copy, set.ids.data, copies, n,
+        eng_copy_kinematic_chain(engine, original, copy, set->ids.data, copies, n);
+        eng_copy_character(engine, original, copy, set->ids.data, copies, n,
             (class_dependencies(deps, NMO_CID_3DENTITY) & 4u) != 0 ||
             (class_dependencies(deps, NMO_CID_CHARACTER) & 1u) != 0);
     }
     if ((class_dependencies(deps, NMO_CID_BEOBJECT) & 4u) != 0) {
         for (size_t i = 0; i < n; i++) {
             if (derives(engine, (uint32_t)nmo_engine_object_class(engine, copies[i]), NMO_CID_BEOBJECT)) {
-                eng_group_join(engine, set.ids.data[i], copies[i]);
+                eng_group_join(engine, set->ids.data[i], copies[i]);
             }
         }
     }
     for (size_t i = 0; i < n; i++) {
-        copy_entity(engine, &set, copies, set.ids.data[i], copies[i]);
+        copy_entity(engine, set, copies, set->ids.data[i], copies[i]);
+        copy_render_values(engine, set, copies, set->ids.data[i], copies[i]);
     }
     /* Target setters update entity flags after the copied entity state is in place. */
-    for (size_t i = 0; i < n; i++) eng_copy_camera_target(engine,set.ids.data[i],copies[i],set.ids.data,copies,n);
-    status = copy_links(engine, &set, copies, first_link);
+    for (size_t i = 0; i < n; i++) eng_copy_camera_target(engine,set->ids.data[i],copies[i],set->ids.data,copies,n);
+    status = copy_links(engine, set, copies, first_link);
     if (status != NMO_OK) goto done;
 
     /* CKBehavior::RemapDependencies sends ATTACH to owned building blocks
@@ -1043,7 +1116,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
 
     /* The copies join the level scene with their originals, active as asked or as they were */
     for (size_t i = 0; i < n; i++) {
-        nmo_object_id_t original = set.ids.data[i], copy = copies[i];
+        nmo_object_id_t original = set->ids.data[i], copy = copies[i];
         uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, copy);
         if (class_id == NMO_CID_BEHAVIOR && engine->has_level_scene) {
             bool include_additional = (deps->classes[NMO_CID_SCENEOBJECT] & COPY_SCENEOBJECT_SCENES) != 0;
@@ -1066,22 +1139,20 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source, const nmo
             nmo_engine_activate_object(engine, copy, true);
         }
     }
-    for (int32_t i = 0; i < count; i++) {
-        nmo_object_id_t copy = copy_of(&set, copies, ids[i]);
-        if (copy != 0) {
-            out_copies[i] = copy;
-        }
-    }
-
+    return NMO_OK;
 done:
-    if (arrays != NULL) {
-        for (size_t i = 0; i < n; i++) eng_array_release(&arrays[i]);
-        nmo_free(engine->deletion_allocator, arrays);
-    }
-    free(locals);
-    free(copies);
-    release_copy_set(&set);
     return status;
+}
+
+static int32_t copy_source_session(nmo_engine_t *engine, const eng_module_t *module)
+{
+    int32_t source = (int32_t)(module - engine->modules.data);
+    if (module->session != NULL) return source;
+    for (size_t i = 0; i < engine->modules.count; i++) {
+        const eng_module_t *candidate = &engine->modules.data[i];
+        if (candidate->repo == module->repo && candidate->session != NULL) return (int32_t)i;
+    }
+    return source;
 }
 
 nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
@@ -1089,51 +1160,69 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
                               nmo_object_id_t *out_copies)
 {
     eng_dependencies_t defaults;
-    if (deps == NULL) { /* the copy mode's defaults */
+    if (deps == NULL) {
         eng_default_copy_dependencies(&defaults);
         deps = &defaults;
     }
+    copy_set_t set = {.engine = engine, .deps = deps};
     for (int32_t i = 0; i < count; i++) {
         out_copies[i] = 0;
+        prepare(&set, ids[i]);
     }
-    /* Each session the originals are in, once, in the order the originals come */
-    for (int32_t i = 0; i < count; i++) {
-        const eng_module_t *module = eng_module_of(engine, ids[i], NULL);
-        if (module == NULL || out_copies[i] != 0) {
-            continue;
-        }
-        int32_t source = (int32_t)(module - engine->modules.data);
-        if (module->session == NULL) {
-            /* A copies window shares the session its original module owns. */
-            for (size_t m = 0; m < engine->modules.count; m++) {
-                if (engine->modules.data[m].repo == module->repo &&
-                    engine->modules.data[m].session != NULL) {
-                    source = (int32_t)m;
-                    break;
-                }
-            }
-            if (engine->modules.data[source].session == NULL) {
-                nmo_status_t status = eng_own_module(engine, source);
-                if (status != NMO_OK) return status;
-            }
-            module = &engine->modules.data[source];
-        }
-        bool done = false;
-        for (int32_t k = 0; k < i && !done; k++) {
-            const eng_module_t *earlier = eng_module_of(engine, ids[k], NULL);
-            done = earlier != NULL && earlier->repo == module->repo;
-        }
-        if (done) {
-            continue;
-        }
-        /* The session's owner: the loaded file's or the created objects' module */
-        nmo_status_t status =
-            copy_session(engine, source, ids, count, deps, activate, dynamic, out_copies);
-        if (status != NMO_OK) {
-            return status;
-        }
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    eng_array_t *arrays = NULL;
+    nmo_object_id_t *copies = NULL;
+    nmo_status_t status = set.status;
+    size_t n = set.ids.count;
+    if (status != NMO_OK || n == 0) goto done;
+    copies = nmo_alloc_zeroed_array(allocator, n, sizeof(*copies), _Alignof(nmo_object_id_t));
+    if (copies == NULL) {
+        status = NMO_ERR_NOMEM;
+        goto done;
     }
-    return NMO_OK;
+    for (size_t i = 0; i < n; i++) {
+        const eng_array_t *array = eng_find_array(engine, set.ids.data[i]);
+        if (array == NULL) continue;
+        if (arrays == NULL) {
+            arrays = nmo_alloc_zeroed_array(allocator, n, sizeof(*arrays), _Alignof(eng_array_t));
+        }
+        if (arrays == NULL || !eng_array_clone(engine, &arrays[i], array, true)) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
+        arrays[i].id = array->id;
+    }
+    size_t first_node = engine->nodes.count, first_object = engine->objects.count;
+    size_t first_link = engine->links.count;
+    /* Libraries allocate copies in their own sessions, but all runtime
+     * references resolve against the same map before any ATTACH callback. */
+    for (size_t i = 0; i < n; i++) {
+        if (copies[i] != 0) continue;
+        const eng_module_t *module = eng_module_of(engine, set.ids.data[i], NULL);
+        if (module == NULL) {
+            status = NMO_ERR_INVALID_STATE;
+            goto done;
+        }
+        int32_t source = copy_source_session(engine, module);
+        if (engine->modules.data[source].session == NULL) {
+            status = eng_own_module(engine, source);
+            if (status != NMO_OK) goto done;
+        }
+        status = copy_session(engine, source, &set, copies, dynamic);
+        if (status != NMO_OK) goto done;
+    }
+    status = finish_copy(engine, &set, copies, arrays, first_node, first_object, first_link, activate);
+    if (status == NMO_OK) {
+        for (int32_t i = 0; i < count; i++) out_copies[i] = copy_of(&set, copies, ids[i]);
+    }
+done:
+    if (arrays != NULL) {
+        for (size_t i = 0; i < n; i++) eng_array_release(&arrays[i]);
+        nmo_free(allocator, arrays);
+    }
+    nmo_free(allocator, copies);
+    release_copy_set(&set);
+    return status;
 }
 
 static void collect_deletions(copy_set_t *set, const nmo_object_id_t *ids, int32_t count,

@@ -568,6 +568,17 @@ void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id)
     }
 }
 
+bool eng_is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (size_t i = 0; i < engine->dynamic.objects.count; i++) {
+        if (engine->dynamic.objects.data[i] == id) return true;
+    }
+    for (size_t i = 0; i < engine->dynamic.deleting_count; i++) {
+        if (engine->dynamic.deleting_ids[i] == id) return true;
+    }
+    return false;
+}
+
 int32_t eng_module_message_type(const eng_module_t *module, int32_t type)
 {
     return module != NULL && type >= 0 && (uint32_t)type < module->message_type_count

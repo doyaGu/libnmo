@@ -406,6 +406,7 @@ eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id);
 eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh);
 /* Look up a mesh copy without allocating one. */
 eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t mesh);
+bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* CKMesh::GetChannelByMaterial; -1 for none */
 int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material);
 /* CKMesh::AddChannel(material, FALSE): UVs of its own, every face; -1 out of memory */

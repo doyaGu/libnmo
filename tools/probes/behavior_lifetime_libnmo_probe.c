@@ -242,7 +242,7 @@ TEST(lifetime_audit, copied_pending_link_retrigger_matches_nemo2) {
   ASSERT_EQ(1u,copied->delayed_count);
   uint32_t delayed_index=copied->first_link+1;
   ASSERT_EQ(2,f.engine->links.data[delayed_index].delay);
-  ASSERT_TRUE(f.engine->links.data[delayed_index].in_delayed_list);
+  ASSERT_FALSE(f.engine->links.data[delayed_index].in_delayed_list);
   int32_t copied_input=f.engine->indexes.data[copied->first_input];
   int32_t copied_output=f.engine->indexes.data[copied->first_output];
   f.engine->ios.data[copied_input].active=true;

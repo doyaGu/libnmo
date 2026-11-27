@@ -13,6 +13,7 @@
 #include "object/builtin/nmo_dataarray_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterout_schemas.h"
 #include "object/nmo_object_edit.h"
@@ -272,6 +273,34 @@ TEST(engine_copy, copies_of_primary_copies_keep_shared_dependencies)
     ASSERT_EQ(texture, desc.texture);
     ASSERT_TRUE(nmo_engine_material(f.engine, second, &desc));
     ASSERT_EQ(texture, desc.texture);
+    fixture_end(&f);
+}
+
+TEST(engine_copy, copy_remaps_live_mesh_material_channels_when_requested)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Channel Material");
+    fixture_commit(&f, NULL);
+    nmo_mesh_state_t *state = NULL;
+    nmo_object_id_t mesh = eng_create_mesh(f.engine, "Mesh", 1, 0, &state);
+    ASSERT_TRUE(mesh != 0);
+    eng_mesh_copy_t *live = eng_mesh_copy(f.engine, mesh);
+    ASSERT_NOT_NULL(live);
+    ASSERT_EQ(0, eng_mesh_add_channel(live, material));
+
+    eng_dependencies_t dependencies = {0};
+    dependencies.classes[NMO_CID_MESH] = 1u;
+    nmo_object_id_t copy = 0;
+    ASSERT_EQ(NMO_OK, eng_copy_objects(f.engine, &mesh, 1, &dependencies, false, false, &copy));
+    nmo_engine_mesh_t copied_mesh;
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, copy, &copied_mesh));
+    ASSERT_EQ(1, copied_mesh.channel_count);
+    nmo_object_id_t copied_material = copied_mesh.channels[0].material;
+    ASSERT_TRUE(copied_material != 0 && copied_material != material);
+    ASSERT_EQ(NMO_CID_MATERIAL, nmo_engine_object_class(f.engine, copied_material));
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &copied_mesh));
+    ASSERT_EQ(material, copied_mesh.channels[0].material);
     fixture_end(&f);
 }
 
@@ -2066,6 +2095,7 @@ REGISTER_TEST(engine_copy, copies_take_scripts_children_and_the_original_state);
 REGISTER_TEST(engine_copy, copied_block_preserves_its_selected_function_and_notifies_attach);
 REGISTER_TEST(engine_copy, primary_document_copies_keep_runtime_state_and_leave_the_document_unchanged);
 REGISTER_TEST(engine_copy, copies_of_primary_copies_keep_shared_dependencies);
+REGISTER_TEST(engine_copy, copy_remaps_live_mesh_material_channels_when_requested);
 REGISTER_TEST(engine_copy, object_copy_joins_groups_and_delete_leaves_them);
 REGISTER_TEST(engine_copy, primary_object_copy_runs_inside_a_script);
 REGISTER_TEST(engine_copy, unique_name_copies_take_the_next_number);

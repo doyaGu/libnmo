@@ -772,23 +772,79 @@ bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *
     return true;
 }
 
+static void release_texture_data(eng_texture_t *texture)
+{
+    for (size_t f = 0; f < texture->files.count; f++) free(texture->files.data[f]);
+    for (size_t s = 0; s < texture->surfaces.count; s++) free(texture->surfaces.data[s].rgba);
+    for (size_t l = 0; l < texture->levels.count; l++) free(texture->levels.data[l].rgba);
+    free(texture->files.data);
+    free(texture->surfaces.data);
+    free(texture->levels.data);
+    eng_movie_close(texture->movie_reader);
+}
+
+static bool copy_texture_surface(eng_surface_t *dest, const eng_surface_t *source)
+{
+    *dest = (eng_surface_t){.width = source->width, .height = source->height};
+    if (source->rgba == NULL) return true;
+    if (source->width <= 0 || source->height <= 0 ||
+        (size_t)source->width > SIZE_MAX / 4u / (size_t)source->height) return false;
+    size_t bytes = (size_t)source->width * (size_t)source->height * 4u;
+    dest->rgba = malloc(bytes);
+    if (dest->rgba == NULL) return false;
+    memcpy(dest->rgba, source->rgba, bytes);
+    return true;
+}
+
+bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    const eng_texture_t *source = NULL;
+    for (size_t i = 0; i < engine->media.textures.count; i++) {
+        if (engine->media.textures.data[i].id == original) {
+            source = &engine->media.textures.data[i];
+            break;
+        }
+    }
+    if (source == NULL || source->movie) return true;
+    eng_texture_t staged = {
+        .id = copy, .slot_count = source->slot_count, .current_slot = source->current_slot,
+        .mipmap_level = source->mipmap_level, .transparent = source->transparent,
+        .transparent_color = source->transparent_color, .user_levels = source->user_levels,
+        .sprite = source->sprite,
+    };
+    for (size_t i = 0; i < source->files.count; i++) {
+        char **slot;
+        if (!ENG_VEC_PUSH(staged.files, slot)) goto fail;
+        const char *file = source->files.data[i];
+        if (file != NULL && (*slot = eng_text_printf("%s", file)) == NULL) goto fail;
+    }
+    for (size_t i = 0; i < source->surfaces.count; i++) {
+        eng_surface_t *slot;
+        if (!ENG_VEC_PUSH(staged.surfaces, slot) || !copy_texture_surface(slot, &source->surfaces.data[i])) {
+            goto fail;
+        }
+    }
+    for (size_t i = 0; i < source->levels.count; i++) {
+        eng_surface_t *slot;
+        if (!ENG_VEC_PUSH(staged.levels, slot) || !copy_texture_surface(slot, &source->levels.data[i])) {
+            goto fail;
+        }
+    }
+    eng_texture_t *dest = eng_texture(engine, copy);
+    if (dest == NULL) goto fail;
+    release_texture_data(dest);
+    *dest = staged;
+    eng_texture_changed(engine, copy);
+    return true;
+fail:
+    release_texture_data(&staged);
+    return false;
+}
+
 void eng_free_textures(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->media.textures.count; i++) {
-        eng_texture_t *texture = &engine->media.textures.data[i];
-        for (size_t f = 0; f < texture->files.count; f++) {
-            free(texture->files.data[f]);
-        }
-        free(texture->files.data);
-        for (size_t s = 0; s < texture->surfaces.count; s++) {
-            free(texture->surfaces.data[s].rgba);
-        }
-        free(texture->surfaces.data);
-        for (size_t l = 0; l < texture->levels.count; l++) {
-            free(texture->levels.data[l].rgba);
-        }
-        free(texture->levels.data);
-        eng_movie_close(texture->movie_reader);
+        release_texture_data(&engine->media.textures.data[i]);
     }
     free(engine->media.textures.data);
 }

@@ -197,6 +197,7 @@ static void eng_release_ic(eng_ic_t *ic)
         nmo_arena_destroy(attributes->arena);
     }
     if (ic->has_array) eng_array_release(&ic->array);
+    eng_grid_release_snapshot(ic->grid);
     free(ic->curve_points.ids);
 }
 
@@ -639,6 +640,13 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
     ic->id = id;
     ic->has_array = array != NULL && eng_array_clone(engine, &ic->array, array, false);
     if (array != NULL && !ic->has_array) return false;
+    if (class_id == NMO_CID_GRID) {
+        ic->grid = eng_grid_capture(engine, id);
+        if (ic->grid == NULL) {
+            eng_release_ic(ic);
+            return false;
+        }
+    }
     ic->has_matrix = has_matrix;
     ic->has_parent = has_matrix;
     if (has_matrix) {
@@ -669,6 +677,12 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
         ic->light = *light;
     }
     if (sprite != NULL) { ic->has_sprite3d = true; ic->sprite3d = *sprite; }
+    const eng_2d_t *entity_2d = eng_2d_entity(engine, id);
+    if (entity_2d != NULL) {
+        ic->has_entity_2d = true;
+        ic->entity_2d = *entity_2d;
+    }
+    ic->has_animation_step = eng_animation_current_step(engine, id, &ic->animation_step);
     ic->visibility = eng_object_visibility(engine, id);
     if (eng_curve_get_properties(engine,id,&ic->curve_properties)) ic->curve_mask = ENG_CURVE_PROPERTIES_ALL;
     if (ic->curve_mask != 0) {
@@ -739,6 +753,7 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
         }
     }
     eng_set_object_visibility(engine, id, ic->visibility);
+    if (ic->grid != NULL) eng_grid_restore(engine, id, ic->grid);
     int32_t entity_flags_index = ic->has_entity_flags ? eng_entity_index(engine,id) : -1;
     if (entity_flags_index >= 0) engine->entities.data[entity_flags_index].entity_flags = ic->entity_flags;
     if (ic->has_parent) {
@@ -771,6 +786,20 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
     }
     eng_sprite3d_t *sprite = ic->has_sprite3d ? eng_sprite3d(engine,id) : NULL;
     if (sprite != NULL) *sprite = ic->sprite3d;
+    if (ic->has_entity_2d) {
+        eng_2d_t *entity_2d = eng_2d_entity(engine, id);
+        if (entity_2d != NULL) {
+            nmo_object_id_t old_parent = entity_2d->parent;
+            *entity_2d = ic->entity_2d;
+            entity_2d->id = id;
+            nmo_object_id_t parent = eng_find_object(engine, entity_2d->parent) != NULL
+                ? entity_2d->parent : 0;
+            entity_2d->parent = old_parent;
+            if (eng_find_object(engine, entity_2d->material) == NULL) entity_2d->material = 0;
+            eng_2d_set_parent(engine, id, parent);
+        }
+    }
+    if (ic->has_animation_step) eng_animation_set_current_step(engine, id, ic->animation_step);
     eng_curve_properties_t curve;
     if (ic->has_curve_points) eng_curve_set_points(engine,id,&ic->curve_points);
     if (ic->curve_mask != 0 && eng_curve_get_properties(engine,id,&curve)) {

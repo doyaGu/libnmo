@@ -35,6 +35,13 @@ typedef struct eng_grids {
     nmo_object_id_t synced;     /* the next engine ID when the objects were last read */
 } eng_grids_t;
 
+typedef struct eng_grid_snapshot eng_grid_snapshot_t;
+
+eng_grid_snapshot_t *eng_grid_capture(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_grid_release_snapshot(eng_grid_snapshot_t *snapshot);
+void eng_grid_restore(nmo_engine_t *engine, nmo_object_id_t id, const eng_grid_snapshot_t *snapshot);
+bool eng_grid_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
+
 #define ENG_DEFAULT_LAYER_NAME "- default -"
 
 void eng_grids_init(nmo_engine_t *engine);

@@ -17,6 +17,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../../core/allocator_util.h"
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -61,7 +62,7 @@ void eng_free_grids(nmo_engine_t *engine)
     }
     free(engine->grids.grids.data);
     for (size_t i = 0; i < engine->grids.layers.count; i++) {
-        free(engine->grids.layers.data[i].squares);
+        nmo_free(nmo_engine_get_allocator(engine), engine->grids.layers.data[i].squares);
     }
     free(engine->grids.layers.data);
     memset(&engine->grids, 0, sizeof(engine->grids));
@@ -178,7 +179,8 @@ static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
     layer->grid = eng_object_ref(engine, id, &state->grid);
     int32_t count = state->square_data != NULL ? (int32_t)(state->square_data_size / 4u) : 0;
     if (count > 0) {
-        layer->squares = (int32_t *)malloc((size_t)count * sizeof(int32_t));
+        layer->squares = nmo_alloc(nmo_engine_get_allocator(engine),
+                                   (size_t)count * sizeof(*layer->squares), _Alignof(int32_t));
         if (layer->squares != NULL) {
             memcpy(layer->squares, state->square_data, (size_t)count * sizeof(int32_t));
             layer->count = count;
@@ -212,13 +214,13 @@ static void add_grid(nmo_engine_t *engine, nmo_object_id_t id)
 
 /* FitSquareArrayForLoad: a layer of a grid with a size has a square for each, the saved ones
    first and the rest 0 */
-static void fit_layer(eng_layer_t *layer, const eng_grid_t *grid)
+static void fit_layer(nmo_allocator_t *allocator, eng_layer_t *layer, const eng_grid_t *grid)
 {
     int64_t count = (int64_t)grid->width * grid->length;
     if (grid->width <= 0 || grid->length <= 0 || count > INT32_MAX || count == layer->count) {
         return;
     }
-    int32_t *squares = (int32_t *)calloc((size_t)count, sizeof(int32_t));
+    int32_t *squares = nmo_alloc_zeroed_array(allocator, (size_t)count, sizeof(*squares), _Alignof(int32_t));
     if (squares == NULL) {
         return;
     }
@@ -226,7 +228,7 @@ static void fit_layer(eng_layer_t *layer, const eng_grid_t *grid)
     if (kept > 0) {
         memcpy(squares, layer->squares, (size_t)kept * sizeof(int32_t));
     }
-    free(layer->squares);
+    nmo_free(allocator, layer->squares);
     layer->squares = squares;
     layer->count = (int32_t)count;
 }
@@ -259,7 +261,7 @@ static void grids_sync(nmo_engine_t *engine)
         eng_layer_t *layer = &engine->grids.layers.data[i];
         const eng_grid_t *grid = layer->grid != 0 ? grid_of(engine, layer->grid) : NULL;
         if (grid != NULL) {
-            fit_layer(layer, grid);
+            fit_layer(nmo_engine_get_allocator(engine), layer, grid);
         }
     }
 }
@@ -280,6 +282,136 @@ eng_grid_t *eng_grid(nmo_engine_t *engine, nmo_object_id_t id)
 {
     grids_sync(engine);
     return id != 0 ? grid_of(engine, id) : NULL;
+}
+
+struct eng_grid_snapshot {
+    nmo_arena_t *arena;
+    int32_t width, length, priority;
+    size_t count;
+    eng_layer_t *layers;
+};
+
+eng_grid_snapshot_t *eng_grid_capture(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const eng_grid_t *grid = eng_grid(engine, id);
+    if (grid == NULL) return NULL;
+    nmo_arena_t *arena = nmo_arena_create(nmo_engine_get_allocator(engine), 1024u);
+    if (arena == NULL) return NULL;
+    eng_grid_snapshot_t *snapshot = nmo_arena_alloc(arena, sizeof(*snapshot), _Alignof(eng_grid_snapshot_t));
+    if (snapshot == NULL) goto fail;
+    *snapshot = (eng_grid_snapshot_t){
+        .arena = arena, .width = grid->width, .length = grid->length, .priority = grid->priority,
+    };
+    if (grid->layers.count == 0) return snapshot;
+    if (grid->layers.count > SIZE_MAX / sizeof(*snapshot->layers)) goto fail;
+    snapshot->layers = nmo_arena_alloc(arena, grid->layers.count * sizeof(*snapshot->layers),
+                                       _Alignof(eng_layer_t));
+    if (snapshot->layers == NULL) goto fail;
+    for (size_t i = 0; i < grid->layers.count; i++) {
+        const eng_layer_t *layer = layer_of(engine, grid->layers.data[i]);
+        if (layer == NULL || eng_find_object(engine, layer->id) == NULL) continue;
+        eng_layer_t *saved = &snapshot->layers[snapshot->count++];
+        *saved = *layer;
+        if (layer->count > 0) {
+            size_t bytes = (size_t)layer->count * sizeof(*layer->squares);
+            saved->squares = nmo_arena_alloc(arena, bytes, _Alignof(int32_t));
+            if (saved->squares == NULL) goto fail;
+            memcpy(saved->squares, layer->squares, bytes);
+        }
+    }
+    return snapshot;
+fail:
+    nmo_arena_destroy(arena);
+    return NULL;
+}
+
+void eng_grid_release_snapshot(eng_grid_snapshot_t *snapshot)
+{
+    if (snapshot != NULL) nmo_arena_destroy(snapshot->arena);
+}
+
+static void install_layer_squares(nmo_allocator_t *allocator, eng_layer_t *dest,
+                                  const eng_layer_t *source, int32_t *replacement)
+{
+    if (dest->count != source->count) {
+        nmo_free(allocator, dest->squares);
+        dest->squares = replacement;
+        dest->count = source->count;
+    } else {
+        nmo_free(allocator, replacement);
+    }
+    if (source->count > 0) {
+        memcpy(dest->squares, source->squares, (size_t)source->count * sizeof(*dest->squares));
+    }
+    dest->type = source->type;
+}
+
+static eng_layer_t *layer_to_restore(nmo_engine_t *engine, nmo_object_id_t grid, nmo_object_id_t id)
+{
+    eng_layer_t *layer = layer_of(engine, id);
+    return layer != NULL && layer->grid == grid && eng_find_object(engine, id) != NULL ? layer : NULL;
+}
+
+void eng_grid_restore(nmo_engine_t *engine, nmo_object_id_t id, const eng_grid_snapshot_t *snapshot)
+{
+    eng_grid_t *grid = eng_grid(engine, id);
+    if (grid == NULL || snapshot == NULL) return;
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    int32_t **replacements = NULL;
+    /* Allocate all resized layers before changing any live values. */
+    for (size_t i = 0; i < snapshot->count; i++) {
+        const eng_layer_t *saved = &snapshot->layers[i];
+        eng_layer_t *layer = layer_to_restore(engine, id, saved->id);
+        if (layer == NULL || layer->count == saved->count || saved->count == 0) continue;
+        if (replacements == NULL) {
+            replacements = nmo_alloc_zeroed_array(allocator, snapshot->count, sizeof(*replacements),
+                                                   _Alignof(int32_t *));
+            if (replacements == NULL) return;
+        }
+        replacements[i] = nmo_alloc(allocator, (size_t)saved->count * sizeof(int32_t), _Alignof(int32_t));
+        if (replacements[i] == NULL) {
+            for (size_t j = 0; j < i; j++) nmo_free(allocator, replacements[j]);
+            nmo_free(allocator, replacements);
+            return;
+        }
+    }
+    for (size_t i = 0; i < snapshot->count; i++) {
+        const eng_layer_t *saved = &snapshot->layers[i];
+        eng_layer_t *layer = layer_to_restore(engine, id, saved->id);
+        if (layer != NULL) {
+            int32_t *replacement = replacements != NULL ? replacements[i] : NULL;
+            install_layer_squares(allocator, layer, saved, replacement);
+        }
+    }
+    nmo_free(allocator, replacements);
+    grid->width = snapshot->width;
+    grid->length = snapshot->length;
+    grid->priority = snapshot->priority;
+}
+
+bool eng_grid_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    grids_sync(engine);
+    const eng_grid_t *source_grid = grid_of(engine, original);
+    if (source_grid != NULL) {
+        eng_grid_t *copy_grid = grid_of(engine, copy);
+        if (copy_grid == NULL) return false;
+        copy_grid->width = source_grid->width;
+        copy_grid->length = source_grid->length;
+        copy_grid->priority = source_grid->priority;
+    }
+    const eng_layer_t *source_layer = layer_of(engine, original);
+    if (source_layer == NULL) return true;
+    eng_layer_t *copy_layer = layer_of(engine, copy);
+    if (copy_layer == NULL) return false;
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    int32_t *replacement = NULL;
+    if (copy_layer->count != source_layer->count && source_layer->count > 0) {
+        replacement = nmo_alloc(allocator, (size_t)source_layer->count * sizeof(int32_t), _Alignof(int32_t));
+        if (replacement == NULL) return false;
+    }
+    install_layer_squares(allocator, copy_layer, source_layer, replacement);
+    return true;
 }
 
 bool eng_grid_active(nmo_engine_t *engine, const eng_grid_t *grid)

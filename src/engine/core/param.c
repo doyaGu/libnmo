@@ -342,8 +342,8 @@ extern void nmo_kernel_probe_copy(nmo_engine_t *, const eng_param_t *, const eng
 extern void nmo_kernel_probe_active_copy(void);
 #endif
 
-static nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
-                                         eng_param_t *source, bool update_source)
+nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest,
+                                  eng_param_t *source, bool update_source)
 {
     if (dest == NULL || source == NULL || dest->kind == ENG_PARAM_INPUT || dest->myself) {
 #ifdef NMO_KERNEL_PROBE_COPIES

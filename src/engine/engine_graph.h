@@ -229,6 +229,8 @@ bool eng_types_compatible(nmo_engine_t *engine, const eng_param_t *a, const eng_
 /* CKParameter::CopyValue: `dest` takes `source`'s value when the types are compatible. */
 nmo_status_t eng_param_copy(nmo_engine_t *engine, eng_param_t *dest, eng_param_t *source,
                             bool update_source);
+nmo_status_t eng_param_copy_value(nmo_engine_t *engine, eng_param_t *dest, eng_param_t *source,
+                                  bool update_source);
 /* Run operation `op` (CKParameterOperation::DoOperation). */
 nmo_status_t eng_operation_run(nmo_engine_t *engine, eng_operation_t *op);
 

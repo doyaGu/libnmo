@@ -607,7 +607,15 @@ void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id)
 void eng_add_to_level_scene(nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (id != 0 && !eng_scene_contains(&engine->level_scene, id)) {
-        eng_map_put(&engine->level_scene.objects, id, 1);
+        if (!engine->has_level_scene) {
+            eng_map_put(&engine->level_scene.objects, id, 1);
+            return;
+        }
+        uint32_t flags = 0;
+        if (!eng_saved_activity(engine, id, &flags)) {
+            flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+        }
+        eng_scene_insert(&engine->level_scene, id, flags);
     }
 }
 
@@ -703,7 +711,11 @@ static nmo_status_t eng_delete_dynamic_objects(nmo_engine_t *engine)
     size_t capacity = engine->dynamic.objects.capacity;
     engine->dynamic.objects.data = NULL;
     engine->dynamic.objects.count = engine->dynamic.objects.capacity = 0;
+    engine->dynamic.deleting_ids = ids;
+    engine->dynamic.deleting_count = count;
     if (count != 0) status = eng_destroy_objects(engine, ids, (int32_t)count, NULL);
+    engine->dynamic.deleting_ids = NULL;
+    engine->dynamic.deleting_count = 0;
     if (status != NMO_OK) {
         engine->dynamic.objects.data = ids;
         engine->dynamic.objects.count = count;

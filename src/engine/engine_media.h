@@ -160,6 +160,7 @@ bool eng_movie_frame(eng_movie_t *movie, int32_t frame, const uint8_t **out_rgba
 /* CKTexture::LoadImage: slot `slot` shows file `name` from now on; false when it cannot be read. */
 bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *name, int32_t slot);
 void eng_free_textures(nmo_engine_t *engine);
+bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* CKBitmapData::LockSurfacePtr: slot `slot`'s image (-1 the current one) to write, read
    from the file the first time; NULL when there is none (no image, a movie). Blocks call
    eng_texture_changed once they wrote it. */
