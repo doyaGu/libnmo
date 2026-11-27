@@ -399,10 +399,16 @@ static int bb_object_load(blk_t *b)
             return NMO_ENGINE_BR_GENERICERROR;
         }
         nmo_object_id_t master = 0;
+        size_t kept = 0;
         for (int32_t i = 0; i < count; i++) {
             nmo_object_id_t id = nmo_engine_loaded_object(engine, file, i);
-            ids[i] = (uint32_t)id;
             uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, id);
+            /* CKFile::FinishLoading reports behavioral objects and animations.
+               The loaded graph still owns its scripts, links and parameters. */
+            if (!eng_is_child_class(engine, class_id, NMO_CID_BEOBJECT) &&
+                !eng_is_child_class(engine, class_id, NMO_CID_OBJECTANIMATION) &&
+                !eng_is_child_class(engine, class_id, NMO_CID_ANIMATION)) continue;
+            ids[kept++] = id;
             if (class_id != filter &&
                 !nmo_type_registry_is_class_derived_from(engine->types, class_id, filter)) {
                 continue;
@@ -416,8 +422,8 @@ static int bb_object_load(blk_t *b)
                 master = id;
             }
         }
-        if (count > 0) {
-            nmo_engine_block_set_output_value(b, 0, ids, (size_t)count * sizeof(uint32_t));
+        if (kept > 0) {
+            nmo_engine_block_set_output_value(b, 0, ids, kept * sizeof(*ids));
         } else {
             eng_param_clear(engine, block_output(b, 0));
         }

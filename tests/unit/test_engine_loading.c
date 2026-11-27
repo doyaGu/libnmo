@@ -262,7 +262,11 @@ TEST(engine_loading, object_load_reset_clears_and_publishes_the_loaded_collectio
     const void *data = NULL;
     size_t before = 0, forwarded = 0;
     ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, output, &data, &before, NULL));
-    ASSERT_TRUE(before > 0);
+    ASSERT_EQ(sizeof(nmo_object_id_t), before);
+    nmo_object_id_t loaded = 0;
+    memcpy(&loaded, data, sizeof(loaded));
+    ASSERT_STR_EQ("Loaded", nmo_engine_object_name(f.engine, loaded));
+    ASSERT_TRUE(script_named(&f, "Loaded Script") != 0);
     ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, copy, &data, &forwarded, NULL));
     ASSERT_EQ(before, forwarded);
 
