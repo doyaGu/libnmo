@@ -442,10 +442,10 @@ TEST(engine_tt, system_values_come_from_the_host)
     ASSERT_EQ(1u, runs(&f, not_found));
     ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, BLOCK_POUT(&f, directory, 0), &text, NULL, NULL));
     ASSERT_STR_EQ("C:\\Game\\Bin", (const char *)text);
-    /* The original renames the first path that is not the old one */
+    /* NeMo2 renames the first path matching the old path. */
     ASSERT_EQ(1u, runs(&f, replaced));
-    ASSERT_STR_EQ("C:\\Game\\Sounds\\", nmo_engine_path(f.engine, NMO_ENGINE_PATH_SOUND, 0));
-    ASSERT_STR_EQ("C:\\Game\\Sounds_low\\", nmo_engine_path(f.engine, NMO_ENGINE_PATH_SOUND, 1));
+    ASSERT_STR_EQ("C:\\Game\\Sounds_low\\", nmo_engine_path(f.engine, NMO_ENGINE_PATH_SOUND, 0));
+    ASSERT_STR_EQ("C:\\Game\\Music\\", nmo_engine_path(f.engine, NMO_ENGINE_PATH_SOUND, 1));
     ASSERT_NULL(nmo_engine_path(f.engine, NMO_ENGINE_PATH_SOUND, 2));
     ASSERT_EQ(1u, runs(&f, failed));
     fixture_end(&f);
