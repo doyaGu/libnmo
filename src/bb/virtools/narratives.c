@@ -115,14 +115,17 @@ static int bb_texture_load(blk_t *b)
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
     if (!IN_ACTIVE(b, 0)) {
-        return NMO_ENGINE_BR_OK;
+        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
     }
     IN_OFF(b, 0);
     size_t size = 0;
     const char *name = (const char *)nmo_engine_block_input_data(b, 0, &size);
+    if (name == NULL || size <= 1 || memchr(name, '\0', size) == NULL || name[0] == '\0') {
+        OUT_ON(b, 1);
+        return NMO_ENGINE_BR_OK;
+    }
     int32_t slot = get_in_int(b, 1, 0);
-    bool loaded = name != NULL && size > 1 && memchr(name, '\0', size) != NULL && name[0] != '\0' &&
-                  slot >= 0 && !texture->movie && eng_texture_load(b->engine, texture, name, slot);
+    bool loaded = slot >= 0 && !texture->movie && eng_texture_load(b->engine, texture, name, slot);
     if (!loaded) {
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;

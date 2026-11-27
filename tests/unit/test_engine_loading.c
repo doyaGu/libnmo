@@ -4,17 +4,21 @@
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/nmo_ref.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_serialize_context.h"
 #include "type/nmo_object_guids.h"
+#include "type/nmo_operations.h"
+#include "type/nmo_type_guids.h"
 #include "../../src/engine/engine_internal.h"
 
 #include <stdio.h>
 
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define GUID_OBJECT_LOAD NMO_GUID(0x7bd977d7, 0x26396c0c)
+#define GUID_TEXTURE_LOAD NMO_GUID(0x00e85ab1, 0x312a731c)
 #define GUID_OBJECT_CREATE NMO_GUID(0x271538e6, 0x2fae49ac)
 #define GUID_ADD_TO_GROUP NMO_GUID(0x00024125, 0x785420ab)
 #define GUID_FILL_GROUP_BY_CLASS NMO_GUID(0x4445257b, 0x70016c57)
@@ -1141,7 +1145,54 @@ TEST(engine_loading, objects_created_after_a_load_get_later_ids)
     fixture_end(&f);
 }
 
+static void count_slot_reads(const nmo_engine_event_t *event, void *user)
+{
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION) {
+        ++*(size_t *)user;
+    }
+}
+
+TEST(engine_loading, texture_load_without_input_stays_active_and_empty_name_skips_slot)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t texture = fixture_create(&f, NMO_CID_TEXTURE, "Texture");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t load = fixture_block(&f, GUID_TEXTURE_LOAD, "Load");
+    nmo_object_id_t failed = fixture_block(&f, GUID_NOP, "Failed");
+    fixture_input_int(&f, fixture_target(&f, load), (int32_t)texture);
+    fixture_input_value(&f, BLOCK_PIN(&f, load, 0), "", 1);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, load, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, load, 1), BLOCK_IN(&f, failed, 0), 0);
+    nmo_object_id_t operand = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Slot Operand", &operand));
+    nmo_object_id_t operation = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD,
+                                                    operand, operand, 0, &operation));
+    const nmo_parameteroperation_state_t *state = fixture_state(&f, operation);
+    ASSERT_NOT_NULL(state);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(state),
+                                                        BLOCK_PIN(&f, load, 1)));
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    int32_t node = eng_map_get(&f.engine->node_map, load);
+    ASSERT_TRUE(node >= 0);
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, eng_execute_behavior(f.engine, node));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, load, 1)));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    size_t slot_reads = 0;
+    nmo_engine_set_trace(f.engine, count_slot_reads, &slot_reads);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, failed));
+    ASSERT_EQ(0u, slot_reads);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_loading, texture_load_without_input_stays_active_and_empty_name_skips_slot);
 REGISTER_TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_initial_value);
 REGISTER_TEST(engine_loading, custom_initial_values_remap_legacy_markers_and_keep_unmarked_data);
 REGISTER_TEST(engine_loading, old_file_attributes_register_types_and_use_saved_parameters);
