@@ -457,8 +457,11 @@ nmo_status_t nmo_engine_array_set_column_name(nmo_engine_t *engine, nmo_object_i
     if (column < 0 || (uint32_t)column >= array->column_count) {
         return NMO_ERR_OUT_OF_BOUNDS;
     }
-    char *copy = NULL;
-    if (name != NULL && (copy = eng_strdup(name)) == NULL) {
+    if (name == NULL) {
+        return NMO_OK;
+    }
+    char *copy = eng_strdup(name);
+    if (copy == NULL) {
         return NMO_ERR_NOMEM;
     }
     free(array->columns[column].name);
@@ -476,6 +479,20 @@ int32_t nmo_engine_array_key_column(const nmo_engine_t *engine, nmo_object_id_t 
 {
     const eng_array_t *array = eng_find_array(engine, array_id);
     return array != NULL ? array->key_column : -1;
+}
+
+nmo_status_t nmo_engine_array_set_key_column(nmo_engine_t *engine, nmo_object_id_t array_id,
+                                             int32_t column)
+{
+    eng_array_t *array = eng_find_array(engine, array_id);
+    if (array == NULL) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    if (column < -1 || (column >= 0 && (uint32_t)column >= array->column_count)) {
+        return NMO_ERR_OUT_OF_BOUNDS;
+    }
+    array->key_column = column;
+    return NMO_OK;
 }
 
 int32_t nmo_engine_array_column_type(const nmo_engine_t *engine, nmo_object_id_t array_id,
@@ -531,8 +548,9 @@ nmo_object_id_t nmo_engine_array_cell_parameter(const nmo_engine_t *engine, nmo_
     return cell != NULL && eng_live_value_parameter(engine, cell->parameter) != NULL ? cell->parameter : 0;
 }
 
-nmo_status_t nmo_engine_array_set_cell(nmo_engine_t *engine, nmo_object_id_t array_id,
-                                       int32_t row, int32_t column, const nmo_engine_cell_t *value)
+nmo_status_t eng_array_store_cell(nmo_engine_t *engine, nmo_object_id_t array_id,
+                                  int32_t row, int32_t column, const nmo_engine_cell_t *value,
+                                  bool invalidate_sort)
 {
     if (value == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -542,7 +560,7 @@ nmo_status_t nmo_engine_array_set_cell(nmo_engine_t *engine, nmo_object_id_t arr
     if (cell == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    if (array->sorted && array->sort_column == column) {
+    if (invalidate_sort && array->sorted && array->sort_column == column) {
         eng_find_array(engine, array_id)->sorted = false; /* SetElementValue */
     }
     switch (array->columns[column].type) {
@@ -579,6 +597,12 @@ nmo_status_t nmo_engine_array_set_cell(nmo_engine_t *engine, nmo_object_id_t arr
         cell->value = value->value;
         return NMO_OK;
     }
+}
+
+nmo_status_t nmo_engine_array_set_cell(nmo_engine_t *engine, nmo_object_id_t array_id,
+                                       int32_t row, int32_t column, const nmo_engine_cell_t *value)
+{
+    return eng_array_store_cell(engine, array_id, row, column, value, true);
 }
 
 nmo_status_t nmo_engine_array_insert_row(nmo_engine_t *engine, nmo_object_id_t array_id,

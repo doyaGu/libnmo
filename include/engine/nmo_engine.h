@@ -610,6 +610,9 @@ NMO_API int32_t nmo_engine_array_column_count(const nmo_engine_t *engine,
                                               nmo_object_id_t array_id);
 /** The column holding the array's keys, or -1. */
 NMO_API int32_t nmo_engine_array_key_column(const nmo_engine_t *engine, nmo_object_id_t array_id);
+/** Select a key column, or clear the key with -1. An invalid column leaves the key unchanged. */
+NMO_API nmo_status_t nmo_engine_array_set_key_column(nmo_engine_t *engine, nmo_object_id_t array_id,
+                                                    int32_t column);
 /** CK_ARRAYTYPE of a column; 0 when there is none. */
 /** The column's name; NULL for none (or no such column). */
 NMO_API const char *nmo_engine_array_column_name(const nmo_engine_t *engine,

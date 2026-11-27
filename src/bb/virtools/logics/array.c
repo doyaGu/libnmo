@@ -84,48 +84,51 @@ static void array_write_outputs(blk_t *b, nmo_object_id_t array, int32_t row, in
 static void array_read_inputs(blk_t *b, nmo_object_id_t array, int32_t row, int first)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
-    int32_t columns = nmo_engine_array_column_count(engine, array);
-    for (int32_t c = 0; c < columns; c++) {
-        nmo_guid_t in = nmo_engine_block_input_parameter_type(b, first + c);
-        size_t size = 0;
-        const void *data = nmo_engine_block_input_data(b, first + c, &size);
-        if (nmo_guid_is_null(in) || data == NULL) {
+    const eng_array_t *table = eng_find_array(engine, array);
+    if (table == NULL || row < 0 || (size_t)row >= table->row_count) {
+        return;
+    }
+    for (uint32_t c = 0; c < table->column_count; c++) {
+        int pos = first + (int)c;
+        const eng_column_t *column = &table->columns[c];
+        nmo_guid_t expected;
+        switch (column->type) {
+        case CKARRAYTYPE_INT: expected = CKPGUID_INT; break;
+        case CKARRAYTYPE_FLOAT: expected = CKPGUID_FLOAT; break;
+        case CKARRAYTYPE_STRING: expected = CKPGUID_STRING; break;
+        case CKARRAYTYPE_OBJECT: expected = CKPGUID_BEOBJECT; break;
+        case CKARRAYTYPE_PARAMETER: expected = column->param_type; break;
+        default: continue;
+        }
+        if (!nmo_guid_equals(nmo_engine_block_input_parameter_type(b, pos), expected)) {
             continue;
         }
-        nmo_engine_cell_t cell = {.type = nmo_engine_array_column_type(engine, array, c)};
-        switch (cell.type) {
-        case CKARRAYTYPE_INT:
-        case CKARRAYTYPE_FLOAT:
-        case CKARRAYTYPE_OBJECT: {
-            nmo_guid_t expected = cell.type == CKARRAYTYPE_INT     ? CKPGUID_INT
-                                  : cell.type == CKARRAYTYPE_FLOAT ? CKPGUID_FLOAT
-                                                                   : CKPGUID_BEOBJECT;
-            if (!nmo_guid_equals(in, expected)) {
-                continue;
-            }
-            memcpy(&cell.value, data, size < sizeof(cell.value) ? size : sizeof(cell.value));
-            break;
-        }
-        case CKARRAYTYPE_STRING:
-            if (!nmo_guid_equals(in, CKPGUID_STRING)) {
-                continue;
-            }
-            cell.text = input_string(b, first + c);
-            break;
-        case CKARRAYTYPE_PARAMETER: {
-            nmo_engine_cell_t current;
-            if (nmo_engine_array_get_cell(engine, array, row, c, &current) != NMO_OK ||
-                !nmo_guid_equals(in, current.parameter_type)) {
-                continue;
-            }
-            cell.data = data;
-            cell.size = size;
-            break;
-        }
-        default:
+        eng_param_t *source = input_source(b, pos, false);
+        if (source == NULL) {
             continue;
         }
-        nmo_engine_array_set_cell(engine, array, row, c, &cell);
+        nmo_engine_cell_t cell = {.type = column->type};
+        if (column->type == CKARRAYTYPE_PARAMETER) {
+            nmo_object_id_t id = nmo_engine_array_cell_parameter(engine, array, row, (int32_t)c);
+            eng_param_t *dest = eng_live_value_parameter(engine, id);
+            if (dest != NULL) {
+                eng_param_copy(engine, dest, source, true);
+                continue;
+            }
+        }
+        eng_param_update(engine, source);
+        if (column->type == CKARRAYTYPE_STRING) {
+            if (source->data != NULL && memchr(source->data, 0, source->size) != NULL) {
+                cell.text = (const char *)source->data;
+            }
+        } else if (column->type == CKARRAYTYPE_PARAMETER) {
+            cell.data = source->data;
+            cell.size = source->size;
+        } else if (source->data != NULL) {
+            memcpy(&cell.value, source->data,
+                   source->size < sizeof(cell.value) ? source->size : sizeof(cell.value));
+        }
+        eng_array_store_cell(engine, array, row, (int32_t)c, &cell, false);
     }
 }
 
@@ -234,90 +237,72 @@ static int bb_get_cell(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* A parameter value as text (GetStringValue), for the types a string column takes. */
-static char *value_text(blk_t *b, nmo_guid_t type, const void *data, size_t size)
+/* CKDataArray::SetElementValueFromParameter validates the cell before demand. */
+static bool set_cell_from_parameter(blk_t *b, nmo_object_id_t array,
+                                    int32_t row, int32_t column, eng_param_t *source)
 {
-    if (type_derives(b, type, CKPGUID_STRING)) {
-        if (memchr(data, '\0', size) == NULL) {
-            return NULL;
+    nmo_engine_t *engine = b->engine;
+    nmo_engine_cell_t current;
+    if (source == NULL || nmo_engine_array_get_cell(engine, array, row, column, &current) != NMO_OK) {
+        return false;
+    }
+
+    eng_array_t *table = eng_find_array(engine, array);
+    if (table->sorted && table->sort_column == column) {
+        table->sorted = false;
+    }
+    nmo_engine_cell_t cell = {.type = current.type};
+    switch (current.type) {
+    case CKARRAYTYPE_STRING: {
+        /* The size query uses the stored value, and the subsequent read requests an update. */
+        char *text = eng_param_text(engine, source);
+        if (text != NULL) {
+            free(text);
+            eng_param_update(engine, source);
+            text = eng_param_text(engine, source);
         }
-        size_t length = strlen((const char *)data);
-        char *copy = (char *)malloc(length + 1u);
-        if (copy != NULL) {
-            memcpy(copy, data, length + 1u);
+        cell.text = text;
+        nmo_engine_array_set_cell(engine, array, row, column, &cell);
+        free(text);
+        break;
+    }
+    case CKARRAYTYPE_PARAMETER: {
+        nmo_object_id_t id = nmo_engine_array_cell_parameter(engine, array, row, column);
+        eng_param_t *dest = eng_live_value_parameter(engine, id);
+        if (dest != NULL) {
+            eng_param_copy(engine, dest, source, true);
+        } else if (type_derives(b, source->type, current.parameter_type) ||
+                   type_derives(b, current.parameter_type, source->type)) {
+            eng_param_update(engine, source);
+            cell.data = source->data;
+            cell.size = source->size;
+            nmo_engine_array_set_cell(engine, array, row, column, &cell);
         }
-        return copy;
+        break;
     }
-    if (size < 4) {
-        return NULL;
-    }
-    int32_t i = 0;
-    float f = 0.0f;
-    memcpy(&i, data, sizeof(i));
-    memcpy(&f, data, sizeof(f));
-    if (nmo_guid_equals(type, CKPGUID_BOOL)) {
-        const char *boolean = i != 0 ? "TRUE" : "FALSE";
-        size_t length = strlen(boolean) + 1u;
-        char *text = malloc(length);
-        if (text != NULL) memcpy(text, boolean, length);
-        return text;
-    }
-    bool is_float = type_derives(b, type, CKPGUID_FLOAT);
-    if (!is_float && !type_derives(b, type, CKPGUID_INT)) {
-        return NULL;
-    }
-    int length = is_float ? snprintf(NULL, 0, "%g", f) : snprintf(NULL, 0, "%d", i);
-    char *text = length >= 0 ? (char *)malloc((size_t)length + 1u) : NULL;
-    if (text != NULL) {
-        if (is_float) {
-            snprintf(text, (size_t)length + 1u, "%g", f);
-        } else {
-            snprintf(text, (size_t)length + 1u, "%d", i);
+    default:
+        eng_param_update(engine, source);
+        if (source->data != NULL) {
+            memcpy(&cell.value, source->data,
+                   source->size < sizeof(cell.value) ? source->size : sizeof(cell.value));
+            nmo_engine_array_set_cell(engine, array, row, column, &cell);
         }
+        break;
     }
-    return text;
+    return true;
 }
 
-/* Set Cell (ArraySetElement, CKDataArray::SetElementValueFromParameter) */
 static int bb_set_cell(blk_t *b)
 {
     nmo_object_id_t array = array_target(b);
     if (array == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
-    int32_t row = get_in_int(b, 0, 0), column = get_in_int(b, 1, 0);
-    size_t size = 0;
-    const void *data = nmo_engine_block_input_data(b, 2, &size);
-    nmo_engine_cell_t current;
+    int32_t row = get_in_int(b, 0, 0);
+    int32_t column = get_in_int(b, 1, 0);
+    bool found = set_cell_from_parameter(b, array, row, column, input_source(b, 2, false));
     IN_OFF(b, 0);
-    if (data == NULL || nmo_engine_array_get_cell(engine, array, row, column, &current) != NMO_OK) {
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OK;
-    }
-    nmo_engine_cell_t cell = {.type = current.type};
-    char *text = NULL;
-    switch (current.type) {
-    case CKARRAYTYPE_STRING:
-        text = value_text(b, nmo_engine_block_input_parameter_type(b, 2), data, size);
-        cell.text = text;
-        nmo_engine_array_set_cell(engine, array, row, column, &cell);
-        free(text);
-        break;
-    case CKARRAYTYPE_PARAMETER:
-        if (type_derives(b, nmo_engine_block_input_parameter_type(b, 2), current.parameter_type) ||
-            type_derives(b, current.parameter_type, nmo_engine_block_input_parameter_type(b, 2))) {
-            cell.data = data;
-            cell.size = size;
-            nmo_engine_array_set_cell(engine, array, row, column, &cell);
-        }
-        break;
-    default:
-        memcpy(&cell.value, data, size < sizeof(cell.value) ? size : sizeof(cell.value));
-        nmo_engine_array_set_cell(engine, array, row, column, &cell);
-        break;
-    }
-    OUT_ON(b, 0);
+    OUT_ON(b, found ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -662,19 +647,14 @@ static int bb_change_value_if(blk_t *b)
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     int32_t column = get_in_int(b, 0, 0);
     int32_t op = get_in_int(b, 1, 1); /* CKEQUAL */
-    nmo_engine_cell_t key, value;
+    nmo_engine_cell_t key;
     array_input_key(b, array, column, 2, &key);
-    bool has_value = nmo_engine_block_input_parameter_count(b) > 3;
-    if (has_value) {
-        array_input_key(b, array, column, 3, &value);
-    }
+    eng_param_t *source = input_source(b, 3, false);
     int32_t count = 0;
     for (int32_t i = 0; i != -1;) {
         i = nmo_engine_array_find_row_op(engine, array, column, op, &key, i);
         if (i != -1) {
-            if (has_value) {
-                nmo_engine_array_set_cell(engine, array, i, column, &value);
-            }
+            set_cell_from_parameter(b, array, i, column, source);
             i++;
             count++;
         }
@@ -871,9 +851,10 @@ static int bb_column_transform(blk_t *b)
         return NMO_ENGINE_BR_OWNERERROR;
     }
     int32_t column = get_in_int(b, 0, 0);
+    int32_t operation = get_in_int(b, 1, 1);
     nmo_engine_cell_t value;
     array_input_key(b, array, column, 2, &value);
-    eng_array_column_transform(b->engine, array, column, get_in_int(b, 1, 1), value.value);
+    eng_array_column_transform(b->engine, array, column, operation, value.value);
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;

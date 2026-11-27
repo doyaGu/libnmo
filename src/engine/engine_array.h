@@ -56,6 +56,10 @@ nmo_status_t eng_load_arrays(nmo_engine_t *engine, const eng_range_t *range);
 void eng_free_arrays(nmo_engine_t *engine);
 eng_array_t *eng_find_array(const nmo_engine_t *engine, nmo_object_id_t id);
 nmo_status_t eng_add_array(nmo_engine_t *engine, nmo_object_id_t id);
+/* Row input BBs write their slots directly without invalidating the sort mark. */
+nmo_status_t eng_array_store_cell(nmo_engine_t *engine, nmo_object_id_t array, int32_t row,
+                                  int32_t column, const nmo_engine_cell_t *value,
+                                  bool invalidate_sort);
 bool eng_array_clone(nmo_engine_t *engine, eng_array_t *dest, const eng_array_t *source,
                      bool copy_parameters);
 void eng_install_array_copy(nmo_engine_t *engine, nmo_object_id_t to, eng_array_t *copy);
