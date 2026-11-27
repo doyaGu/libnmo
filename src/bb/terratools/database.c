@@ -199,7 +199,7 @@ static int bb_set_database_properties(blk_t *b)
     IN_OFF(b, 0);
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     const char *file = input_string(b, 0);
-    if (file == NULL || file[0] == '\0') {
+    if (file == NULL) {
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }

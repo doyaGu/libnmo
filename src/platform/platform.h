@@ -23,6 +23,8 @@
 
 #include "../../include/io/nmo_artifact_fs.h"
 
+bool nmo_platform_is_windows(void);
+
 /* ---- Memory ---- */
 
 /* `size` bytes aligned to `alignment`, a power of two; NULL when out of memory */

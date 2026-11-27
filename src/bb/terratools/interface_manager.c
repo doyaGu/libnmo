@@ -503,13 +503,11 @@ static int bb_load_cmo(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* TT Restart CMO: posts TT_MSG_CMO_RESTART; nothing without a game info. */
+/* TT Restart CMO posts the player command even before game info is available. */
 static int bb_restart_cmo(blk_t *b)
 {
-    if (eng_tt(b->engine)->game_info != NULL) {
-        eng_post_player_message(b->engine, NMO_ENGINE_PLAYER_CMO_RESTART, 0, 0, NULL);
-        OUT_ON(b, 0);
-    }
+    eng_post_player_message(b->engine, NMO_ENGINE_PLAYER_CMO_RESTART, 0, 0, NULL);
+    OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -537,7 +535,7 @@ static int bb_set_task_switch_handler(blk_t *b)
 {
     eng_tt_t *tt = eng_tt(b->engine);
     if (tt->game_info != NULL) {
-        tt->task_switch = get_in_int(b, 0, 1) != 0;
+        tt->task_switch = get_in_int(b, 0, 1) == 1;
         OUT_ON(b, 0);
     }
     return NMO_ENGINE_BR_OK;
@@ -711,6 +709,7 @@ static int bb_uninstall_array(blk_t *b)
 /* TT Read Array / TT Write Array: the kept row into the array's first row / back. */
 static int bb_read_array(blk_t *b)
 {
+    IN_OFF(b, 0);
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
     eng_nemo_array_t *nemo = nemo_find(b->engine, input_string(b, 1), array);
     if (nemo != NULL) {

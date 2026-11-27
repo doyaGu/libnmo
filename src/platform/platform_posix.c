@@ -42,6 +42,11 @@ static char *platform_copy(const char *text)
 
 /* ---- Memory ---- */
 
+bool nmo_platform_is_windows(void)
+{
+    return false;
+}
+
 void *nmo_platform_aligned_alloc(size_t size, size_t alignment)
 {
     /* malloc's own alignment covers the small ones */

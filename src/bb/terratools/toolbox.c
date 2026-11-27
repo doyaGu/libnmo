@@ -88,11 +88,8 @@ static int bb_get_current_directory(blk_t *b)
 }
 
 /*
- * TT_ReplacePath: the first path of category PathIDX (0 bitmap, 1 data,
- * 2 sound) that is not Current Directory + Old renamed Current Directory +
- * New (Ok). The original compares that way round: Failed only when every
- * path is the old one, there is none, or the category is another. Its
- * input stays active.
+ * TT_ReplacePath: rename the first path matching Current Directory + Old
+ * in the selected bitmap, data or sound category. Its input stays active.
  */
 static int bb_replace_path(blk_t *b)
 {
@@ -101,20 +98,18 @@ static int bb_replace_path(blk_t *b)
     const char *new_path = input_string(b, 1);
     const char *directory = input_string(b, 2);
     int32_t category = get_in_int(b, 3, 0);
-    if (category < 0 || category >= ENG_PATH_CATEGORIES) {
+    if (old_path == NULL || new_path == NULL || directory == NULL ||
+        category < 0 || category >= ENG_PATH_CATEGORIES) {
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    directory = directory != NULL ? directory : "";
-    old_path = old_path != NULL ? old_path : "";
-    new_path = new_path != NULL ? new_path : "";
     size_t directory_length = strlen(directory);
     size_t old_length = strlen(old_path);
     for (size_t i = 0; i < engine->host.paths[category].count; i++) {
         const char *path = engine->host.paths[category].data[i];
-        if (strlen(path) == directory_length + old_length &&
-            memcmp(path, directory, directory_length) == 0 &&
-            memcmp(path + directory_length, old_path, old_length) == 0) {
+        if (strlen(path) != directory_length + old_length ||
+            memcmp(path, directory, directory_length) != 0 ||
+            memcmp(path + directory_length, old_path, old_length) != 0) {
             continue;
         }
         size_t new_length = strlen(new_path);
@@ -341,7 +336,8 @@ static int bb_set_2d_sprite_old(blk_t *b)
 /* TT OperationSystem: a Windows of the VXOS_WIN31..VXOS_WINSEVEN range reads as 2, 0, 6. */
 static int bb_operation_system(blk_t *b)
 {
-    const int32_t id = 2, minor = 0, major = 6;
+    bool windows = nmo_platform_is_windows();
+    const int32_t id = windows ? 2 : 0, minor = 0, major = windows ? 6 : 0;
     set_out(b, 0, &id, sizeof(id));
     set_out(b, 1, &minor, sizeof(minor));
     set_out(b, 2, &major, sizeof(major));
@@ -902,7 +898,7 @@ static int bb_find_substring(blk_t *b)
 /* Vx2DVector::Normalize: by the inverse of its length, when it has one */
 static void normalize_2d(float v[2])
 {
-    double length = sqrt((double)(v[1] * v[1] + v[0] * v[0]));
+    double length = sqrt((double)v[1] * v[1] + (double)v[0] * v[0]);
     if (length != 0.0) {
         double inv = 1.0 / length;
         v[0] = (float)(inv * v[0]);
@@ -1160,7 +1156,9 @@ static int yes_or_no(blk_t *b, bool yes)
 /* TT_IsObjectActive: whether the object is active in the scene */
 static int bb_is_object_active(blk_t *b)
 {
-    return yes_or_no(b, nmo_engine_object_is_active(b->engine, nmo_engine_block_get_input_object(b, 0)));
+    nmo_object_id_t object = nmo_engine_block_get_input_object(b, 0);
+    if (object == 0) return NMO_ENGINE_BR_PARAMETERERROR;
+    return yes_or_no(b, nmo_engine_object_is_active(b->engine, object));
 }
 
 /* TT_IsObjectVisible: whether the object is shown */
@@ -1406,22 +1404,26 @@ static int bb_replace_input_parameter(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* TT WriteBack: Value's 4 bytes written into the parameter Parameter reads (its direct source); as in the
-   DLL, it activates an output it does not have */
+/* TT WriteBack: write Value to the direct source of Parameter when the types agree. */
 static int bb_write_back(blk_t *b)
 {
     nmo_engine_t *engine = b->engine;
     const eng_node_t *node = block_node(b);
     eng_param_t *pin = eng_node_param(engine, node->first_pin, node->pin_count, 0);
     if (pin != NULL && !pin->shared && pin->source >= 0) {
-        eng_param_t *value = input_source(b, 1, true);
-        if (value != NULL && value->data != NULL && value->size >= 4) {
-            uint8_t bytes[4];
-            memcpy(bytes, value->data, 4);
-            eng_param_write(engine, &engine->params.data[pin->source], bytes, 4);
+        const int32_t dest_index = pin->source;
+        eng_param_t *dest = &engine->params.data[dest_index];
+        eng_param_t *source = input_source(b, 1, false);
+        if (source != NULL && eng_types_compatible(engine, dest, source) &&
+            eng_types_compatible(engine, source, dest)) {
+            source = input_source(b, 1, true);
+            if (source != NULL && source->data != NULL && source->size != 0) {
+                eng_param_write(engine, &engine->params.data[dest_index], source->data, source->size);
+            }
         }
     }
     IN_OFF(b, 0);
+    OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 

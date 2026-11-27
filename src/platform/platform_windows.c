@@ -104,6 +104,11 @@ static char *platform_message(DWORD code)
 
 /* ---- Memory ---- */
 
+bool nmo_platform_is_windows(void)
+{
+    return true;
+}
+
 void *nmo_platform_aligned_alloc(size_t size, size_t alignment)
 {
     return _aligned_malloc(size, alignment < sizeof(void *) ? sizeof(void *) : alignment);
