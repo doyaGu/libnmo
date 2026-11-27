@@ -680,6 +680,9 @@ NMO_API nmo_status_t nmo_engine_array_set_column_name(nmo_engine_t *engine,
 NMO_API int32_t nmo_engine_array_column_type(const nmo_engine_t *engine,
                                              nmo_object_id_t array_id,
                                              int32_t column);
+/** Convert the existing cells in place using CKDataArray::SetColumnType. */
+NMO_API nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_id_t array,
+    int32_t column, int32_t type, nmo_guid_t parameter_type);
 
 /**
  * The cell at `row`, `column`. Its text and data stay valid until the cell

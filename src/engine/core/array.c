@@ -18,6 +18,8 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_ref.h"
 #include "type/nmo_object_guids.h"
+#include "type/nmo_type_guids.h"
+#include "../../core/allocator_util.h"
 #include "../../runtime/runtime_internal.h"
 
 #include <math.h>
@@ -1594,6 +1596,252 @@ nmo_status_t nmo_engine_array_insert_column(nmo_engine_t *engine, nmo_object_id_
         return NMO_ERR_NOMEM;
     }
     return NMO_OK;
+}
+
+typedef struct column_cell_change {
+    eng_cell_t next, old;
+    bool replace_value;
+} column_cell_change_t;
+
+static void discard_shortcut_object(nmo_engine_t *engine, nmo_object_id_t id);
+
+static int32_t truncate_float_cell(uint32_t bits)
+{
+    float number;
+    memcpy(&number, &bits, sizeof(number));
+    return number >= -2147483648.0f && number < 2147483648.0f ? (int32_t)number : 0;
+}
+
+static bool has_value_destructor(const nmo_engine_t *engine, nmo_guid_t type)
+{
+    for (size_t i = 0; i < engine->param_delete_hooks.count; ++i) {
+        const nmo_engine_param_delete_hooks_t *hooks = &engine->param_delete_hooks.data[i];
+        if (nmo_guid_equals(hooks->type, type)) return hooks->delete_value != NULL;
+    }
+    return false;
+}
+
+/* Build a replacement value without changing the live column or parameter. */
+static nmo_status_t convert_to_parameter(nmo_engine_t *engine, const eng_cell_t *old,
+    int32_t old_type, const nmo_type_descriptor_t *type, column_cell_change_t *change)
+{
+    eng_cell_t *next = &change->next;
+    if (old_type == CKARRAYTYPE_PARAMETER) {
+        const eng_param_t *parameter = eng_live_value_parameter(engine, old->parameter);
+        if (old->parameter != 0 && parameter == NULL) {
+            *next = *old;
+            return NMO_OK;
+        }
+        eng_cell_t view = eng_cell_view(engine, old);
+        const nmo_type_descriptor_t *previous =
+            nmo_type_registry_find_by_guid(engine->types, view.param_type);
+        bool preserve = previous == type ||
+            (previous != NULL && !has_value_destructor(engine, view.param_type) &&
+             nmo_type_guids_compatible(engine->types, view.param_type, type->guid) &&
+             (previous->object_class_id == 0 || eng_is_child_class(engine,
+                 previous->object_class_id, type->object_class_id)));
+        if (!preserve && has_value_destructor(engine, view.param_type)) return NMO_ERR_NOT_SUPPORTED;
+        *next = *old;
+        next->param_type = type->guid;
+        if (preserve) return NMO_OK;
+        next->data = NULL;
+        next->size = (uint32_t)type->size;
+        change->replace_value = true;
+        if (next->size != 0 && (next->data = calloc(1, next->size)) == NULL) return NMO_ERR_NOMEM;
+        return NMO_OK;
+    }
+
+    eng_param_t value = {.kind = ENG_PARAM_PLAIN, .type = type->guid, .type_desc = type,
+                         .source = -1, .owner_node = -1, .operation = -1};
+    if (!eng_param_resize(&value, type->size)) return NMO_ERR_NOMEM;
+    nmo_status_t status = NMO_OK;
+    if (old_type == CKARRAYTYPE_STRING && old->text != NULL) {
+        status = eng_param_set_text(engine, &value, old->text);
+        if (status == NMO_ERR_NOT_SUPPORTED) status = NMO_OK;
+    } else if ((old_type == CKARRAYTYPE_INT && nmo_guid_equals(type->guid, CKPGUID_INT)) ||
+               (old_type == CKARRAYTYPE_FLOAT && nmo_guid_equals(type->guid, CKPGUID_FLOAT)) ||
+               (old_type == CKARRAYTYPE_OBJECT && type->object_class_id != 0)) {
+        status = eng_param_write(engine, &value, &old->value, sizeof(old->value));
+    }
+    next->data = value.data;
+    next->size = value.size;
+    next->param_type = type->guid;
+    return status;
+}
+
+static nmo_status_t convert_to_column_value(nmo_engine_t *engine, const eng_cell_t *old,
+    int32_t old_type, int32_t type, eng_cell_t *next)
+{
+    if (old_type == CKARRAYTYPE_PARAMETER) {
+        eng_param_t *param = eng_live_value_parameter(engine, old->parameter);
+        eng_cell_t view = eng_cell_view(engine, old);
+        const nmo_type_descriptor_t *desc = nmo_type_registry_find_by_guid(engine->types, view.param_type);
+        bool read = (type == CKARRAYTYPE_INT && nmo_guid_equals(view.param_type, CKPGUID_INT)) ||
+                    (type == CKARRAYTYPE_FLOAT && nmo_guid_equals(view.param_type, CKPGUID_FLOAT)) ||
+                    (type == CKARRAYTYPE_OBJECT && desc != NULL && desc->object_class_id != 0);
+        if (read) {
+            eng_param_update(engine, param);
+            if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
+            if (old->parameter != 0) {
+                param = eng_live_value_parameter(engine, old->parameter);
+                view.data = param != NULL ? param->data : NULL;
+                view.size = param != NULL ? param->size : 0;
+            }
+            if (view.size >= sizeof(next->value))
+                memcpy(&next->value, view.data, sizeof(next->value));
+        } else if (type == CKARRAYTYPE_STRING) {
+            if (nmo_guid_equals(view.param_type, CKPGUID_STRING) && view.size != 0) {
+                const char *s = (const char *)view.data;
+                const char *end = memchr(s, '\0', view.size);
+                next->text = eng_text_copy(s, end != NULL ? (size_t)(end - s) : view.size);
+            } else {
+                next->text = eng_strdup("");
+            }
+            if (next->text == NULL) return NMO_ERR_NOMEM;
+        }
+        return NMO_OK;
+    }
+    if (type == CKARRAYTYPE_INT) {
+        if (old_type == CKARRAYTYPE_FLOAT) next->value = (uint32_t)truncate_float_cell(old->value);
+        else if (old_type == CKARRAYTYPE_STRING && old->text != NULL)
+            next->value = (uint32_t)strtol(old->text, NULL, 10);
+    } else if (type == CKARRAYTYPE_FLOAT) {
+        float number = 0.0f;
+        if (old_type == CKARRAYTYPE_INT) number = (float)(int32_t)old->value;
+        else if (old_type == CKARRAYTYPE_STRING && old->text != NULL)
+            number = (float)strtod(old->text, NULL);
+        memcpy(&next->value, &number, sizeof(number));
+    }
+    return NMO_OK;
+}
+
+static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t *change,
+                                     const nmo_type_descriptor_t *type, bool create)
+{
+    eng_cell_t *cell = &change->next;
+    eng_param_t *param = eng_live_value_parameter(engine, cell->parameter);
+    if (create) {
+        nmo_object_t *object = eng_find_object(engine, cell->parameter);
+        nmo_parameterout_state_t *state = nmo_object_get_state(object);
+        state->base.type_guid = type->guid;
+        eng_map_put(&engine->param_map, cell->parameter, (int32_t)engine->params.count);
+        param = &engine->params.data[engine->params.count++];
+        *param = (eng_param_t){.id = cell->parameter, .kind = ENG_PARAM_OUTPUT, .array_value = true,
+                               .source = -1, .owner_node = -1, .operation = -1};
+        cell->owns_parameter = true;
+    }
+    if (param != NULL && param->type_desc != type) {
+        if (create || change->replace_value) {
+            eng_param_release_data(param);
+            param->data = cell->data;
+            param->size = cell->size;
+            cell->data = NULL;
+        }
+        param->type = type->guid;
+        param->type_desc = type;
+    }
+    if (cell->parameter != 0) {
+        if (change->replace_value) free(cell->data); /* an already-converted shared parameter */
+        cell->data = NULL;
+        cell->size = 0;
+    }
+}
+
+nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_id_t id,
+    int32_t column, int32_t type, nmo_guid_t parameter_type)
+{
+    eng_array_t *array = eng_find_array(engine, id);
+    if (array == NULL || eng_find_object(engine, id) == NULL) return NMO_ERR_NOT_FOUND;
+    if (column < 0 || (uint32_t)column >= array->column_count) return NMO_ERR_OUT_OF_BOUNDS;
+    if (type < CKARRAYTYPE_INT || type > CKARRAYTYPE_PARAMETER) return NMO_ERR_INVALID_ARGUMENT;
+
+    eng_column_t old_column = array->columns[column];
+    if (old_column.type == type &&
+        (type != CKARRAYTYPE_PARAMETER || nmo_guid_equals(old_column.param_type, parameter_type))) return NMO_OK;
+    const nmo_type_descriptor_t *type_desc = NULL;
+    if (type == CKARRAYTYPE_PARAMETER) {
+        type_desc = nmo_type_registry_find_by_guid(engine->types, parameter_type);
+        if (type_desc == NULL) return NMO_ERR_NOT_FOUND;
+        if (type_desc->size > UINT32_MAX || has_value_destructor(engine, parameter_type))
+            return NMO_ERR_NOT_SUPPORTED;
+    }
+
+    size_t rows = array->row_count;
+    uint32_t columns = array->column_count;
+    const eng_cell_t *cells = array->cells;
+    const bool create = type == CKARRAYTYPE_PARAMETER && old_column.type != CKARRAYTYPE_PARAMETER;
+    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    column_cell_change_t *changes = nmo_alloc_zeroed_array(allocator, rows, sizeof(*changes),
+                                                            _Alignof(column_cell_change_t));
+    if (rows != 0 && changes == NULL) return NMO_ERR_NOMEM;
+
+    ++engine->callback_depth;
+    nmo_status_t status = NMO_OK;
+    for (size_t row = 0; row < rows; ++row) {
+        eng_cell_t old = *eng_array_cell(array, row, (size_t)column);
+        column_cell_change_t *change = &changes[row];
+        status = type_desc != NULL
+            ? convert_to_parameter(engine, &old, old_column.type, type_desc, change)
+            : convert_to_column_value(engine, &old, old_column.type, type, &change->next);
+        if (status != NMO_OK) goto done;
+        array = eng_find_array(engine, id);
+        if (engine->shutdown_requested || array == NULL || array->cells != cells ||
+            array->row_count != rows || array->column_count != columns ||
+            array->columns[column].type != old_column.type ||
+            !nmo_guid_equals(array->columns[column].param_type, old_column.param_type)) {
+            status = NMO_ERR_INVALID_STATE;
+            goto done;
+        }
+    }
+
+    if (!reserve_array_retirements(engine, array, -1, column) ||
+        (create && (engine->params.count > INT32_MAX || rows > INT32_MAX - engine->params.count ||
+        !eng_vec_reserve((void **)&engine->params.data, &engine->params.capacity,
+            engine->params.count + rows, sizeof(*engine->params.data)) ||
+        !eng_map_reserve(&engine->param_map, rows)))) {
+        status = NMO_ERR_NOMEM;
+        goto done;
+    }
+
+    for (size_t row = 0; create && row < rows; ++row) {
+        changes[row].next.parameter = eng_create_runtime_object(engine, NMO_CID_PARAMETEROUT, NULL);
+        if (changes[row].next.parameter == 0) {
+            status = NMO_ERR_NOMEM;
+            goto done;
+        }
+    }
+    array->columns[column].type = type;
+    array->columns[column].param_type = type_desc != NULL ? parameter_type : NMO_GUID_NULL;
+    for (size_t row = 0; row < rows; ++row) {
+        column_cell_change_t *change = &changes[row];
+        eng_cell_t *cell = eng_array_cell(array, row, (size_t)column);
+        change->old = *cell;
+        if (type_desc != NULL) publish_column_parameter(engine, change, type_desc, create);
+        *cell = change->next;
+    }
+    for (size_t row = 0; row < rows; ++row) {
+        column_cell_change_t *change = &changes[row];
+        if (old_column.type != CKARRAYTYPE_PARAMETER || type != CKARRAYTYPE_PARAMETER ||
+            (change->replace_value && change->old.parameter == 0))
+            eng_cell_retire(engine, &old_column, &change->old);
+    }
+
+done:
+    if (status != NMO_OK) {
+        for (size_t row = 0; row < rows; ++row) {
+            column_cell_change_t *change = &changes[row];
+            if (old_column.type != CKARRAYTYPE_PARAMETER || type != CKARRAYTYPE_PARAMETER ||
+                change->replace_value) {
+                if (create && change->next.parameter != 0)
+                    discard_shortcut_object(engine, change->next.parameter);
+                eng_cell_clear(&change->next);
+            }
+        }
+    }
+    nmo_free(allocator, changes);
+    --engine->callback_depth;
+    eng_engine_finish_shutdown(engine);
+    return status;
 }
 
 nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_t array_id,

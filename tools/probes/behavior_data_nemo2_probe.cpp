@@ -309,6 +309,40 @@ static void unformatted_string(CKContext *c) {
     std::printf("CREATE_STRING_UNFORMATTED updates=%d\n", updates);
     require(updates == 1, "unformatted output text updates operation once");
 }
+static void column_conversion(CKContext *context)
+{
+    auto *array = static_cast<CKDataArray *>(context->CreateObject(CKCID_DATAARRAY));
+    array->InsertColumn(-1, CKARRAYTYPE_STRING, const_cast<char *>("Values"));
+    array->AddRow();
+    array->AddRow();
+    require(array->SetElementStringValue(0, 0, const_cast<char *>("42.5")), "first text");
+    require(array->SetElementStringValue(1, 0, const_cast<char *>("-7.25")), "second text");
+    array->SetColumnType(0, CKARRAYTYPE_FLOAT);
+    array->SetColumnType(0, CKARRAYTYPE_INT);
+    int first = 0, second = 0;
+    array->GetElementValue(0, 0, &first);
+    array->GetElementValue(1, 0, &second);
+    require(first == 42 && second == -7, "truncate float");
+    array->SetColumnType(0, CKARRAYTYPE_PARAMETER, CKPGUID_INT);
+    auto *parameter = reinterpret_cast<CKParameter *>(*array->GetElement(0, 0));
+    require(parameter != nullptr && parameter->GetOwner() == array, "owned parameter");
+    const CK_ID id = parameter->GetID();
+    parameter->GetValue(&first);
+    require(first == 42, "retain same scalar type");
+    array->SetColumnType(0, CKARRAYTYPE_PARAMETER, CKPGUID_FLOAT);
+    require(context->GetObject(id) == parameter && parameter->GetGUID() == CKPGUID_FLOAT,
+            "parameter retains identity");
+    float value = -1.0f;
+    parameter->GetValue(&value);
+    require(value == 0.0f, "incompatible retype defaults");
+    require(!array->SetElementStringValue(0, 0, const_cast<char *>("1.25")), "legacy text return");
+    array->SetColumnType(0, CKARRAYTYPE_FLOAT);
+    require(context->GetObject(id) == nullptr, "owned parameter retired");
+    char text[16] = {};
+    require(array->GetElementStringValue(0, 0, text, sizeof(text)) == 7 &&
+            std::string(text) == "1.2500", "float display");
+}
+
 int main() {
     std::setbuf(stdout, nullptr);
     CKStartUp();
@@ -324,6 +358,7 @@ int main() {
         {"array_blocks_consume_input_on_hit_and_miss", array_blocks_consume_input_on_hit_and_miss},
         {"player_active_uses_interface_mode", player_active_uses_interface_mode},
         {"player_command_queue", player_command_queue}, {"nemo_array_limits", nemo_array_limits},
+        {"column_conversion", column_conversion},
     };
     for (auto &test : cases) {
         CKContext *c = nullptr;

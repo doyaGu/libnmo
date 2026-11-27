@@ -1468,7 +1468,48 @@ TEST(engine_arrays, cell_text_preserves_key_constraints_and_legacy_write_result)
     fixture_end(&f);
 }
 
+TEST(engine_arrays, column_conversion_preserves_native_values_and_parameter_identity)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const char *const text[] = {"42.5", "-7.25"};
+    nmo_object_id_t array = create_array(&f, 0, 2, keys, weights, text);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 2, CKARRAYTYPE_FLOAT, NMO_GUID_NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 2, CKARRAYTYPE_INT, NMO_GUID_NULL));
+    ASSERT_EQ(42, cell_int(&f, array, 0, 2));
+    ASSERT_EQ(-7, cell_int(&f, array, 1, 2));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 2, CKARRAYTYPE_PARAMETER, CKPGUID_INT));
+    nmo_object_id_t first = nmo_engine_array_cell_parameter(f.engine, array, 0, 2);
+    nmo_object_id_t second = nmo_engine_array_cell_parameter(f.engine, array, 1, 2);
+    ASSERT_TRUE(first != 0 && second != 0 && first != second);
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, first));
+    int32_t value = 0;
+    read_value(&f, first, &value, sizeof(value));
+    ASSERT_EQ(42, value);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 2, CKARRAYTYPE_PARAMETER, CKPGUID_FLOAT));
+    ASSERT_EQ(first, nmo_engine_array_cell_parameter(f.engine, array, 0, 2));
+    ASSERT_EQ(second, nmo_engine_array_cell_parameter(f.engine, array, 1, 2));
+    float number = -1.0f;
+    read_value(&f, first, &number, sizeof(number));
+    ASSERT_FLOAT_EQ(0.0f, number, 0.0f);
+    ASSERT_FALSE(nmo_engine_array_set_cell_text(f.engine, array, 0, 2, "1.25"));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 2, CKARRAYTYPE_FLOAT, NMO_GUID_NULL));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, first));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, second));
+    char buffer[16];
+    ASSERT_EQ(7u, nmo_engine_array_cell_text(f.engine, array, 0, 2, buffer, sizeof(buffer)));
+    ASSERT_STR_EQ("1.2500", buffer);
+    ASSERT_EQ(0, nmo_engine_array_key_column(f.engine, array));
+    ASSERT_STR_EQ("Name", nmo_engine_array_column_name(f.engine, array, 2));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_arrays, column_conversion_preserves_native_values_and_parameter_identity);
 REGISTER_TEST(engine_arrays, cell_text_preserves_key_constraints_and_legacy_write_result);
 REGISTER_TEST(engine_arrays, array_input_operations_run_only_for_cells_that_request_them);
 REGISTER_TEST(engine_arrays, writing_a_row_preserves_the_existing_sort_marker);
