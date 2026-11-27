@@ -33,13 +33,14 @@
  * progression curve (A_CurveInterpolation).
  */
 /* A_CurveInterpolation: the step out, then the animation at the curve's Y of it */
-static void play_animation_step(blk_t *b, nmo_object_id_t animation, float step)
+static void play_animation_step(blk_t *b, nmo_object_id_t animation, float step,
+                                nmo_object_id_t curve_id)
 {
     nmo_engine_block_set_local_value(b, 0, &step, sizeof(step));
     nmo_engine_block_set_output_value(b, 0, &step, sizeof(step));
-    size_t curve_size = 0;
-    const void *curve = nmo_engine_block_input_data(b, 2, &curve_size);
-    float y = curve != NULL ? nmo_engine_curve_y(curve, curve_size, step) : step;
+    const eng_param_t *curve = eng_live_value_parameter(b->engine, curve_id);
+    float y = curve != NULL && curve->data != NULL
+                  ? nmo_engine_curve_y(curve->data, curve->size, step) : step;
     eng_animation_set_step(b->engine, animation, y);
 }
 
@@ -70,6 +71,8 @@ static int bb_play_animation(blk_t *b)
     if (duration < 0.001f) {
         return NMO_ENGINE_BR_OK;
     }
+    const eng_param_t *curve = input_source(b, 2, true);
+    nmo_object_id_t curve_id = curve != NULL ? curve->id : 0;
     bool loop = get_in_int(b, 3, 1) != 0;
     float step = 0.0f;
     nmo_engine_block_get_local_value(b, 0, &step, sizeof(step));
@@ -93,7 +96,7 @@ static int bb_play_animation(blk_t *b)
             result = NMO_ENGINE_BR_OK;
         }
     }
-    play_animation_step(b, animation, step);
+    play_animation_step(b, animation, step, curve_id);
     return result;
 }
 
@@ -182,6 +185,8 @@ static int bb_play_global_animation(blk_t *b)
     if (duration < 0.001f) {
         return NMO_ENGINE_BR_OK;
     }
+    const eng_param_t *curve = input_source(b, 2, true);
+    nmo_object_id_t curve_id = curve != NULL ? curve->id : 0;
     bool loop = get_in_int(b, 3, 1) != 0;
     float step = 0.0f;
     nmo_engine_block_get_local_value(b, 0, &step, sizeof(step));
@@ -207,7 +212,7 @@ static int bb_play_global_animation(blk_t *b)
         }
     }
     if (animation != 0) {
-        play_animation_step(b, animation, step);
+        play_animation_step(b, animation, step, curve_id);
     }
     return result;
 }

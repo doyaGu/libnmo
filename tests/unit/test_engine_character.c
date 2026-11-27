@@ -1044,7 +1044,9 @@ TEST(engine_character, global_playback_takes_over_automatic_characters_without_s
         ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,2));
         ASSERT_EQ(2u,runs(&f,play));
         ASSERT_FLOAT_EQ(2,frame(f.engine,primary),0);
-        ASSERT_FLOAT_EQ(102,x(f.engine,body),1e-5f); ASSERT_FLOAT_EQ(0,x(f.engine,actor),0);
+        /* The NeMo2 default progression curve finds Y by bisection. */
+        ASSERT_FLOAT_EQ(0x1.97fff8p+6f,x(f.engine,body),0);
+        ASSERT_FLOAT_EQ(0,x(f.engine,actor),0);
         ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,9));
         ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,1));
         ASSERT_EQ(3u,runs(&f,play));

@@ -4,6 +4,9 @@
 #include "RCK3dEntity.h"
 #include "RCKCharacter.h"
 #include "RCKAnimation.h"
+#include "RCKBodyPart.h"
+#include "RCKKeyedAnimation.h"
+#include "RCKObjectAnimation.h"
 #include "RCKRenderManager.h"
 #include "RCKTexture.h"
 #include "RCKLight.h"
@@ -63,6 +66,56 @@ static std::map<CK_ID, unsigned> calls;
 static unsigned activated, deactivated;
 static CKBeObject *stop_target;
 static void require(bool value, const char *why) { if (!value) throw std::runtime_error(why); }
+extern CKERROR CreatePlayGlobalAnimationProto(CKBehaviorPrototype **);
+
+static void global_animation_pose(CKContext *c) {
+    auto *actor = static_cast<CKCharacter *>(c->CreateObject(CKCID_CHARACTER));
+    auto *body = static_cast<CKBodyPart *>(c->CreateObject(CKCID_BODYPART));
+    auto *channel = static_cast<CKObjectAnimation *>(c->CreateObject(CKCID_OBJECTANIMATION));
+    auto *animation = static_cast<CKKeyedAnimation *>(c->CreateObject(CKCID_KEYEDANIMATION));
+    require(actor && body && channel && animation, "create character and animation");
+    actor->AddChild(body);
+    actor->SetRootBodyPart(body);
+    actor->SetAutomaticProcess(TRUE);
+    channel->Set3dEntity(body);
+    VxVector first(100.0f, 0.0f, 0.0f), last(110.0f, 0.0f, 0.0f);
+    channel->AddPositionKey(0.0f, &first);
+    channel->AddPositionKey(10.0f, &last);
+    channel->SetLength(10.0f);
+    animation->SetLength(10.0f);
+    require(animation->AddAnimation(channel) == CK_OK, "add channel");
+    CKBehaviorPrototype *raw = nullptr;
+    require(CreatePlayGlobalAnimationProto(&raw) == CK_OK, "play prototype");
+    std::unique_ptr<CKBehaviorPrototype> prototype(raw);
+    auto *play = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(play && play->InitFromPrototype(raw) == CK_OK, "play instance");
+    for (int i = 0; i < 4; ++i) {
+        auto *pin = play->GetInputParameter(i);
+        require(pin && pin->SetDirectSource(c->CreateCKParameterLocal(nullptr, pin->GetGUID())) == CK_OK,
+                "connect animation inputs");
+    }
+    const CK_ID animation_id = animation->GetID();
+    play->GetInputParameter(0)->GetRealSource()->SetValue(&animation_id);
+    float duration = 10.0f;
+    CKBOOL loop = FALSE;
+    play->GetInputParameter(1)->GetRealSource()->SetValue(&duration);
+    play->GetInputParameter(3)->GetRealSource()->SetValue(&loop);
+    CKBehaviorContext bc{};
+    bc.Context = c;
+    bc.Behavior = play;
+    play->ActivateInput(0);
+    require(raw->GetFunction()(bc) == CKBR_ACTIVATENEXTFRAME, "start play");
+    require(!actor->IsAutomaticProcess(), "stop automatic animation");
+    bc.DeltaTime = 2.0f;
+    require(raw->GetFunction()(bc) == CKBR_ACTIVATENEXTFRAME, "next frame");
+    VxVector position;
+    body->GetPosition(&position);
+    float step = -1.0f;
+    play->GetOutputParameterValue(0, &step);
+    std::printf("global_animation_pose x=%a step=%a\n", double(position.x), double(step));
+    require(position.x == 0x1.97fff8p+6f && step == 0.2f, "default curve sample");
+    c->DestroyObject(play);
+}
 static int nop(const CKBehaviorContext &ctx) {
     ++calls[ctx.Behavior->GetID()];
     ctx.Behavior->ActivateInput(0, FALSE);
@@ -1964,6 +2017,10 @@ int main(int argc, char **argv) {
     CKCLASSREGISTERCID(RCK3dEntity, CKCID_RENDEROBJECT);
     CKCLASSREGISTERCID(RCKCharacter, CKCID_3DENTITY);
     CKCLASSREGISTERCID(RCKAnimation, CKCID_SCENEOBJECT);
+    CKCLASSREGISTERCID(RCKKeyedAnimation, CKCID_ANIMATION);
+    CKCLASSREGISTERCID(RCKObjectAnimation, CKCID_SCENEOBJECT);
+    CKCLASSREGISTERCID(RCK3dObject, CKCID_3DENTITY);
+    CKCLASSREGISTERCID(RCKBodyPart, CKCID_3DOBJECT);
     CKCLASSREGISTERCID(RCKTexture, CKCID_BEOBJECT);
     CKCLASSREGISTERCID(RCKLight, CKCID_3DENTITY);
     CKBuildClassHierarchyTable();
@@ -1972,6 +2029,7 @@ int main(int argc, char **argv) {
         {"block_role_graph", block_role_graph}, {"null_function", null_function},
         {"graph_scene_activity", graph_scene_activity}, {"idle_character", idle_character},
         {"same_frame_character", same_frame_character},
+        {"global_animation_pose", global_animation_pose},
         {"attach_class", attach_class}, {"attach_priority", attach_priority},
         {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
