@@ -29,6 +29,7 @@ target_compile_features(behavior_nemo2_probe PRIVATE cxx_std_17)
 target_compile_definitions(behavior_nemo2_probe PRIVATE CK_LIB)
 target_link_libraries(behavior_nemo2_probe PRIVATE CK2Static)
 enable_testing()
+add_test(NAME behavior_nemo2_probe COMMAND behavior_nemo2_probe)
 
 if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
     find_package(SDL3 CONFIG REQUIRED)
@@ -93,8 +94,6 @@ if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
             "$<TARGET_FILE:behavior_audit_manager_plugin>" "$<TARGET_FILE:behavior_ck2_abi_audit_bridge>")
     endif()
 endif()
-
-add_test(NAME behavior_nemo2_probe COMMAND behavior_nemo2_probe)
 
 foreach(probe IN ITEMS lifecycle lifetime)
     add_executable(behavior_${probe}_nemo2_probe behavior_${probe}_nemo2_probe.cpp)
