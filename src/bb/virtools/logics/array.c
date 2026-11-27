@@ -255,6 +255,13 @@ static char *value_text(blk_t *b, nmo_guid_t type, const void *data, size_t size
     float f = 0.0f;
     memcpy(&i, data, sizeof(i));
     memcpy(&f, data, sizeof(f));
+    if (nmo_guid_equals(type, CKPGUID_BOOL)) {
+        const char *boolean = i != 0 ? "TRUE" : "FALSE";
+        size_t length = strlen(boolean) + 1u;
+        char *text = malloc(length);
+        if (text != NULL) memcpy(text, boolean, length);
+        return text;
+    }
     bool is_float = type_derives(b, type, CKPGUID_FLOAT);
     if (!is_float && !type_derives(b, type, CKPGUID_INT)) {
         return NULL;

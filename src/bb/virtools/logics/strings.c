@@ -230,23 +230,28 @@ static int bb_get_substring(blk_t *b)
     if (string == NULL) {
         return NMO_ENGINE_BR_OK;
     }
-    int len = (int)strlen(string);
-    int start = 1, cut = 0;
+    int64_t len = (int64_t)strlen(string);
+    int32_t start = 1, requested = 0;
     nmo_engine_block_get_input_value(b, 1, &start, sizeof(start));
-    nmo_engine_block_get_input_value(b, 2, &cut, sizeof(cut));
-    if (cut == 0 || start + cut > len) {
+    nmo_engine_block_get_input_value(b, 2, &requested, sizeof(requested));
+    int64_t cut = requested;
+    if (cut == 0 || (int64_t)start + cut > len) {
         cut = len - start;
     }
     if (start < 0) {
         cut += start;
         start = 0;
     }
-    char *result = cut <= 0 || start >= len ? eng_text_copy("", 0)
-                                            : eng_text_copy(string + start, (size_t)cut);
-    if (result != NULL) {
-        set_out_string(b, 0, result);
-        free(result);
+    size_t length = cut <= 0 || start >= len ? 0 : (size_t)cut;
+    const eng_node_t *node = block_node(b);
+    eng_param_t *out = eng_node_param(b->engine, node->first_pout, node->pout_count, 0);
+    if (out == NULL) return NMO_ENGINE_BR_OK;
+    if (length >= out->size && !eng_param_resize(out, length + 1u)) {
+        return NMO_ENGINE_BR_GENERICERROR;
     }
+    if (length != 0) memmove(out->data, string + start, length);
+    out->data[length] = '\0';
+    eng_param_write(b->engine, out, NULL, 0);
     return NMO_ENGINE_BR_OK;
 }
 

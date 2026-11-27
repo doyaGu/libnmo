@@ -1042,6 +1042,10 @@ void eng_array_column_transform(nmo_engine_t *engine, nmo_object_id_t array_id, 
     if (type != CKARRAYTYPE_INT && type != CKARRAYTYPE_FLOAT) {
         return;
     }
+    if (op < 1 || op > 4) return;
+    if (op == 4 && (type == CKARRAYTYPE_FLOAT ? (value & UINT32_C(0x7fffffff)) == 0 : value == 0)) {
+        return; /* CKDataArray::ColumnTransform leaves each cell unchanged on division by zero. */
+    }
     for (size_t r = 0; r < array->row_count; r++) {
         eng_cell_t *cell = eng_array_cell(array, r, column);
         cell->value = eng_binary_op(type, op, cell->value, value);
