@@ -170,7 +170,7 @@ nmo_status_t nmo_engine_broadcast_message(nmo_engine_t *engine, int32_t type,
 nmo_status_t eng_register_wait(nmo_engine_t *engine, int32_t type, int32_t node, int output_pos,
                                nmo_object_id_t object)
 {
-    if (type < 0) {
+    if (type < 0 || (size_t)type >= engine->messages.names.count) {
         return NMO_ERR_INVALID_ARGUMENT; /* CKERR_INVALIDMESSAGE */
     }
     eng_node_t *n = &engine->nodes.data[node];
@@ -200,6 +200,9 @@ static void eng_remove_wait(nmo_engine_t *engine, size_t index)
 
 void eng_unregister_wait(nmo_engine_t *engine, int32_t type, int32_t node, int output_pos)
 {
+    if (type < 0 || (size_t)type >= engine->messages.names.count) {
+        return;
+    }
     eng_node_t *n = &engine->nodes.data[node];
     eng_io_t *io = output_pos != -1 ? eng_node_io(engine, n, true, output_pos) : NULL;
     int32_t output = io != NULL ? (int32_t)(io - engine->ios.data) : -1;

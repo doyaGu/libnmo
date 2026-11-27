@@ -630,7 +630,31 @@ TEST(engine_messages, nested_groups_deliver_once_to_a_shared_deep_member)
     fixture_end(&f);
 }
 
+TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregistered_type)
+{
+    engine_fixture_t f;
+    begin(&f);
+    nmo_object_id_t after = 0;
+    nmo_object_id_t wait = add_wait(&f, 3, &after);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_EQ(0u, f.engine->messages.waits.count);
+    int32_t node = eng_map_get(&f.engine->node_map, wait);
+    ASSERT_TRUE(node >= 0);
+    ASSERT_FALSE(f.engine->nodes.data[node].flags & CKBEHAVIOR_WAITSFORMESSAGE);
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, wait, 0)));
+
+    ASSERT_EQ(3, nmo_engine_register_message_type(f.engine, "New Type"));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_EQ(1u, f.engine->messages.waits.count);
+    ASSERT_TRUE(f.engine->nodes.data[node].flags & CKBEHAVIOR_WAITSFORMESSAGE);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregistered_type);
 REGISTER_TEST(engine_messages, nested_groups_deliver_once_to_a_shared_deep_member);
 REGISTER_TEST(engine_messages, sent_message_ends_the_wait_in_the_next_frame);
 REGISTER_TEST(engine_messages, waiting_keeps_the_script_active_until_the_message_comes);
