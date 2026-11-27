@@ -361,6 +361,14 @@ static bool dynamic_setting(blk_t *b)
     return dynamic != 0;
 }
 
+static int cb_object_load(blk_t *b, uint32_t message)
+{
+    if (message == NMO_ENGINE_MSG_RESET && block_output(b, 0) != NULL) {
+        eng_param_clear(b->engine, block_output(b, 0));
+    }
+    return NMO_ENGINE_BR_OK;
+}
+
 /*
  * Object Load (ObjectLoader): Load reads the file into the level, Loaded with
  * its objects (an object array output) and the master object (named, or the
@@ -405,7 +413,11 @@ static int bb_object_load(blk_t *b)
                 master = id;
             }
         }
-        nmo_engine_block_set_output_value(b, 0, ids, (size_t)(count > 0 ? count : 1) * sizeof(uint32_t));
+        if (count > 0) {
+            nmo_engine_block_set_output_value(b, 0, ids, (size_t)count * sizeof(uint32_t));
+        } else {
+            eng_param_clear(engine, block_output(b, 0));
+        }
         free(ids);
         uint32_t master_id = (uint32_t)master;
         nmo_engine_block_set_output_value(b, 1, &master_id, sizeof(master_id));
@@ -420,8 +432,7 @@ static int bb_object_load(blk_t *b)
                 memcpy(&id, loaded->data + k, sizeof(id));
                 nmo_engine_destroy_object(engine, (nmo_object_id_t)id);
             }
-            const uint32_t none = 0u;
-            nmo_engine_block_set_output_value(b, 0, &none, sizeof(none));
+            eng_param_clear(engine, loaded);
         }
     }
     return NMO_ENGINE_BR_OK;
@@ -894,7 +905,7 @@ static const nmo_engine_block_desc_t eng_narratives_blocks[] = {
     {NMO_GUID_INIT(0x5f003fba, 0x5e574f60), "Activate Object", bb_activate_object, NULL, NULL},
     {NMO_GUID_INIT(0x160f4b7d, 0x67de224e), "Deactivate Object", bb_deactivate_object, NULL, NULL},
     {NMO_GUID_INIT(0x1a7d5b17, 0x70630fed), "Call Script", bb_call_script, NULL, NULL},
-    {NMO_GUID_INIT(0x7bd977d7, 0x26396c0c), "Object Load", bb_object_load, NULL, NULL},
+    {NMO_GUID_INIT(0x7bd977d7, 0x26396c0c), "Object Load", bb_object_load, cb_object_load, NULL},
     {NMO_GUID_INIT(0x766e4e44, 0x4fac6d52), "Restore IC", bb_restore_ic, NULL, NULL},
     {NMO_GUID_INIT(0x7e0f2f58, 0x232d3109), "TT Restore IC", bb_tt_restore_ic, NULL, NULL},
     {NMO_GUID_INIT(0x30362f34, 0x1935316f), "TT Save IC", bb_tt_save_ic, NULL, NULL},

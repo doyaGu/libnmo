@@ -222,6 +222,8 @@ void eng_finish_parameter_storage_deletions(nmo_engine_t *engine);
 /* Store `size` bytes as `param`'s value, then copy it to its destinations (DataChanged). */
 nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const void *data,
                              size_t size);
+/* Resize a variable-width output to zero and publish the empty value. */
+nmo_status_t eng_param_clear(nmo_engine_t *engine, eng_param_t *param);
 bool eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t owner);
 void eng_update_myself(nmo_engine_t *engine, int32_t node);
 /* CKParameter::IsCompatibleWith: the same type, or ones the registry finds compatible */

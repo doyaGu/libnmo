@@ -234,6 +234,42 @@ static void add_level_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
     if (out_level != NULL) *out_level = level_id;
 }
 
+TEST(engine_loading, object_load_reset_clears_and_publishes_the_loaded_collection)
+{
+    save_loaded_file();
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    const nmo_object_id_t objects[] = {f.owner_id, f.script_id};
+    const uint32_t flags[] = {CK_SCENEOBJECT_START_ACTIVATE, CK_SCENEOBJECT_START_ACTIVATE};
+    add_level_scene(&f, objects, flags, 2, NULL);
+    fixture_begin_edit(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_OBJECT_LOAD, "Load");
+    nmo_object_id_t output = BLOCK_POUT(&f, block, 0), copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_OBJECTARRAY, "Copy", &copy));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, output, copy));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    fixture_input_value(&f, BLOCK_PIN(&f, block, 0), "loaded.nmo", sizeof("loaded.nmo"));
+    fixture_commit(&f, NULL);
+    nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    const void *data = NULL;
+    size_t before = 0, forwarded = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, output, &data, &before, NULL));
+    ASSERT_TRUE(before > 0);
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, copy, &data, &forwarded, NULL));
+    ASSERT_EQ(before, forwarded);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_reset(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, output, &data, &before, NULL));
+    ASSERT_EQ(0u, before);
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, copy, &data, &forwarded, NULL));
+    ASSERT_EQ(0u, forwarded);
+    fixture_end(&f);
+}
+
 static void make_secondary(engine_fixture_t *f, nmo_object_id_t level_id, const char *name,
                            const nmo_object_id_t *ids, size_t count, nmo_object_id_t *out_scene)
 {
@@ -1113,6 +1149,7 @@ REGISTER_TEST(engine_loading, merge_as_scene_preserves_scene_membership_and_rout
 REGISTER_TEST(engine_loading, file_io_activation_and_wait_survive_until_a_reset);
 REGISTER_TEST(engine_loading, manager_budget_records_override_in_load_order_and_absence_preserves_it);
 REGISTER_TEST(engine_loading, object_load_adds_the_file_to_the_level);
+REGISTER_TEST(engine_loading, object_load_reset_clears_and_publishes_the_loaded_collection);
 REGISTER_TEST(engine_loading, object_load_joins_the_current_secondary_scene_only_when_requested);
 REGISTER_TEST(engine_loading, object_load_keeps_an_initial_value_of_a_2d_entity);
 REGISTER_TEST(engine_loading, object_load_merges_a_level_without_flattening_secondary_scene_members);

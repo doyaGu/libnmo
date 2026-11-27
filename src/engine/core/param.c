@@ -452,6 +452,15 @@ nmo_status_t eng_param_write(nmo_engine_t *engine, eng_param_t *param, const voi
     return eng_param_data_changed(engine, param);
 }
 
+nmo_status_t eng_param_clear(nmo_engine_t *engine, eng_param_t *param)
+{
+    if (param == NULL || param->kind == ENG_PARAM_INPUT || param->myself) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    eng_param_release_data(param);
+    return eng_param_data_changed(engine, param);
+}
+
 /* ============================================================================
  * Operations
  * ============================================================================ */
