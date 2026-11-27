@@ -6,6 +6,8 @@
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_ref.h"
+#include "object/nmo_object_edit.h"
+#include "type/nmo_type_guids.h"
 #include "../../src/engine/engine_internal.h"
 
 #include <string.h>
@@ -436,6 +438,150 @@ TEST(engine_grids, path_solver_goes_round_the_wall)
     fixture_end(&f);
 }
 
+typedef struct path_test_heap {
+    nmo_allocator_t base;
+    bool armed;
+    size_t attempts, fail_at, live;
+} path_test_heap_t;
+
+static void *path_test_alloc(void *user, size_t bytes, size_t alignment)
+{
+    path_test_heap_t *heap = user;
+    if (heap->armed && heap->attempts++ == heap->fail_at) return NULL;
+    void *data = nmo_alloc(&heap->base, bytes, alignment);
+    if (data != NULL) ++heap->live;
+    return data;
+}
+
+static void path_test_free(void *user, void *data)
+{
+    path_test_heap_t *heap = user;
+    --heap->live;
+    nmo_free(&heap->base, data);
+}
+
+/* Call the registered BB with its normal IO bits. The manager's pre-process
+ * hook can then be run independently of the script that consumes its result. */
+static int call_path_solver(nmo_engine_block_t *block, bool start)
+{
+    nmo_engine_block_activate_output(block, 0, false);
+    nmo_engine_block_activate_output(block, 1, false);
+    nmo_engine_block_activate_input(block, 0, start);
+    return eng_block_call(block->engine, block->node, block->engine->nodes.data[block->node].fn);
+}
+
+static void exercise_path_registration(size_t existing, size_t fail_at, size_t *attempts, bool dispose_on_failure)
+{
+    path_test_heap_t heap = {.base = nmo_allocator_default(), .fail_at = fail_at};
+    nmo_allocator_t allocator = nmo_allocator_custom(path_test_alloc, path_test_free, &heap);
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    /* The goal is on a second grid. The search must use both door linkers. */
+    const int32_t floor[6] = {0}, doors[6] = {0, 0, 0, 4, 0, 0};
+    for (int i = 0; i < 2; ++i) {
+        nmo_object_id_t grid = grid_at(&f, "Grid", 3, 2, 0, 4.0f * (float)i, 0.0f);
+        ASSERT_TRUE(layer_of(&f, grid, "Floor", floor, 6) != 0);
+        nmo_object_id_t door = layer_of(&f, grid, "Door", doors, 6);
+        ASSERT_TRUE(door != 0);
+        nmo_layer_state_t *layer = fixture_state(&f, door);
+        layer->has_version = true;
+        layer->version = 3;
+        layer->param_guid = NMO_GUID(0x16a90c1bu, 0x740d0f12u);
+    }
+    nmo_object_id_t targets[9];
+    ASSERT_TRUE(existing < sizeof(targets) / sizeof(targets[0]));
+    for (size_t i = 0; i <= existing; ++i) {
+        targets[i] = entity_at(&f, NMO_CID_3DENTITY, "Walker", 0.5f, 1.0f, 0.5f);
+        ASSERT_TRUE(targets[i] != 0);
+    }
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_manager_entry_create_options_t door_type = {
+        .enabled = true, .attribute_type_guid = CKPGUID_FLOAT, .category = "Test",
+        .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY, .has_flags = true,
+    };
+    uint32_t attribute = 0;
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_workspace_edit(f.tx), "Door", &door_type, &attribute));
+    nmo_object_id_t solver = solver_of(&f, targets[0], 6.5f, 0.5f, f.script_in);
+    nmo_object_id_t source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, fixture_target(&f, solver), &source));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(2u, eng_grid_count(f.engine));
+    for (size_t i = 0; i <= existing; ++i) {
+        ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, targets[i], (int32_t)attribute));
+    }
+    nmo_engine_block_t block = {f.engine, eng_map_get(&f.engine->node_map, solver)};
+    ASSERT_TRUE(block.node >= 0 && f.engine->nodes.data[block.node].fn != NULL);
+    for (size_t i = 0; i < existing; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, &targets[i], sizeof(targets[i])));
+        ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&block, true));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, &targets[existing], sizeof(targets[0])));
+    heap.armed = true;
+    int rc = call_path_solver(&block, true);
+    heap.armed = false;
+    if (attempts != NULL) *attempts = heap.attempts;
+
+    if (fail_at != SIZE_MAX) {
+        ASSERT_EQ(NMO_ENGINE_BR_OWNERERROR, rc);
+        ASSERT_TRUE(nmo_engine_block_is_output_active(&block, 1));
+        ASSERT_FALSE(nmo_engine_block_is_output_active(&block, 0));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, call_path_solver(&block, false));
+        ASSERT_TRUE(nmo_engine_block_is_output_active(&block, 1)); /* no pending request */
+        if (dispose_on_failure) {
+            fixture_end(&f);
+            ASSERT_EQ(0u, heap.live);
+            return;
+        }
+        eng_managers_pre_process(f.engine); /* finish the old searches before retry */
+        rc = call_path_solver(&block, true);
+    }
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, rc);
+    eng_managers_pre_process(f.engine);
+    for (size_t i = 0; i <= existing; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, &targets[i], sizeof(targets[i])));
+        ASSERT_EQ(NMO_ENGINE_BR_OK, call_path_solver(&block, false));
+        ASSERT_TRUE(nmo_engine_block_is_output_active(&block, 0)); /* Found consumes the path */
+        ASSERT_FALSE(nmo_engine_block_is_output_active(&block, 1));
+        ASSERT_EQ((int32_t)i, output_int(&f, solver, 0));
+        float length = 0;
+        read_value(&f, BLOCK_POUT(&f, solver, 1), &length, sizeof(length));
+        ASSERT_TRUE(length > 0.0f);
+    }
+    heap.attempts = heap.fail_at = 0;
+    heap.armed = true;
+    rc = call_path_solver(&block, true); /* reclaimed context */
+    heap.armed = false;
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, rc);
+    ASSERT_EQ(0u, heap.attempts);
+    fixture_end(&f);
+    ASSERT_EQ(0u, heap.live);
+}
+
+static void fail_each_registration_allocation(size_t existing)
+{
+    size_t attempts = 0;
+    exercise_path_registration(existing, SIZE_MAX, &attempts, false);
+    ASSERT_TRUE(attempts > 0);
+    for (size_t fail_at = 0; fail_at < attempts; ++fail_at) {
+        exercise_path_registration(existing, fail_at, NULL, false);
+    }
+    exercise_path_registration(existing, attempts - 1u, NULL, true);
+}
+
+TEST(engine_grids, first_path_registration_recovers_from_allocation_failure)
+{
+    fail_each_registration_allocation(0);
+}
+
+TEST(engine_grids, path_context_growth_preserves_active_searches_on_allocation_failure)
+{
+    /* The ninth concurrent target also grows the problem list, target map and free queue. */
+    fail_each_registration_allocation(8);
+}
+
 /* The messages sent to one object, by type */
 typedef struct sent_log {
     nmo_object_id_t object;
@@ -512,4 +658,6 @@ REGISTER_TEST(engine_grids, layer_slider_keeps_the_entity_off_walls);
 REGISTER_TEST(engine_grids, switch_on_layer_and_entity_fill);
 REGISTER_TEST(engine_grids, path_solver_goes_round_the_wall);
 REGISTER_TEST(engine_grids, follower_steers_along_the_path_to_its_end);
+REGISTER_TEST(engine_grids, first_path_registration_recovers_from_allocation_failure);
+REGISTER_TEST(engine_grids, path_context_growth_preserves_active_searches_on_allocation_failure);
 TEST_MAIN_END()
