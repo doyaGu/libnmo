@@ -20,6 +20,7 @@
 #include <math.h>
 
 #define GUID_IDENTITY NMO_GUID(0x15151652, 0xaeefffd5)
+#define OP_CONVERT NMO_GUID(0x428009b4, 0x1caa5c78)
 #define OP_GET_WIDTH NMO_GUID(0x5a4e13fe, 0x628b7ca2)
 #define OP_GET_VIEW_RECT NMO_GUID(0x2a143038, 0x03d126b9)
 #define OP_GET_MOUSE_POSITION NMO_GUID(0x06ea0201, 0x680e3a62)
@@ -157,6 +158,43 @@ static void check_bool_publication(nmo_guid_t gate, uint32_t initial_left, uint3
     fixture_end(&f);
 }
 
+TEST(engine_operations, bool_not_reads_low_byte_and_publishes_full_ckbool)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const uint32_t low_zero = 0x100u, low_two = 2u;
+    nmo_object_id_t a = local_value(&f, CKPGUID_BOOL, "Low byte zero", &low_zero, sizeof(low_zero));
+    nmo_object_id_t b = local_value(&f, CKPGUID_BOOL, "Low byte two", &low_two, sizeof(low_two));
+    nmo_object_id_t left = operation(&f, NMO_OP_GUID_NOT, a, 0, CKPGUID_BOOL);
+    nmo_object_id_t right = operation(&f, NMO_OP_GUID_NOT, b, 0, CKPGUID_BOOL);
+    nmo_object_id_t equal = operation(&f, NMO_OP_GUID_EQUAL, left, right, CKPGUID_BOOL);
+    nmo_object_id_t sink = local_value(&f, CKPGUID_BOOL, "Right destination", &low_two, sizeof(low_two));
+    ASSERT_TRUE(a && b && left && right && equal && sink);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, right, sink));
+    nmo_object_id_t reader = identity_of(&f, equal, CKPGUID_BOOL, f.script_in);
+    ASSERT_TRUE(reader != 0);
+    fixture_commit(&f, NULL);
+
+    const uint32_t old[] = {0xa5000000u, 37u};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, left, old, sizeof(old)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, right, old, sizeof(old)));
+    run_frame(&f, 16.0f);
+
+    uint32_t words[2];
+    read_value(&f, left, words, sizeof(words));
+    ASSERT_EQ(1u, words[0]);
+    ASSERT_EQ(old[1], words[1]);
+    read_value(&f, right, words, sizeof(words));
+    ASSERT_EQ(0u, words[0]);
+    ASSERT_EQ(old[1], words[1]);
+    uint32_t result;
+    read_value(&f, sink, &result, sizeof(result));
+    ASSERT_EQ(0u, result);
+    read_value(&f, BLOCK_POUT(&f, reader, 0), &result, sizeof(result));
+    ASSERT_EQ(0u, result);
+    fixture_end(&f);
+}
+
 TEST(engine_operations, bool_and_keeps_left_decision_across_right_publication)
 {
     check_bool_publication(NMO_OP_GUID_AND, 1, 1, 0, 1);
@@ -186,6 +224,215 @@ TEST(engine_operations, bool_comparisons_capture_low_byte_truth_before_feedback)
     check_bool_publication(NMO_OP_GUID_NOT_EQUAL, 2, 1, 0, 0);
     check_bool_publication(NMO_OP_GUID_EQUAL, 0x100, 0, 1, 1);
     check_bool_publication(NMO_OP_GUID_NOT_EQUAL, 0x100, 0, 1, 0);
+}
+
+static void check_two_comparison_reads(engine_fixture_t *f, nmo_object_id_t result,
+                                       uint32_t first_result, uint32_t second_result)
+{
+    nmo_object_id_t first = identity_of(f, result, CKPGUID_BOOL, f->script_in);
+    ASSERT_TRUE(first != 0);
+    nmo_object_id_t second = identity_of(f, result, CKPGUID_BOOL, BLOCK_OUT(f, first, 0));
+    ASSERT_TRUE(second != 0);
+    fixture_commit(f, NULL);
+    const uint32_t old[] = {0xa55ac347u, 37u};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f->engine, result, old, sizeof(old)));
+    run_frame(f, 16.0f);
+
+    uint32_t word;
+    read_value(f, BLOCK_POUT(f, first, 0), &word, sizeof(word));
+    ASSERT_EQ(first_result, word);
+    read_value(f, BLOCK_POUT(f, second, 0), &word, sizeof(word));
+    ASSERT_EQ(second_result, word);
+    uint32_t storage[2];
+    read_value(f, result, storage, sizeof(storage));
+    ASSERT_EQ(old[1], storage[1]);
+    ASSERT_EQ(second_result, storage[0]);
+}
+
+static void check_comparison_feedback(nmo_guid_t type, nmo_guid_t guid, uint32_t first_result,
+                                      uint32_t second_result)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const bool floating = nmo_guid_equals(type, CKPGUID_FLOAT);
+    nmo_object_id_t a = floating ? local_float(&f, type, "Left seed", 3.0f) : local_int(&f, "Left seed", 3);
+    nmo_object_id_t b = floating ? local_float(&f, type, "Right seed", 7.0f) : local_int(&f, "Right seed", 7);
+    nmo_object_id_t left = operation(&f, NMO_OP_GUID_NEGATE, a, 0, type);
+    nmo_object_id_t right = operation(&f, NMO_OP_GUID_NEGATE, b, 0, type);
+    nmo_object_id_t result = operation(&f, guid, left, right, CKPGUID_BOOL);
+    ASSERT_TRUE(a && b && left && right && result);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, right, b));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, right, left));
+    check_two_comparison_reads(&f, result, first_result, second_result);
+    fixture_end(&f);
+}
+
+TEST(engine_operations, signed_int_order_captures_left_before_right_publication)
+{
+    check_comparison_feedback(CKPGUID_INT, NMO_OP_GUID_LESS, 0, 1);
+    check_comparison_feedback(CKPGUID_INT, NMO_OP_GUID_LESS_EQ, 0, 1);
+    check_comparison_feedback(CKPGUID_INT, NMO_OP_GUID_GREATER, 1, 0);
+    check_comparison_feedback(CKPGUID_INT, NMO_OP_GUID_GREATER_EQ, 1, 0);
+}
+
+TEST(engine_operations, float_order_captures_left_before_right_publication)
+{
+    check_comparison_feedback(CKPGUID_FLOAT, NMO_OP_GUID_LESS, 0, 1);
+    check_comparison_feedback(CKPGUID_FLOAT, NMO_OP_GUID_LESS_EQ, 0, 1);
+    check_comparison_feedback(CKPGUID_FLOAT, NMO_OP_GUID_GREATER, 1, 0);
+    check_comparison_feedback(CKPGUID_FLOAT, NMO_OP_GUID_GREATER_EQ, 1, 0);
+}
+
+TEST(engine_operations, float_equality_samples_both_words_after_right_publication)
+{
+    check_comparison_feedback(CKPGUID_FLOAT, NMO_OP_GUID_EQUAL, 1, 1);
+    check_comparison_feedback(CKPGUID_FLOAT, NMO_OP_GUID_NOT_EQUAL, 0, 0);
+}
+
+static void check_mixed_comparison(nmo_guid_t guid, bool float_first, uint32_t first, uint32_t second)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const bool ordering = !nmo_guid_equals(guid, NMO_OP_GUID_EQUAL) && !nmo_guid_equals(guid, NMO_OP_GUID_NOT_EQUAL);
+    nmo_object_id_t a = local_int(&f, "INT seed", ordering ? 3 : 7);
+    nmo_object_id_t b = local_int(&f, "Convert seed", 7);
+    nmo_object_id_t integer = operation(&f, NMO_OP_GUID_NEGATE, a, 0, CKPGUID_INT);
+    nmo_object_id_t feedback = operation(&f, NMO_OP_GUID_NEGATE, b, 0, CKPGUID_INT);
+    nmo_object_id_t real = operation(&f, OP_CONVERT, feedback, 0, CKPGUID_FLOAT);
+    ASSERT_TRUE(a && b && integer && feedback && real);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, feedback, b));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, feedback, integer));
+    if (ordering && float_first) {
+        /* Reading the right INT must overwrite the left FLOAT in this declaration, too.
+         * The local holds the just-published FLOAT without demanding the left a second time. */
+        nmo_object_id_t relay = local_float(&f, CKPGUID_FLOAT, "FLOAT relay", 0);
+        nmo_object_id_t neg = operation(&f, NMO_OP_GUID_NEGATE, relay, 0, CKPGUID_FLOAT);
+        integer = operation(&f, OP_CONVERT, neg, 0, CKPGUID_INT);
+        ASSERT_TRUE(relay && neg && integer);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, real, relay));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, neg, real));
+    }
+    /* Declare the pin types in file order before wiring the operation. */
+    nmo_object_id_t op = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(f.tx, f.script_id, guid, CKPGUID_BOOL,
+        float_first ? CKPGUID_FLOAT : CKPGUID_INT, float_first ? CKPGUID_INT : CKPGUID_FLOAT,
+        0, 0, 0, &op));
+    const nmo_parameteroperation_state_t *state = fixture_state(&f, op);
+    ASSERT_TRUE(state != NULL);
+    nmo_object_id_t result = nmo_parameteroperation_out_id(state);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, float_first ? real : integer,
+                                                        nmo_parameteroperation_in1_id(state)));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, float_first ? integer : real,
+                                                        nmo_parameteroperation_in2_id(state)));
+    check_two_comparison_reads(&f, result, first, second);
+    fixture_end(&f);
+}
+
+TEST(engine_operations, mixed_order_captures_left_in_both_declarations)
+{
+    check_mixed_comparison(NMO_OP_GUID_LESS, false, 0, 1);
+    check_mixed_comparison(NMO_OP_GUID_LESS_EQ, false, 0, 1);
+    check_mixed_comparison(NMO_OP_GUID_GREATER, false, 1, 0);
+    check_mixed_comparison(NMO_OP_GUID_GREATER_EQ, false, 1, 0);
+    check_mixed_comparison(NMO_OP_GUID_LESS, true, 1, 0);
+    check_mixed_comparison(NMO_OP_GUID_LESS_EQ, true, 1, 0);
+    check_mixed_comparison(NMO_OP_GUID_GREATER, true, 0, 1);
+    check_mixed_comparison(NMO_OP_GUID_GREATER_EQ, true, 0, 1);
+}
+
+/* The first operand produces -3. Reading the second publishes -7 into
+ * the first operand's seed and its own seed. Whichever operand wins, its
+ * next demand now produces +7. Only the winning seed is evaluated twice. */
+static void check_extremum_feedback(nmo_guid_t guid, bool float_first)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t a = local_int(&f, "INT seed", 3);
+    nmo_object_id_t b = local_int(&f, "FLOAT producer seed", 7);
+    nmo_object_id_t integer = operation(&f, NMO_OP_GUID_NEGATE, a, 0, CKPGUID_INT);
+    nmo_object_id_t negate = operation(&f, NMO_OP_GUID_NEGATE, b, 0, CKPGUID_INT);
+    nmo_object_id_t real = operation(&f, OP_CONVERT, negate, 0, CKPGUID_FLOAT);
+    ASSERT_TRUE(a && b && integer && negate && real);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, negate, a));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, negate, b));
+    nmo_object_id_t result = operation(&f, guid, float_first ? real : integer,
+                                       float_first ? integer : real, CKPGUID_INT);
+    ASSERT_TRUE(result && identity_of(&f, result, CKPGUID_INT, f.script_in));
+    fixture_commit(&f, NULL);
+    const uint32_t old[] = {0xa55ac34e, 37};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, result, old, sizeof(old)));
+    run_frame(&f, 16.0f);
+    uint32_t storage[2];
+    read_value(&f, result, storage, sizeof(storage));
+    ASSERT_EQ(7u, storage[0]);
+    ASSERT_EQ(old[1], storage[1]);
+    int32_t seed;
+    read_value(&f, b, &seed, sizeof(seed));
+    ASSERT_EQ(nmo_guid_equals(guid, NMO_OP_GUID_MIN) ? 7 : -7, seed);
+    fixture_end(&f);
+}
+
+/* The right producer starts at -7 (Min) or +7 (Max). The left producer
+ * publishes +3 into its output. Both producers also flip their own seed
+ * so an extra active read of either winner remains visible. */
+static void check_same_extremum(nmo_guid_t guid, bool floating)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const bool minimum = nmo_guid_equals(guid, NMO_OP_GUID_MIN);
+    const nmo_guid_t type = floating ? CKPGUID_FLOAT : CKPGUID_INT;
+    const int right_seed = minimum ? 7 : -7;
+    nmo_object_id_t a = floating ? local_float(&f, type, "Left seed", -3.0f) : local_int(&f, "Left seed", -3);
+    nmo_object_id_t b = floating ? local_float(&f, type, "Right seed", (float)right_seed) : local_int(&f, "Right seed", right_seed);
+    nmo_object_id_t left = operation(&f, NMO_OP_GUID_NEGATE, a, 0, type);
+    nmo_object_id_t right = operation(&f, NMO_OP_GUID_NEGATE, b, 0, type);
+    ASSERT_TRUE(left && right);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, left, a));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, right, b));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, left, right));
+    nmo_object_id_t out = operation(&f, guid, left, right, type);
+    ASSERT_TRUE(out && identity_of(&f, out, type, f.script_in));
+    fixture_commit(&f, NULL);
+    const uint32_t old[] = {0xa55ac34e, 37};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, out, old, sizeof(old)));
+    run_frame(&f, 16.0f);
+    uint32_t words[2], right_word, left_seed;
+    read_value(&f, out, words, sizeof(words));
+    read_value(&f, right, &right_word, 4);
+    read_value(&f, a, &left_seed, 4);
+    ASSERT_EQ(floating ? 0x40400000u : (uint32_t)-right_seed, words[0]);
+    ASSERT_EQ(old[1], words[1]);
+    ASSERT_EQ(floating ? 0x40400000u : 3u, right_word);
+    ASSERT_EQ(right_word, left_seed);
+    uint32_t remaining_seed;
+    read_value(&f, b, &remaining_seed, 4);
+    /* Publishing into right after the left read also propagates into b. */
+    ASSERT_EQ(right_word, remaining_seed);
+    fixture_end(&f);
+}
+
+TEST(engine_operations, same_extrema_sample_right_at_the_registered_time)
+{
+    check_same_extremum(NMO_OP_GUID_MIN, false);
+    check_same_extremum(NMO_OP_GUID_MAX, false);
+    check_same_extremum(NMO_OP_GUID_MIN, true);
+    check_same_extremum(NMO_OP_GUID_MAX, true);
+}
+
+TEST(engine_operations, mixed_extrema_demand_the_winner_after_feedback)
+{
+    check_extremum_feedback(NMO_OP_GUID_MIN, false);
+    check_extremum_feedback(NMO_OP_GUID_MIN, true);
+    check_extremum_feedback(NMO_OP_GUID_MAX, false);
+    check_extremum_feedback(NMO_OP_GUID_MAX, true);
+}
+
+TEST(engine_operations, mixed_equality_samples_int_first_in_both_declarations)
+{
+    check_mixed_comparison(NMO_OP_GUID_EQUAL, false, 1, 0);
+    check_mixed_comparison(NMO_OP_GUID_EQUAL, true, 1, 0);
+    check_mixed_comparison(NMO_OP_GUID_NOT_EQUAL, false, 0, 1);
+    check_mixed_comparison(NMO_OP_GUID_NOT_EQUAL, true, 0, 1);
 }
 
 TEST(engine_operations, int_comparisons_replace_the_full_ckbool)
@@ -718,7 +965,15 @@ TEST(engine_operations, grids_layer_by_name)
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_operations, signed_int_order_captures_left_before_right_publication);
+    REGISTER_TEST(engine_operations, float_order_captures_left_before_right_publication);
+    REGISTER_TEST(engine_operations, bool_not_reads_low_byte_and_publishes_full_ckbool);
+    REGISTER_TEST(engine_operations, mixed_order_captures_left_in_both_declarations);
+    REGISTER_TEST(engine_operations, same_extrema_sample_right_at_the_registered_time);
+    REGISTER_TEST(engine_operations, mixed_extrema_demand_the_winner_after_feedback);
+    REGISTER_TEST(engine_operations, mixed_equality_samples_int_first_in_both_declarations);
     REGISTER_TEST(engine_operations, float_equality_compares_the_saved_word);
+    REGISTER_TEST(engine_operations, float_equality_samples_both_words_after_right_publication);
     REGISTER_TEST(engine_operations, unbound_function_copies_first_input_without_updating_second);
     REGISTER_TEST(engine_operations, int_comparisons_replace_the_full_ckbool);
     REGISTER_TEST(engine_operations, bool_comparisons_capture_low_byte_truth_before_feedback);
