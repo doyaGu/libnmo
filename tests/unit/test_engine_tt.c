@@ -1026,16 +1026,32 @@ TEST(engine_tt, preload_textures_counts_each_texture_once)
     fixture_end(&f);
 }
 
+typedef struct player_handler {
+    nmo_engine_t *engine;
+    bool accepts;
+    unsigned calls;
+} player_handler_t;
+
+static bool accept_player_mode(void *data, const nmo_engine_player_message_t *command)
+{
+    player_handler_t *handler = data;
+    ++handler->calls;
+    return handler->accepts && command->message == NMO_ENGINE_PLAYER_SCREEN_MODE_CHANGE &&
+           command->param2 == 0 && nmo_engine_set_screen_mode(handler->engine, command->param) == NMO_OK;
+}
+
 TEST(engine_tt, convert_pixel_uses_the_screen_mode)
 {
     engine_fixture_t f;
     fixture_begin(&f);
     nmo_object_id_t change = fixture_block(&f, GUID_CHANGE_SCREEN_MODE, "Mode");
+    nmo_object_id_t rejected = fixture_block(&f, GUID_NOP, "Rejected");
     nmo_object_id_t to_homogen = fixture_block(&f, GUID_CONVERT_PIXEL, "To Homogen");
     nmo_object_id_t to_pixel = fixture_block(&f, GUID_CONVERT_PIXEL, "To Pixel");
     ASSERT_TRUE(change != 0 && to_homogen != 0 && to_pixel != 0);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, change, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, change, 0), BLOCK_IN(&f, to_homogen, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, change, 1), BLOCK_IN(&f, rejected, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, to_homogen, 0), BLOCK_IN(&f, to_pixel, 0), 0);
     fixture_input_int(&f, BLOCK_PIN(&f, change, 0), 0);
     fixture_input_int(&f, BLOCK_PIN(&f, change, 1), 2); /* 800 x 600 x 16 */
@@ -1051,7 +1067,19 @@ TEST(engine_tt, convert_pixel_uses_the_screen_mode)
                           &pixel_to_homogen, sizeof(pixel_to_homogen)));
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    player_handler_t handler = {.engine = f.engine};
+    nmo_engine_set_player_command_handler(f.engine, accept_player_mode, &handler);
+    int32_t previous_mode = nmo_engine_screen_mode(f.engine);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, handler.calls);
+    ASSERT_EQ(1u, runs(&f, rejected));
+    ASSERT_EQ(previous_mode, nmo_engine_screen_mode(f.engine));
+    ASSERT_EQ(0u, runs(&f, to_homogen));
+    handler.accepts = true;
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, handler.calls);
+    ASSERT_EQ(2, nmo_engine_screen_mode(f.engine));
     float x = -1.0f, y = -1.0f, v[2] = {-1.0f, -1.0f};
     read_value(&f, BLOCK_POUT(&f, to_homogen, 0), &x, sizeof(x));
     read_value(&f, BLOCK_POUT(&f, to_homogen, 1), &y, sizeof(y));
@@ -2842,9 +2870,41 @@ TEST(engine_tt, game_info_blocks_keep_the_game_and_level_fields)
     const void *name = NULL;
     ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, BLOCK_POUT(&f, get_name, 0), &name, NULL, NULL));
     ASSERT_STR_EQ("Ballance", (const char *)name);
-    /* The next frame's messages replace these */
+    /* Commands stay queued across frames until the host polls them. */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, nmo_engine_player_message_count(f.engine));
+    ASSERT_TRUE(nmo_engine_poll_player_message(f.engine, &message));
+    ASSERT_EQ(NMO_ENGINE_PLAYER_NO_GAMEINFO, message.message);
     ASSERT_EQ(0, nmo_engine_player_message_count(f.engine));
+    fixture_end(&f);
+}
+
+TEST(engine_tt, player_commands_keep_the_oldest_thirty_one_until_polled)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t exit = fixture_block(&f, GUID_EXIT_TO_SYSTEM, "Exit");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, exit, 0), 0);
+    fixture_commit(&f, NULL);
+    for (int i = 0; i < 33; ++i) {
+        eng_post_player_message(f.engine, NMO_ENGINE_PLAYER_LIMIT_FPS, i, 0, NULL);
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_EQ(31, nmo_engine_player_message_count(f.engine));
+    ASSERT_FALSE(nmo_engine_exit_requested(f.engine));
+    nmo_engine_player_message_t message;
+    for (int i = 0; i < 31; ++i) {
+        ASSERT_TRUE(nmo_engine_poll_player_message(f.engine, &message));
+        ASSERT_EQ(NMO_ENGINE_PLAYER_LIMIT_FPS, message.message);
+        ASSERT_EQ(i, message.param);
+    }
+    ASSERT_FALSE(nmo_engine_poll_player_message(f.engine, &message));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_TRUE(nmo_engine_exit_requested(f.engine));
+    ASSERT_TRUE(nmo_engine_poll_player_message(f.engine, &message));
+    ASSERT_EQ(NMO_ENGINE_PLAYER_EXIT_TO_SYSTEM, message.message);
     fixture_end(&f);
 }
 
@@ -3184,6 +3244,7 @@ TEST(engine_tt, player_active_uses_the_current_interface_mode)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_tt, player_active_uses_the_current_interface_mode);
+REGISTER_TEST(engine_tt, player_commands_keep_the_oldest_thirty_one_until_polled);
 REGISTER_TEST(engine_tt, load_database_fills_the_array_of_its_name);
 REGISTER_TEST(engine_tt, database_load_clears_matched_tables_only_with_an_active_manager);
 REGISTER_TEST(engine_tt, save_database_writes_the_registered_arrays);

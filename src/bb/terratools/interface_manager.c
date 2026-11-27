@@ -102,7 +102,7 @@ static void read_registry_array(blk_t *b, const char *section, nmo_object_id_t a
  */
 static int bb_exit_to_system(blk_t *b)
 {
-    b->engine->host.exit_requested = true;
+    eng_post_player_message(b->engine, NMO_ENGINE_PLAYER_EXIT_TO_SYSTEM, 0, 0, NULL);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
@@ -207,9 +207,9 @@ static int bb_change_screen_mode(blk_t *b)
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    b->engine->render.screen_mode = mode;
-    eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, 0, 0);
-    OUT_ON(b, 0);
+    nmo_engine_player_message_t command = {NMO_ENGINE_PLAYER_SCREEN_MODE_CHANGE, mode, driver, NULL};
+    bool accepted = eng_send_player_command(b->engine, &command);
+    OUT_ON(b, accepted ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 

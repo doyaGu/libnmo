@@ -11,6 +11,7 @@
 #include "engine_base.h"
 
 #define ENG_PATH_CATEGORIES 3
+#define ENG_PLAYER_QUEUE_CAPACITY 31
 
 /* A registry value: `name` of key `section`, as text (an environment variable has no section). */
 typedef struct eng_registry_value {
@@ -33,7 +34,11 @@ typedef struct eng_host {
     bool exit_requested; /* TT Exit to System posted TT_PLAYER_COMMAND_EXIT_TO_SYSTEM */
     bool window_activated; /* the player saw WM_ACTIVATE (InterfaceManager's flag) */
     bool interface_mode; /* CKContext::IsInInterfaceMode */
-    ENG_VEC(nmo_engine_player_message_t) messages; /* posted this frame; texts are owned */
+    nmo_engine_player_message_t messages[ENG_PLAYER_QUEUE_CAPACITY];
+    size_t message_head, message_count;
+    const char *polled_player_text;
+    nmo_engine_player_command_fn player_command;
+    void *player_command_user_data;
     ENG_VEC(nmo_engine_console_line_t) console;    /* written this frame; texts are owned */
 } eng_host_t;
 
@@ -58,6 +63,8 @@ void eng_post_player_message(nmo_engine_t *engine, uint32_t message, int32_t par
                              const char *text);
 /* The messages and console lines of the frame before go */
 void eng_clear_player_messages(nmo_engine_t *engine);
+void eng_clear_console(nmo_engine_t *engine);
+bool eng_send_player_command(nmo_engine_t *engine, const nmo_engine_player_message_t *command);
 /* CKContext::OutputToConsole(Ex(Beep)): a console line; `text` is copied */
 void eng_console(nmo_engine_t *engine, const char *text, bool beep);
 /* The environment variable of that name; NULL when the host set none */

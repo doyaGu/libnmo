@@ -750,7 +750,7 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     engine->profile.last.frame_time = raw_ms;
     memset(&engine->profile.frame, 0, sizeof(engine->profile.frame));
     eng_input_begin_frame(engine);
-    eng_clear_player_messages(engine);
+    eng_clear_console(engine);
     eng_sounds_begin_frame(engine);
     eng_midi_sounds_begin_frame(engine);
     eng_entities_save_last_frame(engine); /* CKRenderManager::PreProcess */

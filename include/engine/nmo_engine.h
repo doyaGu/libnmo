@@ -404,7 +404,9 @@ NMO_API const char *nmo_engine_registry_value(const nmo_engine_t *engine, const 
 #define NMO_ENGINE_PLAYER_NO_GAMEINFO 0x5F7u /* param: the block's number, param2: 1 for arrays */
 #define NMO_ENGINE_PLAYER_CMO_RESTART 0x5F8u
 #define NMO_ENGINE_PLAYER_CMO_LOAD 0x5F9u    /* text: the CMO's name */
+#define NMO_ENGINE_PLAYER_EXIT_TO_SYSTEM 0x5FAu
 #define NMO_ENGINE_PLAYER_LIMIT_FPS 0x5FCu   /* param: the frame rate */
+#define NMO_ENGINE_PLAYER_SCREEN_MODE_CHANGE 0x5FDu /* param: mode, param2: driver */
 
 typedef struct nmo_engine_player_message {
     uint32_t message;
@@ -413,10 +415,16 @@ typedef struct nmo_engine_player_message {
     const char *text; /* NULL for none */
 } nmo_engine_player_message_t;
 
-/** The messages posted during the last frame, in order: their count, and message `index`. */
+/** Up to 31 unpolled messages, in order across frames. */
 NMO_API int32_t nmo_engine_player_message_count(const nmo_engine_t *engine);
 NMO_API bool nmo_engine_player_message(const nmo_engine_t *engine, int32_t index,
                                        nmo_engine_player_message_t *out);
+/** Dequeue the oldest message. Text remains valid until the next successful poll or destruction. */
+NMO_API bool nmo_engine_poll_player_message(nmo_engine_t *engine, nmo_engine_player_message_t *out);
+/** Return true to accept a synchronous player command. The host owns the resulting state change. */
+typedef bool (*nmo_engine_player_command_fn)(void *user_data, const nmo_engine_player_message_t *command);
+NMO_API void nmo_engine_set_player_command_handler(nmo_engine_t *engine,
+                                                   nmo_engine_player_command_fn handler, void *user_data);
 
 /*
  * The lines blocks wrote to the console during the last frame
