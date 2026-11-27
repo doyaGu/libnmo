@@ -17,6 +17,7 @@ typedef struct eng_registry_value {
     char *section;
     char *name;
     char *value;
+    bool float_entry;
 } eng_registry_value_t;
 
 typedef struct eng_host {
@@ -49,7 +50,9 @@ const char *eng_registry_value(nmo_engine_t *engine, const char *section, const 
 bool eng_registry_int(nmo_engine_t *engine, const char *section, const char *name, int32_t *out);
 bool eng_registry_float(nmo_engine_t *engine, const char *section, const char *name, float *out);
 /* RegOpenKeyEx: a value has that key or a key under it */
-bool eng_registry_has_key(nmo_engine_t *engine, const char *section);
+bool eng_registry_dword(nmo_engine_t *engine, const char *section, const char *name, uint32_t *out);
+nmo_status_t eng_registry_set(nmo_engine_t *engine, const char *section, const char *name,
+                             const char *value, bool float_entry);
 /* PostMessage to the player's window; `text` is copied */
 void eng_post_player_message(nmo_engine_t *engine, uint32_t message, int32_t param, int32_t param2,
                              const char *text);

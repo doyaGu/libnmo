@@ -11,6 +11,7 @@
 #include "../engine_internal.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -172,8 +173,8 @@ static eng_registry_value_t *registry_find(nmo_engine_t *engine, const char *sec
     return NULL;
 }
 
-nmo_status_t nmo_engine_set_registry_value(nmo_engine_t *engine, const char *section,
-                                           const char *name, const char *value)
+nmo_status_t eng_registry_set(nmo_engine_t *engine, const char *section, const char *name,
+                              const char *value, bool float_entry)
 {
     if (engine == NULL || section == NULL || name == NULL || value == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -186,6 +187,7 @@ nmo_status_t nmo_engine_set_registry_value(nmo_engine_t *engine, const char *sec
     if (entry != NULL) {
         free(entry->value);
         entry->value = copy;
+        entry->float_entry = float_entry;
         return NMO_OK;
     }
     char *section_copy = eng_text_copy(section, section_length(section));
@@ -196,10 +198,14 @@ nmo_status_t nmo_engine_set_registry_value(nmo_engine_t *engine, const char *sec
         free(name_copy);
         return NMO_ERR_NOMEM;
     }
-    entry->section = section_copy;
-    entry->name = name_copy;
-    entry->value = copy;
+    *entry = (eng_registry_value_t){section_copy, name_copy, copy, float_entry};
     return NMO_OK;
+}
+
+nmo_status_t nmo_engine_set_registry_value(nmo_engine_t *engine, const char *section,
+                                           const char *name, const char *value)
+{
+    return eng_registry_set(engine, section, name, value, false);
 }
 
 const char *eng_registry_value(nmo_engine_t *engine, const char *section, const char *name)
@@ -215,28 +221,15 @@ const char *nmo_engine_registry_value(const nmo_engine_t *engine, const char *se
     return engine != NULL ? eng_registry_value((nmo_engine_t *)engine, section, name) : NULL;
 }
 
-bool eng_registry_has_key(nmo_engine_t *engine, const char *section)
-{
-    size_t length = section != NULL ? section_length(section) : 0;
-    for (size_t i = 0; section != NULL && i < engine->host.registry.count; i++) {
-        const char *key = engine->host.registry.data[i].section;
-        size_t key_length = strlen(key);
-        if (same_text(key, key_length < length ? key_length : length, section, length) &&
-            (key_length == length || key[length] == '\\')) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* VxConfig reads a DWORD value; false when the value is not a number. */
+/* VxConfig accepts the decimal prefix, provided it fits in an int. */
 bool eng_registry_int(nmo_engine_t *engine, const char *section, const char *name,
                       int32_t *out)
 {
     const char *text = eng_registry_value(engine, section, name);
     char *end = NULL;
-    long value = text != NULL ? strtol(text, &end, 0) : 0;
-    if (text == NULL || end == text || *end != '\0') {
+    errno = 0;
+    long value = text != NULL ? strtol(text, &end, 10) : 0;
+    if (text == NULL || end == text || errno == ERANGE || value < INT32_MIN || value > INT32_MAX) {
         return false;
     }
     *out = (int32_t)value;
@@ -247,12 +240,28 @@ bool eng_registry_float(nmo_engine_t *engine, const char *section, const char *n
                         float *out)
 {
     const char *text = eng_registry_value(engine, section, name);
-    char *end = NULL;
-    float value = text != NULL ? strtof(text, &end) : 0.0f;
-    if (text == NULL || end == text || *end != '\0') {
+    return text != NULL && sscanf(text, "%f", out) == 1;
+}
+
+bool eng_registry_dword(nmo_engine_t *engine, const char *section, const char *name, uint32_t *out)
+{
+    const eng_registry_value_t *entry = registry_find(engine, section, name);
+    if (entry == NULL) {
         return false;
     }
-    *out = value;
+    if (entry->float_entry) {
+        float number;
+        if (sscanf(entry->value, "%f", &number) != 1) {
+            return false;
+        }
+        memcpy(out, &number, sizeof(number));
+        return true;
+    }
+    int32_t value;
+    if (!eng_registry_int(engine, section, name, &value)) {
+        return false;
+    }
+    *out = (uint32_t)value;
     return true;
 }
 

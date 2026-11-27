@@ -23,69 +23,77 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The registry value name of a row: its index. */
-static char *row_entry(int32_t row)
+enum { REGISTRY_STRING_SIZE = 256, REGISTRY_PATH_SIZE = 512 };
+
+static void registry_read_error(blk_t *b, const char *entry)
 {
-    int length = snprintf(NULL, 0, "%d", (int)row);
-    char *entry = length > 0 ? (char *)malloc((size_t)length + 1u) : NULL;
-    if (entry != NULL) {
-        snprintf(entry, (size_t)length + 1u, "%d", (int)row);
-    }
-    return entry;
+    char message[REGISTRY_STRING_SIZE];
+    snprintf(message, sizeof(message), "TT_ReadRegistry: ReadError: %s 0.", entry);
+    OUT_ON(b, 1);
+    eng_console(b->engine, message, true);
 }
 
-/*
- * SaveArray-Mode of TT_ReadRegistry: each cell from value <row> of key
- * <section><array name>\<column>\; false at the first it cannot read.
- */
-static bool read_registry_array(blk_t *b, const char *section, nmo_object_id_t array,
+static const char *registry_read_string(blk_t *b, const char *section, const char *entry)
+{
+    const char *text = eng_registry_value(b->engine, section, entry);
+    if (text == NULL || strlen(text) >= REGISTRY_STRING_SIZE) {
+        registry_read_error(b, entry);
+        return NULL;
+    }
+    return text;
+}
+
+static char *format_text(const char *format, ...);
+
+/* Array reads continue across misses, clearing scalars but preserving a missing BOOL. */
+static void read_registry_array(blk_t *b, const char *section, nmo_object_id_t array,
                                 const char *array_name)
 {
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_engine_t *engine = b->engine;
     int32_t columns = nmo_engine_array_column_count(engine, array);
     int32_t rows = nmo_engine_array_row_count(engine, array);
-    bool ok = true;
-    for (int32_t c = 0; c < columns && ok; c++) {
-        int length = snprintf(NULL, 0, "%s\\%s\\%d\\", section, array_name, (int)c);
-        char *column_section = length > 0 ? (char *)malloc((size_t)length + 1u) : NULL;
-        if (column_section == NULL) {
-            return false;
+    for (int32_t c = 0; c < columns; c++) {
+        char *key = format_text("%s\\%s\\%d\\", section, array_name, (int)c);
+        if (key == NULL) {
+            return;
         }
-        snprintf(column_section, (size_t)length + 1u, "%s\\%s\\%d\\", section, array_name, (int)c);
         int32_t type = nmo_engine_array_column_type(engine, array, c);
-        for (int32_t r = 0; r < rows && ok; r++) {
-            char *entry = row_entry(r);
+        for (int32_t r = 0; r < rows; r++) {
+            char entry[16];
+            snprintf(entry, sizeof(entry), "%d", (int)r);
             nmo_engine_cell_t cell = {.type = type};
-            int32_t value = 0;
-            float number = 0.0f;
-            const char *text = NULL;
-            switch (type) {
-            case CKARRAYTYPE_INT:
-            case CKARRAYTYPE_PARAMETER: /* a Boolean parameter: TT_ReadRegistry refuses others */
-                ok = entry != NULL && eng_registry_int(engine, column_section, entry, &value);
-                cell.value = (uint32_t)value;
-                break;
-            case CKARRAYTYPE_FLOAT:
-                ok = entry != NULL && eng_registry_float(engine, column_section, entry, &number);
-                memcpy(&cell.value, &number, sizeof(number));
-                break;
-            case CKARRAYTYPE_STRING:
-                text = entry != NULL ? eng_registry_value(engine, column_section, entry) : NULL;
-                ok = text != NULL;
-                cell.text = text;
-                break;
-            default:
-                free(entry);
+            if (type == CKARRAYTYPE_STRING) {
+                cell.text = registry_read_string(b, key, entry);
+            } else if (type == CKARRAYTYPE_INT || type == CKARRAYTYPE_FLOAT || type == CKARRAYTYPE_PARAMETER) {
+                if (type == CKARRAYTYPE_PARAMETER) {
+                    nmo_engine_array_get_cell(engine, array, r, c, &cell);
+                    if (!nmo_guid_equals(cell.parameter_type, CKPGUID_BOOL)) {
+                        eng_console(engine, "TT_ReadRegistry: ArrayCollumnType invalid(use string/bool/int/float)", true);
+                        continue;
+                    }
+                }
+                uint32_t value = 0;
+                bool found = eng_registry_dword(engine, key, entry, &value);
+                if (!found) {
+                    registry_read_error(b, entry);
+                }
+                if (type == CKARRAYTYPE_PARAMETER) {
+                    if (!found) {
+                        continue;
+                    }
+                    cell.data = &value;
+                    cell.size = sizeof(value);
+                    nmo_engine_array_set_cell(engine, array, r, c, &cell);
+                    continue;
+                }
+                cell.value = value;
+            } else {
                 continue;
             }
-            if (ok) {
-                nmo_engine_array_set_cell(engine, array, r, c, &cell);
-            }
-            free(entry);
+            nmo_engine_array_set_cell(engine, array, r, c, &cell);
         }
-        free(column_section);
+        free(key);
     }
-    return ok;
 }
 
 /*
@@ -205,55 +213,46 @@ static int bb_change_screen_mode(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/*
- * TT_ReadRegistry: value Reg-Entry of key Reg-Section into Data, as Data's
- * type reads it; in SaveArray-Mode, the destination array's cells. OK, or
- * FAILED when a value is missing (In stays active either way).
- */
+/* Single reads always activate OK for supported types, including a failed lookup. */
 static int bb_read_registry(blk_t *b)
 {
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
-    bool save_array = false;
+    int32_t save_array = 0;
     nmo_engine_block_get_local_value(b, 0, &save_array, sizeof(save_array));
     const char *section = input_string(b, 0);
-    if (section == NULL) {
-        section = "";
-    }
-    bool ok = false;
+    if (section == NULL) section = "";
     if (save_array) {
         nmo_object_id_t array = nmo_engine_block_get_input_object(b, 2);
-        const char *array_name = input_string(b, 3);
-        if (array_name == NULL || array_name[0] == '\0') {
-            array_name = array != 0 ? nmo_engine_object_name(engine, array) : NULL;
+        if (array == 0 || eng_find_array(b->engine, array) == NULL) {
+            eng_console(b->engine, "TT_ReadRegistry: Destination array is NULL", true);
+            OUT_ON(b, 1);
+            return NMO_ENGINE_BR_OK;
         }
-        ok = array != 0 && eng_find_array(engine, array) != NULL && array_name != NULL &&
-             array_name[0] != '\0' && read_registry_array(b, section, array, array_name);
-    } else {
-        const char *entry = input_string(b, 1);
-        nmo_guid_t type = nmo_engine_block_output_parameter_type(b, 0);
-        if (nmo_guid_equals(type, CKPGUID_INT) || nmo_guid_equals(type, CKPGUID_BOOL)) {
-            int32_t value = 0;
-            ok = eng_registry_int(engine, section, entry, &value);
-            if (ok) {
-                set_out(b, 0, &value, sizeof(value));
-            }
-        } else if (nmo_guid_equals(type, CKPGUID_FLOAT)) {
-            float value = 0.0f;
-            ok = eng_registry_float(engine, section, entry, &value);
-            if (ok) {
-                set_out(b, 0, &value, sizeof(value));
-            }
-        } else if (nmo_guid_equals(type, CKPGUID_STRING)) {
-            const char *value = eng_registry_value(engine, section, entry);
-            ok = value != NULL;
-            if (ok) {
-                nmo_engine_block_set_output_text(b, 0, value);
-            }
-        } else {
-            ok = true; /* nothing to read */
-        }
+        const char *name = input_string(b, 3);
+        read_registry_array(b, section, array, name != NULL ? name : "");
+        return NMO_ENGINE_BR_OK;
     }
-    OUT_ON(b, ok ? 0 : 1);
+    const char *entry = input_string(b, 1);
+    if (entry == NULL) entry = "";
+    nmo_guid_t type = nmo_engine_block_output_parameter_type(b, 0);
+    if (nmo_guid_equals(type, CKPGUID_STRING)) {
+        const char *text = registry_read_string(b, section, entry);
+        if (text != NULL) {
+            char buffer[REGISTRY_STRING_SIZE] = {0};
+            memcpy(buffer, text, strlen(text) + 1);
+            nmo_engine_block_set_output_value(b, 0, buffer, sizeof(buffer));
+        }
+    } else if (nmo_guid_equals(type, CKPGUID_INT) || nmo_guid_equals(type, CKPGUID_FLOAT) ||
+               nmo_guid_equals(type, CKPGUID_BOOL)) {
+        uint32_t value;
+        if (eng_registry_dword(b->engine, section, entry, &value)) {
+            set_out(b, 0, &value, sizeof(value));
+        } else {
+            registry_read_error(b, entry);
+        }
+    } else {
+        return NMO_ENGINE_BR_OK;
+    }
+    OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -287,7 +286,6 @@ static void free_game_info(eng_game_info_t *info)
     if (info != NULL) {
         free(info->game_name);
         free(info->level_name);
-        free(info->reg_subkey);
         free(info);
     }
 }
@@ -434,15 +432,15 @@ static int bb_set_level_name(blk_t *b) { return set_name(b, 19, true); }
  */
 static int bb_create_game_info(blk_t *b)
 {
+    const char *path = input_string(b, 0);
     eng_tt_t *tt = eng_tt(b->engine);
     if (tt->game_info == NULL) {
-        eng_game_info_t *info = (eng_game_info_t *)calloc(1, sizeof(*info));
-        char *key = info != NULL ? text_copy(input_string(b, 0)) : NULL;
-        if (key == NULL) {
-            free(info);
+        eng_game_info_t *info = calloc(1, sizeof(*info));
+        if (info == NULL) {
             return NMO_ENGINE_BR_OK;
         }
-        info->reg_subkey = key;
+        if (path == NULL) path = "\"Software\\\\Virtools\\\\Settings\"";
+        strncpy(info->reg_subkey, path, sizeof(info->reg_subkey) - 1);
         info->handle = ++tt->game_infos_made;
         tt->game_info = info;
         set_out_int(b, 0, info->handle);
@@ -747,7 +745,7 @@ static void registry_write_float(nmo_engine_t *engine, const char *key, const ch
 {
     char *text = format_text("%.9g", (double)value);
     if (text != NULL) {
-        nmo_engine_set_registry_value(engine, key, name != NULL ? name : "", text);
+        eng_registry_set(engine, key, name != NULL ? name : "", text, true);
     }
     free(text);
 }
@@ -758,88 +756,99 @@ static void registry_write_text(nmo_engine_t *engine, const char *key, const cha
     nmo_engine_set_registry_value(engine, key, name != NULL ? name : "", value != NULL ? value : "");
 }
 
-/* The game info's key followed by the RegKey input ("%s%s"); NULL without a game info */
-static char *game_key(blk_t *b, int pos)
-{
-    const eng_game_info_t *info = eng_tt(b->engine)->game_info;
-    const char *key = input_string(b, pos);
-    return info != NULL ? format_text("%s%s", info->reg_subkey, key != NULL ? key : "") : NULL;
-}
-
 enum { REG_BOOL, REG_INT, REG_FLOAT, REG_STRING };
 
-/*
- * TT Get <type> Value From Registry: value Value Name of the game info's
- * key + RegKey. OK; FAILED when the key or the value is missing (a missing
- * key outputs FALSE, 1, 0 or "", a missing integer 2). Nothing without a game
- * info.
- */
+static const char *const registry_type_names[] = {"Boolean", "Integer", "Float", "String"};
+
+static bool registry_key(blk_t *b, const char *suffix, char key[REGISTRY_PATH_SIZE], int kind,
+                         bool writing)
+{
+    const eng_game_info_t *info = eng_tt(b->engine)->game_info;
+    if (info == NULL) {
+        char message[128];
+        snprintf(message, sizeof(message), "TT_%s%sValue%sRegistry: System was not sent by the TT player",
+                 writing ? "Set" : "Get", registry_type_names[kind], writing ? "To" : "From");
+        eng_console(b->engine, message, true);
+        return false;
+    }
+    int size = snprintf(key, REGISTRY_PATH_SIZE, "%s%s", info->reg_subkey, suffix != NULL ? suffix : "");
+    if (size >= 0 && size < REGISTRY_PATH_SIZE) {
+        return true;
+    }
+    if (writing) {
+        char message[96];
+        snprintf(message, sizeof(message), "TT_Set%sValueToRegistry: registry path too long",
+                 registry_type_names[kind]);
+        eng_console(b->engine, message, true);
+    }
+    return false;
+}
+
 static int registry_get(blk_t *b, int kind)
 {
-    nmo_engine_t *engine = b->engine;
-    char *key = game_key(b, 0);
-    if (key == NULL) {
-        return NMO_ENGINE_BR_OK;
-    }
+    const char *suffix = input_string(b, 0);
     const char *name = input_string(b, 1);
-    if (name == NULL) {
-        name = "";
-    }
-    bool ok = false;
-    if (!eng_registry_has_key(engine, key)) {
-        if (kind == REG_STRING) {
-            nmo_engine_block_set_output_text(b, 0, "");
-        } else {
-            set_out_int(b, 0, kind == REG_INT ? 1 : 0);
-        }
-    } else if (kind == REG_STRING) {
-        const char *value = eng_registry_value(engine, key, name);
-        ok = value != NULL && strlen(value) < 256u; /* RegQueryValueEx into 256 bytes */
+    if (name == NULL) name = "";
+    char key[REGISTRY_PATH_SIZE];
+    bool ok = registry_key(b, suffix, key, kind, false);
+    if (kind == REG_STRING) {
+        const char *value = ok ? eng_registry_value(b->engine, key, name) : NULL;
+        ok = value != NULL;
         if (ok) {
-            nmo_engine_block_set_output_text(b, 0, value);
+            char text[REGISTRY_STRING_SIZE];
+            snprintf(text, sizeof(text), "%s", value);
+            nmo_engine_block_set_output_text(b, 0, text);
+        } else {
+            eng_param_t *output = block_output(b, 0);
+            if (output != NULL && output->size > 0) {
+                char *text = calloc(output->size, 1);
+                if (text != NULL) {
+                    text[0] = ' ';
+                    nmo_engine_block_set_output_value(b, 0, text, output->size);
+                    free(text);
+                }
+            }
         }
     } else if (kind == REG_FLOAT) {
         float value = 0.0f;
-        ok = eng_registry_float(engine, key, name, &value);
-        if (ok) {
-            set_out_float(b, 0, value);
-        }
+        ok = ok && eng_registry_float(b->engine, key, name, &value);
+        set_out_float(b, 0, value);
     } else {
         int32_t value = 0;
-        ok = eng_registry_int(engine, key, name, &value);
-        if (ok || kind == REG_INT) {
-            set_out_int(b, 0, ok ? value : 2);
-        }
+        ok = ok && eng_registry_int(b->engine, key, name, &value);
+        set_out_int(b, 0, kind == REG_BOOL ? value != 0 : value);
     }
-    free(key);
     OUT_ON(b, ok ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 
-/*
- * TT Set <type> Value To Registry: the value into Value Name of the game
- * info's key + RegKey (OK). Without a game info nothing, but FAILED for the
- * integer.
- */
 static int registry_set(blk_t *b, int kind)
 {
-    nmo_engine_t *engine = b->engine;
-    char *key = game_key(b, 1);
-    if (key == NULL) {
-        if (kind == REG_INT) {
-            OUT_ON(b, 1);
-        }
+    float number = 0.0f;
+    int32_t integer = 0;
+    char text[REGISTRY_STRING_SIZE] = {0};
+    if (kind == REG_STRING) {
+        const char *value = input_string(b, 0);
+        if (value != NULL) snprintf(text, sizeof(text), "%s", value);
+    } else if (kind == REG_FLOAT) {
+        number = get_in_float(b, 0, 0.0f);
+    } else {
+        integer = get_in_int(b, 0, 0);
+    }
+    const char *suffix = input_string(b, 1);
+    const char *name = input_string(b, 2);
+    char key[REGISTRY_PATH_SIZE];
+    if (!registry_key(b, suffix, key, kind, true)) {
+        OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    const char *name = input_string(b, 2);
     if (kind == REG_STRING) {
-        registry_write_text(engine, key, name, input_string(b, 0));
+        registry_write_text(b->engine, key, name, text);
     } else if (kind == REG_FLOAT) {
-        registry_write_float(engine, key, name, get_in_float(b, 0, 0.0f));
+        registry_write_float(b->engine, key, name, number);
     } else {
-        registry_write_int(engine, key, name, get_in_int(b, 0, 0));
+        registry_write_int(b->engine, key, name, kind == REG_BOOL ? integer != 0 : integer);
     }
-    free(key);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
@@ -862,19 +871,32 @@ static int bb_set_string_registry(blk_t *b) { return registry_set(b, REG_STRING)
 static bool write_registry_array(nmo_engine_t *engine, const char *section, nmo_object_id_t array)
 {
     const char *array_name = nmo_engine_object_name(engine, array);
+    char base[REGISTRY_STRING_SIZE];
+    int base_size = snprintf(base, sizeof(base), "%s\\%s\\", section,
+                             array_name != NULL ? array_name : "");
+    if (base_size < 0 || (size_t)base_size >= sizeof(base)) {
+        eng_console(engine, "TT_WriteRegistry: Registry path is too long", true);
+        return false;
+    }
     int32_t columns = nmo_engine_array_column_count(engine, array);
     int32_t rows = nmo_engine_array_row_count(engine, array);
     for (int32_t c = 0; c < columns; c++) {
         int32_t type = nmo_engine_array_column_type(engine, array, c);
-        char *key = format_text("%s\\%s\\%d\\", section, array_name != NULL ? array_name : "", (int)c);
-        for (int32_t r = 0; key != NULL && r < rows; r++) {
+        for (int32_t r = 0; r < rows; r++) {
+            char key[200];
+            int key_size = snprintf(key, sizeof(key), "%s%d\\", base, (int)c);
+            if (key_size < 0 || (size_t)key_size >= sizeof(key)) {
+                eng_console(engine, "TT_WriteRegistry: Registry path is too long", true);
+                return false;
+            }
             nmo_engine_cell_t cell = {0};
             if (nmo_engine_array_get_cell(engine, array, r, c, &cell) != NMO_OK) {
                 continue;
             }
-            char *entry = format_text("%d", (int)r);
+            char entry[16];
+            snprintf(entry, sizeof(entry), "%d", (int)r);
             float number = 0.0f;
-            uint8_t flag = 0;
+            int32_t flag = 0;
             switch (type) {
             case CKARRAYTYPE_INT:
                 registry_write_int(engine, key, entry, (int32_t)cell.value);
@@ -885,24 +907,23 @@ static bool write_registry_array(nmo_engine_t *engine, const char *section, nmo_
                 break;
             case CKARRAYTYPE_PARAMETER:
                 if (!nmo_guid_equals(cell.parameter_type, CKPGUID_BOOL)) {
-                    free(entry);
-                    free(key);
+                    eng_console(engine, "TT_WriteRegistry: ArrayColumnType invalid(use string/bool/int/float)", true);
                     return false;
                 }
                 if (cell.data != NULL && cell.size > 0) {
-                    memcpy(&flag, cell.data, 1); /* the DLL writes the value's low byte */
+                    memcpy(&flag, cell.data, cell.size < sizeof(flag) ? cell.size : sizeof(flag));
                 }
                 registry_write_int(engine, key, entry, flag);
                 break;
             case CKARRAYTYPE_STRING:
-                registry_write_text(engine, key, entry, cell.text);
+                /* The reference reuses the base buffer for a string cell. */
+                snprintf(base, sizeof(base), "%s", cell.text != NULL ? cell.text : "");
+                registry_write_text(engine, key, entry, base);
                 break;
             default:
                 break;
             }
-            free(entry);
         }
-        free(key);
     }
     return true;
 }
@@ -910,7 +931,7 @@ static bool write_registry_array(nmo_engine_t *engine, const char *section, nmo_
 /*
  * TT_WriteRegistry: Data into value Reg-Entry of key Reg-Section (under
  * HKEY_CURRENT_USER, without the game info's key), as Data's type writes it:
- * integer, float, Boolean (its low byte) or string, nothing for another
+ * integer, float, Boolean or string, nothing for another
  * type; in SaveArray-Mode, the destination array's cells. OK; FAILED at a
  * parameter column that is not a Boolean, or without an array (the DLL
  * crashes there).
@@ -918,7 +939,7 @@ static bool write_registry_array(nmo_engine_t *engine, const char *section, nmo_
 static int bb_write_registry(blk_t *b)
 {
     nmo_engine_t *engine = nmo_engine_block_engine(b);
-    bool save_array = false;
+    int32_t save_array = 0;
     nmo_engine_block_get_local_value(b, 0, &save_array, sizeof(save_array));
     const char *section = input_string(b, 0);
     if (section == NULL) {
@@ -928,16 +949,18 @@ static int bb_write_registry(blk_t *b)
     bool ok = true;
     if (save_array) {
         nmo_object_id_t array = nmo_engine_block_get_input_object(b, 2);
-        ok = array != 0 && eng_find_array(engine, array) != NULL &&
-             write_registry_array(engine, section, array);
+        if (array == 0 || eng_find_array(engine, array) == NULL) {
+            eng_console(engine, "TT_WriteRegistry: Destination array is NULL", true);
+            ok = false;
+        } else {
+            ok = write_registry_array(engine, section, array);
+        }
     } else {
         nmo_guid_t type = nmo_engine_block_input_parameter_type(b, 3);
-        if (nmo_guid_equals(type, CKPGUID_INT)) {
+        if (nmo_guid_equals(type, CKPGUID_INT) || nmo_guid_equals(type, CKPGUID_BOOL)) {
             registry_write_int(engine, section, entry, get_in_int(b, 3, 0));
         } else if (nmo_guid_equals(type, CKPGUID_FLOAT)) {
             registry_write_float(engine, section, entry, get_in_float(b, 3, 0.0f));
-        } else if (nmo_guid_equals(type, CKPGUID_BOOL)) {
-            registry_write_int(engine, section, entry, (uint8_t)get_in_int(b, 3, 0));
         } else if (nmo_guid_equals(type, CKPGUID_STRING)) {
             registry_write_text(engine, section, entry, input_string(b, 3));
         }

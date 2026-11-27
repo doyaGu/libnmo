@@ -593,12 +593,14 @@ TEST(engine_tt, read_registry_reads_what_the_host_set)
     nmo_object_id_t found = fixture_block(&f, GUID_READ_REGISTRY, "Found");
     nmo_object_id_t missing = fixture_block(&f, GUID_READ_REGISTRY, "Missing");
     nmo_object_id_t ok = fixture_block(&f, GUID_NOP, "OK");
+    nmo_object_id_t missing_ok = fixture_block(&f, GUID_NOP, "Miss still continues");
     nmo_object_id_t failed = fixture_block(&f, GUID_NOP, "Failed");
     ASSERT_TRUE(found != 0 && missing != 0 && ok != 0 && failed != 0);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, found, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, found, 0), BLOCK_IN(&f, ok, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, ok, 0), BLOCK_IN(&f, missing, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, missing, 1), BLOCK_IN(&f, failed, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, missing, 0), BLOCK_IN(&f, missing_ok, 0), 0);
     input_text(&f, BLOCK_PIN(&f, found, 0), "Software\\Game\\");
     input_text(&f, BLOCK_PIN(&f, found, 1), "Language");
     input_text(&f, BLOCK_PIN(&f, missing, 0), "Software\\Game\\");
@@ -615,6 +617,58 @@ TEST(engine_tt, read_registry_reads_what_the_host_set)
     ASSERT_EQ(3, language);
     ASSERT_EQ(1u, runs(&f, ok));
     ASSERT_EQ(1u, runs(&f, failed));
+    ASSERT_EQ(1u, runs(&f, missing_ok));
+    fixture_end(&f);
+}
+
+TEST(engine_tt, registry_array_reads_continue_past_misses_without_an_ok_pulse)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t table = fixture_create(&f, NMO_CID_DATAARRAY, "Ignored Object Name");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t read = fixture_block(&f, GUID_READ_REGISTRY, "Read");
+    nmo_object_id_t ok = fixture_block(&f, GUID_NOP, "OK");
+    nmo_object_id_t failed = fixture_block(&f, GUID_NOP, "Failed");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, read, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, read, 0), BLOCK_IN(&f, ok, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, read, 1), BLOCK_IN(&f, failed, 0), 0);
+    input_text(&f, BLOCK_PIN(&f, read, 0), "Section");
+    fixture_input_int(&f, BLOCK_PIN(&f, read, 2), (int32_t)table);
+    input_text(&f, BLOCK_PIN(&f, read, 3), "");
+    const nmo_behavior_state_t *state = fixture_state(&f, read);
+    nmo_object_id_t mode = nmo_behavior_ref_array_get_id(&state->local_parameters, 0);
+    fixture_commit(&f, NULL);
+    int32_t flag = 0x100; /* full CKBOOL, not its low byte */
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, mode, &flag, sizeof(flag)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, table, -1, CKARRAYTYPE_INT, NMO_GUID_NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, table, -1, CKARRAYTYPE_PARAMETER, CKPGUID_BOOL));
+    for (int32_t row = 0; row < 2; ++row) {
+        ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, table, -1, NULL));
+        nmo_engine_cell_t cell = {.type = CKARRAYTYPE_INT, .value = 71};
+        ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, table, row, 0, &cell));
+        cell = (nmo_engine_cell_t){.type = CKARRAYTYPE_PARAMETER, .data = &flag, .size = sizeof(flag)};
+        ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, table, row, 1, &cell));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_set_registry_value(f.engine, "Section\\\\0", "1", "012suffix"));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_registry_value(f.engine, "Section\\\\1", "1", "429"));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, read, 0)));
+    ASSERT_EQ(0u, runs(&f, ok));
+    ASSERT_EQ(1u, runs(&f, failed));
+    ASSERT_EQ(0, cell_int(&f, table, 0, 0));
+    ASSERT_EQ(12, cell_int(&f, table, 1, 0));
+    nmo_engine_cell_t cell;
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, table, 0, 1, &cell));
+    ASSERT_NOT_NULL(cell.data);
+    memcpy(&flag, cell.data, sizeof(flag));
+    ASSERT_EQ(0x100, flag);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, table, 1, 1, &cell));
+    ASSERT_NOT_NULL(cell.data);
+    memcpy(&flag, cell.data, sizeof(flag));
+    ASSERT_EQ(429, flag);
     fixture_end(&f);
 }
 
@@ -2803,6 +2857,7 @@ TEST(engine_tt, registry_blocks_write_and_read_the_game_key)
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
     nmo_object_id_t no_info = fixture_block(&f, GUID_SET_INT_REGISTRY, "No Info");
+    nmo_object_id_t get_without_info = fixture_block(&f, GUID_GET_FLOAT_REGISTRY, "Get Without Info");
     nmo_object_id_t create = fixture_block(&f, GUID_CREATE_GAME_INFO, "Create");
     nmo_object_id_t set_int = fixture_block(&f, GUID_SET_INT_REGISTRY, "Set Int");
     nmo_object_id_t set_float = fixture_block(&f, GUID_SET_FLOAT_REGISTRY, "Set Float");
@@ -2813,14 +2868,14 @@ TEST(engine_tt, registry_blocks_write_and_read_the_game_key)
     nmo_object_id_t write = fixture_block(&f, GUID_WRITE_REGISTRY, "Write");
     nmo_object_id_t write_array = fixture_block(&f, GUID_WRITE_REGISTRY, "Write Array");
     nmo_object_id_t done = fixture_block(&f, GUID_NOP, "Done");
-    const nmo_object_id_t blocks[] = {no_info, create, set_int, set_float, get_int, no_value,
+    const nmo_object_id_t blocks[] = {no_info, get_without_info, create, set_int, set_float, get_int, no_value,
                                       no_key, get_float, write, write_array, done};
     for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
         ASSERT_TRUE(blocks[i] != 0);
     }
     /* No Info: FAILED; the missing value and key: FAILED */
-    const int outs[] = {1, 0, 0, 0, 0, 1, 1, 0, 0, 0};
-    chain(&f, blocks, outs, 11);
+    const int outs[] = {1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0};
+    chain(&f, blocks, outs, sizeof(blocks) / sizeof(*blocks));
     input_text(&f, BLOCK_PIN(&f, create, 0), "Software\\Game\\");
     fixture_input_int(&f, BLOCK_PIN(&f, set_int, 0), 42);
     input_text(&f, BLOCK_PIN(&f, set_int, 1), "Keys");
@@ -2839,7 +2894,8 @@ TEST(engine_tt, registry_blocks_write_and_read_the_game_key)
     input_text(&f, BLOCK_PIN(&f, get_float, 1), "Speed");
     input_text(&f, BLOCK_PIN(&f, write, 0), "Software\\W");
     input_text(&f, BLOCK_PIN(&f, write, 1), "Lives");
-    fixture_input_int(&f, BLOCK_PIN(&f, write, 3), 3);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_PIN(&f, write, 3), CKPGUID_BOOL));
+    fixture_input_int(&f, BLOCK_PIN(&f, write, 3), 0x100);
     input_text(&f, BLOCK_PIN(&f, write_array, 0), "Software\\W");
     fixture_input_int(&f, BLOCK_PIN(&f, write_array, 2), (int32_t)table);
     nmo_object_id_t save_array = local_of(&f, write_array, 0);
@@ -2847,6 +2903,8 @@ TEST(engine_tt, registry_blocks_write_and_read_the_game_key)
     fixture_commit(&f, NULL);
     const int32_t on = 1;
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, save_array, &on, sizeof(on)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, BLOCK_POUT(&f, get_without_info, 0),
+                                                &quarter, sizeof(quarter)));
     ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, table, -1, CKARRAYTYPE_INT,
                                                      NMO_GUID(0u, 0u)));
     ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, table, -1, CKARRAYTYPE_STRING,
@@ -2862,24 +2920,30 @@ TEST(engine_tt, registry_blocks_write_and_read_the_game_key)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, done));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, no_info, 0)));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, get_without_info, 0)));
+    float missing = 1.0f;
+    read_value(&f, BLOCK_POUT(&f, get_without_info, 0), &missing, sizeof(missing));
+    ASSERT_FLOAT_EQ(0.0f, missing, 0.0f);
     /* The game info's key and RegKey are joined as they are */
     ASSERT_STR_EQ("42", nmo_engine_registry_value(f.engine, "Software\\Game\\Keys", "Up"));
     ASSERT_STR_EQ("0.25", nmo_engine_registry_value(f.engine, "Software\\Game\\Keys", "Speed"));
     int32_t value = 0;
     read_value(&f, BLOCK_POUT(&f, get_int, 0), &value, sizeof(value));
     ASSERT_EQ(42, value);
-    /* A missing value outputs 2, a missing key 1 */
+    /* The getter publishes zero for both kinds of miss. */
     read_value(&f, BLOCK_POUT(&f, no_value, 0), &value, sizeof(value));
-    ASSERT_EQ(2, value);
+    ASSERT_EQ(0, value);
     read_value(&f, BLOCK_POUT(&f, no_key, 0), &value, sizeof(value));
-    ASSERT_EQ(1, value);
+    ASSERT_EQ(0, value);
     float speed = 0.0f;
     read_value(&f, BLOCK_POUT(&f, get_float, 0), &speed, sizeof(speed));
     ASSERT_FLOAT_EQ(0.25f, speed, 0.0f);
     /* TT_WriteRegistry writes under the section alone; the array as TT_ReadRegistry reads it */
-    ASSERT_STR_EQ("3", nmo_engine_registry_value(f.engine, "Software\\W", "Lives"));
+    ASSERT_STR_EQ("256", nmo_engine_registry_value(f.engine, "Software\\W", "Lives"));
     ASSERT_STR_EQ("11", nmo_engine_registry_value(f.engine, "Software\\W\\Table\\0", "1"));
     ASSERT_STR_EQ("a", nmo_engine_registry_value(f.engine, "Software\\W\\Table\\1", "0"));
+    ASSERT_STR_EQ("b", nmo_engine_registry_value(f.engine, "a1", "1"));
     fixture_end(&f);
 }
 
@@ -3092,6 +3156,7 @@ REGISTER_TEST(engine_tt, system_values_come_from_the_host);
 REGISTER_TEST(engine_tt, debug_mode_and_exit_to_system);
 REGISTER_TEST(engine_tt, statistics_reports_the_last_frame);
 REGISTER_TEST(engine_tt, read_registry_reads_what_the_host_set);
+REGISTER_TEST(engine_tt, registry_array_reads_continue_past_misses_without_an_ok_pulse);
 REGISTER_TEST(engine_tt, drivers_and_screen_modes_fill_their_arrays);
 REGISTER_TEST(engine_tt, a_host_screen_mode_sizes_the_render_context);
 REGISTER_TEST(engine_tt, timer_and_strings);
