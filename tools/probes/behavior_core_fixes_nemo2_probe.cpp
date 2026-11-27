@@ -1911,6 +1911,90 @@ static void secondary_scene_launch(CKContext *c) {
             c->GetCurrentScene() == other && position() == 12, "secondary scene kept its own runtime IC");
 }
 
+struct RuntimeSaveLog {
+    std::vector<int> events;
+    CKParameterLocal *local;
+    int captured = 0;
+};
+
+class RuntimeSaveManager : public CKBaseManager {
+public:
+    RuntimeSaveManager(CKContext *context, RuntimeSaveLog &log)
+        : CKBaseManager(context, CKGUID(0x35427b91, 0x723451c1), const_cast<char *>("Probe Save Manager")),
+          log(log) {}
+    CKDWORD GetValidFunctionsMask() override {
+        return CKMANAGER_FUNC_PreSave | CKMANAGER_FUNC_PostSave;
+    }
+    CKERROR PreSave() override { log.events.push_back(1); return CK_OK; }
+    CKStateChunk *SaveData(CKFile *) override { log.events.push_back(6); return nullptr; }
+    CKERROR PostSave() override { log.events.push_back(8); return CK_OK; }
+private:
+    RuntimeSaveLog &log;
+};
+
+static CKERROR runtime_save_behavior(const CKBehaviorContext &context) {
+    auto &log = *static_cast<RuntimeSaveLog *>(context.CallbackArg);
+    const bool presave = context.CallbackMessage == CKM_BEHAVIORPRESAVE;
+    log.events.push_back(presave ? 3 : 5);
+    const int value = presave ? 23 : 17;
+    log.local->SetValue(&value);
+    return CK_OK;
+}
+
+static CKERROR runtime_save_progress(CKUICallbackStruct &context, void *data) {
+    auto &log = *static_cast<RuntimeSaveLog *>(data);
+    if (context.Reason == CKUIM_LOADSAVEPROGRESS) {
+        log.events.push_back(4);
+        log.local->GetValue(&log.captured);
+    }
+    return CK_OK;
+}
+
+static void runtime_save_callbacks(CKContext *c) {
+    auto x = scene(c);
+    auto *root = graph(c);
+    auto *child = block(c);
+    connect(c, root, child);
+    root->SetType(CKBEHAVIORTYPE_SCRIPT);
+    require(x.owner->AddScript(root) == CK_OK, "attach save behavior");
+    auto *local = root->CreateLocalParameter(const_cast<char *>("Running Value"), CKPGUID_INT);
+    require(local != nullptr, "runtime save local");
+    RuntimeSaveLog log{{}, local};
+    auto *prototype = CreateCKBehaviorPrototype(const_cast<char *>("Save Observer"));
+    prototype->SetFunction(nop);
+    prototype->SetBehaviorCallbackFct(runtime_save_behavior,
+        CKCB_BEHAVIORPRESAVE | CKCB_BEHAVIORPOSTSAVE, &log);
+    require(child->InitFctPtrFromPrototype(prototype) == CK_OK, "save callback");
+    delete prototype;
+    auto *manager = new RuntimeSaveManager(c, log);
+    require(c->RegisterNewManager(manager) == CK_OK, "save manager");
+    {
+        CKFile file(c);
+        require(file.StartSave(nullptr) == CKERR_INVALIDFILE, "missing destination");
+        require(log.events == std::vector<int>({1, 8}), "failed open only calls managers");
+    }
+    log.events.clear();
+    struct Scratch {
+        std::filesystem::path path;
+        ~Scratch() { std::error_code error; std::filesystem::remove(path, error); }
+    } scratch{std::filesystem::temp_directory_path() /
+        ("libnmo-native-save-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+         ".cmo")};
+    std::string path = scratch.path.string();
+    c->SetInterfaceMode(TRUE, runtime_save_progress, &log);
+    CKFile file(c);
+    require(file.StartSave(path.data()) == CK_OK, "open save file");
+    file.SaveObject(local);
+    require(file.EndSave() == CK_OK, "write running object");
+    require(log.events == std::vector<int>({1, 3, 4, 5, 6, 8}) && log.captured == 23,
+        "manager and behavior save ordering");
+    int value = 0;
+    local->GetValue(&value);
+    require(value == 17, "post save restores live value");
+    c->SetInterfaceMode(FALSE);
+    child->SetCallbackFunction(nullptr);
+}
+
 static void saved_current_scene(CKContext *c) {
     auto x = scene(c);
     auto *actor = static_cast<CK3dEntity *>(c->CreateObject(CKCID_3DENTITY, const_cast<char *>("Saved actor")));
@@ -2030,6 +2114,7 @@ int main(int argc, char **argv) {
         {"graph_scene_activity", graph_scene_activity}, {"idle_character", idle_character},
         {"same_frame_character", same_frame_character},
         {"global_animation_pose", global_animation_pose},
+        {"runtime_save_callbacks", runtime_save_callbacks},
         {"attach_class", attach_class}, {"attach_priority", attach_priority},
         {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},

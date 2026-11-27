@@ -95,6 +95,7 @@ struct nmo_engine {
     bool playing;
     bool reset_pending;
     bool resetting;
+    bool saving;
     size_t owner_change_depth;
     bool ending;
     bool shutdown_requested;

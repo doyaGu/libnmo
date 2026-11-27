@@ -8,12 +8,44 @@
 
 void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
 {
-    for (size_t i = 0; i < engine->nodes.count && !engine->shutdown_requested; i++) {
+    size_t count = engine->nodes.count;
+    for (size_t i = 0; i < count &&
+         (!engine->shutdown_requested || message == NMO_ENGINE_MSG_POSTSAVE); i++) {
         if (engine->nodes.data[i].uses_function && engine->nodes.data[i].owner != 0 &&
             eng_map_get(&engine->destroyed, engine->nodes.data[i].id) < 0) {
             eng_block_callback(engine, (int32_t)i, message);
         }
     }
+}
+
+nmo_status_t nmo_engine_save(nmo_engine_t *engine, const nmo_engine_save_callbacks_t *callbacks)
+{
+    if (engine == NULL || callbacks == NULL || callbacks->capture_objects == NULL ||
+        callbacks->write == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->ending ||
+        engine->shutdown_requested || engine->resetting || engine->saving || engine->stepping ||
+        engine->owner_change_depth != 0) return NMO_ERR_INVALID_STATE;
+
+    const nmo_engine_save_callbacks_t stages = *callbacks;
+    engine->saving = true;
+    eng_enter_callback_scope(engine);
+    eng_managers_lifecycle(engine, ENG_MANAGER_PRE_SAVE);
+    nmo_status_t status = NMO_OK;
+    if (!engine->shutdown_requested && stages.prepare != NULL)
+        status = stages.prepare(engine, stages.user);
+    if (status == NMO_OK && !engine->shutdown_requested) {
+        eng_lifecycle_notify(engine, NMO_ENGINE_MSG_PRESAVE);
+        if (!engine->shutdown_requested) status = stages.capture_objects(engine, stages.user);
+        eng_lifecycle_notify(engine, NMO_ENGINE_MSG_POSTSAVE);
+    }
+    if (status == NMO_OK && !engine->shutdown_requested) {
+        eng_managers_lifecycle(engine, ENG_MANAGER_SAVE_DATA);
+        if (!engine->shutdown_requested) status = stages.write(engine, stages.user);
+    }
+    eng_managers_lifecycle(engine, ENG_MANAGER_POST_SAVE);
+    engine->saving = false;
+    eng_leave_callback_scope(engine);
+    return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : status;
 }
 
 static void object_reset(nmo_engine_t *engine, void *state)
@@ -155,7 +187,7 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->failed ||
         engine->ending || engine->shutdown_requested ||
-        engine->dynamic.defer || engine->resetting || engine->messages.dispatching ||
+        engine->dynamic.defer || engine->resetting || engine->saving || engine->messages.dispatching ||
         engine->owner_change_depth != 0)
         return NMO_ERR_INVALID_STATE;
 

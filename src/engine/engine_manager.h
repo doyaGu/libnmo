@@ -41,6 +41,9 @@ typedef enum eng_manager_phase {
     ENG_MANAGER_POST_LAUNCH_SCENE,
     ENG_MANAGER_PRE_PROCESS,
     ENG_MANAGER_POST_PROCESS,
+    ENG_MANAGER_PRE_SAVE,
+    ENG_MANAGER_SAVE_DATA,
+    ENG_MANAGER_POST_SAVE,
     ENG_MANAGER_END,
     ENG_MANAGER_PHASE_COUNT
 } eng_manager_phase_t;
@@ -75,6 +78,9 @@ typedef struct eng_manager_desc {
     /* Active during a scene transition. engine->scene_transition supplies both IDs. */
     eng_manager_hook_t pre_launch_scene;
     eng_manager_hook_t post_launch_scene;
+    eng_manager_hook_t pre_save;
+    eng_manager_hook_t save_data;
+    eng_manager_hook_t post_save;
     /* CKBaseManager::GetFunctionPriority for each lifecycle hook. Higher runs first. */
     int lifecycle_priority[ENG_MANAGER_PHASE_COUNT];
     /* Objects in a committed deletion batch are still live for this hook. */

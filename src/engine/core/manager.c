@@ -221,6 +221,9 @@ static eng_manager_hook_t lifecycle_hook(const eng_manager_desc_t *desc, eng_man
     case ENG_MANAGER_POST_LAUNCH_SCENE: return desc->post_launch_scene;
     case ENG_MANAGER_PRE_PROCESS: return desc->pre_process;
     case ENG_MANAGER_POST_PROCESS: return desc->post_process;
+    case ENG_MANAGER_PRE_SAVE: return desc->pre_save;
+    case ENG_MANAGER_SAVE_DATA: return desc->save_data;
+    case ENG_MANAGER_POST_SAVE: return desc->post_save;
     case ENG_MANAGER_END: return desc->end;
     default: return NULL;
     }
@@ -238,7 +241,7 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
     }
     size_t previous = count;
     int previous_priority = 0;
-    while (!engine->shutdown_requested || phase == ENG_MANAGER_END) {
+    while (!engine->shutdown_requested || phase == ENG_MANAGER_END || phase == ENG_MANAGER_POST_SAVE) {
         size_t next = count;
         int next_priority = 0;
         eng_manager_hook_t hook = NULL;
@@ -247,7 +250,7 @@ void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase)
             const eng_manager_desc_t *desc = engine->managers.data[i].desc;
             eng_manager_hook_t candidate = lifecycle_hook(desc, phase);
             if (candidate == NULL) continue;
-            int priority = desc->lifecycle_priority[phase];
+            int priority = phase != ENG_MANAGER_SAVE_DATA ? desc->lifecycle_priority[phase] : 0;
             size_t rank = order != NULL ? order[i] : i;
             size_t previous_rank = order != NULL && previous != count ? order[previous] : previous;
             if (previous != count && (priority > previous_priority ||

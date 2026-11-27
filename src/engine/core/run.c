@@ -736,7 +736,7 @@ bool nmo_engine_exit_requested(const nmo_engine_t *engine)
 static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_ms)
 {
     if (!engine->started || engine->ending || engine->shutdown_requested || engine->resetting ||
-        engine->stepping || engine->owner_change_depth != 0) {
+        engine->stepping || engine->saving || engine->owner_change_depth != 0) {
         return NMO_ERR_INVALID_STATE;
     }
     if (!engine->playing) return NMO_OK;

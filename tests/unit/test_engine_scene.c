@@ -2217,7 +2217,131 @@ TEST(engine_scene, runtime_behavior_snapshot_restores_local_flags_and_leaves_blo
     fixture_end(&f);
 }
 
+typedef struct running_save_log {
+    unsigned events[8];
+    size_t count;
+    int32_t captured;
+    nmo_object_id_t local;
+    bool reject_open, reject_capture;
+} running_save_log_t;
+
+static void running_save_pre(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    running_save_log_t *log = *(running_save_log_t **)state;
+    log->events[log->count++] = 1;
+}
+
+static void running_save_data(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    running_save_log_t *log = *(running_save_log_t **)state;
+    log->events[log->count++] = 6;
+}
+
+static void running_save_post(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    running_save_log_t *log = *(running_save_log_t **)state;
+    log->events[log->count++] = 8;
+}
+
+static int running_save_block(nmo_engine_block_t *block, uint32_t message)
+{
+    running_save_log_t *log = nmo_engine_block_user_data(block);
+    bool prepare = message == NMO_ENGINE_MSG_PRESAVE;
+    log->events[log->count++] = prepare ? 3 : 5;
+    int32_t value = prepare ? 23 : 17;
+    nmo_engine_set_param_value(nmo_engine_block_engine(block), log->local, &value, sizeof(value));
+    return NMO_ENGINE_BR_OK;
+}
+
+static nmo_status_t running_save_open(const nmo_engine_t *engine, void *user)
+{
+    (void)engine;
+    running_save_log_t *log = user;
+    log->events[log->count++] = 2;
+    return log->reject_open ? NMO_ERR_CANT_OPEN_FILE : NMO_OK;
+}
+
+static nmo_status_t running_save_capture(const nmo_engine_t *engine, void *user)
+{
+    running_save_log_t *log = user;
+    log->events[log->count++] = 4;
+    if (log->reject_capture) return NMO_ERR_NOMEM;
+    const void *data = NULL;
+    size_t size = 0;
+    nmo_status_t status = nmo_engine_param_value(engine, log->local, &data, &size, NULL);
+    if (status != NMO_OK) return status;
+    if (size != sizeof(log->captured)) return NMO_ERR_INVALID_STATE;
+    memcpy(&log->captured, data, size);
+    return NMO_OK;
+}
+
+static nmo_status_t running_save_write(const nmo_engine_t *engine, void *user)
+{
+    running_save_log_t *log = user;
+    log->events[log->count++] = 7;
+    const void *data = NULL;
+    size_t size = 0;
+    nmo_status_t status = nmo_engine_param_value(engine, log->local, &data, &size, NULL);
+    if (status != NMO_OK) return status;
+    int32_t value = 0;
+    if (size != sizeof(value)) return NMO_ERR_INVALID_STATE;
+    memcpy(&value, data, size);
+    return value == 17 && log->captured == 23 ? NMO_OK : NMO_ERR_VALIDATION_FAILED;
+}
+
+TEST(engine_scene, runtime_save_brackets_capture_with_behavior_callbacks_and_manager_phases)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    running_save_log_t log = {0};
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    ASSERT_TRUE(fixture_block(&f, guid, "Save Observer") != 0);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Value", &log.local));
+    fixture_commit(&f, NULL);
+    const nmo_engine_block_desc_t block = {.guid = guid, .name = "Save Observer",
+        .callback = running_save_block, .user_data = &log};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &block));
+    ASSERT_EQ(NMO_OK, nmo_engine_configure_block_callback(f.engine, guid,
+        NMO_ENGINE_CB_PRESAVE | NMO_ENGINE_CB_POSTSAVE, NULL));
+    const eng_manager_desc_t manager = {.name = "Save Manager", .guid = NMO_GUID_INIT(0x35427b91, 0x723451c1),
+        .state_size = sizeof(running_save_log_t *), .pre_save = running_save_pre,
+        .save_data = running_save_data, .post_save = running_save_post};
+    void *state = NULL;
+    ASSERT_EQ(NMO_OK, eng_add_manager(f.engine, &manager, &state));
+    *(running_save_log_t **)state = &log;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    const nmo_engine_save_callbacks_t writer = {running_save_open, running_save_capture,
+                                                running_save_write, &log};
+    log.reject_open = true;
+    ASSERT_EQ(NMO_ERR_CANT_OPEN_FILE, nmo_engine_save(f.engine, &writer));
+    const unsigned open_error[] = {1, 2, 8};
+    ASSERT_EQ(sizeof(open_error) / sizeof(*open_error), log.count);
+    ASSERT_EQ(0, memcmp(open_error, log.events, sizeof(open_error)));
+
+    log.count = 0;
+    log.reject_open = false;
+    log.reject_capture = true;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_engine_save(f.engine, &writer));
+    const unsigned capture_error[] = {1, 2, 3, 4, 5, 8};
+    ASSERT_EQ(sizeof(capture_error) / sizeof(*capture_error), log.count);
+    ASSERT_EQ(0, memcmp(capture_error, log.events, sizeof(capture_error)));
+
+    log.count = 0;
+    log.reject_capture = false;
+    ASSERT_EQ(NMO_OK, nmo_engine_save(f.engine, &writer));
+    const unsigned success[] = {1, 2, 3, 4, 5, 6, 7, 8};
+    ASSERT_EQ(sizeof(success) / sizeof(*success), log.count);
+    ASSERT_EQ(0, memcmp(success, log.events, sizeof(success)));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_scene, runtime_save_brackets_capture_with_behavior_callbacks_and_manager_phases);
     REGISTER_TEST(engine_scene, runtime_behavior_snapshot_restores_local_flags_and_leaves_block_storage);
     REGISTER_TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset);
 REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);

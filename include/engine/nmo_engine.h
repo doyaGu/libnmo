@@ -189,6 +189,19 @@ NMO_API void nmo_engine_set_trace(nmo_engine_t *engine, nmo_engine_trace_fn fn, 
  */
 NMO_API nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode);
 
+typedef nmo_status_t (*nmo_engine_save_stage_fn)(const nmo_engine_t *engine, void *user);
+
+typedef struct nmo_engine_save_callbacks {
+    nmo_engine_save_stage_fn prepare; /* Optional. Validate or open the destination. */
+    nmo_engine_save_stage_fn capture_objects; /* Capture current values while PRESAVE effects are live. */
+    nmo_engine_save_stage_fn write; /* Publish after Behavior POSTSAVE and manager records. */
+    void *user;
+} nmo_engine_save_callbacks_t;
+
+/** Run the save lifecycle on a started engine using the caller's serializer.
+ * The capture stage must make its own copy of any needed state. */
+NMO_API nmo_status_t nmo_engine_save(nmo_engine_t *engine, const nmo_engine_save_callbacks_t *callbacks);
+
 /** Return a monotonic nanosecond timestamp from any epoch, or false when
  * unavailable. Reads occur on the engine thread. The callback must not
  * reenter the engine. */
