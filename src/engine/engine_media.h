@@ -117,7 +117,8 @@ void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name);
 /* The engine's state of sound `id`, made the first time; NULL when `id` is no CKWaveSound. */
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id);
-/* The sound manager's settings, every factor 1 until a block sets one. */
+/* The active stock Sound Manager's settings, with each factor initialized to 1.
+ * Returns NULL while the manager is inactive. */
 eng_sound_manager_t *eng_sound_manager(nmo_engine_t *engine);
 /* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
 void eng_sound_play(nmo_engine_block_t *b, eng_sound_t *sound, bool loop, float fade_in);

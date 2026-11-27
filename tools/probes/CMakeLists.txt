@@ -154,7 +154,10 @@ target_link_libraries(behavior_collision_nemo2_probe PRIVATE CK2Static)
 add_executable(behavior_physics_audio_nemo2_probe behavior_physics_audio_nemo2_probe.cpp
     "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/FadeIn.cpp"
     "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/FadeOut.cpp"
-    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/SoundManagerSetup.cpp")
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/SoundManagerSetup.cpp"
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/SetListener.cpp"
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Sounds/Behaviors/PlaySoundInstance.cpp"
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/ListenerProperties.cpp")
 target_compile_features(behavior_physics_audio_nemo2_probe PRIVATE cxx_std_17)
 target_compile_definitions(behavior_physics_audio_nemo2_probe PRIVATE CK_LIB)
 target_link_libraries(behavior_physics_audio_nemo2_probe PRIVATE CK2Static)

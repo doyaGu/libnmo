@@ -9,11 +9,13 @@
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/builtin/nmo_sound_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_ref.h"
 #include "type/nmo_param_guids.h"
+#include "type/nmo_operations.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -38,6 +40,8 @@
 #define GUID_SET_SOUND_CONE_VALUES NMO_GUID(0xabf60a8c, 0x0ff91d0d)
 #define GUID_SET_LISTENER NMO_GUID(0x28cd6341, 0x0cad5793)
 #define GUID_SOUND_MANAGER_SETUP NMO_GUID(0x04c05c6a, 0x6454792b)
+#define GUID_SET_LISTENER_PROPERTIES NMO_GUID(0xbcfde546, 0xfeefd18b)
+#define GUID_FADE_IN NMO_GUID(0x742215ea, 0x08a06c46)
 #define GUID_FADE_OUT NMO_GUID(0x1b82338f, 0x5a656975)
 #define GUID_GET_SOUND_SPECTRUM NMO_GUID(0x47082a75, 0x112b7c1b)
 #define GUID_READ_MIDI NMO_GUID(0x408c50ed, 0x68ba5988)
@@ -1591,6 +1595,118 @@ TEST(engine_media, a_nonpositive_global_fade_finishes_on_activation)
     }
 }
 
+static const eng_manager_desc_t *stock_sound_manager(const nmo_engine_t *engine)
+{
+    for (size_t i = 0; i < engine->managers.count; i++) {
+        const eng_manager_desc_t *desc = engine->managers.data[i].desc;
+        if (nmo_guid_equals(desc->guid, NMO_GUID(0xdce135f6, 0))) return desc;
+    }
+    return NULL;
+}
+
+TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t blocks[] = {
+        fixture_block(&f, GUID_FADE_IN, "Fade In"),
+        fixture_block(&f, GUID_FADE_OUT, "Fade Out"),
+        fixture_block(&f, GUID_SET_LISTENER, "Set Listener"),
+        fixture_block(&f, GUID_SOUND_MANAGER_SETUP, "Sound Manager Setup"),
+        fixture_block(&f, GUID_SET_LISTENER_PROPERTIES, "Set Listener Properties"),
+    };
+    nmo_object_id_t exit = fixture_block(&f, GUID_NOP, "Exit");
+    nmo_object_id_t inputs[sizeof(blocks) / sizeof(blocks[0])];
+    for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
+        inputs[i] = BLOCK_IN(&f, blocks[i], 0);
+        fixture_link(&f, f.script_in, inputs[i], 0);
+        fixture_link(&f, BLOCK_OUT(&f, blocks[i], 0), BLOCK_IN(&f, exit, 0), 0);
+    }
+    fixture_input_int(&f, BLOCK_PIN(&f, blocks[0], 0), 30);
+    fixture_input_int(&f, BLOCK_PIN(&f, blocks[1], 0), 40);
+    fixture_input_int(&f, BLOCK_PIN(&f, blocks[2], 0), 0);
+    input_float(&f, BLOCK_PIN(&f, blocks[3], 3), 0.5f);
+    input_float(&f, BLOCK_PIN(&f, blocks[4], 1), 3.0f);
+    const nmo_object_id_t elapsed[] = {BLOCK_POUT(&f, blocks[0], 0), BLOCK_POUT(&f, blocks[1], 0)};
+    fixture_commit(&f, NULL);
+    const eng_manager_desc_t *desc = stock_sound_manager(f.engine);
+    ASSERT_NOT_NULL(desc);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    eng_sound_manager_t *manager = eng_sound_manager(f.engine);
+    ASSERT_NOT_NULL(manager);
+    manager->listener = f.owner_id;
+    manager->global_gain = 0.25f;
+    manager->rolloff_factor = 2.0f;
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, desc, false));
+    const float sentinel = 73.0f;
+    for (size_t i = 0; i < 2; i++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, elapsed[i], &sentinel, sizeof(sentinel)));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
+        ASSERT_EQ(1u, runs(&f, blocks[i]));
+        ASSERT_TRUE(nmo_engine_io_is_active(f.engine, inputs[i]));
+        ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, blocks[i]));
+    }
+    ASSERT_EQ(0u, runs(&f, exit));
+    for (size_t i = 0; i < 2; i++) {
+        float value;
+        read_value(&f, elapsed[i], &value, sizeof(value));
+        ASSERT_FLOAT_EQ(sentinel, value, 0.0f);
+    }
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, desc, true));
+    ASSERT_EQ(f.owner_id, manager->listener);
+    ASSERT_FLOAT_EQ(0.25f, manager->global_gain, 0.0f);
+    ASSERT_FLOAT_EQ(2.0f, manager->rolloff_factor, 0.0f);
+    fixture_end(&f);
+}
+
+static void count_sound_parameter_reads(const nmo_engine_event_t *event, void *user_data)
+{
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION) ++*(unsigned *)user_data;
+}
+
+TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_manager)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t sound = create_sound(&f, 1000);
+    nmo_object_id_t play = fixture_block(&f, GUID_PLAY_SOUND_INSTANCE, "Instance");
+    nmo_object_id_t exit = fixture_block(&f, GUID_NOP, "Exit");
+    fixture_input_int(&f, fixture_target(&f, play), (int32_t)sound);
+    nmo_object_id_t value = 0, operation = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_FLOAT, "Gain Operand", &value));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD,
+                                                    value, value, 0, &operation));
+    const nmo_parameteroperation_state_t *state = fixture_state(&f, operation);
+    ASSERT_NOT_NULL(state);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(state),
+                                                        BLOCK_PIN(&f, play, 5)));
+    nmo_object_id_t input = BLOCK_IN(&f, play, 0);
+    fixture_link(&f, f.script_in, input, 0);
+    fixture_link(&f, BLOCK_OUT(&f, play, 0), BLOCK_IN(&f, exit, 0), 0);
+    fixture_commit(&f, NULL);
+    const eng_manager_desc_t *desc = stock_sound_manager(f.engine);
+    ASSERT_NOT_NULL(desc);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, desc, false));
+    unsigned reads = 0;
+    nmo_engine_set_trace(f.engine, count_sound_parameter_reads, &reads);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_FALSE(nmo_engine_io_is_active(f.engine, input));
+    ASSERT_EQ(1u, runs(&f, exit));
+    ASSERT_EQ(0u, reads);
+    ASSERT_EQ(0u, f.engine->media.instances.count);
+
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, desc, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, reads);
+    ASSERT_EQ(1u, f.engine->media.instances.count);
+    fixture_end(&f);
+}
+
 TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
 {
     engine_fixture_t f;
@@ -2117,6 +2233,8 @@ TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values);
+REGISTER_TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_manager);
 REGISTER_TEST(engine_media, switching_device_providers_clears_published_input_and_audio);
 REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);
 REGISTER_TEST(engine_media, builtin_callback_bodies_update_existing_ports_and_orbit_locals);

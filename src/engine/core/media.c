@@ -263,6 +263,7 @@ static const char *eng_sound_file(nmo_engine_t *engine, nmo_object_id_t id)
 
 eng_sound_manager_t *eng_sound_manager(nmo_engine_t *engine)
 {
+    if (!engine->media.sound_provider_active) return NULL;
     eng_sound_manager_t *manager = &engine->media.manager;
     if (!manager->set) {
         manager->set = true;

@@ -179,12 +179,24 @@ static int bb_play_sound_instance(blk_t *b)
 {
     IN_OFF(b, 0);
     OUT_ON(b, 0);
-    eng_sound_t *sound = eng_sound(b->engine, nmo_engine_block_target(b));
-    if (sound == NULL) {
+    nmo_object_id_t id = nmo_engine_block_target(b);
+    if (eng_sound(b->engine, id) == NULL) {
         return NMO_ENGINE_BR_OK;
     }
-    eng_sound_play_instance(b->engine, sound, get_in_float(b, 4, 0.0f), get_in_float(b, 5, 1.0f));
-    eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, sound->id, 0);
+    /* NeMo2 reads the placement pins before attempting to make the minion. */
+    (void)get_in_int(b, 0, 0);
+    (void)nmo_engine_block_get_input_object(b, 1);
+    (void)get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
+    (void)get_in_vector(b, 3, 0.0f, 0.0f, 1.0f);
+    float min_delay = get_in_float(b, 4, 0.0f);
+    if (eng_sound_manager(b->engine) == NULL) return NMO_ENGINE_BR_OK;
+    float gain = get_in_float(b, 5, 1.0f);
+    /* Active parameter reads can grow the engine's sound table. */
+    eng_sound_t *sound = eng_sound(b->engine, id);
+    if (sound != NULL) {
+        eng_sound_play_instance(b->engine, sound, min_delay, gain);
+        eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, id, 0);
+    }
     return NMO_ENGINE_BR_OK;
 }
 
@@ -275,6 +287,7 @@ static int bb_set_sound_type(blk_t *b)
 static int fade_global_gain(blk_t *b, bool in)
 {
     eng_sound_manager_t *manager = eng_sound_manager(b->engine);
+    if (manager == NULL) return NMO_ENGINE_BR_OK;
     float delay = (float)get_in_int(b, 0, 1000);
     if (delay < 0.0f) delay = 0.0f;
     float elapsed = 0.0f;
@@ -310,20 +323,22 @@ static int bb_fade_out(blk_t *b) { return fade_global_gain(b, false); }
 /* Set Listener: the sound manager hears from the entity (the camera without one) */
 static int bb_set_listener(blk_t *b)
 {
-    eng_sound_manager(b->engine)->listener = nmo_engine_block_get_input_object(b, 0);
+    eng_sound_manager_t *manager = eng_sound_manager(b->engine);
+    if (manager == NULL) return NMO_ENGINE_BR_OK;
+    manager->listener = nmo_engine_block_get_input_object(b, 0);
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
 /*
- * Sound Manager Setup: the distance factor, the global gain and the Doppler
- * factor, each when its input has a value (the DLL reads neither Rolloff
- * Factor nor Global Tone).
+ * Sound Manager Setup: apply the modeled listener factors when their input
+ * has a value. Per-source equalization is outside the logical sound state.
  */
 static int bb_sound_manager_setup(blk_t *b)
 {
     eng_sound_manager_t *manager = eng_sound_manager(b->engine);
+    if (manager == NULL) return NMO_ENGINE_BR_OK;
     float value = 1.0f;
     if (nmo_engine_block_get_input_value(b, 0, &value, sizeof(value)) == NMO_OK) {
         manager->distance_factor = value;

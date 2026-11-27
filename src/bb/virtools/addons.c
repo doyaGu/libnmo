@@ -605,6 +605,7 @@ static int bb_hardware_level(blk_t *b)
 static int bb_set_listener_properties(blk_t *b)
 {
     eng_sound_manager_t *manager = eng_sound_manager(b->engine);
+    if (manager == NULL) return NMO_ENGINE_BR_OK;
     float value = 1.0f;
     if (nmo_engine_block_get_input_value(b, 0, &value, sizeof(value)) == NMO_OK) {
         manager->global_gain = value;

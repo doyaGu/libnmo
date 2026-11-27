@@ -1,5 +1,4 @@
-// Known-red audio compatibility probes against libnmo c9a4079f.
-// These assert pinned NeMo2 API/IO behavior, not audible mixer equivalence.
+// NeMo2 logical audio and Behavior IO acceptance probes.
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
 #include "object/builtin/nmo_sound_schemas.h"
@@ -14,8 +13,27 @@ static void fade_case(nmo_guid_t guid,int duration,bool no_manager)
  nmo_object_id_t fade=fixture_block(&f,guid,"Fade"),done=fixture_block(&f,NOP,"Done");
  fixture_input_int(&f,BLOCK_PIN(&f,fade,0),duration);
  fixture_link(&f,f.script_in,BLOCK_IN(&f,fade,0),0);fixture_link(&f,BLOCK_OUT(&f,fade,0),BLOCK_IN(&f,done,0),0);
- fixture_commit(&f,NULL);ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_ALL));ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,16));
- if(no_manager){ASSERT_TRUE(nmo_engine_io_is_active(f.engine,BLOCK_IN(&f,fade,0)));}
+ fixture_commit(&f,NULL);ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_ALL));
+ const float sentinel = 73.0f;
+ nmo_object_id_t elapsed = BLOCK_POUT(&f, fade, 0);
+ if (no_manager) {
+     const eng_manager_desc_t *manager = NULL;
+     for (size_t i = 0; i < f.engine->managers.count; i++) {
+         const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+         if (nmo_guid_equals(desc->guid, NMO_GUID(0xdce135f6, 0))) manager = desc;
+     }
+     ASSERT_NOT_NULL(manager);
+     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, manager, false));
+     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, elapsed, &sentinel, sizeof(sentinel)));
+ }
+ ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,16));
+ if (no_manager) {
+     ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, fade, 0)));
+     ASSERT_EQ(0u, runs(&f, done));
+     float value = 0.0f;
+     read_value(&f, elapsed, &value, sizeof(value));
+     ASSERT_FLOAT_EQ(sentinel, value, 0.0f);
+ }
  else ASSERT_EQ(1u,runs(&f,done));
  fixture_end(&f);
 }
