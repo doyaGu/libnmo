@@ -399,7 +399,8 @@ TEST(engine_character_controller, loaded_and_copied_controllers_rebind_messages_
                     ASSERT_EQ(NMO_OK,eng_character_set_active_animation(host.engine,copies[0],copies[4])); ASSERT_TRUE(eng_animation_set_frame(host.engine,copies[4],0)); ASSERT_EQ(NMO_OK,nmo_engine_send_message(host.engine,nmo_engine_message_type(host.engine,buttons[i]),copies[0],0)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); ASSERT_EQ(copies[8+i],eng_character_active_animation(host.engine,copies[0]));
                     ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[2],false,false)); ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[2],true,true));
                 }
-                int32_t object = eng_map_get(&host.engine->object_map,copies[0]); ASSERT_TRUE(object >= 0); ASSERT_EQ(1,host.engine->objects.data[object].waiting); expect_message_table(host.engine,copies[3],true);
+                ASSERT_EQ(1u,eng_message_listener_count(host.engine,copies[0]));
+                expect_message_table(host.engine,copies[3],true);
             }
             fixture_end(&host);
         }

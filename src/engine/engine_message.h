@@ -68,6 +68,7 @@ nmo_status_t eng_send(nmo_engine_t *engine, const eng_message_t *message);
 nmo_status_t eng_send_retained(nmo_engine_t *engine, const eng_message_t *header,
                                 nmo_engine_message_t **out);
 void eng_forget_messages_for_object(nmo_engine_t *engine, nmo_object_id_t object);
+uint32_t eng_message_listener_count(const nmo_engine_t *engine, nmo_object_id_t object);
 /* CKBeObject::GetLastFrameMessage: the `pos`th message `object` received; NULL when none */
 const eng_received_t *eng_last_frame_message(const nmo_engine_t *engine, nmo_object_id_t object,
                                              int pos);

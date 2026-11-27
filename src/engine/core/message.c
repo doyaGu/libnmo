@@ -585,11 +585,16 @@ static bool can_retain_message(const nmo_engine_t *engine, nmo_object_id_t id)
            eng_current_scene_object_is_active(engine, id);
 }
 
-static bool eng_object_waits_for_messages(const nmo_engine_t *engine, nmo_object_id_t id)
+uint32_t eng_message_listener_count(const nmo_engine_t *engine, nmo_object_id_t object)
 {
     const nmo_array_t *listeners = &engine->messages.listeners;
-    const message_listener_t *entry = nmo_array_get(listeners, find_listener(listeners, id));
-    return entry != NULL && entry->object == id && can_retain_message(engine, id);
+    const message_listener_t *entry = nmo_array_get(listeners, find_listener(listeners, object));
+    return entry != NULL && entry->object == object ? entry->count : 0;
+}
+
+static bool eng_object_waits_for_messages(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return eng_message_listener_count(engine, id) != 0 && can_retain_message(engine, id);
 }
 
 /* CKMessageManager::AddMessageToObject */
