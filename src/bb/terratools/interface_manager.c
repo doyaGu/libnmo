@@ -719,6 +719,7 @@ static int bb_read_array(blk_t *b)
 
 static int bb_write_array(blk_t *b)
 {
+    IN_OFF(b, 0);
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
     eng_nemo_array_t *nemo = nemo_find(b->engine, input_string(b, 1), array);
     if (nemo != NULL) {
