@@ -1,6 +1,7 @@
 #ifndef NMO_PARAMETER_MATH_H
 #define NMO_PARAMETER_MATH_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Arithmetic on sampled parameter values. The build selects one implementation.
@@ -22,5 +23,6 @@ float nmo_param_sin(float value);
 float nmo_param_cos(float value);
 float nmo_param_tan(float value);
 float nmo_param_atan2(float y, float x);
+bool nmo_param_inverse_matrix_x87(const float input[16], float output[16]);
 
 #endif

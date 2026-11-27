@@ -206,6 +206,66 @@ TEST(engine_operations, matrix_operations_preserve_native_rounding_and_replace_s
     fixture_end(&f);
 }
 
+#ifdef NMO_TEST_X87_EMULATION
+TEST(engine_operations, x87_matrix_inverse_matches_nemo2_output_words)
+{
+    static const struct {
+        const char *name;
+        uint32_t matrix[16];
+        uint32_t expected[16];
+    } cases[] = {
+        {"General matrix",
+         {0x45558000u, 0xc58b9800u, 0xc4d48000u, 0x00000000u,
+          0x458e6800u, 0xc4eea000u, 0x444a8000u, 0x00000000u,
+          0x45929000u, 0xc4b36000u, 0x452b4000u, 0x00000000u,
+          0x00000000u, 0x00000000u, 0x00000000u, 0x3f800000u},
+         {0xb94d0af7u, 0x3a38f4d7u, 0xb9acf643u, 0x00000000u,
+          0xb9daeb62u, 0x3a5a64cfu, 0xba047982u, 0x00000000u,
+          0x38f35298u, 0xba4a354du, 0x3a2e5219u, 0x00000000u,
+          0x80000000u, 0x80000000u, 0x80000000u, 0x3f800000u}},
+        {"Near-singular matrix",
+         {0x42405319u, 0xbe54b379u, 0x438e153fu, 0x00000000u,
+          0x42405319u, 0xbe54b37au, 0x438e153fu, 0x00000000u,
+          0x40b61bbdu, 0xbd9bf459u, 0x3b884e85u, 0x00000000u,
+          0xbe5bbec2u, 0xbc083d18u, 0xbe69aa6cu, 0x3f800000u},
+         {0x495b4099u, 0xc95b4099u, 0x3e33f584u, 0x00000000u,
+          0x4c7ffffbu, 0xcc7ffffbu, 0x80000000u, 0x00000000u,
+          0xc7c8f8ebu, 0x47c8f8ecu, 0xbcf3980au, 0x00000000u,
+          0x49318e7bu, 0xc9318e7bu, 0x3cfd5c5eu, 0x3f800000u}},
+        {"Signed zeros after overflow",
+         {0x5eb19845u, 0x1fdb6a38u, 0x21e05246u, 0x00000000u,
+          0x9b8bd74fu, 0xb43621a5u, 0xe178f795u, 0x00000000u,
+          0xb1e5b631u, 0x46462359u, 0x530f1041u, 0x00000000u,
+          0x303800d3u, 0xe0304893u, 0x3496a259u, 0x3f800000u},
+         {0x00000000u, 0x80000000u, 0x80000000u, 0x00000000u,
+          0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
+          0x80000000u, 0x80000000u, 0x80000000u, 0x00000000u,
+          0x80000000u, 0x00000000u, 0x00000000u, 0x3f800000u}},
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t readers[sizeof(cases) / sizeof(cases[0])];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        nmo_object_id_t input = local_value(&f, CKPGUID_MATRIX, cases[i].name,
+                                            cases[i].matrix, sizeof(cases[i].matrix));
+        nmo_object_id_t output = operation(&f, NMO_OP_GUID_INVERSE, input, 0, CKPGUID_MATRIX);
+        ASSERT_TRUE(output != 0);
+        readers[i] = identity_of(&f, output, CKPGUID_MATRIX, f.script_in);
+        ASSERT_TRUE(readers[i] != 0);
+    }
+    fixture_commit(&f, NULL);
+    run_frame(&f, 16.0f);
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        uint32_t actual[16];
+        read_value(&f, BLOCK_POUT(&f, readers[i], 0), actual, sizeof(actual));
+        for (size_t j = 0; j < sizeof(actual) / sizeof(actual[0]); j++)
+            ASSERT_EQ(cases[i].expected[j], actual[j]);
+    }
+    fixture_end(&f);
+}
+#endif
+
 static void check_bool_publication(nmo_guid_t gate, uint32_t initial_left, uint32_t seed_value,
                                    uint32_t expected_left, uint32_t expected_result)
 {
@@ -1046,6 +1106,9 @@ TEST(engine_operations, grids_layer_by_name)
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_operations, op_block_uses_the_same_integer_modulo_as_parameter_operations);
 REGISTER_TEST(engine_operations, matrix_operations_preserve_native_rounding_and_replace_singular_results);
+#ifdef NMO_TEST_X87_EMULATION
+REGISTER_TEST(engine_operations, x87_matrix_inverse_matches_nemo2_output_words);
+#endif
     REGISTER_TEST(engine_operations, signed_int_order_captures_left_before_right_publication);
     REGISTER_TEST(engine_operations, float_order_captures_left_before_right_publication);
     REGISTER_TEST(engine_operations, bool_not_reads_low_byte_and_publishes_full_ckbool);

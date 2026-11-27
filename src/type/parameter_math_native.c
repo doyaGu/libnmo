@@ -86,3 +86,10 @@ float nmo_param_atan2(float y, float x)
 {
     return atan2f(y, x);
 }
+
+bool nmo_param_inverse_matrix_x87(const float input[16], float output[16])
+{
+    (void)input;
+    (void)output;
+    return false;
+}

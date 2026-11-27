@@ -460,6 +460,12 @@ MATH_OP(bound_inverse_matrix)
 {
     /* CKMatrixInverseMatrix publishes its zero-initialized result even when
      * the matrix routine returns early for a singular matrix. */
+    float input[16], output[16];
+    memcpy(input, p1_data, sizeof(input));
+    if (nmo_param_inverse_matrix_x87(input, output)) {
+        memcpy(result_data, output, sizeof(output));
+        return NMO_OK;
+    }
     nmo_matrix_t inverse = {0};
     nmo_status_t status = op_inverse_matrix(p1_data, p1_type, p2_data, p2_type,
                                             &inverse, result_type, user_data);
