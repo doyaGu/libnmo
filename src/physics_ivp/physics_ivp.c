@@ -852,14 +852,16 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     ivp_template_phantom_t phantom_template;
     ivp_template_phantom_init(&phantom_template);
     phantom_template.manage_intruding_cores = true;
+    const size_t failures = p->allocation_failures;
     ivp_controller_phantom_t *phantom = ivp_object_get_controller_phantom(body->object);
-    if (phantom == NULL) {
+    const bool new_phantom = phantom == NULL;
+    if (new_phantom) {
         phantom = ivp_object_convert_to_phantom(body->object, &phantom_template);
     }
     if (phantom == NULL) {
         nmo_free(p->allocator, liquid);
         nmo_free(p->allocator, t);
-        return NMO_ERR_INVALID_ARGUMENT;
+        return p->allocation_failures != failures ? NMO_ERR_NOMEM : NMO_ERR_INVALID_ARGUMENT;
     }
     /* IVP_U_Float_Hesse::calc_hesse and normize, in its float and double steps */
     const float *p0 = b->surface[0], *p1 = b->surface[1], *p2 = b->surface[2];
@@ -910,7 +912,9 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     liquid->attacher =
         ivp_buoyancy_attacher_create(p->env, t, ivp_controller_phantom_get_intruding_cores(phantom));
     nmo_free(p->allocator, t);
-    if (liquid->attacher == NULL) {
+    if (liquid->attacher == NULL || p->allocation_failures != failures) {
+        if (liquid->attacher != NULL) ivp_buoyancy_attacher_destroy(liquid->attacher);
+        if (new_phantom) ivp_object_rollback_phantom_conversion(body->object);
         nmo_free(p->allocator, liquid);
         return NMO_ERR_NOMEM;
     }

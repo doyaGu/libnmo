@@ -821,6 +821,155 @@ TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_na
     }
 }
 
+typedef struct buoyancy_failure_heap {
+    nmo_allocator_t base;
+    size_t fail_size;
+    unsigned failures;
+    bool track_liquid;
+    void *liquid, *attacher;
+    char releases[3];
+    unsigned release_count;
+} buoyancy_failure_heap_t;
+
+static void *allocate_buoyancy_test_memory(void *user, size_t size, size_t alignment)
+{
+    buoyancy_failure_heap_t *heap = user;
+    if (heap->fail_size != 0 && size == heap->fail_size) {
+        heap->fail_size = 0;
+        heap->failures++;
+        return NULL;
+    }
+    void *ptr = nmo_alloc(&heap->base, size, alignment);
+    if (heap->track_liquid && size == sizeof(ivp_liquid_t)) heap->liquid = ptr;
+    if (heap->track_liquid && size == sizeof(ivp_buoyancy_attacher_t)) heap->attacher = ptr;
+    return ptr;
+}
+
+static void free_buoyancy_test_memory(void *user, void *ptr)
+{
+    buoyancy_failure_heap_t *heap = user;
+    if (ptr != NULL && ptr == heap->attacher) {
+        heap->releases[heap->release_count++] = 'a';
+        heap->attacher = NULL;
+    }
+    if (ptr != NULL && ptr == heap->liquid) {
+        heap->releases[heap->release_count++] = 'l';
+        heap->liquid = NULL;
+    }
+    nmo_free(&heap->base, ptr);
+}
+
+static void assert_buoyancy_installation_rollback(bool fail_core)
+{
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking;
+    buoyancy_failure_heap_t heap = {
+        .base = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats),
+    };
+    const nmo_allocator_t allocator = {allocate_buoyancy_test_memory, free_buoyancy_test_memory, &heap};
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    nmo_object_id_t pool_mesh = 0, crate_mesh = 0;
+    nmo_object_id_t pool_body = entity(&f, "Pool", 0, 0, 0, 5, 0.5f, 5, &pool_mesh);
+    nmo_object_id_t crate = entity(&f, "Crate", 0, fail_core ? 0.75f : 2.0f, 0,
+                                  0.5f, 0.5f, 0.5f, &crate_mesh);
+    nmo_object_id_t x = entity(&f, "Surface X", 1, 0, 0, 0.1f, 0.1f, 0.1f, NULL);
+    nmo_object_id_t z = entity(&f, "Surface Z", 0, 0, 1, 0.1f, 0.1f, 0.1f, NULL);
+    ASSERT_TRUE(pool_body != 0 && crate != 0 && x != 0 && z != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    const nmo_object_id_t bodies[2] = {pool_body, crate}, meshes[2] = {pool_mesh, crate_mesh};
+    for (int i = 0; i < 2; i++) {
+        nmo_object_id_t physical = fixture_block(&f, GUID_PHYSICALIZE, "Physicalize");
+        ASSERT_TRUE(physical != 0);
+        fixture_input_int(&f, fixture_target(&f, physical), (int32_t)bodies[i]);
+        fixture_input_int(&f, BLOCK_PIN(&f, physical, 11), (int32_t)meshes[i]);
+        const char *name = i == 0 ? "Pool" : "Crate";
+        fixture_input_value(&f, BLOCK_PIN(&f, physical, 10), name, strlen(name) + 1u);
+        fixture_input_int(&f, BLOCK_PIN(&f, physical, 0), i == 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, physical, 5), i == 1 && fail_core);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, physical, 0), 0);
+    }
+    if (fail_core) {
+        nmo_object_id_t wake = fixture_block(&f, GUID_WAKE_UP, "Wake crate");
+        ASSERT_TRUE(wake != 0);
+        fixture_input_int(&f, fixture_target(&f, wake), (int32_t)crate);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, wake, 0), 2);
+    }
+    nmo_object_id_t buoyancy = fixture_block(&f, NMO_GUID(0x2c015f2b, 0x5b147512), "Buoyancy");
+    nmo_object_id_t duplicate = fixture_block(&f, NMO_GUID(0x2c015f2b, 0x5b147512), "Second Buoyancy");
+    nmo_object_id_t remove = fixture_block(&f, GUID_PHYSICALIZE, "Unphysicalize pool");
+    nmo_object_id_t out = fixture_block(&f, GUID_NOP, "After Buoyancy");
+    ASSERT_TRUE(buoyancy != 0 && duplicate != 0 && remove != 0 && out != 0);
+    fixture_input_int(&f, fixture_target(&f, buoyancy), (int32_t)pool_body);
+    fixture_input_int(&f, fixture_target(&f, duplicate), (int32_t)pool_body);
+    fixture_input_int(&f, fixture_target(&f, remove), (int32_t)pool_body);
+    const nmo_object_id_t points[] = {pool_body, z, x, pool_body, pool_body};
+    for (size_t i = 0; i < 5; i++) {
+        fixture_input_int(&f, BLOCK_PIN(&f, buoyancy, i), (int32_t)points[i]);
+        fixture_input_int(&f, BLOCK_PIN(&f, duplicate, i), (int32_t)points[i]);
+    }
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, buoyancy, 0), 1);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, buoyancy, 0), 101);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, duplicate, 0), 102);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, remove, 1), 103);
+    fixture_link(&f, BLOCK_OUT(&f, buoyancy, 0), BLOCK_IN(&f, out, 0), 0);
+    nmo_object_id_t installed = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, buoyancy, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_BOOL, "Installed", &installed));
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    heap.fail_size = fail_core ? sizeof(ivp_buoyancy_core_data_t) : sizeof(ivp_buoyancy_attacher_t);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, heap.failures);
+    ASSERT_EQ(1u, runs(&f, out));
+    int32_t value = 0;
+    read_value(&f, installed, &value, sizeof(value));
+    ASSERT_EQ(0, value);
+    for (int frame = 2; frame < 100; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    }
+    float pose[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, crate, pose));
+    ASSERT_TRUE(pose[13] > 0.9f && pose[13] < 1.2f);
+    heap.track_liquid = true;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    heap.track_liquid = false;
+    ASSERT_EQ(2u, runs(&f, out));
+    read_value(&f, installed, &value, sizeof(value));
+    ASSERT_EQ(1, value);
+    ASSERT_NOT_NULL(heap.attacher);
+    ASSERT_NOT_NULL(heap.liquid);
+    heap.fail_size = sizeof(ivp_buoyancy_attacher_t);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, heap.failures);
+    ASSERT_NOT_NULL(heap.attacher); /* The failed install did not touch the existing phantom. */
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_FALSE(nmo_engine_physics_object(f.engine, pool_body, NULL));
+    read_value(&f, installed, &value, sizeof(value));
+    ASSERT_EQ(0, value);
+    ASSERT_STR_EQ("a", heap.releases);
+    ASSERT_NOT_NULL(heap.liquid);
+    nmo_physics_ivp_detach(physics);
+    ASSERT_STR_EQ("al", heap.releases);
+    fixture_end(&f);
+    ASSERT_EQ(0u, stats.current_bytes);
+}
+
+TEST(physics_ivp_order, a_failed_buoyancy_installation_leaves_the_pool_solid)
+{
+    assert_buoyancy_installation_rollback(false);
+}
+
+TEST(physics_ivp_order, a_failed_initial_buoyancy_attachment_restores_solid_contacts)
+{
+    assert_buoyancy_installation_rollback(true);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses);
 REGISTER_TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_impulse);
@@ -831,4 +980,6 @@ REGISTER_TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_
 REGISTER_TEST(physics_ivp_order, an_invalid_core_sample_does_not_reuse_an_earlier_impulse_sample);
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_revival);
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_named_surface);
+REGISTER_TEST(physics_ivp_order, a_failed_buoyancy_installation_leaves_the_pool_solid);
+REGISTER_TEST(physics_ivp_order, a_failed_initial_buoyancy_attachment_restores_solid_contacts);
 TEST_MAIN_END()
