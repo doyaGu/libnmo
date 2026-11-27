@@ -343,6 +343,27 @@ static void column_conversion(CKContext *context)
             std::string(text) == "1.2500", "float display");
 }
 
+static void message_reference_lifetime(CKContext *context)
+{
+    auto *recipient = static_cast<CKBeObject *>(context->CreateObject(CKCID_BEOBJECT));
+    auto *parameter = context->CreateCKParameterLocal(nullptr, CKPGUID_INT);
+    auto *manager = context->GetMessageManager();
+    require(recipient && parameter && manager, "message objects");
+    recipient->SetAsWaitingForMessages(TRUE);
+    const CK_ID parameter_id = parameter->GetID();
+    CKMessage *message = manager->SendMessageSingle(0, recipient, nullptr);
+    require(message && message->AddParameter(parameter, TRUE) == CK_OK, "own parameter");
+    message->AddRef();
+    require(manager->SendMessage(message) == CK_OK, "queue same reference twice");
+    require(manager->PostProcess() == CK_OK, "deliver retained reference");
+    require(recipient->GetLastFrameMessageCount() == 1 && recipient->GetLastFrameMessage(0) == message,
+        "per-recipient identity");
+    require(message->Release() == 1 && context->GetObject(parameter_id) == parameter,
+        "recipient keeps the parameter alive");
+    require(manager->PostProcess() == CK_OK && context->GetObject(parameter_id) == nullptr,
+        "final reference deletes parameter");
+}
+
 int main() {
     std::setbuf(stdout, nullptr);
     CKStartUp();
@@ -359,6 +380,7 @@ int main() {
         {"player_active_uses_interface_mode", player_active_uses_interface_mode},
         {"player_command_queue", player_command_queue}, {"nemo_array_limits", nemo_array_limits},
         {"column_conversion", column_conversion},
+        {"message_reference_lifetime", message_reference_lifetime},
     };
     for (auto &test : cases) {
         CKContext *c = nullptr;
