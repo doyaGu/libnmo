@@ -38,29 +38,33 @@ static int bb_delayer(blk_t *b)
 /* Timer (TimeTimer); TimeTimerOld counts integer milliseconds. */
 static int timer_step(blk_t *b, bool integer)
 {
-    float elapsed = 0.0f;
-    if (IN_ACTIVE(b, 0)) {
+    bool start = IN_ACTIVE(b, 0);
+    if (start) {
         IN_OFF(b, 0);
     } else {
         IN_OFF(b, 1);
-        elapsed = integer ? (float)get_out_int(b, 0) : get_out_float(b, 0);
     }
     float delta = nmo_engine_block_delta_time(b);
-    float duration;
+    bool done;
     if (integer) {
+        int32_t old_elapsed = start ? 0 : get_out_int(b, 0);
+        if (start) set_out_int(b, 0, old_elapsed);
+        int32_t duration = get_in_int(b, 0, 0);
         int32_t d = (int32_t)delta;
-        int32_t e = (int32_t)elapsed + d;
-        set_out_int(b, 0, e);
+        int32_t elapsed = (int32_t)((uint32_t)old_elapsed + (uint32_t)d);
+        set_out_int(b, 0, elapsed);
         set_out_int(b, 1, d);
-        elapsed = (float)e;
-        duration = (float)get_in_int(b, 0, 0);
+        done = elapsed >= duration;
     } else {
-        elapsed += delta;
+        float old_elapsed = start ? 0.0f : get_out_float(b, 0);
+        if (start) set_out_float(b, 0, old_elapsed);
+        float duration = get_in_float(b, 0, 0.0f);
+        float elapsed = old_elapsed + delta;
         set_out_float(b, 0, elapsed);
         set_out_float(b, 1, delta);
-        duration = get_in_float(b, 0, 0.0f);
+        done = elapsed >= duration;
     }
-    OUT_ON(b, elapsed >= duration ? 0 : 1);
+    OUT_ON(b, done ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 
