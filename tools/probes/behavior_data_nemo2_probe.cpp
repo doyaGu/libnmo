@@ -393,6 +393,35 @@ static void message_reference_lifetime(CKContext *context)
         "final reference deletes parameter");
 }
 
+static void scriptless_message_listener(CKContext *context)
+{
+    auto *table = static_cast<CKDataArray *>(context->CreateObject(CKCID_DATAARRAY));
+    auto *manager = context->GetMessageManager();
+    require(table && table->GetScriptCount() == 0 && manager, "scriptless listener");
+    table->SetAsWaitingForMessages(TRUE);
+    table->SetAsWaitingForMessages(TRUE);
+    table->SetAsWaitingForMessages(FALSE);
+    auto *single = manager->SendMessageSingle(0, table, nullptr);
+    auto *broadcast = manager->SendMessageBroadcast(0, CKCID_DATAARRAY, nullptr);
+    require(single && broadcast && manager->PostProcess() == CK_OK &&
+            table->GetLastFrameMessageCount() == 2 &&
+            table->GetLastFrameMessage(0) == single && table->GetLastFrameMessage(1) == broadcast,
+            "retain messages with one remaining listener");
+    table->SetAsWaitingForMessages(FALSE);
+    table->SetAsWaitingForMessages(FALSE);
+    require(manager->SendMessageSingle(0, table, nullptr) && manager->PostProcess() == CK_OK &&
+            table->GetLastFrameMessageCount() == 0, "clear last listener without underflow");
+    table->SetAsWaitingForMessages(TRUE);
+    auto *owned = context->CreateCKParameterLocal(nullptr, CKPGUID_INT);
+    require(owned != nullptr, "create owned parameter");
+    CK_ID id = owned->GetID();
+    auto *last = manager->SendMessageSingle(0, table, nullptr);
+    require(last && last->AddParameter(owned, TRUE) == CK_OK && manager->PostProcess() == CK_OK &&
+            table->GetLastFrameMessageCount() == 1, "last reference belongs to the table");
+    context->DestroyObject(table);
+    require(context->GetObject(id) == nullptr, "recipient destruction releases its payload immediately");
+}
+
 int main() {
     std::setbuf(stdout, nullptr);
     CKStartUp();
@@ -411,6 +440,7 @@ int main() {
         {"column_conversion", column_conversion},
         {"column_conversion_with_unregistered_type", column_conversion_with_unregistered_type},
         {"message_reference_lifetime", message_reference_lifetime},
+        {"scriptless_message_listener", scriptless_message_listener},
     };
     for (auto &test : cases) {
         CKContext *c = nullptr;

@@ -31,6 +31,7 @@ void eng_free_messages(nmo_engine_t *engine)
     free(engine->messages.sent.data);
     free(engine->messages.waits.data);
     free(engine->messages.received.data);
+    nmo_array_dispose(&engine->messages.listeners);
     while (engine->messages.live != NULL) {
         nmo_engine_message_t *message = engine->messages.live;
         engine->messages.live = message->next;
@@ -153,8 +154,17 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
         for (size_t i = 0; i < message->parameter_count; ++i) {
             nmo_object_id_t id = message->parameters[i];
             eng_param_t *param = eng_live_value_parameter(engine, id);
-            if (param != NULL && param->message_delete_after_use)
-                eng_destroy_objects(engine, &id, 1, NULL);
+            if (param == NULL || !param->message_delete_after_use) continue;
+            /* CKMessage::~CKMessage uses CK_DESTROY_TEMPOBJECT, so a
+               recipient's destruction can retire its payload without a
+               second sequence of deletion notifications. */
+            if (!engine->dynamic.defer) {
+                eng_destroy_object_now(engine, id);
+            } else if (eng_reserve_parameter_retirements(engine, 1)) {
+                size_t index = engine->dynamic.retired_values.count++;
+                engine->dynamic.retired_values.data[index] =
+                    (eng_retired_parameter_value_t){.temporary = true, .parameter = id};
+            }
         }
     }
     nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
@@ -479,8 +489,52 @@ void eng_reset_messages(nmo_engine_t *engine)
     release_received(engine);
 }
 
+typedef struct message_listener {
+    nmo_object_id_t object;
+    uint32_t count;
+} message_listener_t;
+
+static size_t find_listener(const nmo_array_t *listeners, nmo_object_id_t object)
+{
+    const message_listener_t *entries = listeners->data;
+    size_t first = 0, last = listeners->count;
+    while (first < last) {
+        size_t mid = first + (last - first) / 2u;
+        if (entries[mid].object < object) first = mid + 1u;
+        else last = mid;
+    }
+    return first;
+}
+
+void nmo_engine_block_set_waiting_for_messages(nmo_engine_block_t *block, nmo_object_id_t object,
+                                               bool waiting)
+{
+    nmo_engine_t *engine = block->engine;
+    if (!eng_is_child_class(engine, eng_object_class(engine, object), NMO_CID_BEOBJECT)) return;
+    nmo_array_t *listeners = &engine->messages.listeners;
+    size_t at = find_listener(listeners, object);
+    message_listener_t *entry = nmo_array_get(listeners, at);
+    if (entry != NULL && entry->object == object) {
+        if (waiting) {
+            if (entry->count != UINT32_MAX) ++entry->count;
+        } else if (--entry->count == 0) {
+            (void)nmo_array_remove(listeners, at, NULL);
+        }
+    } else if (waiting) {
+        if (listeners->element_size == 0)
+            (void)nmo_array_init(listeners, sizeof(message_listener_t), 0, nmo_engine_get_allocator(engine));
+        const message_listener_t added = {.object = object, .count = 1};
+        (void)nmo_array_insert(listeners, at, &added);
+    }
+}
+
 void eng_forget_messages_for_object(nmo_engine_t *engine, nmo_object_id_t object)
 {
+    nmo_array_t *listeners = &engine->messages.listeners;
+    size_t at = find_listener(listeners, object);
+    const message_listener_t *entry = nmo_array_get(listeners, at);
+    if (entry != NULL && entry->object == object) (void)nmo_array_remove(listeners, at, NULL);
+
     for (size_t i = 0; i < engine->messages.received.count;) {
         eng_received_t *received = &engine->messages.received.data[i];
         if (received->object != object) {
@@ -525,13 +579,17 @@ static void eng_add_received(nmo_engine_t *engine, nmo_object_id_t object,
                              .sender = message->header.sender, .message = message};
 }
 
-static bool eng_object_waits_for_messages(nmo_engine_t *engine, nmo_object_id_t id)
+static bool can_retain_message(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t object = eng_map_get(&engine->object_map, id);
-    return object >= 0 && engine->objects.data[object].waiting > 0 &&
-        !engine->objects.data[object].destroyed &&
-        ((!engine->has_level_scene && engine->current_scene == 0) ||
-         eng_current_scene_object_is_active(engine, id));
+    return (!engine->has_level_scene && engine->current_scene == 0) ||
+           eng_current_scene_object_is_active(engine, id);
+}
+
+static bool eng_object_waits_for_messages(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const nmo_array_t *listeners = &engine->messages.listeners;
+    const message_listener_t *entry = nmo_array_get(listeners, find_listener(listeners, id));
+    return entry != NULL && entry->object == id && can_retain_message(engine, id);
 }
 
 /* CKMessageManager::AddMessageToObject */
@@ -608,12 +666,13 @@ void eng_dispatch_messages(nmo_engine_t *engine)
         eng_message_t message = payload->header;
         uint32_t position = (uint32_t)m;
         if (message.sending == ENG_MESSAGE_BROADCAST) {
-            for (size_t o = 0; o < engine->objects.count; o++) {
-                const eng_object_t *object = &engine->objects.data[o];
-                if (eng_object_waits_for_messages(engine, object->id) &&
-                    eng_is_child_class(engine, eng_object_class(engine, object->id),
-                                       message.broadcast_cid)) {
-                    eng_add_received(engine, object->id, payload);
+            const nmo_array_t *listeners = &engine->messages.listeners;
+            const message_listener_t *entries = listeners->data;
+            for (size_t o = 0; o < listeners->count; o++) {
+                nmo_object_id_t id = entries[o].object;
+                if (can_retain_message(engine, id) &&
+                    eng_is_child_class(engine, eng_object_class(engine, id), message.broadcast_cid)) {
+                    eng_add_received(engine, id, payload);
                 }
             }
         } else {

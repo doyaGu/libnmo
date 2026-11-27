@@ -152,7 +152,6 @@ typedef struct eng_object {
     bool destroyed;                    /* nmo_engine_destroy_object() */
     int32_t next_frame;                /* adds less removes asked for the next frame */
     bool next_frame_asked;             /* asked at all: added unless next_frame < 0 */
-    int32_t waiting;                   /* CKBeObject::SetAsWaitingForMessages count */
 } eng_object_t;
 
 struct nmo_engine_block {

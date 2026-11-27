@@ -8,6 +8,7 @@
 #define NMO_ENGINE_MESSAGE_H
 
 #include "engine_base.h"
+#include "core/nmo_array.h"
 
 /* CK_MESSAGE_SENDINGTYPE */
 #define ENG_MESSAGE_BROADCAST 1
@@ -56,6 +57,7 @@ typedef struct eng_messages {
     ENG_VEC(nmo_engine_message_t *) sent; /* this frame */
     ENG_VEC(eng_wait_t) waits;
     ENG_VEC(eng_received_t) received;
+    nmo_array_t listeners;               /* BeObject retention counts, including scriptless objects */
     ENG_VEC(char *) names;       /* the message types, by type */
     nmo_engine_message_t *live;
     bool dispatching;

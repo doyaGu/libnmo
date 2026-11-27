@@ -591,21 +591,6 @@ nmo_status_t nmo_engine_block_broadcast_message(nmo_engine_block_t *block, int32
     return eng_send(block->engine, &message);
 }
 
-void nmo_engine_block_set_waiting_for_messages(nmo_engine_block_t *block, nmo_object_id_t object,
-                                               bool waiting)
-{
-    int32_t index = eng_map_get(&block->engine->object_map, object);
-    if (index < 0) {
-        return;
-    }
-    eng_object_t *entry = &block->engine->objects.data[index];
-    if (waiting) {
-        entry->waiting++;
-    } else if (entry->waiting > 0) {
-        entry->waiting--;
-    }
-}
-
 int nmo_engine_block_last_frame_message_count(const nmo_engine_block_t *block,
                                               nmo_object_id_t object)
 {

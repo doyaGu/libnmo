@@ -683,6 +683,42 @@ TEST(engine_messages, resending_the_same_message_keeps_one_recipient_reference)
     fixture_end(&f);
 }
 
+TEST(engine_messages, scriptless_beobjects_own_their_listener_counts_and_messages)
+{
+    engine_fixture_t f;
+    begin(&f);
+    nmo_object_id_t table = fixture_create(&f, NMO_CID_DATAARRAY, "Listener");
+    nmo_object_id_t value = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Owned", &value));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(-1, eng_map_get(&f.engine->object_map, table));
+    nmo_engine_block_t observer = {.engine = f.engine};
+    nmo_engine_block_set_waiting_for_messages(&observer, table, true);
+    nmo_engine_block_set_waiting_for_messages(&observer, table, true);
+    nmo_engine_block_set_waiting_for_messages(&observer, table, false);
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_A, table, 0));
+    nmo_engine_message_t *broadcast = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_message_create(f.engine, MSG_B, NMO_ENGINE_MESSAGE_BROADCAST,
+                                               NMO_CID_DATAARRAY, 0, &broadcast));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(broadcast, value, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_send(broadcast));
+    nmo_engine_message_release(broadcast);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1.0f));
+    ASSERT_EQ(2, nmo_engine_block_last_frame_message_count(&observer, table));
+    ASSERT_EQ(MSG_A, nmo_engine_block_last_frame_message_type(&observer, table, 0));
+    ASSERT_EQ(MSG_B, nmo_engine_block_last_frame_message_type(&observer, table, 1));
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, value) != NULL);
+    nmo_engine_block_set_waiting_for_messages(&observer, table, false);
+    nmo_engine_block_set_waiting_for_messages(&observer, table, false);
+    ASSERT_EQ(0u, f.engine->messages.listeners.count);
+    nmo_engine_destroy_object(f.engine, table);
+    ASSERT_EQ(0, nmo_engine_block_last_frame_message_count(&observer, table));
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, value) == NULL);
+    fixture_end(&f);
+}
+
 TEST(engine_messages, final_release_uses_live_delete_policy_and_only_attached_slots)
 {
     engine_fixture_t f;
@@ -726,6 +762,7 @@ TEST(engine_messages, final_release_uses_live_delete_policy_and_only_attached_sl
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_messages, resending_the_same_message_keeps_one_recipient_reference);
+REGISTER_TEST(engine_messages, scriptless_beobjects_own_their_listener_counts_and_messages);
 REGISTER_TEST(engine_messages, final_release_uses_live_delete_policy_and_only_attached_slots);
 REGISTER_TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregistered_type);
 REGISTER_TEST(engine_messages, nested_groups_deliver_once_to_a_shared_deep_member);
