@@ -470,6 +470,26 @@ static int call_path_solver(nmo_engine_block_t *block, bool start)
     return eng_block_call(block->engine, block->node, block->engine->nodes.data[block->node].fn);
 }
 
+static void add_door_layer(engine_fixture_t *f, nmo_object_id_t grid, const char *name, const int32_t *cells, size_t count)
+{
+    nmo_object_id_t door = layer_of(f, grid, name, cells, count);
+    ASSERT_TRUE(door != 0);
+    nmo_layer_state_t *layer = fixture_state(f, door);
+    layer->has_version = true;
+    layer->version = 3;
+    layer->param_guid = NMO_GUID(0x16a90c1bu, 0x740d0f12u);
+}
+
+static void add_door_attribute(engine_fixture_t *f, const char *name, uint32_t *attribute)
+{
+    nmo_manager_entry_create_options_t door_type = {
+        .enabled = true, .attribute_type_guid = CKPGUID_FLOAT, .category = "Test",
+        .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY, .has_flags = true,
+    };
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+        nmo_script_edit_workspace_edit(f->tx), name, &door_type, attribute));
+}
+
 static void exercise_path_registration(size_t existing, size_t fail_at, size_t *attempts, bool dispose_on_failure)
 {
     path_test_heap_t heap = {.base = nmo_allocator_default(), .fail_at = fail_at};
@@ -481,12 +501,7 @@ static void exercise_path_registration(size_t existing, size_t fail_at, size_t *
     for (int i = 0; i < 2; ++i) {
         nmo_object_id_t grid = grid_at(&f, "Grid", 3, 2, 0, 4.0f * (float)i, 0.0f);
         ASSERT_TRUE(layer_of(&f, grid, "Floor", floor, 6) != 0);
-        nmo_object_id_t door = layer_of(&f, grid, "Door", doors, 6);
-        ASSERT_TRUE(door != 0);
-        nmo_layer_state_t *layer = fixture_state(&f, door);
-        layer->has_version = true;
-        layer->version = 3;
-        layer->param_guid = NMO_GUID(0x16a90c1bu, 0x740d0f12u);
+        add_door_layer(&f, grid, "Door", doors, 6);
     }
     nmo_object_id_t targets[9];
     ASSERT_TRUE(existing < sizeof(targets) / sizeof(targets[0]));
@@ -496,13 +511,8 @@ static void exercise_path_registration(size_t existing, size_t fail_at, size_t *
     }
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
-    nmo_manager_entry_create_options_t door_type = {
-        .enabled = true, .attribute_type_guid = CKPGUID_FLOAT, .category = "Test",
-        .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY, .has_flags = true,
-    };
     uint32_t attribute = 0;
-    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
-        nmo_script_edit_workspace_edit(f.tx), "Door", &door_type, &attribute));
+    add_door_attribute(&f, "Door", &attribute);
     nmo_object_id_t solver = solver_of(&f, targets[0], 6.5f, 0.5f, f.script_in);
     nmo_object_id_t source = 0;
     ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, fixture_target(&f, solver), &source));
@@ -580,6 +590,105 @@ TEST(engine_grids, path_context_growth_preserves_active_searches_on_allocation_f
 {
     /* The ninth concurrent target also grows the problem list, target map and free queue. */
     fail_each_registration_allocation(8);
+}
+
+enum indoor_scenario { BUILD_BRIDGE, DIRECT_EDGE, FIRST_DOOR_EDGE, GROW_DOOR_EDGES };
+
+/* East and West have distinct door types. Crossing the middle grid requires
+ * its precomputed indoor edge. On one grid the solver adds a direct edge. */
+static void exercise_indoor_route(enum indoor_scenario scenario, size_t fail_at, size_t *build_calls)
+{
+    bool fail_build = scenario == BUILD_BRIDGE;
+    path_test_heap_t heap = {.base = nmo_allocator_default(), .fail_at = fail_at};
+    nmo_allocator_t allocator = nmo_allocator_custom(path_test_alloc, path_test_free, &heap);
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    const int32_t floor[10] = {0}, east[10] = {[5] = 4}, west[10] = {[9] = 4};
+    const int32_t nine_doors[10] = {0, 4, 4, 4, 4, 4, 4, 4, 4, 4};
+    for (int i = 0; i < 3; ++i) {
+        nmo_object_id_t grid = grid_at(&f, "Grid", 5, 2, 0, 6.0f * (float)i, 0.0f);
+        ASSERT_TRUE(layer_of(&f, grid, "Floor", floor, 10) != 0);
+        if (i <= 1) {
+            const int32_t *doors = i == 0 && scenario == GROW_DOOR_EDGES ? nine_doors : east;
+            add_door_layer(&f, grid, "East", doors, 10);
+        }
+        if (i >= 1) add_door_layer(&f, grid, "West", west, 10);
+    }
+    nmo_object_id_t walkers[2], solvers[2];
+    for (size_t i = 0; i < 2; ++i) {
+        walkers[i] = entity_at(&f, NMO_CID_3DENTITY, "Walker", 0.5f, 1.0f, 0.5f);
+    }
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    uint32_t east_attr = 0, west_attr = 0;
+    add_door_attribute(&f, "East", &east_attr);
+    add_door_attribute(&f, "West", &west_attr);
+    for (size_t i = 0; i < 2; ++i) {
+        solvers[i] = solver_of(&f, walkers[i], scenario == DIRECT_EDGE ? 2.5f : 16.5f, 0.5f, f.script_in);
+    }
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(3u, eng_grid_count(f.engine));
+    nmo_engine_block_t blocks[2];
+    for (size_t i = 0; i < 2; ++i) {
+        ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, walkers[i], (int32_t)east_attr));
+        ASSERT_TRUE(nmo_engine_object_set_attribute(f.engine, walkers[i], (int32_t)west_attr));
+        blocks[i] = (nmo_engine_block_t){f.engine, eng_map_get(&f.engine->node_map, solvers[i])};
+    }
+
+    heap.armed = fail_build;
+    int rc = call_path_solver(&blocks[0], true);
+    heap.armed = false;
+    if (build_calls != NULL) *build_calls = heap.attempts;
+    if (fail_build && fail_at != SIZE_MAX) {
+        ASSERT_EQ(NMO_ENGINE_BR_OWNERERROR, rc);
+        ASSERT_TRUE(nmo_engine_block_is_output_active(&blocks[0], 1));
+        ASSERT_FALSE(nmo_engine_block_is_output_active(&blocks[0], 0));
+        rc = call_path_solver(&blocks[0], true);
+    }
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, rc);
+    ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&blocks[1], true));
+    heap.armed = !fail_build;
+    eng_managers_pre_process(f.engine);
+    heap.armed = false;
+    if (!fail_build) {
+        ASSERT_TRUE(heap.attempts > fail_at);
+        ASSERT_EQ(NMO_ENGINE_BR_OK, call_path_solver(&blocks[0], false));
+        ASSERT_TRUE(nmo_engine_block_is_output_active(&blocks[0], 1));
+        ASSERT_FALSE(nmo_engine_block_is_output_active(&blocks[0], 0));
+    }
+    ASSERT_EQ(NMO_ENGINE_BR_OK, call_path_solver(&blocks[1], false));
+    ASSERT_TRUE(nmo_engine_block_is_output_active(&blocks[1], 0));
+    float expected = 0;
+    read_value(&f, BLOCK_POUT(&f, solvers[1], 1), &expected, sizeof(expected));
+    ASSERT_TRUE(expected > 0);
+    if (!fail_build) {
+        ASSERT_EQ(NMO_ENGINE_BR_ACTIVATENEXTFRAME, call_path_solver(&blocks[0], true));
+        eng_managers_pre_process(f.engine);
+    }
+    ASSERT_EQ(NMO_ENGINE_BR_OK, call_path_solver(&blocks[0], false));
+    ASSERT_TRUE(nmo_engine_block_is_output_active(&blocks[0], 0));
+    ASSERT_FALSE(nmo_engine_block_is_output_active(&blocks[0], 1));
+    float cost = 0;
+    read_value(&f, BLOCK_POUT(&f, solvers[0], 1), &cost, sizeof(cost));
+    ASSERT_FLOAT_EQ(expected, cost, 1e-6f);
+    fixture_end(&f);
+    ASSERT_EQ(0u, heap.live);
+}
+
+TEST(engine_grids, indoor_graph_construction_retries_after_each_allocation_failure)
+{
+    size_t calls = 0;
+    exercise_indoor_route(BUILD_BRIDGE, SIZE_MAX, &calls);
+    ASSERT_TRUE(calls > 0);
+    for (size_t i = 0; i < calls; ++i) exercise_indoor_route(BUILD_BRIDGE, i, NULL);
+}
+
+TEST(engine_grids, indoor_search_failure_is_local_and_retryable)
+{
+    exercise_indoor_route(DIRECT_EDGE, 0, NULL);
+    exercise_indoor_route(FIRST_DOOR_EDGE, 0, NULL);
+    exercise_indoor_route(GROW_DOOR_EDGES, 1, NULL); /* eight neighbors already present */
 }
 
 /* The messages sent to one object, by type */
@@ -660,4 +769,6 @@ REGISTER_TEST(engine_grids, path_solver_goes_round_the_wall);
 REGISTER_TEST(engine_grids, follower_steers_along_the_path_to_its_end);
 REGISTER_TEST(engine_grids, first_path_registration_recovers_from_allocation_failure);
 REGISTER_TEST(engine_grids, path_context_growth_preserves_active_searches_on_allocation_failure);
+REGISTER_TEST(engine_grids, indoor_graph_construction_retries_after_each_allocation_failure);
+REGISTER_TEST(engine_grids, indoor_search_failure_is_local_and_retryable);
 TEST_MAIN_END()
