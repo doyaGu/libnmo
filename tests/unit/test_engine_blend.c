@@ -211,6 +211,7 @@ TEST(engine_blend, factory_preserves_nested_sources_copies_and_dynamic_lifetimes
     ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,0));
     ASSERT_EQ(0u,eng_animation_character(f.engine,merged)); ASSERT_EQ(0u,eng_animation_character(f.engine,nested));
     eng_animation_source_t source; ASSERT_FALSE(eng_animation_source(f.engine,part,&source)); ASSERT_FALSE(eng_animation_source(f.engine,nested_part,&source));
+    ASSERT_EQ(NMO_CID_OBJECTANIMATION,nmo_engine_object_class(f.engine,a));
     ASSERT_TRUE(eng_animation_set_frame(f.engine,copies[3],5)); ASSERT_FLOAT_EQ(11.25f,position(f.engine,body),1e-6f);
     fixture_end(&f);
 }

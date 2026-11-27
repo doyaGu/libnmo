@@ -4,8 +4,6 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_repository.h"
 
-#include <stdlib.h>
-
 void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message)
 {
     size_t count = engine->nodes.count;
@@ -51,12 +49,7 @@ nmo_status_t nmo_engine_save(nmo_engine_t *engine, const nmo_engine_save_callbac
 static void object_reset(nmo_engine_t *engine, void *state)
 {
     (void)state;
-    nmo_object_id_t *dynamic = engine->dynamic.objects.data;
-    size_t count = engine->dynamic.objects.count;
-    engine->dynamic.objects.data = NULL;
-    engine->dynamic.objects.count = engine->dynamic.objects.capacity = 0;
-    if (count > 0) eng_destroy_objects(engine, dynamic, (int32_t)count, NULL);
-    free(dynamic);
+    if (eng_destroy_dynamic_objects(engine) != NMO_OK) engine->dynamic.delete_all = true;
 }
 
 static void message_reset(nmo_engine_t *engine, void *state)

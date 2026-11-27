@@ -709,6 +709,15 @@ static nmo_status_t eng_delete_dynamic_objects(nmo_engine_t *engine)
         return NMO_OK;
     }
     engine->dynamic.delete_all = false;
+    status = eng_destroy_dynamic_objects(engine);
+    if (status != NMO_OK) engine->dynamic.delete_all = true;
+    return status;
+}
+
+nmo_status_t eng_destroy_dynamic_objects(nmo_engine_t *engine)
+{
+    if (eng_should_defer_deletion(engine)) return NMO_ERR_INVALID_STATE;
+    nmo_status_t status = NMO_OK;
     nmo_object_id_t *ids = engine->dynamic.objects.data;
     size_t count = engine->dynamic.objects.count;
     size_t capacity = engine->dynamic.objects.capacity;
@@ -723,7 +732,6 @@ static nmo_status_t eng_delete_dynamic_objects(nmo_engine_t *engine)
         engine->dynamic.objects.data = ids;
         engine->dynamic.objects.count = count;
         engine->dynamic.objects.capacity = capacity;
-        engine->dynamic.delete_all = true;
         return status;
     }
     free(ids);
