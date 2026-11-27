@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "date": "2026-11-27",
-  "libnmo_commit": "9232ad4231cf4492464e2e83f1bc01b2b21f9738",
+  "libnmo_commit": "88a52d44c71c0010e4e1faf4513f665b47999a7a",
   "nemo2_commit": "90c8aad941603517ce7da47f975a742b98e9c743",
   "historical_inventory": "virtools-behavior-model/archive/libnmo-behavior-audit/docs/behavior-audit/ledger-index.json",
   "default_status": "needs_recheck",
@@ -13,17 +13,17 @@
     "needs_recheck": "保留原编号和历史证据，尚未取得当前逐项证据。"
   },
   "summary": {
-    "verified_fixed": 115,
-    "partially_fixed": 70,
-    "needs_recheck": 312,
-    "confirmed_open": 88,
+    "verified_fixed": 122,
+    "partially_fixed": 80,
+    "needs_recheck": 271,
+    "confirmed_open": 112,
     "device_deferred": 5,
     "total": 590,
-    "not_closed": 475,
-    "confirmed_remaining_including_partial": 97,
+    "not_closed": 468,
+    "confirmed_remaining_including_partial": 122,
     "status_counts_basis": "合并本轮结果和历史已验收范围。source_evidence_changes 列出沿用证据中已变化的源码，变化未自动视为复验。",
     "original_confirmed_closed": 32,
-    "original_pending_with_current_semantic_evidence": 104,
+    "original_pending_with_current_semantic_evidence": 145,
     "original_confirmed_still_open": [
       "AUD-D02",
       "AUD-D04",
@@ -40,7 +40,7 @@
       "DATA-D13",
       "MSG-D15"
     ],
-    "round_reviewed_pending": 72
+    "round_reviewed_pending": 113
   },
   "families": {
     "CORE": {
@@ -54,15 +54,16 @@
       "confirmed_open": 10
     },
     "MSG": {
-      "confirmed_open": 8,
-      "verified_fixed": 6,
+      "confirmed_open": 6,
+      "verified_fixed": 8,
       "partially_fixed": 2,
       "needs_recheck": 1
     },
     "LIFE": {
-      "verified_fixed": 5,
-      "partially_fixed": 3,
-      "needs_recheck": 5
+      "verified_fixed": 6,
+      "partially_fixed": 4,
+      "needs_recheck": 1,
+      "confirmed_open": 2
     },
     "OBJ": {
       "verified_fixed": 14,
@@ -71,15 +72,16 @@
       "confirmed_open": 1
     },
     "BB": {
-      "needs_recheck": 34,
-      "verified_fixed": 1,
-      "confirmed_open": 21
+      "confirmed_open": 44,
+      "partially_fixed": 4,
+      "needs_recheck": 6,
+      "verified_fixed": 2
     },
     "PLUG": {
-      "needs_recheck": 53,
-      "confirmed_open": 33,
-      "verified_fixed": 1,
-      "partially_fixed": 4
+      "needs_recheck": 44,
+      "confirmed_open": 34,
+      "partially_fixed": 9,
+      "verified_fixed": 4
     },
     "MATH": {
       "partially_fixed": 10,
@@ -1045,24 +1047,26 @@
       "libnmo_evidence": [
         "behavior_data_nemo2_probe::message_reference_lifetime",
         "test_engine_messages::resending_the_same_message_keeps_one_recipient_reference",
-        "test_engine_messages::final_release_uses_live_delete_policy_and_only_attached_slots"
+        "test_engine_messages::final_release_uses_live_delete_policy_and_only_attached_slots",
+        "behavior_data_nemo2_probe::scriptless_message_listener"
       ],
       "commits": [
         "f8d74aaf",
-        "49433f15"
+        "49433f15",
+        "85387968"
       ],
       "source_sha256": {
-        "src/engine/core/message.c": "229ec72414d9a424116a64f11856836eac01ebca1bd9f3f6bac1f5a8e4a926ed",
-        "src/engine/engine_message.h": "43520f4d7edaccc3ec29e9864545ba156cedba6a38c73c683789d87cac8e973b",
-        "src/engine/core/run.c": "50431c96479487e24c09cd466cc707694d192962158a84c961a1239bc94703cc",
+        "src/engine/core/message.c": "ddd80813498d29fb55bc48c1b942396df2b33107baee6725fd4b06f9175f8d72",
+        "src/engine/engine_message.h": "e9161a0cbaa1cf0d4621d0573e8a0cc11985b85126bd2c2ab230ec92efd34429",
+        "src/engine/core/run.c": "2ee140e758e2b9aa94989471eeffbcdca1d7281dfdd62b6db1b05efea456accf",
         "src/engine/core/lifecycle.c": "08abab217dc645ce6fe95ac924956caa21d59dc62dbf0fa44dd91f5756316a7c",
-        "src/engine/core/block.c": "1c9db3389d5e368dec1eab73586b45b67530c52212764557c42628a63e39d222",
+        "src/engine/core/block.c": "21f19b6d73d0c41ef0adbea8783a5f892663b309a5e6394cbd0eef3445f1b2e6",
         "src/engine/core/build.c": "c02e1b92ea45d7ce731a509562df29332fd05e61b7d524efc7c3f961c4a660fa",
         "src/bb/virtools/logics/message.c": "2dde08feeb897f3b633288daeeda35fa58d5666680e14a566d2bda7eea312de8",
         "include/engine/nmo_engine.h": "6491d0aef852f1e36b7aefdaa09bffb3a0d138386fd594132789ba259ee3fe2f",
-        "tests/unit/test_engine_messages.c": "aa4b1681c21b062e533df42ff9293e8bd4a4f84189caca87888c7499bb41964c",
-        "tests/unit/test_engine_logics.c": "bd21c19a6d7d2f5b3cce9259ddef6c275ac873b4d8901c35e9af243f4112f068",
-        "tools/probes/behavior_data_nemo2_probe.cpp": "823cd94e484aee35af5fcdedd5f0dfbfb1ec4979336cff3bdc5ea097d6abf9db"
+        "tests/unit/test_engine_messages.c": "cf8c5ee490cafbdfc199b65ab1f7ea3c5d2bf0f2009dab4efd343454486dd23c",
+        "tests/unit/test_engine_logics.c": "b1be7694456485db829435961c8ed1d776d1ff1ce0ba60e100143694a7d40cf0",
+        "tools/probes/behavior_data_nemo2_probe.cpp": "6ae905ae8ff5707ef8c9730524f9b883fd501e6d5cbb13323c160f8a00040a7e"
       },
       "nemo2_sha256": {
         "Source/CK2/src/CKMessage.cpp": "d8c51cfd28e2fb397d69b96f9ef6ac2e149e9c9e81d751db966fa666901c5204",
@@ -1092,22 +1096,25 @@
       "libnmo_evidence": [
         "behavior_data_nemo2_probe::column_conversion",
         "test_engine_arrays::column_conversion_preserves_native_values_and_parameter_identity",
+        "behavior_data_nemo2_probe::column_conversion_with_unregistered_type",
+        "test_engine_arrays::column_conversion_with_unregistered_type_preserves_parameter_identity",
         "test_engine_arrays::cell_text_preserves_key_constraints_and_legacy_write_result",
         "test_engine_tt"
       ],
       "commits": [
         "12dce72e",
-        "57f676c5"
+        "57f676c5",
+        "16fd48f0"
       ],
       "source_sha256": {
-        "src/engine/core/array.c": "f5751789d34b6165380ce431676d4d09ea835a66390bd8ac9b35fbe6f14f8985",
+        "src/engine/core/array.c": "7b4bbc26dfe009cf3870531e8cc847eb21f4929ce8d28ee6b26474a6f033223d",
         "src/engine/core/param_text.c": "d828d972f34cfc087c5b643c2103ac398c4a64faa665272ee16c3b6b93d3c9b7",
         "include/engine/nmo_engine.h": "6491d0aef852f1e36b7aefdaa09bffb3a0d138386fd594132789ba259ee3fe2f",
         "src/bb/virtools/logics/array.c": "5d540093d2315eb88168abe84bbe18380159cd2a4b1b03d4fb7d6a13433199b3",
         "src/bb/terratools/interface_manager.c": "5adbc8be3e7d465c7747304405596c3344337eacd3201342b4e560ddf6de7324",
         "src/bb/terratools/toolbox.c": "423355cfbd6264a6014a011a62f10e70d1cfbd94f984fdc7b4bb38ac4f3605df",
-        "tests/unit/test_engine_arrays.c": "8b4ec0f788280b281db14e154f7adcac3e322d630f35778a087ef994b0f169c2",
-        "tools/probes/behavior_data_nemo2_probe.cpp": "823cd94e484aee35af5fcdedd5f0dfbfb1ec4979336cff3bdc5ea097d6abf9db"
+        "tests/unit/test_engine_arrays.c": "799b24a14a196b67469d28dbe2f53d819a6ed6cb3c9d18f90be0d14354c9fda1",
+        "tools/probes/behavior_data_nemo2_probe.cpp": "6ae905ae8ff5707ef8c9730524f9b883fd501e6d5cbb13323c160f8a00040a7e"
       },
       "nemo2_sha256": {
         "Source/CK2/src/CKDataArray.cpp": "c930047b2c31a3da52962ae14fd47fd4124272b2734b03934132ff22bd88b498",
@@ -1156,9 +1163,9 @@
         "src/bb/virtools/narratives.c": "ef9ac911ea2054929f749e459e93635d525801f95a004ea3458748be9d576690",
         "include/engine/nmo_engine.h": "6491d0aef852f1e36b7aefdaa09bffb3a0d138386fd594132789ba259ee3fe2f",
         "include/engine/nmo_engine_block.h": "ff1a64edb8a1902bcc3bf6d9bdbe0764d0086039ccc167183a2aa92f5d641581",
-        "tests/unit/test_engine_scene.c": "9336acf582787e9eefa4dc6d9e850c6f5816d132000380da12ca75b7007902da",
+        "tests/unit/test_engine_scene.c": "783c5861851a576e87fe3d565b73b69b54b29432e610e44820c00d8b16e7603a",
         "tests/unit/test_engine_loading.c": "335474bb92b14f6964704240e95b4f5b0cccd0ca230d6b741235333c938200ac",
-        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "f08ce5be6b36b4f1ff65dece7facb18d39c2c5f6cac6b7b968046a882f6af219"
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "1791da5d80cb6bf2ec0ed3d7e01c6761bc9ce1349fb326a22f412564ece2b541"
       },
       "nemo2_sha256": {
         "Source/CK2/src/CKBehavior.cpp": "7d81cecf33a338f96d1a4d5e558a5a1b2498ba674f2dad0db4030cae001557e6",
@@ -1216,7 +1223,7 @@
       ],
       "commits": [],
       "source_sha256": {
-        "src/engine/core/block.c": "1c9db3389d5e368dec1eab73586b45b67530c52212764557c42628a63e39d222",
+        "src/engine/core/block.c": "21f19b6d73d0c41ef0adbea8783a5f892663b309a5e6394cbd0eef3445f1b2e6",
         "src/engine/core/block_ports.c": "5691eb14384de58d158acaecd0d7553c194f83cd0434b922f57e1684768f7958",
         "src/engine/core/param.c": "9127d1ee570319ad91ef4bc34c033fda36c4f77288b318d7dd058fb915bea62e",
         "src/engine/core/param_text.c": "d828d972f34cfc087c5b643c2103ac398c4a64faa665272ee16c3b6b93d3c9b7",
@@ -1248,7 +1255,7 @@
       "source_sha256": {
         "src/bb/virtools/logics/strings.c": "1cff4e6365819fd50a057656b17d503720ff882a8025ec79bcba0fb4565ba35b",
         "src/bb/virtools/logics/array.c": "5d540093d2315eb88168abe84bbe18380159cd2a4b1b03d4fb7d6a13433199b3",
-        "src/engine/core/array.c": "f5751789d34b6165380ce431676d4d09ea835a66390bd8ac9b35fbe6f14f8985"
+        "src/engine/core/array.c": "7b4bbc26dfe009cf3870531e8cc847eb21f4929ce8d28ee6b26474a6f033223d"
       },
       "nemo2_sha256": {
         "Source/BuildingBlocks/Logics/Behaviors/LoadString.cpp": "6b3828688da0fa66c2abb6e9d4a381d13df96ab6023e33829094639f195f50ad",
@@ -1274,7 +1281,7 @@
       "source_sha256": {
         "src/bb/virtools/logics/strings.c": "1cff4e6365819fd50a057656b17d503720ff882a8025ec79bcba0fb4565ba35b",
         "tests/unit/test_engine_media.c": "366652e90eb2bbc213ef51b028e256435e70abdbc0421d5c34989a5384f0aa8a",
-        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "f08ce5be6b36b4f1ff65dece7facb18d39c2c5f6cac6b7b968046a882f6af219"
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "1791da5d80cb6bf2ec0ed3d7e01c6761bc9ce1349fb326a22f412564ece2b541"
       },
       "nemo2_sha256": {
         "Source/BuildingBlocks/Logics/Behaviors/CreateString.cpp": "9e02694159544a288ea540135efab293ce0e02bbac3ca3b7b024c9d1eb7da2f5"
@@ -1443,7 +1450,7 @@
       ],
       "commits": [],
       "source_sha256": {
-        "src/bb/virtools/grid_path.c": "eafa9e8f0be0d2a756a4ace46282d8dce7e3a1db573fbd46ba92045f8f3ad66e",
+        "src/bb/virtools/grid_path.c": "aba395fd4809345c5653b7733922beb8c01ecea3f13f0ad1fa810cb118702083",
         "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0"
       },
       "nemo2_sha256": {
@@ -1525,7 +1532,8 @@
         "Source/BuildingBlocks/Logics/Behaviors/ArraySetLine.cpp",
         "Source/BuildingBlocks/Logics/Behaviors/ArrayIteratorIf.cpp",
         "Source/BuildingBlocks/Logics/Behaviors/ArrayGeneralFunctions.cpp",
-        "Source/BuildingBlocks/Logics/Behaviors/ArraySearch.cpp"
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySearch.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/CreateGroupFromArray.cpp"
       ],
       "libnmo_evidence": [
         "逐项核对明确注册的 NeMo2 回调体和 libnmo 唯一对应 GUID 的运行注册。范围为回调可见状态。"
@@ -1555,7 +1563,150 @@
         "Source/BuildingBlocks/Logics/Behaviors/ArraySetLine.cpp": "42cd45552f2a39bf7a44d2dcd1c02fd3cbe26d1fbadc0cb69d919529bf13ad33",
         "Source/BuildingBlocks/Logics/Behaviors/ArrayIteratorIf.cpp": "16d99d1161f40a709c479e994b018f851d17cbb85c1c17961d2528c0859b5085",
         "Source/BuildingBlocks/Logics/Behaviors/ArrayGeneralFunctions.cpp": "9af9739dbe5f20efd30444e9f8f62c0ffa01e60062b3c9e55f5c8dea6ddf1dba",
-        "Source/BuildingBlocks/Logics/Behaviors/ArraySearch.cpp": "e1fd8925f4ecb7f32cc631134d3ccc793d99fe7fdbecc5607a36183d29e5a7fe"
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySearch.cpp": "e1fd8925f4ecb7f32cc631134d3ccc793d99fe7fdbecc5607a36183d29e5a7fe",
+        "Source/BuildingBlocks/Logics/Behaviors/CreateGroupFromArray.cpp": "5222a238f2f139f1c3015421495d0145ecf050032ef1445650ca26e10c6d51b8"
+      }
+    },
+    "current-callbacks-attribute": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/attribute.c",
+        "src/engine/core/schedule.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/HasAttribute.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/SetAttribute.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/HasAttribute_old.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/SetAttribute_old.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/ObjectsWithAttributeIt.cpp"
+      ],
+      "libnmo_evidence": [
+        "逐项核对明确注册的 NeMo2 回调体和 libnmo 唯一对应 GUID 的运行注册。范围为回调可见状态。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/virtools/logics/attribute.c": "deabd3460ff2da440f0ba9035c3569308f48bb5273f1fbe54f2cb5777e3ce854",
+        "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/HasAttribute.cpp": "46a1254f4f582d4877260507e2baa32c1f117aff309c9f2f89264b630d89da0a",
+        "Source/BuildingBlocks/Logics/Behaviors/SetAttribute.cpp": "14e61b84511fc7f76c77f3718d796409cd07ff7489370f001d096f356b322269",
+        "Source/BuildingBlocks/Logics/Behaviors/HasAttribute_old.cpp": "79776ffe029bd1246e647a9f3b22121686e7bbf7df84d0b67fc7ad4d9cfb2675",
+        "Source/BuildingBlocks/Logics/Behaviors/SetAttribute_old.cpp": "abe81f7e7e2e7e2d910a799b58bc225c0c7dc17b2c7c22d0d25dea7ed8101678",
+        "Source/BuildingBlocks/Logics/Behaviors/ObjectsWithAttributeIt.cpp": "e0d3297afc7279c0dd39cff5695d9a077ee2be3b009b55a78356275f06d17f5f"
+      }
+    },
+    "current-callbacks-calculator": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/calculator.c",
+        "src/engine/core/schedule.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/GetComponent.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/SetComponent.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/Random.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/Variation.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/BezierTransform.cpp"
+      ],
+      "libnmo_evidence": [
+        "逐项核对明确注册的 NeMo2 回调体和 libnmo 唯一对应 GUID 的运行注册。范围为回调可见状态。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/virtools/logics/calculator.c": "dc460b8929233e8a7b611a5204e22f8ca897ba0a6cf2d4f49d4fe9e9276f72d3",
+        "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/GetComponent.cpp": "9ed4ce11e0b919bc4b0ab5c5725977aaad3cf037124c914eec33096579ad2eb4",
+        "Source/BuildingBlocks/Logics/Behaviors/SetComponent.cpp": "69536f91d9354f6f7cf4af8ad2015ec675ed4ec414d6f786575816dad6d08661",
+        "Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp": "0d5da4f7a9a1897307c6669ec1ab1bc1656318ec59bb9c2b7b9399e4ff3e00cf",
+        "Source/BuildingBlocks/Logics/Behaviors/Random.cpp": "672af4a95f814d57cd8340e1499160c2fc189c758201d19444d138180cb63c9a",
+        "Source/BuildingBlocks/Logics/Behaviors/Variation.cpp": "a91e714b20cd6b4c73efa3dcc35e06a50861682193712c4782225f84083844b8",
+        "Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp": "661dbb71ea4b9e8ac2d91bce59aa7c962d7cf2ebcaa9d97819f00e5edb4d0f83",
+        "Source/BuildingBlocks/Logics/Behaviors/BezierTransform.cpp": "3b87ffffff379924b9e4cd5e863c3a4d6cfdcd4ac37754217637964195aa0c5f"
+      }
+    },
+    "current-callbacks-groups": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/groups.c",
+        "src/engine/core/schedule.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/GroupOperator.cpp"
+      ],
+      "libnmo_evidence": [
+        "逐项核对明确注册的 NeMo2 回调体和 libnmo 唯一对应 GUID 的运行注册。范围为回调可见状态。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/virtools/logics/groups.c": "93da7a595bf99d7cae6351d3ef95c9af4fbdc580b762554c361895a8b8350479",
+        "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/GroupOperator.cpp": "a30bd078a4bd53ca18dda76c3aa34728e45c609ca4ba8d09ae6e7c550e1272b6"
+      }
+    },
+    "current-callbacks-interpolator": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/interpolator.c",
+        "src/engine/core/schedule.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/InterpolatorOrientation.cpp"
+      ],
+      "libnmo_evidence": [
+        "逐项核对明确注册的 NeMo2 回调体和 libnmo 唯一对应 GUID 的运行注册。范围为回调可见状态。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/virtools/logics/interpolator.c": "e64c94a1b2de98ce30cafda74782179c038b1c5f638cd9d79520aff79b9751ca",
+        "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/InterpolatorOrientation.cpp": "6b6353e10f1207970a646dacf007db50ebcb88c7c516d0acaece3e6d48428c26"
+      }
+    },
+    "current-callbacks-streaming": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/streaming.c",
+        "src/engine/core/schedule.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/ParameterSelector.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/KeepActivate.cpp"
+      ],
+      "libnmo_evidence": [
+        "逐项核对明确注册的 NeMo2 回调体和 libnmo 唯一对应 GUID 的运行注册。范围为回调可见状态。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/virtools/logics/streaming.c": "805360ed28f34a03a8f62b9b2ac2d2672f915ddcd079f485b67cb235dc3b25e9",
+        "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/ParameterSelector.cpp": "b85fd589202fb6578ee1d12c1413404938895c4c9ffe33211d8fd6dcd7708e5c",
+        "Source/BuildingBlocks/Logics/Behaviors/KeepActivate.cpp": "2cf5baed3497bf16f15b143e75bfa00af137ee6b9be3eea77247dcf67438eac5"
+      }
+    },
+    "current-callbacks-test": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/test.c",
+        "src/engine/core/schedule.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/Proximity.cpp"
+      ],
+      "libnmo_evidence": [
+        "逐项核对明确注册的 NeMo2 回调体和 libnmo 唯一对应 GUID 的运行注册。范围为回调可见状态。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/virtools/logics/test.c": "ed16227f3c33135b30f1555b7c5736d27793241fe24268b042f13d3567329106",
+        "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/Proximity.cpp": "3050ea4311966277810336f198391e3c9b50dc35d9bc679efc88af61307a0c0c"
       }
     },
     "current-callbacks-materials": {
@@ -1640,11 +1791,235 @@
         "Source/BuildingBlocks/Visuals/Behaviors/Display2dSprite.cpp": "db43137a18acf943e4f91f1d1af51fb369acd25ac3cad13fe75a3343408a9a90"
       }
     },
+    "current-scene-activity-and-messages": {
+      "libnmo_sources": [
+        "src/engine/core/scene_membership.c",
+        "src/engine/core/run.c",
+        "src/engine/core/message.c",
+        "src/engine/core/scene.c",
+        "tests/unit/test_engine_scene.c",
+        "tests/unit/test_engine_messages.c",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp",
+        "tools/probes/behavior_data_nemo2_probe.cpp"
+      ],
+      "nemo2_evidence": [
+        "Source/CK2/src/CKScene.cpp",
+        "Source/CK2/src/CKSceneObject.cpp",
+        "Source/CK2/src/CKMessage.cpp",
+        "Source/CK2/src/CKMessageManager.cpp",
+        "Source/CK2/src/CKBeObject.cpp",
+        "Source/CK2/src/CKContext.cpp"
+      ],
+      "libnmo_evidence": [
+        "behavior_core_fixes_nemo2_probe --case scene_object_activity",
+        "behavior_core_fixes_nemo2_probe --case retained_messages_require_scene_activity",
+        "behavior_data_nemo2_probe::scriptless_message_listener",
+        "test_engine_scene::current_scene_activity_uses_descriptors_for_scriptless_objects",
+        "test_engine_scene::inactive_objects_retain_only_messages_with_explicit_waits",
+        "test_engine_messages::scriptless_beobjects_own_their_listener_counts_and_messages"
+      ],
+      "commits": [
+        "20aa09d1",
+        "f69c53dc",
+        "85387968"
+      ],
+      "source_sha256": {
+        "src/engine/core/scene_membership.c": "c4b88a1464a961901cd8b1ab978646b3f8fff69f86fce96681e8db95e76b0db8",
+        "src/engine/core/run.c": "2ee140e758e2b9aa94989471eeffbcdca1d7281dfdd62b6db1b05efea456accf",
+        "src/engine/core/message.c": "ddd80813498d29fb55bc48c1b942396df2b33107baee6725fd4b06f9175f8d72",
+        "src/engine/core/scene.c": "2964ff272362ff0c64d196134e9258dd1846e1e4c72b7e056b516550d214d18d",
+        "tests/unit/test_engine_scene.c": "783c5861851a576e87fe3d565b73b69b54b29432e610e44820c00d8b16e7603a",
+        "tests/unit/test_engine_messages.c": "cf8c5ee490cafbdfc199b65ab1f7ea3c5d2bf0f2009dab4efd343454486dd23c",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "1791da5d80cb6bf2ec0ed3d7e01c6761bc9ce1349fb326a22f412564ece2b541",
+        "tools/probes/behavior_data_nemo2_probe.cpp": "6ae905ae8ff5707ef8c9730524f9b883fd501e6d5cbb13323c160f8a00040a7e"
+      },
+      "nemo2_sha256": {
+        "Source/CK2/src/CKScene.cpp": "b1b6310d3caf366ec7800d54352daeff3333e85aa1fe425aba7e7f2079040b96",
+        "Source/CK2/src/CKSceneObject.cpp": "f1ea2d9e46adc0e7024c8c4f1674e9004c247901c9d54cccfbaa94981c1dc877",
+        "Source/CK2/src/CKMessage.cpp": "d8c51cfd28e2fb397d69b96f9ef6ac2e149e9c9e81d751db966fa666901c5204",
+        "Source/CK2/src/CKMessageManager.cpp": "829530b65ae6e9a1f963aff3d3e9e0623c2662b6fc857b52b26039f322db67d7",
+        "Source/CK2/src/CKBeObject.cpp": "ee4d5ef4f627a3aeb92aa7060f5e48ef840fbc061bfe37dab7180525b0848a7a",
+        "Source/CK2/src/CKContext.cpp": "05bfc9bd65ccfeaec52614a126dcdc7ce29c34af7b5d1badb05e4dade2d4c71a"
+      }
+    },
+    "current-scene-initial-and-reset-boundaries": {
+      "libnmo_sources": [
+        "src/engine/core/run.c",
+        "src/engine/core/synchro.c",
+        "src/engine/core/lifecycle.c",
+        "src/engine/core/scene_membership.c",
+        "src/bb/virtools/narratives.c",
+        "src/engine/core/manager.c"
+      ],
+      "nemo2_evidence": [
+        "Source/CK2/src/CKScene.cpp",
+        "Source/CK2/src/CKLevel.cpp",
+        "Source/CK2/src/CKContext.cpp",
+        "Source/CK2/src/CKSynchroObject.cpp"
+      ],
+      "libnmo_evidence": [
+        "behavior_core_fixes_nemo2_probe --case secondary_scene_launch",
+        "test_engine_narratives"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/engine/core/run.c": "2ee140e758e2b9aa94989471eeffbcdca1d7281dfdd62b6db1b05efea456accf",
+        "src/engine/core/synchro.c": "0ba8cee6707d739e8b6b27a7a7fe72f83a97daa62da8f83f34b98efdd47f61b0",
+        "src/engine/core/lifecycle.c": "08abab217dc645ce6fe95ac924956caa21d59dc62dbf0fa44dd91f5756316a7c",
+        "src/engine/core/scene_membership.c": "c4b88a1464a961901cd8b1ab978646b3f8fff69f86fce96681e8db95e76b0db8",
+        "src/bb/virtools/narratives.c": "ef9ac911ea2054929f749e459e93635d525801f95a004ea3458748be9d576690",
+        "src/engine/core/manager.c": "37a53c9b528df361794c9ed56bd398d0e14cc77255f3152468a1df0dc93bc125"
+      },
+      "nemo2_sha256": {
+        "Source/CK2/src/CKScene.cpp": "b1b6310d3caf366ec7800d54352daeff3333e85aa1fe425aba7e7f2079040b96",
+        "Source/CK2/src/CKLevel.cpp": "d5f5be11d40798f97a8752e80bd73062b94cd885c263c581ec7897cea7ea9a58",
+        "Source/CK2/src/CKContext.cpp": "05bfc9bd65ccfeaec52614a126dcdc7ce29c34af7b5d1badb05e4dade2d4c71a",
+        "Source/CK2/src/CKSynchroObject.cpp": "84ae547fae0c4d6a405ba27df0b8b374d956eb6451c8741cc2212f27dd3d167c"
+      }
+    },
+    "current-streaming-edit-boundaries": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/streaming.c",
+        "src/engine/core/block_ports.c",
+        "src/engine/core/block.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/AllButOne.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/StreamingEvent.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/OneAtATime.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/Priority.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/FIFO.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/LIFO.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/RandomSwitch.cpp",
+        "Source/CK2/src/CKContext.cpp"
+      ],
+      "libnmo_evidence": [
+        "behavior_nemo2_probe::all_but_one_edited_shape",
+        "behavior_nemo2_probe::random_sequence_seed_one",
+        "逐项对照已注册回调的消息分支和执行体。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/virtools/logics/streaming.c": "805360ed28f34a03a8f62b9b2ac2d2672f915ddcd079f485b67cb235dc3b25e9",
+        "src/engine/core/block_ports.c": "5691eb14384de58d158acaecd0d7553c194f83cd0434b922f57e1684768f7958",
+        "src/engine/core/block.c": "21f19b6d73d0c41ef0adbea8783a5f892663b309a5e6394cbd0eef3445f1b2e6"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/AllButOne.cpp": "c8adbbfe88957501128e1ebac1b0edb335cce00f1f3bb6d0ab9bcf51de110c08",
+        "Source/BuildingBlocks/Logics/Behaviors/StreamingEvent.cpp": "a51bc803678fbbb15fa2dba88fd18e993a170023dd81f67c5a77bc22c066411e",
+        "Source/BuildingBlocks/Logics/Behaviors/OneAtATime.cpp": "9127dda62b92cbbce487739fbb48be13c85bb7c7495db9f60c5f311053aba5a4",
+        "Source/BuildingBlocks/Logics/Behaviors/Priority.cpp": "4d586a4ac8182c8cb7d9549d34cb22acec6083681defd140201b9607b95a9ae9",
+        "Source/BuildingBlocks/Logics/Behaviors/FIFO.cpp": "961cee732bfcf6f14571c5398302b886e682dc9c74f69899aa7f8e14d088c623",
+        "Source/BuildingBlocks/Logics/Behaviors/LIFO.cpp": "bc92db731166889f8b82f7fa7f461ef85a7a828fd780738ff4b8e8e7ebd90fa4",
+        "Source/BuildingBlocks/Logics/Behaviors/RandomSwitch.cpp": "6b319074fcfd8d2da5f3ec9bca653c2aea24c1320804ad36c9b215e27ba19545",
+        "Source/CK2/src/CKContext.cpp": "05bfc9bd65ccfeaec52614a126dcdc7ce29c34af7b5d1badb05e4dade2d4c71a"
+      }
+    },
+    "current-per-second-wide": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/calculator.c",
+        "tests/unit/test_engine_logics.c",
+        "tools/probes/behavior_nemo2_probe.cpp",
+        "tools/probes/CMakeLists.txt"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp"
+      ],
+      "libnmo_evidence": [
+        "behavior_nemo2_probe::per_second_wide_float_payload",
+        "test_engine_logics::per_second_scales_all_components_of_wide_parameters"
+      ],
+      "commits": [
+        "8b40de02"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/logics/calculator.c": "dc460b8929233e8a7b611a5204e22f8ca897ba0a6cf2d4f49d4fe9e9276f72d3",
+        "tests/unit/test_engine_logics.c": "b1be7694456485db829435961c8ed1d776d1ff1ce0ba60e100143694a7d40cf0",
+        "tools/probes/behavior_nemo2_probe.cpp": "523c873f89f43df33d05008ccfdc07a63bbf53b5978a07bc974b1841b5261566",
+        "tools/probes/CMakeLists.txt": "e74df609310686c03d86f0c67ca29ba06ad815bb6b4647489c1e76f5262eb96b"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp": "0d5da4f7a9a1897307c6669ec1ab1bc1656318ec59bb9c2b7b9399e4ff3e00cf"
+      }
+    },
+    "current-verified-callbacks": {
+      "libnmo_sources": [
+        "src/bb/virtools/cameras.c",
+        "src/bb/virtools/addons.c",
+        "src/bb/virtools/visuals.c",
+        "src/bb/virtools/interface.c",
+        "src/bb/virtools/narratives.c",
+        "tests/unit/test_engine_media.c",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Cameras/Behaviors/GeneralCameraOrbit.cpp",
+        "Source/BuildingBlocks/Cameras/Behaviors/CameraMouseOrbit.cpp",
+        "Source/BuildingBlocks/Cameras/Behaviors/GenericCameraOrbit.cpp",
+        "Source/BuildingBlocks/Cameras/Behaviors/LimitedCameraOrbit.cpp",
+        "Source/BuildingBlocks/Cameras/Behaviors/JoystickCameraOrbit.cpp",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp",
+        "Source/BuildingBlocks/Visuals/Behaviors/Stats.cpp",
+        "Source/BuildingBlocks/Interface/Behaviors/Text3D.cpp",
+        "Source/BuildingBlocks/Narratives/Behaviors/SoundLoader.cpp"
+      ],
+      "libnmo_evidence": [
+        "behavior_core_fixes_nemo2_probe --case camera_orbit_masks",
+        "behavior_core_fixes_nemo2_probe --case builtin_callback_bodies",
+        "behavior_core_fixes_nemo2_probe --case dynamic_pixel_ports",
+        "test_engine_media::builtin_callback_bodies_update_existing_ports_and_orbit_locals",
+        "test_engine_media::stock_settings_update_runtime_control_and_parameter_ports"
+      ],
+      "commits": [
+        "e4224e2e",
+        "30881b5a",
+        "c5b32a85"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/cameras.c": "9c6966541fc3eafff6cbe7a732f9440edafa281ee8d96c909299a9ef237a6f29",
+        "src/bb/virtools/addons.c": "e1183db11e1eaf4789fceff313acf3f41ccae61edeb970c938c171485887b77d",
+        "src/bb/virtools/visuals.c": "3f21616cd778c148a718da75d4dc86272251d76cc2d1a56f8c0ad30db0944c2f",
+        "src/bb/virtools/interface.c": "3b049f7ffbd0593a49374aa59ffa5f429cce33a2db3c2cf1b402ed724841defd",
+        "src/bb/virtools/narratives.c": "ef9ac911ea2054929f749e459e93635d525801f95a004ea3458748be9d576690",
+        "tests/unit/test_engine_media.c": "366652e90eb2bbc213ef51b028e256435e70abdbc0421d5c34989a5384f0aa8a",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "1791da5d80cb6bf2ec0ed3d7e01c6761bc9ce1349fb326a22f412564ece2b541"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Cameras/Behaviors/GeneralCameraOrbit.cpp": "202f56af23e9d9cb3a53fc5975f99ff7d5feca1c6b7985d54d1cb713ff5139c2",
+        "Source/BuildingBlocks/Cameras/Behaviors/CameraMouseOrbit.cpp": "385ecb0deb3071edd1abc01071179ae0e4b93585d322d83c4416b055738dd47a",
+        "Source/BuildingBlocks/Cameras/Behaviors/GenericCameraOrbit.cpp": "86f15d6883d08b21e23b7a7601dc11833901377a8d3ee34f7eeddd9cb3c269b9",
+        "Source/BuildingBlocks/Cameras/Behaviors/LimitedCameraOrbit.cpp": "22c35714588f7399fe9ea0bbd7112abfed55323d448e95d29193eecd0eb77f68",
+        "Source/BuildingBlocks/Cameras/Behaviors/JoystickCameraOrbit.cpp": "869f4a89394ea337e752448de8c1daf1a74a25cd520b1da71c0fd0b76845328e",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp": "116a1e3053745b7c74b658f99e018a9a0b8bbd6c853e797b02dda8d066864897",
+        "Source/BuildingBlocks/Visuals/Behaviors/Stats.cpp": "c5ba1b3c9e27c846ee37704b64eaf28347298a05e560f26fe9c9790201000ff4",
+        "Source/BuildingBlocks/Interface/Behaviors/Text3D.cpp": "a7d236b540be7d2d628aa3c591e0cef336308cceac99cfe672b01463709204b5",
+        "Source/BuildingBlocks/Narratives/Behaviors/SoundLoader.cpp": "085d2cb8427868142d0476f06ff54616d1331c283bff5d09efff9d6561192cfb"
+      }
+    },
+    "current-floor-limits-callback": {
+      "libnmo_sources": [
+        "src/bb/virtools/collisions.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Collision/Behaviors/CharacterKeepOnFloorLimits.cpp"
+      ],
+      "libnmo_evidence": [
+        "对照 ATTACH/LOAD 回调源码。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/virtools/collisions.c": "c6b53f51c0be206785c376fb16e8fec0b9c33c6604e6db2afef879294545507d"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Collision/Behaviors/CharacterKeepOnFloorLimits.cpp": "090960d05007fe3a6253c683662820cf579dfa42b2879ad4e271bf4fa8af137b"
+      }
+    },
     "current-animation-exact": {
       "libnmo_sources": [
         "src/bb/virtools/3dtransfo.c",
         "src/engine/core/animation.c",
         "src/engine/core/curve.c",
+        "src/engine/CMakeLists.txt",
         "tests/unit/test_engine_character.c",
         "tools/probes/behavior_core_fixes_nemo2_probe.cpp"
       ],
@@ -1653,30 +2028,36 @@
         "Source/CK2/src/CK2dCurve.cpp",
         "Source/RenderEngine/src/CKKeyframeData.cpp",
         "Source/RenderEngine/src/CKObjectAnimation.cpp",
-        "Source/VxMath/include/VxQuaternion.inl"
+        "Source/VxMath/include/VxQuaternion.inl",
+        "Source/VxMath/include/VxSIMD.inl"
       ],
       "libnmo_evidence": [
         "behavior_core_fixes_nemo2_probe --case global_animation_pose",
         "behavior_core_fixes_nemo2_probe --case character_rotation_samples",
         "test_engine_character::global_playback_takes_over_automatic_characters_without_stopping_their_scripts",
-        "test_engine_character::linear_body_rotation_matches_native_float_samples"
+        "test_engine_character::linear_body_rotation_matches_native_float_samples",
+        "behavior_core_fixes_nemo2_probe --case character_tcb_samples",
+        "test_engine_character::tcb_body_pose_matches_native_float_samples"
       ],
       "commits": [
-        "b7baa379"
+        "b7baa379",
+        "a956ce70"
       ],
       "source_sha256": {
         "src/bb/virtools/3dtransfo.c": "2adc04d408a1ecd599acc07826f7c3748ab697f97f05a72b4a05f844ed63a0e6",
-        "src/engine/core/animation.c": "e9eab8038033d83d01dfad16356ee0c600ce9370977f24d955c63d6030b0d14f",
+        "src/engine/core/animation.c": "b557ba6f8d9f03813631e5f42c2d261f6d766bf7d8a7366a0c99440a196a99e3",
         "src/engine/core/curve.c": "28c38fca652f1d73472354f459b04df0c0b64fdac3ffaac40a2530602a735e2f",
-        "tests/unit/test_engine_character.c": "9bf3f4e570b53849fb346bb62623dda9be46d954dc0fdd27a855e02e793a8814",
-        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "f08ce5be6b36b4f1ff65dece7facb18d39c2c5f6cac6b7b968046a882f6af219"
+        "src/engine/CMakeLists.txt": "0f5ece7fe12f15a04054e68bb276976c6d90e57f63e2ef2e3e6d13373a8044e9",
+        "tests/unit/test_engine_character.c": "1997e14a5653c852278503433495b5e9cbf0a8ab635f9a4e3d9a90c4d4163a92",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "1791da5d80cb6bf2ec0ed3d7e01c6761bc9ce1349fb326a22f412564ece2b541"
       },
       "nemo2_sha256": {
         "Source/BuildingBlocks/3DTrans/Behaviors/PlayGlobalAnimation.cpp": "8de8e5a3b66f414bc8911b8cf2feb2490c477fedfbeb1824d2e067fd8b28b100",
         "Source/CK2/src/CK2dCurve.cpp": "1cb4e5b5358d264d9f0912ec2b44a965c2b227904278517788e9cd4a4c1bcb21",
         "Source/RenderEngine/src/CKKeyframeData.cpp": "26bd3987becfef62335e96e87948923f6abc6e47ebb9cedc71140d9b967438c5",
         "Source/RenderEngine/src/CKObjectAnimation.cpp": "712d42e50fd9887da202ecc71581757de5d94c8777f091c186ed8581edcc554b",
-        "Source/VxMath/include/VxQuaternion.inl": "3803a2ff03fad386f89f32d3d00902083ff0015c3008c8ab472a6c99282ed5fc"
+        "Source/VxMath/include/VxQuaternion.inl": "3803a2ff03fad386f89f32d3d00902083ff0015c3008c8ab472a6c99282ed5fc",
+        "Source/VxMath/include/VxSIMD.inl": "c669029ebe1c4d0bdead7d51a79bc7535fddb935898e5b6810e3e531d20de0e5"
       }
     }
   },
@@ -1722,9 +2103,10 @@
       "evidence": "animation-current"
     },
     "current_round": {
-      "default_asan_ubsan": 15,
-      "x87_asan_ubsan": 14,
-      "nemo2_headless_suites": 9
+      "default_asan_ubsan": 19,
+      "x87_asan_ubsan": 18,
+      "nemo2_headless_suites": 9,
+      "layering_audits": 2
     },
     "character_replay_round_2": {
       "evidence": "current-animation-exact",
@@ -1765,7 +2147,83 @@
           "0x1.6d9352p-1"
         ]
       ],
-      "remaining": "其他曲线、四元数跨度、旋转矩阵、混合和 IK 组合仍待逐位对照。"
+      "remaining": "其他曲线、四元数跨度、旋转矩阵、混合、IK、非 SSE2 参考运行和其他平台仍待逐位对照。",
+      "tcb_positions_and_rotations": {
+        "reference_configuration": "NeMo2 ARM64，VXMATH_ENABLE_X87_EMULATION=ON，SIMDE SSE2。",
+        "scope": "不等距时间、变形参数、不同半球与内点的 TCB 位置和旋转在两套 libnmo 构建逐位核对。",
+        "samples": [
+          {
+            "frame": "0x1p-3",
+            "x": "0x1.e96bap+6",
+            "y": "-0x1.bf1ebap-4",
+            "z": "0x1.1348e4p+3",
+            "qx": "0x1.241fa6p-9",
+            "qy": "0x1.26206p-9",
+            "qz": "0x1.241fa6p-9",
+            "qw": "0x1.fffa6cp-1"
+          },
+          {
+            "frame": "0x1.4p+0",
+            "x": "0x1.5340c2p+5",
+            "y": "0x1.83343ap+0",
+            "z": "0x1.79112cp+2",
+            "qx": "-0x1.7e64p-4",
+            "qy": "0x1.260b72p-9",
+            "qz": "-0x1.7e64p-4",
+            "qw": "0x1.fb8448p-1"
+          },
+          {
+            "frame": "0x1.4p+1",
+            "x": "-0x1.0f8c06p+4",
+            "y": "0x1.40cd36p+1",
+            "z": "0x1.56bf92p-2",
+            "qx": "0x1.01e7e8p-1",
+            "qy": "0x1.facfc6p-2",
+            "qz": "0x1.01e7e8p-1",
+            "qw": "0x1.fd8114p-2"
+          },
+          {
+            "frame": "0x1.6p+1",
+            "x": "-0x1.14p+4",
+            "y": "0x1.4p+1",
+            "z": "0x1p-3",
+            "qx": "0x1p-1",
+            "qy": "0x1p-1",
+            "qz": "0x1p-1",
+            "qw": "0x1p-1"
+          },
+          {
+            "frame": "0x1.9p+1",
+            "x": "-0x1.1e6ce8p+4",
+            "y": "0x1.40f262p+1",
+            "z": "0x1.48f92cp-8",
+            "qx": "-0x1.ffc126p-2",
+            "qy": "-0x1.01bf1cp-1",
+            "qz": "-0x1.ffc126p-2",
+            "qw": "-0x1.fcfa1ep-2"
+          },
+          {
+            "frame": "0x1.a8p+2",
+            "x": "-0x1.eee33cp+3",
+            "y": "0x1.ca033ap+0",
+            "z": "-0x1.652fa8p+3",
+            "qx": "-0x1.9e4308p-3",
+            "qy": "-0x1.786c4ap-1",
+            "qz": "-0x1.9e4306p-3",
+            "qw": "-0x1.3aa3cp-1"
+          },
+          {
+            "frame": "0x1.3cp+3",
+            "x": "0x1.7ee458p-1",
+            "y": "0x1.201062p+0",
+            "z": "-0x1.03f21ap+4",
+            "qx": "-0x1.f9c2d6p-15",
+            "qy": "-0x1.6a09eep-1",
+            "qz": "-0x1.f9c2d6p-15",
+            "qw": "-0x1.6a09ep-1"
+          }
+        ]
+      }
     },
     "previous_round": {
       "default_asan_ubsan": 13,
@@ -2124,9 +2582,9 @@
     "MSG-D04": {
       "historical_title": "普通保留的当前场景资格过滤，包括广播",
       "historical_source": "docs/behavior-compatibility.md",
-      "status": "confirmed_open",
-      "scope": "NeMo2 的普通保留检查当前场景 IsObjectActive，单发、递归 Group 和广播均经过它。libnmo 的普通保留只检查 waiting 计数。显式 Wait 命中另行处理。",
-      "evidence": "current-message-ownership"
+      "status": "verified_fixed",
+      "scope": "单发、Group、广播普通保留受当前场景 ACTIVE 约束。两侧分别验证 inactive 时三种消息均不保留、active 时三种均保留；显式 Wait 在 inactive 时仍置出口并追加消息。",
+      "evidence": "current-scene-activity-and-messages"
     },
     "MSG-D05": {
       "historical_title": "BodyPart→Character 的普通转发与 Group wait 特例",
@@ -2139,7 +2597,7 @@
       "historical_title": "删除目标、出口和接收对象时的等待及普通保留清扫",
       "historical_source": "docs/behavior-compatibility.md",
       "status": "partially_fixed",
-      "scope": "已建模的接收对象删除时释放其最后一帧消息引用。",
+      "scope": "接收对象删除时释放其最后一帧消息引用，包括无脚本的 DataArray。最后一份引用的自有参数按临时对象释放。",
       "evidence": "current-message-ownership",
       "remaining": "SequenceToBeDeleted 对删除接收目标和出口的原版非票据等待清扫仍缺。",
       "remaining_confirmed": true
@@ -2184,9 +2642,9 @@
     "MSG-D12": {
       "historical_title": "无脚本 BeObject 不能开启普通保留及广播接收",
       "historical_source": "docs/behavior-compatibility.md",
-      "status": "confirmed_open",
-      "scope": "NeMo2 的 m_Waiting 在每个 CKBeObject 上。libnmo 的普通保留计数仍要求 object_map 项，装载时只为脚本宿主建立该项。",
-      "evidence": "current-message-ownership"
+      "status": "verified_fixed",
+      "scope": "普通监听计数归每个 BeObject。两侧无脚本 DataArray 使用两次加计数一次减计数继续收消息，减至零停止保留，销毁时释放最后一份消息的自有参数。",
+      "evidence": "current-scene-activity-and-messages"
     },
     "MSG-D13": {
       "historical_title": "已删除 Sender 在接收读取时仍返回旧 ID",
@@ -2427,6 +2885,36 @@
       "scope": "绝对故事时钟先于本帧 Behavior 执行更新。",
       "evidence": "lifecycle"
     },
+    "LIFE-D10": {
+      "historical_title": "场景活动查询缺少完整身份域",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "以当前场景描述判断活动。无脚本 DataArray 可停用和再激活；非成员、已移除对象、无效 ID 返回 false；当前场景自身返回 true。无 Level 宿主便利模式独立。",
+      "evidence": "current-scene-activity-and-messages"
+    },
+    "LIFE-D11": {
+      "historical_title": "移除成员额外执行停用",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "当前 Remove Object From Scene 只撤成员和脚本的场景活动投影。原版实例和 libnmo 图都验证了未连接目标场景时只作用于当前场景。",
+      "evidence": "current-scene-initial-and-reset-boundaries",
+      "remaining": "活动脚本退出场景后继续执行与显式停用的组合尚未实测。原版批量 RemovedFromScene 管理器通知仍缺。",
+      "remaining_confirmed": true
+    },
+    "LIFE-D12": {
+      "historical_title": "初次启动忽略START_LEAVE已有活动",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "初次 SceneDefault 启动用 eng_scene_starts_active 和最终 flags 循环只保留 START_ACTIVATE。NeMo2 Scene::Init 的 START_LEAVE 保留普通对象已存 ACTIVE，并从既存 Behavior 活动同步脚本。第二次切换使用独立路径。",
+      "evidence": "current-scene-initial-and-reset-boundaries"
+    },
+    "LIFE-D13": {
+      "historical_title": "同步对象的全局Reset未落实到惰性状态",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 Reset 在 Behavior RESET 后逐精确类清除 rendezvous 队列、临界区持有者与状态事件。libnmo 的全局 Reset 两个入口未清这些缓存，eng_synchro 惰性创建仍回放已保存字段。",
+      "evidence": "current-scene-initial-and-reset-boundaries"
+    },
     "OBJ-D01": {
       "historical_title": "复制丢失实例当前执行函数",
       "historical_source": "docs/behavior-compatibility.md",
@@ -2586,12 +3074,212 @@
       "scope": "运行中图副本复制 pending 队列，保持独立链接状态及重触发倒计时。",
       "evidence": "lifetime"
     },
+    "BB-D01": {
+      "historical_title": "Parameter Selector `63EB2B0C-27E2767E`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "ParameterSelectorCallBack 实现 增加第3个Input后EDITED，补同类型pIn 2；改Selected类型后逐个同步所有输入及来源 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-streaming"
+    },
+    "BB-D02": {
+      "historical_title": "All But One `7EBC16CE-75BA1301`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "当前 cb_all_but_one 的 EDITED 增删已有实际实现。两侧增减数量、名称和位置对应，NeMo2 的第三出口探针通过。",
+      "evidence": "current-streaming-edit-boundaries",
+      "remaining": "libnmo 同一场景的双向修改、既有连线和分配失败还待实测。"
+    },
+    "BB-D03": {
+      "historical_title": "Keep Active `7160133A-1F2532FE`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "KeepActivateCallBack 实现 EDITED按Input数量增删同位置Output，保留Reset及已存在IO身份 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-streaming"
+    },
+    "BB-D04": {
+      "historical_title": "Streaming Event `1F0B52BF-4C3342DD`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "Streaming Event 的原版 CREATE 清位图和 Last Output；EDITED 协调出口。libnmo 的回调体只处理 LOAD 和 RESET。",
+      "evidence": "current-streaming-edit-boundaries"
+    },
+    "BB-D05": {
+      "historical_title": "One At A Time `271B61AF-41B44D43`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "原版 One At A Time 增加入口后，EDITED 新增同索引出口。libnmo 回调体只处理 RESET。缩减分支的原版循环异常另保留。",
+      "evidence": "current-streaming-edit-boundaries"
+    },
+    "BB-D06": {
+      "historical_title": "Priority `FFB40D68-45455444`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "原版 Priority 在 CREATE 初始化门限，EDITED 同步出口。libnmo 回调体只处理 LOAD 和 RESET。",
+      "evidence": "current-streaming-edit-boundaries"
+    },
+    "BB-D07": {
+      "historical_title": "FIFO `7242794C-98C2B340`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "原版 FIFO 回调在 CREATE 和 SETTINGSEDITED 重建栈、清栈指针，并在 EDITED 同步出口。libnmo 的共享 cb_stack 只响应 LOAD。",
+      "evidence": "current-streaming-edit-boundaries"
+    },
+    "BB-D08": {
+      "historical_title": "LIFO `7D037385-12D62259`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "原版 LIFO 回调在 CREATE 和 SETTINGSEDITED 重建栈、清栈指针，并在 EDITED 同步出口。libnmo 的共享 cb_stack 只响应 LOAD。",
+      "evidence": "current-streaming-edit-boundaries"
+    },
+    "BB-D09": {
+      "historical_title": "Random Switch `79D72FDE-2E9D0912`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "当前 cb_random_switch 已同原版回调按出口数量增删对应系数输入，新增 Float 且名称为 Coef n。",
+      "evidence": "current-streaming-edit-boundaries",
+      "remaining": "尚未直接对照已有连线、来源及多端口编辑。"
+    },
+    "BB-D10": {
+      "historical_title": "Random Switch `79D72FDE-2E9D0912`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "当前执行体先逐个读取有效 Coef 并保存，第二遍选择复用暂存数值。原版也是一次读取。",
+      "evidence": "current-streaming-edit-boundaries",
+      "remaining": "原版同图参数运算轨迹及 8 个以上动态缓冲的分支待实测。"
+    },
+    "BB-D11": {
+      "historical_title": "Context.Random `—`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "原版 seed 1 原始 15 位序列探针通过。当前 eng_random_u15 使用与 CKContext::Random 相同 32 位递推及位域。",
+      "evidence": "current-streaming-edit-boundaries",
+      "remaining": "各原语对随机位到实数区间的映射和跨 BB 消耗顺序继续单独核准。"
+    },
     "BB-D16": {
       "historical_title": "Create String `4BCD2F9D-382652E2`",
       "historical_source": "docs/behavior-compatibility.md",
       "status": "verified_fixed",
       "scope": "Create String 的 LOAD 把已有格式 Local 标记为 Setting；EDITED 按输入建 %d/%g/%s，保留已有格式值并处理重命名和多余格式删除。",
       "evidence": "current-formats"
+    },
+    "BB-D17": {
+      "historical_title": "Get Component `2689057B-1A1A446A`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "GetComponentCallBack 实现 旧版LOAD补Rectangle/Box Mode；EDITED按Input类型同步输出数、GUID及结构成员类型 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-calculator"
+    },
+    "BB-D18": {
+      "historical_title": "Set Component `6E800755-57B64ACB`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "SetComponentCallBack 实现 旧版LOAD补模式并清遗留Local；EDITED按Output类型协调输入分量与来源 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-calculator"
+    },
+    "BB-D19": {
+      "historical_title": "Per Second `448E54CE-75A655C5`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "PerSecondCallBack 实现 EDITED按Output数协调Input；Integer Output与旧guid变量的次序按源保留，不能泛化两端恒为Float libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-calculator"
+    },
+    "BB-D20": {
+      "historical_title": "Per Second `448E54CE-75A655C5`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "使用已注册 20 个 Float 的参数，250ms 帧内全部分量乘以 0.25。两个执行入口都读取到相同值。参数布局编辑仍见 BB-D19。",
+      "evidence": "current-per-second-wide"
+    },
+    "BB-D21": {
+      "historical_title": "Random `0C622386-1C3054F7`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "RandomCallBack 实现 EDITED按Output GUID同步两个Input，沿SetGUID的UpdateSource策略处理来源 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-calculator"
+    },
+    "BB-D22": {
+      "historical_title": "Variation `3E7335D9-29687F36`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "VariationCallBack 实现 EDITED仅在Output0类型改变时同步Local0、Input1、Output1；保留该条件，不无条件重定型 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-calculator"
+    },
+    "BB-D23": {
+      "historical_title": "Calculator `4BC209B8-5B3679B0`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "CalculatorCallBack 实现 CREATE/LOAD初始化表达式/节点栈，DELETE释放，EDITED重置缓存并约束Float/Vector；混合版本的共享POW表另见BB-D55 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-calculator"
+    },
+    "BB-D24": {
+      "historical_title": "Group Operator `7B377625-16DA3BDA`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "GroupCalculatorCallBack 实现 EDITED偶数输入为SetOperator，奇数仅Group/Attribute；非法类型按源修正 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-groups"
+    },
+    "BB-D25": {
+      "historical_title": "Has Attribute `25B54079-6FF90545`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "HasAttributeCallBack 实现 EDITED按AttributeManager类型使Output enabled/disabled、同步GUID并重命名 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-attribute"
+    },
+    "BB-D26": {
+      "historical_title": "Set Attribute `373040F2-05E01B34`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "SetAttributeCallBack 实现 EDITED按Attribute类型创建/重定型/启用或禁用Input1 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-attribute"
+    },
+    "BB-D27": {
+      "historical_title": "Has Attribute Obsolete `321E41C4-006E41D5`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "HasAttribute_oldCallBack 实现 旧版EDITED从Input1取属性，按ParamType==-1处理Output0 enabled与类型 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-attribute"
+    },
+    "BB-D28": {
+      "historical_title": "Set Attribute Obsolete `321F32C4-006F32D5`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "SetAttribute_oldCallBack 实现 旧版EDITED从Input1取属性，协调Input2；与新版位置不同 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-attribute"
+    },
+    "BB-D29": {
+      "historical_title": "Objects With Attribute Iterator `6BC1494C-0C816AD3`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "ObjectsWithAttributeIteratorCallBack 实现 EDITED按属性类型协调Output1的enabled和GUID libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-attribute"
+    },
+    "BB-D30": {
+      "historical_title": "Interpolator Object Orientation `17171704-17171704`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "InterpolatorOrientationCallBack 实现 SETTINGSEDITED切Unit Scale，创建或删除Input3 Scale libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-interpolator"
+    },
+    "BB-D31": {
+      "historical_title": "Bezier Transform `6D433E1B-191954B4`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "BezierTransformCallBack 实现 SETTINGSEDITED在Rect Boundaries与4个Float边界之间切换，按源顺序改类型和删参数 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-calculator"
+    },
+    "BB-D32": {
+      "historical_title": "Proximity `5321CACB-DCDC5213`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "ProximityCallBack 实现 SETTINGSEDITED按输出mask重建名字/顺序，必要时加Else，旧IO身份删除必须清理关联链接 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-test"
+    },
+    "BB-D33": {
+      "historical_title": "Create Group From Array `22C71529-6BB265D2`",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "CreateGroupFromArrayCallBack 实现 CREATE/LOAD建立隐藏ArrayGroup并写Output0，DELETE销毁；ATTACH/EDITED按搜索列协调Input3。L不建此组而要求输出已有有效组 libnmo 对应 GUID 的回调槽为 NULL。",
+      "evidence": "current-callbacks-array"
     },
     "BB-D34": {
       "historical_title": "Change Value If `07253EDB-4D1237ED`",
@@ -2754,12 +3442,27 @@
       "scope": "MouseWaiterCallBack 实现 RESET、RESUME、SETTINGSEDITED 回调体含 SetName、AddOutput、DeleteOutput。 libnmo 对应 GUID 的回调槽为 NULL。",
       "evidence": "current-callbacks-controllers"
     },
+    "PLUG-D07": {
+      "historical_title": "`02BC537C-147C22E0` Sound Load",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "libnmo SETTINGSEDITED 现在增删 Kill Thread 并保持移出但未销毁的 IO。源码与 NeMo2 的非线程设置分支一致。",
+      "evidence": "current-verified-callbacks",
+      "remaining": "原生 Win32 实际线程取消和资源释放仍开放。"
+    },
     "PLUG-D08": {
       "historical_title": "`033E30A1-42F452FC` TT_ParameterMapper",
       "historical_source": "docs/behavior-compatibility.md",
       "status": "confirmed_open",
       "scope": "ParameterMapperCallBack 实现 EDITED 回调体含 CreateInputParameter、RemoveInputParameter。 libnmo 对应 GUID 的回调槽为 NULL。",
       "evidence": "current-callbacks-toolbox"
+    },
+    "PLUG-D10": {
+      "historical_title": "`07610F4D-69747B9D` Keyboard Camera Orbit",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "实际对照 Keyboard Camera Orbit 的 CREATE 角度初值、Return/Limits 引脚启用组。LOAD 与 CREATE 共享分支。",
+      "evidence": "current-verified-callbacks"
     },
     "PLUG-D13": {
       "historical_title": "`0C4966D8-6C0C6D14` Set Euler Orientation",
@@ -2774,6 +3477,14 @@
       "status": "verified_fixed",
       "scope": "两种 Impulse 设置相互切换时，对四个引脚及其活动真实来源分别改名。范围为设置回调的名字。",
       "evidence": "current-impulse-pins"
+    },
+    "PLUG-D17": {
+      "historical_title": "`104D0913-766563DD` Generic Camera Orbit",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Generic 实例已对照回调掩码。当前源码与 NeMo2 共享实测过的 Keyboard 普通初始化与设置回调体。",
+      "evidence": "current-verified-callbacks",
+      "remaining": "独立实例的具体连线、运行及设备输入未实测。"
     },
     "PLUG-D18": {
       "historical_title": "`12F31E27-4CEA0BF5` TT Find SubString",
@@ -2826,6 +3537,22 @@
       "scope": "SwitchOnKeyCallBack 实现 EDITED 回调体含 CreateInputParameter、RemoveInputParameter。 libnmo 对应 GUID 的回调槽为 NULL。",
       "evidence": "current-callbacks-controllers"
     },
+    "PLUG-D27": {
+      "historical_title": "`1F5B2FE7-6D355175` 3D Text",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "当前 3D Text 设置回调有真实的控制 IO、输出参数重建，libnmo 实测多条目开关两向。",
+      "evidence": "current-verified-callbacks",
+      "remaining": "每个名称、旧版、背景和 caret 的组合仍待两侧逐项验收。"
+    },
+    "PLUG-D30": {
+      "historical_title": "`2356342F-9542674F` Mouse Camera Orbit",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Mouse CREATE 保留已写入的 Rotation，初始化角度哨兵。设置启用位在两侧对照，libnmo 还验证 Resume、Exit Resume 双向增删。",
+      "evidence": "current-verified-callbacks",
+      "remaining": "NeMo2 独立双向控制 IO 测试和已有连线待核准。"
+    },
     "PLUG-D31": {
       "historical_title": "`254074C1-22C0397E` Switch If Square",
       "historical_source": "docs/behavior-compatibility.md",
@@ -2856,6 +3583,14 @@
       "scope": "Set2DSpriteCallBack 实现 SETTINGSEDITED 回调体含 RemoveInputParameter、CreateInputParameter。 libnmo 对应 GUID 的回调槽为 NULL。",
       "evidence": "current-callbacks-toolbox"
     },
+    "PLUG-D47": {
+      "historical_title": "`400F0E6F-72822162` Joystick Camera Orbit",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Joystick 实例已对照回调掩码。当前源码与 NeMo2 共享实测过的 Keyboard 普通初始化与设置回调体。",
+      "evidence": "current-verified-callbacks",
+      "remaining": "独立实例的具体连线、运行及设备输入未实测。"
+    },
     "PLUG-D49": {
       "historical_title": "`408E30B5-22A07ADA` TT Set_3DSprite",
       "historical_source": "docs/behavior-compatibility.md",
@@ -2869,6 +3604,13 @@
       "status": "confirmed_open",
       "scope": "新建及重定型输出、SaveArray 切换时变更参数 enabled，NeMo2 注册回调，libnmo 原型无回调。",
       "evidence": "tt-registry-callbacks-current"
+    },
+    "PLUG-D52": {
+      "historical_title": "`473167B6-48F75A1D` Pixel Value",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "两侧实测 UV 标量与向量互转，更新 Address Mode 的位置和 GUID，保持第一个 UV 引脚身份及原来源，清除被删除的引脚。CREATE、LOAD 和设置使用相同处理体。",
+      "evidence": "current-verified-callbacks"
     },
     "PLUG-D55": {
       "historical_title": "`4C7E7BC3-0B693155` Activate Script",
@@ -2934,6 +3676,13 @@
       "evidence": "physics",
       "remaining": "整个 GUID 的读取/回调版本及其他 provider 仍待覆盖。",
       "remaining_confirmed": false
+    },
+    "PLUG-D68": {
+      "historical_title": "`5FB70201-65595AF3` Statistics",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "两侧对四组 Statistics 掩码遍历 19 个输出启用位验证。LOAD 和设置使用同一回调体。",
+      "evidence": "current-verified-callbacks"
     },
     "PLUG-D73": {
       "historical_title": "`6D0A6DD3-43765DF4` Character Grid Path Follow",
@@ -3013,6 +3762,13 @@
       "status": "confirmed_open",
       "scope": "SetFontPropertiesCallback 实现 CREATE、SETTINGSEDITED 回调体含 EnableInputParameter。 libnmo 对应 GUID 的回调槽为 NULL。",
       "evidence": "current-callbacks-interface"
+    },
+    "PLUG-D91": {
+      "historical_title": "`788061FB-249F29A1` Character Keep On Floor Limits；ATTACH/LOAD",
+      "historical_source": "docs/behavior-plugin-audit.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 的 ATTACH/LOAD 先设置 -32100 再保存 owner 当时位置。当前 libnmo 只在 LOAD 保存位置，未写优先级。",
+      "evidence": "current-floor-limits-callback"
     },
     "MATH-D01": {
       "historical_title": "有限仿射矩阵/向量存在取消误差。V 当前 x87 配置的非别名矩阵乘和单点变换按 float 落位，L 用 double 累加。样本 `(1,1,1)` 与行 x 分量 `2^24,1,-2^24`：B 输出 x=0，L=1。",
@@ -3500,9 +4256,9 @@
       "historical_title": "静态能力缺口：N SetColumnType逐cell转换、调用参数读写/销毁；L运行API没有对应转换入口",
       "historical_source": "docs/behavior-data-semantics.md",
       "status": "partially_fixed",
-      "scope": "普通列转换使用 NeMo2 的数值和文本路径。转换为参数列创建自有 ParameterOut，同型值写入，重定型保持 ID，转换回普通列时释放自有参数。原版和 libnmo 对照了 42、-7、1.2500 和保留/释放的 ID。",
+      "scope": "普通列转换使用 NeMo2 的数值和文本路径。转换为参数列创建自有 ParameterOut，同型值写入，重定型保持 ID，转换回普通列时释放自有参数。原版和 libnmo 对照了 42、-7、1.2500 和保留/释放的 ID。未知 GUID 初次转换得到无类型 ParameterOut；已有参数遇到未知 GUID 保留其类型、数据和 ID。",
       "evidence": "current-array-conversion",
-      "remaining": "带自定义 Delete/CreateDefault 生命周期的参数重定型、未注册类型和所有分配失败位置仍开放。",
+      "remaining": "带自定义 Delete/CreateDefault 生命周期的参数重定型和所有分配失败位置仍开放。",
       "remaining_confirmed": true
     },
     "DATA-D10": {
@@ -4048,6 +4804,9 @@
     ],
     "audio-current": [
       "include/engine/nmo_engine.h"
+    ],
+    "remaining-parameters": [
+      "src/engine/core/block.c"
     ],
     "remaining-toolbox": [
       "src/bb/terratools/toolbox.c"

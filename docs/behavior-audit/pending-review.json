@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "libnmo_commit": "9232ad4231cf4492464e2e83f1bc01b2b21f9738",
+  "libnmo_commit": "88a52d44c71c0010e4e1faf4513f665b47999a7a",
   "nemo2_commit": "90c8aad941603517ce7da47f975a742b98e9c743",
   "nemo2_building_blocks_commit": "8fbcbc0ebc33736b4d66d7d6f0c89caf2938e279",
   "archive": "virtools-behavior-model/archive/libnmo-behavior-audit",
@@ -8,11 +8,11 @@
   "scope": "列出仍待核准的历史条目。两侧以 GUID 定位声明仅表示找到了入口。没有入口位置的条目继续开放。",
   "summary": {
     "original_pending": 416,
-    "now_have_semantic_evidence": 104,
-    "pending": 312,
-    "both_declarations_located": 80,
+    "now_have_semantic_evidence": 145,
+    "pending": 271,
+    "both_declarations_located": 44,
     "round_start_pending": 384,
-    "round_have_semantic_evidence": 72
+    "round_have_semantic_evidence": 113
   },
   "entries": {
     "PAR-D05": {
@@ -145,26 +145,6 @@
       "historical_source": "docs/behavior-compatibility.md:309",
       "status": "needs_recheck"
     },
-    "LIFE-D10": {
-      "title": "场景活动查询缺少完整身份域",
-      "historical_source": "docs/behavior-compatibility.md:312",
-      "status": "needs_recheck"
-    },
-    "LIFE-D11": {
-      "title": "移除成员额外执行停用",
-      "historical_source": "docs/behavior-compatibility.md:313",
-      "status": "needs_recheck"
-    },
-    "LIFE-D12": {
-      "title": "初次启动忽略START_LEAVE已有活动",
-      "historical_source": "docs/behavior-compatibility.md:314",
-      "status": "needs_recheck"
-    },
-    "LIFE-D13": {
-      "title": "同步对象的全局Reset未落实到惰性状态",
-      "historical_source": "docs/behavior-compatibility.md:315",
-      "status": "needs_recheck"
-    },
     "OBJ-D12": {
       "title": "运行装载缺少 HierarchyPostLoad 名称规范化",
       "historical_source": "docs/behavior-compatibility.md:332",
@@ -178,151 +158,6 @@
     "OBJ-D15": {
       "title": "完整文件装载选项和引用复用缺失",
       "historical_source": "docs/behavior-compatibility.md:335",
-      "status": "needs_recheck"
-    },
-    "BB-D01": {
-      "title": "Parameter Selector `63EB2B0C-27E2767E`",
-      "historical_source": "docs/behavior-compatibility.md:350",
-      "status": "needs_recheck",
-      "guids": [
-        "63EB2B0C-27E2767E"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ParameterSelector.cpp:42"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:644"
-      ]
-    },
-    "BB-D02": {
-      "title": "All But One `7EBC16CE-75BA1301`",
-      "historical_source": "docs/behavior-compatibility.md:351",
-      "status": "needs_recheck",
-      "guids": [
-        "7EBC16CE-75BA1301"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/AllButOne.cpp:35"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:653"
-      ]
-    },
-    "BB-D03": {
-      "title": "Keep Active `7160133A-1F2532FE`",
-      "historical_source": "docs/behavior-compatibility.md:352",
-      "status": "needs_recheck",
-      "guids": [
-        "7160133A-1F2532FE"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/KeepActivate.cpp:39"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:651"
-      ]
-    },
-    "BB-D04": {
-      "title": "Streaming Event `1F0B52BF-4C3342DD`",
-      "historical_source": "docs/behavior-compatibility.md:353",
-      "status": "needs_recheck",
-      "guids": [
-        "1F0B52BF-4C3342DD"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/StreamingEvent.cpp:42"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:649"
-      ]
-    },
-    "BB-D05": {
-      "title": "One At A Time `271B61AF-41B44D43`",
-      "historical_source": "docs/behavior-compatibility.md:354",
-      "status": "needs_recheck",
-      "guids": [
-        "271B61AF-41B44D43"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/OneAtATime.cpp:35"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:652"
-      ]
-    },
-    "BB-D06": {
-      "title": "Priority `FFB40D68-45455444`",
-      "historical_source": "docs/behavior-compatibility.md:355",
-      "status": "needs_recheck",
-      "guids": [
-        "FFB40D68-45455444"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/Priority.cpp:38"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:661"
-      ]
-    },
-    "BB-D07": {
-      "title": "FIFO `7242794C-98C2B340`",
-      "historical_source": "docs/behavior-compatibility.md:356",
-      "status": "needs_recheck",
-      "guids": [
-        "7242794C-98C2B340"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/FIFO.cpp:39"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:662"
-      ]
-    },
-    "BB-D08": {
-      "title": "LIFO `7D037385-12D62259`",
-      "historical_source": "docs/behavior-compatibility.md:357",
-      "status": "needs_recheck",
-      "guids": [
-        "7D037385-12D62259"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/LIFO.cpp:39"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:663"
-      ]
-    },
-    "BB-D09": {
-      "title": "Random Switch `79D72FDE-2E9D0912`",
-      "historical_source": "docs/behavior-compatibility.md:358",
-      "status": "needs_recheck",
-      "guids": [
-        "79D72FDE-2E9D0912"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/RandomSwitch.cpp:37"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:654"
-      ]
-    },
-    "BB-D10": {
-      "title": "Random Switch `79D72FDE-2E9D0912`",
-      "historical_source": "docs/behavior-compatibility.md:359",
-      "status": "needs_recheck",
-      "guids": [
-        "79D72FDE-2E9D0912"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/RandomSwitch.cpp:37"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/streaming.c:654"
-      ]
-    },
-    "BB-D11": {
-      "title": "Context.Random `—`",
-      "historical_source": "docs/behavior-compatibility.md:360",
       "status": "needs_recheck"
     },
     "BB-D12": {
@@ -351,244 +186,6 @@
         "Source/BuildingBlocks/MeshModifiers/Behaviors/LevelOfDetail.cpp:34"
       ]
     },
-    "BB-D17": {
-      "title": "Get Component `2689057B-1A1A446A`",
-      "historical_source": "docs/behavior-compatibility.md:366",
-      "status": "needs_recheck",
-      "guids": [
-        "2689057B-1A1A446A"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/GetComponent.cpp:48"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1011"
-      ]
-    },
-    "BB-D18": {
-      "title": "Set Component `6E800755-57B64ACB`",
-      "historical_source": "docs/behavior-compatibility.md:367",
-      "status": "needs_recheck",
-      "guids": [
-        "6E800755-57B64ACB"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/SetComponent.cpp:49"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1015"
-      ]
-    },
-    "BB-D19": {
-      "title": "Per Second `448E54CE-75A655C5`",
-      "historical_source": "docs/behavior-compatibility.md:368",
-      "status": "needs_recheck",
-      "guids": [
-        "448E54CE-75A655C5"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp:38"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1006"
-      ]
-    },
-    "BB-D20": {
-      "title": "Per Second `448E54CE-75A655C5`",
-      "historical_source": "docs/behavior-compatibility.md:369",
-      "status": "needs_recheck",
-      "guids": [
-        "448E54CE-75A655C5"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp:38"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1006"
-      ]
-    },
-    "BB-D21": {
-      "title": "Random `0C622386-1C3054F7`",
-      "historical_source": "docs/behavior-compatibility.md:370",
-      "status": "needs_recheck",
-      "guids": [
-        "0C622386-1C3054F7"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/Random.cpp:37"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1005"
-      ]
-    },
-    "BB-D22": {
-      "title": "Variation `3E7335D9-29687F36`",
-      "historical_source": "docs/behavior-compatibility.md:371",
-      "status": "needs_recheck",
-      "guids": [
-        "3E7335D9-29687F36"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/Variation.cpp:41"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1012"
-      ]
-    },
-    "BB-D23": {
-      "title": "Calculator `4BC209B8-5B3679B0`",
-      "historical_source": "docs/behavior-compatibility.md:372",
-      "status": "needs_recheck",
-      "guids": [
-        "4BC209B8-5B3679B0"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp:182"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1010"
-      ]
-    },
-    "BB-D24": {
-      "title": "Group Operator `7B377625-16DA3BDA`",
-      "historical_source": "docs/behavior-compatibility.md:373",
-      "status": "needs_recheck",
-      "guids": [
-        "7B377625-16DA3BDA"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/GroupOperator.cpp:36"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/groups.c:301"
-      ]
-    },
-    "BB-D25": {
-      "title": "Has Attribute `25B54079-6FF90545`",
-      "historical_source": "docs/behavior-compatibility.md:374",
-      "status": "needs_recheck",
-      "guids": [
-        "25B54079-6FF90545"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/HasAttribute.cpp:34"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/attribute.c:198"
-      ]
-    },
-    "BB-D26": {
-      "title": "Set Attribute `373040F2-05E01B34`",
-      "historical_source": "docs/behavior-compatibility.md:375",
-      "status": "needs_recheck",
-      "guids": [
-        "373040F2-05E01B34"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/SetAttribute.cpp:30"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/attribute.c:199"
-      ]
-    },
-    "BB-D27": {
-      "title": "Has Attribute Obsolete `321E41C4-006E41D5`",
-      "historical_source": "docs/behavior-compatibility.md:376",
-      "status": "needs_recheck",
-      "guids": [
-        "321E41C4-006E41D5"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/HasAttribute_old.cpp:37"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/attribute.c:203"
-      ]
-    },
-    "BB-D28": {
-      "title": "Set Attribute Obsolete `321F32C4-006F32D5`",
-      "historical_source": "docs/behavior-compatibility.md:377",
-      "status": "needs_recheck",
-      "guids": [
-        "321F32C4-006F32D5"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/SetAttribute_old.cpp:30"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/attribute.c:205"
-      ]
-    },
-    "BB-D29": {
-      "title": "Objects With Attribute Iterator `6BC1494C-0C816AD3`",
-      "historical_source": "docs/behavior-compatibility.md:378",
-      "status": "needs_recheck",
-      "guids": [
-        "6BC1494C-0C816AD3"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/ObjectsWithAttributeIt.cpp:36"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/attribute.c:201"
-      ]
-    },
-    "BB-D30": {
-      "title": "Interpolator Object Orientation `17171704-17171704`",
-      "historical_source": "docs/behavior-compatibility.md:379",
-      "status": "needs_recheck",
-      "guids": [
-        "17171704-17171704"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/InterpolatorOrientation.cpp:37"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/interpolator.c:401"
-      ]
-    },
-    "BB-D31": {
-      "title": "Bezier Transform `6D433E1B-191954B4`",
-      "historical_source": "docs/behavior-compatibility.md:380",
-      "status": "needs_recheck",
-      "guids": [
-        "6D433E1B-191954B4"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/BezierTransform.cpp:21"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1013"
-      ]
-    },
-    "BB-D32": {
-      "title": "Proximity `5321CACB-DCDC5213`",
-      "historical_source": "docs/behavior-compatibility.md:381",
-      "status": "needs_recheck",
-      "guids": [
-        "5321CACB-DCDC5213"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/Proximity.cpp:55"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/test.c:699"
-      ]
-    },
-    "BB-D33": {
-      "title": "Create Group From Array `22C71529-6BB265D2`",
-      "historical_source": "docs/behavior-compatibility.md:382",
-      "status": "needs_recheck",
-      "guids": [
-        "22C71529-6BB265D2"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Logics/Behaviors/CreateGroupFromArray.cpp:38"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/logics/array.c:1121"
-      ]
-    },
     "BB-D55": {
       "title": "Calculator `4BC209B8-5B3679B0`",
       "historical_source": "docs/behavior-compatibility.md:404",
@@ -600,7 +197,7 @@
         "Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp:182"
       ],
       "libnmo_declaration": [
-        "src/bb/virtools/logics/calculator.c:1010"
+        "src/bb/virtools/logics/calculator.c:1015"
       ]
     },
     "BB-D56": {
@@ -664,20 +261,6 @@
         "src/bb/virtools/controllers.c:955"
       ]
     },
-    "PLUG-D07": {
-      "title": "`02BC537C-147C22E0` Sound Load",
-      "historical_source": "docs/behavior-compatibility.md:417",
-      "status": "needs_recheck",
-      "guids": [
-        "02BC537C-147C22E0"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Narratives/Behaviors/SoundLoader.cpp:69"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/narratives.c:909"
-      ]
-    },
     "PLUG-D09": {
       "title": "`055B29FE-662D5CA0` 2D Text",
       "historical_source": "docs/behavior-compatibility.md:419",
@@ -690,20 +273,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/interface.c:2101"
-      ]
-    },
-    "PLUG-D10": {
-      "title": "`07610F4D-69747B9D` Keyboard Camera Orbit",
-      "historical_source": "docs/behavior-compatibility.md:420",
-      "status": "needs_recheck",
-      "guids": [
-        "07610F4D-69747B9D"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Cameras/Behaviors/LimitedCameraOrbit.cpp:57"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/cameras.c:845"
       ]
     },
     "PLUG-D11": {
@@ -762,20 +331,6 @@
         "src/bb/virtools/mesh_modifiers.c:2254"
       ]
     },
-    "PLUG-D17": {
-      "title": "`104D0913-766563DD` Generic Camera Orbit",
-      "historical_source": "docs/behavior-compatibility.md:427",
-      "status": "needs_recheck",
-      "guids": [
-        "104D0913-766563DD"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Cameras/Behaviors/GenericCameraOrbit.cpp:22"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/cameras.c:850"
-      ]
-    },
     "PLUG-D20": {
       "title": "`151AAAAA-FFD5BDBC` Set Fog",
       "historical_source": "docs/behavior-compatibility.md:430",
@@ -804,20 +359,6 @@
         "src/bb/terratools/toolbox.c:5313"
       ]
     },
-    "PLUG-D27": {
-      "title": "`1F5B2FE7-6D355175` 3D Text",
-      "historical_source": "docs/behavior-compatibility.md:437",
-      "status": "needs_recheck",
-      "guids": [
-        "1F5B2FE7-6D355175"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Interface/Behaviors/Text3D.cpp:68"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/interface.c:2103"
-      ]
-    },
     "PLUG-D28": {
       "title": "`20171E01-234A1B62` Light Color Progression",
       "historical_source": "docs/behavior-compatibility.md:438",
@@ -844,20 +385,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/mesh_modifiers.c:2257"
-      ]
-    },
-    "PLUG-D30": {
-      "title": "`2356342F-9542674F` Mouse Camera Orbit",
-      "historical_source": "docs/behavior-compatibility.md:440",
-      "status": "needs_recheck",
-      "guids": [
-        "2356342F-9542674F"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Cameras/Behaviors/CameraMouseOrbit.cpp:61"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/cameras.c:847"
       ]
     },
     "PLUG-D33": {
@@ -1025,20 +552,6 @@
         "src/bb/virtools/narratives.c:923"
       ]
     },
-    "PLUG-D47": {
-      "title": "`400F0E6F-72822162` Joystick Camera Orbit",
-      "historical_source": "docs/behavior-compatibility.md:457",
-      "status": "needs_recheck",
-      "guids": [
-        "400F0E6F-72822162"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Cameras/Behaviors/JoystickCameraOrbit.cpp:56"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/cameras.c:848"
-      ]
-    },
     "PLUG-D48": {
       "title": "`408C50ED-68BA5988` Read Midi",
       "historical_source": "docs/behavior-compatibility.md:458",
@@ -1065,20 +578,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/mesh_modifiers.c:2252"
-      ]
-    },
-    "PLUG-D52": {
-      "title": "`473167B6-48F75A1D` Pixel Value",
-      "historical_source": "docs/behavior-compatibility.md:462",
-      "status": "needs_recheck",
-      "guids": [
-        "473167B6-48F75A1D"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp:24"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/addons.c:2420"
       ]
     },
     "PLUG-D53": {
@@ -1163,20 +662,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/sounds.c:394"
-      ]
-    },
-    "PLUG-D68": {
-      "title": "`5FB70201-65595AF3` Statistics",
-      "historical_source": "docs/behavior-compatibility.md:478",
-      "status": "needs_recheck",
-      "guids": [
-        "5FB70201-65595AF3"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Visuals/Behaviors/Stats.cpp:108"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/visuals.c:3957"
       ]
     },
     "PLUG-D69": {
@@ -1331,20 +816,6 @@
       ],
       "libnmo_declaration": [
         "src/bb/virtools/interface.c:2102"
-      ]
-    },
-    "PLUG-D91": {
-      "title": "`788061FB-249F29A1` Character Keep On Floor Limits；ATTACH/LOAD",
-      "historical_source": "docs/behavior-plugin-audit.md:166",
-      "status": "needs_recheck",
-      "guids": [
-        "788061FB-249F29A1"
-      ],
-      "nemo2_declaration": [
-        "Source/BuildingBlocks/Collision/Behaviors/CharacterKeepOnFloorLimits.cpp:40"
-      ],
-      "libnmo_declaration": [
-        "src/bb/virtools/collisions.c:4646"
       ]
     },
     "MATH-D03": {
