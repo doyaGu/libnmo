@@ -8,6 +8,7 @@
 #define NMO_ENGINE_MEDIA_H
 
 #include "engine_base.h"
+#include "engine_manager.h"
 
 struct nmo_bitmap_slots;
 
@@ -74,13 +75,34 @@ typedef struct eng_texture {
     bool sprite; /* a CKSprite's bitmap, not a CKTexture's */
 } eng_texture_t;
 
-/* The sound manager's settings (CKSoundManager::SetSoundSettings) and listener */
-typedef struct eng_sound_manager {
-    bool set;                    /* false: every factor 1 */
+#define ENG_SOUND_MANAGER_GUID NMO_GUID_INIT(0xdce135f6, 0)
+
+enum {
+    ENG_LISTENER_DISTANCE = 0x00100000,
+    ENG_LISTENER_DOPPLER = 0x00200000,
+    ENG_LISTENER_ROLLOFF = 0x00400000,
+    ENG_LISTENER_GAIN = 0x01000000,
+};
+
+typedef struct eng_listener_settings {
     float distance_factor, doppler_factor, global_gain;
     float rolloff_factor;        /* CK_LISTENERSETTINGS' roll off; the engine attenuates no sound by it */
     nmo_object_id_t listener;    /* 0: the render context's camera */
-} eng_sound_manager_t;
+} eng_listener_settings_t;
+
+typedef struct eng_sound_manager_interface {
+    eng_manager_interface_t base;
+    const eng_listener_settings_t *(*settings)(const void *state);
+    void (*update_listener)(void *state, unsigned mask, const eng_listener_settings_t *values);
+    void (*set_listener)(void *state, nmo_object_id_t listener);
+    /* The instance key is zero when PlayMinion produced no source. */
+    void (*set_instance_gain)(nmo_engine_t *engine, void *state, uint32_t key, float gain);
+} eng_sound_manager_interface_t;
+
+typedef struct eng_sound_manager_ref {
+    const eng_sound_manager_interface_t *interface;
+    void *state;
+} eng_sound_manager_ref_t;
 
 /* A WAV file's PCM data and format (WAVEFORMATEX), read once */
 typedef struct eng_wave {
@@ -93,7 +115,6 @@ typedef struct eng_wave {
 } eng_wave_t;
 
 typedef struct eng_media {
-    eng_sound_manager_t manager;
     ENG_VEC(eng_wave_t) waves;
     ENG_VEC(eng_sound_t) sounds;
     ENG_VEC(eng_sound_instance_t) instances;
@@ -117,13 +138,13 @@ void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name);
 /* The engine's state of sound `id`, made the first time; NULL when `id` is no CKWaveSound. */
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id);
-/* The active stock Sound Manager's settings, with each factor initialized to 1.
- * Returns NULL while the manager is inactive. */
-eng_sound_manager_t *eng_sound_manager(nmo_engine_t *engine);
+/* The active provider that implements the Sound Manager interface. */
+eng_sound_manager_ref_t eng_sound_manager(const nmo_engine_t *engine);
+const eng_listener_settings_t *eng_sound_listener_settings(const nmo_engine_t *engine);
 /* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
 void eng_sound_play(nmo_engine_block_t *b, eng_sound_t *sound, bool loop, float fade_in);
-/* CKWaveSound::PlayMinion: an instance at `gain`, unless one started less than `min_delay` ms ago. */
-void eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain);
+/* CKWaveSound::PlayMinion: return the new instance's key, or zero without a source. */
+uint32_t eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain);
 /* Sound Load: the sound plays `name` from now on. */
 void eng_sound_set_file(eng_sound_t *sound, const char *name);
 /* CKWaveSound::Stop: now, or once the fade out is over. */

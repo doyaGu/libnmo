@@ -165,9 +165,22 @@ static void sounds_reset(nmo_engine_t *engine, void *state)
     engine->media.instances_paused = false;
 }
 
+typedef struct eng_stock_sound_manager {
+    eng_listener_settings_t listener;
+    bool initialized;
+} eng_stock_sound_manager_t;
+
+static const eng_listener_settings_t default_listener = {
+    .distance_factor = 1.0f, .doppler_factor = 1.0f, .global_gain = 1.0f, .rolloff_factor = 1.0f,
+};
+
 static void sounds_initialize(nmo_engine_t *engine, void *state)
 {
-    (void)state;
+    eng_stock_sound_manager_t *manager = state;
+    if (!manager->initialized) {
+        manager->listener = default_listener;
+        manager->initialized = true;
+    }
     engine->media.sound_provider_active = true;
 }
 
@@ -208,10 +221,50 @@ void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
     engine->media.instances.count = kept;
 }
 
+static const eng_listener_settings_t *stock_listener_settings(const void *state)
+{
+    const eng_stock_sound_manager_t *manager = state;
+    return &manager->listener;
+}
+
+static void stock_update_listener(void *state, unsigned mask, const eng_listener_settings_t *values)
+{
+    eng_stock_sound_manager_t *manager = state;
+    if (mask & ENG_LISTENER_DISTANCE) manager->listener.distance_factor = values->distance_factor;
+    if (mask & ENG_LISTENER_DOPPLER) manager->listener.doppler_factor = values->doppler_factor;
+    if (mask & ENG_LISTENER_ROLLOFF) manager->listener.rolloff_factor = values->rolloff_factor;
+    if (mask & ENG_LISTENER_GAIN) manager->listener.global_gain = values->global_gain;
+}
+
+static void stock_set_listener(void *state, nmo_object_id_t listener)
+{
+    eng_stock_sound_manager_t *manager = state;
+    manager->listener.listener = listener;
+}
+
+static void stock_set_instance_gain(nmo_engine_t *engine, void *state, uint32_t key, float gain)
+{
+    (void)state;
+    if (key == 0) return;
+    for (size_t i = engine->media.instances.count; i != 0; i--) {
+        eng_sound_instance_t *instance = &engine->media.instances.data[i - 1];
+        if (instance->key == key) {
+            instance->gain = gain;
+            return;
+        }
+    }
+}
+
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
 {
+    static const eng_sound_manager_interface_t interface = {
+        .base = {ENG_SOUND_MANAGER_GUID},
+        .settings = stock_listener_settings, .update_listener = stock_update_listener,
+        .set_listener = stock_set_listener, .set_instance_gain = stock_set_instance_gain,
+    };
     static const eng_manager_desc_t sound_manager = {
-        .name = "Sound Manager", .guid = NMO_GUID_INIT(0xdce135f6, 0),
+        .name = "Sound Manager", .guid = ENG_SOUND_MANAGER_GUID,
+        .state_size = sizeof(eng_stock_sound_manager_t), .interface = &interface.base,
         .init = sounds_initialize, .end = sounds_shutdown,
         .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
         .pre_launch_scene = sounds_pre_launch,
@@ -219,23 +272,25 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
     return eng_add_manager(engine, &sound_manager, NULL);
 }
 
-void eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain)
+uint32_t eng_sound_play_instance(nmo_engine_t *engine, eng_sound_t *sound, float min_delay, float gain)
 {
-    if (!engine->media.sound_provider_active) return;
+    if (!engine->media.sound_provider_active) return 0;
     double now = engine->time;
     if (sound->last_instance >= 0.0 && now - sound->last_instance < (double)min_delay) {
-        return;
+        return 0;
     }
     eng_sound_instance_t *instance = NULL;
     if (sound->length <= 0.0f || !ENG_VEC_PUSH(engine->media.instances, instance)) {
-        return;
+        return 0;
     }
     sound->last_instance = now;
+    if (engine->media.instance_keys == UINT32_MAX) engine->media.instance_keys = 0;
     instance->key = ++engine->media.instance_keys;
     instance->sound = sound->id;
     instance->position = 0.0f;
     instance->length = sound->length;
     instance->gain = gain;
+    return instance->key;
 }
 
 /* The gain a sound plays at now: its own, through its fade in and out */
@@ -261,24 +316,25 @@ static const char *eng_sound_file(nmo_engine_t *engine, nmo_object_id_t id)
     return NULL;
 }
 
-eng_sound_manager_t *eng_sound_manager(nmo_engine_t *engine)
+eng_sound_manager_ref_t eng_sound_manager(const nmo_engine_t *engine)
 {
-    if (!engine->media.sound_provider_active) return NULL;
-    eng_sound_manager_t *manager = &engine->media.manager;
-    if (!manager->set) {
-        manager->set = true;
-        manager->distance_factor = manager->doppler_factor = manager->global_gain = 1.0f;
-        manager->rolloff_factor = 1.0f;
-    }
+    eng_sound_manager_ref_t manager;
+    manager.interface = (const eng_sound_manager_interface_t *)
+        eng_active_manager_interface(engine, (nmo_guid_t)ENG_SOUND_MANAGER_GUID, &manager.state);
     return manager;
 }
 
-/* A voice's 3D settings: its sound's, its position and direction in the world */
-static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_engine_voice_t *voice)
+const eng_listener_settings_t *eng_sound_listener_settings(const nmo_engine_t *engine)
 {
-    if (engine->media.manager.set) {
-        voice->gain *= engine->media.manager.global_gain;
-    }
+    eng_sound_manager_ref_t manager = eng_sound_manager(engine);
+    return manager.interface != NULL ? manager.interface->settings(manager.state) : &default_listener;
+}
+
+/* A voice's 3D settings: its sound's, its position and direction in the world */
+static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_engine_voice_t *voice,
+                            float global_gain)
+{
+    voice->gain *= global_gain;
     voice->type = sound->type;
     voice->priority = sound->priority;
     memcpy(voice->cone, sound->cone, sizeof(voice->cone));
@@ -336,18 +392,18 @@ bool nmo_engine_sound_listener(const nmo_engine_t *engine, nmo_object_id_t *out_
     if (engine == NULL) {
         return false;
     }
-    const eng_sound_manager_t *manager = &engine->media.manager;
+    const eng_listener_settings_t *manager = eng_sound_listener_settings(engine);
     if (out_listener != NULL) {
         *out_listener = manager->listener != 0 ? manager->listener : engine->render.camera;
     }
     if (out_distance_factor != NULL) {
-        *out_distance_factor = manager->set ? manager->distance_factor : 1.0f;
+        *out_distance_factor = manager->distance_factor;
     }
     if (out_doppler_factor != NULL) {
-        *out_doppler_factor = manager->set ? manager->doppler_factor : 1.0f;
+        *out_doppler_factor = manager->doppler_factor;
     }
     if (out_global_gain != NULL) {
-        *out_global_gain = manager->set ? manager->global_gain : 1.0f;
+        *out_global_gain = manager->global_gain;
     }
     return true;
 }
@@ -359,6 +415,7 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
         return NULL;
     }
     engine->media.voices.count = 0;
+    const float global_gain = eng_sound_listener_settings(engine)->global_gain;
     for (size_t i = 0; i < engine->media.sounds.count; i++) {
         const eng_sound_t *sound = &engine->media.sounds.data[i];
         nmo_engine_voice_t *voice = NULL;
@@ -369,7 +426,7 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
                                       .start = sound->starts, .position = sound->position,
                                       .gain = eng_sound_gain(sound), .pitch = sound->pitch,
                                       .pan = sound->pan, .loop = sound->loop, .paused = sound->paused};
-        eng_voice_place(engine, sound, voice);
+        eng_voice_place(engine, sound, voice, global_gain);
     }
     for (size_t i = 0; i < engine->media.instances.count; i++) {
         const eng_sound_instance_t *instance = &engine->media.instances.data[i];
@@ -384,7 +441,7 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
                                       .file = file, .position = instance->position,
                                       .gain = instance->gain, .pitch = sound->pitch, .pan = sound->pan,
                                       .paused = engine->media.instances_paused};
-        eng_voice_place(engine, sound, voice);
+        eng_voice_place(engine, sound, voice, global_gain);
     }
     *out_count = engine->media.voices.count;
     return engine->media.voices.data;

@@ -604,21 +604,23 @@ static int bb_hardware_level(blk_t *b)
    global gain, each when its input has a value. */
 static int bb_set_listener_properties(blk_t *b)
 {
-    eng_sound_manager_t *manager = eng_sound_manager(b->engine);
-    if (manager == NULL) return NMO_ENGINE_BR_OK;
-    float value = 1.0f;
-    if (nmo_engine_block_get_input_value(b, 0, &value, sizeof(value)) == NMO_OK) {
-        manager->global_gain = value;
+    eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
+    if (manager.interface == NULL) return NMO_ENGINE_BR_OK;
+    eng_listener_settings_t values = {0};
+    unsigned mask = 0;
+    if (nmo_engine_block_get_input_value(b, 0, &values.global_gain, sizeof(float)) == NMO_OK) {
+        mask |= ENG_LISTENER_GAIN;
     }
-    if (nmo_engine_block_get_input_value(b, 1, &value, sizeof(value)) == NMO_OK) {
-        manager->rolloff_factor = value;
+    if (nmo_engine_block_get_input_value(b, 1, &values.rolloff_factor, sizeof(float)) == NMO_OK) {
+        mask |= ENG_LISTENER_ROLLOFF;
     }
-    if (nmo_engine_block_get_input_value(b, 2, &value, sizeof(value)) == NMO_OK) {
-        manager->doppler_factor = value;
+    if (nmo_engine_block_get_input_value(b, 2, &values.doppler_factor, sizeof(float)) == NMO_OK) {
+        mask |= ENG_LISTENER_DOPPLER;
     }
-    if (nmo_engine_block_get_input_value(b, 3, &value, sizeof(value)) == NMO_OK) {
-        manager->distance_factor = value;
+    if (nmo_engine_block_get_input_value(b, 3, &values.distance_factor, sizeof(float)) == NMO_OK) {
+        mask |= ENG_LISTENER_DISTANCE;
     }
+    if (mask != 0) manager.interface->update_listener(manager.state, mask, &values);
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;

@@ -189,14 +189,14 @@ static int bb_play_sound_instance(blk_t *b)
     (void)get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
     (void)get_in_vector(b, 3, 0.0f, 0.0f, 1.0f);
     float min_delay = get_in_float(b, 4, 0.0f);
-    if (eng_sound_manager(b->engine) == NULL) return NMO_ENGINE_BR_OK;
-    float gain = get_in_float(b, 5, 1.0f);
     /* Active parameter reads can grow the engine's sound table. */
     eng_sound_t *sound = eng_sound(b->engine, id);
-    if (sound != NULL) {
-        eng_sound_play_instance(b->engine, sound, min_delay, gain);
-        eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, id, 0);
-    }
+    uint32_t instance = sound != NULL ? eng_sound_play_instance(b->engine, sound, min_delay, 1.0f) : 0;
+    eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
+    if (manager.interface == NULL) return NMO_ENGINE_BR_OK;
+    float gain = get_in_float(b, 5, 1.0f);
+    manager.interface->set_instance_gain(b->engine, manager.state, instance, gain);
+    if (sound != NULL) eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, id, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -286,29 +286,22 @@ static int bb_set_sound_type(blk_t *b)
  */
 static int fade_global_gain(blk_t *b, bool in)
 {
-    eng_sound_manager_t *manager = eng_sound_manager(b->engine);
-    if (manager == NULL) return NMO_ENGINE_BR_OK;
+    eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
+    if (manager.interface == NULL) return NMO_ENGINE_BR_OK;
     float delay = (float)get_in_int(b, 0, 1000);
     if (delay < 0.0f) delay = 0.0f;
     float elapsed = 0.0f;
     if (IN_ACTIVE(b, 0)) {
         IN_OFF(b, 0);
         set_out_float(b, 0, elapsed);
-        if (delay == 0.0f) {
-            manager->global_gain = in ? 1.0f : 0.0f;
-            OUT_ON(b, 0);
-            return NMO_ENGINE_BR_OK;
-        }
-        manager->global_gain = in ? 0.0f : 1.0f;
-        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    } else {
+        elapsed = get_out_float(b, 0) + nmo_engine_block_delta_time(b);
+        if (elapsed > delay) elapsed = delay;
+        set_out_float(b, 0, elapsed);
     }
-    elapsed = get_out_float(b, 0) + nmo_engine_block_delta_time(b);
-    if (elapsed > delay) {
-        elapsed = delay;
-    }
-    set_out_float(b, 0, elapsed);
     float progress = delay > 0.0f ? elapsed / delay : 1.0f;
-    manager->global_gain = in ? progress : 1.0f - progress;
+    const eng_listener_settings_t values = {.global_gain = in ? progress : 1.0f - progress};
+    manager.interface->update_listener(manager.state, ENG_LISTENER_GAIN, &values);
     if (elapsed != delay) {
         return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
     }
@@ -323,9 +316,10 @@ static int bb_fade_out(blk_t *b) { return fade_global_gain(b, false); }
 /* Set Listener: the sound manager hears from the entity (the camera without one) */
 static int bb_set_listener(blk_t *b)
 {
-    eng_sound_manager_t *manager = eng_sound_manager(b->engine);
-    if (manager == NULL) return NMO_ENGINE_BR_OK;
-    manager->listener = nmo_engine_block_get_input_object(b, 0);
+    eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
+    if (manager.interface == NULL) return NMO_ENGINE_BR_OK;
+    nmo_object_id_t listener = nmo_engine_block_get_input_object(b, 0);
+    manager.interface->set_listener(manager.state, listener);
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -337,21 +331,24 @@ static int bb_set_listener(blk_t *b)
  */
 static int bb_sound_manager_setup(blk_t *b)
 {
-    eng_sound_manager_t *manager = eng_sound_manager(b->engine);
-    if (manager == NULL) return NMO_ENGINE_BR_OK;
-    float value = 1.0f;
-    if (nmo_engine_block_get_input_value(b, 0, &value, sizeof(value)) == NMO_OK) {
-        manager->distance_factor = value;
+    eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
+    if (manager.interface == NULL) return NMO_ENGINE_BR_OK;
+    eng_listener_settings_t values = {0};
+    unsigned mask = 0;
+    if (nmo_engine_block_get_input_value(b, 0, &values.distance_factor, sizeof(float)) == NMO_OK) {
+        mask |= ENG_LISTENER_DISTANCE;
     }
-    if (nmo_engine_block_get_input_value(b, 1, &value, sizeof(value)) == NMO_OK) {
-        manager->rolloff_factor = value;
+    if (nmo_engine_block_get_input_value(b, 1, &values.rolloff_factor, sizeof(float)) == NMO_OK) {
+        mask |= ENG_LISTENER_ROLLOFF;
     }
-    if (nmo_engine_block_get_input_value(b, 3, &value, sizeof(value)) == NMO_OK) {
-        manager->global_gain = value;
+    (void)get_in_float(b, 2, 1.0f); /* Global Tone is read even when no wave has a source. */
+    if (nmo_engine_block_get_input_value(b, 3, &values.global_gain, sizeof(float)) == NMO_OK) {
+        mask |= ENG_LISTENER_GAIN;
     }
-    if (nmo_engine_block_get_input_value(b, 4, &value, sizeof(value)) == NMO_OK) {
-        manager->doppler_factor = value;
+    if (nmo_engine_block_get_input_value(b, 4, &values.doppler_factor, sizeof(float)) == NMO_OK) {
+        mask |= ENG_LISTENER_DOPPLER;
     }
+    if (mask != 0) manager.interface->update_listener(manager.state, mask, &values);
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;

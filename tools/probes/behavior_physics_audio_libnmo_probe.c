@@ -44,7 +44,7 @@ TEST(audio_audit,setup_updates_rolloff)
 {
  engine_fixture_t f;fixture_begin(&f);nmo_object_id_t setup=fixture_block(&f,SETUP,"Setup");float rolloff=2;
  fixture_input_value(&f,BLOCK_PIN(&f,setup,1),&rolloff,sizeof(rolloff));fixture_link(&f,f.script_in,BLOCK_IN(&f,setup,0),0);fixture_commit(&f,NULL);
- ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_ALL));ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,16));ASSERT_FLOAT_EQ(2,f.engine->media.manager.rolloff_factor,0);
+ ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_ALL));ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,16));ASSERT_FLOAT_EQ(2,eng_sound_listener_settings(f.engine)->rolloff_factor,0);
  fixture_end(&f);
 }
 TEST(audio_audit,source_velocity_divides_by_seconds)

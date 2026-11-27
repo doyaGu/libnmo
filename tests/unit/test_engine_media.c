@@ -1632,11 +1632,11 @@ TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values)
     const eng_manager_desc_t *desc = stock_sound_manager(f.engine);
     ASSERT_NOT_NULL(desc);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    eng_sound_manager_t *manager = eng_sound_manager(f.engine);
-    ASSERT_NOT_NULL(manager);
-    manager->listener = f.owner_id;
-    manager->global_gain = 0.25f;
-    manager->rolloff_factor = 2.0f;
+    eng_sound_manager_ref_t provider = eng_sound_manager(f.engine);
+    ASSERT_NOT_NULL(provider.interface);
+    const eng_listener_settings_t values = {.global_gain = 0.25f, .rolloff_factor = 2.0f};
+    provider.interface->set_listener(provider.state, f.owner_id);
+    provider.interface->update_listener(provider.state, ENG_LISTENER_GAIN | ENG_LISTENER_ROLLOFF, &values);
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, desc, false));
     const float sentinel = 73.0f;
     for (size_t i = 0; i < 2; i++) {
@@ -1655,6 +1655,7 @@ TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values)
         ASSERT_FLOAT_EQ(sentinel, value, 0.0f);
     }
     ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, desc, true));
+    const eng_listener_settings_t *manager = eng_sound_listener_settings(f.engine);
     ASSERT_EQ(f.owner_id, manager->listener);
     ASSERT_FLOAT_EQ(0.25f, manager->global_gain, 0.0f);
     ASSERT_FLOAT_EQ(2.0f, manager->rolloff_factor, 0.0f);
@@ -1664,6 +1665,166 @@ TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values)
 static void count_sound_parameter_reads(const nmo_engine_event_t *event, void *user_data)
 {
     if (event->kind == NMO_ENGINE_EVENT_OPERATION) ++*(unsigned *)user_data;
+}
+
+typedef struct sound_recorder {
+    eng_listener_settings_t listener;
+    unsigned masks[8], updates, listener_changes;
+    unsigned initializations, ends;
+    bool visible_at_init, visible_at_end;
+    unsigned instance_updates;
+    uint32_t instance;
+    float instance_gain;
+} sound_recorder_t;
+
+static void recording_sound_init(nmo_engine_t *engine, void *state)
+{
+    sound_recorder_t *recorder = state;
+    recorder->initializations++;
+    recorder->visible_at_init = eng_sound_manager(engine).state == state;
+}
+
+static void recording_sound_end(nmo_engine_t *engine, void *state)
+{
+    sound_recorder_t *recorder = state;
+    recorder->ends++;
+    recorder->visible_at_end = eng_sound_manager(engine).state == state;
+}
+
+static const eng_listener_settings_t *recording_listener_settings(const void *state)
+{
+    return &((const sound_recorder_t *)state)->listener;
+}
+
+static void recording_update_listener(void *state, unsigned mask, const eng_listener_settings_t *values)
+{
+    sound_recorder_t *recorder = state;
+    if (recorder->updates < sizeof(recorder->masks) / sizeof(recorder->masks[0])) {
+        recorder->masks[recorder->updates] = mask;
+    }
+    recorder->updates++;
+    if (mask & ENG_LISTENER_GAIN) recorder->listener.global_gain = values->global_gain;
+    if (mask & ENG_LISTENER_ROLLOFF) recorder->listener.rolloff_factor = values->rolloff_factor;
+    if (mask & ENG_LISTENER_DISTANCE) recorder->listener.distance_factor = values->distance_factor;
+    if (mask & ENG_LISTENER_DOPPLER) recorder->listener.doppler_factor = values->doppler_factor;
+}
+
+static void recording_set_listener(void *state, nmo_object_id_t listener)
+{
+    sound_recorder_t *recorder = state;
+    recorder->listener_changes++;
+    recorder->listener.listener = listener;
+}
+
+static void recording_instance_gain(nmo_engine_t *engine, void *state, uint32_t key, float gain)
+{
+    (void)engine;
+    sound_recorder_t *recorder = state;
+    recorder->instance_updates++;
+    recorder->instance = key;
+    recorder->instance_gain = gain;
+}
+
+TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script)
+{
+    static const eng_sound_manager_interface_t interface = {
+        .base = {ENG_SOUND_MANAGER_GUID},
+        .settings = recording_listener_settings, .update_listener = recording_update_listener,
+        .set_listener = recording_set_listener, .set_instance_gain = recording_instance_gain,
+    };
+    static const eng_manager_desc_t replacement = {
+        .name = "Test Sound Manager", .guid = ENG_SOUND_MANAGER_GUID, .state_size = sizeof(sound_recorder_t),
+        .init = recording_sound_init, .end = recording_sound_end, .interface = &interface.base,
+    };
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t sound = create_sound(&f, 1000);
+    nmo_object_id_t ear = fixture_create(&f, NMO_CID_3DENTITY, "Replacement Listener");
+    ASSERT_TRUE(sound != 0 && ear != 0);
+    nmo_object_id_t previous = 0;
+    nmo_object_id_t setup = chain_block(&f, GUID_SOUND_MANAGER_SETUP, "Setup", sound, &previous);
+    nmo_object_id_t properties = chain_block(&f, GUID_SET_LISTENER_PROPERTIES, "Properties", sound, &previous);
+    nmo_object_id_t listener = chain_block(&f, GUID_SET_LISTENER, "Listener", sound, &previous);
+    nmo_object_id_t instance = chain_block(&f, GUID_PLAY_SOUND_INSTANCE, "Instance", sound, &previous);
+    nmo_object_id_t fade = chain_block(&f, GUID_FADE_IN, "Fade", sound, &previous);
+    nmo_object_id_t done = chain_block(&f, GUID_NOP, "Done", sound, &previous);
+    const float setup_values[] = {2.0f, 3.0f, 1.0f, 0.75f, 4.0f};
+    for (size_t i = 0; i < 5; i++) input_float(&f, BLOCK_PIN(&f, setup, i), setup_values[i]);
+    const float properties_values[] = {0.75f, 5.0f, 4.0f, 2.0f};
+    for (size_t i = 0; i < 4; i++) input_float(&f, BLOCK_PIN(&f, properties, i), properties_values[i]);
+    fixture_input_int(&f, BLOCK_PIN(&f, listener, 0), (int32_t)ear);
+    input_float(&f, BLOCK_PIN(&f, instance, 5), 0.625f);
+    fixture_input_int(&f, BLOCK_PIN(&f, fade, 0), 10);
+    nmo_object_id_t inputs[] = {BLOCK_IN(&f, setup, 0), BLOCK_IN(&f, properties, 0),
+                               BLOCK_IN(&f, listener, 0), BLOCK_IN(&f, instance, 0), BLOCK_IN(&f, fade, 0)};
+    nmo_object_id_t elapsed = BLOCK_POUT(&f, fade, 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const eng_manager_desc_t *stock = stock_sound_manager(f.engine);
+    ASSERT_NOT_NULL(stock);
+    eng_sound_manager_ref_t original = eng_sound_manager(f.engine);
+    const eng_listener_settings_t original_values = {.global_gain = 0.25f, .rolloff_factor = 2.0f};
+    original.interface->update_listener(original.state, ENG_LISTENER_GAIN | ENG_LISTENER_ROLLOFF, &original_values);
+    original.interface->set_listener(original.state, f.owner_id);
+    void *state;
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &replacement, &state));
+    sound_recorder_t *recorder = state;
+    ASSERT_EQ(0u, recorder->initializations);
+    ASSERT_TRUE(eng_sound_manager(f.engine).state == original.state);
+
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, &replacement, true));
+    ASSERT_EQ(1u, recorder->initializations);
+    ASSERT_TRUE(recorder->visible_at_init);
+    ASSERT_FALSE(f.engine->media.sound_provider_active);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 5.0f));
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(*inputs); i++) {
+        ASSERT_FALSE(nmo_engine_io_is_active(f.engine, inputs[i]));
+    }
+    ASSERT_EQ(0u, runs(&f, done));
+    ASSERT_EQ(3u, recorder->updates);
+    ASSERT_EQ(ENG_LISTENER_GAIN | ENG_LISTENER_ROLLOFF | ENG_LISTENER_DISTANCE | ENG_LISTENER_DOPPLER,
+              recorder->masks[0]);
+    ASSERT_EQ(recorder->masks[0], recorder->masks[1]);
+    ASSERT_EQ(ENG_LISTENER_GAIN, recorder->masks[2]);
+    ASSERT_FLOAT_EQ(5.0f, recorder->listener.rolloff_factor, 0.0f);
+    ASSERT_FLOAT_EQ(2.0f, recorder->listener.distance_factor, 0.0f);
+    ASSERT_FLOAT_EQ(4.0f, recorder->listener.doppler_factor, 0.0f);
+    ASSERT_FLOAT_EQ(0.0f, recorder->listener.global_gain, 0.0f);
+    ASSERT_EQ(1u, recorder->listener_changes);
+    ASSERT_EQ(1u, recorder->instance_updates);
+    ASSERT_EQ(0u, recorder->instance);
+    ASSERT_FLOAT_EQ(0.625f, recorder->instance_gain, 0.0f);
+    ASSERT_EQ(0u, f.engine->media.instances.count);
+    nmo_object_id_t heard_by;
+    ASSERT_TRUE(nmo_engine_sound_listener(f.engine, &heard_by, NULL, NULL, NULL));
+    ASSERT_EQ(ear, heard_by);
+    float time;
+    read_value(&f, elapsed, &time, sizeof(time));
+    ASSERT_FLOAT_EQ(0.0f, time, 0.0f);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 5.0f));
+    read_value(&f, elapsed, &time, sizeof(time));
+    ASSERT_FLOAT_EQ(5.0f, time, 0.0f);
+    ASSERT_FLOAT_EQ(0.5f, recorder->listener.global_gain, 0.0f);
+    ASSERT_EQ(0u, runs(&f, done));
+
+    ASSERT_EQ(NMO_OK, eng_set_manager_active(f.engine, stock, true));
+    ASSERT_EQ(1u, recorder->ends);
+    ASSERT_TRUE(recorder->visible_at_end);
+    ASSERT_TRUE(f.engine->media.sound_provider_active);
+    const eng_listener_settings_t *restored = eng_sound_listener_settings(f.engine);
+    ASSERT_EQ(f.owner_id, restored->listener);
+    ASSERT_FLOAT_EQ(0.25f, restored->global_gain, 0.0f);
+    ASSERT_FLOAT_EQ(2.0f, restored->rolloff_factor, 0.0f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 5.0f));
+    read_value(&f, elapsed, &time, sizeof(time));
+    ASSERT_FLOAT_EQ(10.0f, time, 0.0f);
+    ASSERT_EQ(1u, runs(&f, done));
+    ASSERT_FLOAT_EQ(1.0f, restored->global_gain, 0.0f);
+    ASSERT_EQ(4u, recorder->updates);
+    ASSERT_EQ(ear, recorder->listener.listener);
+    ASSERT_FLOAT_EQ(0.5f, recorder->listener.global_gain, 0.0f);
+    fixture_end(&f);
 }
 
 TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_manager)
@@ -2234,6 +2395,7 @@ TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values);
+REGISTER_TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script);
 REGISTER_TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_manager);
 REGISTER_TEST(engine_media, switching_device_providers_clears_published_input_and_audio);
 REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);
