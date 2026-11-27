@@ -106,6 +106,9 @@ if(TARGET nmo_engine AND TARGET nmo_bb_virtools AND Python3_Interpreter_FOUND AN
     else()
         set(scalar_arithmetic native)
     endif()
+    add_test(NAME test_missing_scalar_sources
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/test_missing_scalar_sources.py"
+                "$<TARGET_FILE:behavior_kernel_libnmo_probe>")
     foreach(group IN ITEMS division mixed random sampling subtraction unary)
         add_test(NAME test_scalar_reads_${group}
             COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/test_scalar_reads.py"

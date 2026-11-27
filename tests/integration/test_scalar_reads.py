@@ -195,7 +195,7 @@ def compact(rows):
     result = []
     for row in rows:
         parts = row.split()
-        prefix = {'I': 1, 'C': 4, 'D': 3, 'S': 2}[parts[0]]
+        prefix = {'I': 1, 'C': 4, 'D': 3, 'S': 2, 'V': 3}[parts[0]]
         words = [int(v) for v in parts[prefix:]]
         if not words or previous and len(previous) != len(words):
             raise ValueError(f'invalid storage snapshot: {row}')
