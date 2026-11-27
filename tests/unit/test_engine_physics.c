@@ -1119,7 +1119,7 @@ TEST(engine_physics, editing_physicalize_recreates_the_shape_inputs)
 
 TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
 {
-    for (int provider_rejects = 0; provider_rejects <= 1; provider_rejects++) {
+    for (int rejection = 0; rejection < 3; rejection++) {
         engine_fixture_t f;
         fixture_begin_document(&f);
         nmo_object_id_t target = place(&f, "Target", 0.0f, 0.0f, 0.0f);
@@ -1128,16 +1128,19 @@ TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
         fixture_begin_edit(&f);
         nmo_object_id_t block = block_of(&f, GUID_PHYSICALIZE, "Physicalize", target, 0, 0);
         ASSERT_TRUE(block != 0);
-        if (!provider_rejects) {
+        if (rejection == 0) {
             const char name[] = "No geometry";
             fixture_input_value(&f, BLOCK_PIN(&f, block, 10), name, sizeof(name));
+        } else if (rejection == 2) {
+            const char group[] = "12345678";
+            fixture_input_value(&f, BLOCK_PIN(&f, block, 4), group, sizeof(group));
         }
         nmo_object_id_t output = BLOCK_OUT(&f, block, 0);
         nmo_engine_options_t options = nmo_engine_options_default();
         options.fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
         fixture_commit(&f, &options);
         recorder_t recorder = {.reject_objects = true};
-        if (provider_rejects) {
+        if (rejection == 1) {
             const nmo_engine_physics_provider_t provider = {
                 .user_data = &recorder, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
             };
@@ -1150,8 +1153,8 @@ TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
         ASSERT_EQ(block, failure.behavior_id);
         ASSERT_EQ(-1, failure.result); /* CKERR_INVALIDPARAMETER */
         ASSERT_TRUE(nmo_engine_io_is_active(f.engine, output));
-        ASSERT_EQ(provider_rejects, recorder.objects);
-        ASSERT_EQ(provider_rejects, recorder.destroyed);
+        ASSERT_EQ(rejection == 1, recorder.objects);
+        ASSERT_EQ(rejection == 1, recorder.destroyed);
         ASSERT_FALSE(nmo_engine_physics_object(f.engine, target, NULL));
         fixture_end(&f);
     }

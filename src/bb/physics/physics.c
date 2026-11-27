@@ -1569,6 +1569,7 @@ static const nmo_mesh_state_t *mesh_state(nmo_engine_t *engine, nmo_object_id_t 
  */
 #define PHYSICALIZE_SURFACE_PIN 10
 #define PHYSICALIZE_SHAPE_PIN 11
+#define PHYSICS_COLLISION_GROUP_CAPACITY 8 /* Including the string terminator in IVP. */
 
 static nmo_guid_t physicalize_shape_pin(uint32_t pos, char *name, size_t size, const void *data)
 {
@@ -1693,6 +1694,12 @@ static int bb_physicalize(blk_t *b)
     set3(desc.scale, eng_entity_scale(engine, entity, true));
 
     /* CreatePhysicsObjectOnParameters */
+    if (strlen(group) >= PHYSICS_COLLISION_GROUP_CAPACITY) {
+        free(meshes);
+        free(spheres);
+        OUT_ON(b, 0);
+        return -1; /* CKERR_INVALIDPARAMETER */
+    }
     bool valid_shape = true;
     bool remember_surface = false;
     if (surface[0] == '\0' || balls > 0) {
