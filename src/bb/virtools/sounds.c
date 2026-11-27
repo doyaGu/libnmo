@@ -276,19 +276,26 @@ static int fade_global_gain(blk_t *b, bool in)
 {
     eng_sound_manager_t *manager = eng_sound_manager(b->engine);
     float delay = (float)get_in_int(b, 0, 1000);
+    if (delay < 0.0f) delay = 0.0f;
     float elapsed = 0.0f;
     if (IN_ACTIVE(b, 0)) {
         IN_OFF(b, 0);
         set_out_float(b, 0, elapsed);
+        if (delay == 0.0f) {
+            manager->global_gain = in ? 1.0f : 0.0f;
+            OUT_ON(b, 0);
+            return NMO_ENGINE_BR_OK;
+        }
         manager->global_gain = in ? 0.0f : 1.0f;
         return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
     }
     elapsed = get_out_float(b, 0) + nmo_engine_block_delta_time(b);
-    if (!(elapsed < delay)) {
+    if (elapsed > delay) {
         elapsed = delay;
     }
     set_out_float(b, 0, elapsed);
-    manager->global_gain = in ? elapsed / delay : 1.0f - elapsed / delay;
+    float progress = delay > 0.0f ? elapsed / delay : 1.0f;
+    manager->global_gain = in ? progress : 1.0f - progress;
     if (elapsed != delay) {
         return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
     }
@@ -320,6 +327,9 @@ static int bb_sound_manager_setup(blk_t *b)
     float value = 1.0f;
     if (nmo_engine_block_get_input_value(b, 0, &value, sizeof(value)) == NMO_OK) {
         manager->distance_factor = value;
+    }
+    if (nmo_engine_block_get_input_value(b, 1, &value, sizeof(value)) == NMO_OK) {
+        manager->rolloff_factor = value;
     }
     if (nmo_engine_block_get_input_value(b, 3, &value, sizeof(value)) == NMO_OK) {
         manager->global_gain = value;

@@ -5,7 +5,7 @@
 #include "object/builtin/nmo_sound_schemas.h"
 #include <math.h>
 #define FADE_IN NMO_GUID(0x742215ea,0x08a06c46)
-#define FADE_OUT NMO_GUID(0x1b82338f,0x32723c6f)
+#define FADE_OUT NMO_GUID(0x1b82338f,0x5a656975)
 #define SETUP NMO_GUID(0x04c05c6a,0x6454792b)
 #define NOP NMO_GUID(0x302561c4,0x0d282980)
 static void fade_case(nmo_guid_t guid,int duration,bool no_manager)

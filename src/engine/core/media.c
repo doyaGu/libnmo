@@ -293,6 +293,7 @@ static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_
         local = direction;
         eng_entity_transform_vector(engine, attached, &direction, &local, -1, false);
     }
+    eng_vector_normalize(&direction);
     voice->world_position[0] = position.x, voice->world_position[1] = position.y;
     voice->world_position[2] = position.z;
     voice->world_direction[0] = direction.x, voice->world_direction[1] = direction.y;
@@ -303,12 +304,12 @@ static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_
  * DX7SoundManager::PostProcess calls CKWaveSound::UpdatePosition with the
  * time manager's delta (ms) for each sound playing that is not a background
  * one; PositionSource sets the source's velocity to the world position's
- * change since the last update times that delta and 0.001 (a product, as
- * CK2.dll has it), and keeps the position for the next.
+ * change since the last update divided by the time step in seconds, and
+ * keeps the position for the next update.
  */
 void eng_sounds_end_frame(nmo_engine_t *engine)
 {
-    const double delta = engine->delta;
+    const float seconds = engine->delta * 0.001f;
     for (size_t i = 0; i < engine->media.sounds.count; i++) {
         eng_sound_t *sound = &engine->media.sounds.data[i];
         if (!sound->playing || sound->paused || (sound->type & 1u) != 0) {
@@ -322,7 +323,7 @@ void eng_sounds_end_frame(nmo_engine_t *engine)
         }
         const float world[3] = {position.x, position.y, position.z};
         for (int c = 0; c < 3; c++) {
-            sound->velocity[c] = (float)((world[c] - sound->old_place[c]) * delta * 0.001);
+            sound->velocity[c] = seconds > 0.0f ? (world[c] - sound->old_place[c]) / seconds : 0.0f;
             sound->old_place[c] = world[c];
         }
     }

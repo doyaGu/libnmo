@@ -650,10 +650,10 @@ TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves)
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-    /* From the origin to (5, 0, 0) in a frame: the move times the frame's 20 ms times 0.001 */
+    /* From the origin to (5, 0, 0) in 20 ms. */
     const eng_sound_t *state = eng_sound(f.engine, sound);
     ASSERT_NOT_NULL(state);
-    ASSERT_FLOAT_EQ(0.1f, state->velocity[0], 1e-6f);
+    ASSERT_FLOAT_EQ(250.0f, state->velocity[0], 0.0001f);
     ASSERT_FLOAT_EQ(0.0f, state->velocity[1], 0.0f);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_FLOAT_EQ(0.0f, eng_sound(f.engine, sound)->velocity[0], 0.0f);
@@ -1567,6 +1567,30 @@ TEST(engine_media, fade_out_lowers_the_global_gain_over_its_delay)
     fixture_end(&f);
 }
 
+TEST(engine_media, a_nonpositive_global_fade_finishes_on_activation)
+{
+    for (int32_t duration = -10; duration <= 0; duration += 10) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t fade = fixture_block(&f, GUID_FADE_OUT, "Fade Out");
+        nmo_object_id_t done = fixture_block(&f, GUID_NOP, "Done");
+        ASSERT_TRUE(fade != 0 && done != 0);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, fade, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, fade, 0), BLOCK_IN(&f, done, 0), 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, fade, 0), duration);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+
+        float gain = 1.0f;
+        ASSERT_TRUE(nmo_engine_sound_listener(f.engine, NULL, NULL, NULL, &gain));
+        ASSERT_FLOAT_EQ(0.0f, gain, 0.0f);
+        ASSERT_EQ(1u, runs(&f, done));
+        ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, fade));
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
 {
     engine_fixture_t f;
@@ -2129,4 +2153,5 @@ REGISTER_TEST(engine_media, time_settings_bound_and_scale_the_frame_time);
 REGISTER_TEST(engine_media, texgen_ref_material_reads_its_struct);
     REGISTER_TEST(engine_media, sound_3d_settings_and_the_manager_reach_the_voices);
     REGISTER_TEST(engine_media, fade_out_lowers_the_global_gain_over_its_delay);
+    REGISTER_TEST(engine_media, a_nonpositive_global_fade_finishes_on_activation);
 TEST_MAIN_END()
