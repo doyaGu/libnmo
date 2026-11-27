@@ -325,9 +325,10 @@ static int bb_texture_sine(blk_t *b)
         }
         copy->version = ++engine->render.mesh_version;
     }
-    time = (float)((double)engine->delta * 0.001 + (double)time);
-    if ((double)time * (double)velocity > 6.2831855) {
-        time = (float)((double)time - 6.2831855 / (double)velocity);
+    time += nmo_engine_block_delta_time(b) * 0.001f;
+    const float period = 6.28318530717958647692f;
+    if (velocity != 0.0f && fabsf(time * velocity) > period) {
+        time -= period / velocity;
     }
     nmo_engine_block_set_local_value(b, 1, &time, sizeof(time));
     return NMO_ENGINE_BR_OK;
@@ -367,11 +368,14 @@ static int bb_proximity_volume_control(blk_t *b)
     float near_distance = get_in_float(b, 2, 0.0f), far_distance = get_in_float(b, 3, 10.0f);
     near_distance *= near_distance;
     far_distance *= far_distance;
-    float x = 0.0f;
-    if (distance < far_distance) {
-        x = distance > near_distance
-                ? (float)(1.0 - (double)(distance - near_distance) / (far_distance - near_distance))
-                : 1.0f;
+    float range = far_distance - near_distance;
+    float x;
+    if (range > 0.0f) {
+        x = distance < far_distance
+                ? (distance > near_distance ? 1.0f - (distance - near_distance) / range : 1.0f)
+                : 0.0f;
+    } else {
+        x = distance <= near_distance ? 1.0f : 0.0f;
     }
     eng_sound_t *sound = eng_sound(engine, nmo_engine_block_get_input_object(b, 4));
     if (sound == NULL) {
@@ -391,7 +395,7 @@ static int bb_proximity_volume_control(blk_t *b)
  * TT SpeedOMeter: the target's speed since the last run, in units a second
  * (the frame's time times Loop-Framedelay above 1), and with "Calculate
  * relative speed?" where it is between Minimum and Maximum Speed, clamped to
- * [0, 1]. As TT_Gravity_RT.dll has it, nothing guards a zero time or range.
+ * [0, 1]. A nonpositive time acts as one millisecond, and a zero range reports zero.
  */
 static int bb_speedometer(blk_t *b)
 {
@@ -399,23 +403,25 @@ static int bb_speedometer(blk_t *b)
     if (entity < 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    bool relative = (get_local_int(b, 1, 0) & 0xFF) != 0; /* CKBOOL, read by its low byte */
+    bool relative = get_local_int(b, 1, 0) != 0;
     int32_t frames = get_local_int(b, 2, 1);
     float delta = nmo_engine_block_delta_time(b);
     if (frames > 1) {
-        delta = (float)((double)frames * delta);
+        delta *= (float)frames;
     }
+    if (delta <= 0.0f) delta = 1.0f;
     eng_vector_t last = {0.0f, 0.0f, 0.0f};
     nmo_engine_block_get_local_value(b, 0, &last, sizeof(last));
     eng_vector_t pos = eng_entity_position(b->engine, entity, -1);
     float dx = pos.x - last.x, dy = pos.y - last.y, dz = pos.z - last.z;
-    float speed = (float)(sqrt((double)(dz * dz + dy * dy + dx * dx)) * 1000.0 / delta);
+    float speed = sqrtf(dx * dx + dy * dy + dz * dz) * 1000.0f / delta;
     nmo_engine_block_set_output_value(b, 0, &speed, sizeof(speed));
     if (relative) {
         float min = get_in_float(b, 0, 0.0f), max = get_in_float(b, 1, 0.0f);
-        double ratio = (double)(speed - min) / (double)(max - min);
-        /* x87: a NaN is not <= 1, so it reads as 1 */
-        speed = ratio <= 1.0 ? (ratio < 0.0 ? 0.0f : (float)ratio) : 1.0f;
+        float range = max - min;
+        speed = range != 0.0f ? (speed - min) / range : 0.0f;
+        if (speed > 1.0f) speed = 1.0f;
+        else if (speed < 0.0f) speed = 0.0f;
         nmo_engine_block_set_output_value(b, 1, &speed, sizeof(speed));
     }
     nmo_engine_block_set_local_value(b, 0, &pos, sizeof(pos));
