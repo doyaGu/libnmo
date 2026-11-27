@@ -153,6 +153,25 @@ bool eng_critical_leave(eng_synchro_t *section, nmo_object_id_t asker)
     return true;
 }
 
+static size_t remove_participant(nmo_object_id_t *ids, size_t count, nmo_object_id_t id)
+{
+    size_t kept = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (ids[i] != id) ids[kept++] = ids[i];
+    }
+    return kept;
+}
+
+void eng_synchros_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (size_t i = 0; i < engine->synchros.entries.count; i++) {
+        eng_synchro_t *state = &engine->synchros.entries.data[i];
+        if (state->in_section == id) state->in_section = 0;
+        state->arrived.count = remove_participant(state->arrived.data, state->arrived.count, id);
+        state->passed.count = remove_participant(state->passed.data, state->passed.count, id);
+    }
+}
+
 void eng_free_synchros(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->synchros.entries.count; i++) {

@@ -294,11 +294,9 @@ static void eng_find_next(nmo_engine_t *engine, int32_t index, int32_t sub_index
         for (uint32_t l = 0; l < io->link_count; l++) {
             int32_t link_index = *eng_index(engine, io->first_link + l);
             eng_link_t *link = &engine->links.data[link_index];
+            if (link->source < 0 || link->target < 0) continue;
             if (link->initial_delay != 0) {
                 eng_delay_link(engine, graph, link_index);
-                continue;
-            }
-            if (link->target < 0) {
                 continue;
             }
             eng_io_t *target = &engine->ios.data[link->target];

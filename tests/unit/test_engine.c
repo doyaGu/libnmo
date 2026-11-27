@@ -126,6 +126,30 @@ TEST(engine, delayed_link_activates_its_target_after_the_delay)
     fixture_end(&f);
 }
 
+TEST(engine, deleting_a_pending_link_or_its_input_cancels_activation)
+{
+    for (int delete_input = 0; delete_input < 2; delete_input++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t target = fixture_block(&f, GUID_NOP, "Target");
+        nmo_object_id_t input = BLOCK_IN(&f, target, 0);
+        nmo_object_id_t link = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_behavior_link(f.tx, f.script_id, f.script_in,
+                                                            input, 2, &link));
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+        ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+
+        nmo_engine_destroy_object(f.engine, delete_input ? input : link);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+        ASSERT_EQ(0u, runs(&f, target));
+        ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+        fixture_end(&f);
+    }
+}
+
 TEST(engine, immediate_loop_runs_within_one_frame)
 {
     engine_fixture_t f;
@@ -1285,6 +1309,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine, script_start_runs_first_block_and_finishes);
 REGISTER_TEST(engine, frame_steps_reject_invalid_deltas_and_reentry);
 REGISTER_TEST(engine, delayed_link_activates_its_target_after_the_delay);
+REGISTER_TEST(engine, deleting_a_pending_link_or_its_input_cancels_activation);
 REGISTER_TEST(engine, immediate_loop_runs_within_one_frame);
 REGISTER_TEST(engine, output_links_have_an_order_independent_of_the_graph);
 REGISTER_TEST(engine, binary_switch_follows_its_condition);
