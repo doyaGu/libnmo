@@ -2250,10 +2250,11 @@ static int bb_physics_coll_detection(blk_t *b)
     }
     if (IN_ACTIVE(b, 0)) {
         if (*slot == 0) {
-            if (nmo_engine_block_target(b) == 0) {
+            nmo_object_id_t target = nmo_engine_block_target(b);
+            if (target == 0) {
                 return NMO_ENGINE_BR_OWNERERROR;
             }
-            (void)profiled_physics_object(b, nmo_engine_block_target(b));
+            (void)profiled_physics_object(b, target);
             physics_call(b, CALL_COLL_DETECTION);
         }
         IN_OFF(b, 0);

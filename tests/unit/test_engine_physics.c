@@ -1600,6 +1600,43 @@ TEST(engine_physics, collisions_ignore_a_retired_endpoint)
     }
 }
 
+TEST(engine_physics, collision_registration_resolves_target_once_per_lookup)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t ball = place(&f, "Ball", 0, 0, 0);
+    ASSERT_TRUE(ball != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", ball, 0, 0) != 0);
+    nmo_object_id_t detect = fixture_block(&f, GUID_COLL_DETECTION, "Detect");
+    ASSERT_TRUE(detect != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, detect, 0), 1);
+    nmo_object_id_t text = 0, convert = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_STRING, "Target Name", &text));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, text, "Ball"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id,
+        NMO_GUID(0x428009b4, 0x1caa5c78), text, 0, 0, &convert));
+    nmo_object_id_t source = nmo_parameteroperation_out_id(fixture_state(&f, convert));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, source, CKPGUID_3DENTITY));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, source, fixture_target(&f, detect)));
+    fixture_commit(&f, NULL);
+    operation_trace_t trace = {0};
+    nmo_engine_set_trace(f.engine, trace_operations, &trace);
+    listening_t listener = {0};
+    set_listening(&f, &listener);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    trace.count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, listener.listens);
+    ASSERT_EQ(2u, trace.count); /* the initial lookup followed by the registration callback */
+    ASSERT_EQ(convert, trace.ids[0]);
+    ASSERT_EQ(convert, trace.ids[1]);
+    fixture_end(&f);
+}
+
 /* "BallNav deactivate" then "activate": Stop drops the listener, the next Create makes a new one */
 TEST(engine_physics, coll_detection_listens_again_after_stop)
 {
@@ -3057,6 +3094,7 @@ REGISTER_TEST(engine_physics, coll_detection_reports_collisions);
 REGISTER_TEST(engine_physics, collision_speed_uses_distinct_threshold_and_output_precision);
 REGISTER_TEST(engine_physics, collisions_ignore_a_retired_endpoint);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
+REGISTER_TEST(engine_physics, collision_registration_resolves_target_once_per_lookup);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
 REGISTER_TEST(engine_physics, contact_start_delay_deduplicates_pending_group_records);
 REGISTER_TEST(engine_physics, retiring_a_contact_during_a_report_ends_only_active_groups);
