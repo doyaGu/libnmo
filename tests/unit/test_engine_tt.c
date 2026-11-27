@@ -12,6 +12,7 @@
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/builtin/nmo_sound_schemas.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"
@@ -19,6 +20,7 @@
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_ref.h"
+#include "type/nmo_operations.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/bb/terratools/terratools.h"
 
@@ -2884,6 +2886,11 @@ TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames)
     fixture_end(&f);
 }
 
+static void count_player_parameter_reads(const nmo_engine_event_t *event, void *user_data)
+{
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION) ++*(unsigned *)user_data;
+}
+
 TEST(engine_tt, player_blocks_post_messages_and_keep_flags)
 {
     engine_fixture_t f;
@@ -2900,24 +2907,51 @@ TEST(engine_tt, player_blocks_post_messages_and_keep_flags)
     nmo_object_id_t done = fixture_block(&f, GUID_NOP, "Done");
     ASSERT_TRUE(no_info != 0 && limit != 0 && create != 0 && load != 0 && restart != 0 &&
                 rookie != 0 && is_rookie != 0 && window != 0 && window_again != 0 && done != 0);
-    /* Load CMO without a game info stops the chain: Limit starts from the script */
-    fixture_link(&f, f.script_in, BLOCK_IN(&f, no_info, 0), 0);
-    const nmo_object_id_t blocks[] = {limit, create, load, restart, rookie, is_rookie, window,
+    const nmo_object_id_t blocks[] = {no_info, limit, create, load, restart, rookie, is_rookie, window,
                                       window_again, done};
     /* Window: Activate; Window Again: else */
-    const int outs[] = {0, 0, 0, 0, 0, 0, 0, 1};
-    chain(&f, blocks, outs, 9);
+    const int outs[] = {0, 0, 0, 0, 0, 0, 0, 0, 1};
+    chain(&f, blocks, outs, 10);
+    nmo_object_id_t operand = 0, operation = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_STRING, "Name", &operand));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, operand, "missing"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD,
+                                                    operand, operand, 0, &operation));
+    const nmo_parameteroperation_state_t *op_state = fixture_state(&f, operation);
+    ASSERT_NOT_NULL(op_state);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(op_state),
+                                                        BLOCK_PIN(&f, no_info, 0)));
     fixture_input_int(&f, BLOCK_PIN(&f, limit, 0), 30);
-    input_text(&f, BLOCK_PIN(&f, load, 0), "Level_02.nmo");
+    char name[600];
+    memset(name, 'x', sizeof(name) - 1);
+    memcpy(name, "Level_02", sizeof("Level_02") - 1);
+    name[sizeof(name) - 1] = '\0';
+    nmo_object_id_t load_name = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, load, 0), &load_name));
     fixture_input_int(&f, BLOCK_PIN(&f, rookie, 0), 1);
     fixture_commit(&f, NULL);
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, load_name, name, sizeof(name)));
     nmo_engine_set_window_activated(f.engine);
+    unsigned reads = 0;
+    nmo_engine_set_trace(f.engine, count_player_parameter_reads, &reads);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, reads);
     ASSERT_EQ(1u, runs(&f, done));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, no_info, 0)));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, load, 0)));
     ASSERT_EQ(1u, runs(&f, limit));
     ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, limit, 0)));
+    ASSERT_EQ(1, nmo_engine_console_line_count(f.engine));
+    nmo_engine_console_line_t line;
+    ASSERT_TRUE(nmo_engine_console_line(f.engine, 0, &line));
+    ASSERT_TRUE(line.beep);
+    ASSERT_STR_EQ("LoadCMO: gameInfo == NULL, exit CMO", line.text);
+    name[511] = '\0';
+    ASSERT_EQ(511u, strlen(eng_tt(f.engine)->cmo_name));
+    ASSERT_MEM_EQ(name, eng_tt(f.engine)->cmo_name, 512);
     const uint32_t expected[] = {NMO_ENGINE_PLAYER_LIMIT_FPS, NMO_ENGINE_PLAYER_CMO_LOAD,
                                  NMO_ENGINE_PLAYER_CMO_RESTART};
     ASSERT_EQ(3, nmo_engine_player_message_count(f.engine));
@@ -2928,7 +2962,9 @@ TEST(engine_tt, player_blocks_post_messages_and_keep_flags)
         if (i == 0) {
             ASSERT_EQ(30, message.param);
         } else if (i == 1) {
-            ASSERT_STR_EQ("Level_02.nmo", message.text);
+            ASSERT_NOT_NULL(message.text);
+            ASSERT_EQ(511u, strlen(message.text));
+            ASSERT_MEM_EQ(name, message.text, 512);
         }
     }
     fixture_end(&f);

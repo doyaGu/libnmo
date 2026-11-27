@@ -308,8 +308,6 @@ void eng_free_tt_interface(nmo_engine_t *engine)
     eng_tt_t *tt = eng_tt(engine);
     free_game_info(tt->game_info);
     tt->game_info = NULL;
-    free(tt->cmo_name);
-    tt->cmo_name = NULL;
     for (size_t i = 0; i < tt->nemo_arrays.count; i++) {
         free_nemo_array(&tt->nemo_arrays.data[i]);
     }
@@ -485,20 +483,20 @@ static int bb_delete_game_info(blk_t *b)
  * The player
  * ============================================================================ */
 
-/* TT Load CMO: posts TT_MSG_CMO_LOAD with the name; nothing without a game info. */
+/* TT Load CMO reads the name before checking the manager and always activates Out. */
 static int bb_load_cmo(blk_t *b)
 {
+    const char *name = input_string(b, 0);
     eng_tt_t *tt = eng_tt(b->engine);
-    if (tt->game_info == NULL) {
-        return NMO_ENGINE_BR_OK;
+    if (tt == NULL) {
+        eng_console(b->engine, "LoadCMO: im == NULL", true);
+    } else if (tt->game_info == NULL) {
+        eng_console(b->engine, "LoadCMO: gameInfo == NULL, exit CMO", true);
+    } else {
+        strncpy(tt->cmo_name, name != NULL ? name : "", sizeof(tt->cmo_name) - 1);
+        tt->cmo_name[sizeof(tt->cmo_name) - 1] = '\0';
+        eng_post_player_message(b->engine, NMO_ENGINE_PLAYER_CMO_LOAD, 0, 0, tt->cmo_name);
     }
-    char *name = text_copy(input_string(b, 0));
-    if (name == NULL) {
-        return NMO_ENGINE_BR_OK;
-    }
-    free(tt->cmo_name);
-    tt->cmo_name = name;
-    eng_post_player_message(b->engine, NMO_ENGINE_PLAYER_CMO_LOAD, 0, 0, name);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }

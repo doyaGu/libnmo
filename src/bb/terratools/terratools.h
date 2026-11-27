@@ -135,7 +135,7 @@ typedef struct eng_tt {
        and rookie flags and the installed arrays */
     eng_game_info_t *game_info;
     int32_t game_infos_made;
-    char *cmo_name;
+    char cmo_name[512]; /* InterfaceManager::m_CmoName */
     bool task_switch, rookie;
     ENG_VEC(eng_nemo_array_t) nemo_arrays;
 } eng_tt_t;
