@@ -326,7 +326,11 @@ TEST(engine_camera_target, loaded_and_copied_target_graphs_keep_versions_externa
             ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0)); ASSERT_EQ(legacy ? ids[2] : host.first,eng_camera_target(host.f.engine,ids[1]));
             ASSERT_EQ(NMO_OK,eng_load_ic(host.f.engine,ids[1],initial)); eng_add_to_level_scene(host.f.engine,ids[1]); eng_restore_ic(host.f.engine,ids[1]); ASSERT_EQ(ids[2],eng_camera_target(host.f.engine,ids[1]));
             ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,ids[5],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));
-            ASSERT_EQ(legacy ? ids[2] : host.first,eng_camera_target(host.f.engine,ids[1])); ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.f.engine,ids,COUNT(ids),false,copies));
+            ASSERT_EQ(legacy ? ids[2] : host.first,eng_camera_target(host.f.engine,ids[1]));
+            eng_dependencies_t dependencies;
+            eng_default_copy_dependencies(&dependencies);
+            dependencies.classes[NMO_CID_TARGETCAMERA] = 0; /* Do not collect an external attachment. */
+            ASSERT_EQ(NMO_OK,eng_copy_objects(host.f.engine,ids,COUNT(ids),&dependencies,false,false,copies));
             ASSERT_EQ(legacy ? copies[2] : host.first,eng_camera_target(host.f.engine,copies[1]));
             nmo_object_id_t input = 0; read_value(&host.f,copies[8],&input,sizeof(input)); ASSERT_EQ(copies[1],input); read_value(&host.f,copies[9],&input,sizeof(input)); ASSERT_EQ(host.first,input);
             nmo_engine_block_t copied = {host.f.engine,eng_map_get(&host.f.engine->node_map,copies[6])}; ASSERT_EQ(legacy ? 0x10000u : 0x20000u,nmo_engine_block_version(&copied));

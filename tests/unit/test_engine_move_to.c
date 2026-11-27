@@ -209,7 +209,10 @@ TEST(engine_move_to, nonpositive_frame_counts_snap_once_without_replacing_cached
 TEST(engine_move_to, legacy_integer_clocks_truncate_each_delta_and_support_layouts_without_a_reference)
 {
     for (int legacy = 0; legacy < 2; legacy++) for (int old_layout = 0; old_layout < 2; old_layout++) {
-        move_fixture_t g; begin(&g,false,legacy,old_layout); duration(&g,5); commit(&g);
+        const float linear[][2] = {{0,0}, {1,1}};
+        move_fixture_t g; begin(&g,false,legacy,old_layout); duration(&g,5);
+        save_curve(&g,linear,COUNT(linear));
+        commit(&g);
         ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,2.75f));
         float elapsed = legacy ? 2 : 2.75f;
         ASSERT_FLOAT_EQ(elapsed/5,value(&g,BLOCK_POUT(&g.f,g.block,0)),1e-6f);

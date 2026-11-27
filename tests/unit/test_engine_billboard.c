@@ -306,7 +306,11 @@ TEST(engine_billboard, loaded_and_copied_graphs_remap_cameras_sprites_and_textur
         for (size_t i = 0; i < COUNT(names); i++) { nmo_object_t *object = nmo_object_repository_find_by_name(module->repo,names[i]); ASSERT_NOT_NULL(object); ids[i] = eng_module_id(module,nmo_object_get_id(object)); ASSERT_TRUE(ids[i] != 0); }
         ids[10] = runtime_source(host.engine,ids[7],-1); ids[11] = runtime_source(host.engine,ids[7],4); ids[12] = runtime_source(host.engine,ids[7],3); ids[13] = runtime_source(host.engine,ids[9],-1); for (size_t i = 10; i < COUNT(ids); i++) ASSERT_TRUE(ids[i] != 0);
         ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); const eng_sprite3d_t *s = eng_sprite3d(host.engine,ids[1]); ASSERT_NOT_NULL(s); ASSERT_FLOAT_EQ(2,s->max.y-s->min.y,2e-4f); ASSERT_EQ(ids[3],host.engine->render.camera);
-        ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.engine,ids,COUNT(ids),false,copies)); for (size_t i = 0; i < COUNT(copies); i++) ASSERT_TRUE(copies[i] != 0);
+        eng_dependencies_t dependencies;
+        eng_default_copy_dependencies(&dependencies);
+        dependencies.classes[NMO_CID_MATERIAL] = 1; /* Remap the material's texture slot. */
+        ASSERT_EQ(NMO_OK,eng_copy_objects(host.engine,ids,COUNT(ids),&dependencies,false,false,copies));
+        for (size_t i = 0; i < COUNT(copies); i++) ASSERT_TRUE(copies[i] != 0);
         s = eng_sprite3d(host.engine,copies[1]); ASSERT_NOT_NULL(s); ASSERT_EQ(copies[4],s->material); ASSERT_EQ(copies[5],eng_material(host.engine,copies[4])->desc.texture); ASSERT_FLOAT_EQ(2,s->max.y-s->min.y,2e-4f);
         nmo_object_id_t reference = 0; read_value(&host,copies[10],&reference,sizeof(reference)); ASSERT_EQ(copies[1],reference); read_value(&host,copies[13],&reference,sizeof(reference)); ASSERT_EQ(copies[3],reference);
         const float factor = 2; ASSERT_EQ(NMO_OK,nmo_engine_set_param_value(host.engine,copies[12],&factor,sizeof(factor))); ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[6],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0));

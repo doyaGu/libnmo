@@ -3,6 +3,7 @@
 #include "document/nmo_document_load.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_animation_schemas.h"
+#include "object/builtin/nmo_parameter_schemas.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -83,6 +84,42 @@ typedef struct animation_case {
     size_t sample_count;
 } animation_case_t;
 
+static void use_linear_progression(engine_fixture_t *f, nmo_object_id_t pin)
+{
+    nmo_object_id_t source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f->tx, pin, &source));
+    nmo_parameter_state_t *parameter = fixture_state(f, source);
+    ASSERT_NOT_NULL(parameter);
+    nmo_arena_t *arena = nmo_session_get_arena(f->session);
+    nmo_chunk_t *curve = nmo_chunk_create(arena);
+    nmo_chunk_t *value = nmo_chunk_create(arena);
+    ASSERT_NOT_NULL(curve);
+    ASSERT_NOT_NULL(value);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(curve));
+    nmo_chunk_set_data_version(curve, 7);
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(curve, 0x100));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(curve, 2));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(curve, 0));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_int(curve, 0));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_float(curve, 0));
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_dword(curve, 0x10000002u)); /* Saved, linear point. */
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_float(curve, (float)i));
+        ASSERT_EQ(NMO_OK, nmo_chunk_write_float(curve, (float)i));
+        for (int field = 0; field < 9; ++field)
+            ASSERT_EQ(NMO_OK, nmo_chunk_write_float(curve, 0));
+    }
+    nmo_chunk_close(curve);
+    ASSERT_EQ(NMO_OK, nmo_chunk_start_write(value));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(value, 0x0e));
+    ASSERT_EQ(NMO_OK, nmo_chunk_write_sub_chunk(value, curve));
+    nmo_chunk_close(value);
+    nmo_array_dispose(&parameter->buffer_data);
+    parameter->mode = CKPARAM_MODE_SUBCHUNK;
+    parameter->has_state = true;
+    parameter->subchunk = value;
+}
+
 TEST(engine_animation, tcb_vectors_match_native_samples_through_play_animation)
 {
     const animation_case_t cases[] = {
@@ -131,6 +168,8 @@ TEST(engine_animation, tcb_vectors_match_native_samples_through_play_animation)
             fixture_input_int(&f, BLOCK_PIN(&f, play, 0), (int32_t)animation);
             const float duration = 20;
             fixture_input_value(&f, BLOCK_PIN(&f, play, 1), &duration, sizeof(duration));
+            /* The TCB samples are at exact frame times. Use a straight segment for the clock. */
+            use_linear_progression(&f, BLOCK_PIN(&f, play, 2));
             fixture_input_int(&f, BLOCK_PIN(&f, play, 3), 0);
             fixture_commit(&f, NULL);
             ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
