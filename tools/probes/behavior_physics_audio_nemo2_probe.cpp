@@ -33,6 +33,10 @@ public:
  int instance_updates = 0;
  float instance_gain = 0;
  void *instance_handle = nullptr;
+ bool create_source = false;
+ char source_token = 0;
+ int tone_updates = 0;
+ float tone = 0;
  Recorder(CKContext*c, char label = 0):CKSoundManager(c,const_cast<char*>("Recorder")),
      label(label), registration(c->RegisterNewManager(this)) {}
  CKERROR OnCKInit()override{return record(label);}
@@ -50,7 +54,9 @@ public:
      return CK_OK;
  }
  CK_SOUNDMANAGER_CAPS GetCaps()override{return CK_SOUNDMANAGER_ALL;}
- void*CreateSource(CK_WAVESOUND_TYPE,CKWaveFormat*,CKDWORD,CKBOOL)override{return nullptr;}
+ void*CreateSource(CK_WAVESOUND_TYPE,CKWaveFormat*,CKDWORD,CKBOOL)override{
+     return create_source ? &source_token : nullptr;
+ }
  void*DuplicateSource(void*)override{return nullptr;} void ReleaseSource(void*)override{}
  void Play(CKWaveSound*,void*,CKBOOL)override{} void Pause(CKWaveSound*,void*)override{}
  void SetPlayPosition(void*,int)override{} int GetPlayPosition(void*)override{return 0;}
@@ -61,6 +67,10 @@ public:
  CKERROR Unlock(void*,void*,CKDWORD,void*,CKDWORD)override{return CK_OK;}
  void SetType(void*,CK_WAVESOUND_TYPE)override{} CK_WAVESOUND_TYPE GetType(void*)override{return CK_WAVESOUND_BACKGROUND;}
  void UpdateSettings(void* handle,CK_SOUNDMANAGER_CAPS mask,CKWaveSoundSettings&s,CKBOOL set)override{
+     if(set && mask == CK_WAVESOUND_SETTINGS_EQUALIZATION && handle == &source_token) {
+         ++tone_updates;
+         tone = s.m_Eq;
+     }
      if(set && (mask & CK_WAVESOUND_SETTINGS_GAIN)){
          instance_updates++;
          instance_handle = handle;
@@ -88,6 +98,22 @@ static void pin(CKBehavior*b,CKGUID t,const void*v){auto*p=b->CreateInputParamet
 static void fade_zero(CKContext*c){auto*r=new Recorder(c);auto*b=block(c,FadeIn);int d=0;pin(b,CKPGUID_INT,&d);b->CreateOutputParameter(const_cast<char*>("Elapsed"),CKPGUID_FLOAT);b->ActivateInput(0);int result=b->Execute(16);require(result==CKBR_OK&&b->IsOutputActive(0)&&r->listener.m_GlobalGain==1,"zero fade completes immediately");}
 static void fade_negative(CKContext*c){auto*r=new Recorder(c);auto*b=block(c,FadeOut);int d=-1;pin(b,CKPGUID_INT,&d);b->CreateOutputParameter(const_cast<char*>("Elapsed"),CKPGUID_FLOAT);b->ActivateInput(0);int result=b->Execute(16);require(result==CKBR_OK&&b->IsOutputActive(0)&&r->listener.m_GlobalGain==0,"negative fade clamps and completes");}
 static void rolloff(CKContext*c){auto*r=new Recorder(c);auto*b=block(c,SoundManagerSetup);for(float v:{1.f,2.f,1.f,1.f,1.f})pin(b,CKPGUID_FLOAT,&v);b->ActivateInput(0);b->Execute(16);require(r->listener.m_RollOff==2,"setup writes rolloff");}
+static void source_tone(CKContext *c)
+{
+    auto *manager = new Recorder(c);
+    auto *wave = static_cast<CKWaveSound *>(c->CreateObject(CKCID_WAVESOUND));
+    auto *empty = static_cast<CKWaveSound *>(c->CreateObject(CKCID_WAVESOUND));
+    require(wave && empty && empty->GetSource() == nullptr, "wave instances");
+    CKWaveFormat format{1, 1, 8000, 16000, 2, 16, 0};
+    manager->create_source = true;
+    require(wave->Create(CK_WAVESOUND_BACKGROUND, &format, 32) == CK_OK, "recorded source");
+    auto *setup = block(c, SoundManagerSetup);
+    for (float v : {1.f, 2.f, 0.75f, 1.f, 1.f}) pin(setup, CKPGUID_FLOAT, &v);
+    setup->ActivateInput(0);
+    require(setup->Execute(16) == CKBR_OK, "setup");
+    require(manager->tone_updates == 1 && manager->tone == 0.75f,
+            "tone sent only to the saved source");
+}
 static void velocity(CKContext*c){auto*r=new Recorder(c);VxVector pos(1,0,0),dir(0,0,2),old(0,0,0);PositionSource(r,nullptr,nullptr,pos,dir,old,100);require(std::fabs(r->spatial.m_Velocity.x-10)<1e-6&&r->spatial.m_OrientationDir.z==1,"velocity divides by seconds and direction normalizes");}
 static void missing_manager(CKContext *c)
 {
@@ -259,6 +285,7 @@ int main()
 #endif
     const struct { const char *name; void (*run)(CKContext *); } cases[] = {
         {"fade_zero", fade_zero}, {"fade_negative", fade_negative}, {"rolloff", rolloff},
+        {"source_tone", source_tone},
         {"velocity", velocity}, {"missing_manager", missing_manager}, {"replace_manager", replace_manager},
     };
     int failed = 0;

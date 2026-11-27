@@ -1518,6 +1518,7 @@ TEST(engine_media, sound_3d_settings_and_the_manager_reach_the_voices)
     input_float(&f, BLOCK_PIN(&f, cone, 2), 0.25f);
     fixture_input_int(&f, BLOCK_PIN(&f, listener, 0), (int32_t)ear);
     input_float(&f, BLOCK_PIN(&f, setup, 3), 0.5f); /* Global Gain */
+    input_float(&f, BLOCK_PIN(&f, setup, 2), 0.75f); /* Global Tone */
     input_float(&f, BLOCK_PIN(&f, player, 0), 0.0f); /* no fade in */
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
@@ -1535,6 +1536,7 @@ TEST(engine_media, sound_3d_settings_and_the_manager_reach_the_voices)
     ASSERT_FLOAT_EQ(57.295776f, voices[0].cone[0], 1e-4f); /* radians made degrees */
     ASSERT_FLOAT_EQ(0.25f, voices[0].cone[2], 0.0f);
     ASSERT_FLOAT_EQ(0.5f, voices[0].gain, 1e-6f); /* the global gain */
+    ASSERT_FLOAT_EQ(0.75f, voices[0].equalization, 0.0f);
     nmo_object_id_t heard_by = 0;
     float distance_factor = 0.0f;
     ASSERT_TRUE(nmo_engine_sound_listener(f.engine, &heard_by, &distance_factor, NULL, NULL));

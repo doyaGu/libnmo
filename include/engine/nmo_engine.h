@@ -958,6 +958,7 @@ typedef struct nmo_engine_voice {
     float min_distance, max_distance;
     bool mute_after_max;
     float world_position[3], world_direction[3];
+    float equalization;   /* per-source Global Tone from Sound Manager Setup */
 } nmo_engine_voice_t;
 
 /**

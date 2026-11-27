@@ -10,7 +10,10 @@
 
 #include "virtools.h"
 
+#include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
+
+#include <stdlib.h>
 
 /* Wave Player (WavePlay): Play, Stop, Pause/Resume on its target sound. */
 static int bb_wave_player(blk_t *b)
@@ -326,8 +329,8 @@ static int bb_set_listener(blk_t *b)
 }
 
 /*
- * Sound Manager Setup: apply the modeled listener factors when their input
- * has a value. Per-source equalization is outside the logical sound state.
+ * Sound Manager Setup: apply tone to existing sources between the listener
+ * factor reads. The remaining factors are sent in one listener update.
  */
 static int bb_sound_manager_setup(blk_t *b)
 {
@@ -341,7 +344,20 @@ static int bb_sound_manager_setup(blk_t *b)
     if (nmo_engine_block_get_input_value(b, 1, &values.rolloff_factor, sizeof(float)) == NMO_OK) {
         mask |= ENG_LISTENER_ROLLOFF;
     }
-    (void)get_in_float(b, 2, 1.0f); /* Global Tone is read even when no wave has a source. */
+    float tone = 1.0f;
+    if (nmo_engine_block_get_input_value(b, 2, &tone, sizeof(tone)) == NMO_OK &&
+        manager.interface->set_source_tone != NULL) {
+        nmo_object_id_t *ids = NULL;
+        size_t count = eng_objects_of_class(b->engine, NMO_CID_WAVESOUND, &ids);
+        for (size_t i = 0; i < count; ++i) {
+            eng_sound_t *sound = eng_sound(b->engine, ids[i]);
+            if (sound != NULL && sound->file != NULL && sound->length > 0.0f &&
+                sound->manager.interface != NULL) {
+                manager.interface->set_source_tone(b->engine, manager.state, ids[i], tone);
+            }
+        }
+        free(ids);
+    }
     if (nmo_engine_block_get_input_value(b, 3, &values.global_gain, sizeof(float)) == NMO_OK) {
         mask |= ENG_LISTENER_GAIN;
     }

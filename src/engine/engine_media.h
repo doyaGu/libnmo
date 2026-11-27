@@ -30,7 +30,7 @@ typedef struct eng_sound {
     float fade_left;  /* ms of fade out before it stops; 0 when not stopping */
     float fade_out;   /* the fade out's whole length */
     float fade_in;    /* ms of the fade in, from the start */
-    float gain, pitch, pan;
+    float gain, pitch, pan, equalization;
     uint32_t source_generation;
     uint32_t starts;
     bool playing;
@@ -62,7 +62,7 @@ typedef struct eng_sound_instance {
     char *file;
     uint32_t source_generation;
     float started_at, position, length;
-    float gain, pitch, pan, priority;
+    float gain, pitch, pan, equalization, priority;
     float cone[3], min_distance, max_distance;
     bool mute_after_max;
     eng_sound_placement_t placement;
@@ -118,6 +118,8 @@ typedef struct eng_sound_manager_interface {
     void (*set_listener)(void *state, nmo_object_id_t listener);
     /* The instance key is zero when PlayMinion produced no source. */
     void (*set_instance_gain)(nmo_engine_t *engine, void *state, uint32_t key, float gain);
+    /* Apply tone to one existing WaveSound source. */
+    void (*set_source_tone)(nmo_engine_t *engine, void *state, nmo_object_id_t sound, float tone);
 } eng_sound_manager_interface_t;
 
 /* A WAV file's PCM data and format (WAVEFORMATEX), read once */

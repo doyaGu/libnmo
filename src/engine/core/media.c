@@ -48,6 +48,7 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     /* CKWaveSound's settings as the file has them, else its defaults */
     bool settings = state != NULL && state->has_data2;
     sound->gain = settings ? state->gain : 1.0f;
+    sound->equalization = 1.0f;
     sound->pitch = settings && state->pitch > 0.0f ? state->pitch : 1.0f;
     sound->pan = settings ? state->pan : 0.0f;
     sound->type = settings && (state->state_flags & CK_WAVESOUND_ALLTYPE) != 0
@@ -304,10 +305,20 @@ static void stock_set_instance_gain(nmo_engine_t *engine, void *state, uint32_t 
     }
 }
 
+static void stock_set_source_tone(nmo_engine_t *engine, void *state, nmo_object_id_t id, float tone)
+{
+    (void)state;
+    eng_sound_t *sound = eng_sound(engine, id);
+    if (sound != NULL && sound->manager.interface != NULL) {
+        sound->equalization = tone;
+    }
+}
+
 static const eng_sound_manager_interface_t stock_sound_interface = {
     .base = {ENG_SOUND_MANAGER_GUID},
     .settings = stock_listener_settings, .update_listener = stock_update_listener,
     .set_listener = stock_set_listener, .set_instance_gain = stock_set_instance_gain,
+    .set_source_tone = stock_set_source_tone,
 };
 
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
@@ -354,6 +365,7 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
         .source_generation = sound->source_generation, .started_at = now,
         .length = sound->length, .gain = 1.0f,
         .pitch = sound->pitch, .pan = sound->pan, .priority = sound->priority,
+        .equalization = sound->equalization,
         .cone = {sound->cone[0], sound->cone[1], sound->cone[2]},
         .min_distance = sound->min_distance, .max_distance = sound->max_distance,
         .mute_after_max = sound->mute_after_max,
@@ -498,6 +510,7 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
         *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = sound->file,
                                       .start = sound->starts, .position = sound->position,
                                       .gain = eng_sound_gain(sound), .pitch = sound->pitch,
+                                      .equalization = sound->equalization,
                                       .pan = sound->pan, .loop = sound->loop, .paused = sound->paused};
         eng_voice_place(engine, sound, voice, global_gain);
     }
@@ -513,6 +526,7 @@ const nmo_engine_voice_t *nmo_engine_voices(nmo_engine_t *engine, size_t *out_co
             .key = UINT32_MAX - instance->key, .sound = instance->sound, .file = instance->file,
             .position = instance->position, .gain = instance->gain * global_gain,
             .pitch = instance->pitch, .pan = instance->pan, .priority = instance->priority,
+            .equalization = instance->equalization,
             .paused = engine->media.instances_paused,
             .type = place->background ? CK_WAVESOUND_BACKGROUND : CK_WAVESOUND_POINT,
             .cone = {instance->cone[0], instance->cone[1], instance->cone[2]},
