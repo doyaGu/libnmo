@@ -4,6 +4,7 @@
  */
 
 #include "edit_plan_internal.h"
+#include "../core/array_size.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -50,13 +51,13 @@ static nmo_status_t edit_plan_reserve(nmo_edit_plan_t *plan, size_t additional)
         return NMO_ERR_INVALID_ARGUMENT;
     }
     size_t needed;
-    if (!edit_array_count(plan->count, additional, sizeof(*plan->ops), &needed)) {
+    if (!nmo_array_checked_count(plan->count, additional, sizeof(*plan->ops), &needed)) {
         return NMO_ERR_NOMEM;
     }
     if (needed <= plan->capacity) {
         return NMO_OK;
     }
-    size_t new_capacity = edit_array_growth(plan->capacity, needed, sizeof(*plan->ops));
+    size_t new_capacity = nmo_array_growth_capacity(plan->capacity, needed, sizeof(*plan->ops));
     nmo_edit_op_t *new_ops =
         (nmo_edit_op_t *)realloc(plan->ops, new_capacity * sizeof(*new_ops));
     if (new_ops == NULL) {

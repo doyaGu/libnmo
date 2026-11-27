@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "../../src/core/array_size.h"
 
 #include "edit/nmo_edit_plan.h"
 #include "edit/nmo_behavior_edit.h"
@@ -4808,16 +4809,16 @@ TEST(edit_plan, array_sizing_checks_counts_and_growth_before_allocation)
     const size_t width = sizeof(nmo_edit_op_t);
     const size_t limit = SIZE_MAX / width;
     size_t total;
-    ASSERT_TRUE(edit_array_count(0, 0, width, &total));
+    ASSERT_TRUE(nmo_array_checked_count(0, 0, width, &total));
     ASSERT_EQ(0u, total);
-    ASSERT_TRUE(edit_array_count(limit - 1u, 1u, width, &total));
+    ASSERT_TRUE(nmo_array_checked_count(limit - 1u, 1u, width, &total));
     ASSERT_EQ(limit, total);
-    ASSERT_TRUE(!edit_array_count(limit, 1u, width, &total));
-    ASSERT_TRUE(!edit_array_count(SIZE_MAX, 1u, width, &total));
+    ASSERT_TRUE(!nmo_array_checked_count(limit, 1u, width, &total));
+    ASSERT_TRUE(!nmo_array_checked_count(SIZE_MAX, 1u, width, &total));
     ASSERT_EQ(limit, total);
-    ASSERT_EQ(8u, edit_array_growth(0u, 1u, width));
-    ASSERT_EQ(32u, edit_array_growth(8u, 17u, width));
-    ASSERT_EQ(limit, edit_array_growth(limit - 1u, limit, width));
+    ASSERT_EQ(8u, nmo_array_growth_capacity(0u, 1u, width));
+    ASSERT_EQ(32u, nmo_array_growth_capacity(8u, 17u, width));
+    ASSERT_EQ(limit, nmo_array_growth_capacity(limit - 1u, limit, width));
 }
 
 TEST(edit_plan, append_and_clone_preserve_plan_on_size_rejection)

@@ -6,6 +6,7 @@
  */
 
 #include "core/nmo_array.h"
+#include "array_size.h"
 #include "core/nmo_utils.h"
 #include "core/nmo_error.h"
 #include <string.h>
@@ -216,25 +217,21 @@ nmo_status_t nmo_array_ensure_space(nmo_array_t *array, size_t additional) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Invalid array argument");
     }
 
-    if (additional > 0 && array->count > SIZE_MAX - additional) {
+    if (additional == 0) {
+        NMO_RETURN_OK();
+    }
+    if (array->element_size == 0) {
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "Array has no element size");
+    }
+    size_t required;
+    if (!nmo_array_checked_count(array->count, additional, array->element_size, &required)) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR, "array size overflow");
     }
-
-    size_t required = array->count + additional;
     if (required <= array->capacity) {
-        NMO_RETURN_OK(); // Already have enough space
+        NMO_RETURN_OK();
     }
-
-    // Exponential growth: start with 4, then double
-    size_t new_capacity = array->capacity == 0 ? 4 : array->capacity;
-    while (new_capacity < required) {
-        if (new_capacity > SIZE_MAX / 2) {
-            new_capacity = required;
-            break;
-        }
-        new_capacity *= 2;
-    }
-
+    size_t new_capacity = nmo_array_growth_capacity(array->capacity ? array->capacity : 4u,
+                                                    required, array->element_size);
     return nmo_array_reserve(array, new_capacity);
 }
 

@@ -4,6 +4,7 @@
  */
 
 #include "edit_plan_internal.h"
+#include "../core/array_size.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,7 +60,7 @@ static bool prepare_report_append(report_append_t *part, void *(*allocate)(size_
         return true;
     }
     size_t total;
-    if (!edit_array_count(part->original_count, part->suffix_count, part->item_size, &total)) {
+    if (!nmo_array_checked_count(part->original_count, part->suffix_count, part->item_size, &total)) {
         return false;
     }
     size_t prefix_bytes = part->original_count * part->item_size;
@@ -170,7 +171,7 @@ static nmo_status_t edit_report_ensure_operation(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     size_t needed;
-    if (!edit_array_count(index, 1u, sizeof(*report->operations), &needed)) {
+    if (!nmo_array_checked_count(index, 1u, sizeof(*report->operations), &needed)) {
         return NMO_ERR_NOMEM;
     }
     if (needed <= report->operation_count) {
@@ -253,11 +254,11 @@ static nmo_status_t edit_report_add_impact(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     size_t needed;
-    if (!edit_array_count(*count, 1u, sizeof(**items), &needed)) {
+    if (!nmo_array_checked_count(*count, 1u, sizeof(**items), &needed)) {
         return NMO_ERR_NOMEM;
     }
     if (needed > *capacity) {
-        size_t next_capacity = edit_array_growth(*capacity, needed, sizeof(**items));
+        size_t next_capacity = nmo_array_growth_capacity(*capacity, needed, sizeof(**items));
         nmo_edit_object_impact_t *next =
             (nmo_edit_object_impact_t *)realloc(
                 *items, next_capacity * sizeof(*next));
@@ -725,7 +726,7 @@ nmo_status_t nmo_edit_report_add_operation_handle(
     NMO_RETURN_IF_ERROR(edit_report_ensure_operation(report, operation_index));
     nmo_edit_operation_result_t *op = &report->operations[operation_index];
     size_t needed;
-    if (!edit_array_count(op->handle_count, 1u, sizeof(*op->handles), &needed)) {
+    if (!nmo_array_checked_count(op->handle_count, 1u, sizeof(*op->handles), &needed)) {
         return NMO_ERR_NOMEM;
     }
     nmo_edit_operation_handle_t *next =
@@ -1221,11 +1222,11 @@ nmo_status_t nmo_edit_report_merge_semantic_risks(
             continue;
         }
         size_t needed;
-        if (!edit_array_count(report->semantic_risk_count, 1u, sizeof(*risks), &needed)) {
+        if (!nmo_array_checked_count(report->semantic_risk_count, 1u, sizeof(*risks), &needed)) {
             return NMO_ERR_NOMEM;
         }
         if (needed > report->semantic_risk_capacity) {
-            size_t new_capacity = edit_array_growth(report->semantic_risk_capacity, needed,
+            size_t new_capacity = nmo_array_growth_capacity(report->semantic_risk_capacity, needed,
                                                     sizeof(*risks));
             nmo_behavior_semantic_risk_t *next =
                 (nmo_behavior_semantic_risk_t *)realloc(
