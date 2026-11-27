@@ -37,6 +37,7 @@ struct nmo_view {
     nmo_render_t *render;
     uint64_t start;
     bool cursor_shown;
+    bool player_view_registered;
     view_audio_t *audio; /* NULL when there is no audio device */
     view_gamepads_t gamepads;
     bool gamepads_initialized;
@@ -486,6 +487,8 @@ nmo_status_t nmo_view_open_with(nmo_engine_t *engine, const char *title, int sca
         nmo_view_close(view);
         return status;
     }
+    nmo_engine_retain_player_view(engine);
+    view->player_view_registered = true;
     view->audio = view_audio_open();
     view->gamepads_initialized = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     if (view->gamepads_initialized) view_gamepads_refresh(&view->gamepads);
@@ -528,6 +531,7 @@ void nmo_view_close(nmo_view_t *view)
     if (view == NULL) {
         return;
     }
+    if (view->player_view_registered) nmo_engine_release_player_view(view->engine);
     nmo_render_destroy(view->render); /* with its context current, or its device there */
     view_audio_close(view->audio);
     if (view->gamepads_initialized) {

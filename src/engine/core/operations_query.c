@@ -997,7 +997,7 @@ static nmo_status_t op_get_view_width(nmo_engine_t *engine, eng_param_t *src1, e
 {
     (void)src1;
     (void)src2;
-    return write_u32(engine, out, (uint32_t)screen_mode(engine)->width);
+    return write_u32(engine, out, (uint32_t)eng_render_player_size(engine).width);
 }
 
 static nmo_status_t op_get_view_height(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
@@ -1005,7 +1005,7 @@ static nmo_status_t op_get_view_height(nmo_engine_t *engine, eng_param_t *src1, 
 {
     (void)src1;
     (void)src2;
-    return write_u32(engine, out, (uint32_t)screen_mode(engine)->height);
+    return write_u32(engine, out, (uint32_t)eng_render_player_size(engine).height);
 }
 
 /* CKRectGetViewRect: the whole render context */

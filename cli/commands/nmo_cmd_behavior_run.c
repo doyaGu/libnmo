@@ -2032,6 +2032,7 @@ static nmo_status_t run_window_open(nmo_engine_t *engine, const char *title, con
 #else
         status = nmo_render_create_soft(engine, &window->render);
 #endif
+        if (status == NMO_OK) nmo_engine_retain_player_view(engine);
         nmo_render_set_mipmaps(window->render, args->mipmaps);
     }
 #endif
@@ -2061,8 +2062,9 @@ static nmo_status_t run_window_open(nmo_engine_t *engine, const char *title, con
     return status;
 }
 
-static void run_window_close(run_window_t *window)
+static void run_window_close(run_window_t *window, nmo_engine_t *engine)
 {
+    (void)engine;
     if (window == NULL) {
         return;
     }
@@ -2070,6 +2072,7 @@ static void run_window_close(run_window_t *window)
     nmo_view_close(window->view);
 #endif
 #ifdef NMO_HAS_RENDER_SOFT
+    if (window->render) nmo_engine_release_player_view(engine);
     nmo_render_destroy(window->render);
 #endif
     free(window);
@@ -2411,7 +2414,7 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         nmo_cli_record_free(rec);
     }
     free(state.unknown);
-    run_window_close(window);
+    run_window_close(window, engine);
 #ifdef NMO_HAS_PHYSICS_IVP
     nmo_physics_ivp_detach(physics);
 #endif

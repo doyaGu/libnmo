@@ -337,6 +337,7 @@ static nmo_status_t player_open(player_t *player)
 
     if (args->headless) {
         status = nmo_render_create_soft(player->engine, &player->render);
+        if (status == NMO_OK) nmo_engine_retain_player_view(player->engine);
     } else {
 #ifdef NMO_HAS_VIEW
         bool soft = args->renderer == PLAYER_RENDERER_SOFT ||
@@ -391,6 +392,7 @@ static void player_close(player_t *player)
     nmo_view_close(player->view);
     player->view = NULL;
 #endif
+    if (player->render) nmo_engine_release_player_view(player->engine);
     nmo_render_destroy(player->render);
     player->render = NULL;
 #ifdef NMO_HAS_PHYSICS_IVP

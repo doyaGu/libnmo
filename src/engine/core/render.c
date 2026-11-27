@@ -403,6 +403,38 @@ bool nmo_engine_screen_mode_info(int32_t mode, int32_t *out_width, int32_t *out_
     return true;
 }
 
+nmo_status_t nmo_engine_set_player_render_size(nmo_engine_t *engine, int32_t width, int32_t height)
+{
+    if (!engine || width < 0 || height < 0 || (width == 0) != (height == 0)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    engine->render.player_size = (eng_render_size_t){width, height};
+    return NMO_OK;
+}
+
+void nmo_engine_retain_player_view(nmo_engine_t *engine)
+{
+    if (engine) ++engine->render.player_views;
+}
+
+void nmo_engine_release_player_view(nmo_engine_t *engine)
+{
+    if (engine && engine->render.player_views) --engine->render.player_views;
+}
+
+static eng_render_size_t eng_render_frame_size(const nmo_engine_t *engine)
+{
+    if (engine->render.player_size.width) return engine->render.player_size;
+    const eng_screen_mode_t *mode = &eng_screen_modes[engine->render.screen_mode];
+    return (eng_render_size_t){mode->width, mode->height};
+}
+
+eng_render_size_t eng_render_player_size(const nmo_engine_t *engine)
+{
+    if (engine->render.player_views) return eng_render_frame_size(engine);
+    return engine->render.player_size;
+}
+
 int32_t nmo_engine_screen_mode(const nmo_engine_t *engine)
 {
     return engine != NULL ? engine->render.screen_mode : 0;
@@ -2026,8 +2058,8 @@ static nmo_rect_t eng_2d_homogeneous_relative(nmo_engine_t *engine, nmo_object_i
     if (at >= 0) {
         return engine->render.entities_2d.data[at].rect;
     }
-    const eng_screen_mode_t *mode = &eng_screen_modes[engine->render.screen_mode];
-    nmo_rect_t rect = {0.0f, 0.0f, (float)mode->width, (float)mode->height};
+    const eng_render_size_t size = eng_render_frame_size(engine);
+    nmo_rect_t rect = {0.0f, 0.0f, (float)size.width, (float)size.height};
     return rect;
 }
 
@@ -3759,18 +3791,18 @@ nmo_status_t eng_render_scene_pass(nmo_engine_t *engine, nmo_object_id_t texture
 static void eng_render_camera_ratio(nmo_engine_t *engine)
 {
     eng_render_t *render = &engine->render;
-    const eng_screen_mode_t *mode = &eng_screen_modes[render->screen_mode];
+    const eng_render_size_t size = eng_render_frame_size(engine);
     const nmo_camera_state_t *camera = render->camera != 0
         ? (const nmo_camera_state_t *)eng_typed_state(engine, render->camera, CKPGUID_CAMERA) : NULL;
     /* a camera without its ratio (made, not loaded) has CKCamera's 4:3 */
     int32_t aw = camera != NULL && camera->aspect_width > 0 ? camera->aspect_width : 4;
     int32_t ah = camera != NULL && camera->aspect_height > 0 ? camera->aspect_height : 3;
-    int32_t right = mode->width > 0 ? mode->width : 1, bottom = mode->height > 0 ? mode->height : 1;
+    int32_t right = size.width > 0 ? size.width : 1, bottom = size.height > 0 ? size.height : 1;
     int32_t w = right, h = bottom;
     if ((double)right / (double)bottom >= (double)aw / (double)ah) {
-        w = aw * bottom / ah;
+        w = (int32_t)((int64_t)aw * bottom / ah);
     } else {
-        h = ah * right / aw;
+        h = (int32_t)((int64_t)ah * right / aw);
     }
     render->viewport[0] = (int32_t)((double)(right - w) * 0.5);
     render->viewport[1] = (int32_t)((double)(bottom - h) * 0.5);
@@ -3790,10 +3822,10 @@ void eng_render_viewport(nmo_engine_t *engine, int32_t out[4])
         memcpy(out, render->viewport, sizeof(render->viewport));
         return;
     }
-    const eng_screen_mode_t *mode = &eng_screen_modes[render->screen_mode];
+    const eng_render_size_t size = eng_render_frame_size(engine);
     out[0] = out[1] = 0;
-    out[2] = mode->width;
-    out[3] = mode->height;
+    out[2] = size.width;
+    out[3] = size.height;
 }
 
 void eng_render_set_view_rect(nmo_engine_t *engine, const nmo_rect_t *rect)
@@ -3906,12 +3938,12 @@ nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_frame_t *o
     /* The 2D entities of every file loaded so far */
     eng_load_2d_entities(engine);
     memset(out, 0, sizeof(*out));
-    const eng_screen_mode_t *mode = &eng_screen_modes[render->screen_mode];
-    out->width = mode->width;
-    out->height = mode->height;
+    const eng_render_size_t size = eng_render_frame_size(engine);
+    out->width = size.width;
+    out->height = size.height;
 
     eng_prepare_cameras(engine);
-    eng_render_args_t args = {out->view, (float)mode->width, (float)mode->height, 0, false};
+    eng_render_args_t args = {out->view, (float)size.width, (float)size.height, 0, false};
     eng_managers_render(engine, ENG_RENDER_PREPARE, &args);
     eng_frame_camera(engine, render->camera, out);
     out->background_color = render->background_color;

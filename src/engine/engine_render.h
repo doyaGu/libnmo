@@ -71,6 +71,10 @@ typedef struct eng_screen_mode {
 #define ENG_SCREEN_MODE_COUNT 6
 extern const eng_screen_mode_t eng_screen_modes[ENG_SCREEN_MODE_COUNT];
 
+typedef struct eng_render_size {
+    int32_t width, height;
+} eng_render_size_t;
+
 typedef struct eng_camera_target {
     nmo_object_id_t id, target;
 } eng_camera_target_t;
@@ -205,6 +209,8 @@ typedef struct eng_effect_port {
 typedef struct eng_render {
     ENG_VEC(eng_effect_port_t) custom_effect_ports;
     int32_t screen_mode;      /* the render context's mode, of the engine's driver's list */
+    eng_render_size_t player_size; /* explicitly supplied by a host */
+    size_t player_views;          /* open SDL player views using the logical frame */
     /* The eye's world matrix of the scene being drawn, for render callbacks that turn things to it;
        NULL outside eng_draw_scene */
     const float *scene_view;
@@ -297,6 +303,8 @@ const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, in
 eng_render_t *eng_render_settings(nmo_engine_t *engine);
 /* The attached camera's world matrix, or the render context's default eye. */
 void eng_render_viewpoint(nmo_engine_t *engine, struct eng_matrix *out);
+eng_render_size_t eng_render_player_size(const nmo_engine_t *engine);
+
 /* CKRenderContext::GetViewRect: the viewport now (left, top, width, height) */
 void eng_render_viewport(nmo_engine_t *engine, int32_t out[4]);
 /* CKRenderContext::SetViewRect: the viewport from now on (its corners truncated to pixels) */

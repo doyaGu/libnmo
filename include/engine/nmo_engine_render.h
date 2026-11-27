@@ -298,6 +298,15 @@ NMO_API int32_t nmo_engine_screen_mode_count(void);
 /** Mode `mode`'s width, height and bits per pixel (each optional); false past the list. */
 NMO_API bool nmo_engine_screen_mode_info(int32_t mode, int32_t *out_width, int32_t *out_height,
                                          int32_t *out_bpp);
+/** Retain a player view whose logical frame follows the selected screen mode.
+ * Pair each successful view creation with a release when the view closes. */
+NMO_API void nmo_engine_retain_player_view(nmo_engine_t *engine);
+NMO_API void nmo_engine_release_player_view(nmo_engine_t *engine);
+/** Set the logical player render context supplied by an embedding host, in pixels.
+ * Pass (0, 0) to release it. A retained player view then uses the selected
+ * screen mode. With no retained view, Get Width and Get Height return zero. */
+NMO_API nmo_status_t nmo_engine_set_player_render_size(nmo_engine_t *engine, int32_t width, int32_t height);
+
 /** The render context's mode now (0, 640 x 480, until changed). */
 NMO_API int32_t nmo_engine_screen_mode(const nmo_engine_t *engine);
 /** Change the render context's mode; NMO_ERR_INVALID_ARGUMENT for one past the list. */
