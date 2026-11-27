@@ -44,18 +44,19 @@ nmo_status_t edit_plan_probe_analysis_copy(
     return NMO_OK;
 }
 
-static nmo_status_t edit_plan_reserve(nmo_edit_plan_t *plan, size_t needed)
+static nmo_status_t edit_plan_reserve(nmo_edit_plan_t *plan, size_t additional)
 {
     if (plan == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    size_t needed;
+    if (!edit_array_count(plan->count, additional, sizeof(*plan->ops), &needed)) {
+        return NMO_ERR_NOMEM;
+    }
     if (needed <= plan->capacity) {
         return NMO_OK;
     }
-    size_t new_capacity = plan->capacity == 0 ? 8u : plan->capacity * 2u;
-    while (new_capacity < needed) {
-        new_capacity *= 2u;
-    }
+    size_t new_capacity = edit_array_growth(plan->capacity, needed, sizeof(*plan->ops));
     nmo_edit_op_t *new_ops =
         (nmo_edit_op_t *)realloc(plan->ops, new_capacity * sizeof(*new_ops));
     if (new_ops == NULL) {
@@ -88,7 +89,7 @@ static nmo_status_t edit_plan_append_op(
         (!allow_zero_primary && primary_id == 0)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    NMO_RETURN_IF_ERROR(edit_plan_reserve(plan, plan->count + 1u));
+    NMO_RETURN_IF_ERROR(edit_plan_reserve(plan, 1u));
     nmo_edit_op_t *op = &plan->ops[plan->count];
     memset(op, 0, sizeof(*op));
     op->kind = kind;

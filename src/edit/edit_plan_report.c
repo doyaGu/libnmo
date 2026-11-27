@@ -58,13 +58,13 @@ static bool prepare_report_append(report_append_t *part, void *(*allocate)(size_
     if (part->suffix_count == 0u) {
         return true;
     }
-    size_t limit = SIZE_MAX / part->item_size;
-    if (part->original_count > limit || part->suffix_count > limit - part->original_count) {
+    size_t total;
+    if (!edit_array_count(part->original_count, part->suffix_count, part->item_size, &total)) {
         return false;
     }
     size_t prefix_bytes = part->original_count * part->item_size;
     size_t suffix_bytes = part->suffix_count * part->item_size;
-    part->joined = allocate(prefix_bytes + suffix_bytes);
+    part->joined = allocate(total * part->item_size);
     if (part->joined == NULL) {
         return false;
     }
@@ -162,12 +162,16 @@ nmo_status_t nmo_edit_report_set_output_path(
     return NMO_OK;
 }
 
-static nmo_status_t edit_report_ensure_operations(
+static nmo_status_t edit_report_ensure_operation(
     nmo_edit_report_t *report,
-    size_t needed)
+    size_t index)
 {
     if (report == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
+    }
+    size_t needed;
+    if (!edit_array_count(index, 1u, sizeof(*report->operations), &needed)) {
+        return NMO_ERR_NOMEM;
     }
     if (needed <= report->operation_count) {
         return NMO_OK;
@@ -248,8 +252,12 @@ static nmo_status_t edit_report_add_impact(
     if (items == NULL || count == NULL || capacity == NULL || id == 0) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (*count == *capacity) {
-        size_t next_capacity = *capacity == 0u ? 8u : *capacity * 2u;
+    size_t needed;
+    if (!edit_array_count(*count, 1u, sizeof(**items), &needed)) {
+        return NMO_ERR_NOMEM;
+    }
+    if (needed > *capacity) {
+        size_t next_capacity = edit_array_growth(*capacity, needed, sizeof(**items));
         nmo_edit_object_impact_t *next =
             (nmo_edit_object_impact_t *)realloc(
                 *items, next_capacity * sizeof(*next));
@@ -714,13 +722,16 @@ nmo_status_t nmo_edit_report_add_operation_handle(
     if (report == NULL || id == 0) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    NMO_RETURN_IF_ERROR(edit_report_ensure_operations(
-        report, operation_index + 1u));
+    NMO_RETURN_IF_ERROR(edit_report_ensure_operation(report, operation_index));
     nmo_edit_operation_result_t *op = &report->operations[operation_index];
+    size_t needed;
+    if (!edit_array_count(op->handle_count, 1u, sizeof(*op->handles), &needed)) {
+        return NMO_ERR_NOMEM;
+    }
     nmo_edit_operation_handle_t *next =
         (nmo_edit_operation_handle_t *)realloc(
             op->handles,
-            (op->handle_count + 1u) * sizeof(*next));
+            needed * sizeof(*next));
     if (next == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -743,8 +754,7 @@ nmo_status_t edit_report_set_operation_diagnostic(
     if (report == NULL || (code == NULL && message == NULL)) {
         return NMO_OK;
     }
-    NMO_RETURN_IF_ERROR(edit_report_ensure_operations(
-        report, operation_index + 1u));
+    NMO_RETURN_IF_ERROR(edit_report_ensure_operation(report, operation_index));
     nmo_edit_operation_result_t *op = &report->operations[operation_index];
     char *code_copy = edit_plan_strdup(code);
     if (code && !code_copy) {
@@ -1210,11 +1220,13 @@ nmo_status_t nmo_edit_report_merge_semantic_risks(
         if (exists) {
             continue;
         }
-        if (report->semantic_risk_count + 1u >
-            report->semantic_risk_capacity) {
-            size_t new_capacity = report->semantic_risk_capacity == 0u
-                ? 8u
-                : report->semantic_risk_capacity * 2u;
+        size_t needed;
+        if (!edit_array_count(report->semantic_risk_count, 1u, sizeof(*risks), &needed)) {
+            return NMO_ERR_NOMEM;
+        }
+        if (needed > report->semantic_risk_capacity) {
+            size_t new_capacity = edit_array_growth(report->semantic_risk_capacity, needed,
+                                                    sizeof(*risks));
             nmo_behavior_semantic_risk_t *next =
                 (nmo_behavior_semantic_risk_t *)realloc(
                     report->semantic_risks,

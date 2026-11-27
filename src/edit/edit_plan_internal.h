@@ -34,6 +34,29 @@ struct nmo_edit_plan {
     nmo_probe_selector_result_t probe_selector_analysis;
 };
 
+/* Counts are in elements. Callers pass sizeof(element) for item_size. */
+static inline bool edit_array_count(size_t count, size_t additional, size_t item_size,
+                                    size_t *total)
+{
+    size_t limit = SIZE_MAX / item_size;
+    if (count > limit || additional > limit - count) {
+        return false;
+    }
+    *total = count + additional;
+    return true;
+}
+
+/* needed has passed edit_array_count. Keep ordinary growth geometric. */
+static inline size_t edit_array_growth(size_t capacity, size_t needed, size_t item_size)
+{
+    size_t limit = SIZE_MAX / item_size;
+    size_t next = capacity == 0u ? 8u : capacity;
+    while (next < needed && next <= limit / 2u) {
+        next *= 2u;
+    }
+    return next < needed || next > limit ? needed : next;
+}
+
 typedef struct edit_plan_manager_snapshot {
     bool has_message_manager;
     const char **message_names;
