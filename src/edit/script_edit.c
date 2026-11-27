@@ -19,17 +19,17 @@
 static void script_edit_tx_destroy(nmo_script_edit_tx_t *tx)
 {
     if (tx) {
+        nmo_array_dispose(&tx->deferred_destroy_ids);
+        nmo_array_dispose(&tx->created_object_ids);
+        nmo_array_dispose(&tx->changed_object_ids);
+        nmo_array_dispose(&tx->removed_io_refs);
         if (tx->workspace) {
             nmo_workspace_destroy(tx->workspace);
         }
         if (tx->document) {
             nmo_document_destroy(tx->document);
         }
-        free(tx->deferred_destroy_ids);
-        free(tx->created_object_ids);
-        free(tx->changed_object_ids);
         free(tx->baseline_broken_refs);
-        free(tx->removed_io_refs);
     }
     free(tx);
 }
@@ -193,34 +193,15 @@ nmo_status_t script_edit_note_changed_id(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t object_id)
 {
-    nmo_object_id_t *next_ids = NULL;
-    size_t next_capacity = 0u;
-
     if (!tx || object_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    for (size_t i = 0; i < tx->changed_object_id_count; ++i) {
-        if (tx->changed_object_ids[i] == object_id) {
-            return NMO_OK;
-        }
+    if (nmo_array_contains(&tx->changed_object_ids, &object_id)) {
+        return NMO_OK;
     }
-    if (tx->changed_object_id_count == tx->changed_object_id_capacity) {
-        next_capacity = tx->changed_object_id_capacity == 0u
-                            ? 8u
-                            : tx->changed_object_id_capacity * 2u;
-        next_ids = (nmo_object_id_t *)realloc(
-            tx->changed_object_ids,
-            next_capacity * sizeof(*next_ids));
-        if (!next_ids) {
-            return NMO_ERR_NOMEM;
-        }
-        tx->changed_object_ids = next_ids;
-        tx->changed_object_id_capacity = next_capacity;
-    }
-
-    tx->changed_object_ids[tx->changed_object_id_count++] = object_id;
-    tx->report.changed_object_ids = tx->changed_object_ids;
-    tx->report.changed_object_id_count = tx->changed_object_id_count;
+    NMO_RETURN_IF_ERROR(nmo_array_append(&tx->changed_object_ids, &object_id));
+    tx->report.changed_object_ids = tx->changed_object_ids.data;
+    tx->report.changed_object_id_count = tx->changed_object_ids.count;
     return NMO_OK;
 }
 
@@ -228,30 +209,13 @@ nmo_status_t script_edit_note_created_id(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t object_id)
 {
-    nmo_object_id_t *next_ids = NULL;
-    size_t next_capacity = 0u;
-
     if (!tx || object_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    if (tx->created_object_id_count == tx->created_object_id_capacity) {
-        next_capacity = tx->created_object_id_capacity == 0u
-                            ? 8u
-                            : tx->created_object_id_capacity * 2u;
-        next_ids = (nmo_object_id_t *)realloc(
-            tx->created_object_ids,
-            next_capacity * sizeof(*next_ids));
-        if (!next_ids) {
-            return NMO_ERR_NOMEM;
-        }
-        tx->created_object_ids = next_ids;
-        tx->created_object_id_capacity = next_capacity;
-    }
-
-    tx->created_object_ids[tx->created_object_id_count++] = object_id;
-    tx->report.created_objects = tx->created_object_id_count;
-    tx->report.created_object_ids = tx->created_object_ids;
-    tx->report.created_object_id_count = tx->created_object_id_count;
+    NMO_RETURN_IF_ERROR(nmo_array_append(&tx->created_object_ids, &object_id));
+    tx->report.created_objects = tx->created_object_ids.count;
+    tx->report.created_object_ids = tx->created_object_ids.data;
+    tx->report.created_object_id_count = tx->created_object_ids.count;
     return NMO_OK;
 }
 
@@ -270,29 +234,10 @@ nmo_status_t script_edit_append_deferred_destroy(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    for (size_t i = 0; i < tx->deferred_destroy_count; ++i) {
-        if (tx->deferred_destroy_ids[i] == object_id) {
-            return NMO_OK;
-        }
+    if (script_edit_is_pending_destroy(tx, object_id)) {
+        return NMO_OK;
     }
-
-    if (tx->deferred_destroy_count == tx->deferred_destroy_capacity) {
-        size_t next_capacity =
-            tx->deferred_destroy_capacity == 0u
-                ? 8u
-                : tx->deferred_destroy_capacity * 2u;
-        nmo_object_id_t *next_ids =
-            (nmo_object_id_t *)realloc(
-                tx->deferred_destroy_ids,
-                next_capacity * sizeof(*next_ids));
-        if (!next_ids) {
-            return NMO_ERR_NOMEM;
-        }
-        tx->deferred_destroy_ids = next_ids;
-        tx->deferred_destroy_capacity = next_capacity;
-    }
-
-    tx->deferred_destroy_ids[tx->deferred_destroy_count++] = object_id;
+    NMO_RETURN_IF_ERROR(nmo_array_append(&tx->deferred_destroy_ids, &object_id));
     script_edit_note_delete(tx);
     return NMO_OK;
 }
@@ -303,35 +248,17 @@ nmo_status_t script_edit_append_removed_io_ref(
     nmo_port_kind_t kind,
     size_t removed_index)
 {
-    script_edit_removed_io_ref_t *next_refs = NULL;
-    size_t next_capacity = 0u;
-
     if (!tx || owner_behavior_id == 0u ||
         (kind != NMO_PORT_IO_IN && kind != NMO_PORT_IO_OUT)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (tx->removed_io_ref_count == tx->removed_io_ref_capacity) {
-        next_capacity = tx->removed_io_ref_capacity == 0u
-                            ? 4u
-                            : tx->removed_io_ref_capacity * 2u;
-        next_refs = (script_edit_removed_io_ref_t *)realloc(
-            tx->removed_io_refs,
-            next_capacity * sizeof(*next_refs));
-        if (!next_refs) {
-            return NMO_ERR_NOMEM;
-        }
-        tx->removed_io_refs = next_refs;
-        tx->removed_io_ref_capacity = next_capacity;
-    }
-
-    tx->removed_io_refs[tx->removed_io_ref_count++] =
-        (script_edit_removed_io_ref_t){
-            .owner_behavior_id = owner_behavior_id,
-            .kind = kind,
-            .removed_index = removed_index,
-        };
-    return NMO_OK;
+    const script_edit_removed_io_ref_t ref = {
+        .owner_behavior_id = owner_behavior_id,
+        .kind = kind,
+        .removed_index = removed_index,
+    };
+    return nmo_array_append(&tx->removed_io_refs, &ref);
 }
 
 void *script_edit_get_object_state(
@@ -692,12 +619,7 @@ bool script_edit_is_pending_destroy(
         return false;
     }
 
-    for (size_t i = 0; i < tx->deferred_destroy_count; ++i) {
-        if (tx->deferred_destroy_ids[i] == object_id) {
-            return true;
-        }
-    }
-    return false;
+    return nmo_array_contains(&tx->deferred_destroy_ids, &object_id);
 }
 
 bool script_edit_behavior_is_direct_graph_member(
@@ -1091,6 +1013,12 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
     }
 
     tx->ctx = ctx;
+    const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
+    nmo_array_init(&tx->deferred_destroy_ids, sizeof(nmo_object_id_t), 0, allocator);
+    nmo_array_init(&tx->created_object_ids, sizeof(nmo_object_id_t), 0, allocator);
+    nmo_array_init(&tx->changed_object_ids, sizeof(nmo_object_id_t), 0, allocator);
+    nmo_array_init(&tx->removed_io_refs, sizeof(script_edit_removed_io_ref_t), 0, allocator);
+
     seed_session = nmo_workspace_internal_session(workspace);
     if (!seed_session) {
         script_edit_tx_destroy(tx);
@@ -1339,11 +1267,11 @@ NMO_API nmo_status_t nmo_script_edit_commit(nmo_script_edit_tx_t *tx)
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (tx->deferred_destroy_count > 0u) {
+    if (tx->deferred_destroy_ids.count > 0u) {
         rc = nmo_workspace_edit_defer_destroy_objects(
             tx->edit,
-            tx->deferred_destroy_ids,
-            tx->deferred_destroy_count,
+            tx->deferred_destroy_ids.data,
+            tx->deferred_destroy_ids.count,
             NMO_RUNTIME_REQUEST_STRICT |
                 NMO_RUNTIME_REQUEST_SAFE_DETACH);
         if (rc != NMO_OK) {

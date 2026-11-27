@@ -7,6 +7,7 @@
 #define NMO_SCRIPT_EDIT_INTERNAL_H
 
 #include "edit/nmo_script_edit.h"
+#include "core/nmo_array.h"
 
 #include "behavior/nmo_behavior_analyze.h"
 #include "../runtime/runtime_internal.h"
@@ -31,21 +32,13 @@ struct nmo_script_edit_tx {
     nmo_workspace_edit_t *edit;
     nmo_script_edit_report_t report;
     uint32_t workspace_edit_flags;
-    nmo_object_id_t *deferred_destroy_ids;
-    size_t deferred_destroy_count;
-    size_t deferred_destroy_capacity;
-    nmo_object_id_t *created_object_ids;
-    size_t created_object_id_count;
-    size_t created_object_id_capacity;
-    nmo_object_id_t *changed_object_ids;
-    size_t changed_object_id_count;
-    size_t changed_object_id_capacity;
+    nmo_array_t deferred_destroy_ids;
+    nmo_array_t created_object_ids;
+    nmo_array_t changed_object_ids;
     nmo_ref_edge_t *baseline_broken_refs;
     size_t baseline_broken_ref_count;
     nmo_session_behavior_interface_diagnostics_t baseline_interface_diag;
-    script_edit_removed_io_ref_t *removed_io_refs;
-    size_t removed_io_ref_count;
-    size_t removed_io_ref_capacity;
+    nmo_array_t removed_io_refs;
     bool finished;
 };
 

@@ -603,8 +603,8 @@ static bool script_edit_apply_removed_io_refs_to_behavior(
         return false;
     }
 
-    for (size_t i = 0; i < tx->removed_io_ref_count; ++i) {
-        const script_edit_removed_io_ref_t *ref = &tx->removed_io_refs[i];
+    for (size_t i = 0; i < tx->removed_io_refs.count; ++i) {
+        const script_edit_removed_io_ref_t *ref = nmo_array_get(&tx->removed_io_refs, i);
         nmo_interface_body_t *body = NULL;
 
         if (idata->script.behavior_id == ref->owner_behavior_id ||
