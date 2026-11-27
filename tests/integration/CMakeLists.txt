@@ -91,6 +91,29 @@ if(TARGET nmo_engine)
                           nmo_bb_terratools nmo_engine nmo_edit)
 endif()
 
+# Observe copies in param.c before the next destination is published. The
+# static link lets the probe supply its instrumented copy of this one object.
+if(TARGET nmo_engine AND TARGET nmo_bb_virtools AND Python3_Interpreter_FOUND AND
+   NOT NMO_BUILD_SHARED AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(behavior_kernel_libnmo_probe
+        "${PROJECT_SOURCE_DIR}/tools/probes/behavior_kernel_libnmo_probe.c"
+        "${PROJECT_SOURCE_DIR}/src/engine/core/param.c")
+    target_compile_definitions(behavior_kernel_libnmo_probe PRIVATE NMO_KERNEL_PROBE_COPIES)
+    target_include_directories(behavior_kernel_libnmo_probe PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(behavior_kernel_libnmo_probe PRIVATE nmo_bb_virtools nmo_engine)
+    if(NMO_ENABLE_X87_EMULATION)
+        set(scalar_arithmetic emulated)
+    else()
+        set(scalar_arithmetic native)
+    endif()
+    foreach(group IN ITEMS division mixed random sampling subtraction unary)
+        add_test(NAME test_scalar_reads_${group}
+            COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/test_scalar_reads.py"
+                    --probe "$<TARGET_FILE:behavior_kernel_libnmo_probe>"
+                    --arithmetic ${scalar_arithmetic} --group ${group})
+    endforeach()
+endif()
+
 # CLI tests
 if(TARGET nmo_cli)
     # Paths beyond ASCII. On Windows the test runs with the UTF-8 code page as

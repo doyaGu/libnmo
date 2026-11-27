@@ -11,10 +11,11 @@
 #include <stdio.h>
 #include <string.h>
 
-static eng_param_t *words[BINARY_WORDS];
+static eng_param_t *words[MIXED_MINMAX_WORDS];
 static int word_count;
 static unsigned visit_no;
 static int bad_copy;
+static float *clock_ms;
 static enum kernel_fixture current_fixture;
 
 void nmo_kernel_probe_active_copy(void)
@@ -24,10 +25,11 @@ void nmo_kernel_probe_active_copy(void)
 
 static void snapshot(void)
 {
-    uint32_t values[BINARY_WORDS];
+    uint32_t values[MIXED_MINMAX_WORDS + 1];
     for (int i = 0; i < word_count; ++i)
-        memcpy(&values[i], words[i]->data, sizeof(values[i]));
-    k_print_words(values, word_count);
+        memcpy(&values[i], words[i]->data + 4 * k_sample_lane(), sizeof(values[i]));
+    if (clock_ms) memcpy(&values[word_count], clock_ms, 4);
+    k_print_words(values, word_count + (clock_ms != NULL));
 }
 
 void nmo_kernel_probe_copy(nmo_engine_t *engine, const eng_param_t *source, const eng_param_t *dest,
@@ -45,6 +47,7 @@ void nmo_kernel_probe_copy(nmo_engine_t *engine, const eng_param_t *source, cons
     }
     while (src < word_count && words[src] != source) ++src;
     if (src == word_count || dst == word_count) { bad_copy = 1; return; }
+    if (clock_ms && k_change_clock(src, dst)) *clock_ms = K_FEEDBACK_DELTA_MS;
     if (status == NMO_OK) printf("C %u %d %d", visit_no, src, dst);
     else if (status == NMO_ERR_NOT_SUPPORTED) printf("F %u %d %d incompatible", visit_no, src, dst);
     else { bad_copy = 1; return; }
@@ -165,31 +168,50 @@ static int fallback_calls(nmo_engine_block_t *root, int count, char **masks)
     return bad_copy;
 }
 
-static int binary_bool_calls(nmo_engine_t *engine, int count, char **actions)
+static int binary_calls(nmo_engine_t *engine, int count, char **actions)
 {
-    word_count = BINARY_WORDS;
-    for (int i = 0; i < BINARY_WORDS; ++i) {
-        nmo_object_id_t id = nmo_engine_object_named(engine, binary_names[i],
+    if (k_per_second()) {
+        clock_ms = &engine->delta;
+        *clock_ms = K_INITIAL_DELTA_MS;
+    }
+    const int first_result = k_first_result(current_fixture);
+    word_count = k_binary_words(current_fixture);
+    for (int i = 0; i < word_count; ++i) {
+        nmo_object_id_t id = nmo_engine_object_named(engine, k_binary_name(current_fixture, i),
             i < 4 ? NMO_CID_PARAMETERLOCAL : NMO_CID_PARAMETEROUT);
         int32_t idx = eng_map_get(&engine->param_map, id);
         if (!id || idx < 0) return 1;
         words[i] = &engine->params.data[idx];
-        if (!words[i]->data || words[i]->size != 4) return 1;
+        if (!words[i]->data || words[i]->size != (size_t)k_sample_size()) return 1;
     }
-    for (int variant = 0; variant < 3; ++variant) {
-        eng_param_t *out = words[BINARY_BOTH + variant];
+    for (int variant = 0; variant < word_count - first_result; ++variant) {
+        eng_param_t *out = words[first_result + variant];
         if (out->operation < 0) return 1;
         eng_operation_t *op = &engine->operations.data[out->operation];
+        const int l = k_binary_source(current_fixture, variant, 0), r = k_unary_tag() ? -1 : k_binary_source(current_fixture, variant, 1);
         if (op->in1 < 0 || op->in2 < 0 ||
-            eng_param_real_source(engine, &engine->params.data[op->in1]) != (variant == 1 ? NULL : words[BINARY_LEFT_NOT]) ||
-            eng_param_real_source(engine, &engine->params.data[op->in2]) != (variant == 2 ? NULL : words[BINARY_LEFT_NOT + 1])) return 1;
-        memcpy(out->data, &binary_initial[BINARY_BOTH + variant], 4);
+            eng_param_real_source(engine, &engine->params.data[op->in1]) != (l < 0 ? NULL : words[l]) ||
+            eng_param_real_source(engine, &engine->params.data[op->in2]) != (r < 0 ? NULL : words[r])) return 1;
+        const uint32_t initial = k_result_seed(current_fixture, first_result + variant);
+        k_write_sample(out->data, initial);
     }
     printf("I"); snapshot();
+    unsigned pair = 0;
     for (int j = 0; j < count; ++j) {
-        if (strlen(actions[j]) != 1 || actions[j][0] < '0' || actions[j][0] > '2') return 2;
-        eng_param_t *out = words[BINARY_BOTH + actions[j][0] - '0'];
         visit_no = (unsigned)j + 1;
+        int action = k_parse_action(actions[j], k_pair_action(current_fixture) == 16 ? 16 : 9);
+        if (action < 0) return 2;
+        if (k_has_pair_stimulus(current_fixture) && action == k_pair_action(current_fixture)) {
+            const uint32_t *bits = k_float_pair(current_fixture, pair++);
+            if (!bits) return 2;
+            for (int side = 0; side < 2; ++side)
+                k_write_sample(words[4 + side]->data, bits[side]);
+            if (clock_ms) memcpy(clock_ms, &bits[1], 4);
+            printf("S %u", visit_no); snapshot();
+            continue;
+        }
+        if (action >= word_count - first_result) return 2;
+        eng_param_t *out = words[first_result + action];
         nmo_status_t rc = eng_operation_run(engine, &engine->operations.data[out->operation]);
         printf("D %u %d", visit_no, (int)rc); snapshot();
     }
@@ -205,7 +227,7 @@ static int visits(nmo_engine_t *engine, int count, char **masks)
     if (!id || node < 0)
         return 1;
     nmo_engine_block_t root = {.engine = engine, .node = node};
-    if (k_is_binary_bool(current_fixture)) return binary_bool_calls(engine, count, masks);
+    if (k_is_binary_fixture(current_fixture)) return binary_calls(engine, count, masks);
     if (k_is_fallback(current_fixture)) return fallback_calls(&root, count, masks);
     int inputs_count = identity ? 1 : parameters ? 3 : 2;
     int outputs_count = identity ? 1 : parameters ? 6 : 2;
