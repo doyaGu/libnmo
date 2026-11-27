@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "date": "2026-11-27",
-  "libnmo_commit": "c36514f8da8d11275c5d36b3109be529b38355d2",
+  "libnmo_commit": "15d0320c818f183e289d0d8427485a920fe51145",
   "nemo2_commit": "90c8aad941603517ce7da47f975a742b98e9c743",
-  "historical_inventory": "docs/behavior-audit/ledger-index.json",
+  "historical_inventory": "virtools-behavior-model/archive/libnmo-behavior-audit/docs/behavior-audit/ledger-index.json",
   "default_status": "needs_recheck",
   "status_meanings": {
     "verified_fixed": "原条目具体验收范围已核准。其他组合另行保留。",
@@ -13,14 +13,30 @@
     "needs_recheck": "保留原编号和历史证据，尚未取得当前逐项证据。"
   },
   "summary": {
-    "verified_fixed": 71,
-    "partially_fixed": 64,
-    "confirmed_open": 34,
+    "verified_fixed": 110,
+    "partially_fixed": 68,
+    "needs_recheck": 384,
+    "confirmed_open": 23,
     "device_deferred": 5,
-    "needs_recheck": 416,
     "total": 590,
-    "not_closed": 519,
-    "confirmed_remaining_including_partial": 41
+    "not_closed": 480,
+    "confirmed_remaining_including_partial": 30,
+    "status_counts_basis": "合并本轮结果和历史已验收范围。source_evidence_changes 列出沿用证据中已变化的源码，变化未自动视为复验。",
+    "original_confirmed_closed": 30,
+    "original_pending_with_current_semantic_evidence": 32,
+    "original_confirmed_still_open": [
+      "AUD-D02",
+      "AUD-D04",
+      "CORE-D06",
+      "DATA-D09",
+      "DATA-D13",
+      "LIFE-D05",
+      "MSG-D15",
+      "OBJ-D11",
+      "OBJ-D17",
+      "TT-D17",
+      "TT-D20"
+    ]
   },
   "families": {
     "CORE": {
@@ -28,14 +44,15 @@
       "partially_fixed": 3
     },
     "PAR": {
-      "verified_fixed": 14,
-      "partially_fixed": 8,
-      "needs_recheck": 38
+      "verified_fixed": 15,
+      "partially_fixed": 9,
+      "needs_recheck": 33,
+      "confirmed_open": 3
     },
     "MSG": {
-      "needs_recheck": 12,
-      "verified_fixed": 1,
-      "confirmed_open": 3,
+      "confirmed_open": 5,
+      "verified_fixed": 5,
+      "needs_recheck": 6,
       "partially_fixed": 1
     },
     "LIFE": {
@@ -44,21 +61,22 @@
       "needs_recheck": 5
     },
     "OBJ": {
-      "verified_fixed": 12,
+      "verified_fixed": 13,
       "partially_fixed": 6,
-      "needs_recheck": 6
+      "needs_recheck": 5
     },
     "BB": {
       "needs_recheck": 56
     },
     "PLUG": {
-      "needs_recheck": 86,
-      "partially_fixed": 5
+      "needs_recheck": 84,
+      "partially_fixed": 5,
+      "confirmed_open": 2
     },
     "MATH": {
       "partially_fixed": 10,
-      "needs_recheck": 11,
-      "verified_fixed": 1
+      "needs_recheck": 10,
+      "verified_fixed": 2
     },
     "COL": {
       "needs_recheck": 15,
@@ -72,8 +90,7 @@
     },
     "AUD": {
       "verified_fixed": 2,
-      "partially_fixed": 2,
-      "confirmed_open": 1,
+      "partially_fixed": 3,
       "needs_recheck": 12,
       "device_deferred": 4
     },
@@ -89,16 +106,17 @@
       "needs_recheck": 46
     },
     "DATA": {
-      "partially_fixed": 3,
-      "needs_recheck": 4,
-      "confirmed_open": 8
+      "partially_fixed": 4,
+      "needs_recheck": 2,
+      "verified_fixed": 8,
+      "confirmed_open": 1
     },
     "STR": {
       "verified_fixed": 1,
       "needs_recheck": 1
     },
     "GRP": {
-      "confirmed_open": 1,
+      "verified_fixed": 1,
       "needs_recheck": 1
     },
     "ATTR": {
@@ -106,36 +124,41 @@
       "needs_recheck": 3
     },
     "DB": {
-      "confirmed_open": 4,
-      "partially_fixed": 1,
+      "verified_fixed": 5,
       "needs_recheck": 1
     },
     "TT": {
-      "confirmed_open": 17,
+      "verified_fixed": 20,
       "device_deferred": 1,
-      "verified_fixed": 5
+      "confirmed_open": 1,
+      "partially_fixed": 1
     },
     "NAR": {
       "verified_fixed": 3,
-      "needs_recheck": 3,
-      "partially_fixed": 1
+      "confirmed_open": 2,
+      "partially_fixed": 2
     },
     "ADD": {
-      "needs_recheck": 10
+      "confirmed_open": 4,
+      "needs_recheck": 4,
+      "verified_fixed": 2
     },
     "LAY": {
-      "needs_recheck": 3
+      "needs_recheck": 2,
+      "confirmed_open": 1
     },
     "CTL": {
-      "needs_recheck": 4
+      "verified_fixed": 1,
+      "needs_recheck": 3
     },
     "PORT": {
       "needs_recheck": 1
     },
     "TOOL": {
-      "needs_recheck": 67,
+      "needs_recheck": 63,
       "verified_fixed": 3,
-      "partially_fixed": 3
+      "partially_fixed": 3,
+      "confirmed_open": 4
     }
   },
   "evidence_sets": {
@@ -304,35 +327,6 @@
         "src/bb/terratools/database.c": "29e417f7e4fc02e3bd2e7d2f800aefa287708474d1b8f87661ec7ab02ab5c530",
         "tools/probes/behavior_data_nemo2_probe.cpp": "42ae340828bd90de5e8eb2720d3bef56b5d101669c59ecfdc8643e052f6a6787",
         "tools/probes/behavior_data_libnmo_probe.c": "3030a55547ebaf8112f4133d12e424c0d294dea7e9fdc6bb681bd48faae2b4e5"
-      }
-    },
-    "terratools": {
-      "libnmo_sources": [
-        "src/bb/terratools/interface_manager.c",
-        "src/bb/terratools/terratools.h",
-        "src/engine/core/host.c",
-        "src/engine/core/run.c",
-        "include/engine/nmo_engine.h",
-        "tools/probes/behavior_data_nemo2_probe.cpp",
-        "tests/unit/test_engine_tt.c"
-      ],
-      "nemo2_evidence": "BuildingBlocks/TT_InterfaceManager_RT 的对应 Behaviors/*.cpp、InterfaceManager.h、NemoArray.cpp 和 RegistryUtils.cpp；VxMath/src/VxConfiguration.cpp。行为用例直接运行 NeMo2 体。",
-      "libnmo_evidence": "test_engine_tt 默认及 x87 两种配置，behavior_data_libnmo_probe。标为源码证据的行仅断言其具体分支还存在差异。",
-      "commits": [
-        "aa4e7322",
-        "9f79e990",
-        "a99f61d4",
-        "34f1831d",
-        "8e079fbd"
-      ],
-      "source_sha256": {
-        "src/bb/terratools/interface_manager.c": "a74ed94c18898ec067bbf7a375cb78f3006daf82c7b0be922943046cce63d04c",
-        "src/bb/terratools/terratools.h": "8731f56f27db4fa5480440ffbde094de3f3c30898411c69780c398d5a8b2169c",
-        "src/engine/core/host.c": "2883169b23b65290b91eac317812cc9c109dd5f099a57130ea975cfb6ba517cb",
-        "src/engine/core/run.c": "bce894801e5c5aec3b079a1df1c49159dd7ae243e00be01fc28029d321ff1655",
-        "include/engine/nmo_engine.h": "97eea76a48759f5b7a96c64da15df963f8c9b1860b325874a010b17191c04a2e",
-        "tools/probes/behavior_data_nemo2_probe.cpp": "42ae340828bd90de5e8eb2720d3bef56b5d101669c59ecfdc8643e052f6a6787",
-        "tests/unit/test_engine_tt.c": "7f2bd4c1d050295d18e5ee126265a1fa05d9e0d5f0cbdd4feb98a8c7f8531042"
       }
     },
     "audio-timer": {
@@ -514,6 +508,511 @@
         "tests/unit/test_engine_narratives.c": "3252f26a13cf8eab5049df9a6329bbcb4eabe2234ee1e7a7eb9f140a966a13eb",
         "tests/unit/test_engine_copy.c": "3d4dc1503f328599b7835e21f110e6b87a555756b1230d2f14e70038b114184c"
       }
+    },
+    "message-current": {
+      "libnmo_sources": [
+        "src/engine/core/message.c",
+        "src/bb/virtools/logics/message.c",
+        "include/engine/nmo_engine.h",
+        "tests/unit/test_engine_logics.c",
+        "tests/unit/test_engine_messages.c",
+        "src/engine/core/module.c"
+      ],
+      "nemo2_evidence": [
+        "Source/CK2/src/CKMessage.cpp",
+        "Source/CK2/src/CKMessageManager.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/GetDataMessage.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/SwitchOnMessage.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/CheckForMessage.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_logics::received_message_resolves_live_objects_and_keeps_its_type_id",
+        "test_engine_messages::wait_cannot_mark_a_behavior_waiting_on_an_unregistered_type"
+      ],
+      "commits": [
+        "34bca844",
+        "10697f85"
+      ],
+      "source_sha256": {
+        "src/engine/core/message.c": "5c5a5e4cb81bca7e3181eb579a5d792f4f4e3804822d9a53ddb6a386a93094ba",
+        "src/bb/virtools/logics/message.c": "a446afa328b39b994bfc3a9b8889bba04400e94719ff9bc643ed6ec17fe057a1",
+        "include/engine/nmo_engine.h": "7937add7f987ea354e853f2d7e9cc59e9d0528d7863c8c082ad44e291e061b25",
+        "tests/unit/test_engine_logics.c": "9820de33c56883e7a011c039da1caa9e03b84e68c3dd388b5a65e874e1ee8eed",
+        "tests/unit/test_engine_messages.c": "184f40e16a260ca668c625e17c0ea9cb5d8a2e97d8531dfc94df9f6116a9baef",
+        "src/engine/core/module.c": "2c8656e7782aba65afd0813469b8516b65a7884e67c52c6d51a0b034f9561a51"
+      },
+      "nemo2_sha256": {
+        "Source/CK2/src/CKMessage.cpp": "d8c51cfd28e2fb397d69b96f9ef6ac2e149e9c9e81d751db966fa666901c5204",
+        "Source/CK2/src/CKMessageManager.cpp": "829530b65ae6e9a1f963aff3d3e9e0623c2662b6fc857b52b26039f322db67d7",
+        "Source/BuildingBlocks/Logics/Behaviors/GetDataMessage.cpp": "a2268662c3bec3a0c2e90ae0d555eae5d970a8b96d9d5e0da1154050a62f20ee",
+        "Source/BuildingBlocks/Logics/Behaviors/SwitchOnMessage.cpp": "3e173530d0af8934d2884001edef8e70ca70cca73517be0b28140715096e2157",
+        "Source/BuildingBlocks/Logics/Behaviors/CheckForMessage.cpp": "2ecf368abdc8135a2ab14a597baba3c801051d7e86e931cd7c6a5ce4e46128b4"
+      }
+    },
+    "group-current": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/groups.c",
+        "tests/unit/test_engine_arrays.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/FillGroupByType.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_arrays::fill_group_by_class_skips_private_objects"
+      ],
+      "commits": [
+        "1ce63f3d"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/logics/groups.c": "93da7a595bf99d7cae6351d3ef95c9af4fbdc580b762554c361895a8b8350479",
+        "tests/unit/test_engine_arrays.c": "8dcfc3f04ffce7625153066cd44a9e223421012057def1b02e8ea5d2ee6b47cf"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/FillGroupByType.cpp": "6661098db94195db80c1ce1d670009c61783e8a7ff0c68cf268e679606b54180"
+      }
+    },
+    "data-current": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/array.c",
+        "src/engine/core/array.c",
+        "src/engine/core/build.c",
+        "tests/unit/test_engine_arrays.c",
+        "include/engine/nmo_engine.h"
+      ],
+      "nemo2_evidence": [
+        "Source/CK2/src/CKDataArray.cpp",
+        "Source/CK2/src/CKParameter.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayGeneralFunctions.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySetElement.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayChangeValueIf.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayColumnTransform.cpp",
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayInsertColumn.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_arrays::array_input_operations_run_only_for_cells_that_request_them",
+        "test_engine_arrays::writing_a_row_preserves_the_existing_sort_marker",
+        "test_engine_arrays::lowest_nearest_product_and_column_arithmetic",
+        "test_engine_arrays::insert_column_default_parameter_type_is_vector",
+        "test_engine_arrays::insert_column_default_parameter_type_saves"
+      ],
+      "commits": [
+        "d28e225c",
+        "4a0b6571",
+        "734575aa"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/logics/array.c": "5d540093d2315eb88168abe84bbe18380159cd2a4b1b03d4fb7d6a13433199b3",
+        "src/engine/core/array.c": "d2779ca0e3acdb76683883166748675050a44f8bc8caadcb3497df9780c528be",
+        "src/engine/core/build.c": "c02e1b92ea45d7ce731a509562df29332fd05e61b7d524efc7c3f961c4a660fa",
+        "tests/unit/test_engine_arrays.c": "8dcfc3f04ffce7625153066cd44a9e223421012057def1b02e8ea5d2ee6b47cf",
+        "include/engine/nmo_engine.h": "7937add7f987ea354e853f2d7e9cc59e9d0528d7863c8c082ad44e291e061b25"
+      },
+      "nemo2_sha256": {
+        "Source/CK2/src/CKDataArray.cpp": "c930047b2c31a3da52962ae14fd47fd4124272b2734b03934132ff22bd88b498",
+        "Source/CK2/src/CKParameter.cpp": "4f03d606d1dd718e6543efaa4162b48a7564c29c27a99b521954bdae74e92092",
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayGeneralFunctions.cpp": "9af9739dbe5f20efd30444e9f8f62c0ffa01e60062b3c9e55f5c8dea6ddf1dba",
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySetElement.cpp": "042e9aa3866aa13b4765da3a1c421b4cbafd4b757530668c27e43e5dce54df60",
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayChangeValueIf.cpp": "6f4a9559d0ac0cff8de551cba836f61cfe69fd016b017c3b95a4dcbe04260154",
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayColumnTransform.cpp": "7906a5a1148faa8cdc7f7836c5073d2a55ae7638d8e8a5921132d7ba4786257d",
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayInsertColumn.cpp": "8c0500f175b95f0ea0a4f0dc65386c5eb8e9521c9fe2cb2d1fb94becf9e3be3e"
+      }
+    },
+    "database-current": {
+      "libnmo_sources": [
+        "src/bb/terratools/database.c",
+        "src/bb/terratools/terratools.c",
+        "src/bb/terratools/terratools.h",
+        "tests/unit/test_engine_tt.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/Behaviors/SetDatabaseProperties.cpp",
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/Behaviors/LoadDatabase.cpp",
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/Behaviors/SaveDatabase.cpp",
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/Behaviors/RegisterArray.cpp",
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/DatabaseManager.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_tt::load_database_fills_the_array_of_its_name",
+        "test_engine_tt::database_load_clears_matched_tables_only_with_an_active_manager"
+      ],
+      "commits": [
+        "979c27b2"
+      ],
+      "source_sha256": {
+        "src/bb/terratools/database.c": "485865290f6c52f2102f5c7e1df7e7e1c1bcf644e1c657550f326ad7dd7416fa",
+        "src/bb/terratools/terratools.c": "3cdb1aa857ca63558453d82ecea467f3fc5213fe85bf6c1af8b0b630d9c0c549",
+        "src/bb/terratools/terratools.h": "2d2d258d391b5712916921a83593c02e800e960479a2469edafe9d2a03b287b4",
+        "tests/unit/test_engine_tt.c": "54b35facdc7842fbe3e65f3ccab6bf269fc603890807bff7e21af44f15230ae7"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/Behaviors/SetDatabaseProperties.cpp": "358615536e5d03ec75ed200895a8d5f337111c2233a790849de08150542f990e",
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/Behaviors/LoadDatabase.cpp": "f05ec50ea58adb21da6b772427d6b10b7b1c3ff5a9359ab41723bb0bc9a115a3",
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/Behaviors/SaveDatabase.cpp": "be7ccf1da6114b97df06b004d2ac6842b1a5dd6a724eb3b48bbe72d5ea26d6eb",
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/Behaviors/RegisterArray.cpp": "41619072189c6efe00abe5c608bc9b152dc03c26e8a9ce91a211ced896f88bce",
+        "Source/BuildingBlocks/TT_DatabaseManager_RT/DatabaseManager.cpp": "a05e51fa42778186030e42e93e1c75b206761353562444da30ce9f4eda8129cb"
+      }
+    },
+    "terratools-current": {
+      "libnmo_sources": [
+        "src/bb/terratools/interface_manager.c",
+        "src/bb/terratools/terratools.h",
+        "src/engine/core/host.c",
+        "src/engine/core/run.c",
+        "src/engine/engine_host.h",
+        "include/engine/nmo_engine.h",
+        "tests/unit/test_engine_tt.c",
+        "tools/probes/behavior_data_nemo2_probe.cpp",
+        "src/bb/virtools/addons.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetIntegerValueFromRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetBooleanValueFromRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetFloatValueFromRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetStringValueFromRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetIntegerValueToRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetBooleanValueToRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetFloatValueToRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetStringValueToRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ReadRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/WriteRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/CreateNewGameInfo.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetGameName.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetLevelName.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ChangeScreenMode.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ExitToSystem.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/InstallArray.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ReadArray.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/WriteArray.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/UninstallArray.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/LoadCMO.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/PlayerActive.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/GameInfo.h",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/NemoArray.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/InterfaceManager.h",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/RegistryUtils.cpp",
+        "Source/VxMath/src/VxConfiguration.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/tests/RetailBehaviorTest.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_tt",
+        "test_engine_tt::registry_blocks_separate_local_machine_reads_from_current_user_writes",
+        "behavior_data_nemo2_probe::player_command_queue",
+        "behavior_data_nemo2_probe::nemo_array_limits",
+        "behavior_data_nemo2_probe::load_cmo_reads_before_game_info_and_truncates"
+      ],
+      "commits": [
+        "333567cd",
+        "e983dbfe",
+        "9ff83db4",
+        "8a05a3d9",
+        "76f5d232",
+        "647089cb"
+      ],
+      "source_sha256": {
+        "src/bb/terratools/interface_manager.c": "84c04d6f88e60518126c424752c8433d9e089fca74902af455179df0a3671485",
+        "src/bb/terratools/terratools.h": "2d2d258d391b5712916921a83593c02e800e960479a2469edafe9d2a03b287b4",
+        "src/engine/core/host.c": "a858687ee7e05ed2f3ee8c0ad149fcead49ed5bd3741814bfdc7a5084df10531",
+        "src/engine/core/run.c": "4f24fe41e0fe2a1e9686db76f2839b04b33c0c69995bf4e569a0c745f7ff81f0",
+        "src/engine/engine_host.h": "0bfb380b9bb41a0f956915bc8223e0d0732a7e53fde62dfaece72025981ae10f",
+        "include/engine/nmo_engine.h": "7937add7f987ea354e853f2d7e9cc59e9d0528d7863c8c082ad44e291e061b25",
+        "tests/unit/test_engine_tt.c": "54b35facdc7842fbe3e65f3ccab6bf269fc603890807bff7e21af44f15230ae7",
+        "tools/probes/behavior_data_nemo2_probe.cpp": "be1a239f31b6f924f3122089be5828879280138694b536f0a88d7159b43242f0",
+        "src/bb/virtools/addons.c": "e1183db11e1eaf4789fceff313acf3f41ccae61edeb970c938c171485887b77d"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetIntegerValueFromRegistry.cpp": "d0996bd2c4501f1752a5b2b2a978d99bc9743ecd6ea837aef47ee35dcd1e0843",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetBooleanValueFromRegistry.cpp": "12c16e019274318dbc923597c6cfc4cefa6b07fa230154855aa556418f4f66ed",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetFloatValueFromRegistry.cpp": "1b265f26fb57cd50dd82c9e2b825b6ccd668282361430fea594424fe434d9109",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetStringValueFromRegistry.cpp": "eb5c904704b9d25089cabe95762a50a44c98f2dfa38f3a7abb60852f8af2bafd",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetIntegerValueToRegistry.cpp": "cc8ccd30473f3b205f14297fa54c191599de3e02cf452311ef14aecafe921a92",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetBooleanValueToRegistry.cpp": "893097d3b714844a312c5089fa8fe2b2c90ec249b9f968ff30b196733da41c5e",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetFloatValueToRegistry.cpp": "536d282ecc311108cc8ce48716cc6d178d4b1cc533a6dd77d82b2b8b1fabb3bc",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetStringValueToRegistry.cpp": "db08fc68a6fa7c5a108cd4fade93deb1d3ebc3d089b704de78ea31303119baa2",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ReadRegistry.cpp": "16cfa15f90e75648f2aca3ccb62fc03dafa9638b20cf53297e6ca870d92cc7f3",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/WriteRegistry.cpp": "6348593c08e49924f4036ab413470218c0648faa157edd9423c767c1c4c122a4",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/CreateNewGameInfo.cpp": "1e6c4670d2e6f045c301519b6e25b04ac448e2d47a8f15dc595723b400927521",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetGameName.cpp": "007b83090701f6f8b40451a23c3ac1b618533218a4acd2f6b3a11eb9322d988c",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/GetLevelName.cpp": "ce6bfa9582bd1300e7d95c565a517466fd4f47423e5a95213f91a86e78a72c08",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ChangeScreenMode.cpp": "889106d2890dbb8146938e0df3774503ac94ed8bbee45efcf390ffdf966e71ef",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ExitToSystem.cpp": "9753d792776b219416efb8659a7bef7433a20b8d9375795b7cd6011f752b9657",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/InstallArray.cpp": "0919f0b0654df49c74f27b10a2c5d7a7df97b6761242873a29e6199614a9e47e",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ReadArray.cpp": "6990fec1b74a3a0725ee4ddfc3a6e4720841f748b05741a26623cbda5f2a83ff",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/WriteArray.cpp": "e3d61bd8c54fbaa4d708241f7b38c98d343e6562e3bd1226249434beb6ecfa8a",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/UninstallArray.cpp": "6f2218823c993a83dc6c63735062359ed382c846ef6690a86d3d970da385acf8",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/LoadCMO.cpp": "170a95fab3b88665d1e368b90670129b991b4ba0234aa0706e7c5adac6ede4a5",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/PlayerActive.cpp": "d750d7ed7d0d3ceddf3e9bcf6891038acf7c9bb65ad15bf88fc282ca9dd6ada2",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/GameInfo.h": "4feaf7586474b0abfd747fa976fe40754981724b17590bed723310694bd5145b",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/NemoArray.cpp": "4ad883b63db304f4abe29195661ab3413b1c07a91529a7a76a657fe7ea792a3b",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/InterfaceManager.h": "3e04ede02d6430d98392fd11c4618188aa8b912e4763ef472223ad1263ab8cec",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/RegistryUtils.cpp": "64b2bd42bf29e020db067284f265ad4f72606354c1fc71a5bd4bd98ff0180fe6",
+        "Source/VxMath/src/VxConfiguration.cpp": "7cd08ff280897ed366a24082b83f1fa11c88be6724742b7f5d0e9385b9d5118b",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/tests/RetailBehaviorTest.cpp": "30f2f245777903733d4c6093ceab1b852374b477aa96a8940d0486611e1b3501"
+      }
+    },
+    "animation-current": {
+      "libnmo_sources": [
+        "src/bb/virtools/3dtransfo.c",
+        "src/engine/core/curve.c",
+        "tests/unit/test_engine_character.c",
+        "tests/unit/test_engine_curve.c",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/3DTrans/Behaviors/PlayGlobalAnimation.cpp",
+        "Source/BuildingBlocks/3DTrans/Behaviors/PlayAnimEntity.cpp",
+        "Source/CK2/src/CK2dCurve.cpp",
+        "Source/RenderEngine/src/CKObjectAnimation.cpp"
+      ],
+      "libnmo_evidence": [
+        "behavior_core_fixes_nemo2_probe --case global_animation_pose",
+        "test_engine_character::global_playback_takes_over_automatic_characters_without_stopping_their_scripts",
+        "test_engine_curve::curve_defaults_linear_segments_and_old_curves"
+      ],
+      "commits": [
+        "ac6ffd75",
+        "7b369b0d"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/3dtransfo.c": "2adc04d408a1ecd599acc07826f7c3748ab697f97f05a72b4a05f844ed63a0e6",
+        "src/engine/core/curve.c": "28c38fca652f1d73472354f459b04df0c0b64fdac3ffaac40a2530602a735e2f",
+        "tests/unit/test_engine_character.c": "bcb18f3b207cde92cc44ee2d6b1e7bc7e7e90f0eef1ef6bc36d035022e2f2695",
+        "tests/unit/test_engine_curve.c": "922dbe209070f44eaa2281e47eb8725171b5f5ab17d755517353aa8e0009c61d",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "db8454936dbd61cfa9a9740df54fec7491c41be46e513ab9ea81535973a2f75e"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/3DTrans/Behaviors/PlayGlobalAnimation.cpp": "8de8e5a3b66f414bc8911b8cf2feb2490c477fedfbeb1824d2e067fd8b28b100",
+        "Source/BuildingBlocks/3DTrans/Behaviors/PlayAnimEntity.cpp": "d5e4322852d640fd5f59e0ccc85794e531e69bc7d4bf89c6eea8154e423cfd6c",
+        "Source/CK2/src/CK2dCurve.cpp": "1cb4e5b5358d264d9f0912ec2b44a965c2b227904278517788e9cd4a4c1bcb21",
+        "Source/RenderEngine/src/CKObjectAnimation.cpp": "712d42e50fd9887da202ecc71581757de5d94c8777f091c186ed8581edcc554b"
+      }
+    },
+    "timer-current": {
+      "libnmo_sources": [
+        "src/bb/virtools/logics/loops.c",
+        "tests/unit/test_engine_logics.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Logics/Behaviors/TimeTimer.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_logics::timer_demands_duration_after_reset_and_before_publishing_the_new_elapsed_time"
+      ],
+      "commits": [
+        "2cd87186"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/logics/loops.c": "33e4e88e54ae3a5f8da29fd74e7618203a2bd417ec8737ca664a44d20337f4cf",
+        "tests/unit/test_engine_logics.c": "9820de33c56883e7a011c039da1caa9e03b84e68c3dd388b5a65e874e1ee8eed"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Logics/Behaviors/TimeTimer.cpp": "c42b28659f57bf85aeddd1310e09bb2b83d1253696a3f77a69c9e80684afbaef"
+      }
+    },
+    "loading-current": {
+      "libnmo_sources": [
+        "src/bb/virtools/narratives.c",
+        "src/engine/core/param.c",
+        "src/engine/core/module.c",
+        "tests/unit/test_engine_loading.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Narratives/Behaviors/ObjectLoader.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_loading::object_load_reset_clears_and_publishes_the_loaded_collection"
+      ],
+      "commits": [
+        "3c97bae9"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/narratives.c": "bd05669a0ef1f82cca8bb7a0f4d64cc91e7d65f931f20d53f4433bda44b22f8f",
+        "src/engine/core/param.c": "9127d1ee570319ad91ef4bc34c033fda36c4f77288b318d7dd058fb915bea62e",
+        "src/engine/core/module.c": "2c8656e7782aba65afd0813469b8516b65a7884e67c52c6d51a0b034f9561a51",
+        "tests/unit/test_engine_loading.c": "f57f87e69732d84cb02f2702473b4713e1c376e6c49e58be3f735d8853b07c02"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Narratives/Behaviors/ObjectLoader.cpp": "4a22aac7bb631ed8e508e45d15a14d21cddee77e0ff1f8ee427253c2a74587e0"
+      }
+    },
+    "audio-current": {
+      "libnmo_sources": [
+        "src/bb/virtools/sounds.c",
+        "src/engine/core/media.c",
+        "src/engine/engine_media.h",
+        "include/engine/nmo_engine.h",
+        "tests/unit/test_engine_media.c",
+        "tools/probes/behavior_physics_audio_nemo2_probe.cpp"
+      ],
+      "nemo2_evidence": [
+        "Source/CK2/src/CKWaveSound.cpp",
+        "Source/CK2/src/CKSoundManager.cpp",
+        "Source/BuildingBlocks/Sounds/Behaviors/PlaySoundInstance.cpp",
+        "Source/BuildingBlocks/Sounds/Behaviors/SoundManagerSetup.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_media::sound_3d_settings_and_the_manager_reach_the_voices",
+        "test_engine_media::point_sound_instances_keep_their_placement_and_limit_only_live_sources",
+        "behavior_physics_audio_nemo2_probe::source_tone"
+      ],
+      "commits": [
+        "870d08f9",
+        "5efed993"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/sounds.c": "64ee364b2e5b7efaed4e26a24fdd89b5e3871d51c232de85ef31db6085561a80",
+        "src/engine/core/media.c": "5596d0fd1781e11ae2597665e266f2510d8dc5df87a3436497d34e45d3de7362",
+        "src/engine/engine_media.h": "d697eaef83315fa7055f4fb164052f85ff0ca96d62be8d29507dd72f6c1d5018",
+        "include/engine/nmo_engine.h": "7937add7f987ea354e853f2d7e9cc59e9d0528d7863c8c082ad44e291e061b25",
+        "tests/unit/test_engine_media.c": "366652e90eb2bbc213ef51b028e256435e70abdbc0421d5c34989a5384f0aa8a",
+        "tools/probes/behavior_physics_audio_nemo2_probe.cpp": "6a6af7a7711a0a0e0c7a777edf111da08ea33d3a33affb9e5bc209788c37db7b"
+      },
+      "nemo2_sha256": {
+        "Source/CK2/src/CKWaveSound.cpp": "dc8dbe869ea57a716f157c22cdd8bf1aff71899d4c7a38e851b6a6a80bee56e8",
+        "Source/CK2/src/CKSoundManager.cpp": "0b66f976b04a1d40e421ea54da8186586c6be08d35b369f9abee2546c6852ecc",
+        "Source/BuildingBlocks/Sounds/Behaviors/PlaySoundInstance.cpp": "40b7da1a5e5f1a09b5862d3e46ce85986beb81097f182e6a597904cd6e37cb3b",
+        "Source/BuildingBlocks/Sounds/Behaviors/SoundManagerSetup.cpp": "47c0c91f5ba1694bbf7f4240f03864cb2833fd007089dc16238e9c3254f97031"
+      }
+    },
+    "remaining-parameters": {
+      "libnmo_sources": [
+        "src/engine/core/block.c",
+        "src/type/operation_registry.c",
+        "src/engine/core/param.c",
+        "src/type/type_registry.c",
+        "tests/unit/test_engine_copy.c"
+      ],
+      "nemo2_evidence": [
+        "Source/CK2/src/CKParameter.cpp",
+        "Source/CK2/src/CKParameterManager.cpp"
+      ],
+      "libnmo_evidence": [
+        "源码静态核对；test_engine_copy 重验派生类型注销及现有值失效。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/engine/core/block.c": "1c9db3389d5e368dec1eab73586b45b67530c52212764557c42628a63e39d222",
+        "src/type/operation_registry.c": "22b52971bb3102718ed73db38c4862384c22eab15c964199ad4833a1927a96c2",
+        "src/engine/core/param.c": "9127d1ee570319ad91ef4bc34c033fda36c4f77288b318d7dd058fb915bea62e",
+        "src/type/type_registry.c": "44c397fd6854fd9c1767e5a1f07918830f434089f2af7db4dac1967805e34ee0",
+        "tests/unit/test_engine_copy.c": "3d4dc1503f328599b7835e21f110e6b87a555756b1230d2f14e70038b114184c"
+      },
+      "nemo2_sha256": {
+        "Source/CK2/src/CKParameter.cpp": "4f03d606d1dd718e6543efaa4162b48a7564c29c27a99b521954bdae74e92092",
+        "Source/CK2/src/CKParameterManager.cpp": "01565c457eb06c0ba8327eb68fc5a6af9a222859db113bf9999f1d51033708b3"
+      }
+    },
+    "remaining-toolbox": {
+      "libnmo_sources": [
+        "src/bb/terratools/toolbox.c",
+        "src/bb/virtools/interface_layouts.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/Chrono.cpp",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/GetMemoryStatus.cpp",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/BoundingSphereIntersection.cpp",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/HomingMissile.cpp",
+        "Source/BuildingBlocks/Interface/Behaviors/FlowLayout3D.cpp"
+      ],
+      "libnmo_evidence": [
+        "两侧当前源码静态核对。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/terratools/toolbox.c": "7bf04f79bb20beb9d8271c526293ba392cc9fce0e323c7c5a7fda74e43c91cfa",
+        "src/bb/virtools/interface_layouts.c": "14af195d75bbd9224314ad8a9ef305df8eaa41555ee90bbcb3c19c44a37f5ddf"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/Chrono.cpp": "925ca39bd4e651c8507002a1432d49b0f56249d4bff4044d5812ec44f77163a9",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/GetMemoryStatus.cpp": "3de533bacdfd7aee3f88cb3163e17810c3f0f58c64cb4b4f10e2dd73c4a9260a",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/BoundingSphereIntersection.cpp": "fc76d799cec5bbb4373e35ab6bd790713df5dd0974350da04ac1bca1f08030f2",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/HomingMissile.cpp": "6353712e56769a459eafe20e06a7151f9ed5aa0176d0aa259add64f30777d14b",
+        "Source/BuildingBlocks/Interface/Behaviors/FlowLayout3D.cpp": "1928d72a5e7fadf6db20d300f1ca8ef6225cd4be8e87e5e43ed4337fab6354d1"
+      }
+    },
+    "addons-current": {
+      "libnmo_sources": [
+        "src/bb/virtools/addons.c",
+        "tests/unit/test_engine_addons.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/AnimRecorder.cpp",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/Gauge.cpp",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/HardwareLevel.cpp",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/CombineTexture.cpp",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp",
+        "Source/BuildingBlocks/Narratives/Behaviors/GetTextureInfo.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_addons::animation_recorder_keys_local_transform_each_frame",
+        "test_engine_addons::grouped_animation_recorder_sets_each_animation_length",
+        "Gauge、Hardware Level、Combine Texture 和 Pixel Value 未修分支按两侧函数源码核准。"
+      ],
+      "commits": [
+        "1775c9cc"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/addons.c": "e1183db11e1eaf4789fceff313acf3f41ccae61edeb970c938c171485887b77d",
+        "tests/unit/test_engine_addons.c": "5da6c52873530ab230448540a1ddf961e898430f1bcd9721fa0b59ce1037aeb1"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/AnimRecorder.cpp": "e244ce6f213adb4ee51f5d305dd0851648b626b30b133ed49e6ff553388c6ee4",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/Gauge.cpp": "de01b34b1c8893c10a9cff380d78877921a40738fdbf6744fa672dac74dbbbdb",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/HardwareLevel.cpp": "889e3f7d665cdd8b7c7f8843d81e2e445de517b217734a051313caa11ba372f6",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/CombineTexture.cpp": "e8ea50409b4bc276df3e19370de08d68561726cd91c077404060bdebb28e3dfa",
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp": "116a1e3053745b7c74b658f99e018a9a0b8bbd6c853e797b02dda8d066864897",
+        "Source/BuildingBlocks/Narratives/Behaviors/GetTextureInfo.cpp": "0a9aeaae2b22f087712a1b4a51e631000125ea46d32e6b642a046cc4ad450a54"
+      }
+    },
+    "narrative-current": {
+      "libnmo_sources": [
+        "src/bb/virtools/narratives.c",
+        "tests/unit/test_engine_loading.c",
+        "src/engine/core/schedule.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/Narratives/Behaviors/TextureLoader.cpp",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SaveIC.cpp",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/RestoreIC.cpp",
+        "Source/BuildingBlocks/Narratives/Narratives.cpp"
+      ],
+      "libnmo_evidence": [
+        "test_engine_loading::texture_load_without_input_stays_active_and_empty_name_skips_slot",
+        "TT Save/Restore IC、Dummy0 按两侧源码静态核准。"
+      ],
+      "commits": [
+        "15d0320c"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/narratives.c": "bd05669a0ef1f82cca8bb7a0f4d64cc91e7d65f931f20d53f4433bda44b22f8f",
+        "tests/unit/test_engine_loading.c": "f57f87e69732d84cb02f2702473b4713e1c376e6c49e58be3f735d8853b07c02",
+        "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/Narratives/Behaviors/TextureLoader.cpp": "73e4d02a5a1066583ff3058867ea9e30b68d3eda70e6ab82f7f28fa0aa03a8d9",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SaveIC.cpp": "54aae28a14f586cf03489fec5b01f73d6dec23b77c4144c0ab016c44afad80a5",
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/RestoreIC.cpp": "56746ac263dd5283fd182e3deef792d7ae9bf20593242470ed26614bbdb76c7c",
+        "Source/BuildingBlocks/Narratives/Narratives.cpp": "24758af7453871536f4c33fca10522d32937eb5521f8712f34dfac7f53163140"
+      }
+    },
+    "tt-registry-callbacks-current": {
+      "libnmo_sources": [
+        "src/bb/terratools/interface_manager.c"
+      ],
+      "nemo2_evidence": [
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ReadRegistry.cpp",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/WriteRegistry.cpp"
+      ],
+      "libnmo_evidence": [
+        "按当前原型注册、回调体和设置编辑源码静态核准。"
+      ],
+      "commits": [],
+      "source_sha256": {
+        "src/bb/terratools/interface_manager.c": "84c04d6f88e60518126c424752c8433d9e089fca74902af455179df0a3671485"
+      },
+      "nemo2_sha256": {
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ReadRegistry.cpp": "16cfa15f90e75648f2aca3ccb62fc03dafa9638b20cf53297e6ca870d92cc7f3",
+        "Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/WriteRegistry.cpp": "6348593c08e49924f4036ab413470218c0648faa157edd9423c767c1c4c122a4"
+      }
     }
   },
   "verification": {
@@ -547,8 +1046,22 @@
       "mismatched": 0,
       "libnmo_commit": "2b499e84"
     },
-    "open_observation": "test_engine_character::global_playback_takes_over_automatic_characters_without_stopping_their_scripts 的世界 x 与期望 102 相差 3.05176e-05。当前 x87 开关两种均复现，修改前 2b499e84 的独立默认配置也复现。尚无该用例的 NeMo2 对照，不作为已确认差异计数。",
-    "no_hardware": "仅录制管理器、逻辑 provider、CPU RenderEngine 或 SDL dummy；未使用物理设备。"
+    "no_hardware": "仅录制管理器、逻辑 provider、CPU RenderEngine 或 SDL dummy；未使用物理设备。",
+    "previous_round_at": "c36514f8da8d11275c5d36b3109be529b38355d2",
+    "previous_character_observation": "test_engine_character::global_playback_takes_over_automatic_characters_without_stopping_their_scripts 的世界 x 与期望 102 相差 3.05176e-05。当前 x87 开关两种均复现，修改前 2b499e84 的独立默认配置也复现。尚无该用例的 NeMo2 对照，不作为已确认差异计数。",
+    "character_replay": {
+      "scope": "默认 2D 曲线，Duration=10，第二次调用 DeltaTime=2，身体通道 x 从 100 到 110。",
+      "nemo2": "0x1.97fff8p+6",
+      "libnmo_x87_on": "0x1.97fff8p+6",
+      "libnmo_x87_off": "0x1.97fff8p+6",
+      "evidence": "animation-current"
+    },
+    "current_round": {
+      "default_asan_ubsan": 13,
+      "x87_asan_ubsan": 13,
+      "nemo2_headless_suites": 10,
+      "nemo2_additional_test": "TTInterfaceManagerRetailTest（使用 NeMo2 静态库运行，同名值按根读取、浮点 DWORD 和独立 Context 配置文件）。"
+    }
   },
   "recent_verified_subscopes": [
     {
@@ -592,6 +1105,29 @@
         "bfe08a9c",
         "38d1391f",
         "07df3c7a"
+      ]
+    },
+    {
+      "scope": "全局动画样本的默认曲线与 pose 位值相同；播放块在 Loop 或 Off 前读取曲线。",
+      "evidence": "animation-current",
+      "commits": [
+        "ac6ffd75"
+      ]
+    },
+    {
+      "scope": "TT Player 的同步应答和 31 项跨帧 Post/Poll，存档数组名称和内容限宽。",
+      "evidence": "terratools-current",
+      "ids": [
+        "TT-D07",
+        "TT-D08",
+        "TT-D14",
+        "TT-D15",
+        "TT-D16"
+      ],
+      "commits": [
+        "9ff83db4",
+        "e983dbfe",
+        "76f5d232"
       ]
     }
   ],
@@ -757,12 +1293,61 @@
       "scope": "原条目超过 64 深度的合法发布链保留，每一步顺序未被上限截断。",
       "evidence": "parameter-lifetime"
     },
+    "PAR-D16": {
+      "historical_title": "未初始化空参数的 GetValue/SetValue 错误状态不一致",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "CKParameter 无缓冲 GetValue 返回未初始化。libnmo 的 eng_copy_out 在零尺寸且参数存在时返回 OK。",
+      "evidence": "remaining-parameters"
+    },
     "PAR-D19": {
       "historical_title": "Float Equal/NotEqual 应匹配注册的位表示比较",
       "historical_source": "docs/behavior-compatibility.md",
       "status": "verified_fixed",
       "scope": "Float Equal/NotEqual 以发出的 32 位字比较，包括正负零和 NaN 位型。",
       "evidence": "scalar"
+    },
+    "MSG-D01": {
+      "historical_title": "默认消息类型与全部文件按名称重映射",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "CKMessageManager 初始化内建消息并按名称重映射首份文件。libnmo 的 module_map_messages 对首份文件原样保留槽位。",
+      "evidence": "message-current"
+    },
+    "MSG-D02": {
+      "historical_title": "空名称、空槽、错误类型和内存失败区分",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "CKMessageManager::LoadData 把空名称经 AddMessageType 映射为 -1。libnmo 首份文件映射仍保留空槽编号。",
+      "evidence": "message-current"
+    },
+    "MSG-D03": {
+      "historical_title": "注册／取消等待的类型上界检查",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "类型到已注册数量即拒绝等待且不设置 WAITSFORMESSAGE。注册该类型后，同图重试成功。取消注册也检查上界。",
+      "evidence": "message-current"
+    },
+    "MSG-D07": {
+      "historical_title": "Check/Switch 消息保留计数的 ATTACH/DETACH 生命周期",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "Check For Message 和 Switch On Message 原版回调有 ATTACH 与 DETACH 保留动作。当前两个回调只响应 LOAD。",
+      "evidence": "message-current"
+    },
+    "MSG-D08": {
+      "historical_title": "Switch On Message 的 EDITED 输入／输出同步",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "Switch On Message 原版在 EDITED 时同步参数与出口。当前实现只有 LOAD 分支。",
+      "evidence": "message-current"
+    },
+    "MSG-D09": {
+      "historical_title": "Get Message Data 的 SETTINGSEDITED IO 拓扑",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "Get Data Message 原版 SETTINGSEDITED 调整执行出口。当前原型没有该回调。",
+      "evidence": "message-current"
     },
     "MSG-D11": {
       "historical_title": "合法嵌套组超过 32 层被截断",
@@ -774,32 +1359,32 @@
     "MSG-D13": {
       "historical_title": "已删除 Sender 在接收读取时仍返回旧 ID",
       "historical_source": "docs/behavior-compatibility.md",
-      "status": "confirmed_open",
-      "scope": "NeMo2 Get Data Message 通过活动对象查找取得 Sender；libnmo 将保留记录中的旧 ID 直接写到输出。",
-      "evidence": "messages"
+      "status": "verified_fixed",
+      "scope": "Get Message Data 从当前活动对象表解析 Sender。删除 Sender 后仍能交付消息，出口写零。",
+      "evidence": "message-current"
     },
     "MSG-D14": {
       "historical_title": "已删除附加参数仍被接收复制",
       "historical_source": "docs/behavior-compatibility.md",
-      "status": "confirmed_open",
-      "scope": "NeMo2 CopyValue 前按 ID 重新找附加参数；libnmo 仍能通过保留的参数槽索引读取已注销的参数。",
-      "evidence": "messages"
+      "status": "verified_fixed",
+      "scope": "交付中的参数经活动参数索引查找。参数退休时保留接收方上一值。",
+      "evidence": "message-current"
     },
     "MSG-D15": {
       "historical_title": "完整消息身份、引用寿命、参数所有权及重复发送同一身份",
       "historical_source": "docs/behavior-compatibility.md",
       "status": "partially_fixed",
-      "scope": "现行消息数据保留参数来源身份并由配对的生命周期探针验证不同交付期。",
-      "evidence": "messages",
-      "remaining": "CKMessage::AddParameter 的 DeleteParameterWithMessage 和可重发消息对象身份没有引擎等效入口。",
+      "scope": "交付按活动参数查找；已删除来源不复制数据。",
+      "evidence": "message-current",
+      "remaining": "DeleteParameterWithMessage 和可保留、重复发送的 CKMessage 身份仍缺。",
       "remaining_confirmed": true
     },
     "MSG-D16": {
       "historical_title": "运行时消息类型注册和重命名 API",
       "historical_source": "docs/behavior-compatibility.md",
-      "status": "confirmed_open",
-      "scope": "NeMo2 可运行时注册/重命名消息类型，libnmo 公开引擎接口仍没有同等入口。",
-      "evidence": "messages"
+      "status": "verified_fixed",
+      "scope": "运行中注册去重、拒绝空名称、按 ID 重命名及清名。等待和已排队消息继续使用原编号。",
+      "evidence": "message-current"
     },
     "PAR-D26": {
       "historical_title": "混合 Float/Int 且结果 Float；O 先将 int 转 float 再做 float 运算，L 用 double 运算再转 float。`-16777216.f + 1…",
@@ -892,6 +1477,35 @@
       "evidence": "scalar",
       "remaining": "原条目里的其他屏幕/视口依赖及平台鼠标组合未逐项重验。",
       "remaining_confirmed": false
+    },
+    "PAR-D49": {
+      "historical_title": "PARAMETERTYPE 文件 payload 为 GUID，B Load 后转换成当前 registry 的类型编号 int32；L schema 保留 GUID8 字节，en…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "文件仍保存类型 GUID。运行时装载将其映射到当前注册表的四字节类型编号。",
+      "evidence": "data-current"
+    },
+    "PAR-D53": {
+      "historical_title": "B 支持运行时注销 operation/type；注销类型会使已有参数类型描述失效、删除相关 operation cells 并递归注销派生类型。L engine finalize…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "撤销插件使活动参数描述失效，并覆盖跨插件派生类型。",
+      "evidence": "remaining-parameters",
+      "remaining": "任意运行时四元组注销、重绑和直接外部生命周期尚需独立核准。"
+    },
+    "PAR-D57": {
+      "historical_title": "公共 typed lookup 在命中 untyped cache 时返回未按 result GUID 筛选的 cell。先 untyped lookup Inverse(Floa…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "公开 typed 查询提前读取 result_type_guid=0 的 untyped 缓存键。NeMo2 查询显式使用结果类型输入。",
+      "evidence": "remaining-parameters"
+    },
+    "PAR-D58": {
+      "historical_title": "L 公开 typed lookup 先固定最接近的 p1 layer，再找 p2/result，遇到该层无匹配即失败，不继续其他祖先组合；B 按完整 result/input1/i…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "公开 typed 查询先固定第一参数层。NeMo2 的递归在另一参数或结果不符时继续尝试祖先。",
+      "evidence": "remaining-parameters"
     },
     "PAR-D60": {
       "historical_title": "在固定 V 且启用 `VXMATH_ENABLE_X87_EMULATION=1` 的基准构建中，非奇异 Matrix Inverse 使用 VxFloat80 运算、显式 flo…",
@@ -1084,6 +1698,13 @@
       "scope": "文件加载后的等待标志保留到正常重置，相关持久状态不被装载默认清掉。",
       "evidence": "lifetime"
     },
+    "OBJ-D22": {
+      "historical_title": "Object Load 缺少 RESET 清载入数组",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "Object Load 的 RESET 真正清空 Loaded Object Array 并发布到下游。Unload 也发布空集合。",
+      "evidence": "loading-current"
+    },
     "OBJ-D23": {
       "historical_title": "Object Load 未实现 Level 合并及 Add To Scene 分支",
       "historical_source": "docs/behavior-compatibility.md",
@@ -1127,6 +1748,13 @@
       "remaining": "真实渲染与供应商效果执行范围仍开放。",
       "remaining_confirmed": false
     },
+    "PLUG-D51": {
+      "historical_title": "`460044B5-6E927B66` TT_ReadRegistry",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "新建及重定型输出、SaveArray 切换时变更参数 enabled，NeMo2 注册回调，libnmo 原型无回调。",
+      "evidence": "tt-registry-callbacks-current"
+    },
     "PLUG-D67": {
       "historical_title": "`5E624F0A-35160450` Set Physics Ball Joint",
       "historical_source": "docs/behavior-compatibility.md",
@@ -1144,6 +1772,13 @@
       "evidence": "physics",
       "remaining": "整个 GUID 的 LOAD/EDIT 与 vendor 情形仍开放。",
       "remaining_confirmed": false
+    },
+    "PLUG-D80": {
+      "historical_title": "`7AA8084E-1EE229B7` TT_WriteRegistry",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "SaveArray 切换时变更输入 enabled，编辑时创建或重定型 Data。libnmo 原型无回调。",
+      "evidence": "tt-registry-callbacks-current"
     },
     "MATH-D01": {
       "historical_title": "有限仿射矩阵/向量存在取消误差。V 当前 x87 配置的非别名矩阵乘和单点变换按 float 落位，L 用 double 累加。样本 `(1,1,1)` 与行 x 分量 `2^24,1,-2^24`：B 输出 x=0，L=1。",
@@ -1216,6 +1851,13 @@
       "evidence": "numeric-samples",
       "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
       "remaining_confirmed": false
+    },
+    "MATH-D10": {
+      "historical_title": "新格式 Read 有至少一个未设 SAVED 标志的控制点位于有效点之前。B 用 loadedPointCount 紧凑存放有效点；L 按原 i 存放后缩到 kept，丢弃尾部有效点。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "verified_fixed",
+      "scope": "新格式前导未保存控制点不进入数组。有效点按紧凑序号装载，GetY 与无空槽的同一曲线逐点一致。",
+      "evidence": "animation-current"
     },
     "MATH-D11": {
       "historical_title": "Float/Vector/2D/Color/Rect/Quaternion Interpolator 存在有状态惰性输入。B 先 A、B、T；L 先 T、A、B。实际三次 operation trace 为 B=ABT、L=TAB。Bezier Progression 还把 duration 从最先读取移至末尾。",
@@ -1408,10 +2050,9 @@
       "historical_title": "Sound Setup漏Rolloff和Global Tone/EQ〔待修；N/L/P/NP：Rolloff〕",
       "historical_source": "docs/behavior-physics-audio-semantics.md",
       "status": "partially_fixed",
-      "scope": "Sound Manager Setup 读取 Tone，并以一次掩码更新可用的四个监听参数；Rolloff 与替换管理器探针已重验。",
-      "evidence": "audio-timer",
-      "remaining": "有实际音源时逐 source EQ 写入仍缺。",
-      "remaining_confirmed": true
+      "scope": "既有逻辑 WaveSound 源向活动管理器写入 EQ，按原版顺序读取 Tone 和监听参数。原版 recording manager 样本通过。",
+      "evidence": "audio-current",
+      "remaining": "任意第三方 CK2 源句柄的注册，以及实际设备和宿主混音器对 EQ 的呈现未验证。"
     },
     "AUD-D03": {
       "historical_title": "声源速度公式和方向归一错误〔待修；N/L/P/NP：速度；方向N静态+NP〕",
@@ -1423,9 +2064,10 @@
     "AUD-D04": {
       "historical_title": "Sound Instance不保存自身空间/类型及存活限流域〔待修；N/L 静态〕",
       "historical_source": "docs/behavior-physics-audio-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Play Sound Instance 的空间参数虽被读取，libnmo 实例仍继承原声音位置与类型，并按最后启动时间限流；NeMo2 minion 有独立空间且仅检查仍存活同源实例。",
-      "evidence": "audio-timer"
+      "status": "partially_fixed",
+      "scope": "每个逻辑 minion 保留独立声源设置和相对姿态。活实例内延时限制有效，实例过期立即可重试。",
+      "evidence": "audio-current",
+      "remaining": "任意第三方管理器的 DuplicateSource 和硬件时序仍开放。"
     },
     "AUD-D05": {
       "historical_title": "缺少manager/source的失败与IO域被默认模拟覆盖〔待修；N/L/P/NP：无SoundManager Fade〕",
@@ -1581,30 +2223,37 @@
     "DATA-D04": {
       "historical_title": "静态：ReadInputParameters仅在类型匹配后主动读值；L先input_data更新，String匹配后又input_string重读，类型不匹配也产生更新",
       "historical_source": "docs/behavior-data-semantics.md",
-      "status": "confirmed_open",
-      "scope": "ReadInputParameters 先检查列兼容再求值；libnmo 在类型匹配前已读，并对 String 再读一次。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "读入行时先比对引脚与列类型，再求值。错型跳过，匹配 String 只读取一次。",
+      "evidence": "data-current"
     },
     "DATA-D05": {
       "historical_title": "静态：ChangeValueIf按每个匹配行调用SetElementValueFromParameter，数值新值来源可每行重新求值；L提前只取一次，0匹配也读取新值",
       "historical_source": "docs/behavior-data-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Change Value If 的匹配行逐次读取新值。libnmo 循环之前取一次，零匹配也会读取。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "Change Value If 在两个命中行上各读一次新值，零命中不读。",
+      "evidence": "data-current"
     },
     "DATA-D06": {
       "historical_title": "静态：SetCell非法row/column时N先拒绝，不主动读value；L先input_data更新后才查索引",
       "historical_source": "docs/behavior-data-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Set Cell 仍先求值再验证单元坐标；NeMo2 越界时不读取待写入的值。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "Set Cell 校验坐标和真实来源后才求值。越界激活 Not Found 并不读 Value。",
+      "evidence": "data-current"
     },
     "DATA-D07": {
       "historical_title": "静态：ColumnTransform BB的N读取column→operator→value；L读取column→value→operator",
       "historical_source": "docs/behavior-data-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Column Transform 的双方次序仍是 column/operator/value 对 column/value/operator。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "源码核对 Column Transform 的求值顺序为 column、operator、value。算术出口和值回归通过。",
+      "evidence": "data-current"
+    },
+    "DATA-D08": {
+      "historical_title": "静态能力缺口：InsertColumn的PARAMETERTYPE输入N将运行类型号映射GUID，L直接把该参数类型置空；N读取index也先于name/type",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "verified_fixed",
+      "scope": "Insert Column 先读索引，从运行时类型编号解析 GUID。文件默认 Vector 与旧宿主传入 GUID 都有回归。",
+      "evidence": "data-current"
     },
     "DATA-D09": {
       "historical_title": "静态能力缺口：N SetColumnType逐cell转换、调用参数读写/销毁；L运行API没有对应转换入口",
@@ -1616,23 +2265,32 @@
     "DATA-D10": {
       "historical_title": "静态能力缺口：N运行中SetKeyColumn(-1或合法列)改变后续Key Row资格；L只有key-column getter和装载初值",
       "historical_source": "docs/behavior-data-semantics.md",
-      "status": "confirmed_open",
-      "scope": "NeMo2 支持运行中改变 key 列，libnmo 仍只有已装载的 key 配置及查询。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "运行中可选有效 Key 列、以 -1 清除，越界保留上次设置。",
+      "evidence": "data-current"
     },
     "DATA-D12": {
       "historical_title": "静态：SetColumnName(NULL)在N为no-op；L公开setter把已有名称清空",
       "historical_source": "docs/behavior-data-semantics.md",
-      "status": "confirmed_open",
-      "scope": "SetColumnName(NULL) 在 NeMo2 保留旧名字，libnmo 清除。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "SetColumnName(NULL) 保留旧名字。",
+      "evidence": "data-current"
     },
     "DATA-D13": {
       "historical_title": "静态能力缺口：L无完整Get/SetElementStringValue入口，不能表达N Float四位小数、shortcut括号显示、key冲突拒绝及“修改后返回FALSE”",
       "historical_source": "docs/behavior-data-semantics.md",
-      "status": "confirmed_open",
-      "scope": "缺少完整的单元读写字符串路径，CKDataArray 类型格式和 Object setter 返回规则仍无法表达。",
-      "evidence": "data"
+      "status": "partially_fixed",
+      "scope": "Set Cell 复用运行时参数文本格式，支持原先缺少的已建模值类型；有效单元内兼容失败保持 Found。",
+      "evidence": "data-current",
+      "remaining": "单元专用文本读写、Object/Parameter 写后返回 false 以及自定义类型文本仍开放。",
+      "remaining_confirmed": true
+    },
+    "DATA-D14": {
+      "historical_title": "静态：N ReadInputParameters直接写行槽而不清排序标志；L array_read_inputs经set_cell写排序列，会额外使缓存失效",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "verified_fixed",
+      "scope": "行赋值直接更新单元，保留已排序标记。把首行改成最大值后 GetHighest 仍使用已排序末行。",
+      "evidence": "data-current"
     },
     "DATA-D15": {
       "historical_title": "BOOL true双侧运行：SetCell写String列时N调用实际来源StringFunction，true为TRUE；L私有value_text将派生Int统一格式化为数字1，也绕过其他专用文本回调",
@@ -1653,9 +2311,9 @@
     "GRP-D01": {
       "historical_title": "静态：FillGroupByClass的N跳过Private对象；L完全没有Private过滤",
       "historical_source": "docs/behavior-data-semantics.md",
-      "status": "confirmed_open",
-      "scope": "NeMo2 FillGroupByType 调用 IsPrivate 并排除私有对象；libnmo 当前枚举只做类和场景过滤。",
-      "evidence": "narrative-groups"
+      "status": "verified_fixed",
+      "scope": "Fill Group By Class 在全 Context 和当前场景模式均排除 CK_OBJECT_PRIVATE。",
+      "evidence": "group-current"
     },
     "ATTR-D01": {
       "historical_title": "静态：N属性保存参数ID，可绑定operation输出/已有参数；L装载和设置均保存plain参数快照，Has/Iterator Copy也固定update=false",
@@ -1669,200 +2327,200 @@
     "DB-D01": {
       "historical_title": "合法文件有数组记录、当前Scene存在、context没有同名DataArray：N创建并加入场景后载入，L直接返回33，不创建",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "缺少同名表时 NeMo2 在当前场景新建 DataArray 后加载，libnmo 返回 33。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "命中文件块且表缺失时创建 DataArray，加入当前场景后装入首尾单元。",
+      "evidence": "database-current"
     },
     "DB-D02": {
       "historical_title": "找到外层chunk但内部header非法：N先清旧数组并可Register，L在header检查成功后才清数组，失败副作用不同",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "外层命中且内层 header 非法时 NeMo2 先清旧表，libnmo 先验证 header，旧表保留。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "命中外层条目后先清旧行列。非法内层头仍走 Error，表保持清空。",
+      "evidence": "database-current"
     },
     "DB-D03": {
       "historical_title": "空串出口双侧运行，读序静态：filename为已连接空串，N读取crypted并调用SetProperty，虽失败仍激活OK；L提前Error且不读取crypted",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "partially_fixed",
-      "scope": "有效空字符串仍执行原版所需的 OK 分支，双方独立探针通过。",
-      "evidence": "data",
-      "remaining": "NeMo2 SetProperty 拒绝空名并保留先前设置，libnmo 仍覆盖为新空名；空指针时 crypted 的求值也不同。",
-      "remaining_confirmed": true
+      "status": "verified_fixed",
+      "scope": "连接的空文件名走 OK 并保留旧文件及加密配置。源码核对 NULL 也先读取 Crypted 再进入 Error。",
+      "evidence": "database-current"
     },
     "DB-D04": {
       "historical_title": "Auto Register位模式为2：N只接受与TRUE=1相等，L按非零自动注册；L参数读取顺序还取决于C调用实参求值，未显式保留N的Auto→Name",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "LoadDatabase 的 Auto Register 在 NeMo2 对 TRUE 精确比较，libnmo 对非零比较；源读序仍没有兼容顺序保证。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "按 Auto Register、Name 求值；只对完整 CKBOOL 等于 1 自动注册。值 2 的文件装载后仍可显式注册。",
+      "evidence": "database-current"
     },
     "DB-D05": {
       "historical_title": "N允许BB函数存在而DatabaseManager缺失，各BB在指定阶段走Error并保留/清In；L注册包总建立合并TT manager，没有等效可选缺失状态和独立生命周期",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "NeMo2 Database Manager 独立存在或缺席，libnmo 注册常驻合并 TT 状态，无法表达各个 BB 的缺席域。",
-      "evidence": "data"
+      "status": "verified_fixed",
+      "scope": "以独立 GUID 解析 Database Manager。缺席时 Set/Save 消耗 In，Load/Register 保留 In，激活 Error。",
+      "evidence": "database-current"
     },
     "TT-D01": {
       "historical_title": "三个数值Get Registry的N在无manager/无GameInfo/读取失败时输出0并FAILED；L无GameInfo时无输出，缺key的Int写1、缺entry写2，其他失败还可能留旧输出",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Get Integer 等无 GameInfo/缺值仍有输出值与 FAILED 分支差异。代表：无 GameInfo 时原版写 0 并发 FAILED，libnmo 直接返回。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "数值 getter 先读 Key 和 Entry。GameInfo 缺席或查找失败时写零并走 FAILED；命中发布实际值。",
+      "evidence": "terratools-current"
     },
     "TT-D02": {
       "historical_title": "四个Set Registry在N无GameInfo都FAILED且参数已读取；L除Int外无出口，并先查GameInfo而跳过部分读值",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Set Float 等无 GameInfo 时，原版读入参数后走 FAILED，libnmo 早退且无脉冲。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "setter 先读取 Value、Key、Entry。没有 GameInfo 时保留 In，激活 FAILED。",
+      "evidence": "terratools-current"
     },
     "TT-D03": {
       "historical_title": "ReadRegistry单值模式，N失败可同时FAILED和OK、保留旧值；成功String写256字节，未支持类型不激活出口。L失败仅FAILED、成功String缩至内容长、未支持类型OK",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "ReadRegistry 成功的字符串宽度和失败出口不同；未支持类型仍被 libnmo 当成 OK。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "单项读命中按数值位或 256 字节字符串发布。未命中保留值并激活 FAILED、OK。不支持的类型直接返回。",
+      "evidence": "terratools-current"
     },
     "TT-D04": {
       "historical_title": "ReadRegistry数组模式，N失败cell清0/空并继续后续cell，成功路径无统一OK；L首个失败就停且最后统一OK/FAILED；L还对空ArrayName回退实际名，N使用空名",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "首格缺值时 NeMo2 清格并继续，libnmo 终止循环且激活失败。空数组名存在额外默认推断。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "数组模式不发 OK。未命中清数值/文本，保留 BOOL 单元，继续后继行，空表名使用空键段。",
+      "evidence": "terratools-current"
     },
     "TT-D05": {
       "historical_title": "WriteRegistry的BOOL单值及BOOL Parameter列，N按完整int32写入，L取低8位；0x100在N写256、L写0",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "WriteRegistry 的 BOOL 单值与参数列仍被缩到低字节，原版用完整 int 值。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "WriteRegistry 单值 BOOL 和参数列写完整整型字。以 0x100 验证单值。",
+      "evidence": "terratools-current"
     },
     "TT-D06": {
       "historical_title": "N List Driver/ScreenModes取真实RenderManager列表，并为列命名、按最大刷新率筛模式；L伪造固定driver/mode列表，列名也未填",
       "historical_source": "docs/behavior-host-extension-semantics.md",
       "status": "device_deferred",
       "scope": "驱动/显示模式真值验证暂缓；当前源码仍是固定逻辑列表。",
-      "evidence": "terratools"
+      "evidence": "terratools-current"
     },
     "TT-D07": {
       "historical_title": "ChangeScreenMode在N须同步Send handler接受才OK，不直接更新管理器screen mode；L直接改mode、发异步effect并OK",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "ChangeScreenMode 以同步宿主应答决定结果，libnmo 的有效 driver/mode 直接改逻辑状态。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "有效 mode/driver 请求交同步宿主，拒绝走 Error 并保留模式；接受后由宿主设置模式。实测 use mock host。",
+      "evidence": "terratools-current"
     },
     "TT-D08": {
       "historical_title": "N Post队列保留至Poll、最多31项；L消息向量无对应容量且每step清空。ExitToSystem的N只排命令，L同时立即置exit_requested",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Post/Poll 容量、跨帧保留与 ExitToSystem 的请求/完成语义仍不同。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "31 条 FIFO、满时保留最旧命令、跨帧保留、显式 Poll。Exit 成功入队才报告请求，由宿主执行退出。",
+      "evidence": "terratools-current"
     },
     "TT-D09": {
       "historical_title": "Registry Set的N按value→key→entry读取；L按key→entry→value，且game_key先查GameInfo/组合，其他getter也有提前返回",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Set Registry 的 value→key→entry 与 libnmo 的 key→entry→value 次序不同。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "Set Registry 源码核对按 Value、Key、Entry 顺序读取。错误和成功分支均有回归。",
+      "evidence": "terratools-current"
     },
     "TT-D10": {
       "historical_title": "已修。Restart CMO 在无 GameInfo 时仍入队并激活 Out。",
       "historical_source": "docs/behavior-host-extension-semantics.md",
       "status": "verified_fixed",
       "scope": "无 GameInfo 的 Restart CMO 仍发一条 restart 并激活 Out。双方 data 探针。",
-      "evidence": "terratools"
+      "evidence": "terratools-current"
     },
     "TT-D11": {
       "historical_title": "已修。Load CMO 始终先取名称并激活 Out，保留 In；有 GameInfo 时名称与命令文字截断至 511 字节。",
       "historical_source": "docs/behavior-host-extension-semantics.md",
       "status": "verified_fixed",
       "scope": "先读名称；无 GameInfo 时保留 In、激活 Out、保留上次名称、不发加载命令；有 GameInfo 时存储并发送最多 511 字节。原版另验无管理器和空名称。",
-      "evidence": "terratools"
+      "evidence": "terratools-current"
     },
     "TT-D12": {
       "historical_title": "已修。TaskSwitchHandler 将完整 CKBOOL 与 TRUE 比较。",
       "historical_source": "docs/behavior-host-extension-semantics.md",
       "status": "verified_fixed",
       "scope": "GameInfo 存在时，TaskSwitchHandler 将完整 CKBOOL 与 TRUE=1 比较。双方验证位型 2。",
-      "evidence": "terratools"
+      "evidence": "terratools-current"
     },
     "TT-D13": {
       "historical_title": "已修。Read Array 和 Write Array 均在参数访问前清 In。",
       "historical_source": "docs/behavior-host-extension-semantics.md",
       "status": "verified_fixed",
       "scope": "Read/Write Array 均在取值前消耗输入，缓存命中和未命中仍激活 Out；未命中保留数组。",
-      "evidence": "terratools"
+      "evidence": "terratools-current"
     },
     "TT-D14": {
       "historical_title": "Install/Uninstall/Read/Write Array的N在实际命中或新增后读取ShowMessage，可能输出console；L完全不读第3参数、不记录该输出",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "四个安装数组块命中/新增时的 ShowMessage 读取及控制台记录仍缺。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "四种数组操作命中/新增时才读取 Show Message。命中日志和未命中无日志已验证。",
+      "evidence": "terratools-current"
     },
     "TT-D15": {
       "historical_title": "N NemoArray String构造截至511、Write截至127；Read空String返回NULL而不改旧cell；L不限长且把空串写回",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "NemoArray 的 512/128 字节临时字符串及空字符串保留行为仍与 libnmo 不同。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "缓存导入文本至多 511 字节，写回缓存至多 127 字节。空缓存值保留目标单元。",
+      "evidence": "terratools-current"
     },
     "TT-D16": {
       "historical_title": "N安装键的CMO/数组名各截至124，L全长比较；同前缀长名的身份分组不同",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "NemoArray 的 CMO 名与数组名使用 125 字节槽位，libnmo 保留全长。匹配/截断组合需由回归固定。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "缓存身份使用 CMO 和数组名的前 124 字节，超长后缀不区分。原版和 libnmo 使用相同长度样本。",
+      "evidence": "terratools-current"
     },
     "TT-D17": {
       "historical_title": "能力边界：N GameInfo是进程指针载荷（本arm64为8字节）；L4字节递增句柄未提供完整ABI映射或外部对象绑定",
       "historical_source": "docs/behavior-host-extension-semantics.md",
       "status": "confirmed_open",
       "scope": "GameInfo 的 ABI 路径是原版对象指针、libnmo 引擎内整数句柄。外部对象绑定仍是能力缺口。",
-      "evidence": "terratools"
+      "evidence": "terratools-current"
     },
     "TT-D18": {
       "historical_title": "已修。Player Active 根据当前界面模式激活 Active 或 Inactive，并保留 In。",
       "historical_source": "docs/behavior-host-extension-semantics.md",
       "status": "verified_fixed",
       "scope": "宿主设置 per-engine 界面模式，Player Active 保留 In，随模式只激活对应出口；从默认切换并恢复。",
-      "evidence": "terratools"
+      "evidence": "terratools-current"
     },
     "TT-D19": {
       "historical_title": "N CreateGameInfo在NULL path时使用manager默认路径，再由CGameInfo默认值回退，存储至511字节；L把NULL等同空字符串且无相应默认配置",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "CreateGameInfo 的缺省 Registry 路径和 511 字节上限仍与 libnmo 不同。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "未连接路径采用宿主默认或 NeMo2 内置路径。显式空字符串保留，路径最多 511 字节。",
+      "evidence": "terratools-current"
     },
     "TT-D20": {
       "historical_title": "VxConfig有root、类型标签和显式per-context配置文件；L只有volatile section/name/text，无法表达FLOAT raw DWORD查询及跨context持久性",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "VxConfig 支持根、类型标签和 per-context 持久化，libnmo 只提供内存文字键值。",
-      "evidence": "terratools"
+      "status": "partially_fixed",
+      "scope": "TT_ReadRegistry 从 Local Machine 读，TT_WriteRegistry 写入 Current User。脚本检验同名条目分别为 11 和 42，UserOnly 在 Machine 查找失败。VxConfig 数值解析和浮点 DWORD 位转换已核对。",
+      "evidence": "terratools-current",
+      "remaining": "独立 Context 的 VxConfig 配置文件读写与外部提供完整 GameInfo 对象仍开放。",
+      "remaining_confirmed": true
     },
     "TT-D21": {
       "historical_title": "Get Game/Level Name的N size=0写入保留已有输出DataSize，L set_output_text缩为strlen+1",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "Get Game/Level Name 的参数宽度仍用不同写入方式；仅在原版输出宽度安全的有效域对照。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "对可安全读取的已有输出宽度保留宽度和尾部字节。Get Name 不修改长度。",
+      "evidence": "terratools-current"
     },
     "TT-D22": {
       "historical_title": "N Registry游戏路径拼接有512限制，WriteRegistry数组又有200/256格式缓冲检查；L无限动态拼接而返回成功",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "合法输入拼接后溢出时，原版格式缓冲拒绝的分支在 libnmo 动态字符串路径仍缺。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "GameInfo 路径有效输入拼接达到 512 拒绝，数组写入守卫保留 256 与 200 字节边界。",
+      "evidence": "terratools-current"
     },
     "TT-D23": {
       "historical_title": "N VxConfig整数base10、接受前缀并检查int范围，Float用sscanf；L base0且要求全串并缺int范围拒绝",
       "historical_source": "docs/behavior-host-extension-semantics.md",
-      "status": "confirmed_open",
-      "scope": "VxConfig 使用十进制与前缀解析，libnmo 用 base 0 并要求完整解析。",
-      "evidence": "terratools"
+      "status": "verified_fixed",
+      "scope": "注册表整数使用带范围检查的十进制前缀，浮点用 scanf 规则。012suffix 样本读为 12。",
+      "evidence": "terratools-current"
     },
     "NAR-D01": {
       "historical_title": "Activate Script旧版路径：N先读取Reset input1，再读Script input0；L先Script，为空时跳过Reset",
@@ -1877,6 +2535,28 @@
       "status": "verified_fixed",
       "scope": "Attach Script 即使不 Activate 也读取 Reset，保持原版次序。",
       "evidence": "narrative-groups"
+    },
+    "NAR-D03": {
+      "historical_title": "TT Save/Restore IC的N读取完整CKBOOL且仅在精确class匹配后读取Hierarchy；L先读uint8再判class，0x100被误作false，其他class也多读",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "confirmed_open",
+      "scope": "TT Save/Restore IC 的原版只为指定 ClassID 读取完整 CKBOOL。libnmo 无条件读取低字节。",
+      "evidence": "narrative-current"
+    },
+    "NAR-D04": {
+      "historical_title": "Dummy0的N原型function=NULL；L注册了成功返回的nop，函数模式实例失去N的无函数错误与活动状态",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Dummy0 不注册执行函数。libnmo 的已声明块即便处于函数模式也进入成功返回的函数。",
+      "evidence": "narrative-current"
+    },
+    "NAR-D05": {
+      "historical_title": "TextureLoader没有active In/Kill且实例被调用时，N最终返回ACTIVATENEXTFRAME；L提前OK，停止保持活动；线程开启时也没有对应持续完成路径",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "partially_fixed",
+      "scope": "有效纹理且未激活输入时返回 ACTIVATENEXTFRAME。空文件名消耗 In、发 Error，且不求值 Slot。",
+      "evidence": "narrative-current",
+      "remaining": "NeMo2 Windows 线程分支的完成与取消时序仍开放。"
     },
     "NAR-D06": {
       "historical_title": "Enter/Leave Global State的N验证State存在后才Out；L先Out再检查空State并返回PARAMETERERROR",
@@ -1894,6 +2574,62 @@
       "remaining": "嵌套调用与不同 Wait/Reset/owner 组合未全部差分。",
       "remaining_confirmed": false
     },
+    "ADD-D01": {
+      "historical_title": "Gauge仅实现旧执行方式，缺新版Pause、Off恢复、重复On保留初始rect及状态位",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 新版原型有 Pause 和状态位。libnmo 仅实现旧版 On/Off 流转。",
+      "evidence": "addons-current"
+    },
+    "ADD-D02": {
+      "historical_title": "Hardware Level固定激活TL和Hardware，不读取真实driver、不写API输出，缺无context错误",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 在无渲染 Context 时保留 In 并返回 BEHAVIORERROR；libnmo 固定消耗 In 并激活 TL/Hardware。实际驱动路径跳过。",
+      "evidence": "addons-current"
+    },
+    "ADD-D03": {
+      "historical_title": "Combine Texture把Filter的读取提前到Color Texture之前",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 先求值 Color Texture，再求值 Color Filter；libnmo 读序相反。",
+      "evidence": "addons-current"
+    },
+    "ADD-D07": {
+      "historical_title": "Animation Recorder用world matrix记录position／rotation／scale，N用local matrix",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "verified_fixed",
+      "scope": "记录父子对象局部矩阵的平移、旋转和缩放。单对象与分组回归包含位移父节点。",
+      "evidence": "addons-current"
+    },
+    "ADD-D08": {
+      "historical_title": "Animation Recorder的Stop length比N多一采样帧",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "verified_fixed",
+      "scope": "采样从 -1 递增至首帧 0。Stop 将最后键帧写为长度，分组和子动画均为 2。",
+      "evidence": "addons-current"
+    },
+    "ADD-D10": {
+      "historical_title": "Pixel Value／Get Texture Info空target返回码不同：N CKERR_OUTOFMEMORY，L OWNERERROR",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Pixel Value 与 Get Texture Info 空目标的 NeMo2 源码均返回 CKERR_OUTOFMEMORY，libnmo 返回 OWNERERROR。",
+      "evidence": "addons-current"
+    },
+    "LAY-D02": {
+      "historical_title": "FlowLayout3D读取Root/Model参数两次，N只读取一次并保留对象",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Flow Layout 3D 在设置父节点时再次求值 Model。NeMo2 从同一指针取得布局和父节点。",
+      "evidence": "remaining-toolbox"
+    },
+    "CTL-D01": {
+      "historical_title": "Timer先发布Elapsed／Delta才读取Duration；N先读取Duration后发布本次值",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "verified_fixed",
+      "scope": "Timer 启动先写旧计数零。Duration 的惰性读取发生在发布新的 Elapsed/Delta 前。浮点反馈回归，旧整数路径保留整数中间值。",
+      "evidence": "timer-current"
+    },
     "TOOL-D02": {
       "historical_title": "— IsObjectActive 的null错误被No分支替代",
       "historical_source": "docs/behavior-toolbox-semantics.md",
@@ -1909,6 +2645,20 @@
       "evidence": "audio-timer",
       "remaining": "各平台分支及非默认宿主声明未起进程验证。",
       "remaining_confirmed": false
+    },
+    "TOOL-D08": {
+      "historical_title": "— Chrono 的DLL静态共享被缩为每engine",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "confirmed_open",
+      "scope": "TT Chrono 的 NeMo2 计时开关为插件文件静态变量。libnmo 以引擎实例拥有。",
+      "evidence": "remaining-toolbox"
+    },
+    "TOOL-D09": {
+      "historical_title": "— 内存状态输出为固定示例值",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Get Memory Status 在 NeMo2 查询平台内存并可失败。libnmo 仍总是发送固定五项和 Out。",
+      "evidence": "remaining-toolbox"
     },
     "TOOL-D11": {
       "historical_title": "— WriteBack 截断数据、跳过兼容检查并漏Off出口",
@@ -1926,6 +2676,20 @@
       "scope": "ReplacePath 只改第一个匹配项；原版及 libnmo 探针重验。",
       "evidence": "audio-timer"
     },
+    "TOOL-D13": {
+      "historical_title": "— BoundingSphere 缺失实体的返回不同",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "confirmed_open",
+      "scope": "TT Bounding Sphere Intersection 缺失实体，NeMo2 返回 OK，libnmo 返回 PARAMETERERROR。",
+      "evidence": "remaining-toolbox"
+    },
+    "TOOL-D15": {
+      "historical_title": "— HomingMissile 到达半径边界比较不同",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Homing Missile 在距离恰等于半径时，NeMo2 走到达，libnmo 走继续。",
+      "evidence": "remaining-toolbox"
+    },
     "TOOL-D17": {
       "historical_title": "— GetFullAngle 二维归一化先溢出/下溢",
       "historical_source": "docs/behavior-toolbox-semantics.md",
@@ -1942,5 +2706,50 @@
       "scope": "无 TT Time Manager 时 Timer 保留输入/输出及 elapsed，GetTime 过脉冲并写零。替换/恢复时只改当前实例且旧 clock 可读。",
       "evidence": "audio-timer"
     }
+  },
+  "nemo2_building_blocks_commit": "8fbcbc0ebc33736b4d66d7d6f0c89caf2938e279",
+  "pending_review": "docs/behavior-audit/pending-review.json",
+  "source_evidence_changes": {
+    "core": [
+      "src/engine/core/build.c",
+      "src/engine/core/run.c",
+      "tools/probes/behavior_core_fixes_nemo2_probe.cpp"
+    ],
+    "lifecycle": [
+      "src/engine/core/run.c"
+    ],
+    "lifetime": [
+      "src/engine/core/run.c"
+    ],
+    "scalar": [
+      "src/engine/core/param.c"
+    ],
+    "data": [
+      "src/engine/core/array.c",
+      "src/bb/virtools/logics/array.c",
+      "src/bb/terratools/database.c",
+      "tools/probes/behavior_data_nemo2_probe.cpp"
+    ],
+    "audio-timer": [
+      "src/bb/virtools/sounds.c",
+      "src/engine/core/media.c",
+      "src/bb/virtools/addons.c",
+      "tools/probes/behavior_physics_audio_nemo2_probe.cpp"
+    ],
+    "messages": [
+      "src/engine/core/message.c",
+      "src/bb/virtools/logics/message.c",
+      "include/engine/nmo_engine.h",
+      "tools/probes/behavior_core_fixes_nemo2_probe.cpp",
+      "tests/unit/test_engine_messages.c"
+    ],
+    "narrative-groups": [
+      "src/bb/virtools/narratives.c",
+      "src/bb/virtools/logics/groups.c"
+    ],
+    "parameter-lifetime": [
+      "src/engine/core/param.c",
+      "src/engine/core/array.c"
+    ]
   }
 }

@@ -1,0 +1,3146 @@
+{
+  "schema_version": 1,
+  "libnmo_commit": "15d0320c818f183e289d0d8427485a920fe51145",
+  "nemo2_commit": "90c8aad941603517ce7da47f975a742b98e9c743",
+  "nemo2_building_blocks_commit": "8fbcbc0ebc33736b4d66d7d6f0c89caf2938e279",
+  "archive": "virtools-behavior-model/archive/libnmo-behavior-audit",
+  "inventory_sha256": "f06cb2466b43ec874cdd6ae2f2411f03db9609b9a71aa7aeec662eb7be9bfb9d",
+  "scope": "列出仍待核准的历史条目。两侧以 GUID 定位声明仅表示找到了入口。没有入口位置的条目继续开放。",
+  "summary": {
+    "original_pending": 416,
+    "now_have_semantic_evidence": 32,
+    "pending": 384,
+    "both_declarations_located": 133
+  },
+  "entries": {
+    "PAR-D05": {
+      "title": "Integer/Float Divide 除零应使用临时除数 1 后继续发布",
+      "historical_source": "docs/behavior-compatibility.md:160",
+      "status": "needs_recheck"
+    },
+    "PAR-D06": {
+      "title": "通用字节复制未实现目标类型 CopyFunction 和资源契约",
+      "historical_source": "docs/behavior-compatibility.md:161",
+      "status": "needs_recheck"
+    },
+    "PAR-D10": {
+      "title": "建立 SharedSource 环未在连接时拒绝",
+      "historical_source": "docs/behavior-compatibility.md:165",
+      "status": "needs_recheck"
+    },
+    "PAR-D11": {
+      "title": "建立 Output destination 环未在连接时拒绝",
+      "historical_source": "docs/behavior-compatibility.md:166",
+      "status": "needs_recheck"
+    },
+    "PAR-D13": {
+      "title": "缺少通用类型默认构造、资源和结构成员生命周期",
+      "historical_source": "docs/behavior-compatibility.md:168",
+      "status": "needs_recheck"
+    },
+    "PAR-D14": {
+      "title": "相同或兼容重定型错误清值，未完整匹配类型生命周期",
+      "historical_source": "docs/behavior-compatibility.md:169",
+      "status": "needs_recheck"
+    },
+    "PAR-D15": {
+      "title": "BOOL 结果只写一字节，遗留 CKBOOL 的高字节",
+      "historical_source": "docs/behavior-compatibility.md:170",
+      "status": "needs_recheck"
+    },
+    "PAR-D17": {
+      "title": "Input/Output enabled 的运行状态与 API 缺失；通用读取本身不阻断",
+      "historical_source": "docs/behavior-compatibility.md:172",
+      "status": "needs_recheck"
+    },
+    "PAR-D18": {
+      "title": "注册表零输入签名被非空 input1 条件屏蔽",
+      "historical_source": "docs/behavior-compatibility.md:173",
+      "status": "needs_recheck"
+    },
+    "PAR-D20": {
+      "title": "CK 兼容输出 getter 缺少默认 Update，须与只读观察分离",
+      "historical_source": "docs/behavior-compatibility.md:175",
+      "status": "needs_recheck"
+    },
+    "PAR-D21": {
+      "title": "Identity/Test/Switch On Parameter 的 EDITED 形状与类型协调缺失",
+      "historical_source": "docs/behavior-compatibility.md:176",
+      "status": "needs_recheck"
+    },
+    "PAR-D22": {
+      "title": "Op 旧版本 LOAD 升级、函数重绑和 SETTINGSEDITED 缺失",
+      "historical_source": "docs/behavior-compatibility.md:177",
+      "status": "needs_recheck"
+    },
+    "PAR-D23": {
+      "title": "Op 无函数的正常通过被当作运算失败，严格策略可错误中止",
+      "historical_source": "docs/behavior-compatibility.md:178",
+      "status": "needs_recheck"
+    },
+    "PAR-D24": {
+      "title": "合法跨脚本参数连接被编辑作用域政策屏蔽，缺少完整底层入口",
+      "historical_source": "docs/behavior-compatibility.md:179",
+      "status": "needs_recheck"
+    },
+    "PAR-D25": {
+      "title": "Input SetType 缺少明确的 UpdateSource 模式",
+      "historical_source": "docs/behavior-compatibility.md:180",
+      "status": "needs_recheck"
+    },
+    "MSG-D04": {
+      "title": "普通保留的当前场景资格过滤，包括广播",
+      "historical_source": "docs/behavior-compatibility.md:191",
+      "status": "needs_recheck"
+    },
+    "MSG-D05": {
+      "title": "BodyPart→Character 的普通转发与 Group wait 特例",
+      "historical_source": "docs/behavior-compatibility.md:192",
+      "status": "needs_recheck"
+    },
+    "MSG-D06": {
+      "title": "删除目标、出口和接收对象时的等待及普通保留清扫",
+      "historical_source": "docs/behavior-compatibility.md:193",
+      "status": "needs_recheck"
+    },
+    "MSG-D10": {
+      "title": "非 BeObject 派生 class 的广播范围错误",
+      "historical_source": "docs/behavior-compatibility.md:197",
+      "status": "needs_recheck"
+    },
+    "MSG-D12": {
+      "title": "无脚本 BeObject 不能开启普通保留及广播接收",
+      "historical_source": "docs/behavior-compatibility.md:199",
+      "status": "needs_recheck"
+    },
+    "MSG-D17": {
+      "title": "无效发送输入缺少明确失败诊断；不复制基准的无效访问",
+      "historical_source": "docs/behavior-compatibility.md:204",
+      "status": "needs_recheck"
+    },
+    "PAR-D37": {
+      "title": "2D Vector Random 和 Color Random 的 O 缩放系数为 1/32768；L 复用约 1/32767 的标量比例。即便同一随机整数，也产生不同数值。",
+      "historical_source": "docs/behavior-compatibility.md:274",
+      "status": "needs_recheck"
+    },
+    "PAR-D38": {
+      "title": "Get Up(3DEntity) 的 O 向 `GetOrientation` 第三个输出参数取值，与 Get Right 相同；L 返回实际 up。",
+      "historical_source": "docs/behavior-compatibility.md:275",
+      "status": "needs_recheck"
+    },
+    "PAR-D39": {
+      "title": "Get Place(3DEntity,Place) 中 O 用 input1 查 Place 中相同 portal entity，返回该 portal 的目的 Place；L 把 …",
+      "historical_source": "docs/behavior-compatibility.md:276",
+      "status": "needs_recheck"
+    },
+    "PAR-D40": {
+      "title": "无效/0 对象输入时，O 某些 getter 明确写 0，L 直接 OK 保留旧输出。确认包括 target camera/light target、character root、…",
+      "historical_source": "docs/behavior-compatibility.md:277",
+      "status": "needs_recheck"
+    },
+    "PAR-D41": {
+      "title": "相反，O 无效对象的 Box/Rect getter保留旧输出；L `op_get_box_entity/mesh/2d` 写全零。ObjectArray GetMeshList …",
+      "historical_source": "docs/behavior-compatibility.md:278",
+      "status": "needs_recheck"
+    },
+    "PAR-D42": {
+      "title": "集合运算结果应为空时，L 将 size=0 传给 `eng_param_write`，其含义为保持当前 size，不能清空已有扁平 ObjectArray。`[42]-[42]` …",
+      "historical_source": "docs/behavior-compatibility.md:279",
+      "status": "needs_recheck"
+    },
+    "PAR-D43": {
+      "title": "Add/Subtract(ObjectArray,Object) 的 O 原地修改输入集合的 pointee，返回 BOOL，不对输入 Output 调用 DataChanged；…",
+      "historical_source": "docs/behavior-compatibility.md:280",
+      "status": "needs_recheck"
+    },
+    "PAR-D44": {
+      "title": "Op BB 允许函数在缺源条件下自行处理；O 多个运算用共享全局默认临时量。缺源 ObjectArray AddObject 可修改 `xarray_tmp`，后续缺源 IsInO…",
+      "historical_source": "docs/behavior-compatibility.md:281",
+      "status": "needs_recheck"
+    },
+    "PAR-D45": {
+      "title": "B DoOperation 在函数返回后无条件对 out DataChanged。L builtin 分支直接 return，只有函数内部 eng_param_write 才发布。…",
+      "historical_source": "docs/behavior-compatibility.md:282",
+      "status": "needs_recheck"
+    },
+    "PAR-D46": {
+      "title": "SpriteText Get Text 的 O SetValue(text,strlen(text)) 不含 NUL；L 文字写入含 NUL，物理 size 不同。",
+      "historical_source": "docs/behavior-compatibility.md:283",
+      "status": "needs_recheck"
+    },
+    "PAR-D47": {
+      "title": "部分 getter 从文档取值而非运行状态，不能反映游戏内修改。确认 2DEntity GetPosition 读保存 rect，但 `eng_2d_set_position` 仅…",
+      "historical_source": "docs/behavior-compatibility.md:284",
+      "status": "needs_recheck"
+    },
+    "PAR-D50": {
+      "title": "Input SetDirectSource/ShareSourceWith 除继承兼容外，还检查描述符 Cid 的双向 class 派生关系；L 编辑连接只做类型 GUID 兼容，…",
+      "historical_source": "docs/behavior-compatibility.md:287",
+      "status": "needs_recheck"
+    },
+    "PAR-D51": {
+      "title": "运行时类型描述缺失时，L `eng_types_compatible` 允许“相同 size”即复制，未知 GUID 与已知类型之间也可互拷；B IsCompatibleWith …",
+      "historical_source": "docs/behavior-compatibility.md:288",
+      "status": "needs_recheck"
+    },
+    "PAR-D52": {
+      "title": "相同四元组重复注册，B 最后一次赋值生效，甚至可置空；L 同 priority 不覆盖，且 engine builtin 优先于 registry，用户更高 priority 的相…",
+      "historical_source": "docs/behavior-compatibility.md:289",
+      "status": "needs_recheck"
+    },
+    "PAR-D54": {
+      "title": "独立删除参数/运算后，B PreDelete/CheckPreDeletion 会解除 owner arrays、operation pin 和来源/目的引用，CheckPostD…",
+      "historical_source": "docs/behavior-compatibility.md:291",
+      "status": "needs_recheck"
+    },
+    "PAR-D55": {
+      "title": "B Get/SetStringValue 仅调用当前描述符已配置的 StringFunction，注册类型不会自动继承祖先 StringFunction；L param_text …",
+      "historical_source": "docs/behavior-compatibility.md:292",
+      "status": "needs_recheck"
+    },
+    "PAR-D56": {
+      "title": "已支持文本类型仍有精度/默认差异：Angle 的 B 用 double 常量乘 float 后拆 turns，L 先 float 乘法；Percentage B `value*10…",
+      "historical_source": "docs/behavior-compatibility.md:293",
+      "status": "needs_recheck"
+    },
+    "PAR-D59": {
+      "title": "MousePosition(bool=true) 无 render context 时，I 保留 input manager 的全局坐标；L 仍按虚拟屏幕大小钳制。有 render…",
+      "historical_source": "docs/behavior-compatibility.md:296",
+      "status": "needs_recheck"
+    },
+    "LIFE-D07": {
+      "title": "TimeManager 文件设置没有装入",
+      "historical_source": "docs/behavior-compatibility.md:309",
+      "status": "needs_recheck"
+    },
+    "LIFE-D10": {
+      "title": "场景活动查询缺少完整身份域",
+      "historical_source": "docs/behavior-compatibility.md:312",
+      "status": "needs_recheck"
+    },
+    "LIFE-D11": {
+      "title": "移除成员额外执行停用",
+      "historical_source": "docs/behavior-compatibility.md:313",
+      "status": "needs_recheck"
+    },
+    "LIFE-D12": {
+      "title": "初次启动忽略START_LEAVE已有活动",
+      "historical_source": "docs/behavior-compatibility.md:314",
+      "status": "needs_recheck"
+    },
+    "LIFE-D13": {
+      "title": "同步对象的全局Reset未落实到惰性状态",
+      "historical_source": "docs/behavior-compatibility.md:315",
+      "status": "needs_recheck"
+    },
+    "OBJ-D12": {
+      "title": "运行装载缺少 HierarchyPostLoad 名称规范化",
+      "historical_source": "docs/behavior-compatibility.md:332",
+      "status": "needs_recheck"
+    },
+    "OBJ-D13": {
+      "title": "复制管理器通知缺少完整操作上下文",
+      "historical_source": "docs/behavior-compatibility.md:333",
+      "status": "needs_recheck"
+    },
+    "OBJ-D15": {
+      "title": "完整文件装载选项和引用复用缺失",
+      "historical_source": "docs/behavior-compatibility.md:335",
+      "status": "needs_recheck"
+    },
+    "OBJ-D20": {
+      "title": "Object Load 的 Dynamic 选项应用过晚",
+      "historical_source": "docs/behavior-compatibility.md:340",
+      "status": "needs_recheck"
+    },
+    "OBJ-D21": {
+      "title": "Object Load 输出集合错误包含内部对象",
+      "historical_source": "docs/behavior-compatibility.md:341",
+      "status": "needs_recheck"
+    },
+    "BB-D01": {
+      "title": "Parameter Selector `63EB2B0C-27E2767E`",
+      "historical_source": "docs/behavior-compatibility.md:350",
+      "status": "needs_recheck",
+      "guids": [
+        "63EB2B0C-27E2767E"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ParameterSelector.cpp:42"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:644"
+      ]
+    },
+    "BB-D02": {
+      "title": "All But One `7EBC16CE-75BA1301`",
+      "historical_source": "docs/behavior-compatibility.md:351",
+      "status": "needs_recheck",
+      "guids": [
+        "7EBC16CE-75BA1301"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/AllButOne.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:653"
+      ]
+    },
+    "BB-D03": {
+      "title": "Keep Active `7160133A-1F2532FE`",
+      "historical_source": "docs/behavior-compatibility.md:352",
+      "status": "needs_recheck",
+      "guids": [
+        "7160133A-1F2532FE"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/KeepActivate.cpp:39"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:651"
+      ]
+    },
+    "BB-D04": {
+      "title": "Streaming Event `1F0B52BF-4C3342DD`",
+      "historical_source": "docs/behavior-compatibility.md:353",
+      "status": "needs_recheck",
+      "guids": [
+        "1F0B52BF-4C3342DD"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/StreamingEvent.cpp:42"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:649"
+      ]
+    },
+    "BB-D05": {
+      "title": "One At A Time `271B61AF-41B44D43`",
+      "historical_source": "docs/behavior-compatibility.md:354",
+      "status": "needs_recheck",
+      "guids": [
+        "271B61AF-41B44D43"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/OneAtATime.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:652"
+      ]
+    },
+    "BB-D06": {
+      "title": "Priority `FFB40D68-45455444`",
+      "historical_source": "docs/behavior-compatibility.md:355",
+      "status": "needs_recheck",
+      "guids": [
+        "FFB40D68-45455444"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/Priority.cpp:38"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:661"
+      ]
+    },
+    "BB-D07": {
+      "title": "FIFO `7242794C-98C2B340`",
+      "historical_source": "docs/behavior-compatibility.md:356",
+      "status": "needs_recheck",
+      "guids": [
+        "7242794C-98C2B340"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/FIFO.cpp:39"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:662"
+      ]
+    },
+    "BB-D08": {
+      "title": "LIFO `7D037385-12D62259`",
+      "historical_source": "docs/behavior-compatibility.md:357",
+      "status": "needs_recheck",
+      "guids": [
+        "7D037385-12D62259"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/LIFO.cpp:39"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:663"
+      ]
+    },
+    "BB-D09": {
+      "title": "Random Switch `79D72FDE-2E9D0912`",
+      "historical_source": "docs/behavior-compatibility.md:358",
+      "status": "needs_recheck",
+      "guids": [
+        "79D72FDE-2E9D0912"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/RandomSwitch.cpp:37"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:654"
+      ]
+    },
+    "BB-D10": {
+      "title": "Random Switch `79D72FDE-2E9D0912`",
+      "historical_source": "docs/behavior-compatibility.md:359",
+      "status": "needs_recheck",
+      "guids": [
+        "79D72FDE-2E9D0912"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/RandomSwitch.cpp:37"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/streaming.c:654"
+      ]
+    },
+    "BB-D11": {
+      "title": "Context.Random `—`",
+      "historical_source": "docs/behavior-compatibility.md:360",
+      "status": "needs_recheck"
+    },
+    "BB-D12": {
+      "title": "创建外观 `—`",
+      "historical_source": "docs/behavior-compatibility.md:361",
+      "status": "needs_recheck"
+    },
+    "BB-D13": {
+      "title": "compatible class `—`",
+      "historical_source": "docs/behavior-compatibility.md:362",
+      "status": "needs_recheck"
+    },
+    "BB-D14": {
+      "title": "调试单步 `—`",
+      "historical_source": "docs/behavior-compatibility.md:363",
+      "status": "needs_recheck"
+    },
+    "BB-D15": {
+      "title": "Level Of Detail `21465F42-194C71A1`",
+      "historical_source": "docs/behavior-compatibility.md:364",
+      "status": "needs_recheck",
+      "guids": [
+        "21465F42-194C71A1"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/LevelOfDetail.cpp:34"
+      ]
+    },
+    "BB-D16": {
+      "title": "Create String `4BCD2F9D-382652E2`",
+      "historical_source": "docs/behavior-compatibility.md:365",
+      "status": "needs_recheck",
+      "guids": [
+        "4BCD2F9D-382652E2"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/CreateString.cpp:34"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/strings.c:363"
+      ]
+    },
+    "BB-D17": {
+      "title": "Get Component `2689057B-1A1A446A`",
+      "historical_source": "docs/behavior-compatibility.md:366",
+      "status": "needs_recheck",
+      "guids": [
+        "2689057B-1A1A446A"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/GetComponent.cpp:48"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1011"
+      ]
+    },
+    "BB-D18": {
+      "title": "Set Component `6E800755-57B64ACB`",
+      "historical_source": "docs/behavior-compatibility.md:367",
+      "status": "needs_recheck",
+      "guids": [
+        "6E800755-57B64ACB"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/SetComponent.cpp:49"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1015"
+      ]
+    },
+    "BB-D19": {
+      "title": "Per Second `448E54CE-75A655C5`",
+      "historical_source": "docs/behavior-compatibility.md:368",
+      "status": "needs_recheck",
+      "guids": [
+        "448E54CE-75A655C5"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp:38"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1006"
+      ]
+    },
+    "BB-D20": {
+      "title": "Per Second `448E54CE-75A655C5`",
+      "historical_source": "docs/behavior-compatibility.md:369",
+      "status": "needs_recheck",
+      "guids": [
+        "448E54CE-75A655C5"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp:38"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1006"
+      ]
+    },
+    "BB-D21": {
+      "title": "Random `0C622386-1C3054F7`",
+      "historical_source": "docs/behavior-compatibility.md:370",
+      "status": "needs_recheck",
+      "guids": [
+        "0C622386-1C3054F7"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/Random.cpp:37"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1005"
+      ]
+    },
+    "BB-D22": {
+      "title": "Variation `3E7335D9-29687F36`",
+      "historical_source": "docs/behavior-compatibility.md:371",
+      "status": "needs_recheck",
+      "guids": [
+        "3E7335D9-29687F36"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/Variation.cpp:41"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1012"
+      ]
+    },
+    "BB-D23": {
+      "title": "Calculator `4BC209B8-5B3679B0`",
+      "historical_source": "docs/behavior-compatibility.md:372",
+      "status": "needs_recheck",
+      "guids": [
+        "4BC209B8-5B3679B0"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp:182"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1010"
+      ]
+    },
+    "BB-D24": {
+      "title": "Group Operator `7B377625-16DA3BDA`",
+      "historical_source": "docs/behavior-compatibility.md:373",
+      "status": "needs_recheck",
+      "guids": [
+        "7B377625-16DA3BDA"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/GroupOperator.cpp:36"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/groups.c:301"
+      ]
+    },
+    "BB-D25": {
+      "title": "Has Attribute `25B54079-6FF90545`",
+      "historical_source": "docs/behavior-compatibility.md:374",
+      "status": "needs_recheck",
+      "guids": [
+        "25B54079-6FF90545"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/HasAttribute.cpp:34"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/attribute.c:198"
+      ]
+    },
+    "BB-D26": {
+      "title": "Set Attribute `373040F2-05E01B34`",
+      "historical_source": "docs/behavior-compatibility.md:375",
+      "status": "needs_recheck",
+      "guids": [
+        "373040F2-05E01B34"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/SetAttribute.cpp:30"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/attribute.c:199"
+      ]
+    },
+    "BB-D27": {
+      "title": "Has Attribute Obsolete `321E41C4-006E41D5`",
+      "historical_source": "docs/behavior-compatibility.md:376",
+      "status": "needs_recheck",
+      "guids": [
+        "321E41C4-006E41D5"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/HasAttribute_old.cpp:37"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/attribute.c:203"
+      ]
+    },
+    "BB-D28": {
+      "title": "Set Attribute Obsolete `321F32C4-006F32D5`",
+      "historical_source": "docs/behavior-compatibility.md:377",
+      "status": "needs_recheck",
+      "guids": [
+        "321F32C4-006F32D5"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/SetAttribute_old.cpp:30"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/attribute.c:205"
+      ]
+    },
+    "BB-D29": {
+      "title": "Objects With Attribute Iterator `6BC1494C-0C816AD3`",
+      "historical_source": "docs/behavior-compatibility.md:378",
+      "status": "needs_recheck",
+      "guids": [
+        "6BC1494C-0C816AD3"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ObjectsWithAttributeIt.cpp:36"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/attribute.c:201"
+      ]
+    },
+    "BB-D30": {
+      "title": "Interpolator Object Orientation `17171704-17171704`",
+      "historical_source": "docs/behavior-compatibility.md:379",
+      "status": "needs_recheck",
+      "guids": [
+        "17171704-17171704"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/InterpolatorOrientation.cpp:37"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/interpolator.c:401"
+      ]
+    },
+    "BB-D31": {
+      "title": "Bezier Transform `6D433E1B-191954B4`",
+      "historical_source": "docs/behavior-compatibility.md:380",
+      "status": "needs_recheck",
+      "guids": [
+        "6D433E1B-191954B4"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/BezierTransform.cpp:21"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1013"
+      ]
+    },
+    "BB-D32": {
+      "title": "Proximity `5321CACB-DCDC5213`",
+      "historical_source": "docs/behavior-compatibility.md:381",
+      "status": "needs_recheck",
+      "guids": [
+        "5321CACB-DCDC5213"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/Proximity.cpp:55"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/test.c:699"
+      ]
+    },
+    "BB-D33": {
+      "title": "Create Group From Array `22C71529-6BB265D2`",
+      "historical_source": "docs/behavior-compatibility.md:382",
+      "status": "needs_recheck",
+      "guids": [
+        "22C71529-6BB265D2"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/CreateGroupFromArray.cpp:38"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1121"
+      ]
+    },
+    "BB-D34": {
+      "title": "Change Value If `07253EDB-4D1237ED`",
+      "historical_source": "docs/behavior-compatibility.md:383",
+      "status": "needs_recheck",
+      "guids": [
+        "07253EDB-4D1237ED"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayChangeValueIf.cpp:41"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1111"
+      ]
+    },
+    "BB-D35": {
+      "title": "Get Key Row `49064205-10E72F7A`",
+      "historical_source": "docs/behavior-compatibility.md:384",
+      "status": "needs_recheck",
+      "guids": [
+        "49064205-10E72F7A"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/GetArray.cpp:38"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1103"
+      ]
+    },
+    "BB-D36": {
+      "title": "Remove Key Row `0F8334EA-279A40CD`",
+      "historical_source": "docs/behavior-compatibility.md:385",
+      "status": "needs_recheck",
+      "guids": [
+        "0F8334EA-279A40CD"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/RemoveArray.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1102"
+      ]
+    },
+    "BB-D37": {
+      "title": "Get Nearest `0FAC60AD-1BD31AC9`",
+      "historical_source": "docs/behavior-compatibility.md:386",
+      "status": "needs_recheck",
+      "guids": [
+        "0FAC60AD-1BD31AC9"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetNearest.cpp:39"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1117"
+      ]
+    },
+    "BB-D38": {
+      "title": "Iterator `198F0AF9-0268249F`",
+      "historical_source": "docs/behavior-compatibility.md:387",
+      "status": "needs_recheck",
+      "guids": [
+        "198F0AF9-0268249F"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayIterator.cpp:40"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1099"
+      ]
+    },
+    "BB-D39": {
+      "title": "Add Row `1C7E5DC6-3F6423C2`",
+      "historical_source": "docs/behavior-compatibility.md:388",
+      "status": "needs_recheck",
+      "guids": [
+        "1C7E5DC6-3F6423C2"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/AddArray.cpp:39"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1098"
+      ]
+    },
+    "BB-D40": {
+      "title": "Set Key Row `2FFF4C63-4FCB1B94`",
+      "historical_source": "docs/behavior-compatibility.md:389",
+      "status": "needs_recheck",
+      "guids": [
+        "2FFF4C63-4FCB1B94"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySet.cpp:36"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1129"
+      ]
+    },
+    "BB-D41": {
+      "title": "Set Cell `30ED1C6D-4A3B7067`",
+      "historical_source": "docs/behavior-compatibility.md:390",
+      "status": "needs_recheck",
+      "guids": [
+        "30ED1C6D-4A3B7067"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySetElement.cpp:37"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1095"
+      ]
+    },
+    "BB-D42": {
+      "title": "Get Row `33B77F41-07B95C45`",
+      "historical_source": "docs/behavior-compatibility.md:391",
+      "status": "needs_recheck",
+      "guids": [
+        "33B77F41-07B95C45"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetLine.cpp:37"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1096"
+      ]
+    },
+    "BB-D43": {
+      "title": "Get Cell `33B99F51-07D95C45`",
+      "historical_source": "docs/behavior-compatibility.md:392",
+      "status": "needs_recheck",
+      "guids": [
+        "33B99F51-07D95C45"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetElement.cpp:34"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1094"
+      ]
+    },
+    "BB-D44": {
+      "title": "Column Product `39F64A9A-682B721C`",
+      "historical_source": "docs/behavior-compatibility.md:393",
+      "status": "needs_recheck",
+      "guids": [
+        "39F64A9A-682B721C"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayProduct.cpp:34"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1120"
+      ]
+    },
+    "BB-D45": {
+      "title": "Column Sum `49124252-1BE909A4`",
+      "historical_source": "docs/behavior-compatibility.md:394",
+      "status": "needs_recheck",
+      "guids": [
+        "49124252-1BE909A4"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySum.cpp:34"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1114"
+      ]
+    },
+    "BB-D46": {
+      "title": "Test Cell `4E6C6DA8-636904FC`",
+      "historical_source": "docs/behavior-compatibility.md:395",
+      "status": "needs_recheck",
+      "guids": [
+        "4E6C6DA8-636904FC"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayTestRow.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1108"
+      ]
+    },
+    "BB-D47": {
+      "title": "Column Transform `4F8F0DFE-7C517321`",
+      "historical_source": "docs/behavior-compatibility.md:396",
+      "status": "needs_recheck",
+      "guids": [
+        "4F8F0DFE-7C517321"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayColumnTransform.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1119"
+      ]
+    },
+    "BB-D48": {
+      "title": "Value Count `534377DE-75FD478A`",
+      "historical_source": "docs/behavior-compatibility.md:397",
+      "status": "needs_recheck",
+      "guids": [
+        "534377DE-75FD478A"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayValueCount.cpp:34"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1107"
+      ]
+    },
+    "BB-D49": {
+      "title": "Remove Row If `57865622-662D2FEE`",
+      "historical_source": "docs/behavior-compatibility.md:398",
+      "status": "needs_recheck",
+      "guids": [
+        "57865622-662D2FEE"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayRemoveIf.cpp:39"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1106"
+      ]
+    },
+    "BB-D50": {
+      "title": "Set Row `62E87901-2DF007DD`",
+      "historical_source": "docs/behavior-compatibility.md:399",
+      "status": "needs_recheck",
+      "guids": [
+        "62E87901-2DF007DD"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySetLine.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1097"
+      ]
+    },
+    "BB-D51": {
+      "title": "Iterator If `6BEC4BE6-12D64C7C`",
+      "historical_source": "docs/behavior-compatibility.md:400",
+      "status": "needs_recheck",
+      "guids": [
+        "6BEC4BE6-12D64C7C"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayIteratorIf.cpp:40"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1100"
+      ]
+    },
+    "BB-D52": {
+      "title": "Get Lowest `71B25ED7-3C365A30`",
+      "historical_source": "docs/behavior-compatibility.md:401",
+      "status": "needs_recheck",
+      "guids": [
+        "71B25ED7-3C365A30"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetLowest.cpp:32"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1116"
+      ]
+    },
+    "BB-D53": {
+      "title": "Get Highest `46F71E13-13D26F61`",
+      "historical_source": "docs/behavior-compatibility.md:402",
+      "status": "needs_recheck",
+      "guids": [
+        "46F71E13-13D26F61"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArrayGetHighest.cpp:32"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1115"
+      ]
+    },
+    "BB-D54": {
+      "title": "Row Search `78863443-45AF59B6`",
+      "historical_source": "docs/behavior-compatibility.md:403",
+      "status": "needs_recheck",
+      "guids": [
+        "78863443-45AF59B6"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/ArraySearch.cpp:40"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/array.c:1104"
+      ]
+    },
+    "BB-D55": {
+      "title": "Calculator `4BC209B8-5B3679B0`",
+      "historical_source": "docs/behavior-compatibility.md:404",
+      "status": "needs_recheck",
+      "guids": [
+        "4BC209B8-5B3679B0"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp:182"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/logics/calculator.c:1010"
+      ]
+    },
+    "BB-D56": {
+      "title": "Rendezvous / Critical Section",
+      "historical_source": "docs/behavior-compatibility.md:405",
+      "status": "needs_recheck"
+    },
+    "PLUG-D01": {
+      "title": "`009C1208-3A8D779E` TT_TextureSine",
+      "historical_source": "docs/behavior-compatibility.md:411",
+      "status": "needs_recheck",
+      "guids": [
+        "009C1208-3A8D779E"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Gravity_RT/Behaviors/TextureSine.cpp:23"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/gravity.c:1354"
+      ]
+    },
+    "PLUG-D02": {
+      "title": "`00ED010B-00FD010B` Curve Follow",
+      "historical_source": "docs/behavior-compatibility.md:412",
+      "status": "needs_recheck",
+      "guids": [
+        "00ED010B-00FD010B"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/3DTrans/Behaviors/PathFollow.cpp:51"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/curve_follow.c:134"
+      ]
+    },
+    "PLUG-D03": {
+      "title": "`010D010B-011D010B` Move To",
+      "historical_source": "docs/behavior-compatibility.md:413",
+      "status": "needs_recheck",
+      "guids": [
+        "010D010B-011D010B"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/3DTrans/Behaviors/MoveTo.cpp:54"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/move_to.c:125"
+      ]
+    },
+    "PLUG-D04": {
+      "title": "`012D010B-013D010B` Joystick Waiter",
+      "historical_source": "docs/behavior-compatibility.md:414",
+      "status": "needs_recheck",
+      "guids": [
+        "012D010B-013D010B"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Controllers/Behaviors/JoystickWaiter.cpp:54"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/controllers.c:952"
+      ]
+    },
+    "PLUG-D05": {
+      "title": "`014D010B-015D010B` Mouse Waiter",
+      "historical_source": "docs/behavior-compatibility.md:415",
+      "status": "needs_recheck",
+      "guids": [
+        "014D010B-015D010B"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Controllers/Behaviors/MouseWaiter.cpp:54"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/controllers.c:958"
+      ]
+    },
+    "PLUG-D06": {
+      "title": "`016D010B-017D010B` Key Waiter",
+      "historical_source": "docs/behavior-compatibility.md:416",
+      "status": "needs_recheck",
+      "guids": [
+        "016D010B-017D010B"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Controllers/Behaviors/KeyWaiter.cpp:38"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/controllers.c:955"
+      ]
+    },
+    "PLUG-D07": {
+      "title": "`02BC537C-147C22E0` Sound Load",
+      "historical_source": "docs/behavior-compatibility.md:417",
+      "status": "needs_recheck",
+      "guids": [
+        "02BC537C-147C22E0"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Narratives/Behaviors/SoundLoader.cpp:69"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/narratives.c:902"
+      ]
+    },
+    "PLUG-D08": {
+      "title": "`033E30A1-42F452FC` TT_ParameterMapper",
+      "historical_source": "docs/behavior-compatibility.md:418",
+      "status": "needs_recheck",
+      "guids": [
+        "033E30A1-42F452FC"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/ParameterMapper.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5283"
+      ]
+    },
+    "PLUG-D09": {
+      "title": "`055B29FE-662D5CA0` 2D Text",
+      "historical_source": "docs/behavior-compatibility.md:419",
+      "status": "needs_recheck",
+      "guids": [
+        "055B29FE-662D5CA0"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Interface/Behaviors/Text2D.cpp:68"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/interface.c:2101"
+      ]
+    },
+    "PLUG-D10": {
+      "title": "`07610F4D-69747B9D` Keyboard Camera Orbit",
+      "historical_source": "docs/behavior-compatibility.md:420",
+      "status": "needs_recheck",
+      "guids": [
+        "07610F4D-69747B9D"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Cameras/Behaviors/LimitedCameraOrbit.cpp:57"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/cameras.c:845"
+      ]
+    },
+    "PLUG-D11": {
+      "title": "`08032EBC-791960C9` Vertex Translate",
+      "historical_source": "docs/behavior-compatibility.md:421",
+      "status": "needs_recheck",
+      "guids": [
+        "08032EBC-791960C9"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/VerticesTranslate.cpp:30"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2259"
+      ]
+    },
+    "PLUG-D12": {
+      "title": "`09A06075-760A4720` Mark System",
+      "historical_source": "docs/behavior-compatibility.md:422",
+      "status": "needs_recheck",
+      "guids": [
+        "09A06075-760A4720"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Visuals/Behaviors/MarkSystem.cpp:517"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/visuals.c:3990"
+      ]
+    },
+    "PLUG-D13": {
+      "title": "`0C4966D8-6C0C6D14` Set Euler Orientation",
+      "historical_source": "docs/behavior-compatibility.md:423",
+      "status": "needs_recheck",
+      "guids": [
+        "0C4966D8-6C0C6D14"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/3DTrans/Behaviors/SetEulerOrientation.cpp:32"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/3dtransfo.c:818"
+      ]
+    },
+    "PLUG-D15": {
+      "title": "`0D360136-63D0633B` Set LOD Attribute",
+      "historical_source": "docs/behavior-compatibility.md:425",
+      "status": "needs_recheck",
+      "guids": [
+        "0D360136-63D0633B"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/Set LOD Attribute.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2270"
+      ]
+    },
+    "PLUG-D16": {
+      "title": "`0E971A6B-210F703A` Taper",
+      "historical_source": "docs/behavior-compatibility.md:426",
+      "status": "needs_recheck",
+      "guids": [
+        "0E971A6B-210F703A"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/Taper.cpp:32"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2254"
+      ]
+    },
+    "PLUG-D17": {
+      "title": "`104D0913-766563DD` Generic Camera Orbit",
+      "historical_source": "docs/behavior-compatibility.md:427",
+      "status": "needs_recheck",
+      "guids": [
+        "104D0913-766563DD"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Cameras/Behaviors/GenericCameraOrbit.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/cameras.c:850"
+      ]
+    },
+    "PLUG-D18": {
+      "title": "`12F31E27-4CEA0BF5` TT Find SubString",
+      "historical_source": "docs/behavior-compatibility.md:428",
+      "status": "needs_recheck",
+      "guids": [
+        "12F31E27-4CEA0BF5"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/FindSubString.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5274"
+      ]
+    },
+    "PLUG-D19": {
+      "title": "`14367C05-635B24F9` Deactivate Script",
+      "historical_source": "docs/behavior-compatibility.md:429",
+      "status": "needs_recheck",
+      "guids": [
+        "14367C05-635B24F9"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Narratives/Behaviors/DeactivateScript.cpp:33"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/narratives.c:906"
+      ]
+    },
+    "PLUG-D20": {
+      "title": "`151AAAAA-FFD5BDBC` Set Fog",
+      "historical_source": "docs/behavior-compatibility.md:430",
+      "status": "needs_recheck",
+      "guids": [
+        "151AAAAA-FFD5BDBC"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/WorldEnvironment/Behaviors/SetFog.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/world_environments.c:441"
+      ]
+    },
+    "PLUG-D21": {
+      "title": "`1616120F-5B2F48CE` 2D Picking",
+      "historical_source": "docs/behavior-compatibility.md:431",
+      "status": "needs_recheck",
+      "guids": [
+        "1616120F-5B2F48CE"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Interface/Behaviors/2dPick.cpp:38"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/interface.c:2105"
+      ]
+    },
+    "PLUG-D22": {
+      "title": "`173E60FF-4DB14BCC` TT_BitmapFont",
+      "historical_source": "docs/behavior-compatibility.md:432",
+      "status": "needs_recheck",
+      "guids": [
+        "173E60FF-4DB14BCC"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/BitmapFont.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5317"
+      ]
+    },
+    "PLUG-D23": {
+      "title": "`17E75566-0C5625A6` Grid Path Solver",
+      "historical_source": "docs/behavior-compatibility.md:433",
+      "status": "needs_recheck",
+      "guids": [
+        "17E75566-0C5625A6"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Grids/GridPathSolver.cpp:108"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/grid_path.c:3466"
+      ]
+    },
+    "PLUG-D25": {
+      "title": "`1AF2274B-6B8C1524` Key Event",
+      "historical_source": "docs/behavior-compatibility.md:435",
+      "status": "needs_recheck",
+      "guids": [
+        "1AF2274B-6B8C1524"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Controllers/Behaviors/KeyEvent.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/controllers.c:954"
+      ]
+    },
+    "PLUG-D26": {
+      "title": "`1F49612E-6CD63DE0` Switch On Key",
+      "historical_source": "docs/behavior-compatibility.md:436",
+      "status": "needs_recheck",
+      "guids": [
+        "1F49612E-6CD63DE0"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Controllers/Behaviors/SwitchOnKey.cpp:37"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/controllers.c:957"
+      ]
+    },
+    "PLUG-D27": {
+      "title": "`1F5B2FE7-6D355175` 3D Text",
+      "historical_source": "docs/behavior-compatibility.md:437",
+      "status": "needs_recheck",
+      "guids": [
+        "1F5B2FE7-6D355175"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Interface/Behaviors/Text3D.cpp:68"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/interface.c:2103"
+      ]
+    },
+    "PLUG-D28": {
+      "title": "`20171E01-234A1B62` Light Color Progression",
+      "historical_source": "docs/behavior-compatibility.md:438",
+      "status": "needs_recheck",
+      "guids": [
+        "20171E01-234A1B62"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Lights/Behaviors/FlashColor.cpp:56"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/lights.c:345"
+      ]
+    },
+    "PLUG-D29": {
+      "title": "`22D774F6-4AC542C3` Stretch",
+      "historical_source": "docs/behavior-compatibility.md:439",
+      "status": "needs_recheck",
+      "guids": [
+        "22D774F6-4AC542C3"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/Stretch.cpp:29"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2257"
+      ]
+    },
+    "PLUG-D30": {
+      "title": "`2356342F-9542674F` Mouse Camera Orbit",
+      "historical_source": "docs/behavior-compatibility.md:440",
+      "status": "needs_recheck",
+      "guids": [
+        "2356342F-9542674F"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Cameras/Behaviors/CameraMouseOrbit.cpp:61"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/cameras.c:847"
+      ]
+    },
+    "PLUG-D31": {
+      "title": "`254074C1-22C0397E` Switch If Square",
+      "historical_source": "docs/behavior-compatibility.md:441",
+      "status": "needs_recheck",
+      "guids": [
+        "254074C1-22C0397E"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Grids/Behaviors/SwitchIfSquare.cpp:45"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/grids.c:728"
+      ]
+    },
+    "PLUG-D32": {
+      "title": "`2A2A63CA-00826175` TT Scaleable Proximity",
+      "historical_source": "docs/behavior-compatibility.md:442",
+      "status": "needs_recheck",
+      "guids": [
+        "2A2A63CA-00826175"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/ScaleableProximity.cpp:28"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5271"
+      ]
+    },
+    "PLUG-D33": {
+      "title": "`2B557187-02027BAF` LOD Manager Options",
+      "historical_source": "docs/behavior-compatibility.md:443",
+      "status": "needs_recheck",
+      "guids": [
+        "2B557187-02027BAF"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/LOD Manager Options.cpp:33"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2269"
+      ]
+    },
+    "PLUG-D34": {
+      "title": "`2C015F2B-5B147512` PhysicsBuoyancy",
+      "historical_source": "docs/behavior-compatibility.md:444",
+      "status": "needs_recheck",
+      "guids": [
+        "2C015F2B-5B147512"
+      ],
+      "libnmo_declaration": [
+        "src/bb/physics/physics.c:2356"
+      ]
+    },
+    "PLUG-D35": {
+      "title": "`2C7D5826-688778F4` TT SkyAround",
+      "historical_source": "docs/behavior-compatibility.md:445",
+      "status": "needs_recheck",
+      "guids": [
+        "2C7D5826-688778F4"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SkyAround.cpp:89"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5318"
+      ]
+    },
+    "PLUG-D36": {
+      "title": "`2E3C2D7E-7BE7234E` TT_HighMapMeshform",
+      "historical_source": "docs/behavior-compatibility.md:446",
+      "status": "needs_recheck",
+      "guids": [
+        "2E3C2D7E-7BE7234E"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/HighMapMeshform.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5302"
+      ]
+    },
+    "PLUG-D37": {
+      "title": "`2FFB3EF0-21807AE3` TT_Key Waiter",
+      "historical_source": "docs/behavior-compatibility.md:447",
+      "status": "needs_recheck",
+      "guids": [
+        "2FFB3EF0-21807AE3"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/KeyWaiter.cpp:23"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/controllers.c:956"
+      ]
+    },
+    "PLUG-D38": {
+      "title": "`36106BD9-51813906` TT Extra",
+      "historical_source": "docs/behavior-compatibility.md:448",
+      "status": "needs_recheck",
+      "guids": [
+        "36106BD9-51813906"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp:23"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/gravity.c:1359"
+      ]
+    },
+    "PLUG-D39": {
+      "title": "`36691920-3B261630` TT Sky",
+      "historical_source": "docs/behavior-compatibility.md:449",
+      "status": "needs_recheck",
+      "guids": [
+        "36691920-3B261630"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Sky.cpp:34"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/gravity.c:1352"
+      ]
+    },
+    "PLUG-D40": {
+      "title": "`38677C72-4F4715CB` Skin Join",
+      "historical_source": "docs/behavior-compatibility.md:450",
+      "status": "needs_recheck",
+      "guids": [
+        "38677C72-4F4715CB"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/SkinJoin.cpp:64"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2265"
+      ]
+    },
+    "PLUG-D41": {
+      "title": "`38B87D43-149B755B` TT PMS_Meshdeform",
+      "historical_source": "docs/behavior-compatibility.md:451",
+      "status": "needs_recheck",
+      "guids": [
+        "38B87D43-149B755B"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/PMSMeshdeform.cpp:50"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5305"
+      ]
+    },
+    "PLUG-D42": {
+      "title": "`3918083F-77D70F5C` Noise",
+      "historical_source": "docs/behavior-compatibility.md:452",
+      "status": "needs_recheck",
+      "guids": [
+        "3918083F-77D70F5C"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/Noise.cpp:29"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2253"
+      ]
+    },
+    "PLUG-D44": {
+      "title": "`3C392558-419D2680` TT Set_2DSprite",
+      "historical_source": "docs/behavior-compatibility.md:454",
+      "status": "needs_recheck",
+      "guids": [
+        "3C392558-419D2680"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/Set2DSprite.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5262"
+      ]
+    },
+    "PLUG-D45": {
+      "title": "`3DF93DDC-9C89C141` Water Texture",
+      "historical_source": "docs/behavior-compatibility.md:455",
+      "status": "needs_recheck",
+      "guids": [
+        "3DF93DDC-9C89C141"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/WaterTexture.cpp:33"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/addons.c:2418"
+      ]
+    },
+    "PLUG-D46": {
+      "title": "`3F6B0AC7-47D20F78` Object Copy",
+      "historical_source": "docs/behavior-compatibility.md:456",
+      "status": "needs_recheck",
+      "guids": [
+        "3F6B0AC7-47D20F78"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Narratives/Behaviors/ObjectCopier.cpp:28"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/narratives.c:916"
+      ]
+    },
+    "PLUG-D47": {
+      "title": "`400F0E6F-72822162` Joystick Camera Orbit",
+      "historical_source": "docs/behavior-compatibility.md:457",
+      "status": "needs_recheck",
+      "guids": [
+        "400F0E6F-72822162"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Cameras/Behaviors/JoystickCameraOrbit.cpp:56"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/cameras.c:848"
+      ]
+    },
+    "PLUG-D48": {
+      "title": "`408C50ED-68BA5988` Read Midi",
+      "historical_source": "docs/behavior-compatibility.md:458",
+      "status": "needs_recheck",
+      "guids": [
+        "408C50ED-68BA5988"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MidiManager/Behaviors/Read Midi Signal.cpp:28"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/midi.c:209"
+      ]
+    },
+    "PLUG-D49": {
+      "title": "`408E30B5-22A07ADA` TT Set_3DSprite",
+      "historical_source": "docs/behavior-compatibility.md:459",
+      "status": "needs_recheck",
+      "guids": [
+        "408E30B5-22A07ADA"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/Set3DSprite.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5327"
+      ]
+    },
+    "PLUG-D50": {
+      "title": "`45123704-72F25769` Sine Deform",
+      "historical_source": "docs/behavior-compatibility.md:460",
+      "status": "needs_recheck",
+      "guids": [
+        "45123704-72F25769"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/MeshSinus.cpp:38"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2252"
+      ]
+    },
+    "PLUG-D52": {
+      "title": "`473167B6-48F75A1D` Pixel Value",
+      "historical_source": "docs/behavior-compatibility.md:462",
+      "status": "needs_recheck",
+      "guids": [
+        "473167B6-48F75A1D"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/PixelValue.cpp:24"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/addons.c:2420"
+      ]
+    },
+    "PLUG-D53": {
+      "title": "`4A797D21-214D37FA` Static Lightmap",
+      "historical_source": "docs/behavior-compatibility.md:463",
+      "status": "needs_recheck",
+      "guids": [
+        "4A797D21-214D37FA"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/StaticLightMap.cpp:26"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/lightmap.c:2083"
+      ]
+    },
+    "PLUG-D54": {
+      "title": "`4C710F65-32ED4EA6` Character Go To Node",
+      "historical_source": "docs/behavior-compatibility.md:464",
+      "status": "needs_recheck",
+      "guids": [
+        "4C710F65-32ED4EA6"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Collision/Behaviors/GoToNode.cpp:42"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/collisions.c:4664"
+      ]
+    },
+    "PLUG-D55": {
+      "title": "`4C7E7BC3-0B693155` Activate Script",
+      "historical_source": "docs/behavior-compatibility.md:465",
+      "status": "needs_recheck",
+      "guids": [
+        "4C7E7BC3-0B693155"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Narratives/Behaviors/ActivateScript.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/narratives.c:905"
+      ]
+    },
+    "PLUG-D56": {
+      "title": "`4DCF4CA0-474E25EC` TT_SceneStencilShadow",
+      "historical_source": "docs/behavior-compatibility.md:466",
+      "status": "needs_recheck",
+      "guids": [
+        "4DCF4CA0-474E25EC"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SceneStencilShadow.cpp:58"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5322"
+      ]
+    },
+    "PLUG-D57": {
+      "title": "`4F907F12-16AF15D6` TT SinusMeshdeform",
+      "historical_source": "docs/behavior-compatibility.md:467",
+      "status": "needs_recheck",
+      "guids": [
+        "4F907F12-16AF15D6"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SinusMeshdeform.cpp:53"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5304"
+      ]
+    },
+    "PLUG-D58": {
+      "title": "`4FBB3808-4A99083C` TT_KeySwitch",
+      "historical_source": "docs/behavior-compatibility.md:468",
+      "status": "needs_recheck",
+      "guids": [
+        "4FBB3808-4A99083C"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/KeySwitch.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5291"
+      ]
+    },
+    "PLUG-D59": {
+      "title": "`4FE0646E-7E0635C9` Texture Sine",
+      "historical_source": "docs/behavior-compatibility.md:469",
+      "status": "needs_recheck",
+      "guids": [
+        "4FE0646E-7E0635C9"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Materials-Textures/Behaviors/TextureSinus.cpp:41"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/materials.c:1596"
+      ]
+    },
+    "PLUG-D60": {
+      "title": "`51BD5521-672C67BF` TT SpeedOMeter",
+      "historical_source": "docs/behavior-compatibility.md:470",
+      "status": "needs_recheck",
+      "guids": [
+        "51BD5521-672C67BF"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Gravity_RT/Behaviors/SpeedOMeter.cpp:23"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/gravity.c:1353"
+      ]
+    },
+    "PLUG-D61": {
+      "title": "`53DA65C4-6F0F194A` Multi Mesh Morpher",
+      "historical_source": "docs/behavior-compatibility.md:471",
+      "status": "needs_recheck",
+      "guids": [
+        "53DA65C4-6F0F194A"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/MultiMeshMorpher.cpp:24"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2261"
+      ]
+    },
+    "PLUG-D62": {
+      "title": "`56204F09-611101E8` Multi Collision Detection",
+      "historical_source": "docs/behavior-compatibility.md:472",
+      "status": "needs_recheck",
+      "guids": [
+        "56204F09-611101E8"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Collision/Behaviors/MultiDetectCollision.cpp:54"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/collisions.c:4652"
+      ]
+    },
+    "PLUG-D63": {
+      "title": "`56204F19-682801E8` Collision Detection",
+      "historical_source": "docs/behavior-compatibility.md:473",
+      "status": "needs_recheck",
+      "guids": [
+        "56204F19-682801E8"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Collision/Behaviors/DetectCollision.cpp:52"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/collisions.c:4650"
+      ]
+    },
+    "PLUG-D64": {
+      "title": "`56680B62-23083054` TT Set_2DSprite_old",
+      "historical_source": "docs/behavior-compatibility.md:474",
+      "status": "needs_recheck",
+      "guids": [
+        "56680B62-23083054"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/Set2DSpriteOld.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5326"
+      ]
+    },
+    "PLUG-D65": {
+      "title": "`594A136E-58135EF9` TT Joystick Waiter",
+      "historical_source": "docs/behavior-compatibility.md:475",
+      "status": "needs_recheck",
+      "guids": [
+        "594A136E-58135EF9"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/JoystickWaiter.cpp:23"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5247"
+      ]
+    },
+    "PLUG-D66": {
+      "title": "`5BDE0E45-2E2107D5` Wave Player",
+      "historical_source": "docs/behavior-compatibility.md:476",
+      "status": "needs_recheck",
+      "guids": [
+        "5BDE0E45-2E2107D5"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Sounds/Behaviors/WavePlay.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/sounds.c:394"
+      ]
+    },
+    "PLUG-D68": {
+      "title": "`5FB70201-65595AF3` Statistics",
+      "historical_source": "docs/behavior-compatibility.md:478",
+      "status": "needs_recheck",
+      "guids": [
+        "5FB70201-65595AF3"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Visuals/Behaviors/Stats.cpp:108"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/visuals.c:3957"
+      ]
+    },
+    "PLUG-D69": {
+      "title": "`624B1BEC-509400A8` Switch On Midi",
+      "historical_source": "docs/behavior-compatibility.md:479",
+      "status": "needs_recheck",
+      "guids": [
+        "624B1BEC-509400A8"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MidiManager/Behaviors/SwicthOnMidi.cpp:27"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/midi.c:211"
+      ]
+    },
+    "PLUG-D70": {
+      "title": "`62EA3812-1ED661A6` Synchro Recorder",
+      "historical_source": "docs/behavior-compatibility.md:480",
+      "status": "needs_recheck",
+      "guids": [
+        "62EA3812-1ED661A6"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/SynchroCatcher.cpp:61"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/addons.c:2430"
+      ]
+    },
+    "PLUG-D71": {
+      "title": "`67FC7084-141154F7` Texture Render",
+      "historical_source": "docs/behavior-compatibility.md:481",
+      "status": "needs_recheck",
+      "guids": [
+        "67FC7084-141154F7"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Visuals/Behaviors/TextureRender.cpp:47"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/visuals.c:3995"
+      ]
+    },
+    "PLUG-D72": {
+      "title": "`6A777FC4-1DC17B23` Gauge",
+      "historical_source": "docs/behavior-compatibility.md:482",
+      "status": "needs_recheck",
+      "guids": [
+        "6A777FC4-1DC17B23"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/Gauge.cpp:62"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/addons.c:2428"
+      ]
+    },
+    "PLUG-D73": {
+      "title": "`6D0A6DD3-43765DF4` Character Grid Path Follow",
+      "historical_source": "docs/behavior-compatibility.md:483",
+      "status": "needs_recheck",
+      "guids": [
+        "6D0A6DD3-43765DF4"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Grids/CharacterGridPathFollow.cpp:104"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/grid_path.c:3467"
+      ]
+    },
+    "PLUG-D74": {
+      "title": "`6E407FCF-0EFF06A5` Set MipMap Texture",
+      "historical_source": "docs/behavior-compatibility.md:484",
+      "status": "needs_recheck",
+      "guids": [
+        "6E407FCF-0EFF06A5"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Materials-Textures/Behaviors/CreateMipMapTexture.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/materials.c:1599"
+      ]
+    },
+    "PLUG-D75": {
+      "title": "`74D12456-6F481719` Grid Path Init",
+      "historical_source": "docs/behavior-compatibility.md:485",
+      "status": "needs_recheck",
+      "guids": [
+        "74D12456-6F481719"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Grids/GridPathInit.cpp:45"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/grid_path.c:3465"
+      ]
+    },
+    "PLUG-D77": {
+      "title": "`75B066AF-70371B90` Twist",
+      "historical_source": "docs/behavior-compatibility.md:487",
+      "status": "needs_recheck",
+      "guids": [
+        "75B066AF-70371B90"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/Twist.cpp:29"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2255"
+      ]
+    },
+    "PLUG-D78": {
+      "title": "`761B7E64-2B4C6911` PushButton",
+      "historical_source": "docs/behavior-compatibility.md:488",
+      "status": "needs_recheck",
+      "guids": [
+        "761B7E64-2B4C6911"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Interface/Behaviors/PushButton.cpp:39"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/interface.c:2104"
+      ]
+    },
+    "PLUG-D79": {
+      "title": "`76926718-7EE807D5` Lens Flare",
+      "historical_source": "docs/behavior-compatibility.md:489",
+      "status": "needs_recheck",
+      "guids": [
+        "76926718-7EE807D5"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/BuildingBlocksAddons1/Behaviors/LensFlare.cpp:113"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/addons.c:2433"
+      ]
+    },
+    "PLUG-D81": {
+      "title": "`7BAC6DA2-1CBE76ED` Layer Slider",
+      "historical_source": "docs/behavior-compatibility.md:491",
+      "status": "needs_recheck",
+      "guids": [
+        "7BAC6DA2-1CBE76ED"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Grids/Behaviors/LayerSlider.cpp:59"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/grids.c:730"
+      ]
+    },
+    "PLUG-D82": {
+      "title": "`7C652F90-64404377` Midi Event",
+      "historical_source": "docs/behavior-compatibility.md:492",
+      "status": "needs_recheck",
+      "guids": [
+        "7C652F90-64404377"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MidiManager/Behaviors/MidiEvent.cpp:28"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/midi.c:210"
+      ]
+    },
+    "PLUG-D83": {
+      "title": "`7C9A7008-6B0F1D1F` Bend",
+      "historical_source": "docs/behavior-compatibility.md:493",
+      "status": "needs_recheck",
+      "guids": [
+        "7C9A7008-6B0F1D1F"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/MeshModifiers/Behaviors/Bend.cpp:31"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/mesh_modifiers.c:2256"
+      ]
+    },
+    "PLUG-D84": {
+      "title": "`7E9A4415-199E4EB3` TT CheckCurveCollision",
+      "historical_source": "docs/behavior-compatibility.md:494",
+      "status": "needs_recheck",
+      "guids": [
+        "7E9A4415-199E4EB3"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/CheckCurveCollision.cpp:22"
+      ],
+      "libnmo_declaration": [
+        "src/bb/terratools/toolbox.c:5298"
+      ]
+    },
+    "PLUG-D85": {
+      "title": "`7FC54C91-3F486670` Edit 2D Entity",
+      "historical_source": "docs/behavior-compatibility.md:495",
+      "status": "needs_recheck",
+      "guids": [
+        "7FC54C91-3F486670"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Visuals/Behaviors/Display2dSprite.cpp:32"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/visuals.c:3970"
+      ]
+    },
+    "PLUG-D86": {
+      "title": "`936334FC-F243684F` Create System Font",
+      "historical_source": "docs/behavior-compatibility.md:496",
+      "status": "needs_recheck",
+      "guids": [
+        "936334FC-F243684F"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Interface/Behaviors/CreateSystemFont.cpp:53"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/interface.c:2096"
+      ]
+    },
+    "PLUG-D87": {
+      "title": "`DACFBD61-7A6E65E7` Set Font Properties",
+      "historical_source": "docs/behavior-compatibility.md:497",
+      "status": "needs_recheck",
+      "guids": [
+        "DACFBD61-7A6E65E7"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Interface/Behaviors/SetFontProperties.cpp:46"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/interface.c:2100"
+      ]
+    },
+    "PLUG-D88": {
+      "title": "`DBAC2124-6ADCBFA4` Character Keep On Floor",
+      "historical_source": "docs/behavior-compatibility.md:498",
+      "status": "needs_recheck",
+      "guids": [
+        "DBAC2124-6ADCBFA4"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Collision/Behaviors/CharacterKeepOnFloor.cpp:35"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/collisions.c:4641"
+      ]
+    },
+    "PLUG-D89": {
+      "title": "`DBDE2424-6ADDEF12` Enhanced Character Keep On Floor",
+      "historical_source": "docs/behavior-compatibility.md:499",
+      "status": "needs_recheck",
+      "guids": [
+        "DBDE2424-6ADDEF12"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Collision/Behaviors/CharacterKeepOnFloorV2.cpp:59"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/collisions.c:4644"
+      ]
+    },
+    "PLUG-D90": {
+      "title": "`F22D010A-F2CD010A` Text Display",
+      "historical_source": "docs/behavior-compatibility.md:500",
+      "status": "needs_recheck",
+      "guids": [
+        "F22D010A-F2CD010A"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Interface/Behaviors/TextDisplay.cpp:85"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/interface.c:2102"
+      ]
+    },
+    "PLUG-D91": {
+      "title": "`788061FB-249F29A1` Character Keep On Floor Limits；ATTACH/LOAD",
+      "historical_source": "docs/behavior-plugin-audit.md:166",
+      "status": "needs_recheck",
+      "guids": [
+        "788061FB-249F29A1"
+      ],
+      "nemo2_declaration": [
+        "Source/BuildingBlocks/Collision/Behaviors/CharacterKeepOnFloorLimits.cpp:40"
+      ],
+      "libnmo_declaration": [
+        "src/bb/virtools/collisions.c:4646"
+      ]
+    },
+    "MATH-D03": {
+      "title": "Reflect 使用非单位法线，O 委托自由 Normalize，L 用成员式宽正规化。向量(1,2,3)、法线(.2,.4,.5)：B x=-1.222222328，L=-1.222222209。",
+      "historical_source": "docs/behavior-math-semantics.md:46",
+      "status": "needs_recheck"
+    },
+    "MATH-D14": {
+      "title": "Bezier Progression Frames/旧整型计时，上一 Int 输出>2^24 且仍在合法 Int 范围。B 整型累加后才转 float 求比例；L 先把旧输出转 float 再转回 Int，丢失计数。",
+      "historical_source": "docs/behavior-math-semantics.md:57",
+      "status": "needs_recheck"
+    },
+    "MATH-D15": {
+      "title": "Time Bezier Interpolator elapsed/time 在 B 是 float 除，L 先 double 除再 cast float；大于2^24的合法时间值可出现双舍入/输入舍入差异。",
+      "historical_source": "docs/behavior-math-semantics.md:58",
+      "status": "needs_recheck"
+    },
+    "MATH-D16": {
+      "title": "GetComponent 的 Rect/Box mode3。Rect 的基准中心为 lo+.5*(hi-lo)，L为.5*(lo+hi)；Box B先double做和/差，L先float。有限大同号Box边界可在L产生Inf，B仍有限。",
+      "historical_source": "docs/behavior-math-semantics.md:59",
+      "status": "needs_recheck"
+    },
+    "MATH-D17": {
+      "title": "CurvePoint GetIn/OutTangent、GetLength 在曲线dirty时，B直接读上次存储值，L查询时重算。孤立但类型有效的点，B仍可返回自身显式切线/长度，L要求所属有效曲线。",
+      "historical_source": "docs/behavior-math-semantics.md:60",
+      "status": "needs_recheck"
+    },
+    "MATH-D18": {
+      "title": "V 自由 `Magnitude(Vector)` 在当前x87配置先把平方和存float再sqrt，L `eng_vector_magnitude`用double乘加。有限向量(1e20,1e20,1e20)：B=Inf、L约1.73205e20。Collision层级球半径、A*边距离、避障/追踪等真实调用自由Magnitude的路径会受影响；O自身GetMagnitude的显式float公式与此L helper不同。",
+      "historical_source": "docs/behavior-math-semantics.md:61",
+      "status": "needs_recheck"
+    },
+    "MATH-D19": {
+      "title": "Get Component输入BOX。K先独立读取一次BOX并发布Min/Max，又在mode分支独立读取一次并发布最终两个分量；L只读一次、发布一次。即使mode1最终常数值相同，有状态惰性源及输出下游有不同读数/更新次数。",
+      "historical_source": "docs/behavior-math-semantics.md:62",
+      "status": "needs_recheck"
+    },
+    "MATH-D20": {
+      "title": "Curve Follow目标实体的Parent就是Path。K调用GetLocalPos，再SetPosition(local,Path)，R明确保存请求的parent-local值以越过世界float舍入；L先算world位置，再SetPosition(world,NULL)，丢失该保存。Path世界平移2^25、请求local x=.25：K local.x=.25，L可变为0。",
+      "historical_source": "docs/behavior-math-semantics.md:63",
+      "status": "needs_recheck"
+    },
+    "MATH-D21": {
+      "title": "Motion BB输入由有状态惰性源提供。K MoveToTime先读Destination，再Ref、Duration、Curve、Hierarchy，随后更改cursor；L bb_move_to先取Curve，move_time先Ref后Destination，Hierarchy延迟到运动时。Curve Follow Time的Hierarchy读取也从更新cursor前延到运动时。",
+      "historical_source": "docs/behavior-math-semantics.md:64",
+      "status": "needs_recheck"
+    },
+    "MATH-D22": {
+      "title": "Variation的generic分支（如Bool/Quaternion/String）输入是有状态ParameterOperation。K第一次GetReadDataPtr用于memcmp，最后plocal.CopyValue(pnew)再次更新来源；L只取一次input_data并把同一缓冲写入local。旧Bool=FALSE、源每读交替TRUE/FALSE时，K输出Change但最终local仍FALSE，L最终local为TRUE。",
+      "historical_source": "docs/behavior-math-semantics.md:65",
+      "status": "needs_recheck"
+    },
+    "COL-D01": {
+      "title": "两个有效实体，Hierarchy0/1至少一个为真；或输入是具有RootBodyPart的Character。K Box Box Intersection 将Hierarchy和local=TRUE交manager，Character总用root的层级盒；L的BB仅构造两个输入实体自身local OBB，两个Hierarchy引脚甚至不读取。",
+      "historical_source": "docs/behavior-collision-semantics.md:15",
+      "status": "needs_recheck"
+    },
+    "COL-D02": {
+      "title": "Prevent Collision / Character Prevent From Collision On 有有效目标。K首先 `SetPriority(-32000)`，影响后续执行顺序；L只登记Moving Obstacle，没有设置优先级。",
+      "historical_source": "docs/behavior-collision-semantics.md:16",
+      "status": "needs_recheck"
+    },
+    "COL-D03": {
+      "title": "Character Go To Node、Mark Occupation=FALSE、已经到达中间节点。K只在occupation为真时重新打开旧边及关闭新边；L两处无条件操作，导致不启用占用功能也改变全局路径图。",
+      "historical_source": "docs/behavior-collision-semantics.md:17",
+      "status": "needs_recheck"
+    },
+    "COL-D04": {
+      "title": "仓库/上下文内存在当前Level之外且名称匹配的3D实体。K Declare Floors/Declare Obstacles通过CurrentLevel对象列表筛选；L遍历engine全部entities，将不属于当前Level的对象也登记。",
+      "historical_source": "docs/behavior-collision-semantics.md:18",
+      "status": "needs_recheck"
+    },
+    "COL-D06": {
+      "title": "Object Keep On Floor V2 Point，follow=FALSE、offset=1、detoffset=0、实体y=2^25，地面命中dist=-2^25（在±1e8有效查询范围）。K做`pos.y += dist+offset+det`，结果0；L重排为`dist+pos.y+det+offset`，结果1。",
+      "historical_source": "docs/behavior-collision-semantics.md:21",
+      "status": "needs_recheck"
+    },
+    "COL-D07": {
+      "title": "Enhanced Character Keep On Floor离开地面（Object Keep On Floor V2 Box也有同类AND条件缺口）、KeepIn=TRUE，但本次开始时实体未设UPDATELASTFRAME。K条件是`keepinfloor && (flags & bit)`，应走输出1；L仅检查keep_in，立即回退上帧并输出2。Point模式另有基准按位OR异常，不能把它外推到Enhanced的AND分支。",
+      "historical_source": "docs/behavior-collision-semantics.md:23",
+      "status": "needs_recheck"
+    },
+    "COL-D08": {
+      "title": "Character Prevent From Collision存在第4个合法Bool输入，值FALSE且检测命中。K读取avoidhooking并直接SetWorldMatrix安全位置；L完全不读该引脚，固定执行TRUE分支，运动方向可使其不回退。",
+      "historical_source": "docs/behavior-collision-semantics.md:24",
+      "status": "needs_recheck"
+    },
+    "COL-D09": {
+      "title": "Object Slider Accuracy≥4，Radius=1，运动差(3.6f,0,0)，valid target/group。K使用freeMagnitude的float结果除`radius-0.1f`，得到4个精度子步；L把float平方和sqrt成double再除`radius-0.1`（double），截断成3，触碰采样位置/次数改变。",
+      "historical_source": "docs/behavior-collision-semantics.md:25",
+      "status": "needs_recheck"
+    },
+    "COL-D10": {
+      "title": "CurrentScene非空，带Floor/Obstacle属性的非private对象不属于该Scene。B GetAttributeListPtr返回Scene成员或private对象列表，FloorManager查询与CollisionManager默认GetObstacle调用此列表；L相关路径遍历所有engine属性。无CurrentScene时B转global列表，此例外需保留。",
+      "historical_source": "docs/behavior-collision-semantics.md:27",
+      "status": "needs_recheck"
+    },
+    "COL-D11": {
+      "title": "旧文件ParameterOut类型FLOORGEOMETRY值2。K FloorManager::PostLoad明确将值2改1并清floor-edge cache；L仅按geometry==BOX(1)分支，保留2而走faces。",
+      "historical_source": "docs/behavior-collision-semantics.md:28",
+      "status": "needs_recheck"
+    },
+    "COL-D14": {
+      "title": "正常固定/非移动盒在角落相交。K DetectCollision中的RadiusTest已注释，不额外作球过滤；L仍调用cm_filter，用hierarchy盒最大半尺寸作半径，且运动方向未正规化。两个[-1,1]^3盒中心为(0,0,0)/(1.9,1.9,0)，bbox各轴相交，L按center平方距离7.22>半径和平方4而丢弃，K进入BOX窄阶段为True。",
+      "historical_source": "docs/behavior-collision-semantics.md:33",
+      "status": "needs_recheck"
+    },
+    "COL-D15": {
+      "title": "flags同时包含SUBOBSTACLETOUCHED与OWNERENTITY，且双方hierarchy各有真正命中子对象。K独立写两个字段；L用if/else-if，只写sub obstacle不写owner。",
+      "historical_source": "docs/behavior-collision-semantics.md:34",
+      "status": "needs_recheck"
+    },
+    "COL-D16": {
+      "title": "FaceFace命中且IMPACTPOINT被请求，两个face index有效。K先计算六条边与对方面的交点平均，并以ImpactPoint选择对应face内最近顶点；L没有该分支，总从另一对象barycenter找全mesh最近顶点再投影。",
+      "historical_source": "docs/behavior-collision-semantics.md:35",
+      "status": "needs_recheck"
+    },
+    "COL-D17": {
+      "title": "MultiDetect对应manager pair检测，至少一个普通无hierarchy碰撞pair且请求OWNERENTITY。K FillImpactStructure给owner=NULL（没有subentity）；L cm_detect_pairs随后按candidate索引额外写impacts[i].owner=pair.entity，覆盖所求Object Part。该写入不在当前K实现。",
+      "historical_source": "docs/behavior-collision-semantics.md:36",
+      "status": "needs_recheck"
+    },
+    "COL-D18": {
+      "title": "图首节点已被正常删除，后面仍有有效节点，随后Update Nodal Path。K UpdateDistance的for循环调用GetSafeEntity，后者DeleteState memmove；当前轮仍把初始零向量写入已左移的后继节点，i++又跳过后继。L删除后continue同索引重算，使缓存位置不同。只选择删除非末节点，全部数组访问仍在既有分配内。",
+      "historical_source": "docs/behavior-collision-semantics.md:38",
+      "status": "needs_recheck"
+    },
+    "PHY-D01": {
+      "title": "物理manager/environment缺失被虚拟成功替代〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:81",
+      "status": "needs_recheck"
+    },
+    "AUD-D06": {
+      "title": "Wave重播、负Stop与淡入转淡出状态机不同〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:279",
+      "status": "needs_recheck"
+    },
+    "AUD-D09": {
+      "title": "Sound Load的格式/streaming/平台异步语义不同〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:306",
+      "status": "needs_recheck"
+    },
+    "AUD-D10": {
+      "title": "MIDI文件与播放仅实现表面状态〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:315",
+      "status": "needs_recheck"
+    },
+    "AUD-D11": {
+      "title": "输入事件序列和释放帧状态被最终电平替代〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:324",
+      "status": "needs_recheck"
+    },
+    "AUD-D13": {
+      "title": "字符串输入不切换全局键盘重复〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:342",
+      "status": "needs_recheck"
+    },
+    "AUD-D14": {
+      "title": "ScanCode转字符漏Caps并额外输出Tab〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:351",
+      "status": "needs_recheck"
+    },
+    "AUD-D15": {
+      "title": "字符串版本与设置回调入口不完整/多发Reset〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:360",
+      "status": "needs_recheck"
+    },
+    "AUD-D16": {
+      "title": "TT无caret输出与原版固定索引移除有差异〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:369",
+      "status": "needs_recheck"
+    },
+    "AUD-D18": {
+      "title": "Motor设置装载不是原子的且格式错误返回成功〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:387",
+      "status": "needs_recheck"
+    },
+    "AUD-D19": {
+      "title": "Motor初始band凭空提供非零速度区间〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:396",
+      "status": "needs_recheck"
+    },
+    "AUD-D20": {
+      "title": "Motor全局设置身份由插件级变成引擎级〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:405",
+      "status": "needs_recheck"
+    },
+    "AUD-D21": {
+      "title": "Set Midi Input Port引用生命周期未补全〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md:414",
+      "status": "needs_recheck"
+    },
+    "GRID-D01": {
+      "title": "— Solver 丢失每帧时间预算",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:44",
+      "status": "needs_recheck"
+    },
+    "GRID-D02": {
+      "title": "— Layer 类型跨文件重映射和类型元数据缺口",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:53",
+      "status": "needs_recheck"
+    },
+    "GRID-D03": {
+      "title": "— Grid 属性成员和枚举顺序未保留",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:62",
+      "status": "needs_recheck"
+    },
+    "GRID-D04": {
+      "title": "— Curve 结果遗漏白色属性写入",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:71",
+      "status": "needs_recheck"
+    },
+    "PHY-D18": {
+      "title": "— TextureSine 负速度周期回绕缺失",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:80",
+      "status": "needs_recheck"
+    },
+    "PHY-D19": {
+      "title": "— ProximityVolumeControl 非正距离区间分支不同",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:87",
+      "status": "needs_recheck"
+    },
+    "PHY-D20": {
+      "title": "— SpeedOMeter 缺少 N 的时间/区间保护",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:94",
+      "status": "needs_recheck"
+    },
+    "PHY-D21": {
+      "title": "— RealShadow 旧 floor 快照错误简化为仅第一个",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:101",
+      "status": "needs_recheck"
+    },
+    "PHY-D22": {
+      "title": "— Shadow 无 RenderContext 的执行边界不同",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:108",
+      "status": "needs_recheck"
+    },
+    "PHY-D23": {
+      "title": "— Extra 初始化和 Idle 的边界算法不同",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:115",
+      "status": "needs_recheck"
+    },
+    "GRID-D05": {
+      "title": "— Follower 的墙钟超时被替换为模拟时间",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:122",
+      "status": "needs_recheck"
+    },
+    "GRID-D06": {
+      "title": "— Follower 删除边界漏查所属 Behavior",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:130",
+      "status": "needs_recheck"
+    },
+    "GRID-D07": {
+      "title": "— Grid/Layer 初始条件特有状态未恢复",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:138",
+      "status": "needs_recheck"
+    },
+    "GRID-D08": {
+      "title": "— Grid/Layer 运行修改未同步宿主状态/缓存",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:146",
+      "status": "needs_recheck"
+    },
+    "PHY-D24": {
+      "title": "— Extra 的 Exactness 计数误按浮点零位型判断",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:154",
+      "status": "needs_recheck"
+    },
+    "GRID-D09": {
+      "title": "— 可见 Grid 的私有展示资源缺失",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:169",
+      "status": "needs_recheck"
+    },
+    "PHY-D25": {
+      "title": "— Extra Reset/重新初始化的球可见性相反",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:177",
+      "status": "needs_recheck"
+    },
+    "PHY-D26": {
+      "title": "— Shadow 资源清理和回调消息缺口",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:184",
+      "status": "needs_recheck"
+    },
+    "PHY-D27": {
+      "title": "— Sky 顶点颜色取整不符当前 N",
+      "historical_source": "docs/behavior-grid-gravity-semantics.md:192",
+      "status": "needs_recheck"
+    },
+    "RES-D08": {
+      "title": "部分资源依赖仍从旧文档取引用〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:122",
+      "status": "needs_recheck"
+    },
+    "RES-D09": {
+      "title": "3D依赖遗漏Skin的当前mesh与bone〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:129",
+      "status": "needs_recheck"
+    },
+    "RES-D11": {
+      "title": "删除Material未清Mesh channel／2D引用〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:143",
+      "status": "needs_recheck"
+    },
+    "RES-D12": {
+      "title": "删除Mesh后实体mesh列表不收缩〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:149",
+      "status": "needs_recheck"
+    },
+    "RES-D16": {
+      "title": "Mesh／Texture State没有运行适配〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:176",
+      "status": "needs_recheck"
+    },
+    "RES-D17": {
+      "title": "3D State只恢复部分实体成员〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:182",
+      "status": "needs_recheck"
+    },
+    "RES-D18": {
+      "title": "Material／Light State绕过颜色编码〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:188",
+      "status": "needs_recheck"
+    },
+    "RES-D19": {
+      "title": "文件装载没有按3D Load清理运行flags〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:194",
+      "status": "needs_recheck"
+    },
+    "RES-D20": {
+      "title": "3D Copy漏运行ZOrder与部分moveable flags〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:200",
+      "status": "needs_recheck"
+    },
+    "RES-D21": {
+      "title": "TargetLight依赖位没有处理target〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:206",
+      "status": "needs_recheck"
+    },
+    "RES-D23": {
+      "title": "ObjectAnimation没有维护CurrentStep对象状态〔静态／能力缺口〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:219",
+      "status": "needs_recheck"
+    },
+    "REN-D01": {
+      "title": "Change Texture Video Format无条件假定设备支持〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:228",
+      "status": "needs_recheck"
+    },
+    "REN-D02": {
+      "title": "Set Material Effect没有执行完整对象修改〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:234",
+      "status": "needs_recheck"
+    },
+    "REN-D03": {
+      "title": "Set Texture忽略Perspective Correction输入〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:240",
+      "status": "needs_recheck"
+    },
+    "REN-D04": {
+      "title": "Spot Light Properties错误路径提前激活输出〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:246",
+      "status": "needs_recheck"
+    },
+    "REN-D05": {
+      "title": "多个Light setter的缺源默认值不同〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:252",
+      "status": "needs_recheck"
+    },
+    "REN-D06": {
+      "title": "PatchMesh Steps只改字段，没有更新patch几何〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:258",
+      "status": "needs_recheck"
+    },
+    "REN-D07": {
+      "title": "Progressive Mesh Options未建立progressive算法状态〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:264",
+      "status": "needs_recheck"
+    },
+    "REN-D08": {
+      "title": "Light power没有作用于提交的alpha〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:270",
+      "status": "needs_recheck"
+    },
+    "REN-D09": {
+      "title": "提交灯光没有基准8盏上限〔静态／provider契约〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:276",
+      "status": "needs_recheck"
+    },
+    "REN-D10": {
+      "title": "Environment Mapping提前快照绘制参数〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:282",
+      "status": "needs_recheck"
+    },
+    "REN-D11": {
+      "title": "Texture Scroller忽略额外UV channel〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:289",
+      "status": "needs_recheck"
+    },
+    "REN-D12": {
+      "title": "Planar Mapping重算法线代替读取现有face normal〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:296",
+      "status": "needs_recheck"
+    },
+    "REN-D13": {
+      "title": "Set MipMap Texture忽略启用或level获取失败〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:303",
+      "status": "needs_recheck"
+    },
+    "REN-D14": {
+      "title": "Explode缺源Rotate默认不同〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:310",
+      "status": "needs_recheck"
+    },
+    "REN-D15": {
+      "title": "Precompute Lighting没有过滤Scene inactive灯光〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:317",
+      "status": "needs_recheck"
+    },
+    "REN-D16": {
+      "title": "Precompute Lighting范围剔除使用未缩放mesh radius〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:324",
+      "status": "needs_recheck"
+    },
+    "REN-D17": {
+      "title": "Explode与Mesh Morpher辅助副本不是完整Mesh Copy〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:331",
+      "status": "needs_recheck"
+    },
+    "REN-D18": {
+      "title": "Set Face Properties绕过顶点索引检查〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:338",
+      "status": "needs_recheck"
+    },
+    "REN-D19": {
+      "title": "Patch modifier访问派生render顶点而非作者控制点〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:345",
+      "status": "needs_recheck"
+    },
+    "REN-D20": {
+      "title": "Noise表不是每Context生命周期且绕开随机流〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:352",
+      "status": "needs_recheck"
+    },
+    "REN-D21": {
+      "title": "ModifierVertexMove的两项重建控制被合并〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:359",
+      "status": "needs_recheck"
+    },
+    "REN-D22": {
+      "title": "直接写顶点只改version，没有使几何bounds失效〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:366",
+      "status": "needs_recheck"
+    },
+    "REN-D23": {
+      "title": "Vertigo漏参数验证、clamp和近零距离保护〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:373",
+      "status": "needs_recheck"
+    },
+    "REN-D24": {
+      "title": "Light Color Progression缺少无curve及非正duration规则〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:380",
+      "status": "needs_recheck"
+    },
+    "REN-D25": {
+      "title": "Clouds Around丢弃Orientation Object的缩放〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:387",
+      "status": "needs_recheck"
+    },
+    "REN-D26": {
+      "title": "Render Curve Off清除回调与NeMo2的参数匹配不同〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:394",
+      "status": "needs_recheck"
+    },
+    "REN-D27": {
+      "title": "Global Blur遗漏On与Off输出激活〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:401",
+      "status": "needs_recheck"
+    },
+    "REN-D28": {
+      "title": "Set Render Options关闭CameraRatio未恢复全viewport〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:408",
+      "status": "needs_recheck"
+    },
+    "REN-D29": {
+      "title": "Planar Shadow忽略Stencil可用性条件〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:415",
+      "status": "needs_recheck"
+    },
+    "REN-D30": {
+      "title": "Texture Render与部分即时文本绘制被延后执行〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:422",
+      "status": "needs_recheck"
+    },
+    "REN-D31": {
+      "title": "Set Background Material只复制颜色与纹理〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:429",
+      "status": "needs_recheck"
+    },
+    "REN-D32": {
+      "title": "Statistics将多个阶段耗时和全部render计数写常零〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:436",
+      "status": "needs_recheck"
+    },
+    "REN-D33": {
+      "title": "3D Text执行没有提交文字绘制〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:443",
+      "status": "needs_recheck"
+    },
+    "REN-D34": {
+      "title": "PushButton没有执行用于状态外观的render callback〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:450",
+      "status": "needs_recheck"
+    },
+    "REN-D35": {
+      "title": "Create System Font不生成字体纹理及输出对象〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:457",
+      "status": "needs_recheck"
+    },
+    "REN-D36": {
+      "title": "Set Font Properties的Shadow Distance判定不同〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:464",
+      "status": "needs_recheck"
+    },
+    "REN-D37": {
+      "title": "Text Display强制文字颜色为不透明〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:471",
+      "status": "needs_recheck"
+    },
+    "REN-D38": {
+      "title": "UI坐标BB忽略屏幕与client变换条件〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:478",
+      "status": "needs_recheck"
+    },
+    "REN-D39": {
+      "title": "Texture Render CubeMap错误拒绝仅attached camera〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:485",
+      "status": "needs_recheck"
+    },
+    "REN-D40": {
+      "title": "TT FlushTextures只有effect事件，没有刷新设备资源〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:492",
+      "status": "needs_recheck"
+    },
+    "REN-D41": {
+      "title": "粒子BB被额外限制为每frame只更新一次〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:499",
+      "status": "needs_recheck"
+    },
+    "REN-D42": {
+      "title": "粒子使用每emitter私有LCG替代Context随机流〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:506",
+      "status": "needs_recheck"
+    },
+    "REN-D43": {
+      "title": "三种Camera Orbit使用不同的停止和朝向变体〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:513",
+      "status": "needs_recheck"
+    },
+    "REN-D44": {
+      "title": "键盘与手柄Orbit在停止中仍接受Zoom In〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:520",
+      "status": "needs_recheck"
+    },
+    "REN-D45": {
+      "title": "粒子点模式提交了四边形〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:527",
+      "status": "needs_recheck"
+    },
+    "REN-D46": {
+      "title": "粒子对象模式没有绘制或修改Group中的对象〔静态〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md:534",
+      "status": "needs_recheck"
+    },
+    "DATA-D03": {
+      "title": "静态：合法非文件State中的Parameter子chunk，N重建并Load参数；L eng_cell_load遇到无独立参数对象时直接保留零值",
+      "historical_source": "docs/behavior-data-semantics.md:68",
+      "status": "needs_recheck"
+    },
+    "DATA-D11": {
+      "title": "静态：N Shuffle每行消耗一次原始15位Random再模行数；L先从unit浮点乘32768重建整数，即使底层Random修复也不能保证r=32767一致",
+      "historical_source": "docs/behavior-data-semantics.md:76",
+      "status": "needs_recheck"
+    },
+    "STR-D02": {
+      "title": "静态/平台：N LoadString用本平台text模式；POSIX保留CRLF，L无条件删CR；ArraySave的L又无条件LF→CRLF，而N WriteElements使用本平台text模式",
+      "historical_source": "docs/behavior-data-semantics.md:82",
+      "status": "needs_recheck"
+    },
+    "GRP-D02": {
+      "title": "静态能力缺口：N AddObjectFront/InsertObjectAt/MoveObjectUp/Down及common-class查询、反向成员位可独立操作；L只有尾加/删除/清空与枚举",
+      "historical_source": "docs/behavior-data-semantics.md:84",
+      "status": "needs_recheck"
+    },
+    "ATTR-D02": {
+      "title": "静态：N无Scene时选全局列表，有Scene时还纳入Private；L ObjectsWithAttributeIterator/GroupOperator始终按eng_in_scene过滤",
+      "historical_source": "docs/behavior-data-semantics.md:86",
+      "status": "needs_recheck"
+    },
+    "ATTR-D03": {
+      "title": "静态：N新属性参数使用目录DefaultValue原始字节，L丢弃默认字段并全零初始化",
+      "historical_source": "docs/behavior-data-semantics.md:87",
+      "status": "needs_recheck"
+    },
+    "ATTR-D04": {
+      "title": "静态能力缺口：N运行属性注册/注销、callback和全局成员迁移有明确阶段；L无对应注册注销/callback API，只装载静态目录和增删值",
+      "historical_source": "docs/behavior-data-semantics.md:88",
+      "status": "needs_recheck"
+    },
+    "DB-D06": {
+      "title": "文件成功打开后短写/关闭失败：N忽略写结果仍返回1；L writer返回错误便返回41，另无临时权限变更/恢复的默认宿主契约",
+      "historical_source": "docs/behavior-host-extension-semantics.md:30",
+      "status": "needs_recheck"
+    },
+    "ADD-D04": {
+      "title": "Lens Flare在Read Array Each Frame=false且无On时仍读取Array参数",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:42",
+      "status": "needs_recheck"
+    },
+    "ADD-D05": {
+      "title": "Replace Rendering在Process时读取In/Out Material并保存请求；N在PreRender callback内取值",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:43",
+      "status": "needs_recheck"
+    },
+    "ADD-D06": {
+      "title": "Volumetric Fog把Material、Density读取／mesh修改前移到Process，而N执行体只读Group并安装pre-render callback",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:44",
+      "status": "needs_recheck"
+    },
+    "ADD-D09": {
+      "title": "Create Decal对有效空mesh先返回，N仍创建Decal与Mesh、发布输出并加入Level/Scene",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:47",
+      "status": "needs_recheck"
+    },
+    "LAY-D01": {
+      "title": "Align2D无Model、Frustum测试2D路径使用固定screen mode全屏框，N使用实际context ViewRect（可有offset和不同尺寸）",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:58",
+      "status": "needs_recheck"
+    },
+    "LAY-D03": {
+      "title": "GridLayout2D空行或非Object列时缺少N的console诊断",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:60",
+      "status": "needs_recheck"
+    },
+    "CTL-D02": {
+      "title": "Ray Intersection忽略Skip Transparent，不读取该Local，也不过滤不可见对象",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:75",
+      "status": "needs_recheck"
+    },
+    "CTL-D03": {
+      "title": "Ray Intersection无条件排除Character和Sprite3D，缺身体部件遍历／Sprite射线及第7输出BodyPart",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:76",
+      "status": "needs_recheck"
+    },
+    "CTL-D04": {
+      "title": "Noise Progression每BB私有固定seed1表，N每Context共享表且消费Context::Random",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:78",
+      "status": "needs_recheck"
+    },
+    "PORT-D01": {
+      "title": "L缺少PortalsManager的Occluder属性注册、PostLoad注册遮挡体、每次pre-render遮挡计算及上一帧隐藏对象恢复协议",
+      "historical_source": "docs/behavior-bb-execution-semantics.md:90",
+      "status": "needs_recheck"
+    },
+    "TOOL-D01": {
+      "title": "— ConvertPixelHomogen 尺寸与小数语义不同",
+      "historical_source": "docs/behavior-toolbox-semantics.md:23",
+      "status": "needs_recheck"
+    },
+    "TOOL-D04": {
+      "title": "— 文件系统与CWD provider契约缺口",
+      "historical_source": "docs/behavior-toolbox-semantics.md:42",
+      "status": "needs_recheck"
+    },
+    "TOOL-D05": {
+      "title": "— getenv 被显式环境快照替代",
+      "historical_source": "docs/behavior-toolbox-semantics.md:50",
+      "status": "needs_recheck"
+    },
+    "TOOL-D06": {
+      "title": "— RestoreDynamicIC 的层级遍历和mesh保留条件不同",
+      "historical_source": "docs/behavior-toolbox-semantics.md:56",
+      "status": "needs_recheck"
+    },
+    "TOOL-D07": {
+      "title": "— CheckCurveCollision 的盒符号和互斥输出不同",
+      "historical_source": "docs/behavior-toolbox-semantics.md:62",
+      "status": "needs_recheck"
+    },
+    "TOOL-D10": {
+      "title": "— 当前Scene的存在/成员前置条件缺失",
+      "historical_source": "docs/behavior-toolbox-semantics.md:80",
+      "status": "needs_recheck"
+    },
+    "TOOL-D14": {
+      "title": "— SwitchOnLayer 的On状态与referential绑定不同",
+      "historical_source": "docs/behavior-toolbox-semantics.md:105",
+      "status": "needs_recheck"
+    },
+    "TOOL-D16": {
+      "title": "— 层级local box算法改变目标朝向后求盒",
+      "historical_source": "docs/behavior-toolbox-semantics.md:116",
+      "status": "needs_recheck"
+    },
+    "TOOL-D18": {
+      "title": "— GetFileNameFromPath 只将CKBOOL数值1当真",
+      "historical_source": "docs/behavior-toolbox-semantics.md:129",
+      "status": "needs_recheck"
+    },
+    "TOOL-D20": {
+      "title": "— Debug 输出动作及manager域缺失",
+      "historical_source": "docs/behavior-toolbox-semantics.md:142",
+      "status": "needs_recheck"
+    },
+    "TOOL-V01": {
+      "title": "若干定义错误分支返回码／调度不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:64",
+      "status": "needs_recheck"
+    },
+    "TOOL-V02": {
+      "title": "Magnet在极短方向上额外归一化〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:71",
+      "status": "needs_recheck"
+    },
+    "TOOL-V03": {
+      "title": "ShadowPlane投射射线与scale公式不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:78",
+      "status": "needs_recheck"
+    },
+    "TOOL-V04": {
+      "title": "ShadowPlane Off额外取消已登记的单次绘制〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:85",
+      "status": "needs_recheck"
+    },
+    "TOOL-V05": {
+      "title": "BitmapFont遗漏Off并限制只有On才创建〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:92",
+      "status": "needs_recheck"
+    },
+    "TOOL-V06": {
+      "title": "BitmapFont改成挂入Level/Scene〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:99",
+      "status": "needs_recheck"
+    },
+    "TOOL-V07": {
+      "title": "LensFlare登记阶段与RenderLast状态不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:106",
+      "status": "needs_recheck"
+    },
+    "TOOL-V08": {
+      "title": "LensFlare On/Off同时激活时优先级不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:113",
+      "status": "needs_recheck"
+    },
+    "TOOL-V09": {
+      "title": "LensFlare数组列及默认值含义不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:120",
+      "status": "needs_recheck"
+    },
+    "TOOL-V10": {
+      "title": "LensFlare可见性公式与遮挡状态转移不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:127",
+      "status": "needs_recheck"
+    },
+    "TOOL-V11": {
+      "title": "LensFlare屏幕几何改为相机空间尺寸〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:134",
+      "status": "needs_recheck"
+    },
+    "TOOL-V12": {
+      "title": "LensFlare颜色强度与UV归一化规则不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:141",
+      "status": "needs_recheck"
+    },
+    "TOOL-V13": {
+      "title": "SkyAround没有执行distortion专用projection〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:148",
+      "status": "needs_recheck"
+    },
+    "TOOL-V14": {
+      "title": "SkyAround未修改共享材质的blend/address〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:155",
+      "status": "needs_recheck"
+    },
+    "TOOL-V15": {
+      "title": "SkyAround辅助对象flags缺失〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:162",
+      "status": "needs_recheck"
+    },
+    "TOOL-V16": {
+      "title": "SkyAround默认值和最少侧数不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:169",
+      "status": "needs_recheck"
+    },
+    "TOOL-V17": {
+      "title": "Cel/Aniso辅助材质初值不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:176",
+      "status": "needs_recheck"
+    },
+    "TOOL-V18": {
+      "title": "CelShading新channel的blend不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:183",
+      "status": "needs_recheck"
+    },
+    "TOOL-V19": {
+      "title": "Cel outline阶段和几何模式不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:190",
+      "status": "needs_recheck"
+    },
+    "TOOL-V20": {
+      "title": "Cel零和法线会被L除零〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:197",
+      "status": "needs_recheck"
+    },
+    "TOOL-V21": {
+      "title": "SetMapping平面UV两轴方向反转〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:204",
+      "status": "needs_recheck"
+    },
+    "TOOL-V22": {
+      "title": "SetMapping非planar范围遗漏末顶点〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:211",
+      "status": "needs_recheck"
+    },
+    "TOOL-V23": {
+      "title": "SetMapping Tile缺源默认变零〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:218",
+      "status": "needs_recheck"
+    },
+    "TOOL-V24": {
+      "title": "HighMap将材质纹理槽误当material group〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:225",
+      "status": "needs_recheck"
+    },
+    "TOOL-V25": {
+      "title": "HighMap未恢复原始X/Z〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:232",
+      "status": "needs_recheck"
+    },
+    "TOOL-V26": {
+      "title": "HighMap/Ripple/PMS额外重建法线〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:239",
+      "status": "needs_recheck"
+    },
+    "TOOL-V27": {
+      "title": "RippleWave把Speed读成Viscosity〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:246",
+      "status": "needs_recheck"
+    },
+    "TOOL-V28": {
+      "title": "Ripple投滴随机范围与小网格guard不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:253",
+      "status": "needs_recheck"
+    },
+    "TOOL-V29": {
+      "title": "PMS波形组合和phase公式不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:260",
+      "status": "needs_recheck"
+    },
+    "TOOL-V30": {
+      "title": "PMS没有重置/消费Context随机且幅度范围不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:267",
+      "status": "needs_recheck"
+    },
+    "TOOL-V31": {
+      "title": "Sinus波参数与径向/时间公式不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:274",
+      "status": "needs_recheck"
+    },
+    "TOOL-V32": {
+      "title": "Sinus丢失波中心Y〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:281",
+      "status": "needs_recheck"
+    },
+    "TOOL-V33": {
+      "title": "SetMipMapping忽略设备释放失败gate〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:288",
+      "status": "needs_recheck"
+    },
+    "TOOL-V34": {
+      "title": "ViewFrustumClipping省略即时DrawScene〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:295",
+      "status": "needs_recheck"
+    },
+    "TOOL-V35": {
+      "title": "PreloadTextures虚构video residency〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:302",
+      "status": "needs_recheck"
+    },
+    "TOOL-V36": {
+      "title": "TextureInfo固定零内存且驻留来自私有假表〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:309",
+      "status": "needs_recheck"
+    },
+    "TOOL-V37": {
+      "title": "ListTextures启用video-only时始终无输出行〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:316",
+      "status": "needs_recheck"
+    },
+    "TOOL-V38": {
+      "title": "ListTextures额外追加空文件名〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:323",
+      "status": "needs_recheck"
+    },
+    "TOOL-V39": {
+      "title": "TT PushButton On把旧按键状态设为按下〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:330",
+      "status": "needs_recheck"
+    },
+    "TOOL-V40": {
+      "title": "RefractionMapping归一化两轴方向反转〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:337",
+      "status": "needs_recheck"
+    },
+    "TOOL-V41": {
+      "title": "FollowCamera错误拒绝空targetEntity〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:344",
+      "status": "needs_recheck"
+    },
+    "TOOL-V42": {
+      "title": "GeneratePlane三角形索引不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:351",
+      "status": "needs_recheck"
+    },
+    "TOOL-V43": {
+      "title": "GeneratePlane对象名称不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:358",
+      "status": "needs_recheck"
+    },
+    "TOOL-V44": {
+      "title": "Aniso基础UV读取position而非normal〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:365",
+      "status": "needs_recheck"
+    },
+    "TOOL-V45": {
+      "title": "Aniso转换交换eye/light基〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:372",
+      "status": "needs_recheck"
+    },
+    "TOOL-V46": {
+      "title": "Aniso没有最小texture size clamp〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:379",
+      "status": "needs_recheck"
+    },
+    "TOOL-V47": {
+      "title": "Aniso纹理alpha固定零〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:386",
+      "status": "needs_recheck"
+    },
+    "TOOL-V48": {
+      "title": "ShadowMapping已有channel不更新blend〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:393",
+      "status": "needs_recheck"
+    },
+    "TOOL-V49": {
+      "title": "SceneStencilShadow没有stencil能力gate〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:400",
+      "status": "needs_recheck"
+    },
+    "TOOL-V50": {
+      "title": "SceneStencilShadow辅助sprite与material不同〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:407",
+      "status": "needs_recheck"
+    },
+    "TOOL-V51": {
+      "title": "FontCoordinates无效font时仍Success〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:414",
+      "status": "needs_recheck"
+    },
+    "TOOL-V52": {
+      "title": "Set2DSprite绕过pixel rect和child stick更新〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:421",
+      "status": "needs_recheck"
+    },
+    "TOOL-V53": {
+      "title": "CreateFontEx替换同名字体未销毁旧动态texture〔静态〕",
+      "historical_source": "docs/behavior-toolbox-visual-semantics.md:428",
+      "status": "needs_recheck"
+    }
+  }
+}
