@@ -258,6 +258,33 @@ static void scene_object_activity(CKContext *c) {
     x.scene->RemoveObjectFromScene(array, FALSE);
     require(!array->IsActiveInCurrentScene() && !array->IsInScene(x.scene), "removed member");
 }
+static void retained_messages_require_scene_activity(CKContext *c) {
+    auto x = scene(c);
+    auto *group = static_cast<CKGroup *>(c->CreateObject(CKCID_GROUP));
+    require(group && group->AddObject(x.owner) == CK_OK && c->Play() == CK_OK, "message scene");
+    auto *manager = c->GetMessageManager();
+    x.owner->SetAsWaitingForMessages(TRUE);
+    const auto send = [&] {
+        require(manager->SendMessageSingle(0, x.owner, nullptr) &&
+                manager->SendMessageGroup(0, group, nullptr) &&
+                manager->SendMessageBroadcast(0, CKCID_BEOBJECT, nullptr) &&
+                manager->PostProcess() == CK_OK, "deliver each sending mode");
+    };
+    x.scene->DeActivate(x.owner);
+    send();
+    require(x.owner->GetLastFrameMessageCount() == 0, "inactive owner ordinary retention");
+    x.scene->Activate(x.owner, FALSE);
+    send();
+    require(x.owner->GetLastFrameMessageCount() == 3, "active owner ordinary retention");
+    x.scene->DeActivate(x.owner);
+    auto *waiting = block(c);
+    waiting->AddOutput(const_cast<char *>("Out"));
+    require(manager->RegisterWait(0, waiting, 0, x.owner) == CK_OK &&
+            manager->SendMessageSingle(0, x.owner, nullptr) && manager->PostProcess() == CK_OK,
+            "deliver to explicit wait");
+    require(waiting->IsOutputActive(0) && x.owner->GetLastFrameMessageCount() == 1,
+            "explicit wait bypasses scene activity");
+}
 static void graph_scene_activity(CKContext *c) {
     auto x = scene(c);
     for (bool use_function : {false, true}) {
@@ -2197,6 +2224,7 @@ int main(int argc, char **argv) {
         {"attach_class", attach_class}, {"attach_priority", attach_priority},
         {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},
         {"scene_object_activity", scene_object_activity},
+        {"retained_messages_require_scene_activity", retained_messages_require_scene_activity},
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
         {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
         {"copy_attach_callback", copy_attach_callback}, {"myself_partial_rollback", myself_partial_rollback},

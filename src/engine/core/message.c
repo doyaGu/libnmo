@@ -528,7 +528,10 @@ static void eng_add_received(nmo_engine_t *engine, nmo_object_id_t object,
 static bool eng_object_waits_for_messages(nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t object = eng_map_get(&engine->object_map, id);
-    return object >= 0 && engine->objects.data[object].waiting > 0;
+    return object >= 0 && engine->objects.data[object].waiting > 0 &&
+        !engine->objects.data[object].destroyed &&
+        ((!engine->has_level_scene && engine->current_scene == 0) ||
+         eng_current_scene_object_is_active(engine, id));
 }
 
 /* CKMessageManager::AddMessageToObject */
@@ -607,7 +610,7 @@ void eng_dispatch_messages(nmo_engine_t *engine)
         if (message.sending == ENG_MESSAGE_BROADCAST) {
             for (size_t o = 0; o < engine->objects.count; o++) {
                 const eng_object_t *object = &engine->objects.data[o];
-                if (object->waiting > 0 &&
+                if (eng_object_waits_for_messages(engine, object->id) &&
                     eng_is_child_class(engine, eng_object_class(engine, object->id),
                                        message.broadcast_cid)) {
                     eng_add_received(engine, object->id, payload);

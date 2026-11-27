@@ -992,6 +992,47 @@ TEST(engine_scene, current_scene_activity_uses_descriptors_for_scriptless_object
     fixture_end(&f);
 }
 
+TEST(engine_scene, inactive_objects_retain_only_messages_with_explicit_waits)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t group = fixture_create(&f, NMO_CID_GROUP, "Group");
+    nmo_object_id_t wait = fixture_block(&f, NMO_GUID(0x4587ffee, 0x4587ffdd), "Wait");
+    const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
+    nmo_chunk_t *ics[] = {NULL, NULL};
+    install_scene(&f, ids, ics, 2, NULL);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_TRUE(eng_group_add(f.engine, group, f.owner_id));
+    nmo_engine_block_t observer = {.engine = f.engine};
+    nmo_engine_block_set_waiting_for_messages(&observer, f.owner_id, true);
+    int32_t type = nmo_engine_register_message_type(f.engine, "Scene Message");
+    ASSERT_TRUE(type >= 0);
+    const nmo_engine_message_route_t modes[] = {NMO_ENGINE_MESSAGE_SINGLE,
+        NMO_ENGINE_MESSAGE_GROUP, NMO_ENGINE_MESSAGE_BROADCAST};
+    const nmo_object_id_t recipients[] = {f.owner_id, group, NMO_CID_BEOBJECT};
+    for (int active = 0; active < 2; ++active) {
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, f.owner_id, active != 0));
+        for (size_t i = 0; i < 3; ++i) {
+            nmo_engine_message_t *message = NULL;
+            ASSERT_EQ(NMO_OK, nmo_engine_message_create(f.engine, type, modes[i], recipients[i], 0, &message));
+            ASSERT_EQ(NMO_OK, nmo_engine_message_send(message));
+            nmo_engine_message_release(message);
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1.0f));
+        ASSERT_EQ(active ? 3 : 0, nmo_engine_block_last_frame_message_count(&observer, f.owner_id));
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, f.owner_id, false));
+    int32_t node = eng_map_get(&f.engine->node_map, wait);
+    ASSERT_TRUE(node >= 0);
+    ASSERT_EQ(NMO_OK, eng_register_wait(f.engine, type, node, 0, f.owner_id));
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, type, f.owner_id, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1.0f));
+    ASSERT_EQ(1, nmo_engine_block_last_frame_message_count(&observer, f.owner_id));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, wait, 0)));
+    fixture_end(&f);
+}
+
 TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner)
 {
     engine_fixture_t f;
@@ -2389,6 +2430,7 @@ REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_rea
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);
     REGISTER_TEST(engine_scene, activation_ignores_nonmembers_until_they_join);
     REGISTER_TEST(engine_scene, current_scene_activity_uses_descriptors_for_scriptless_objects);
+    REGISTER_TEST(engine_scene, inactive_objects_retain_only_messages_with_explicit_waits);
     REGISTER_TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner);
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
