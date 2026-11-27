@@ -414,3 +414,10 @@ void nmo_engine_set_window_activated(nmo_engine_t *engine)
         engine->host.window_activated = true;
     }
 }
+
+void nmo_engine_set_interface_mode(nmo_engine_t *engine, bool enabled)
+{
+    if (engine != NULL) {
+        engine->host.interface_mode = enabled;
+    }
+}

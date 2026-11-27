@@ -31,6 +31,7 @@ typedef struct eng_host {
     ENG_VEC(char *) paths[ENG_PATH_CATEGORIES]; /* CKPathManager: bitmap, data and sound paths */
     bool exit_requested; /* TT Exit to System posted TT_PLAYER_COMMAND_EXIT_TO_SYSTEM */
     bool window_activated; /* the player saw WM_ACTIVATE (InterfaceManager's flag) */
+    bool interface_mode; /* CKContext::IsInInterfaceMode */
     ENG_VEC(nmo_engine_player_message_t) messages; /* posted this frame; texts are owned */
     ENG_VEC(nmo_engine_console_line_t) console;    /* written this frame; texts are owned */
 } eng_host_t;

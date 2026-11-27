@@ -5,7 +5,7 @@
  * Each function does what the block's function in TT_InterfaceManager_RT.dll
  * does (the reference is the Ballanced source of the blocks, or the DLL where
  * they differ). The machine is a fixed one: one render driver with 4:3 screen
- * modes in 16 and 32 bits, not in interface mode. The registry holds what the
+ * modes in 16 and 32 bits. The registry holds what the
  * host set and what the registry blocks wrote, as text. What the DLL posts to
  * the player's window goes to the host as player messages; its console and
  * message boxes are not kept. The game info and the installed arrays live in
@@ -102,7 +102,7 @@ static int bb_exit_to_system(blk_t *b)
 /* TT Player Active: Active outside interface mode (In stays active, as in the original). */
 static int bb_player_active(blk_t *b)
 {
-    OUT_ON(b, 0);
+    OUT_ON(b, b->engine->host.interface_mode ? 1 : 0);
     return NMO_ENGINE_BR_OK;
 }
 

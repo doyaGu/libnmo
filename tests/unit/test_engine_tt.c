@@ -128,6 +128,7 @@
 #define GUID_SET_ROOKIE NMO_GUID(0x77de64df, 0x694f141f)
 #define GUID_IS_ROOKIE NMO_GUID(0x6dc06abb, 0x44451de5)
 #define GUID_WINDOW_ACTIVATE NMO_GUID(0x70936783, 0x7fee4a3b)
+#define GUID_PLAYER_ACTIVE NMO_GUID(0x0694658d, 0x7ffd236f)
 
 /* The files the engine loads, from the scratch directory */
 static const char *resolve_scratch(void *user_data, const char *name)
@@ -2981,7 +2982,44 @@ TEST(engine_tt, player_blocks_post_messages_and_keep_flags)
     fixture_end(&f);
 }
 
+TEST(engine_tt, player_active_uses_the_current_interface_mode)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t check = fixture_block(&f, GUID_PLAYER_ACTIVE, "Player Active");
+    nmo_object_id_t active = fixture_block(&f, GUID_NOP, "Active");
+    nmo_object_id_t inactive = fixture_block(&f, GUID_NOP, "Inactive");
+    ASSERT_TRUE(check != 0 && active != 0 && inactive != 0);
+    nmo_object_id_t input = BLOCK_IN(&f, check, 0);
+    fixture_link(&f, f.script_in, input, 0);
+    fixture_link(&f, BLOCK_OUT(&f, check, 0), BLOCK_IN(&f, active, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, check, 1), BLOCK_IN(&f, inactive, 0), 0);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, runs(&f, active));
+    ASSERT_EQ(0u, runs(&f, inactive));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, input));
+
+    nmo_engine_set_interface_mode(f.engine, true);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(1u, runs(&f, active));
+    ASSERT_EQ(1u, runs(&f, inactive));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, input));
+
+    nmo_engine_set_interface_mode(f.engine, false);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(2u, runs(&f, active));
+    ASSERT_EQ(1u, runs(&f, inactive));
+    ASSERT_TRUE(nmo_engine_io_is_active(f.engine, input));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_tt, player_active_uses_the_current_interface_mode);
 REGISTER_TEST(engine_tt, load_database_fills_the_array_of_its_name);
 REGISTER_TEST(engine_tt, save_database_writes_the_registered_arrays);
 REGISTER_TEST(engine_tt, register_array_registers_once_and_clear_forgets);

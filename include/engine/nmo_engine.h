@@ -437,6 +437,9 @@ NMO_API bool nmo_engine_console_line(const nmo_engine_t *engine, int32_t index,
  */
 NMO_API void nmo_engine_set_window_activated(nmo_engine_t *engine);
 
+/** Set the context's interface mode, as read by TT Player Active. Defaults to false. */
+NMO_API void nmo_engine_set_interface_mode(nmo_engine_t *engine, bool enabled);
+
 /**
  * Run one frame of finite, nonnegative `delta_ms` milliseconds. A failure
  * selected by `fail_on` returns NMO_ERR_VALIDATION_FAILED and is available through nmo_engine_failure().
