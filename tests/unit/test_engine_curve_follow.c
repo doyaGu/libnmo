@@ -250,7 +250,10 @@ TEST(engine_curve_follow, load_selects_duration_type_and_upgrades_only_old_float
         ASSERT_EQ(mode == 0 ? 0x10005u : 0x10004u,nmo_engine_block_version(&block));
         nmo_guid_t type = mode == 0 ? CKPGUID_TIME : mode == 1 ? CKPGUID_INT : CKPGUID_FLOAT;
         ASSERT_TRUE(nmo_guid_equals(type,nmo_engine_block_input_parameter_type(&block,1))); ASSERT_EQ(0x10004u,saved->block_version);
-        ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,2.75f)); position(&g,g.f.owner_id,0,0,mode == 0 ? 11 : mode == 1 ? 8.0f : 0.0f); fixture_end(&g.f);
+        ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,2.75f));
+        /* NeMo2's default curve returns 0.39999387 at the legacy cursor 2/5. */
+        position(&g,g.f.owner_id,0,0,mode == 0 ? 11 : mode == 1 ? 7.999877f : 0.0f);
+        fixture_end(&g.f);
     }
 }
 

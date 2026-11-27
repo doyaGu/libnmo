@@ -92,12 +92,12 @@ static void curve_update_tangents(curve_point_t *points, uint32_t count)
         float ndx = points[i + 1].x - p->x, ndy = points[i + 1].y - p->y;
         if ((p->flags & CURVE_POINT_USE_TANGENTS) == 0) {
             float t = 1.0f - p->tension, c = p->continuity, b = p->bias;
-            float out_prev = (c + 1.0f) * (b + 1.0f) * t, out_next = t * (1.0f - c) * (1.0f - b);
-            float in_prev = (b + 1.0f) * t * (1.0f - c), in_next = (c + 1.0f) * t * (1.0f - b);
-            p->out_x = (pdx * out_prev + ndx * out_next) * 0.5f;
-            p->out_y = (pdy * out_prev + ndy * out_next) * 0.5f;
-            p->in_x = (pdx * in_prev + ndx * in_next) * 0.5f;
-            p->in_y = (pdy * in_prev + ndy * in_next) * 0.5f;
+            float out_prev = (1.0f + c) * t * (1.0f + b);
+            float in_prev = (1.0f - c) * t * (1.0f + b);
+            p->out_x = (pdx * out_prev + ndx * (1.0f - c) * t * (1.0f - b)) * 0.5f;
+            p->out_y = (pdy * out_prev + ndy * (1.0f - c) * t * (1.0f - b)) * 0.5f;
+            p->in_x = (pdx * in_prev + ndx * (1.0f + c) * t * (1.0f - b)) * 0.5f;
+            p->in_y = (pdy * in_prev + ndy * (1.0f + c) * t * (1.0f - b)) * 0.5f;
         }
         curve_scale_tangent(&p->in_x, &p->in_y, pdx == 0.0f ? CURVE_EPSILON : pdx);
         curve_scale_tangent(&p->out_x, &p->out_y, ndx == 0.0f ? CURVE_EPSILON : ndx);
@@ -312,77 +312,22 @@ bool eng_curve_value(const nmo_parameter_state_t *state, uint8_t **out_data, uin
  * GetY
  * ============================================================================ */
 
-float nmo_engine_curve_y(const void *curve, size_t size, float x)
+static nmo_vector2_t curve_cubic(const curve_point_t *start, const curve_point_t *end, float t)
 {
-    curve_header_t header;
-    if (curve == NULL || size < sizeof(header)) {
-        return 0.0f;
-    }
-    memcpy(&header, curve, sizeof(header));
-    if (header.magic != CURVE_MAGIC ||
-        (size - sizeof(header)) / sizeof(curve_point_t) < header.count) {
-        return 0.0f;
-    }
-    const curve_point_t *points =
-        (const curve_point_t *)(const void *)((const uint8_t *)curve + sizeof(header));
-    uint32_t count = header.count;
-
-    if (x > 1.0f) {
-        x = 1.0f;
-    }
-    if (x < 0.0f) {
-        x = 0.0f;
-    }
-    if (count < 2) {
-        return 0.0f;
-    }
-    /* The segment ends at the first point at or past x */
-    uint32_t end = 0;
-    while (end < count && !(points[end].x >= x)) {
-        end++;
-    }
-    if (end == count) {
-        return 0.0f;
-    }
-    const curve_point_t *s = &points[end > 0 ? end - 1 : 0];
-    const curve_point_t *e = &points[end];
-
-    float y = 0.0f;
-    if (s->x == e->x) {
-        y = s->y;
-    } else if ((s->flags & CURVE_POINT_LINEAR) != 0) {
-        y = (e->y - s->y) * (x - s->x) / (e->x - s->x) + s->y;
-    } else {
-        /* Find the Hermite parameter whose x is x by halving, from the linear guess */
-        float t = (x - s->x) / (e->x - s->x), low = 0.0f, high = 1.0f;
-        for (int i = 0; i < 1000; i++) {
-            float t2 = t * t;
-            float h1 = (t + t - 3.0f) * t2 + 1.0f, h2 = (3.0f - (t + t)) * t2;
-            float h3 = ((t - 2.0f) * t + 1.0f) * t, h4 = (t - 1.0f) * t2;
-            float cx = h1 * s->x + h2 * e->x + h3 * s->out_x + h4 * e->in_x;
-            y = h1 * s->y + h2 * e->y + h3 * s->out_y + h4 * e->in_y;
-            float middle = (high + low) * 0.5f;
-            t = middle;
-            if (cx < x) {
-                low = middle;
-            }
-            if (cx > x) {
-                high = middle;
-            }
-            if (fabsf(cx - x) <= 0.000009999999747378752f) {
-                break;
-            }
-        }
-    }
-    if (y > 1.0f) {
-        return 1.0f;
-    }
-    return y >= 0.0f ? y : 0.0f;
+    float t2 = t * t, t3 = t2 * t;
+    float h1 = 2.0f * t3 - 3.0f * t2 + 1.0f;
+    float h2 = -2.0f * t3 + 3.0f * t2;
+    float h3 = t3 - 2.0f * t2 + t, h4 = t3 - t2;
+    return (nmo_vector2_t){
+        h1 * start->x + h2 * end->x + h3 * start->out_x + h4 * end->in_x,
+        h1 * start->y + h2 * end->y + h3 * start->out_y + h4 * end->in_y,
+    };
 }
 
-/* ============================================================================
- * Length and GetPos
- * ============================================================================ */
+static float curve_unit(float value)
+{
+    return value > 1.0f ? 1.0f : value < 0.0f ? 0.0f : value;
+}
 
 /* The points of a 2D curve parameter value; NULL when the bytes hold none */
 static const curve_point_t *curve_points(const void *curve, size_t size, uint32_t *out_count)
@@ -400,120 +345,90 @@ static const curve_point_t *curve_points(const void *curve, size_t size, uint32_
     return (const curve_point_t *)(const void *)((const uint8_t *)curve + sizeof(header));
 }
 
-/*
- * CK2dCurve::Update's lengths: each point's length along the curve, the
- * total in `lengths[count - 1]`. A segment is straight when the first point
- * is linear (CK2.dll reads m_ControlPoints[0]'s flag for every segment);
- * else its Hermite curve is summed over 100 chords.
- */
-static void curve_lengths(const curve_point_t *points, uint32_t count, float *lengths)
+float nmo_engine_curve_y(const void *curve, size_t size, float x)
+{
+    uint32_t count = 0;
+    const curve_point_t *points = curve_points(curve, size, &count);
+    if (points == NULL || count < 2) return 0.0f;
+    x = curve_unit(x);
+    uint32_t segment = 0;
+    while (segment < count - 2 && !(points[segment + 1].x >= x)) segment++;
+    const curve_point_t *start = &points[segment], *end = &points[segment + 1];
+    if (x > end->x) return 0.0f;
+    if (x <= start->x) return curve_unit(start->y);
+    if (x == end->x) return curve_unit(end->y);
+    if ((start->flags & CURVE_POINT_LINEAR) != 0) {
+        float t = (x - start->x) / (end->x - start->x);
+        return curve_unit(start->y + t * (end->y - start->y));
+    }
+    float low = 0.0f, high = 1.0f, t = 0.5f;
+    nmo_vector2_t point = {0};
+    for (int i = 0; i < 1000; i++) {
+        point = curve_cubic(start, end, t);
+        if (fabsf(point.x - x) < 1.0e-5f) break;
+        if (point.x < x) low = t;
+        else high = t;
+        t = (low + high) * 0.5f;
+    }
+    return curve_unit(point.y);
+}
+
+/* CK2dCurve::Update: sum each segment's own straight line or 100 cubic chords. */
+static float curve_lengths(const curve_point_t *points, uint32_t count, float *lengths)
 {
     float total = 0.0f;
-    lengths[0] = 0.0f;
+    if (lengths != NULL) lengths[0] = 0.0f;
     for (uint32_t i = 0; i + 1 < count; i++) {
-        const curve_point_t *s = &points[i], *e = &points[i + 1];
-        if ((points[0].flags & CURVE_POINT_LINEAR) != 0) {
-            const float dx = e->x - s->x, dy = e->y - s->y;
-            total = (float)(sqrt((double)dx * dx + (double)dy * dy) + total);
+        const curve_point_t *start = &points[i], *end = &points[i + 1];
+        if ((start->flags & CURVE_POINT_LINEAR) != 0) {
+            const float dx = end->x - start->x, dy = end->y - start->y;
+            total += (float)sqrt((double)dx * dx + (double)dy * dy);
         } else {
-            float x = s->x, y = s->y;
+            nmo_vector2_t previous = {start->x, start->y};
             for (int k = 1; k <= 100; k++) {
-                const double t = (double)k * 0.0099999998;
-                const float h4x = (float)((t - 1.0) * e->in_x * t * t);
-                const float h4y = (float)((t - 1.0) * e->in_y * t * t);
-                const double h3 = (t - 2.0) * t + 1.0;
-                const float h3x = (float)(h3 * s->out_x * t), h3y = (float)(h3 * s->out_y * t);
-                const double h2 = 3.0 - (t + t);
-                const float h2x = (float)(h2 * e->x * t * t), h2y = (float)(h2 * e->y * t * t);
-                const double h1 = (t + t - 3.0) * t * t + 1.0;
-                const float px = (float)(h1 * s->x + h2x + h3x) + h4x;
-                const float py = (float)(h1 * s->y) + h2y + h3y + h4y;
-                const float dx = px - x, dy = py - y;
-                total = (float)(sqrt((double)dx * dx + (double)dy * dy) + total);
-                x = px;
-                y = py;
+                nmo_vector2_t point = curve_cubic(start, end, (float)k * 0.01f);
+                const float dx = point.x - previous.x, dy = point.y - previous.y;
+                total += (float)sqrt((double)dx * dx + (double)dy * dy);
+                previous = point;
             }
         }
-        lengths[i + 1] = total;
+        if (lengths != NULL) lengths[i + 1] = total;
     }
+    return total;
 }
 
 bool eng_curve2d_length(const void *curve, size_t size, float *out_length)
 {
     uint32_t count = 0;
     const curve_point_t *points = curve_points(curve, size, &count);
-    if (points == NULL) {
-        return false;
-    }
-    if (count < 2) {
-        *out_length = 0.0f;
-        return true;
-    }
-    float *lengths = (float *)malloc(count * sizeof(float));
-    if (lengths == NULL) {
-        return false;
-    }
-    curve_lengths(points, count, lengths);
-    *out_length = lengths[count - 1];
-    free(lengths);
+    if (points == NULL) return false;
+    *out_length = curve_lengths(points, count, NULL);
     return true;
 }
 
-/*
- * CK2dCurve::GetPos: the point `step` (clamped to [0, 1]) of the way along
- * the curve's length. The segment ends at the first point whose length is
- * past it, so the curve's very end (step 1) finds none and fails, leaving
- * the output as it was.
- */
 bool eng_curve2d_pos(const void *curve, size_t size, float step, float out[2])
 {
     uint32_t count = 0;
     const curve_point_t *points = curve_points(curve, size, &count);
-    if (points == NULL || count < 2) {
-        return false;
-    }
-    float *lengths = (float *)malloc(count * sizeof(float));
-    if (lengths == NULL) {
-        return false;
-    }
-    curve_lengths(points, count, lengths);
-    double clamped = step;
-    if (step > 1.0f) {
-        clamped = 1.0;
-    }
-    if (clamped < 0.0) {
-        clamped = 0.0;
-    }
-    const float target = (float)(clamped * lengths[count - 1]);
-    bool found = false;
-    for (uint32_t i = 0; i < count; i++) {
-        if (!((double)lengths[i] > (double)target)) {
-            continue;
-        }
-        const uint32_t first = i > 0 ? i - 1 : 0;
-        const curve_point_t *s = &points[first], *e = &points[i];
-        double t = 0.0;
-        const double span = (double)lengths[i] - lengths[first];
-        if (span != 0.0) {
-            t = (target - lengths[first]) / (float)span;
-        }
-        if ((s->flags & CURVE_POINT_LINEAR) != 0) {
-            out[0] = (float)((e->x - s->x) * t) + s->x;
-            out[1] = (float)((e->y - s->y) * t + s->y);
-        } else {
-            const float h4x = (float)((t - 1.0) * e->in_x * t * t);
-            const float h4y = (float)((t - 1.0) * e->in_y * t * t);
-            const double h3 = (t - 2.0) * t + 1.0;
-            const float h3x = (float)(h3 * s->out_x * t), h3y = (float)(h3 * s->out_y * t);
-            const double h2 = 3.0 - 2.0 * t;
-            const float h2x = (float)(h2 * e->x * t * t), h2y = (float)(h2 * e->y * t * t);
-            const double h1 = (2.0 * t - 3.0) * t * t + 1.0;
-            out[0] = (float)(h1 * s->x + h2x + h3x) + h4x;
-            out[1] = (float)(h1 * s->y) + h2y + h3y + h4y;
-        }
-        found = true;
-        break;
-    }
+    if (points == NULL || count < 2) return false;
+    float *lengths = malloc(count * sizeof(*lengths));
+    if (lengths == NULL) return false;
+    float length = curve_lengths(points, count, lengths);
+    float target = curve_unit(step) * length;
+    uint32_t segment = 0;
+    while (segment < count - 2 && !(lengths[segment + 1] > target)) segment++;
+    const curve_point_t *start = &points[segment], *end = &points[segment + 1];
+    float span = lengths[segment + 1] - lengths[segment];
+    float t = span > 0.0f ? (target - lengths[segment]) / span : 0.0f;
     free(lengths);
-    return found;
+    nmo_vector2_t point;
+    if ((start->flags & CURVE_POINT_LINEAR) != 0) {
+        point.x = start->x + (end->x - start->x) * t;
+        point.y = start->y + (end->y - start->y) * t;
+    } else {
+        point = curve_cubic(start, end, t);
+    }
+    out[0] = point.x;
+    out[1] = point.y;
+    return true;
 }
