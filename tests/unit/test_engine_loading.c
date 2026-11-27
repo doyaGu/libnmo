@@ -1152,6 +1152,70 @@ static void count_slot_reads(const nmo_engine_event_t *event, void *user)
     }
 }
 
+typedef struct runtime_saver_log {
+    unsigned saves, reads;
+    bool reject;
+} runtime_saver_log_t;
+
+static nmo_status_t save_running_local(const void *instance, nmo_chunk_t *chunk, void *user)
+{
+    runtime_saver_log_t *log = user;
+    const custom_ic_value_t *value = instance;
+    ++log->saves;
+    if (log->reject) return NMO_ERR_NOMEM;
+    NMO_RETURN_IF_ERROR(nmo_chunk_write_identifier(chunk, 0x51));
+    return nmo_chunk_write_dword(chunk, value->integer + 1);
+}
+
+static nmo_status_t read_running_local(void *instance, nmo_chunk_t *chunk, void *user)
+{
+    runtime_saver_log_t *log = user;
+    custom_ic_value_t *value = instance;
+    ++log->reads;
+    NMO_RETURN_IF_ERROR(nmo_chunk_seek_identifier(chunk, 0x51));
+    return nmo_chunk_read_dword(chunk, &value->integer);
+}
+
+TEST(engine_loading, behavior_snapshot_uses_the_custom_saver_and_keeps_a_previous_snapshot_on_failure)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    runtime_saver_log_t log = {0};
+    nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    const nmo_type_descriptor_t descriptor = {.guid = custom_ic_type, .name = "Runtime Saver Value",
+        .size = sizeof(custom_ic_value_t), .alignment = _Alignof(custom_ic_value_t),
+        .category = NMO_TYPE_CATEGORY_SCALAR, .valid = true};
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &descriptor));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register_saver_manager(
+        types, custom_ic_manager, "Runtime Saver", save_running_local, read_running_local, &log));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_set_type_manager(types, custom_ic_type, custom_ic_manager));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t local = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                   custom_ic_type, "Saved", &local));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    custom_ic_value_t value = {.integer = 21};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, sizeof(value)));
+    uint32_t saved = eng_save_state(f.engine, f.script_id, 0);
+    ASSERT_TRUE(saved != 0);
+    ASSERT_EQ(1u, log.saves);
+    value.integer = 99;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &value, sizeof(value)));
+    log.reject = true;
+    ASSERT_EQ(0u, eng_save_state(f.engine, f.script_id, saved));
+    ASSERT_EQ(2u, log.saves);
+    ASSERT_TRUE(eng_read_state(f.engine, f.script_id, saved));
+    ASSERT_EQ(1u, log.reads);
+    read_value(&f, local, &value, sizeof(value));
+    ASSERT_EQ(22u, value.integer);
+    fixture_end(&f);
+}
+
 TEST(engine_loading, texture_load_without_input_stays_active_and_empty_name_skips_slot)
 {
     engine_fixture_t f;
@@ -1192,6 +1256,7 @@ TEST(engine_loading, texture_load_without_input_stays_active_and_empty_name_skip
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_loading, behavior_snapshot_uses_the_custom_saver_and_keeps_a_previous_snapshot_on_failure);
 REGISTER_TEST(engine_loading, texture_load_without_input_stays_active_and_empty_name_skips_slot);
 REGISTER_TEST(engine_loading, merging_scene_remaps_object_array_references_in_a_custom_initial_value);
 REGISTER_TEST(engine_loading, custom_initial_values_remap_legacy_markers_and_keep_unmarked_data);

@@ -727,6 +727,7 @@ static int bb_save_state(blk_t *b)
     }
     uint32_t handle = (uint32_t)get_out_int(b, 0);
     handle = eng_save_state(b->engine, target, handle);
+    if (handle == 0) return NMO_ENGINE_BR_GENERICERROR;
     set_out_int(b, 0, (int32_t)handle);
     return NMO_ENGINE_BR_OK;
 }

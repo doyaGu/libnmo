@@ -2170,7 +2170,55 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
     remove(path);
 }
 
+TEST(engine_scene, runtime_behavior_snapshot_restores_local_flags_and_leaves_block_storage)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const nmo_guid_t guid = NMO_GUID(0x302561c4, 0x0d282980);
+    nmo_object_id_t observer = fixture_block(&f, guid, "Observer");
+    nmo_object_id_t local = 0, child_local = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Saved Graph Value", &local));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, observer, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Live Block Value", &child_local));
+    fixture_commit(&f, NULL);
+    unsigned reads = 0;
+    const nmo_engine_block_desc_t desc = {.guid = guid, .name = "Snapshot observer",
+        .callback = record_saved_behavior_read, .user_data = &reads};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(f.engine, &desc));
+    ASSERT_EQ(NMO_OK, nmo_engine_configure_block_callback(f.engine, guid, NMO_ENGINE_CB_READSTATE, NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    const int32_t before = 17, after = 39;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &before, sizeof(before)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, child_local, &before, sizeof(before)));
+    eng_param_t *parameter = eng_live_value_parameter(f.engine, local);
+    ASSERT_NOT_NULL(parameter);
+    parameter->setting = true;
+    uint32_t saved = eng_save_state(f.engine, f.script_id, 0);
+    ASSERT_TRUE(saved != 0);
+    ASSERT_EQ(0u, reads);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, local, &after, sizeof(after)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, child_local, &after, sizeof(after)));
+    parameter->setting = false;
+    parameter->disabled = true;
+    parameter->message_delete_after_use = true;
+    ASSERT_TRUE(eng_read_state(f.engine, f.script_id, saved));
+    ASSERT_EQ(1u, reads);
+    ASSERT_TRUE(parameter->setting);
+    ASSERT_FALSE(parameter->disabled);
+    ASSERT_FALSE(parameter->message_delete_after_use);
+    int32_t actual = 0;
+    read_value(&f, local, &actual, sizeof(actual));
+    ASSERT_EQ(before, actual);
+    read_value(&f, child_local, &actual, sizeof(actual));
+    ASSERT_EQ(after, actual);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_scene, runtime_behavior_snapshot_restores_local_flags_and_leaves_block_storage);
     REGISTER_TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset);
 REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate);
     REGISTER_TEST(engine_scene, reset_without_a_level_runs_managers_before_reporting_the_missing_level);

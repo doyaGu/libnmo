@@ -44,6 +44,7 @@ typedef struct eng_saved_local {
     uint8_t *data;
     nmo_chunk_t *custom;
     bool myself;
+    bool setting;
     bool has_value;
 } eng_saved_local_t;
 
@@ -72,43 +73,72 @@ void eng_release_behavior_snapshot(eng_behavior_snapshot_t *saved)
     free(saved);
 }
 
+static bool save_local_value(nmo_engine_t *engine, eng_saved_local_t *entry,
+                             const eng_param_t *param)
+{
+    *entry = (eng_saved_local_t){.id = param->id, .type = param->type, .size = param->size,
+                                 .myself = param->myself, .setting = param->setting};
+    if (entry->myself) return true;
+    const nmo_saver_manager_t *manager = nmo_type_registry_get_type_manager(engine->types, entry->type);
+    if (entry->size != 0) {
+        entry->data = malloc(entry->size);
+        if (entry->data == NULL) return false;
+        memcpy(entry->data, param->data, entry->size);
+    }
+    if (manager != NULL && manager->serialize != NULL) {
+        nmo_arena_t *arena = nmo_arena_create(nmo_engine_get_allocator(engine), 4096);
+        nmo_chunk_t *chunk = arena != NULL ? nmo_chunk_create(arena) : NULL;
+        nmo_status_t status = chunk != NULL ? nmo_chunk_start_write(chunk) : NMO_ERR_NOMEM;
+        if (status == NMO_OK) {
+            eng_enter_callback_scope(engine);
+            nmo_type_registry_enter_callback(engine->types);
+            status = manager->serialize(entry->data, chunk, manager->context);
+            nmo_type_registry_leave_callback(engine->types);
+            eng_leave_callback_scope(engine);
+        }
+        if (status != NMO_OK || engine->shutdown_requested) {
+            nmo_arena_destroy(arena);
+            return false;
+        }
+        nmo_chunk_close(chunk);
+        entry->custom = chunk;
+        free(entry->data);
+        entry->data = NULL;
+    } else {
+        entry->has_value = true;
+    }
+    return true;
+}
+
 eng_behavior_snapshot_t *eng_capture_behavior(nmo_engine_t *engine, int32_t index)
 {
-    const eng_node_t *node = &engine->nodes.data[index];
+    const eng_node_t node = engine->nodes.data[index];
     eng_behavior_snapshot_t *saved = calloc(1, sizeof(*saved));
     if (saved == NULL) return NULL;
-    saved->id = node->id;
-    saved->visibility = eng_object_visibility(engine, node->id);
+    saved->id = node.id;
+    saved->visibility = eng_object_visibility(engine, node.id);
     saved->refs = 1;
-    if (node->child_count != 0) {
-        saved->children = calloc(node->child_count, sizeof(*saved->children));
+    if (node.child_count != 0) {
+        saved->children = calloc(node.child_count, sizeof(*saved->children));
         if (saved->children == NULL) goto failed;
-        for (uint32_t i = 0; i < node->child_count; ++i) {
-            int32_t child = *eng_index(engine, node->first_child + i);
+        for (uint32_t i = 0; i < node.child_count; ++i) {
+            int32_t child = *eng_index(engine, node.first_child + i);
             saved->children[i] = eng_capture_behavior(engine, child);
             if (saved->children[i] == NULL) goto failed;
             saved->child_count++;
         }
     }
     /* CKBehavior::Save(non-file) saves graph locals, but skips BB locals. */
-    if ((node->flags & CKBEHAVIOR_BUILDINGBLOCK) == 0 && node->local_count != 0) {
-        saved->locals = calloc(node->local_count, sizeof(*saved->locals));
+    if ((node.flags & CKBEHAVIOR_BUILDINGBLOCK) == 0 && node.local_count != 0) {
+        saved->locals = calloc(node.local_count, sizeof(*saved->locals));
         if (saved->locals == NULL) goto failed;
-        for (uint32_t i = 0; i < node->local_count; ++i) {
-            int32_t local = *eng_index(engine, node->first_local + i);
+        for (uint32_t i = 0; i < node.local_count; ++i) {
+            int32_t local = *eng_index(engine, node.first_local + i);
             if (local < 0) continue;
             const eng_param_t *param = &engine->params.data[local];
+            if (eng_map_get(&engine->destroyed, param->id) >= 0) continue;
             eng_saved_local_t *entry = &saved->locals[saved->local_count++];
-            entry->id = param->id;
-            entry->type = param->type;
-            entry->myself = param->myself;
-            entry->has_value = !param->myself;
-            if (!param->myself && param->size != 0) {
-                entry->size = param->size;
-                entry->data = malloc(entry->size);
-                if (entry->data == NULL) goto failed;
-                memcpy(entry->data, param->data, entry->size);
-            }
+            if (!save_local_value(engine, entry, param)) goto failed;
         }
     }
     return saved;
@@ -167,7 +197,10 @@ static void eng_apply_behavior(nmo_engine_t *engine, nmo_object_id_t id,
         int32_t local = eng_map_get(&engine->param_map, entry->id);
         if (local < 0) continue;
         eng_param_t *param = &engine->params.data[local];
-        if (entry->myself) param->myself = true;
+        param->setting = entry->setting;
+        param->disabled = false;
+        param->message_delete_after_use = false;
+        param->myself = entry->myself;
         if (param->myself) {
             int32_t owner = eng_map_get(&engine->node_map, param->myself_of);
             eng_set_myself(engine, param, owner >= 0 ? engine->nodes.data[owner].owner : 0);
@@ -340,6 +373,7 @@ static nmo_status_t eng_decode_ic_local(nmo_engine_t *engine, const eng_module_t
         const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(engine->types, base->type_guid);
         entry->type = base->type_guid;
         entry->myself = local.is_myself != 0;
+        entry->setting = local.is_setting != 0;
         if (base->has_state && !entry->myself) {
             if (base->mode == CKPARAM_MODE_OBJECT) {
                 uint32_t id = eng_ic_ref(module, own_ids, &base->object_ref);
@@ -833,10 +867,7 @@ void eng_restore_ic(nmo_engine_t *engine, nmo_object_id_t id)
 uint32_t eng_save_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handle)
 {
     eng_ic_t value;
-    if (!eng_capture_state(engine, id, &value)) {
-        memset(&value, 0, sizeof(value));
-        value.id = id;
-    }
+    if (!eng_capture_state(engine, id, &value)) return 0;
     eng_ic_t *slot = handle != 0 && handle <= engine->saved_states.count ? &engine->saved_states.data[handle - 1] : NULL;
     if (slot != NULL) {
         eng_release_ic(slot);
