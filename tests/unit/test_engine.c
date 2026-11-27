@@ -418,7 +418,7 @@ TEST(engine, operation_output_is_computed_when_read)
     fixture_end(&f);
 }
 
-TEST(engine, mixed_addition_rounds_integer_operand_before_float_arithmetic)
+TEST(engine, mixed_addition_converts_operands_for_the_declared_result)
 {
     for (unsigned integer_result = 0; integer_result < 2; integer_result++) {
         engine_fixture_t f;
@@ -444,15 +444,29 @@ TEST(engine, mixed_addition_rounds_integer_operand_before_float_arithmetic)
         ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(
             f.tx, nmo_parameteroperation_out_id(state), BLOCK_PIN(&f, identity, 0)));
         fixture_commit(&f, NULL);
-        const int32_t input_int = integer_result ? 1 : 16777217;
-        const float input_float = integer_result ? -0.75f : -16777216.0f;
-        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, integer, &input_int, sizeof(input_int)));
-        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, real, &input_float, sizeof(input_float)));
+        /* The FLOAT binding keeps the INT exact until the sum is stored.
+         * The INT binding truncates its FLOAT operand before adding. */
+        const struct {
+            int32_t integer;
+            float real;
+            uint32_t float_word, int_word;
+        } samples[] = {
+            {16777217, -16777216.0f, 0x3f800000u, 1u},
+            {1, -0.75f, 0x3e800000u, 1u},
+        };
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
-        uint32_t result = UINT32_MAX;
-        read_value(&f, BLOCK_POUT(&f, identity, 0), &result, sizeof(result));
-        ASSERT_EQ(0u, result);
+        for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); ++i) {
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, integer, &samples[i].integer,
+                                                         sizeof(samples[i].integer)));
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, real, &samples[i].real,
+                                                         sizeof(samples[i].real)));
+            if (i != 0)
+                ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+            uint32_t result = UINT32_MAX;
+            read_value(&f, BLOCK_POUT(&f, identity, 0), &result, sizeof(result));
+            ASSERT_EQ(integer_result ? samples[i].int_word : samples[i].float_word, result);
+        }
         fixture_end(&f);
     }
 }
@@ -1278,7 +1292,7 @@ REGISTER_TEST(engine, delayer_waits_for_its_time);
 REGISTER_TEST(engine, elapsed_step_keeps_raw_chrono_and_scaled_delayer_time);
 REGISTER_TEST(engine, story_time_advances_before_behaviors_on_variable_frames);
 REGISTER_TEST(engine, operation_output_is_computed_when_read);
-REGISTER_TEST(engine, mixed_addition_rounds_integer_operand_before_float_arithmetic);
+REGISTER_TEST(engine, mixed_addition_converts_operands_for_the_declared_result);
 REGISTER_TEST(engine, output_writes_reach_the_end_of_a_long_destination_chain);
 REGISTER_TEST(engine, unknown_block_stops_or_passes_the_flow);
 REGISTER_TEST(engine, effect_block_reports_its_target_and_continues);
