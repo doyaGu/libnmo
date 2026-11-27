@@ -1425,7 +1425,51 @@ TEST(engine_arrays, writing_a_row_preserves_the_existing_sort_marker)
     fixture_end(&f);
 }
 
+TEST(engine_arrays, cell_text_preserves_key_constraints_and_legacy_write_result)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t array = create_array(&f, 0, 2, keys, weights, names);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t external = add_param(&f, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                         CKPGUID_INT, "Shared value");
+    ASSERT_TRUE(external != 0);
+    nmo_dataarray_state_t *state = fixture_state(&f, array);
+    state->column_formats[2].type = CKARRAYTYPE_PARAMETER;
+    state->column_formats[2].parameter_type_guid = CKPGUID_INT;
+    state->rows[0].cells[2].parameter.ref = nmo_ref_from_id(external);
+    state->rows[1].cells[2].parameter.ref = (nmo_ref_t){0};
+    fixture_commit(&f, NULL);
+
+    ASSERT_FALSE(nmo_engine_array_set_cell_text(f.engine, array, 0, 0, "20"));
+    ASSERT_EQ(10, cell_int(&f, array, 0, 0));
+    ASSERT_TRUE(nmo_engine_array_set_cell_text(f.engine, array, 0, 0, "-3suffix"));
+    ASSERT_EQ(-3, cell_int(&f, array, 0, 0));
+    ASSERT_TRUE(nmo_engine_array_set_cell_text(f.engine, array, 0, 1, "1.23456"));
+    char buffer[20];
+    ASSERT_EQ(7u, nmo_engine_array_cell_text(f.engine, array, 0, 1, buffer, sizeof(buffer)));
+    ASSERT_STR_EQ("1.2346", buffer);
+    ASSERT_EQ(7u, nmo_engine_array_cell_text(f.engine, array, 0, 1, buffer, 4));
+    ASSERT_STR_EQ("1.2", buffer);
+
+    ASSERT_FALSE(nmo_engine_array_set_cell_text(f.engine, array, 0, 2, "43"));
+    ASSERT_EQ(5u, nmo_engine_array_cell_text(f.engine, array, 0, 2, buffer, sizeof(buffer)));
+    ASSERT_STR_EQ("(43)", buffer);
+    int32_t number = 0;
+    read_value(&f, external, &number, sizeof(number));
+    ASSERT_EQ(43, number);
+    ASSERT_FALSE(nmo_engine_array_set_cell_text(f.engine, array, 1, 2, "912"));
+    ASSERT_EQ(4u, nmo_engine_array_cell_text(f.engine, array, 1, 2, buffer, sizeof(buffer)));
+    ASSERT_STR_EQ("912", buffer);
+    ASSERT_FALSE(nmo_engine_array_set_cell_text(f.engine, array, 0, 3, "Missing"));
+    ASSERT_EQ(0u, nmo_engine_array_cell_text(f.engine, array, 0, 3, buffer, sizeof(buffer)));
+    ASSERT_STR_EQ("912", buffer);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_arrays, cell_text_preserves_key_constraints_and_legacy_write_result);
 REGISTER_TEST(engine_arrays, array_input_operations_run_only_for_cells_that_request_them);
 REGISTER_TEST(engine_arrays, writing_a_row_preserves_the_existing_sort_marker);
 REGISTER_TEST(engine_arrays, fill_group_by_class_skips_private_objects);

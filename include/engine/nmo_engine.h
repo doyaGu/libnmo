@@ -701,6 +701,14 @@ NMO_API nmo_status_t nmo_engine_array_set_cell(nmo_engine_t *engine,
                                                int32_t row,
                                                int32_t column,
                                                const nmo_engine_cell_t *cell);
+/** Copy the cell's display text and return the required size including its
+ * terminator. Zero means no text and leaves the buffer untouched. */
+NMO_API size_t nmo_engine_array_cell_text(nmo_engine_t *engine, nmo_object_id_t array,
+    int32_t row, int32_t column, char *buffer, size_t size);
+/** Parse the cell's type and preserve key uniqueness. Object and Parameter
+ * columns may change their value even when this function returns false. */
+NMO_API bool nmo_engine_array_set_cell_text(nmo_engine_t *engine, nmo_object_id_t array,
+    int32_t row, int32_t column, const char *text);
 /**
  * Insert an empty row before `row`, or at the end for -1 (CKDataArray::InsertRow);
  * its position goes to `out_row`.

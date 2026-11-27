@@ -638,13 +638,12 @@ static void nemo_read(nmo_engine_t *engine, const eng_nemo_array_t *nemo, nmo_ob
         if (element->type == type) {
             nmo_engine_cell_t cell = {type, element->value, element->text, element->data,
                                       element->size, element->parameter_type};
-            if (type == CKARRAYTYPE_STRING &&
-                (cell.text == NULL || cell.text[0] == '\0' ||
-                 (nmo_engine_array_key_column(engine, array) == c &&
-                  nmo_engine_array_find_row(engine, array, c, &cell, 1) >= 0))) {
-                continue;
+            if (type == CKARRAYTYPE_STRING) {
+                if (cell.text != NULL && cell.text[0] != '\0')
+                    nmo_engine_array_set_cell_text(engine, array, 0, c, cell.text);
+            } else {
+                nmo_engine_array_set_cell(engine, array, 0, c, &cell);
             }
-            nmo_engine_array_set_cell(engine, array, 0, c, &cell);
         }
     }
 }
@@ -944,7 +943,7 @@ static bool write_registry_array(nmo_engine_t *engine, const char *section, nmo_
                 break;
             case CKARRAYTYPE_STRING:
                 /* The reference reuses the base buffer for a string cell. */
-                snprintf(base, sizeof(base), "%s", cell.text != NULL ? cell.text : "");
+                nmo_engine_array_cell_text(engine, array, r, c, base, sizeof(base));
                 registry_write_text(engine, key, entry, base);
                 break;
             default:

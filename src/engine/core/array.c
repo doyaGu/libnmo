@@ -1208,6 +1208,111 @@ static bool eng_cell_param(const nmo_engine_t *engine, const eng_cell_t *cell, e
     return true;
 }
 
+size_t nmo_engine_array_cell_text(nmo_engine_t *engine, nmo_object_id_t id,
+                                  int32_t row, int32_t column, char *buffer, size_t size)
+{
+    const eng_array_t *array = NULL;
+    const eng_cell_t *cell = eng_lookup_cell(engine, id, row, column, &array);
+    if (cell == NULL) return 0;
+    char number[64];
+    const char *text = NULL;
+    char *owned = NULL;
+    bool shortcut = false;
+    switch (array->columns[column].type) {
+    case CKARRAYTYPE_INT:
+        snprintf(number, sizeof(number), "%d", (int32_t)cell->value);
+        text = number;
+        break;
+    case CKARRAYTYPE_FLOAT: {
+        float value;
+        memcpy(&value, &cell->value, sizeof(value));
+        snprintf(number, sizeof(number), "%.4f", (double)value);
+        text = number;
+        break;
+    }
+    case CKARRAYTYPE_STRING:
+        text = cell->text;
+        break;
+    case CKARRAYTYPE_OBJECT:
+        text = nmo_engine_object_name(engine, cell->value);
+        break;
+    case CKARRAYTYPE_PARAMETER: {
+        const eng_param_t *param = eng_live_value_parameter(engine, cell->parameter);
+        if (cell->parameter != 0 && param == NULL) {
+            text = "Error : Parameter Deleted";
+        } else {
+            eng_param_t inline_value = {.type = cell->param_type, .data = cell->data, .size = cell->size};
+            owned = eng_param_text(engine, param != NULL ? param : &inline_value);
+            const bool external = param != NULL && !cell->owns_parameter;
+            shortcut = external && owned != NULL;
+            text = owned != NULL ? owned : external ? "(N/A)" : "";
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    size_t required = text != NULL ? strlen(text) + (shortcut ? 3u : 1u) : 0;
+    if (text != NULL && buffer != NULL && size != 0)
+        snprintf(buffer, size, shortcut ? "(%s)" : "%s", text);
+    free(owned);
+    return required;
+}
+
+static void set_parameter_cell_text(nmo_engine_t *engine, eng_cell_t *cell, const char *text)
+{
+    if (cell->parameter != 0) {
+        eng_param_t *param = eng_live_value_parameter(engine, cell->parameter);
+        if (param != NULL) eng_param_set_text(engine, param, text);
+        return;
+    }
+    eng_param_t param;
+    if (eng_cell_param(engine, cell, &param) && eng_param_set_text(engine, &param, text) == NMO_OK) {
+        free(cell->data);
+        cell->data = param.data;
+        cell->size = param.size;
+        return;
+    }
+    free(param.data);
+}
+
+bool nmo_engine_array_set_cell_text(nmo_engine_t *engine, nmo_object_id_t id,
+                                    int32_t row, int32_t column, const char *text)
+{
+    if (text == NULL) return false;
+    const eng_array_t *array = NULL;
+    eng_cell_t *cell = eng_lookup_cell(engine, id, row, column, &array);
+    if (cell == NULL) return false;
+    nmo_engine_cell_t value = {.type = array->columns[column].type, .text = text};
+    switch (value.type) {
+    case CKARRAYTYPE_INT:
+        value.value = (uint32_t)strtol(text, NULL, 10);
+        break;
+    case CKARRAYTYPE_FLOAT: {
+        float number = (float)strtod(text, NULL);
+        memcpy(&value.value, &number, sizeof(number));
+        break;
+    }
+    case CKARRAYTYPE_STRING:
+        break;
+    case CKARRAYTYPE_OBJECT:
+        cell->value = eng_object_named(engine, text, NMO_CID_OBJECT);
+        return false;
+    case CKARRAYTYPE_PARAMETER:
+        set_parameter_cell_text(engine, cell, text);
+        return false;
+    default:
+        return false;
+    }
+    if (column == array->key_column) {
+        int32_t duplicate = nmo_engine_array_find_row(engine, id, column, &value, 0);
+        if (duplicate == row)
+            duplicate = nmo_engine_array_find_row(engine, id, column, &value, row + 1);
+        if (duplicate >= 0) return false;
+    }
+    return eng_array_store_cell(engine, id, row, column, &value, false) == NMO_OK;
+}
+
 /*
  * CKDataArray::LoadElements of a file's bytes: a row per line (empty lines
  * skipped, a line's first 2047 bytes, a '\r' before its '\n' dropped), its

@@ -3137,15 +3137,11 @@ static int bb_list_all_current_used_textures(blk_t *b)
                                : has_view && view.slot_filenames != NULL && (uint32_t)s < view.slot_count
                                    ? view.slot_filenames[s]
                                    : NULL;
+            if (name == NULL || name[0] == '\0') continue;
             int32_t row = -1;
             nmo_engine_array_insert_row(engine, array, -1, &row);
-            nmo_engine_cell_t cell = {.type = CKARRAYTYPE_STRING, .text = name != NULL ? name : ""};
-            if (row < 0 || nmo_engine_array_column_type(engine, array, 0) != CKARRAYTYPE_STRING ||
-                nmo_engine_array_set_cell(engine, array, row, 0, &cell) != NMO_OK) {
-                if (row >= 0) {
-                    nmo_engine_array_remove_row(engine, array, row);
-                }
-            }
+            if (row >= 0 && !nmo_engine_array_set_cell_text(engine, array, row, 0, name))
+                nmo_engine_array_remove_row(engine, array, row);
         }
     }
     free(ids);
