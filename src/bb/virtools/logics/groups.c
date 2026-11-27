@@ -10,6 +10,7 @@
 #include "../virtools.h"
 
 #include "object/nmo_class_ids.h"
+#include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"
 
@@ -85,9 +86,8 @@ static int bb_add_to_group(blk_t *b)
 /*
  * Fill Group By Class: the target group gets each object of the class (and
  * of the class after it, when that one derives from it), or of every class
- * deriving from it with Derived Classes; Only In Current Scene, those in
- * the level scene. In the context's lists' order; private objects are left
- * out (the engine has none).
+ * deriving from it with Derived Classes. Only In Current Scene limits the
+ * enumeration to scene members. Private objects are always excluded.
  */
 static int bb_fill_group_by_class(blk_t *b)
 {
@@ -109,7 +109,9 @@ static int bb_fill_group_by_class(blk_t *b)
         nmo_object_id_t *ids = NULL;
         size_t count = eng_objects_of_class(engine, (uint32_t)c, &ids);
         for (size_t i = 0; i < count; i++) {
-            if (!in_scene || eng_in_scene(engine, ids[i])) {
+            const nmo_object_t *object = eng_find_object(engine, ids[i]);
+            if (object != NULL && !(nmo_object_get_flags(object) & CK_OBJECT_PRIVATE) &&
+                (!in_scene || eng_in_scene(engine, ids[i]))) {
                 eng_group_add(engine, group, ids[i]);
             }
         }

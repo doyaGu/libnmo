@@ -6,6 +6,7 @@
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_context.h"
+#include "object/nmo_object_enum_defs.h"
 #include "object/nmo_ref.h"
 #include "extension/nmo_behavior_registry.h"
 #include "type/nmo_object_guids.h"
@@ -1272,7 +1273,34 @@ TEST(engine_arrays, array_load_appends_rows_and_array_save_writes_them)
     remove(files.input_path);
 }
 
+TEST(engine_arrays, fill_group_by_class_skips_private_objects)
+{
+    for (int only_in_scene = 0; only_in_scene < 2; ++only_in_scene) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t group = fixture_create(&f, NMO_CID_GROUP, "Collection");
+        nmo_object_id_t public = fixture_create(&f, NMO_CID_3DOBJECT, "Public");
+        nmo_object_id_t hidden = fixture_create(&f, NMO_CID_3DOBJECT, "Private");
+        nmo_object_repository_find_by_id(f.repo, hidden)->flags |= CK_OBJECT_PRIVATE;
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t fill = fixture_block(&f, NMO_GUID(0x4445257b, 0x70016c57), "Fill");
+        fixture_input_int(&f, fixture_target(&f, fill), (int32_t)group);
+        fixture_input_int(&f, BLOCK_PIN(&f, fill, 0), NMO_CID_3DOBJECT);
+        fixture_input_int(&f, BLOCK_PIN(&f, fill, 1), 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, fill, 2), only_in_scene);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, fill, 0), 0);
+        fixture_commit(&f, NULL);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+        ASSERT_EQ(1, nmo_engine_group_count(f.engine, group));
+        ASSERT_EQ(public, nmo_engine_group_object(f.engine, group, 0));
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_arrays, fill_group_by_class_skips_private_objects);
 REGISTER_TEST(engine_arrays, get_cell_reads_a_cell_or_reports_not_found);
 REGISTER_TEST(engine_arrays, set_cell_and_add_row_change_the_engine_copy);
 REGISTER_TEST(engine_arrays, iterator_and_get_row_walk_the_rows);
