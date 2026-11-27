@@ -19,14 +19,17 @@
  * went: the parameter each reads (GetRealSource), its value read when the
  * message is.
  */
-static void attach_inputs(blk_t *b, nmo_status_t sent, int first)
+static void send_with_inputs(blk_t *b, const eng_message_t *header, int first)
 {
-    if (sent != NMO_OK) {
+    nmo_engine_message_t *message;
+    if (eng_send_retained(b->engine, header, &message) != NMO_OK) {
         return;
     }
     for (int i = first; i < nmo_engine_block_input_parameter_count(b); i++) {
-        eng_message_add_param(b->engine, input_source(b, i, false));
+        const eng_param_t *source = input_source(b, i, false);
+        if (source != NULL) nmo_engine_message_add_parameter(message, source->id, false);
     }
+    nmo_engine_message_release(message);
 }
 
 static int bb_wait_message(blk_t *b)
@@ -59,9 +62,9 @@ static int bb_send_message(blk_t *b)
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     int32_t type = get_in_int(b, 0, -1);
-    nmo_status_t sent =
-        nmo_engine_block_send_message(b, type, nmo_engine_block_get_input_object(b, 1), sender);
-    attach_inputs(b, sent, 2);
+    eng_message_t header = {.type = type, .sending = ENG_MESSAGE_SINGLE, .sender = sender,
+        .recipient = nmo_engine_block_get_input_object(b, 1), .sent_by = b->node};
+    send_with_inputs(b, &header, 2);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -80,9 +83,9 @@ static int bb_broadcast_message(blk_t *b)
         class_id = get_in_int(b, 1, NMO_CID_BEOBJECT);
         first = 2;
     }
-    nmo_status_t sent =
-        nmo_engine_block_broadcast_message(b, type, (nmo_class_id_t)class_id, sender);
-    attach_inputs(b, sent, first);
+    eng_message_t header = {.type = type, .sending = ENG_MESSAGE_BROADCAST, .sender = sender,
+        .broadcast_cid = (nmo_class_id_t)class_id, .sent_by = b->node};
+    send_with_inputs(b, &header, first);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -106,8 +109,7 @@ static int bb_send_message_to_group(blk_t *b)
     }
     eng_message_t message = {.type = get_in_int(b, 0, -1), .sending = ENG_MESSAGE_GROUP,
                              .sender = sender, .recipient = group, .sent_by = b->node};
-    attach_inputs(b, eng_send(b->engine, &message),
-                  nmo_engine_block_version(b) < 0x00020000u ? 1 : 2);
+    send_with_inputs(b, &message, nmo_engine_block_version(b) < 0x00020000u ? 1 : 2);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -205,16 +207,21 @@ static int bb_get_message_data(blk_t *b)
         if (message == NULL || message->type != type) {
             continue;
         }
+        /* Writing an output can release the receiver's references. */
+        nmo_engine_message_t *payload = message->message;
+        nmo_engine_message_retain(payload);
         nmo_object_id_t sender = eng_find_object(b->engine, message->sender) != NULL
                                      ? message->sender : 0;
         nmo_engine_block_set_output_value(b, 0, &sender, sizeof(sender));
-        if ((uint32_t)data_count != message->param_count) {
+        if ((size_t)data_count != nmo_engine_message_parameter_count(payload)) {
+            nmo_engine_message_release(payload);
             continue;
         }
         for (int j = 0; j < data_count; j++) {
             eng_param_copy(b->engine, block_output(b, j + 1),
-                           eng_received_param(b->engine, message, (uint32_t)j), true);
+                eng_live_value_parameter(b->engine, nmo_engine_message_parameter(payload, (size_t)j)), true);
         }
+        nmo_engine_message_release(payload);
         set_local_int(b, 1, start + 1);
         OUT_ON(b, output);
         return NMO_ENGINE_BR_OK;

@@ -432,13 +432,15 @@ TEST(engine_logics, received_message_resolves_live_objects_and_keeps_its_type_id
 
     nmo_engine_block_t receiver = {f.engine, eng_map_get(&f.engine->node_map, data)};
     nmo_engine_block_set_waiting_for_messages(&receiver, f.owner_id, true);
-    const eng_message_t message = {.type = 0, .sending = ENG_MESSAGE_SINGLE,
-        .sender = sender, .recipient = f.owner_id, .sent_by = -1};
+    nmo_engine_message_t *message = NULL;
     const int32_t original = 42, sentinel = 17;
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, value, &original, sizeof(original)));
     ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, output, &sentinel, sizeof(sentinel)));
-    ASSERT_EQ(NMO_OK, eng_send(f.engine, &message));
-    ASSERT_EQ(NMO_OK, eng_message_add_param(f.engine, eng_live_value_parameter(f.engine, value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_create(f.engine, 0, NMO_ENGINE_MESSAGE_SINGLE,
+                                                f.owner_id, sender, &message));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(message, value, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_send(message));
+    nmo_engine_message_release(message);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
     ASSERT_EQ(1, nmo_engine_block_last_frame_message_count(&receiver, f.owner_id));
 

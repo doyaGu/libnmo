@@ -155,7 +155,7 @@ nmo_status_t nmo_engine_reset(nmo_engine_t *engine)
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine) || !engine->started || engine->failed ||
         engine->ending || engine->shutdown_requested ||
-        engine->dynamic.defer || engine->resetting ||
+        engine->dynamic.defer || engine->resetting || engine->messages.dispatching ||
         engine->owner_change_depth != 0)
         return NMO_ERR_INVALID_STATE;
 

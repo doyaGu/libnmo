@@ -44,6 +44,7 @@ typedef struct eng_param {
     bool setting;              /* CK_PARAMETEROUT_SETTINGS on a local */
     bool array_value;          /* owned by a DataArray cell */
     bool delete_notified;
+    bool message_delete_after_use;
     uint32_t first_destination; /* output: the parameters it writes, in engine->indexes */
     uint32_t destination_count;
 } eng_param_t;

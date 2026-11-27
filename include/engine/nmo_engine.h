@@ -602,6 +602,36 @@ NMO_API int32_t nmo_engine_register_message_type(nmo_engine_t *engine, const cha
 NMO_API nmo_status_t nmo_engine_rename_message_type(nmo_engine_t *engine, int32_t type,
                                                    const char *name);
 
+typedef struct nmo_engine_message nmo_engine_message_t;
+
+typedef enum nmo_engine_message_route {
+    NMO_ENGINE_MESSAGE_SINGLE,
+    NMO_ENGINE_MESSAGE_GROUP,
+    NMO_ENGINE_MESSAGE_BROADCAST,
+} nmo_engine_message_route_t;
+
+/** Create an engine-local message with one caller reference. For a broadcast,
+ * recipient is the class ID. Message handles expire when the engine is destroyed. */
+NMO_API nmo_status_t nmo_engine_message_create(nmo_engine_t *engine, int32_t type,
+    nmo_engine_message_route_t route, uint32_t recipient, nmo_object_id_t sender,
+    nmo_engine_message_t **out);
+NMO_API void nmo_engine_message_retain(nmo_engine_message_t *message);
+NMO_API void nmo_engine_message_release(nmo_engine_message_t *message);
+/** Sending retains the same message and leaves the caller's reference intact. */
+NMO_API nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message);
+/** The delete policy belongs to the live parameter and is read on final release. */
+NMO_API nmo_status_t nmo_engine_message_add_parameter(nmo_engine_message_t *message,
+    nmo_object_id_t parameter, bool delete_after_use);
+NMO_API nmo_status_t nmo_engine_message_remove_parameter(nmo_engine_message_t *message,
+    nmo_object_id_t parameter);
+NMO_API size_t nmo_engine_message_parameter_count(const nmo_engine_message_t *message);
+/** A deleted parameter reads as 0 without removing its slot. */
+NMO_API nmo_object_id_t nmo_engine_message_parameter(const nmo_engine_message_t *message,
+    size_t position);
+/** Borrow a delivered message until its receiver or its frame's messages are cleared. */
+NMO_API nmo_engine_message_t *nmo_engine_last_frame_message(const nmo_engine_t *engine,
+    nmo_object_id_t object, int position);
+
 /** Send message `type` to object `recipient` (CKMessageManager::SendMessageSingle). */
 NMO_API nmo_status_t nmo_engine_send_message(nmo_engine_t *engine,
                                              int32_t type,

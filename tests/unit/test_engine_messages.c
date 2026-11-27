@@ -3,6 +3,7 @@
 
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/nmo_ref.h"
+#include "type/nmo_type_guids.h"
 
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define GUID_DELAYER NMO_GUID(0x15d472a5, 0x3bea409f)
@@ -653,7 +654,79 @@ TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregistered_typ
     fixture_end(&f);
 }
 
+TEST(engine_messages, resending_the_same_message_keeps_one_recipient_reference)
+{
+    engine_fixture_t f;
+    begin(&f);
+    nmo_object_id_t value = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Owned", &value));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_block_t observer = {.engine = f.engine};
+    nmo_engine_block_set_waiting_for_messages(&observer, f.owner_id, true);
+    nmo_engine_message_t *message = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_message_create(f.engine, MSG_A, NMO_ENGINE_MESSAGE_SINGLE,
+                                                f.owner_id, 0, &message));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(message, value, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_send(message));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_send(message));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+
+    ASSERT_TRUE(message == nmo_engine_last_frame_message(f.engine, f.owner_id, 0));
+    ASSERT_EQ(1, nmo_engine_block_last_frame_message_count(&observer, f.owner_id));
+    ASSERT_EQ(value, nmo_engine_message_parameter(message, 0));
+    nmo_engine_message_release(message);
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, value) != NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, value) == NULL);
+    fixture_end(&f);
+}
+
+TEST(engine_messages, final_release_uses_live_delete_policy_and_only_attached_slots)
+{
+    engine_fixture_t f;
+    begin(&f);
+    nmo_object_id_t shared = 0, removed = 0, duplicate = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Shared", &shared));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Removed", &removed));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Duplicate", &duplicate));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    nmo_engine_message_t *first = NULL, *second = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_message_create(f.engine, -1, NMO_ENGINE_MESSAGE_SINGLE,
+                                                f.owner_id, 0, &first));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_create(f.engine, MSG_A, NMO_ENGINE_MESSAGE_SINGLE,
+                                                f.owner_id, 0, &second));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(first, shared, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(second, shared, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(first, removed, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_remove_parameter(first, removed));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(first, duplicate, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(first, duplicate, true));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_engine_message_send(first));
+    ASSERT_EQ(3u, nmo_engine_message_parameter_count(first));
+    nmo_engine_message_release(first);
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, shared) != NULL);
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, removed) != NULL);
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, duplicate) == NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_message_add_parameter(second, shared, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_message_send(second));
+    nmo_engine_message_release(second);
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, shared) != NULL);
+    /* Reset runs the Message Manager even without a Level's initial state. */
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_reset(f.engine));
+    ASSERT_TRUE(eng_live_value_parameter(f.engine, shared) == NULL);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_messages, resending_the_same_message_keeps_one_recipient_reference);
+REGISTER_TEST(engine_messages, final_release_uses_live_delete_policy_and_only_attached_slots);
 REGISTER_TEST(engine_messages, wait_cannot_mark_a_behavior_waiting_on_an_unregistered_type);
 REGISTER_TEST(engine_messages, nested_groups_deliver_once_to_a_shared_deep_member);
 REGISTER_TEST(engine_messages, sent_message_ends_the_wait_in_the_next_frame);
