@@ -93,6 +93,37 @@ static void step(engine_fixture_t *f, int frames)
     }
 }
 
+TEST(engine_logics, per_second_scales_all_components_of_wide_parameters)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const nmo_guid_t type = NMO_GUID(0x406be5b3, 0x3da2524e);
+    float input[20], output[20];
+    nmo_type_registry_t *types = nmo_context_get_type_registry(f.ctx);
+    const nmo_type_descriptor_t desc = {.guid = type, .name = "20 floats", .size = sizeof(input),
+        .alignment = _Alignof(float), .category = NMO_TYPE_CATEGORY_SCALAR, .valid = true};
+    ASSERT_EQ(NMO_OK, nmo_type_registry_begin_update(types));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_register(types, &desc));
+    ASSERT_EQ(NMO_OK, nmo_type_registry_finalize(types));
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t per_second = block(&f, NMO_GUID(0x448e54ce, 0x75a655c5), "Per Second");
+    nmo_object_id_t pin = BLOCK_PIN(&f, per_second, 0);
+    nmo_object_id_t source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, pin, type));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, pin, &source));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, source, type));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_POUT(&f, per_second, 0), type));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, per_second, 0), 0);
+    start(&f);
+    for (size_t i = 0; i < 20; ++i) input[i] = (float)(i + 1);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, input, sizeof(input)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 250));
+    read_value(&f, BLOCK_POUT(&f, per_second, 0), output, sizeof(output));
+    for (size_t i = 0; i < 20; ++i) ASSERT_FLOAT_EQ(input[i] * 0.25f, output[i], 0.0f);
+    fixture_end(&f);
+}
+
 TEST(engine_logics, while_and_bool_events_follow_their_conditions)
 {
     engine_fixture_t f;
@@ -807,6 +838,7 @@ TEST(engine_logics, timer_demands_duration_after_reset_and_before_publishing_the
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_logics, per_second_scales_all_components_of_wide_parameters);
     REGISTER_TEST(engine_logics, timer_demands_duration_after_reset_and_before_publishing_the_new_elapsed_time);
     REGISTER_TEST(engine_logics, while_and_bool_events_follow_their_conditions);
     REGISTER_TEST(engine_logics, fifo_and_lifo_release_their_inputs_in_order);

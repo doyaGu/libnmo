@@ -24,7 +24,8 @@ add_subdirectory("${NEMO2_SOURCE_DIR}/Source/VxMath" vxmath EXCLUDE_FROM_ALL)
 add_subdirectory("${NEMO2_SOURCE_DIR}/Source/CK2" ck2)
 
 add_executable(behavior_nemo2_probe behavior_nemo2_probe.cpp
-    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Logics/Behaviors/AllButOne.cpp")
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Logics/Behaviors/AllButOne.cpp"
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/Logics/Behaviors/PerSecond.cpp")
 target_compile_features(behavior_nemo2_probe PRIVATE cxx_std_17)
 target_compile_definitions(behavior_nemo2_probe PRIVATE CK_LIB)
 target_link_libraries(behavior_nemo2_probe PRIVATE CK2Static)

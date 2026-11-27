@@ -8,6 +8,7 @@
 
 static std::map<CK_ID, int> calls;
 extern CKERROR CreateAllButOneProto(CKBehaviorPrototype **);
+extern CKERROR CreatePerSecondProto(CKBehaviorPrototype **);
 
 static void require(bool value, const char *what) {
     if (!value) throw std::runtime_error(what);
@@ -160,6 +161,38 @@ static void deleted_rendezvous_participant(CKContext *c) {
     require(r->GetRendezVousNumberOfArrivedObjects() == 0, "deleted arrival removed");
 }
 
+static void per_second_wide_float_payload(CKContext *c) {
+    const CKGUID type(0x406be5b3, 0x3da2524e);
+    float input[20], output[20]{};
+    for (int i = 0; i < 20; ++i) input[i] = static_cast<float>(i + 1);
+    CKParameterTypeDesc desc;
+    desc.TypeName = "20 floats";
+    desc.Guid = type;
+    desc.DefaultSize = sizeof(input);
+    require(c->GetParameterManager()->RegisterParameterType(&desc) == CK_OK, "register wide type");
+    CKBehaviorPrototype *prototype = nullptr;
+    require(CreatePerSecondProto(&prototype) == CK_OK && prototype, "Per Second prototype");
+    auto *node = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
+    require(node && node->InitFromPrototype(prototype) == CK_OK, "Per Second block");
+    const auto run = prototype->GetFunction();
+    delete prototype;
+    auto *source = c->CreateCKParameterLocal(nullptr, type);
+    auto *pin = node->GetInputParameter(0);
+    pin->SetGUID(type, FALSE);
+    node->GetOutputParameter(0)->SetGUID(type);
+    require(source && source->SetValue(input) == CK_OK && pin->SetDirectSource(source) == CK_OK,
+            "connect wide payload");
+    CKBehaviorContext context{};
+    context.Context = c;
+    context.Behavior = node;
+    context.DeltaTime = 250.0f;
+    node->ActivateInput(0);
+    require(run(context) == CKBR_OK && !node->IsInputActive(0) && node->IsOutputActive(0),
+            "execute Per Second");
+    require(node->GetOutputParameterValue(0, output) == CK_OK, "read wide output");
+    for (int i = 0; i < 20; ++i) require(output[i] == input[i] * 0.25f, "all components scaled");
+}
+
 int main() {
     require(CKStartUp() == CK_OK, "startup");
     struct Case { const char *name; void (*run)(CKContext *); } cases[] = {
@@ -172,6 +205,7 @@ int main() {
         {"all_but_one_edited_shape", edited_shape}, {"random_sequence_seed_one", random_sequence},
         {"deleted_lock_owner", deleted_lock_owner},
         {"deleted_rendezvous_participant", deleted_rendezvous_participant},
+        {"per_second_wide_float_payload", per_second_wide_float_payload},
     };
     int failed = 0;
     for (auto &test : cases) {

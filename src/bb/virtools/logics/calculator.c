@@ -102,15 +102,20 @@ static int bb_per_second(blk_t *b)
         const uint8_t *in = (const uint8_t *)nmo_engine_block_input_data(b, i, &in_size);
         size_t out_size = nmo_engine_block_output_parameter_size(b, i);
         size_t count = out_size / sizeof(float);
-        if (in == NULL || count == 0 || count > 16 || in_size < count * sizeof(float)) {
+        if (in == NULL || count == 0 || in_size < count * sizeof(float)) {
             continue;
         }
-        float values[16];
+        float local[16];
+        nmo_allocator_t *allocator = nmo_engine_get_allocator(b->engine);
+        float *values = count <= sizeof(local) / sizeof(*local) ? local
+            : nmo_alloc(allocator, count * sizeof(*values), _Alignof(float));
+        if (values == NULL) return NMO_ENGINE_BR_GENERICERROR;
         for (size_t k = 0; k < count; k++) {
             memcpy(&values[k], in + k * sizeof(float), sizeof(float));
             values[k] *= delta;
         }
         nmo_engine_block_set_output_value(b, i, values, count * sizeof(float));
+        if (values != local) nmo_free(allocator, values);
     }
     return NMO_ENGINE_BR_OK;
 }
