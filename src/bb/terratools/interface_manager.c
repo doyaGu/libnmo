@@ -2,9 +2,7 @@
  * @file interface_manager.c
  * @brief Ports of the TT Interface Manager building blocks.
  *
- * Each function does what the block's function in TT_InterfaceManager_RT.dll
- * does (the reference is the Ballanced source of the blocks, or the DLL where
- * they differ). The machine is a fixed one: one render driver with 4:3 screen
+ * The headless machine exposes one render driver with 4:3 screen
  * modes in 16 and 32 bits. The registry holds what the
  * host set and what the registry blocks wrote, as text. What the DLL posts to
  * the player's window goes to the host as player messages; its console and
@@ -35,7 +33,8 @@ static void registry_read_error(blk_t *b, const char *entry)
 
 static const char *registry_read_string(blk_t *b, const char *section, const char *entry)
 {
-    const char *text = eng_registry_value(b->engine, section, entry);
+    const char *text = nmo_engine_registry_root_value(b->engine,
+        NMO_ENGINE_REGISTRY_LOCAL_MACHINE, section, entry);
     if (text == NULL || strlen(text) >= REGISTRY_STRING_SIZE) {
         registry_read_error(b, entry);
         return NULL;
@@ -73,7 +72,7 @@ static void read_registry_array(blk_t *b, const char *section, nmo_object_id_t a
                     }
                 }
                 uint32_t value = 0;
-                bool found = eng_registry_dword(engine, key, entry, &value);
+                bool found = eng_registry_dword(engine, NMO_ENGINE_REGISTRY_LOCAL_MACHINE, key, entry, &value);
                 if (!found) {
                     registry_read_error(b, entry);
                 }
@@ -244,7 +243,7 @@ static int bb_read_registry(blk_t *b)
     } else if (nmo_guid_equals(type, CKPGUID_INT) || nmo_guid_equals(type, CKPGUID_FLOAT) ||
                nmo_guid_equals(type, CKPGUID_BOOL)) {
         uint32_t value;
-        if (eng_registry_dword(b->engine, section, entry, &value)) {
+        if (eng_registry_dword(b->engine, NMO_ENGINE_REGISTRY_LOCAL_MACHINE, section, entry, &value)) {
             set_out(b, 0, &value, sizeof(value));
         } else {
             registry_read_error(b, entry);
@@ -760,7 +759,8 @@ static void registry_write_int(nmo_engine_t *engine, const char *key, const char
 {
     char *text = format_text("%d", (int)value);
     if (text != NULL) {
-        nmo_engine_set_registry_value(engine, key, name != NULL ? name : "", text);
+        nmo_engine_set_registry_root_value(engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
+                                           key, name != NULL ? name : "", text);
     }
     free(text);
 }
@@ -769,7 +769,8 @@ static void registry_write_float(nmo_engine_t *engine, const char *key, const ch
 {
     char *text = format_text("%.9g", (double)value);
     if (text != NULL) {
-        eng_registry_set(engine, key, name != NULL ? name : "", text, true);
+        eng_registry_set(engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
+                         key, name != NULL ? name : "", text, true);
     }
     free(text);
 }
@@ -777,7 +778,8 @@ static void registry_write_float(nmo_engine_t *engine, const char *key, const ch
 static void registry_write_text(nmo_engine_t *engine, const char *key, const char *name,
                                 const char *value)
 {
-    nmo_engine_set_registry_value(engine, key, name != NULL ? name : "", value != NULL ? value : "");
+    nmo_engine_set_registry_root_value(engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
+                                       key, name != NULL ? name : "", value != NULL ? value : "");
 }
 
 enum { REG_BOOL, REG_INT, REG_FLOAT, REG_STRING };
@@ -816,7 +818,8 @@ static int registry_get(blk_t *b, int kind)
     char key[REGISTRY_PATH_SIZE];
     bool ok = registry_key(b, suffix, key, kind, false);
     if (kind == REG_STRING) {
-        const char *value = ok ? eng_registry_value(b->engine, key, name) : NULL;
+        const char *value = ok ? nmo_engine_registry_root_value(
+            b->engine, NMO_ENGINE_REGISTRY_CURRENT_USER, key, name) : NULL;
         ok = value != NULL;
         if (ok) {
             char text[REGISTRY_STRING_SIZE];
@@ -835,11 +838,11 @@ static int registry_get(blk_t *b, int kind)
         }
     } else if (kind == REG_FLOAT) {
         float value = 0.0f;
-        ok = ok && eng_registry_float(b->engine, key, name, &value);
+        ok = ok && eng_registry_float(b->engine, NMO_ENGINE_REGISTRY_CURRENT_USER, key, name, &value);
         set_out_float(b, 0, value);
     } else {
         int32_t value = 0;
-        ok = ok && eng_registry_int(b->engine, key, name, &value);
+        ok = ok && eng_registry_int(b->engine, NMO_ENGINE_REGISTRY_CURRENT_USER, key, name, &value);
         set_out_int(b, 0, kind == REG_BOOL ? value != 0 : value);
     }
     OUT_ON(b, ok ? 0 : 1);

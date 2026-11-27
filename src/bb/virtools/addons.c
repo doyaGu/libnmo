@@ -532,7 +532,8 @@ static int bb_read_config(blk_t *b)
     IN_OFF(b, 0);
     char *key = config_key(b);
     const char *entry = input_string(b, 1);
-    const char *value = key != NULL ? eng_registry_value(b->engine, key, entry != NULL ? entry : "") : NULL;
+    const char *value = key != NULL ? nmo_engine_registry_root_value(
+        b->engine, NMO_ENGINE_REGISTRY_CURRENT_USER, key, entry != NULL ? entry : "") : NULL;
     bool ok = value != NULL && strlen(value) < 256u;
     OUT_ON(b, ok ? 0 : 1);
     if (nmo_engine_block_output_parameter_count(b) > 0) {
@@ -556,7 +557,8 @@ static int bb_write_config(blk_t *b)
         if (size > 0) {
             nmo_engine_block_input_text(b, 2, text, size);
         }
-        nmo_engine_set_registry_value(b->engine, key, entry != NULL ? entry : "", text);
+        nmo_engine_set_registry_root_value(b->engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
+                                           key, entry != NULL ? entry : "", text);
     }
     free(text);
     free(key);

@@ -347,7 +347,7 @@ NMO_API int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_i
 NMO_API void nmo_engine_destroy_object(nmo_engine_t *engine, nmo_object_id_t id);
 
 /**
- * Set a value of the registry the TT blocks read (HKEY_CURRENT_USER): value
+ * Supply a default value for registry readers in either root: value
  * `name` of key `section` ("Software\\Ballance\\Settings"), as text ("1",
  * "0.5", "Path"). Keys and names compare as the registry compares them,
  * ignoring case and a key's trailing backslashes. NMO_ERR_NOMEM on failure.
@@ -356,6 +356,22 @@ NMO_API nmo_status_t nmo_engine_set_registry_value(nmo_engine_t *engine,
                                                    const char *section,
                                                    const char *name,
                                                    const char *value);
+
+typedef enum nmo_engine_registry_root {
+    NMO_ENGINE_REGISTRY_CURRENT_USER = 1,
+    NMO_ENGINE_REGISTRY_LOCAL_MACHINE = 2,
+} nmo_engine_registry_root_t;
+
+/** Set a text value in an explicit root. Scoped values take precedence over defaults. */
+NMO_API nmo_status_t nmo_engine_set_registry_root_value(nmo_engine_t *engine,
+                                                        nmo_engine_registry_root_t root,
+                                                        const char *section, const char *name,
+                                                        const char *value);
+
+/** The value visible in this root, including a host default when the root has no entry. */
+NMO_API const char *nmo_engine_registry_root_value(const nmo_engine_t *engine,
+                                                    nmo_engine_registry_root_t root,
+                                                    const char *section, const char *name);
 /** Set the default TT GameInfo registry path for an unconnected Registry Path input. */
 NMO_API void nmo_engine_set_default_registry_path(nmo_engine_t *engine, const char *path);
 
@@ -392,8 +408,8 @@ NMO_API bool nmo_engine_exit_requested(const nmo_engine_t *engine);
 
 /**
  * A registry value as blocks left it (the host's, or one a TT registry block
- * wrote), as text; NULL when there is none. Keys and names compare as
- * nmo_engine_set_registry_value() compares them.
+ * wrote), as text; NULL when there is none. Prefers the current-user root,
+ * the local-machine root, then a host default.
  */
 NMO_API const char *nmo_engine_registry_value(const nmo_engine_t *engine, const char *section,
                                               const char *name);

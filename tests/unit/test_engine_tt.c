@@ -3012,6 +3012,48 @@ TEST(engine_tt, registry_blocks_write_and_read_the_game_key)
     fixture_end(&f);
 }
 
+TEST(engine_tt, registry_blocks_separate_local_machine_reads_from_current_user_writes)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t write = fixture_block(&f, GUID_WRITE_REGISTRY, "Write user value");
+    nmo_object_id_t read = fixture_block(&f, GUID_READ_REGISTRY, "Read machine value");
+    nmo_object_id_t create = fixture_block(&f, GUID_CREATE_GAME_INFO, "Create GameInfo");
+    nmo_object_id_t get = fixture_block(&f, GUID_GET_INT_REGISTRY, "Read user value");
+    nmo_object_id_t missing = fixture_block(&f, GUID_READ_REGISTRY, "Read absent machine value");
+    nmo_object_id_t failed = fixture_block(&f, GUID_NOP, "Machine value absent");
+    const nmo_object_id_t blocks[] = {write, read, create, get, missing};
+    const int outputs[] = {0, 0, 0, 0};
+    chain(&f, blocks, outputs, sizeof(blocks) / sizeof(*blocks));
+    fixture_link(&f, BLOCK_OUT(&f, missing, 1), BLOCK_IN(&f, failed, 0), 0);
+    input_text(&f, BLOCK_PIN(&f, write, 0), "Game\\Keys");
+    input_text(&f, BLOCK_PIN(&f, write, 1), "Value");
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, BLOCK_PIN(&f, write, 3), CKPGUID_INT));
+    fixture_input_int(&f, BLOCK_PIN(&f, write, 3), 42);
+    input_text(&f, BLOCK_PIN(&f, read, 0), "Game\\Keys");
+    input_text(&f, BLOCK_PIN(&f, read, 1), "Value");
+    input_text(&f, BLOCK_PIN(&f, create, 0), "Game\\");
+    input_text(&f, BLOCK_PIN(&f, get, 0), "Keys");
+    input_text(&f, BLOCK_PIN(&f, get, 1), "Value");
+    input_text(&f, BLOCK_PIN(&f, missing, 0), "Game\\Keys");
+    input_text(&f, BLOCK_PIN(&f, missing, 1), "UserOnly");
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_set_registry_root_value(f.engine, NMO_ENGINE_REGISTRY_LOCAL_MACHINE,
+                                                          "GAME\\KEYS\\", "value", "11"));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_registry_root_value(f.engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
+                                                          "Game\\Keys", "UserOnly", "19"));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    int32_t value = 0;
+    read_value(&f, BLOCK_POUT(&f, read, 0), &value, sizeof(value));
+    ASSERT_EQ(11, value);
+    read_value(&f, BLOCK_POUT(&f, get, 0), &value, sizeof(value));
+    ASSERT_EQ(42, value);
+    ASSERT_EQ(1u, runs(&f, failed));
+    fixture_end(&f);
+}
+
 static void set_int_cell_value(engine_fixture_t *f, nmo_object_id_t array, int32_t column,
                                int32_t value)
 {
@@ -3325,6 +3367,7 @@ REGISTER_TEST(engine_tt, font_coordinates_fill_a_new_array);
 REGISTER_TEST(engine_tt, file_blocks_go_through_the_host_file_system);
 REGISTER_TEST(engine_tt, game_info_blocks_keep_the_game_and_level_fields);
 REGISTER_TEST(engine_tt, registry_blocks_write_and_read_the_game_key);
+REGISTER_TEST(engine_tt, registry_blocks_separate_local_machine_reads_from_current_user_writes);
 REGISTER_TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames);
 REGISTER_TEST(engine_tt, player_blocks_post_messages_and_keep_flags);
 TEST_MAIN_END()

@@ -157,21 +157,43 @@ static bool same_text(const char *a, size_t a_length, const char *b, size_t b_le
     return true;
 }
 
-static eng_registry_value_t *registry_find(nmo_engine_t *engine, const char *section,
-                                           const char *name)
+static const nmo_engine_registry_root_t registry_default = 0;
+
+static bool registry_root_valid(nmo_engine_registry_root_t root)
+{
+    return root == NMO_ENGINE_REGISTRY_CURRENT_USER || root == NMO_ENGINE_REGISTRY_LOCAL_MACHINE;
+}
+
+static eng_registry_value_t *registry_find(const nmo_engine_t *engine,
+                                           nmo_engine_registry_root_t root,
+                                           const char *section, const char *name)
 {
     size_t length = section_length(section);
+    size_t name_length = strlen(name);
     for (size_t i = 0; i < engine->host.registry.count; i++) {
         eng_registry_value_t *entry = &engine->host.registry.data[i];
-        if (same_text(entry->section, strlen(entry->section), section, length) &&
-            same_text(entry->name, strlen(entry->name), name, strlen(name))) {
+        if (entry->root == root &&
+            same_text(entry->section, strlen(entry->section), section, length) &&
+            same_text(entry->name, strlen(entry->name), name, name_length)) {
             return entry;
         }
     }
     return NULL;
 }
 
-nmo_status_t eng_registry_set(nmo_engine_t *engine, const char *section, const char *name,
+static const eng_registry_value_t *registry_visible(const nmo_engine_t *engine,
+                                                    nmo_engine_registry_root_t root,
+                                                    const char *section, const char *name)
+{
+    if (engine == NULL || section == NULL || name == NULL) {
+        return NULL;
+    }
+    const eng_registry_value_t *entry = registry_find(engine, root, section, name);
+    return entry != NULL ? entry : registry_find(engine, registry_default, section, name);
+}
+
+nmo_status_t eng_registry_set(nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                              const char *section, const char *name,
                               const char *value, bool float_entry)
 {
     if (engine == NULL || section == NULL || name == NULL || value == NULL) {
@@ -181,7 +203,7 @@ nmo_status_t eng_registry_set(nmo_engine_t *engine, const char *section, const c
     if (copy == NULL) {
         return NMO_ERR_NOMEM;
     }
-    eng_registry_value_t *entry = registry_find(engine, section, name);
+    eng_registry_value_t *entry = registry_find(engine, root, section, name);
     if (entry != NULL) {
         free(entry->value);
         entry->value = copy;
@@ -196,14 +218,25 @@ nmo_status_t eng_registry_set(nmo_engine_t *engine, const char *section, const c
         free(name_copy);
         return NMO_ERR_NOMEM;
     }
-    *entry = (eng_registry_value_t){section_copy, name_copy, copy, float_entry};
+    *entry = (eng_registry_value_t){section_copy, name_copy, copy, float_entry, root};
     return NMO_OK;
 }
 
 nmo_status_t nmo_engine_set_registry_value(nmo_engine_t *engine, const char *section,
                                            const char *name, const char *value)
 {
-    return eng_registry_set(engine, section, name, value, false);
+    return eng_registry_set(engine, registry_default, section, name, value, false);
+}
+
+nmo_status_t nmo_engine_set_registry_root_value(nmo_engine_t *engine,
+                                                nmo_engine_registry_root_t root,
+                                                const char *section, const char *name,
+                                                const char *value)
+{
+    if (!registry_root_valid(root)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return eng_registry_set(engine, root, section, name, value, false);
 }
 
 void nmo_engine_set_default_registry_path(nmo_engine_t *engine, const char *path)
@@ -214,24 +247,32 @@ void nmo_engine_set_default_registry_path(nmo_engine_t *engine, const char *path
     }
 }
 
-const char *eng_registry_value(nmo_engine_t *engine, const char *section, const char *name)
+const char *nmo_engine_registry_root_value(const nmo_engine_t *engine,
+                                            nmo_engine_registry_root_t root,
+                                            const char *section, const char *name)
 {
     const eng_registry_value_t *entry =
-        section != NULL && name != NULL ? registry_find(engine, section, name) : NULL;
+        registry_root_valid(root) ? registry_visible(engine, root, section, name) : NULL;
     return entry != NULL ? entry->value : NULL;
 }
 
 const char *nmo_engine_registry_value(const nmo_engine_t *engine, const char *section,
                                      const char *name)
 {
-    return engine != NULL ? eng_registry_value((nmo_engine_t *)engine, section, name) : NULL;
+    if (engine == NULL || section == NULL || name == NULL) {
+        return NULL;
+    }
+    const eng_registry_value_t *entry =
+        registry_find(engine, NMO_ENGINE_REGISTRY_CURRENT_USER, section, name);
+    if (entry == NULL) {
+        entry = registry_visible(engine, NMO_ENGINE_REGISTRY_LOCAL_MACHINE, section, name);
+    }
+    return entry != NULL ? entry->value : NULL;
 }
 
 /* VxConfig accepts the decimal prefix, provided it fits in an int. */
-bool eng_registry_int(nmo_engine_t *engine, const char *section, const char *name,
-                      int32_t *out)
+static bool registry_parse_int(const char *text, int32_t *out)
 {
-    const char *text = eng_registry_value(engine, section, name);
     char *end = NULL;
     errno = 0;
     long value = text != NULL ? strtol(text, &end, 10) : 0;
@@ -242,16 +283,23 @@ bool eng_registry_int(nmo_engine_t *engine, const char *section, const char *nam
     return true;
 }
 
-bool eng_registry_float(nmo_engine_t *engine, const char *section, const char *name,
-                        float *out)
+bool eng_registry_int(nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                      const char *section, const char *name, int32_t *out)
 {
-    const char *text = eng_registry_value(engine, section, name);
+    return registry_parse_int(nmo_engine_registry_root_value(engine, root, section, name), out);
+}
+
+bool eng_registry_float(nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                        const char *section, const char *name, float *out)
+{
+    const char *text = nmo_engine_registry_root_value(engine, root, section, name);
     return text != NULL && sscanf(text, "%f", out) == 1;
 }
 
-bool eng_registry_dword(nmo_engine_t *engine, const char *section, const char *name, uint32_t *out)
+bool eng_registry_dword(nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                        const char *section, const char *name, uint32_t *out)
 {
-    const eng_registry_value_t *entry = registry_find(engine, section, name);
+    const eng_registry_value_t *entry = registry_visible(engine, root, section, name);
     if (entry == NULL) {
         return false;
     }
@@ -264,7 +312,7 @@ bool eng_registry_dword(nmo_engine_t *engine, const char *section, const char *n
         return true;
     }
     int32_t value;
-    if (!eng_registry_int(engine, section, name, &value)) {
+    if (!registry_parse_int(entry->value, &value)) {
         return false;
     }
     *out = (uint32_t)value;

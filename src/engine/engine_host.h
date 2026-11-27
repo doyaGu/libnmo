@@ -19,6 +19,7 @@ typedef struct eng_registry_value {
     char *name;
     char *value;
     bool float_entry;
+    nmo_engine_registry_root_t root;
 } eng_registry_value_t;
 
 typedef struct eng_host {
@@ -51,13 +52,15 @@ unsigned char *eng_read_file(nmo_engine_t *engine, const char *name, size_t *out
 unsigned char *eng_read_path_file(nmo_engine_t *engine, const char *name, int32_t category,
                                   size_t *out_size);
 /* A registry value as text; NULL when the host set none */
-const char *eng_registry_value(nmo_engine_t *engine, const char *section, const char *name);
 /* VxConfig reads a DWORD value; false when the value is not a number. */
-bool eng_registry_int(nmo_engine_t *engine, const char *section, const char *name, int32_t *out);
-bool eng_registry_float(nmo_engine_t *engine, const char *section, const char *name, float *out);
-/* RegOpenKeyEx: a value has that key or a key under it */
-bool eng_registry_dword(nmo_engine_t *engine, const char *section, const char *name, uint32_t *out);
-nmo_status_t eng_registry_set(nmo_engine_t *engine, const char *section, const char *name,
+bool eng_registry_int(nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                      const char *section, const char *name, int32_t *out);
+bool eng_registry_float(nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                        const char *section, const char *name, float *out);
+bool eng_registry_dword(nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                        const char *section, const char *name, uint32_t *out);
+nmo_status_t eng_registry_set(nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                             const char *section, const char *name,
                              const char *value, bool float_entry);
 /* PostMessage to the player's window; `text` is copied */
 void eng_post_player_message(nmo_engine_t *engine, uint32_t message, int32_t param, int32_t param2,
