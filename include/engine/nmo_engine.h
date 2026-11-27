@@ -7,6 +7,7 @@
 #define NMO_ENGINE_H
 
 #include "nmo_types.h"
+#include "core/nmo_allocator.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"
 
@@ -169,6 +170,9 @@ NMO_API nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
  * managers when the active operation unwinds. The owner retains the engine
  * handle and calls destroy after returning from that operation to free it. */
 NMO_API void nmo_engine_destroy(nmo_engine_t *engine);
+
+/** The borrowed allocator of the engine's context, for attached providers. */
+NMO_API nmo_allocator_t *nmo_engine_get_allocator(const nmo_engine_t *engine);
 
 /** The script model the engine was built from (labels, names, topology). */
 NMO_API const nmo_script_model_t *nmo_engine_script_model(const nmo_engine_t *engine);

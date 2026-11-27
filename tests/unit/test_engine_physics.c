@@ -1954,6 +1954,39 @@ static void free_contact_port(void *user, void *ptr)
     nmo_free(&heap->system, ptr);
 }
 
+TEST(engine_physics, physicalize_retries_after_context_allocator_failures)
+{
+    for (int fail = 0; fail < 4; fail++) {
+        port_edit_allocator_t heap = {.system = nmo_allocator_default(), .before_failure = -1};
+        const nmo_allocator_t allocator = {allocate_contact_port, free_contact_port, &heap};
+        engine_fixture_t f;
+        fixture_begin_document_with_allocator(&f, &allocator);
+        nmo_object_id_t body = place(&f, "Body", 0, 0, 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t block = block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0);
+        ASSERT_TRUE(block != 0);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 1);
+        fixture_commit(&f, NULL);
+        recorder_t r = {0};
+        const nmo_engine_physics_provider_t provider = {
+            .user_data = &r, .create_object = rec_create_object, .destroy_object = rec_destroy_object,
+        };
+        nmo_engine_set_physics_provider(f.engine, &provider);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        heap.before_failure = fail;
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1, heap.failures);
+        ASSERT_EQ(0, r.objects);
+        ASSERT_FALSE(nmo_engine_physics_object(f.engine, body, NULL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1, r.objects);
+        ASSERT_TRUE(nmo_engine_physics_object(f.engine, body, NULL));
+        fixture_end(&f);
+        ASSERT_EQ(1, r.destroyed);
+    }
+}
+
 TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure)
 {
     const char *names[] = {"contact on 1", "contact off 1", "contact on 2", "contact off 2"};
@@ -3134,6 +3167,7 @@ REGISTER_TEST(engine_physics, contact_start_delay_deduplicates_pending_group_rec
 REGISTER_TEST(engine_physics, retiring_a_contact_during_a_report_ends_only_active_groups);
 REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_listener);
 REGISTER_TEST(engine_physics, contact_output_rebuild_recovers_after_an_allocation_failure);
+REGISTER_TEST(engine_physics, physicalize_retries_after_context_allocator_failures);
 REGISTER_TEST(engine_physics, collision_surfaces_go_once_nothing_is_physical);
 REGISTER_TEST(engine_physics, profiler_reports_and_resets_physics_calls);
 REGISTER_TEST(engine_physics, profiler_counts_contact_cleanup_lookup);

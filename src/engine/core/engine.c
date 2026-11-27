@@ -217,6 +217,11 @@ nmo_engine_options_t nmo_engine_options_default(void)
     return options;
 }
 
+nmo_allocator_t *nmo_engine_get_allocator(const nmo_engine_t *engine)
+{
+    return engine != NULL ? engine->deletion_allocator : NULL;
+}
+
 nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
                                const nmo_engine_options_t *options,
                                nmo_engine_t **out_engine)

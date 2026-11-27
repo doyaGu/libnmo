@@ -17,6 +17,7 @@
 
 #include "../bb_sdk.h"
 #include "physics_rt.h"
+#include "../../core/allocator_util.h"
 
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -37,16 +38,6 @@ static const char *get_in_string(blk_t *b, int pos)
     size_t size = 0;
     const char *text = (const char *)nmo_engine_block_input_data(b, pos, &size);
     return text != NULL && size > 0 && memchr(text, '\0', size) != NULL ? text : "";
-}
-
-static char *dup_string(const char *text)
-{
-    size_t length = strlen(text);
-    char *copy = (char *)malloc(length + 1u);
-    if (copy != NULL) {
-        memcpy(copy, text, length + 1u);
-    }
-    return copy;
 }
 
 /* ============================================================================
@@ -81,6 +72,11 @@ static eng_physics_t *physics_of(const nmo_engine_t *engine)
     return (eng_physics_t *)eng_manager_state(engine, &physics_manager);
 }
 
+#define PHYSICS_PUSH(physics, vec, out) \
+    (nmo_reserve_items((physics)->allocator, (void **)&(vec).data, (vec).count, \
+                       &(vec).capacity, (vec).count + 1u, sizeof(*(vec).data)) && \
+     ((out) = &(vec).data[(vec).count++], memset((out), 0, sizeof(*(out))), true))
+
 static void cancel_behavior_calls(eng_physics_call_t *call, nmo_object_id_t behavior)
 {
     for (; call != NULL; call = call->next) {
@@ -88,7 +84,7 @@ static void cancel_behavior_calls(eng_physics_call_t *call, nmo_object_id_t beha
     }
 }
 
-static void discard_cancelled_calls(eng_physics_calls_t *queue)
+static void discard_cancelled_calls(eng_physics_t *physics, eng_physics_calls_t *queue)
 {
     eng_physics_call_t **next = &queue->head;
     queue->tail = NULL;
@@ -96,7 +92,7 @@ static void discard_cancelled_calls(eng_physics_calls_t *queue)
         eng_physics_call_t *call = *next;
         if (call->cancelled) {
             *next = call->next;
-            free(call);
+            nmo_free(physics->allocator, call);
         } else {
             queue->tail = call;
             next = &call->next;
@@ -107,8 +103,8 @@ static void discard_cancelled_calls(eng_physics_calls_t *queue)
 static void discard_physics_calls(eng_physics_t *physics)
 {
     if (physics->inspecting_calls != 0) return;
-    discard_cancelled_calls(&physics->calls);
-    discard_cancelled_calls(&physics->call_batch);
+    discard_cancelled_calls(physics, &physics->calls);
+    discard_cancelled_calls(physics, &physics->call_batch);
 }
 
 static void clear_physics_calls(eng_physics_t *physics, nmo_object_id_t behavior)
@@ -119,17 +115,18 @@ static void clear_physics_calls(eng_physics_t *physics, nmo_object_id_t behavior
     discard_physics_calls(physics);
 }
 
-static void physics_free_object(eng_physics_object_t *object)
+static void physics_free_object(eng_physics_t *physics, eng_physics_object_t *object)
 {
-    free(object->meshes);
-    free(object->balls);
-    free(object->surface);
-    free(object->group);
+    nmo_free(physics->allocator, object->meshes);
+    nmo_free(physics->allocator, object->balls);
+    nmo_free(physics->allocator, object->surface);
+    nmo_free(physics->allocator, object->group);
 }
 
 static void eng_physics_init(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
+    physics->allocator = nmo_engine_get_allocator(engine);
     physics->gravity[0] = 0.0f;
     physics->gravity[1] = -9.81f;
     physics->gravity[2] = 0.0f;
@@ -140,21 +137,21 @@ static void eng_free_physics(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
     for (size_t i = 0; i < physics->objects.count; i++) {
-        physics_free_object(&physics->objects.data[i]);
+        physics_free_object(physics, &physics->objects.data[i]);
     }
-    free(physics->objects.data);
-    free(physics->constraints.data);
+    nmo_free(physics->allocator, physics->objects.data);
+    nmo_free(physics->allocator, physics->constraints.data);
     clear_physics_calls(physics, 0);
     for (size_t i = 0; i < physics->surfaces.count; i++) {
-        free(physics->surfaces.data[i]);
+        nmo_free(physics->allocator, physics->surfaces.data[i]);
     }
-    free(physics->surfaces.data);
+    nmo_free(physics->allocator, physics->surfaces.data);
     for (size_t i = 0; i < physics->contacts.count; i++) {
-        free(physics->contacts.data[i].groups);
+        nmo_free(physics->allocator, physics->contacts.data[i].groups);
     }
-    free(physics->listeners.data);
-    free(physics->contacts.data);
-    free(physics->records.data);
+    nmo_free(physics->allocator, physics->listeners.data);
+    nmo_free(physics->allocator, physics->contacts.data);
+    nmo_free(physics->allocator, physics->records.data);
 }
 
 /* CKIpionManager::GetPhysicsObject; -1 when it is not physical */
@@ -630,7 +627,7 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
     int32_t *slot = status == NMO_OK && !call->cancelled && eng_find_object(engine, call->behavior) != NULL
                         ? block_constraint(b) : NULL;
     eng_physics_constraint_t *record = NULL;
-    if (slot != NULL && *slot == 0 && ENG_VEC_PUSH(physics->constraints, record)) {
+    if (slot != NULL && *slot == 0 && PHYSICS_PUSH(physics, physics->constraints, record)) {
         *record = (eng_physics_constraint_t){.desc = c, .handle = handle, .node = call->node, .alive = true};
         *slot = (int32_t)physics->constraints.count;
     } else if (handle != NULL && provider != NULL && provider->destroy_constraint != NULL) {
@@ -661,7 +658,7 @@ static bool call_wake_up(nmo_engine_t *engine, int32_t node)
 static void clear_collision_surfaces(eng_physics_t *physics, const nmo_engine_physics_provider_t *provider)
 {
     for (size_t i = 0; i < physics->surfaces.count; i++) {
-        free(physics->surfaces.data[i]);
+        nmo_free(physics->allocator, physics->surfaces.data[i]);
     }
     physics->surfaces.count = 0;
     if (provider != NULL && provider->delete_surfaces != NULL) {
@@ -773,8 +770,9 @@ static bool call_coll_detection(nmo_engine_t *engine, eng_physics_call_t *call)
         return false;
     }
     bool listened = physics_listened(engine, target);
+    eng_physics_t *physics = physics_of(engine);
     eng_physics_listener_t *l = NULL;
-    if (!ENG_VEC_PUSH(physics_of(engine)->listeners, l)) {
+    if (!PHYSICS_PUSH(physics, physics->listeners, l)) {
         return true;
     }
     *l = (eng_physics_listener_t){node, target, min_speed, max_speed, sleep, collision_id, 0.0, true};
@@ -810,12 +808,13 @@ static bool call_continuous_contact(nmo_engine_t *engine, int32_t node)
     int32_t available = nmo_engine_block_output_count(b) / 2;
     if (count < 0) count = 0;
     if (count > available) count = available;
-    eng_contact_group_t *groups =
-        (eng_contact_group_t *)calloc(count > 0 ? (size_t)count : 1u, sizeof(eng_contact_group_t));
+    eng_physics_t *physics = physics_of(engine);
+    eng_contact_group_t *groups = count > 0
+        ? nmo_alloc_zeroed_array(physics->allocator, (size_t)count, sizeof(*groups), 0) : NULL;
     bool listened = physics_listened(engine, target);
     eng_physics_contacts_t *c = NULL;
-    if (groups == NULL || !ENG_VEC_PUSH(physics_of(engine)->contacts, c)) {
-        free(groups);
+    if ((count > 0 && groups == NULL) || !PHYSICS_PUSH(physics, physics->contacts, c)) {
+        nmo_free(physics->allocator, groups);
         return true;
     }
     *c = (eng_physics_contacts_t){node, target, delay_start, delay_end, groups, count, true};
@@ -936,7 +935,7 @@ static void record_add(nmo_engine_t *engine, int32_t contacts, int32_t id, doubl
         if (record->contacts == contacts && record->id == id) return;
     }
     eng_contact_record_t *r = NULL;
-    if (ENG_VEC_PUSH(physics->records, r)) {
+    if (PHYSICS_PUSH(physics, physics->records, r)) {
         *r = (eng_contact_record_t){contacts, id, time};
     }
 }
@@ -1080,7 +1079,8 @@ static void end_contact_outputs(blk_t *b, eng_physics_contacts_t *contacts)
 
 static void release_contacts(nmo_engine_t *engine, size_t index, bool pulse_off)
 {
-    eng_physics_contacts_t *contacts = &physics_of(engine)->contacts.data[index];
+    eng_physics_t *physics = physics_of(engine);
+    eng_physics_contacts_t *contacts = &physics->contacts.data[index];
     clear_world_slot(engine, contacts->node, index);
     if (!contacts->alive) return;
     contacts_stop(engine, (int32_t)index);
@@ -1088,7 +1088,7 @@ static void release_contacts(nmo_engine_t *engine, size_t index, bool pulse_off)
         blk_t block = {engine, contacts->node};
         end_contact_outputs(&block, contacts);
     }
-    free(contacts->groups);
+    nmo_free(physics->allocator, contacts->groups);
     contacts->groups = NULL;
     stop_listening_if_unused(engine, contacts->entity);
 }
@@ -1213,7 +1213,7 @@ static void release_physical_object(eng_physics_t *physics, size_t index,
     if (provider != NULL && provider->destroy_object != NULL) {
         provider->destroy_object(provider->user_data, object.handle);
     }
-    physics_free_object(&object);
+    physics_free_object(physics, &object);
 }
 
 static void finish_resource_releases(nmo_engine_t *engine, eng_physics_t *physics)
@@ -1351,7 +1351,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
             if (target != 0) (void)profiled_physics_object(&block, target);
             end_contact_outputs(&block, contacts);
         }
-        free(contacts->groups);
+        nmo_free(physics->allocator, contacts->groups);
     }
     physics->listeners.count = 0;
     physics->contacts.count = 0;
@@ -1373,7 +1373,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
         if (provider != NULL && provider->destroy_object != NULL) {
             provider->destroy_object(provider->user_data, object->handle);
         }
-        physics_free_object(object);
+        physics_free_object(physics, object);
     }
     physics->objects.count = 0;
     clear_collision_surfaces(physics, provider);
@@ -1432,7 +1432,7 @@ static void physics_call(blk_t *b, int kind)
     clear_physics_calls(physics, call.behavior);
     if (!run_pending_call(b->engine, &call)) return;
 
-    eng_physics_call_t *kept = malloc(sizeof(*kept));
+    eng_physics_call_t *kept = nmo_alloc(physics->allocator, sizeof(*kept), 0);
     if (kept == NULL) return;
     *kept = call;
     kept->next = physics->calls.head;
@@ -1449,7 +1449,7 @@ static void retry_physics_calls(nmo_engine_t *engine, eng_physics_t *physics)
         physics->call_batch.head = call->next;
         if (physics->call_batch.head == NULL) physics->call_batch.tail = NULL;
         if (!run_pending_call(engine, call)) {
-            free(call);
+            nmo_free(physics->allocator, call);
             continue;
         }
         /* Keep retrying in the same order, behind any newly queued calls. */
@@ -1629,6 +1629,7 @@ static int cb_physicalize(blk_t *b, uint32_t message)
 static int bb_physicalize(blk_t *b)
 {
     nmo_engine_t *engine = b->engine;
+    eng_physics_t *physics = physics_of(engine);
     nmo_object_id_t target = nmo_engine_block_target(b);
     int32_t entity = entity_of(engine, target);
     if (entity < 0) {
@@ -1673,11 +1674,14 @@ static int bb_physicalize(blk_t *b)
         return NMO_ENGINE_BR_GENERICERROR;
     }
     nmo_object_id_t *meshes =
-        (nmo_object_id_t *)calloc((size_t)convex + (size_t)concave + 1u, sizeof(nmo_object_id_t));
-    nmo_engine_physics_ball_t *spheres = balls > 0 ? calloc((size_t)balls, sizeof(*spheres)) : NULL;
+        nmo_alloc_zeroed_array(physics->allocator, (size_t)convex + (size_t)concave + 1u,
+                               sizeof(*meshes), 0);
+    nmo_engine_physics_ball_t *spheres = balls > 0
+        ? nmo_alloc_zeroed_array(physics->allocator, (size_t)balls, sizeof(*spheres), 0) : NULL;
     if (meshes == NULL || (balls > 0 && spheres == NULL)) {
-        free(meshes);
-        free(spheres);
+        nmo_free(physics->allocator, meshes);
+        nmo_free(physics->allocator, spheres);
+        OUT_ON(b, 0);
         return NMO_ENGINE_BR_GENERICERROR;
     }
     int pin = PHYSICALIZE_SHAPE_PIN;
@@ -1701,8 +1705,8 @@ static int bb_physicalize(blk_t *b)
 
     /* CreatePhysicsObjectOnParameters */
     if (strlen(group) >= PHYSICS_COLLISION_GROUP_CAPACITY) {
-        free(meshes);
-        free(spheres);
+        nmo_free(physics->allocator, meshes);
+        nmo_free(physics->allocator, spheres);
         OUT_ON(b, 0);
         return -1; /* CKERR_INVALIDPARAMETER */
     }
@@ -1732,9 +1736,9 @@ static int bb_physicalize(blk_t *b)
         }
     }
     eng_physics_object_t *object = NULL;
-    if (!valid_shape || !ENG_VEC_PUSH(physics_of(engine)->objects, object)) {
-        free(meshes);
-        free(spheres);
+    if (!valid_shape || !PHYSICS_PUSH(physics, physics->objects, object)) {
+        nmo_free(physics->allocator, meshes);
+        nmo_free(physics->allocator, spheres);
         OUT_ON(b, 0);
         return valid_shape ? NMO_ENGINE_BR_GENERICERROR : -1; /* CKERR_INVALIDPARAMETER */
     }
@@ -1742,10 +1746,21 @@ static int bb_physicalize(blk_t *b)
     object->meshes = meshes;
     object->balls = spheres;
     object->ball_count = balls;
-    object->surface = dup_string(surface);
-    object->group = dup_string(group);
-    if (object->surface == NULL || object->group == NULL) {
-        physics_free_object(object);
+    object->surface = nmo_strdup(physics->allocator, surface);
+    object->group = nmo_strdup(physics->allocator, group);
+    char *cache_name = NULL;
+    if (remember_surface) {
+        cache_name = nmo_strdup(physics->allocator, surface);
+        if (!nmo_reserve_items(physics->allocator, (void **)&physics->surfaces.data,
+                               physics->surfaces.count, &physics->surfaces.capacity,
+                               physics->surfaces.count + 1u, sizeof(*physics->surfaces.data))) {
+            nmo_free(physics->allocator, cache_name);
+            cache_name = NULL;
+        }
+    }
+    if (object->surface == NULL || object->group == NULL || (remember_surface && cache_name == NULL)) {
+        nmo_free(physics->allocator, cache_name);
+        physics_free_object(physics, object);
         physics_of(engine)->objects.count--;
         OUT_ON(b, 0);
         return NMO_ENGINE_BR_GENERICERROR;
@@ -1770,21 +1785,14 @@ static int bb_physicalize(blk_t *b)
             if (object->handle != NULL && provider->destroy_object != NULL) {
                 provider->destroy_object(provider->user_data, object->handle);
             }
-            physics_free_object(object);
+            nmo_free(physics->allocator, cache_name);
+            physics_free_object(physics, object);
             physics_of(engine)->objects.count--;
             OUT_ON(b, 0);
             return -1; /* CKERR_INVALIDPARAMETER */
         }
     }
-    if (remember_surface) {
-        char *name = dup_string(object->surface);
-        char **slot = NULL;
-        if (name != NULL && ENG_VEC_PUSH(physics_of(engine)->surfaces, slot)) {
-            *slot = name;
-        } else {
-            free(name);
-        }
-    }
+    if (cache_name != NULL) physics->surfaces.data[physics->surfaces.count++] = cache_name;
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }

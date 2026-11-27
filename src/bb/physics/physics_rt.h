@@ -89,6 +89,7 @@ typedef enum eng_physics_world_reset {
 
 /* CKIpionManager */
 typedef struct eng_physics {
+    nmo_allocator_t *allocator;
     ENG_VEC(eng_physics_object_t) objects;
     ENG_VEC(eng_physics_constraint_t) constraints;
     eng_physics_calls_t calls, call_batch;
