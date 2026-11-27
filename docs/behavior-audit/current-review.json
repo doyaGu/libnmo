@@ -1,0 +1,1946 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-27",
+  "libnmo_commit": "c36514f8da8d11275c5d36b3109be529b38355d2",
+  "nemo2_commit": "90c8aad941603517ce7da47f975a742b98e9c743",
+  "historical_inventory": "docs/behavior-audit/ledger-index.json",
+  "default_status": "needs_recheck",
+  "status_meanings": {
+    "verified_fixed": "原条目具体验收范围已核准。其他组合另行保留。",
+    "partially_fixed": "已核准所列分支；仍开放。remaining_confirmed 表示剩余范围中有已确认差异。",
+    "confirmed_open": "当前两侧源码或差分仍能确定至少一个有效域反例。",
+    "device_deferred": "实际设备验证推迟。",
+    "needs_recheck": "保留原编号和历史证据，尚未取得当前逐项证据。"
+  },
+  "summary": {
+    "verified_fixed": 71,
+    "partially_fixed": 64,
+    "confirmed_open": 34,
+    "device_deferred": 5,
+    "needs_recheck": 416,
+    "total": 590,
+    "not_closed": 519,
+    "confirmed_remaining_including_partial": 41
+  },
+  "families": {
+    "CORE": {
+      "verified_fixed": 10,
+      "partially_fixed": 3
+    },
+    "PAR": {
+      "verified_fixed": 14,
+      "partially_fixed": 8,
+      "needs_recheck": 38
+    },
+    "MSG": {
+      "needs_recheck": 12,
+      "verified_fixed": 1,
+      "confirmed_open": 3,
+      "partially_fixed": 1
+    },
+    "LIFE": {
+      "verified_fixed": 5,
+      "partially_fixed": 3,
+      "needs_recheck": 5
+    },
+    "OBJ": {
+      "verified_fixed": 12,
+      "partially_fixed": 6,
+      "needs_recheck": 6
+    },
+    "BB": {
+      "needs_recheck": 56
+    },
+    "PLUG": {
+      "needs_recheck": 86,
+      "partially_fixed": 5
+    },
+    "MATH": {
+      "partially_fixed": 10,
+      "needs_recheck": 11,
+      "verified_fixed": 1
+    },
+    "COL": {
+      "needs_recheck": 15,
+      "partially_fixed": 1,
+      "verified_fixed": 2
+    },
+    "PHY": {
+      "needs_recheck": 11,
+      "partially_fixed": 10,
+      "verified_fixed": 6
+    },
+    "AUD": {
+      "verified_fixed": 2,
+      "partially_fixed": 2,
+      "confirmed_open": 1,
+      "needs_recheck": 12,
+      "device_deferred": 4
+    },
+    "GRID": {
+      "needs_recheck": 9
+    },
+    "RES": {
+      "partially_fixed": 6,
+      "verified_fixed": 6,
+      "needs_recheck": 11
+    },
+    "REN": {
+      "needs_recheck": 46
+    },
+    "DATA": {
+      "partially_fixed": 3,
+      "needs_recheck": 4,
+      "confirmed_open": 8
+    },
+    "STR": {
+      "verified_fixed": 1,
+      "needs_recheck": 1
+    },
+    "GRP": {
+      "confirmed_open": 1,
+      "needs_recheck": 1
+    },
+    "ATTR": {
+      "partially_fixed": 1,
+      "needs_recheck": 3
+    },
+    "DB": {
+      "confirmed_open": 4,
+      "partially_fixed": 1,
+      "needs_recheck": 1
+    },
+    "TT": {
+      "confirmed_open": 17,
+      "device_deferred": 1,
+      "verified_fixed": 5
+    },
+    "NAR": {
+      "verified_fixed": 3,
+      "needs_recheck": 3,
+      "partially_fixed": 1
+    },
+    "ADD": {
+      "needs_recheck": 10
+    },
+    "LAY": {
+      "needs_recheck": 3
+    },
+    "CTL": {
+      "needs_recheck": 4
+    },
+    "PORT": {
+      "needs_recheck": 1
+    },
+    "TOOL": {
+      "needs_recheck": 67,
+      "verified_fixed": 3,
+      "partially_fixed": 3
+    }
+  },
+  "evidence_sets": {
+    "core": {
+      "libnmo_sources": [
+        "src/engine/core/build.c",
+        "src/engine/core/schedule.c",
+        "src/engine/core/run.c",
+        "src/engine/core/owner.c",
+        "src/engine/core/lifecycle.c",
+        "src/engine/core/manager.c",
+        "src/engine/core/behavior_lifetime.c",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp"
+      ],
+      "nemo2_evidence": "behavior_core_fixes_nemo2_probe 的具名案例，链接实际 CK2 和 CPU RenderEngine。",
+      "libnmo_evidence": "test_engine、test_engine_loading、test_engine_scene、test_engine_narratives、test_script_model、test_behavior_graph_recursive、test_engine_character 的逐条对应断言。",
+      "commits": [
+        "0fdfa45b",
+        "cf4e9f67",
+        "f615fad2",
+        "98ca58f9",
+        "841a41b1",
+        "a8b25068",
+        "6e2764a2",
+        "e7af9b0b",
+        "443787be",
+        "b0052304",
+        "d2412224",
+        "90d0f5f4",
+        "155f361d",
+        "60d5b226",
+        "c36514f8"
+      ],
+      "source_sha256": {
+        "src/engine/core/build.c": "abd5245ddd21a9bbd08fb5bdb0863bb07ee340777e73c659e8202a8e4bb6eb5a",
+        "src/engine/core/schedule.c": "f38a43a7d361476ec966b89f834627992797a7b82402191f39f17349c1a14cf0",
+        "src/engine/core/run.c": "bce894801e5c5aec3b079a1df1c49159dd7ae243e00be01fc28029d321ff1655",
+        "src/engine/core/owner.c": "3557b7f7ab0664e358674ffa40b1b19eb2c543d70a61ef9112cb3eb49aa02018",
+        "src/engine/core/lifecycle.c": "455deb57a6e1f13831dcba7cfa55f152a9155a9dd6be317c44852a0952606628",
+        "src/engine/core/manager.c": "edfcb7de510b1306e85df990a35a28020b5f585283e4e86402fa4ee171950bf9",
+        "src/engine/core/behavior_lifetime.c": "f09a5e4b2f5d5efbd6b3b74fb6c00f96267b1aa67e17f182016470afb0f2a679",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "0f49d858034d566a818cdda5831b65b71dfb09c9242ffa809a0267af7956cb97"
+      }
+    },
+    "lifecycle": {
+      "libnmo_sources": [
+        "src/engine/core/run.c",
+        "src/engine/core/scene.c",
+        "src/engine/core/transition.c",
+        "src/engine/core/lifecycle.c",
+        "src/engine/core/module.c",
+        "tools/probes/behavior_lifecycle_nemo2_probe.cpp",
+        "tools/probes/behavior_lifecycle_libnmo_probe.c"
+      ],
+      "nemo2_evidence": "behavior_lifecycle_nemo2_probe 的 6 条断言；另有 behavior_core_fixes_nemo2_probe 的 manager、scene、reset 用例。",
+      "libnmo_evidence": "behavior_lifecycle_libnmo_probe、test_engine_scene、test_engine_loading。",
+      "commits": [
+        "92654250",
+        "e7af9b0b",
+        "ce9bf534",
+        "1607f240",
+        "76dcca88",
+        "4f8df616"
+      ],
+      "source_sha256": {
+        "src/engine/core/run.c": "bce894801e5c5aec3b079a1df1c49159dd7ae243e00be01fc28029d321ff1655",
+        "src/engine/core/scene.c": "c348985a9a22504e378d95b6f50af86a9fd455d29abcc2394a810b5d9a2de9c5",
+        "src/engine/core/transition.c": "84ce2b0126c1ad44cf7ea9a557b3587a4f60f71542e9bb3052613e03da5314bf",
+        "src/engine/core/lifecycle.c": "455deb57a6e1f13831dcba7cfa55f152a9155a9dd6be317c44852a0952606628",
+        "src/engine/core/module.c": "2c8656e7782aba65afd0813469b8516b65a7884e67c52c6d51a0b034f9561a51",
+        "tools/probes/behavior_lifecycle_nemo2_probe.cpp": "1548be454ed7aba60f2d67a08ced2954e3af99dd7048c3637c3ca0587a1ccf62",
+        "tools/probes/behavior_lifecycle_libnmo_probe.c": "751269f1306e858397ee7e731170f06f917cb35c9c0121edd6d80162711a0c5a"
+      }
+    },
+    "lifetime": {
+      "libnmo_sources": [
+        "src/engine/core/copy.c",
+        "src/engine/core/behavior_lifetime.c",
+        "src/engine/core/module.c",
+        "src/engine/core/run.c",
+        "tools/probes/behavior_lifetime_nemo2_probe.cpp",
+        "tools/probes/behavior_lifetime_libnmo_probe.c"
+      ],
+      "nemo2_evidence": "behavior_lifetime_nemo2_probe 的 14 条断言，包括运行中复制、pending、依赖顺序和参数回调。",
+      "libnmo_evidence": "behavior_lifetime_libnmo_probe 的 11 条断言，test_engine_copy、test_engine_loading、test_engine。",
+      "commits": [
+        "9904b7a0",
+        "a2af4f91",
+        "aafc43a9",
+        "3044cba8",
+        "f42b4127",
+        "a373afa2",
+        "c9002086",
+        "c8868ca8",
+        "12e55b15",
+        "2239a6c0",
+        "555e1fa5",
+        "10168505"
+      ],
+      "source_sha256": {
+        "src/engine/core/copy.c": "95190221454c3eaa1cfd1d22c7cfa35c0b91440d565fc4c83a0cb945c274a8fa",
+        "src/engine/core/behavior_lifetime.c": "f09a5e4b2f5d5efbd6b3b74fb6c00f96267b1aa67e17f182016470afb0f2a679",
+        "src/engine/core/module.c": "2c8656e7782aba65afd0813469b8516b65a7884e67c52c6d51a0b034f9561a51",
+        "src/engine/core/run.c": "bce894801e5c5aec3b079a1df1c49159dd7ae243e00be01fc28029d321ff1655",
+        "tools/probes/behavior_lifetime_nemo2_probe.cpp": "03f74c1abc5cc9d625344a6d49bb51ce85879275626fb66a03430e897ee3e03b",
+        "tools/probes/behavior_lifetime_libnmo_probe.c": "0c7466cd42227e75289114cf478833c58a40f00d18fa27a48f9349215f4cc8b7"
+      }
+    },
+    "scalar": {
+      "libnmo_sources": [
+        "src/engine/core/operations.c",
+        "src/engine/core/operations_query.c",
+        "src/engine/core/param.c",
+        "src/type/builtin_arithmetic.c",
+        "tests/unit/test_engine_operations.c"
+      ],
+      "nemo2_evidence": "NeMo2 ParameterOperationFunctions.cpp 的具名函数；behavior_parameter_nemo2_probe 的当前输出字对照。历史 CK2 DLL 轨迹没有作为基准。",
+      "libnmo_evidence": "test_engine_operations 两种 x87 配置、test_player_render_size、behavior_parameter_libnmo_probe 两种 x87 配置。",
+      "commits": [
+        "50ea8cf7",
+        "fea31669",
+        "d28bc981",
+        "79fd7e7e",
+        "892b6e87",
+        "f9d57e9d",
+        "02cc19ab",
+        "26173f10",
+        "ad75b937",
+        "568896a3",
+        "57dc0bad",
+        "fcb298b8"
+      ],
+      "source_sha256": {
+        "src/engine/core/operations.c": "5ba886accf1559f4187f82c7636cc93fb8afb9ba1da896de6b53cfbe3808a426",
+        "src/engine/core/operations_query.c": "e2ca04fc631f3654c7186e38e9548d3a5a703a895d8befdb5f7481c77bce5032",
+        "src/engine/core/param.c": "dcec48b41e2b0e80f63bca8f1673e0472262e3169fe318d7bf8a7d40c821a088",
+        "src/type/builtin_arithmetic.c": "2c7f6d65706fbbbbe1c781483eb9e9a1b966e8b6af0bda9123608e29f08a12e6",
+        "tests/unit/test_engine_operations.c": "0f3352bcfe85c973a3c842a947593be07c468215b8571a13f38bd25359973ba8"
+      }
+    },
+    "data": {
+      "libnmo_sources": [
+        "src/engine/core/array.c",
+        "src/bb/virtools/logics/array.c",
+        "src/bb/virtools/logics/strings.c",
+        "src/bb/terratools/database.c",
+        "tools/probes/behavior_data_nemo2_probe.cpp",
+        "tools/probes/behavior_data_libnmo_probe.c"
+      ],
+      "nemo2_evidence": "behavior_data_nemo2_probe 的实际数据、字符串、TT 执行体；CKDataArray.cpp 与 Arrays/Behaviors 各原型的入口次序。",
+      "libnmo_evidence": "behavior_data_libnmo_probe 与 test_engine_arrays、test_engine_strings、test_engine_copy。",
+      "commits": [
+        "f0524516",
+        "f94aa336",
+        "697c2726",
+        "c8868ca8",
+        "12e55b15",
+        "2a0dbc3a",
+        "26a7d41d",
+        "89671f51"
+      ],
+      "source_sha256": {
+        "src/engine/core/array.c": "722525b56fa332b99f44327f85c6af05626e92cf161a6e0a7a83dccd50ee76a3",
+        "src/bb/virtools/logics/array.c": "ae0b08ee048101d41945a66ffd1859b5db9e5e1d3c538724459ba2e3e7b9de85",
+        "src/bb/virtools/logics/strings.c": "1cff4e6365819fd50a057656b17d503720ff882a8025ec79bcba0fb4565ba35b",
+        "src/bb/terratools/database.c": "29e417f7e4fc02e3bd2e7d2f800aefa287708474d1b8f87661ec7ab02ab5c530",
+        "tools/probes/behavior_data_nemo2_probe.cpp": "42ae340828bd90de5e8eb2720d3bef56b5d101669c59ecfdc8643e052f6a6787",
+        "tools/probes/behavior_data_libnmo_probe.c": "3030a55547ebaf8112f4133d12e424c0d294dea7e9fdc6bb681bd48faae2b4e5"
+      }
+    },
+    "terratools": {
+      "libnmo_sources": [
+        "src/bb/terratools/interface_manager.c",
+        "src/bb/terratools/terratools.h",
+        "src/engine/core/host.c",
+        "src/engine/core/run.c",
+        "include/engine/nmo_engine.h",
+        "tools/probes/behavior_data_nemo2_probe.cpp",
+        "tests/unit/test_engine_tt.c"
+      ],
+      "nemo2_evidence": "BuildingBlocks/TT_InterfaceManager_RT 的对应 Behaviors/*.cpp、InterfaceManager.h、NemoArray.cpp 和 RegistryUtils.cpp；VxMath/src/VxConfiguration.cpp。行为用例直接运行 NeMo2 体。",
+      "libnmo_evidence": "test_engine_tt 默认及 x87 两种配置，behavior_data_libnmo_probe。标为源码证据的行仅断言其具体分支还存在差异。",
+      "commits": [
+        "aa4e7322",
+        "9f79e990",
+        "a99f61d4",
+        "34f1831d",
+        "8e079fbd"
+      ],
+      "source_sha256": {
+        "src/bb/terratools/interface_manager.c": "a74ed94c18898ec067bbf7a375cb78f3006daf82c7b0be922943046cce63d04c",
+        "src/bb/terratools/terratools.h": "8731f56f27db4fa5480440ffbde094de3f3c30898411c69780c398d5a8b2169c",
+        "src/engine/core/host.c": "2883169b23b65290b91eac317812cc9c109dd5f099a57130ea975cfb6ba517cb",
+        "src/engine/core/run.c": "bce894801e5c5aec3b079a1df1c49159dd7ae243e00be01fc28029d321ff1655",
+        "include/engine/nmo_engine.h": "97eea76a48759f5b7a96c64da15df963f8c9b1860b325874a010b17191c04a2e",
+        "tools/probes/behavior_data_nemo2_probe.cpp": "42ae340828bd90de5e8eb2720d3bef56b5d101669c59ecfdc8643e052f6a6787",
+        "tests/unit/test_engine_tt.c": "7f2bd4c1d050295d18e5ee126265a1fa05d9e0d5f0cbdd4feb98a8c7f8531042"
+      }
+    },
+    "audio-timer": {
+      "libnmo_sources": [
+        "src/bb/virtools/sounds.c",
+        "src/engine/core/media.c",
+        "src/bb/terratools/toolbox.c",
+        "src/bb/virtools/addons.c",
+        "tools/probes/behavior_physics_audio_nemo2_probe.cpp",
+        "tools/probes/behavior_toolbox_nemo2_probe.cpp"
+      ],
+      "nemo2_evidence": "NeMo2 的两组实际 BB + recording managers，对照 lifecycle、Source、监听器选择与 TT clock。",
+      "libnmo_evidence": "两组 libnmo 逻辑探针与 test_engine_media/test_engine_tt 两种 x87 配置。",
+      "commits": [
+        "d9c8b501",
+        "15ed543f",
+        "4c702607",
+        "668c734c",
+        "15db1986",
+        "2b499e84",
+        "a03b6019"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/sounds.c": "6136e7e6598f542ce51cda680e0ec163a597922eb0cc428613c2924b5b401f02",
+        "src/engine/core/media.c": "b1130575d843e6c1ec1626202e4222d98b1b72b4bb39a47ae6b814d75f31d42e",
+        "src/bb/terratools/toolbox.c": "7bf04f79bb20beb9d8271c526293ba392cc9fce0e323c7c5a7fda74e43c91cfa",
+        "src/bb/virtools/addons.c": "0427e3af9d39b549ed8690661595a1a2760212afaeaf968191061edf1ddfcb49",
+        "tools/probes/behavior_physics_audio_nemo2_probe.cpp": "ee475e814141ba8e9ec832330aaea52b5b35fd48605de5b1e5fa64d34b030ea0",
+        "tools/probes/behavior_toolbox_nemo2_probe.cpp": "a967bd2e8ada52592cb36e4c205f827773a883fdebcec96c0e416323b19fb3fd"
+      }
+    },
+    "physics": {
+      "libnmo_sources": [
+        "src/bb/physics/physics.c",
+        "src/physics_ivp/physics_ivp.c",
+        "tests/unit/test_engine_physics.c",
+        "tests/unit/test_engine_physics_provider.c",
+        "tests/unit/test_physics_ivp.c"
+      ],
+      "nemo2_evidence": "NeMo2 Source/BuildingBlocks/physics_RT 下的 BB、CKIpionManager、PhysicsCallback 和 PhysicsContact。已有合入的分支实测和对应源码；未测试供应商 DLL。",
+      "libnmo_evidence": "test_engine_physics、test_engine_physics_provider、test_engine_physics_threads、test_physics_ivp、test_physics_ivp_order。",
+      "commits": [
+        "b3b7c507",
+        "6218b093",
+        "19d9a1b5",
+        "64f93039",
+        "79e4374c",
+        "0ab092b3",
+        "f06161bb",
+        "21015736",
+        "26a8ab67",
+        "f3cd922b",
+        "a0db5357",
+        "53427dd5",
+        "83055faf",
+        "4caec9fc",
+        "8bc849c8",
+        "4085c4ef",
+        "bfe08a9c"
+      ],
+      "source_sha256": {
+        "src/bb/physics/physics.c": "85dc1926375c31b1945e34cfef6666a16a96994e2775961612c53c2b050f16dd",
+        "src/physics_ivp/physics_ivp.c": "17e179d658b1c17f6d983ec67f0c61ad62d71ed9a7060dc477cdb7b50234bd22",
+        "tests/unit/test_engine_physics.c": "68e85b1109dc0e11496a13b579596e1ccf03d09f9d8d48650f9d534e338a845b",
+        "tests/unit/test_engine_physics_provider.c": "f9d129a445f362938ebe3284ea96250f85d13723c5cac7f94812d234bede8053",
+        "tests/unit/test_physics_ivp.c": "eaa7cad2fd25f084eeafddb70c29be9ada6f34d3956003fdf151ad8cf92c72b9"
+      }
+    },
+    "render-resource": {
+      "libnmo_sources": [
+        "src/engine/core/copy.c",
+        "src/engine/core/scene.c",
+        "src/engine/core/render.c",
+        "tools/probes/behavior_render_resource_nemo2_probe.cpp",
+        "tools/probes/behavior_render_resource_libnmo_probe.c"
+      ],
+      "nemo2_evidence": "behavior_render_resource_nemo2_probe 的 CPU 资源断言；没有真实 rasterizer。",
+      "libnmo_evidence": "behavior_render_resource_libnmo_probe 的 12 条断言和 test_engine_copy。",
+      "commits": [
+        "10168505"
+      ],
+      "source_sha256": {
+        "src/engine/core/copy.c": "95190221454c3eaa1cfd1d22c7cfa35c0b91440d565fc4c83a0cb945c274a8fa",
+        "src/engine/core/scene.c": "c348985a9a22504e378d95b6f50af86a9fd455d29abcc2394a810b5d9a2de9c5",
+        "src/engine/core/render.c": "f907a2bdcdb409d47137939ee2d27196708a4936ede6f7ae570537b7096cd467",
+        "tools/probes/behavior_render_resource_nemo2_probe.cpp": "9e14da6fe4f8c46bc07abbe45446d9f144b0d20bfce2caf7b87f8c9206805e2b",
+        "tools/probes/behavior_render_resource_libnmo_probe.c": "4fad14b9360c341230946294e0128835f866c1a1ae5169c25c05c8f8d7c80473"
+      }
+    },
+    "numeric-samples": {
+      "libnmo_sources": [
+        "src/engine/core/operations_query.c",
+        "src/engine/core/transform.c",
+        "src/bb/virtools/collisions.c",
+        "tools/probes/behavior_math_nemo2_probe.cpp",
+        "tools/probes/behavior_collision_nemo2_probe.cpp"
+      ],
+      "nemo2_evidence": "NeMo2 90c8aad 数值样本与同名 libnmo 记录对照。58 项 math、15 项 collision，比较输出字及行为读序。",
+      "libnmo_evidence": "两种 x87 配置的 73 条同名记录在 2b499e84 全相同；本轮改动仅作用于 TT 上下文。",
+      "commits": [
+        "4fa31cfa",
+        "840e6ad7",
+        "3e748a4e",
+        "706b2229",
+        "568896a3"
+      ],
+      "source_sha256": {
+        "src/engine/core/operations_query.c": "e2ca04fc631f3654c7186e38e9548d3a5a703a895d8befdb5f7481c77bce5032",
+        "src/engine/core/transform.c": "a5a81da1e463f62b300b2c55ba1dba4a0309751b0e435e52310882f56d9fe9b6",
+        "src/bb/virtools/collisions.c": "c6b53f51c0be206785c376fb16e8fec0b9c33c6604e6db2afef879294545507d",
+        "tools/probes/behavior_math_nemo2_probe.cpp": "7d9ba002dcd0bf997b2a909231f649b674c98c05032a0da5662f5a1fd67c2d35",
+        "tools/probes/behavior_collision_nemo2_probe.cpp": "d068ff890baa07ff8b830a7e44961d09af3c604ef30b8f5159c85e8c2c49468b"
+      }
+    },
+    "messages": {
+      "libnmo_sources": [
+        "src/engine/core/message.c",
+        "src/bb/virtools/logics/message.c",
+        "include/engine/nmo_engine.h",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp",
+        "tests/unit/test_engine_messages.c"
+      ],
+      "nemo2_evidence": "behavior_core_fixes_nemo2_probe::nested_group_message；behavior_message_nemo2_probe 及 behavior_message_lifetime_nemo2_probe 当前输出。",
+      "libnmo_evidence": "test_engine_messages 和深层组消息对应断言。",
+      "commits": [
+        "bd355eac",
+        "1ecb9dcc"
+      ],
+      "source_sha256": {
+        "src/engine/core/message.c": "1e0bac62ab37e02d1d3562638a1f2a3752b932076ee264d5499703c3b5964e51",
+        "src/bb/virtools/logics/message.c": "afb667b53b7cb6edeea082df787d689bb3d1cd9b127aff641f737d74fe526006",
+        "include/engine/nmo_engine.h": "97eea76a48759f5b7a96c64da15df963f8c9b1860b325874a010b17191c04a2e",
+        "tools/probes/behavior_core_fixes_nemo2_probe.cpp": "0f49d858034d566a818cdda5831b65b71dfb09c9242ffa809a0267af7956cb97",
+        "tests/unit/test_engine_messages.c": "0faac668d898bcaab72c67b7455184872c9f5a384ee62b92b98b633f50fb9f3e"
+      }
+    },
+    "narrative-groups": {
+      "libnmo_sources": [
+        "src/bb/virtools/narratives.c",
+        "src/bb/virtools/logics/groups.c",
+        "tests/unit/test_engine_narratives.c"
+      ],
+      "nemo2_evidence": "NeMo2 Narratives/Behaviors/{ActivateScript,AttachScript,CallScript,EnterState,ExitState}.cpp 与 Logics/Behaviors/FillGroupByType.cpp。",
+      "libnmo_evidence": "test_engine_narratives 对照相关行为；组差异以两侧源码确认。",
+      "commits": [
+        "3c80ed08",
+        "d0fdda9f"
+      ],
+      "source_sha256": {
+        "src/bb/virtools/narratives.c": "8c7e11ddbc8920f1680ae61c2af79cddf56071000b1e8ebc9af92a6c8101e5fc",
+        "src/bb/virtools/logics/groups.c": "1cc48004780d67bd424e5c8415c3d714da018eba0bcd495fce2c599d23a44389",
+        "tests/unit/test_engine_narratives.c": "3252f26a13cf8eab5049df9a6329bbcb4eabe2234ee1e7a7eb9f140a966a13eb"
+      }
+    },
+    "parameter-lifetime": {
+      "libnmo_sources": [
+        "src/engine/core/param.c",
+        "src/engine/core/owner.c",
+        "src/engine/core/array.c",
+        "src/engine/core/attributes.c",
+        "tests/unit/test_engine_narratives.c",
+        "tests/unit/test_engine_copy.c"
+      ],
+      "nemo2_evidence": "NeMo2 CKParameterOut、CKParameter、CKBeObject 与运行时删除；core-fixes 的 long_destination_chain 和 myself_partial_rollback。",
+      "libnmo_evidence": "test_engine_narratives、test_engine_copy 和 test_engine_scene 的对应回归。",
+      "commits": [
+        "2b586215",
+        "e8c5ceb5",
+        "f8bbd73c",
+        "37a87170",
+        "cfc7b590",
+        "f94aa336"
+      ],
+      "source_sha256": {
+        "src/engine/core/param.c": "dcec48b41e2b0e80f63bca8f1673e0472262e3169fe318d7bf8a7d40c821a088",
+        "src/engine/core/owner.c": "3557b7f7ab0664e358674ffa40b1b19eb2c543d70a61ef9112cb3eb49aa02018",
+        "src/engine/core/array.c": "722525b56fa332b99f44327f85c6af05626e92cf161a6e0a7a83dccd50ee76a3",
+        "src/engine/core/attributes.c": "fc3c36c1f9666c7b9e4daf5384d5160201edb4008fb72e13cb76b0491973ecbe",
+        "tests/unit/test_engine_narratives.c": "3252f26a13cf8eab5049df9a6329bbcb4eabe2234ee1e7a7eb9f140a966a13eb",
+        "tests/unit/test_engine_copy.c": "3d4dc1503f328599b7835e21f110e6b87a555756b1230d2f14e70038b114184c"
+      }
+    }
+  },
+  "verification": {
+    "default_asan_ubsan": {
+      "suites_passed": 28,
+      "suites_failed": 1
+    },
+    "x87_asan_ubsan": {
+      "suites_passed": 3,
+      "suites_failed": 1
+    },
+    "nemo2_ctest": {
+      "suites_passed": 10,
+      "suites_failed": 0
+    },
+    "manual_libnmo_assertions": {
+      "passed": 59,
+      "failed": 0
+    },
+    "paired_scalar_records": {
+      "x87_on_matches": 15,
+      "x87_on_mismatches": 0,
+      "default_matches": 13,
+      "default_differences": [
+        "asin_domain NaN bits",
+        "matrix_inverse_rounding"
+      ]
+    },
+    "paired_numeric_records": {
+      "matched_in_both_x87_modes": 73,
+      "mismatched": 0,
+      "libnmo_commit": "2b499e84"
+    },
+    "open_observation": "test_engine_character::global_playback_takes_over_automatic_characters_without_stopping_their_scripts 的世界 x 与期望 102 相差 3.05176e-05。当前 x87 开关两种均复现，修改前 2b499e84 的独立默认配置也复现。尚无该用例的 NeMo2 对照，不作为已确认差异计数。",
+    "no_hardware": "仅录制管理器、逻辑 provider、CPU RenderEngine 或 SDL dummy；未使用物理设备。"
+  },
+  "recent_verified_subscopes": [
+    {
+      "scope": "Sound Manager 和 TT Time Manager 同 GUID 替换与恢复。WaveSound 及副本继续使用创建时的管理器；距离参数平方值 9 和 25。",
+      "ids": [
+        "LIFE-D05",
+        "AUD-D05",
+        "TOOL-D19"
+      ],
+      "commits": [
+        "668c734c",
+        "15db1986",
+        "2b499e84"
+      ]
+    },
+    {
+      "scope": "对象合并与旧属性、适用的自定义初值重映射、共享参数 ID、DataArray 回调与原生释放路径。",
+      "ids": [
+        "OBJ-D14",
+        "OBJ-D23",
+        "DATA-D02"
+      ],
+      "commits": [
+        "fc13342f",
+        "9a290d2c",
+        "017e9ec0",
+        "f94aa336",
+        "697c2726",
+        "12e55b15",
+        "26a7d41d"
+      ]
+    },
+    {
+      "scope": "统一分配器下的物理资源、浮力持续堆失败回滚及加载测试 provider 的时序。",
+      "ids": [
+        "PHY-D15",
+        "PHY-D16"
+      ],
+      "commits": [
+        "4085c4ef",
+        "bfe08a9c",
+        "38d1391f",
+        "07df3c7a"
+      ]
+    }
+  ],
+  "entries": {
+    "CORE-D01": {
+      "historical_title": "脚本角色与函数执行方式混同〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "Script/Graph/BB 角色独立于函数执行方式，三种组合的装载、绑定和调用重验。",
+      "evidence": "core"
+    },
+    "CORE-D02": {
+      "historical_title": "脚本自然停止未同步场景活动〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "图脚本自然结算后更新场景活动位，无额外回调；函数脚本和仍有工作图保持各自行为。",
+      "evidence": "core"
+    },
+    "CORE-D03": {
+      "historical_title": "文件保存的图迭代预算未使用〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "文件预算和显式覆盖；零值、负值、文件顺序和 max+1 边界。",
+      "evidence": "core"
+    },
+    "CORE-D04": {
+      "historical_title": "动态挂载未落实 compatible class〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "动态挂载校验 owner class；合法 target、失败后的脚本输出和控制流保持。",
+      "evidence": "core"
+    },
+    "CORE-D05": {
+      "historical_title": "动态挂载未按脚本优先级排序〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "动态挂载按脚本优先级排序，同优先级与原文件顺序分别保留。",
+      "evidence": "core"
+    },
+    "CORE-D06": {
+      "historical_title": "生命周期回调、mask 与绑定回退不完整〔部分修复；未关闭〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "动态挂载回调参数/掩码、EDITED/SETTINGSEDITED、带子对象的回滚、文件和非文件 READSTATE及已重验的内置原型端口。",
+      "evidence": "core",
+      "remaining": "运行引擎保存的 PRESAVE/POSTSAVE 分发没有对应入口；逐 GUID 余项与第三方回调组合仍开放。",
+      "remaining_confirmed": true
+    },
+    "CORE-D07": {
+      "historical_title": "深层合法行为树被静默省略〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "超深合法图完整执行；非法环和多父关系给诊断。",
+      "evidence": "core"
+    },
+    "CORE-D08": {
+      "historical_title": "场景激活未检查成员资格与 Level 特例〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "存在 Level scene 时非成员无调用副作用；Level 宿主脚本的特例保留。",
+      "evidence": "core"
+    },
+    "CORE-D09": {
+      "historical_title": "已注册但无函数的实例被额外停用〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "已注册空函数返回错误，保持活动位；默认和严格模式均验证。",
+      "evidence": "core"
+    },
+    "CORE-D10": {
+      "historical_title": "非根 Behavior 删除与已删除身份重激活〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "独立删除行为及子图退出调度，回收 IO、连线与 pending；帧内删除在 PostProcess 生效。",
+      "evidence": "core"
+    },
+    "CORE-D11": {
+      "historical_title": "挂载未完整继承新宿主场景关系〔部分修复；未关闭〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "多场景迁移、独立初值及活动位、DETACH/ATTACH 顺序、同树重入和已注入的延后分配失败组合已重验。",
+      "evidence": "core",
+      "remaining": "任意第三方迁移回调及其他真实堆失败点、引擎要求的安全拒绝与原版异常退出仍分别记录。",
+      "remaining_confirmed": false
+    },
+    "CORE-D12": {
+      "historical_title": "宿主生命周期和对象 reset 选项缺失〔部分修复；未关闭〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "当前场景恢复、对象 Reset 门控、宿主 Reset/Play/Pause、管理器同优先级和替换，以及受测的回调重入。",
+      "evidence": "core",
+      "remaining": "实际第三方管理器动态卸载、未建模的 IC 与重入组合、真实设备寿命和运行时保存阶段未覆盖。",
+      "remaining_confirmed": false
+    },
+    "CORE-D13": {
+      "historical_title": "Character 的管理器保留与同帧处理条件〔已修复；当前工作树〕",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "只针对 Character 保留在管理器、同帧自动处理和延后移除。两个对应断言均通过。",
+      "evidence": "core"
+    },
+    "PAR-D01": {
+      "historical_title": "BOOL And/Or 被提前读取另一输入，丢失短路",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "BOOL And/Or 左侧短路；右侧执行时的反写不能改变已决定的左侧真值。",
+      "evidence": "scalar"
+    },
+    "PAR-D02": {
+      "historical_title": "同一个有状态来源被双输入读取时缺少按签名要求的标量快照",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "多组 BOOL、整数及浮点比较和极值已保留独立读值时点与反馈快照。",
+      "evidence": "scalar",
+      "remaining": "未覆盖的四元签名及自定义运算状态保持开放。",
+      "remaining_confirmed": false
+    },
+    "PAR-D03": {
+      "historical_title": "运算读取顺序、重复次数和 swap 后访问策略不一致",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "已测试标量反馈与交换参数、插值读取顺序等已修范围。",
+      "evidence": "scalar",
+      "remaining": "剩余签名和插件包装下的读序与重复次数未全量重放。",
+      "remaining_confirmed": false
+    },
+    "PAR-D04": {
+      "historical_title": "缺失 ParameterOperation 函数时缺少复制输入 1 的回退",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "未绑定函数以第一输入尝试 CopyValue，不先更新第二输入。",
+      "evidence": "scalar"
+    },
+    "PAR-D07": {
+      "historical_title": "不兼容 CopyValue 在拒绝前错误更新有状态来源",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "类型不兼容时在拒绝之前不触发惰性来源求值。",
+      "evidence": "scalar"
+    },
+    "PAR-D08": {
+      "historical_title": "Myself 及其 destination 的写保护缺失",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "普通参数写入自身或目标为 Myself 时有保护。",
+      "evidence": "parameter-lifetime",
+      "remaining": "所有插件 CopyFunction、异常写入口和关系变更尚未全量重验。",
+      "remaining_confirmed": false
+    },
+    "PAR-D09": {
+      "historical_title": "改绑 Myself 时未同步新宿主映射类型",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "改绑时 Myself 类型跟随新宿主，回滚与状态重放有对应测试。",
+      "evidence": "parameter-lifetime",
+      "remaining": "第三方原型和额外回调组合未完全重验。",
+      "remaining_confirmed": false
+    },
+    "PAR-D12": {
+      "historical_title": "合法深度超过 64 的传播链被截断",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "原条目超过 64 深度的合法发布链保留，每一步顺序未被上限截断。",
+      "evidence": "parameter-lifetime"
+    },
+    "PAR-D19": {
+      "historical_title": "Float Equal/NotEqual 应匹配注册的位表示比较",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "Float Equal/NotEqual 以发出的 32 位字比较，包括正负零和 NaN 位型。",
+      "evidence": "scalar"
+    },
+    "MSG-D11": {
+      "historical_title": "合法嵌套组超过 32 层被截断",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "深于 32 的嵌套 Group 消息保留及转发路径重验。",
+      "evidence": "messages"
+    },
+    "MSG-D13": {
+      "historical_title": "已删除 Sender 在接收读取时仍返回旧 ID",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 Get Data Message 通过活动对象查找取得 Sender；libnmo 将保留记录中的旧 ID 直接写到输出。",
+      "evidence": "messages"
+    },
+    "MSG-D14": {
+      "historical_title": "已删除附加参数仍被接收复制",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 CopyValue 前按 ID 重新找附加参数；libnmo 仍能通过保留的参数槽索引读取已注销的参数。",
+      "evidence": "messages"
+    },
+    "MSG-D15": {
+      "historical_title": "完整消息身份、引用寿命、参数所有权及重复发送同一身份",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "现行消息数据保留参数来源身份并由配对的生命周期探针验证不同交付期。",
+      "evidence": "messages",
+      "remaining": "CKMessage::AddParameter 的 DeleteParameterWithMessage 和可重发消息对象身份没有引擎等效入口。",
+      "remaining_confirmed": true
+    },
+    "MSG-D16": {
+      "historical_title": "运行时消息类型注册和重命名 API",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 可运行时注册/重命名消息类型，libnmo 公开引擎接口仍没有同等入口。",
+      "evidence": "messages"
+    },
+    "PAR-D26": {
+      "historical_title": "混合 Float/Int 且结果 Float；O 先将 int 转 float 再做 float 运算，L 用 double 运算再转 float。`-16777216.f + 1…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "NeMo2 的 Float 结果保留整数精度直至结果落位；在取消边界用例中两侧都写入 1。",
+      "evidence": "scalar"
+    },
+    "PAR-D27": {
+      "historical_title": "混合 Int/Float 且结果 Int；O IntAddIntFloat 是先 float 加法再截断，L 先截断 float 再加。`1 + (-.75f)`，O=0，L=1。…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "现行 NeMo2 CKIntAddIntFloat 和 libnmo 都先截断 Float 操作数再作整数加法。1 + (-0.75f) 的 Int 结果为 1，历史描述的预期不适用于本基准。",
+      "evidence": "scalar"
+    },
+    "PAR-D28": {
+      "historical_title": "`Inferior(Float,Int)→Bool` 的 O 实际为 `(float)int < float`，L 为 int>float；`(1.f,0)`，O=true、L=f…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "现行 NeMo2 对 Inferior(Float, Int) 的 (1.f, 0) 返回 false；两侧采样一致，历史相反预期作废。",
+      "evidence": "scalar"
+    },
+    "PAR-D29": {
+      "historical_title": "Asin/Acos 输入超出 [-1,1]，O 正常写入 NaN 并返回；L 返回 INVALID_ARGUMENT，保留旧输出，并可能经错误策略影响控制流。",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "越域 Asin/Acos 返回成功并发布 NaN。Asin 样本在 x87 开启时输出字一致，关闭时仅 NaN 位型差异按授权接受。",
+      "evidence": "scalar"
+    },
+    "PAR-D30": {
+      "historical_title": "Int Modulo 对负余数再加 divisor；divisor=0 时结果 0。L 直接 `%` 且零除报错。`-1,3` 为 O=2/L=-1；`1,0` 为 O=0/L=错…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "Int Modulo 负数与除数为零获得 NeMo2 结果，两个同名探针分别确认 2 和 0。",
+      "evidence": "scalar"
+    },
+    "PAR-D31": {
+      "historical_title": "Vector/Vector 或 2DVector/2DVector 分量除法中存在 0，O 进行浮点除法，可得 Inf/NaN；L 任一零分量即拒绝。",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Vector/Vector 零分量浮点除法的 Inf 结果已双方采样。",
+      "evidence": "scalar",
+      "remaining": "2DVector 和其它 NaN/Inf 输入尚未覆盖。",
+      "remaining_confirmed": false
+    },
+    "PAR-D32": {
+      "historical_title": "Vector/2D Min/Max 条件选择不同，影响 NaN 和带符号零。O V3Max 用 `a>b?a:b`；L 用 `a<=b?b:a`。`Max(NaN,1)` 为 O=…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Vector Max 对 NaN 的操作数选择已双方采样。",
+      "evidence": "scalar",
+      "remaining": "2D 及 Min/Max 的其它 NaN 和有符号零位置尚未覆盖。",
+      "remaining_confirmed": false
+    },
+    "PAR-D33": {
+      "historical_title": "Bool Opposite 的 O 只读取输入首字节；L `op_b_not` 读取完整 int32。输入 CKBOOL 位模式 0x00000100，O=true、L=false…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "BOOL Opposite 按低字节读取，输出完整 CKBOOL。",
+      "evidence": "scalar"
+    },
+    "PAR-D34": {
+      "historical_title": "Spheric To Cartesian 的 O x 分量实际为 `cos(phi)*cos(phi)`；L 为 `cos(phi)*cos(theta)`。theta=0、phi…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "Spheric To Cartesian 使用 NeMo2 的 x 分量规则，同名样本各分量输出字吻合。",
+      "evidence": "scalar"
+    },
+    "PAR-D35": {
+      "historical_title": "O Box Add/Sub 把原始前 3 float 当 Min，后 3 当 Max；VxBbox 实际存储 Max 后 Min，L 按实际布局实现数学 union/interse…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Box Add 的原始字段排列已双方逐字对照。",
+      "evidence": "scalar",
+      "remaining": "Box Subtract 的有效域组合尚未重验。",
+      "remaining_confirmed": false
+    },
+    "PAR-D36": {
+      "historical_title": "奇异 Matrix Inverse；O 创建清零局部 `VxMatrix result`，逆运算失败后仍 SetValue(result)，L 直接返回成功并保留旧输出。",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "奇异矩阵 Inverse 发布零矩阵，覆盖旧输出。",
+      "evidence": "scalar"
+    },
+    "PAR-D48": {
+      "historical_title": "O 无 PlayerRenderContext 时 Width/Height=0、ViewRect 为默认零；L 默认虚拟 viewport 通常 640×480。Transfor…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "玩家渲染上下文宽／高和无上下文为 0；测试尺寸跟随上下文替换。",
+      "evidence": "scalar",
+      "remaining": "原条目里的其他屏幕/视口依赖及平台鼠标组合未逐项重验。",
+      "remaining_confirmed": false
+    },
+    "PAR-D60": {
+      "historical_title": "在固定 V 且启用 `VXMATH_ENABLE_X87_EMULATION=1` 的基准构建中，非奇异 Matrix Inverse 使用 VxFloat80 运算、显式 flo…",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "启用 x87 时按 NeMo2 扩展精度与显式落位计算非奇异矩阵 Inverse，具名测试比输出字。",
+      "evidence": "scalar"
+    },
+    "LIFE-D01": {
+      "historical_title": "场景请求先于 PreProcess",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "挂起的场景启动在经理 PreProcess 后处理，探针比较该序列。",
+      "evidence": "lifecycle"
+    },
+    "LIFE-D02": {
+      "historical_title": "重启未清对象累计请求",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "重启时移除对象上一次累计的活动请求。",
+      "evidence": "lifecycle"
+    },
+    "LIFE-D03": {
+      "historical_title": "运行时成员没有完整 Scene 描述",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "新增场景成员有运行描述，正常重启和多场景独立 IC 重放已测试。",
+      "evidence": "lifecycle",
+      "remaining": "完整 Scene 描述接口与所有类型自定义初值仍需逐项覆盖。",
+      "remaining_confirmed": false
+    },
+    "LIFE-D04": {
+      "historical_title": "新保存 IC 未进入重启资格",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "运行中保存的初值可进入同场景重启恢复。",
+      "evidence": "lifecycle"
+    },
+    "LIFE-D05": {
+      "historical_title": "管理器身份、mask、优先级与阶段缺口",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "管理器激活身份、替换与恢复 End/Init 顺序、帧阶段、同优先级和样例回调重验。",
+      "evidence": "core",
+      "remaining": "文件保存管理器阶段仍缺；第三方 CK2 插件与宿主的绑定、卸载和重入组合开放。",
+      "remaining_confirmed": true
+    },
+    "LIFE-D06": {
+      "historical_title": "无结构 Reset 的 Init 未清脚本请求位",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "无结构 Reset 的场景重启仍清掉脚本 pending/deactivate 请求。",
+      "evidence": "lifecycle"
+    },
+    "LIFE-D08": {
+      "historical_title": "单一delta混同raw/scaled时间",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "BB raw/scaled delta 已分离，渲染帧无设备参与的逻辑回归通过。",
+      "evidence": "lifecycle",
+      "remaining": "额外的时间管理器时钟、全部帧率限制和宿主 tick 组合仍待逐项重验。",
+      "remaining_confirmed": false
+    },
+    "LIFE-D09": {
+      "historical_title": "BB绝对故事时钟相位滞后一轮",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "绝对故事时钟先于本帧 Behavior 执行更新。",
+      "evidence": "lifecycle"
+    },
+    "OBJ-D01": {
+      "historical_title": "复制丢失实例当前执行函数",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "复制保留实例选择的实际行为函数，按副本身份调用。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D02": {
+      "historical_title": "复制 Output 额外发布外部目的",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "复制 Output 保持外部目的连接，但复制过程不向其发布。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D03": {
+      "historical_title": "通用／引擎复制未重映射 Interface 标签",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "运行引擎复制行为树后 Interface 内部标签按副本身份重映射。",
+      "evidence": "lifetime",
+      "remaining": "会话通用复制和原始 chunk 的全部引用组合未覆盖。",
+      "remaining_confirmed": false
+    },
+    "OBJ-D04": {
+      "historical_title": "已注销身份仍可查询和复制",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "删除对象后，受测运行时查询和复制拒绝已注销身份。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D05": {
+      "historical_title": "独立 IO 删除不修复数组和端点",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "独立 IO 删除清除节点/连线引用，待激活链接不能重新触发它。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D06": {
+      "historical_title": "跨模块复制没有统一 Remap",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "跨模块批量复制使用一个 Remap，保持本批对象的引用关系。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D07": {
+      "historical_title": "延后删除过早展开依赖",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "延后删除在 PostProcess 按当时的依赖展开，准备失败不会提前发布删除。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D08": {
+      "historical_title": "缺少 Dynamic→Static 依赖屏障",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "动态删除依赖不会删除静态对象。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D09": {
+      "historical_title": "依赖准备读取过时脚本集合",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "收集 Copy 依赖时读取宿主当前脚本列表。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D10": {
+      "historical_title": "独立链接删除仍传播控制",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "独立链接删除后不再传播激活，取消 pending。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D11": {
+      "historical_title": "Behavior 非文件 State 保存恢复缺失",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "图的非文件 READSTATE 已按回调和 Local 恢复顺序执行。",
+      "evidence": "core",
+      "remaining": "完整运行态保存和发布保存阶段仍未建模。",
+      "remaining_confirmed": true
+    },
+    "OBJ-D14": {
+      "historical_title": "引擎级批量复制缺少全操作失败清理",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "覆盖 DataArray 单元复制的分配失败和准备后发布，并验证了删除回调扩大源值。",
+      "evidence": "lifetime",
+      "remaining": "其他类的整批 Copy、分配失败及已发布副作用的统一清理仍待证据。",
+      "remaining_confirmed": false
+    },
+    "OBJ-D16": {
+      "historical_title": "outgoing-link 顺序被强制等同图链接顺序",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "输出连线顺序独立于图链接顺序，调度回归已重验。",
+      "evidence": "lifetime",
+      "remaining": "所有运行期连线修改后的排序和兼容 API 范围未逐项重验。",
+      "remaining_confirmed": false
+    },
+    "OBJ-D17": {
+      "historical_title": "带 lifetime 身份与 FREEID 操作无法表达",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "现行代码已有弱实体 handle 与生命周期检查。",
+      "evidence": "lifetime",
+      "remaining": "原版适用于整个 Context 对象集的通用 lifetime 身份及 FREEID 编号复用仍缺。",
+      "remaining_confirmed": true
+    },
+    "OBJ-D18": {
+      "historical_title": "文件装载丢失 IO active 位",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "读取保存的 Input/Output 活动位，保留到下一次结构 Reset。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D19": {
+      "historical_title": "文件装载额外清 WAITSFORMESSAGE",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "文件加载后的等待标志保留到正常重置，相关持久状态不被装载默认清掉。",
+      "evidence": "lifetime"
+    },
+    "OBJ-D23": {
+      "historical_title": "Object Load 未实现 Level 合并及 Add To Scene 分支",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Object Load 的 Add To Scene 归属、Level 合并和 Merge(asScene=true) 的属性及对象参数映射已覆盖。",
+      "evidence": "lifetime",
+      "remaining": "复用既有对象、全部读选项和跨插件初值块保持开放。",
+      "remaining_confirmed": false
+    },
+    "OBJ-D24": {
+      "historical_title": "复制 pending 图后重触发的倒计时不一致",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "verified_fixed",
+      "scope": "运行中图副本复制 pending 队列，保持独立链接状态及重触发倒计时。",
+      "evidence": "lifetime"
+    },
+    "PLUG-D14": {
+      "historical_title": "`0C7E39BB-16DB20D5` Physics Impulse",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Impulse 设置编辑的入口/出口参数和源重命名回归通过。",
+      "evidence": "physics",
+      "remaining": "该 GUID 的其他版本与旧 provider 仍依 PHY-D07。",
+      "remaining_confirmed": false
+    },
+    "PLUG-D24": {
+      "historical_title": "`199E4CF1-545A78FE` PhysicsContinuousContact",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "ContinuousContact 设置编辑补齐动态输出和失败回滚。",
+      "evidence": "physics",
+      "remaining": "第三方资源生命周期组合未验证。",
+      "remaining_confirmed": false
+    },
+    "PLUG-D43": {
+      "historical_title": "`3BD73009-7AA01DAC` Set Material Effect",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Set Material Effect 可增删与重定型内置及自定义参数源，保留正确回调。",
+      "evidence": "core",
+      "remaining": "真实渲染与供应商效果执行范围仍开放。",
+      "remaining_confirmed": false
+    },
+    "PLUG-D67": {
+      "historical_title": "`5E624F0A-35160450` Set Physics Ball Joint",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Ball Joint 设置编辑的可选引脚以及双锚点 provider 语义有回归。",
+      "evidence": "physics",
+      "remaining": "整个 GUID 的读取/回调版本及其他 provider 仍待覆盖。",
+      "remaining_confirmed": false
+    },
+    "PLUG-D76": {
+      "historical_title": "`7522370E-37EC15EC` Physicalize",
+      "historical_source": "docs/behavior-compatibility.md",
+      "status": "partially_fixed",
+      "scope": "Physicalize attach 初始化 mesh，设置编辑重建形状端口。",
+      "evidence": "physics",
+      "remaining": "整个 GUID 的 LOAD/EDIT 与 vendor 情形仍开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D01": {
+      "historical_title": "有限仿射矩阵/向量存在取消误差。V 当前 x87 配置的非别名矩阵乘和单点变换按 float 落位，L 用 double 累加。样本 `(1,1,1)` 与行 x 分量 `2^24,1,-2^24`：B 输出 x=0，L=1。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "矩阵乘与向量矩阵变换的有限取消误差样本。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D02": {
+      "historical_title": "常规有限非单位 Quaternion 乘/除。V SIMD 使用 float 中间乘加，L 全部用 double。样本 A=(.2,.3,.4,.5),B=(.4,.2,.8,.6)：乘积 y B=.279999971、L=.280000001，除法也有末位差。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "非单位 quaternion 乘除样本。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D04": {
+      "historical_title": "全零 Matrix 转 Quaternion，B 正规化零行后输出 NaN 分量；L 的有限/零长度检查返回 false，包装保留初始单位四元数。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "零矩阵到四元数的 NaN 样本。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D05": {
+      "historical_title": "Euler.x=NaN。B `fabsf(x)<=epsilon` 为假，进入 sin/cos，NaN 传播；L 使用 `fabsf(x)>epsilon`，为假，静默当零角。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "MatrixFromEuler 对 NaN 角的传播样本。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D06": {
+      "historical_title": "2D spline GetY 的二分起点、更新顺序和 Hermite 落位不同。默认曲线 x=.1：B=.100006104，L=.099999994；混合曲线 x=.5 也不同。线性分支的乘除次序亦不同。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "2D 曲线 GetY 的中点、混合段样本。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D07": {
+      "historical_title": "2D 多段曲线首段线性、次段非线性，L 以 point[0] 的标志判定全部段。B 混合曲线长1.874602318，L1.59316206；GetPos 也偏移。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "2D 曲线每段选择其自己的线性标志。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D08": {
+      "historical_title": "即使所有段均为三次，2D 长度采样点 t、Hermite 表达式落位不同。默认长 B=1.414212942，L=1.4142133。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "2D 三次曲线的采样长度和存储位。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D09": {
+      "historical_title": "2D GetPos(step=1)，B 返回 CK_OK 和终点，L 以严格 length>target 搜索但没有末段回退，失败并保留旧输出。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "2D 曲线归一化末端 GetPos 返回正确终点。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D11": {
+      "historical_title": "Float/Vector/2D/Color/Rect/Quaternion Interpolator 存在有状态惰性输入。B 先 A、B、T；L 先 T、A、B。实际三次 operation trace 为 B=ABT、L=TAB。Bezier Progression 还把 duration 从最先读取移至末尾。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "verified_fixed",
+      "scope": "Interpolator 对惰性输入按 A、B、T 取值，双方追踪 ABT。",
+      "evidence": "numeric-samples"
+    },
+    "MATH-D12": {
+      "historical_title": "Quaternion Interpolator（及共享同一L私有helper的Matrix/Object Orientation入口）使用一般有限单位输入，L 私有 Slerp 使用三角恒等式重排，V 直接两个 sin 权重；12 个 t 中2个末位不同。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "Quaternion 插值 12 组实际数值的对照。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "MATH-D13": {
+      "historical_title": "Set Component 的 BOX 模式1/2/3，B 写 Max 后 Min，L 写 lo 后 hi。mode1 lo=(1,2,3),hi=(4,5,6)，L 得到反向包围盒。",
+      "historical_source": "docs/behavior-math-semantics.md",
+      "status": "partially_fixed",
+      "scope": "SetComponent 的 Box 字段排列样本。",
+      "evidence": "numeric-samples",
+      "remaining": "只重验了具名样本与相应函数，复合分支或输入域的余项保持开放。",
+      "remaining_confirmed": false
+    },
+    "COL-D05": {
+      "historical_title": "有限、有效min≤max包围盒，矩阵轴非零正交。A.x=[1e38,3e38]、B.x=[-3e38,-1e38]，y/z均[-1,1]、单位矩阵：B判不交，L判交。V OBB用宽中点/半尺寸；L先float加减，溢出后世界变换产生NaN，SAT的`>`比较接受。当前V的x87 SAT另显式保留float存储与扩展精度有序乘加，L统一float表达式，不能据普通盒控制组相同推断接触边界相同。",
+      "historical_source": "docs/behavior-collision-semantics.md",
+      "status": "partially_fixed",
+      "scope": "宽中点构建和受测 x87 SAT 的四组 OBB 用例吻合。",
+      "evidence": "numeric-samples",
+      "remaining": "其他向量轴和平台的精度边界保持开放。",
+      "remaining_confirmed": false
+    },
+    "COL-D12": {
+      "historical_title": "合法非退化钝角三角形，球接触第三顶点。K CollBallFace在最后用`sphere_flag & 0x001`测试C，L误用`0x010`，会漏碰。A=(0,0,0),B=(1,0,0),C=(-100,.001,0)，normal=(0,0,1)，球=(-100,-.001,.1),radius=.2：B=True、L=False。",
+      "historical_source": "docs/behavior-collision-semantics.md",
+      "status": "verified_fixed",
+      "scope": "钝角三角形第三顶点球碰撞回归，双方命中且接触点吻合。",
+      "evidence": "numeric-samples"
+    },
+    "COL-D13": {
+      "historical_title": "普通非轴对齐三角面内部球，BOOL相同但Contact不同。K边向量用VxVector `/=`：先float倒数再乘，L直接逐分量除；Magnitude委托还受MATH-D18影响。A=(0,0,0),B=(.7,.2,0),C=(-.2,.8,0)，球=(.2,.3,.1),radius=.2：B接触x/y words=3e4cccce/3e99999b，L=3e4ccccd/3e99999a。",
+      "historical_source": "docs/behavior-collision-semantics.md",
+      "status": "verified_fixed",
+      "scope": "普通非轴对齐三角面上的球碰撞接触坐标字吻合。",
+      "evidence": "numeric-samples"
+    },
+    "PHY-D02": {
+      "historical_title": "Physicalize失败返回与provider失败未传播〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "Physicalize 先激活出口再传播错误；可失败分配及 provider 拒绝有回归。",
+      "evidence": "physics",
+      "remaining": "所有载入形状与供应商返回值组合。",
+      "remaining_confirmed": false
+    },
+    "PHY-D03": {
+      "historical_title": "多球/偏心单球几何被最后一个半径取代〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "内置 IVP 多球、偏心球、scale 和同名碰撞壳回归。",
+      "evidence": "physics",
+      "remaining": "忽略或无法提供形状信息的旧 provider。",
+      "remaining_confirmed": false
+    },
+    "PHY-D04": {
+      "historical_title": "待执行调用缺少按Behavior取消与逆序批次〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "待处理请求逆序重试、Off 取消、端点重绑定和删除时退休。",
+      "evidence": "physics",
+      "remaining": "外部供应商使回调重入的其他组合。",
+      "remaining_confirmed": false
+    },
+    "PHY-D05": {
+      "historical_title": "Hinge重触发和轴/参照有效域被改变〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "verified_fixed",
+      "scope": "Hinge 重装先释放旧 joint；缺失 referential 或轴无效时不创建；Slider 验两个轴点。",
+      "evidence": "physics"
+    },
+    "PHY-D06": {
+      "historical_title": "Ball Joint双锚点设置只改变端口不改变约束〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "verified_fixed",
+      "scope": "双端点 Ball Joint 在内置兼容 provider 投影为两个锚点，另验旋转物体。",
+      "evidence": "physics"
+    },
+    "PHY-D07": {
+      "historical_title": "Force小方向与自参照质心坐标不同〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "Force 小方向、偏心质心及 Impulse 使用已知核心姿态，含两级查询和快照。",
+      "evidence": "physics",
+      "remaining": "只有旧 push 且实际核心姿态/质心未知时的等价性。",
+      "remaining_confirmed": false
+    },
+    "PHY-D08": {
+      "historical_title": "负物理time factor未钳零〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "verified_fixed",
+      "scope": "负 time factor 钳零，避免负步长。",
+      "evidence": "physics"
+    },
+    "PHY-D09": {
+      "historical_title": "Reset/Clean World没有同一全量重建语义〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "Reset/Clean World 共用重建，清 pending/句柄并测试同名 shape 新几何。",
+      "evidence": "physics",
+      "remaining": "供应商插件的所有资源释放和重入阶段。",
+      "remaining_confirmed": false
+    },
+    "PHY-D10": {
+      "historical_title": "模拟回写丢失物体原有视觉scale〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "verified_fixed",
+      "scope": "内置 IVP 回写保留物体原有世界 scale，非均匀缩放有用例。",
+      "evidence": "physics"
+    },
+    "PHY-D11": {
+      "historical_title": "碰撞事件丢失z并校验错误对象〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "verified_fixed",
+      "scope": "接触位置保留 z，并校验正确物体；速度阈值和结果落位独立验证。",
+      "evidence": "physics"
+    },
+    "PHY-D12": {
+      "historical_title": "接触延迟记录未去重、重建未按输出容量钳制〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "verified_fixed",
+      "scope": "接触延迟去重，输出容量钳制与设置重建。失败时原状态可重试。",
+      "evidence": "physics"
+    },
+    "PHY-D13": {
+      "historical_title": "去物理化/对象删除未失效相连句柄〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "物体解除物理化或删除时约束/监听依次结束，验证 Off 和终止句柄。",
+      "evidence": "physics",
+      "remaining": "第三方资源的实际释放边界。",
+      "remaining_confirmed": false
+    },
+    "PHY-D14": {
+      "historical_title": "Profiler输出被物体数近似且Reset无效〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "计数分类、Reset 清零与 contact 查找计数有回归。",
+      "evidence": "physics",
+      "remaining": "实际墙钟计时粒度故障以及未测平台。",
+      "remaining_confirmed": false
+    },
+    "PHY-D15": {
+      "historical_title": "浮力退化面和小流速前提未保留〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "退化平面保持重试、小流速置零、phantom 附加器失败回滚及前进后到水池的刚体。",
+      "evidence": "physics",
+      "remaining": "供应商资源、进程级分配失败的其他组合。",
+      "remaining_confirmed": false
+    },
+    "PHY-D16": {
+      "historical_title": "物理reset/调用重入缺少安全边界〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "引擎销毁延后至 provider 回调退出，线程换绑保护。",
+      "evidence": "physics",
+      "remaining": "未验证的供应商和任意交叉回调。",
+      "remaining_confirmed": false
+    },
+    "PHY-D17": {
+      "historical_title": "其余物理实例Reset/Detach只丢slot未释放资源〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "脚本 DETACH 回收约束与监听，撤销待执行请求。",
+      "evidence": "physics",
+      "remaining": "逐 GUID DELETE/RESET 以及原生第三方管理器分支未全部重验。",
+      "remaining_confirmed": false
+    },
+    "AUD-D01": {
+      "historical_title": "非正全局Fade必须当次完成〔待修；N/L/P/NP：两例〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "verified_fixed",
+      "scope": "非正 Fade 时长当次结束，输出激活并将全局增益写至终点。",
+      "evidence": "audio-timer"
+    },
+    "AUD-D02": {
+      "historical_title": "Sound Setup漏Rolloff和Global Tone/EQ〔待修；N/L/P/NP：Rolloff〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "Sound Manager Setup 读取 Tone，并以一次掩码更新可用的四个监听参数；Rolloff 与替换管理器探针已重验。",
+      "evidence": "audio-timer",
+      "remaining": "有实际音源时逐 source EQ 写入仍缺。",
+      "remaining_confirmed": true
+    },
+    "AUD-D03": {
+      "historical_title": "声源速度公式和方向归一错误〔待修；N/L/P/NP：速度；方向N静态+NP〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "verified_fixed",
+      "scope": "逻辑音源位移/秒速度与归一方向，双方 velocity 用例通过。",
+      "evidence": "audio-timer"
+    },
+    "AUD-D04": {
+      "historical_title": "Sound Instance不保存自身空间/类型及存活限流域〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Play Sound Instance 的空间参数虽被读取，libnmo 实例仍继承原声音位置与类型，并按最后启动时间限流；NeMo2 minion 有独立空间且仅检查仍存活同源实例。",
+      "evidence": "audio-timer"
+    },
+    "AUD-D05": {
+      "historical_title": "缺少manager/source的失败与IO域被默认模拟覆盖〔待修；N/L/P/NP：无SoundManager Fade〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "partially_fixed",
+      "scope": "缺/换 Sound Manager 时的控制块保留 IO、耗参时点及增益/监听参数归属，无源实例仍按现行活动管理器通知。",
+      "evidence": "audio-timer",
+      "remaining": "声音逻辑状态与真实音源失败、第三方提供方句柄及 Input Manager 其余守卫未关闭。",
+      "remaining_confirmed": false
+    },
+    "AUD-D07": {
+      "historical_title": "播放结束由模拟delta代替设备游标和pitch〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "device_deferred",
+      "scope": "实际设备游标、pitch 与逻辑播放结束时点。",
+      "evidence": "audio-timer"
+    },
+    "AUD-D08": {
+      "historical_title": "viewer忽略3D声学字段和部分settings〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "device_deferred",
+      "scope": "物理输出的 3D 声学与混音。",
+      "evidence": "audio-timer"
+    },
+    "AUD-D12": {
+      "historical_title": "鼠标窗口坐标/约束和相对运动来源不完整〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "device_deferred",
+      "scope": "真实系统鼠标窗口模式、约束与相对运动组合。",
+      "evidence": "audio-timer"
+    },
+    "AUD-D17": {
+      "historical_title": "TT Joystick Waiter执行路径仍沿旧DLL差异〔待修；N/L 静态〕",
+      "historical_source": "docs/behavior-physics-audio-semantics.md",
+      "status": "device_deferred",
+      "scope": "真实手柄与不同刷新阶段；未使用物理设备。",
+      "evidence": "audio-timer"
+    },
+    "RES-D01": {
+      "historical_title": "材质Copy丢失运行时属性〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "partially_fixed",
+      "scope": "材质 live diffuse 的 CPU Copy。",
+      "evidence": "render-resource",
+      "remaining": "对应类的其他资源字段、平台/文件分支仍按原记录逐项验证。",
+      "remaining_confirmed": false
+    },
+    "RES-D02": {
+      "historical_title": "灯光Copy丢失运行时LightData〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "partially_fixed",
+      "scope": "灯光 live range 的 CPU Copy。",
+      "evidence": "render-resource",
+      "remaining": "对应类的其他资源字段、平台/文件分支仍按原记录逐项验证。",
+      "remaining_confirmed": false
+    },
+    "RES-D03": {
+      "historical_title": "网格Copy丢失运行几何和channel修改〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "partially_fixed",
+      "scope": "网格 live 顶点的 CPU Copy。",
+      "evidence": "render-resource",
+      "remaining": "对应类的其他资源字段、平台/文件分支仍按原记录逐项验证。",
+      "remaining_confirmed": false
+    },
+    "RES-D04": {
+      "historical_title": "纹理Copy丢失当前系统像素〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "verified_fixed",
+      "scope": "Texture Copy 保留当前系统像素，双方 CPU surface 断言。",
+      "evidence": "render-resource"
+    },
+    "RES-D05": {
+      "historical_title": "2D实体Copy丢失运行矩形等状态〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "partially_fixed",
+      "scope": "2D 实体 live 位置的 CPU Copy。",
+      "evidence": "render-resource",
+      "remaining": "对应类的其他资源字段、平台/文件分支仍按原记录逐项验证。",
+      "remaining_confirmed": false
+    },
+    "RES-D06": {
+      "historical_title": "Copy没有保留运行期Show状态〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "verified_fixed",
+      "scope": "Object Copy 保留运行期 Show 位。",
+      "evidence": "render-resource"
+    },
+    "RES-D07": {
+      "historical_title": "2D Copy依赖未遍历子节点〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "verified_fixed",
+      "scope": "2D Copy 按依赖包含当前子节点。",
+      "evidence": "render-resource"
+    },
+    "RES-D10": {
+      "historical_title": "删除Texture未清材质运行引用〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "verified_fixed",
+      "scope": "删除 Texture 清掉 Material 缓存引用。",
+      "evidence": "render-resource"
+    },
+    "RES-D13": {
+      "historical_title": "删除2D父节点不重新挂载存活子节点〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "verified_fixed",
+      "scope": "删除 2D 父节点后，存活子节点父引用转到原上级。",
+      "evidence": "render-resource"
+    },
+    "RES-D14": {
+      "historical_title": "2D State保存恢复缺失〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "partially_fixed",
+      "scope": "2D 实体非文件 State 恢复位置。",
+      "evidence": "render-resource",
+      "remaining": "对应类的其他资源字段、平台/文件分支仍按原记录逐项验证。",
+      "remaining_confirmed": false
+    },
+    "RES-D15": {
+      "historical_title": "Animation State保存恢复缺失〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "partially_fixed",
+      "scope": "Animation State 恢复运行 clock。",
+      "evidence": "render-resource",
+      "remaining": "对应类的其他资源字段、平台/文件分支仍按原记录逐项验证。",
+      "remaining_confirmed": false
+    },
+    "RES-D22": {
+      "historical_title": "schema Remap忽略资源class依赖开关〔双侧实测〕",
+      "historical_source": "docs/behavior-render-resource-semantics.md",
+      "status": "verified_fixed",
+      "scope": "不带 texture copy 依赖时保持 Material 原有 Texture 引用。",
+      "evidence": "render-resource"
+    },
+    "DATA-D01": {
+      "historical_title": "双侧运行：Int列7除以0，N保留7、L写0；Float和无效op保留策略也须分别实现",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "partially_fixed",
+      "scope": "Int DIV0 保留原单元；libnmo 和原版 data 探针均断言 7 保持。",
+      "evidence": "data",
+      "remaining": "同一条目里的全部 Float 规则和未知操作仍需逐项验证。",
+      "remaining_confirmed": false
+    },
+    "DATA-D02": {
+      "historical_title": "双侧运行：Parameter cell指向外部参数，源9→42后N读取42，L仍9；L装载时把参数展平为独立bytes，丢失shortcut/active-read/owner语义",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "partially_fixed",
+      "scope": "共享外部源和运行时参数的身份、复制、独立分离参数 ID、删除回调及扩大缓冲的回归。",
+      "evidence": "data",
+      "remaining": "第三方类型调整目标缓冲宽度的 CopyFunction 和无引用标记的自定义块保持开放。",
+      "remaining_confirmed": false
+    },
+    "DATA-D04": {
+      "historical_title": "静态：ReadInputParameters仅在类型匹配后主动读值；L先input_data更新，String匹配后又input_string重读，类型不匹配也产生更新",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "ReadInputParameters 先检查列兼容再求值；libnmo 在类型匹配前已读，并对 String 再读一次。",
+      "evidence": "data"
+    },
+    "DATA-D05": {
+      "historical_title": "静态：ChangeValueIf按每个匹配行调用SetElementValueFromParameter，数值新值来源可每行重新求值；L提前只取一次，0匹配也读取新值",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Change Value If 的匹配行逐次读取新值。libnmo 循环之前取一次，零匹配也会读取。",
+      "evidence": "data"
+    },
+    "DATA-D06": {
+      "historical_title": "静态：SetCell非法row/column时N先拒绝，不主动读value；L先input_data更新后才查索引",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Set Cell 仍先求值再验证单元坐标；NeMo2 越界时不读取待写入的值。",
+      "evidence": "data"
+    },
+    "DATA-D07": {
+      "historical_title": "静态：ColumnTransform BB的N读取column→operator→value；L读取column→value→operator",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Column Transform 的双方次序仍是 column/operator/value 对 column/value/operator。",
+      "evidence": "data"
+    },
+    "DATA-D09": {
+      "historical_title": "静态能力缺口：N SetColumnType逐cell转换、调用参数读写/销毁；L运行API没有对应转换入口",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 可在对象运行中转换列类型并处理单元，libnmo 仍缺对应入口。",
+      "evidence": "data"
+    },
+    "DATA-D10": {
+      "historical_title": "静态能力缺口：N运行中SetKeyColumn(-1或合法列)改变后续Key Row资格；L只有key-column getter和装载初值",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 支持运行中改变 key 列，libnmo 仍只有已装载的 key 配置及查询。",
+      "evidence": "data"
+    },
+    "DATA-D12": {
+      "historical_title": "静态：SetColumnName(NULL)在N为no-op；L公开setter把已有名称清空",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "SetColumnName(NULL) 在 NeMo2 保留旧名字，libnmo 清除。",
+      "evidence": "data"
+    },
+    "DATA-D13": {
+      "historical_title": "静态能力缺口：L无完整Get/SetElementStringValue入口，不能表达N Float四位小数、shortcut括号显示、key冲突拒绝及“修改后返回FALSE”",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "缺少完整的单元读写字符串路径，CKDataArray 类型格式和 Object setter 返回规则仍无法表达。",
+      "evidence": "data"
+    },
+    "DATA-D15": {
+      "historical_title": "BOOL true双侧运行：SetCell写String列时N调用实际来源StringFunction，true为TRUE；L私有value_text将派生Int统一格式化为数字1，也绕过其他专用文本回调",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "partially_fixed",
+      "scope": "SetCell 对 Bool 的 TRUE/FALSE 编码由双方现行探针验证。",
+      "evidence": "data",
+      "remaining": "Angle/枚举及第三方 StringFunction 的所有路径未穷尽。",
+      "remaining_confirmed": false
+    },
+    "STR-D01": {
+      "historical_title": "双侧运行：CutString已有64字节缓冲裁出1字节，N保持DataSize64，L缩至2",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "verified_fixed",
+      "scope": "CutString 的已分配 64 字节输出仅修改内容并保持容量，双方断言一致。",
+      "evidence": "data"
+    },
+    "GRP-D01": {
+      "historical_title": "静态：FillGroupByClass的N跳过Private对象；L完全没有Private过滤",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 FillGroupByType 调用 IsPrivate 并排除私有对象；libnmo 当前枚举只做类和场景过滤。",
+      "evidence": "narrative-groups"
+    },
+    "ATTR-D01": {
+      "historical_title": "静态：N属性保存参数ID，可绑定operation输出/已有参数；L装载和设置均保存plain参数快照，Has/Iterator Copy也固定update=false",
+      "historical_source": "docs/behavior-data-semantics.md",
+      "status": "partially_fixed",
+      "scope": "活属性可保留共享外部参数 ID，并在 BB 读取及复制路径上有回归。",
+      "evidence": "parameter-lifetime",
+      "remaining": "全量属性注册回调和任意外部惰性来源尚未覆盖。",
+      "remaining_confirmed": false
+    },
+    "DB-D01": {
+      "historical_title": "合法文件有数组记录、当前Scene存在、context没有同名DataArray：N创建并加入场景后载入，L直接返回33，不创建",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "缺少同名表时 NeMo2 在当前场景新建 DataArray 后加载，libnmo 返回 33。",
+      "evidence": "data"
+    },
+    "DB-D02": {
+      "historical_title": "找到外层chunk但内部header非法：N先清旧数组并可Register，L在header检查成功后才清数组，失败副作用不同",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "外层命中且内层 header 非法时 NeMo2 先清旧表，libnmo 先验证 header，旧表保留。",
+      "evidence": "data"
+    },
+    "DB-D03": {
+      "historical_title": "空串出口双侧运行，读序静态：filename为已连接空串，N读取crypted并调用SetProperty，虽失败仍激活OK；L提前Error且不读取crypted",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "partially_fixed",
+      "scope": "有效空字符串仍执行原版所需的 OK 分支，双方独立探针通过。",
+      "evidence": "data",
+      "remaining": "NeMo2 SetProperty 拒绝空名并保留先前设置，libnmo 仍覆盖为新空名；空指针时 crypted 的求值也不同。",
+      "remaining_confirmed": true
+    },
+    "DB-D04": {
+      "historical_title": "Auto Register位模式为2：N只接受与TRUE=1相等，L按非零自动注册；L参数读取顺序还取决于C调用实参求值，未显式保留N的Auto→Name",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "LoadDatabase 的 Auto Register 在 NeMo2 对 TRUE 精确比较，libnmo 对非零比较；源读序仍没有兼容顺序保证。",
+      "evidence": "data"
+    },
+    "DB-D05": {
+      "historical_title": "N允许BB函数存在而DatabaseManager缺失，各BB在指定阶段走Error并保留/清In；L注册包总建立合并TT manager，没有等效可选缺失状态和独立生命周期",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NeMo2 Database Manager 独立存在或缺席，libnmo 注册常驻合并 TT 状态，无法表达各个 BB 的缺席域。",
+      "evidence": "data"
+    },
+    "TT-D01": {
+      "historical_title": "三个数值Get Registry的N在无manager/无GameInfo/读取失败时输出0并FAILED；L无GameInfo时无输出，缺key的Int写1、缺entry写2，其他失败还可能留旧输出",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Get Integer 等无 GameInfo/缺值仍有输出值与 FAILED 分支差异。代表：无 GameInfo 时原版写 0 并发 FAILED，libnmo 直接返回。",
+      "evidence": "terratools"
+    },
+    "TT-D02": {
+      "historical_title": "四个Set Registry在N无GameInfo都FAILED且参数已读取；L除Int外无出口，并先查GameInfo而跳过部分读值",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Set Float 等无 GameInfo 时，原版读入参数后走 FAILED，libnmo 早退且无脉冲。",
+      "evidence": "terratools"
+    },
+    "TT-D03": {
+      "historical_title": "ReadRegistry单值模式，N失败可同时FAILED和OK、保留旧值；成功String写256字节，未支持类型不激活出口。L失败仅FAILED、成功String缩至内容长、未支持类型OK",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "ReadRegistry 成功的字符串宽度和失败出口不同；未支持类型仍被 libnmo 当成 OK。",
+      "evidence": "terratools"
+    },
+    "TT-D04": {
+      "historical_title": "ReadRegistry数组模式，N失败cell清0/空并继续后续cell，成功路径无统一OK；L首个失败就停且最后统一OK/FAILED；L还对空ArrayName回退实际名，N使用空名",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "首格缺值时 NeMo2 清格并继续，libnmo 终止循环且激活失败。空数组名存在额外默认推断。",
+      "evidence": "terratools"
+    },
+    "TT-D05": {
+      "historical_title": "WriteRegistry的BOOL单值及BOOL Parameter列，N按完整int32写入，L取低8位；0x100在N写256、L写0",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "WriteRegistry 的 BOOL 单值与参数列仍被缩到低字节，原版用完整 int 值。",
+      "evidence": "terratools"
+    },
+    "TT-D06": {
+      "historical_title": "N List Driver/ScreenModes取真实RenderManager列表，并为列命名、按最大刷新率筛模式；L伪造固定driver/mode列表，列名也未填",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "device_deferred",
+      "scope": "驱动/显示模式真值验证暂缓；当前源码仍是固定逻辑列表。",
+      "evidence": "terratools"
+    },
+    "TT-D07": {
+      "historical_title": "ChangeScreenMode在N须同步Send handler接受才OK，不直接更新管理器screen mode；L直接改mode、发异步effect并OK",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "ChangeScreenMode 以同步宿主应答决定结果，libnmo 的有效 driver/mode 直接改逻辑状态。",
+      "evidence": "terratools"
+    },
+    "TT-D08": {
+      "historical_title": "N Post队列保留至Poll、最多31项；L消息向量无对应容量且每step清空。ExitToSystem的N只排命令，L同时立即置exit_requested",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Post/Poll 容量、跨帧保留与 ExitToSystem 的请求/完成语义仍不同。",
+      "evidence": "terratools"
+    },
+    "TT-D09": {
+      "historical_title": "Registry Set的N按value→key→entry读取；L按key→entry→value，且game_key先查GameInfo/组合，其他getter也有提前返回",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Set Registry 的 value→key→entry 与 libnmo 的 key→entry→value 次序不同。",
+      "evidence": "terratools"
+    },
+    "TT-D10": {
+      "historical_title": "已修。Restart CMO 在无 GameInfo 时仍入队并激活 Out。",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "verified_fixed",
+      "scope": "无 GameInfo 的 Restart CMO 仍发一条 restart 并激活 Out。双方 data 探针。",
+      "evidence": "terratools"
+    },
+    "TT-D11": {
+      "historical_title": "已修。Load CMO 始终先取名称并激活 Out，保留 In；有 GameInfo 时名称与命令文字截断至 511 字节。",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "verified_fixed",
+      "scope": "先读名称；无 GameInfo 时保留 In、激活 Out、保留上次名称、不发加载命令；有 GameInfo 时存储并发送最多 511 字节。原版另验无管理器和空名称。",
+      "evidence": "terratools"
+    },
+    "TT-D12": {
+      "historical_title": "已修。TaskSwitchHandler 将完整 CKBOOL 与 TRUE 比较。",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "verified_fixed",
+      "scope": "GameInfo 存在时，TaskSwitchHandler 将完整 CKBOOL 与 TRUE=1 比较。双方验证位型 2。",
+      "evidence": "terratools"
+    },
+    "TT-D13": {
+      "historical_title": "已修。Read Array 和 Write Array 均在参数访问前清 In。",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "verified_fixed",
+      "scope": "Read/Write Array 均在取值前消耗输入，缓存命中和未命中仍激活 Out；未命中保留数组。",
+      "evidence": "terratools"
+    },
+    "TT-D14": {
+      "historical_title": "Install/Uninstall/Read/Write Array的N在实际命中或新增后读取ShowMessage，可能输出console；L完全不读第3参数、不记录该输出",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "四个安装数组块命中/新增时的 ShowMessage 读取及控制台记录仍缺。",
+      "evidence": "terratools"
+    },
+    "TT-D15": {
+      "historical_title": "N NemoArray String构造截至511、Write截至127；Read空String返回NULL而不改旧cell；L不限长且把空串写回",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NemoArray 的 512/128 字节临时字符串及空字符串保留行为仍与 libnmo 不同。",
+      "evidence": "terratools"
+    },
+    "TT-D16": {
+      "historical_title": "N安装键的CMO/数组名各截至124，L全长比较；同前缀长名的身份分组不同",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "NemoArray 的 CMO 名与数组名使用 125 字节槽位，libnmo 保留全长。匹配/截断组合需由回归固定。",
+      "evidence": "terratools"
+    },
+    "TT-D17": {
+      "historical_title": "能力边界：N GameInfo是进程指针载荷（本arm64为8字节）；L4字节递增句柄未提供完整ABI映射或外部对象绑定",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "GameInfo 的 ABI 路径是原版对象指针、libnmo 引擎内整数句柄。外部对象绑定仍是能力缺口。",
+      "evidence": "terratools"
+    },
+    "TT-D18": {
+      "historical_title": "已修。Player Active 根据当前界面模式激活 Active 或 Inactive，并保留 In。",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "verified_fixed",
+      "scope": "宿主设置 per-engine 界面模式，Player Active 保留 In，随模式只激活对应出口；从默认切换并恢复。",
+      "evidence": "terratools"
+    },
+    "TT-D19": {
+      "historical_title": "N CreateGameInfo在NULL path时使用manager默认路径，再由CGameInfo默认值回退，存储至511字节；L把NULL等同空字符串且无相应默认配置",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "CreateGameInfo 的缺省 Registry 路径和 511 字节上限仍与 libnmo 不同。",
+      "evidence": "terratools"
+    },
+    "TT-D20": {
+      "historical_title": "VxConfig有root、类型标签和显式per-context配置文件；L只有volatile section/name/text，无法表达FLOAT raw DWORD查询及跨context持久性",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "VxConfig 支持根、类型标签和 per-context 持久化，libnmo 只提供内存文字键值。",
+      "evidence": "terratools"
+    },
+    "TT-D21": {
+      "historical_title": "Get Game/Level Name的N size=0写入保留已有输出DataSize，L set_output_text缩为strlen+1",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "Get Game/Level Name 的参数宽度仍用不同写入方式；仅在原版输出宽度安全的有效域对照。",
+      "evidence": "terratools"
+    },
+    "TT-D22": {
+      "historical_title": "N Registry游戏路径拼接有512限制，WriteRegistry数组又有200/256格式缓冲检查；L无限动态拼接而返回成功",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "合法输入拼接后溢出时，原版格式缓冲拒绝的分支在 libnmo 动态字符串路径仍缺。",
+      "evidence": "terratools"
+    },
+    "TT-D23": {
+      "historical_title": "N VxConfig整数base10、接受前缀并检查int范围，Float用sscanf；L base0且要求全串并缺int范围拒绝",
+      "historical_source": "docs/behavior-host-extension-semantics.md",
+      "status": "confirmed_open",
+      "scope": "VxConfig 使用十进制与前缀解析，libnmo 用 base 0 并要求完整解析。",
+      "evidence": "terratools"
+    },
+    "NAR-D01": {
+      "historical_title": "Activate Script旧版路径：N先读取Reset input1，再读Script input0；L先Script，为空时跳过Reset",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "verified_fixed",
+      "scope": "旧 Activate Script 先求值 Reset 再解析 Script，缺失 Script 也有回归。",
+      "evidence": "narrative-groups"
+    },
+    "NAR-D02": {
+      "historical_title": "Attach Script的N无论Activate真假均读取Reset；L只在Activate=true时读Reset",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "verified_fixed",
+      "scope": "Attach Script 即使不 Activate 也读取 Reset，保持原版次序。",
+      "evidence": "narrative-groups"
+    },
+    "NAR-D06": {
+      "historical_title": "Enter/Leave Global State的N验证State存在后才Out；L先Out再检查空State并返回PARAMETERERROR",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "verified_fixed",
+      "scope": "进入或离开全局状态先验证对象再激活 Out，无有效对象仅返回参数错误。",
+      "evidence": "narrative-groups"
+    },
+    "NAR-D07": {
+      "historical_title": "Call Script的N仅要求能取得Behavior对象，并无SCRIPT role检查；L额外拒绝非Script子图/函数Behavior",
+      "historical_source": "docs/behavior-bb-execution-semantics.md",
+      "status": "partially_fixed",
+      "scope": "Call Script 不再按 Script 角色过滤，可接受其他 Behavior 节点。",
+      "evidence": "narrative-groups",
+      "remaining": "嵌套调用与不同 Wait/Reset/owner 组合未全部差分。",
+      "remaining_confirmed": false
+    },
+    "TOOL-D02": {
+      "historical_title": "— IsObjectActive 的null错误被No分支替代",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "verified_fixed",
+      "scope": "IsObjectActive 无对象时返回参数错误、保留 In。",
+      "evidence": "audio-timer"
+    },
+    "TOOL-D03": {
+      "historical_title": "— OperationSystem 固定报告Windows",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "partially_fixed",
+      "scope": "当前 CPU/宿主运行配置的 OperationSystem 枚举值按 NeMo2 样例对照。",
+      "evidence": "audio-timer",
+      "remaining": "各平台分支及非默认宿主声明未起进程验证。",
+      "remaining_confirmed": false
+    },
+    "TOOL-D11": {
+      "historical_title": "— WriteBack 截断数据、跳过兼容检查并漏Off出口",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "partially_fixed",
+      "scope": "WriteBack 的常规 Vector 完整复制及 Off 出口重验。",
+      "evidence": "audio-timer",
+      "remaining": "跨类型拒绝、活动来源和全部尺寸组合仍待核验。",
+      "remaining_confirmed": false
+    },
+    "TOOL-D12": {
+      "historical_title": "— ReplacePath 跳过匹配路径、改写不匹配项",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "verified_fixed",
+      "scope": "ReplacePath 只改第一个匹配项；原版及 libnmo 探针重验。",
+      "evidence": "audio-timer"
+    },
+    "TOOL-D17": {
+      "historical_title": "— GetFullAngle 二维归一化先溢出/下溢",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "partially_fixed",
+      "scope": "GetFullAngle 大有限向量归一结果在现有样本吻合。",
+      "evidence": "audio-timer",
+      "remaining": "其他极小、非有限向量与所有平台分支仍待验证。",
+      "remaining_confirmed": false
+    },
+    "TOOL-D19": {
+      "historical_title": "— TT TimeManager 缺失时被内部虚拟时钟替代",
+      "historical_source": "docs/behavior-toolbox-semantics.md",
+      "status": "verified_fixed",
+      "scope": "无 TT Time Manager 时 Timer 保留输入/输出及 elapsed，GetTime 过脉冲并写零。替换/恢复时只改当前实例且旧 clock 可读。",
+      "evidence": "audio-timer"
+    }
+  }
+}
