@@ -276,7 +276,7 @@ jobs:
         run: cmake --build build --parallel -- -k 0
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -R "render_soft|engine|layering"
+        run: ctest --test-dir build --output-on-failure -R "render_soft|engine|layering|physics_ivp"
 
       - name: Upload the web player
         uses: actions/upload-artifact@v4

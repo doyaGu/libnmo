@@ -831,7 +831,6 @@ typedef struct buoyancy_failure_heap {
     bool measuring;
     bool sustain_failure;
     bool out_of_memory;
-    bool track_liquid;
     void *liquid, *attacher;
     char releases[3];
     unsigned release_count;
@@ -853,10 +852,7 @@ static void *allocate_buoyancy_test_memory(void *user, size_t size, size_t align
         heap->failures++;
         return NULL;
     }
-    void *ptr = nmo_alloc(&heap->base, size, alignment);
-    if (heap->track_liquid && size == sizeof(ivp_liquid_t)) heap->liquid = ptr;
-    if (heap->track_liquid && size == sizeof(ivp_buoyancy_attacher_t)) heap->attacher = ptr;
-    return ptr;
+    return nmo_alloc(&heap->base, size, alignment);
 }
 
 static void free_buoyancy_test_memory(void *user, void *ptr)
@@ -1005,15 +1001,17 @@ static void check_buoyancy_installation(bool initial_overlap, bool sustain_failu
         ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, later_body, pose));
         ASSERT_TRUE(pose[13] > 0.9f && pose[13] < 1.2f);
     }
-    heap.track_liquid = true;
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-    heap.track_liquid = false;
     ASSERT_EQ(2u, runs(&f, out));
     read_value(&f, installed, &value, sizeof(value));
     ASSERT_EQ(1, value);
+    ASSERT_EQ(1u, physics->liquid_count);
+    ivp_liquid_t *liquid = physics->liquids[0];
+    ASSERT_NOT_NULL(liquid);
+    heap.liquid = liquid;
+    heap.attacher = liquid->attacher;
     ASSERT_NOT_NULL(heap.attacher);
-    ASSERT_NOT_NULL(heap.liquid);
     unsigned failures = heap.failures;
     heap.fail_size = sizeof(ivp_buoyancy_attacher_t);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
