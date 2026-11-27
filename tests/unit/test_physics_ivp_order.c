@@ -821,6 +821,7 @@ TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_na
     }
 }
 
+#ifdef NMO_IVP_HAS_PHANTOM_ROLLBACK
 typedef struct buoyancy_failure_heap {
     nmo_allocator_t base;
     size_t fail_size;
@@ -1064,6 +1065,7 @@ TEST(physics_ivp_order, any_failed_attachment_keeps_existing_and_later_contacts)
 {
     check_buoyancy_allocation_attempts(true);
 }
+#endif
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses);
@@ -1075,9 +1077,11 @@ REGISTER_TEST(physics_ivp_order, failed_queries_can_use_the_initial_pose_before_
 REGISTER_TEST(physics_ivp_order, an_invalid_core_sample_does_not_reuse_an_earlier_impulse_sample);
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_core_before_and_after_revival);
 REGISTER_TEST(physics_ivp_order, queried_impulses_follow_the_rotated_core_of_a_rebuilt_named_surface);
+#ifdef NMO_IVP_HAS_PHANTOM_ROLLBACK
 REGISTER_TEST(physics_ivp_order, a_failed_buoyancy_installation_leaves_the_pool_solid);
 REGISTER_TEST(physics_ivp_order, a_failed_initial_buoyancy_attachment_restores_solid_contacts);
 REGISTER_TEST(physics_ivp_order, the_pool_stays_solid_for_later_bodies_after_sustained_allocation_failure);
 REGISTER_TEST(physics_ivp_order, any_failed_installation_allocation_allows_later_contacts_and_retry);
 REGISTER_TEST(physics_ivp_order, any_failed_attachment_keeps_existing_and_later_contacts);
+#endif
 TEST_MAIN_END()

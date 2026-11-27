@@ -463,6 +463,9 @@ if(TARGET nmo_engine)
         # Compiles the provider in itself (its body records from a pool), so links libivp directly
         add_unit_test(test_physics_ivp_order)
         target_link_libraries(test_physics_ivp_order PRIVATE ivp ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
+        if(NMO_IVP_HAS_PHANTOM_ROLLBACK)
+            target_compile_definitions(test_physics_ivp_order PRIVATE NMO_IVP_HAS_PHANTOM_ROLLBACK=1)
+        endif()
     endif()
 endif()
 

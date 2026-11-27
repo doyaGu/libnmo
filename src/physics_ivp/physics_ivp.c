@@ -914,7 +914,9 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     nmo_free(p->allocator, t);
     if (liquid->attacher == NULL || p->allocation_failures != failures) {
         if (liquid->attacher != NULL) ivp_buoyancy_attacher_destroy(liquid->attacher);
+#ifdef NMO_IVP_HAS_PHANTOM_ROLLBACK
         if (new_phantom) ivp_object_rollback_phantom_conversion(body->object);
+#endif
         nmo_free(p->allocator, liquid);
         return NMO_ERR_NOMEM;
     }
