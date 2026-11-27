@@ -343,6 +343,35 @@ static void column_conversion(CKContext *context)
             std::string(text) == "1.2500", "float display");
 }
 
+static void column_conversion_with_unregistered_type(CKContext *context)
+{
+    const CKGUID missing(0x712bc33fu, 0x6f039c93u);
+    auto *array = static_cast<CKDataArray *>(context->CreateObject(CKCID_DATAARRAY));
+    require(array != nullptr, "create array");
+    array->InsertColumn(-1, CKARRAYTYPE_INT, const_cast<char *>("Values"));
+    array->AddRow();
+    int value = 42;
+    require(array->SetElementValue(0, 0, &value), "initial value");
+    array->SetColumnType(0, CKARRAYTYPE_PARAMETER, missing);
+    auto *parameter = reinterpret_cast<CKParameter *>(*array->GetElement(0, 0));
+    require(array->GetColumnType(0) == CKARRAYTYPE_PARAMETER && parameter &&
+            parameter->GetOwner() == array && parameter->GetGUID() == CKGUID() &&
+            parameter->GetDataSize() == 0, "unregistered type creates a typeless owned parameter");
+    auto id = parameter->GetID();
+    array->SetColumnType(0, CKARRAYTYPE_PARAMETER, CKPGUID_INT);
+    require(parameter->GetGUID() == CKPGUID_INT && context->GetObject(id) == parameter,
+            "registering a known type keeps the same object");
+    parameter->SetValue(&value);
+    array->SetColumnType(0, CKARRAYTYPE_PARAMETER, missing);
+    int actual = 0;
+    parameter->GetValue(&actual);
+    require(parameter->GetGUID() == CKPGUID_INT && actual == value && context->GetObject(id) == parameter,
+            "unregistered retype preserves type, value and identity");
+    array->SetColumnType(0, CKARRAYTYPE_INT);
+    array->GetElementValue(0, 0, &actual);
+    require(actual == value && context->GetObject(id) == nullptr, "convert and release typed value");
+}
+
 static void message_reference_lifetime(CKContext *context)
 {
     auto *recipient = static_cast<CKBeObject *>(context->CreateObject(CKCID_BEOBJECT));
@@ -380,6 +409,7 @@ int main() {
         {"player_active_uses_interface_mode", player_active_uses_interface_mode},
         {"player_command_queue", player_command_queue}, {"nemo_array_limits", nemo_array_limits},
         {"column_conversion", column_conversion},
+        {"column_conversion_with_unregistered_type", column_conversion_with_unregistered_type},
         {"message_reference_lifetime", message_reference_lifetime},
     };
     for (auto &test : cases) {

@@ -1508,8 +1508,46 @@ TEST(engine_arrays, column_conversion_preserves_native_values_and_parameter_iden
     fixture_end(&f);
 }
 
+TEST(engine_arrays, column_conversion_with_unregistered_type_preserves_parameter_identity)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t array = create_array(&f, 0, 2, keys, weights, names);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    const nmo_guid_t missing = NMO_GUID(0x712bc33fu, 0x6f039c93u);
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 0, CKARRAYTYPE_PARAMETER, missing));
+    ASSERT_EQ(CKARRAYTYPE_PARAMETER, nmo_engine_array_column_type(f.engine, array, 0));
+    nmo_object_id_t parameter = nmo_engine_array_cell_parameter(f.engine, array, 0, 0);
+    ASSERT_EQ(NMO_CID_PARAMETEROUT, nmo_engine_object_class(f.engine, parameter));
+    const void *data = NULL;
+    size_t size = 0;
+    nmo_guid_t guid;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, parameter, &data, &size, &guid));
+    ASSERT_TRUE(nmo_guid_equals(guid, NMO_GUID_NULL));
+    ASSERT_EQ(0u, size);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 0, CKARRAYTYPE_PARAMETER, CKPGUID_INT));
+    ASSERT_EQ(parameter, nmo_engine_array_cell_parameter(f.engine, array, 0, 0));
+    int32_t value = 42;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, parameter, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 0, CKARRAYTYPE_PARAMETER, missing));
+    ASSERT_EQ(parameter, nmo_engine_array_cell_parameter(f.engine, array, 0, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, parameter, &data, &size, &guid));
+    ASSERT_TRUE(nmo_guid_equals(guid, CKPGUID_INT));
+    ASSERT_EQ(sizeof(value), size);
+    ASSERT_EQ(0, memcmp(data, &value, sizeof(value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_type(f.engine, array, 0, CKARRAYTYPE_INT, NMO_GUID_NULL));
+    ASSERT_EQ(value, cell_int(&f, array, 0, 0));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, parameter));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_arrays, column_conversion_preserves_native_values_and_parameter_identity);
+REGISTER_TEST(engine_arrays, column_conversion_with_unregistered_type_preserves_parameter_identity);
 REGISTER_TEST(engine_arrays, cell_text_preserves_key_constraints_and_legacy_write_result);
 REGISTER_TEST(engine_arrays, array_input_operations_run_only_for_cells_that_request_them);
 REGISTER_TEST(engine_arrays, writing_a_row_preserves_the_existing_sort_marker);

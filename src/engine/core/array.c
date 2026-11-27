@@ -1626,6 +1626,12 @@ static nmo_status_t convert_to_parameter(nmo_engine_t *engine, const eng_cell_t 
     int32_t old_type, const nmo_type_descriptor_t *type, column_cell_change_t *change)
 {
     eng_cell_t *next = &change->next;
+    /* CKParameter::SetGUID ignores unknown types. Creating a parameter with
+     * an unknown type still returns an owned, typeless CKParameterOut. */
+    if (type == NULL) {
+        if (old_type == CKARRAYTYPE_PARAMETER) *next = *old;
+        return NMO_OK;
+    }
     if (old_type == CKARRAYTYPE_PARAMETER) {
         const eng_param_t *parameter = eng_live_value_parameter(engine, old->parameter);
         if (old->parameter != 0 && parameter == NULL) {
@@ -1723,21 +1729,21 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
     if (create) {
         nmo_object_t *object = eng_find_object(engine, cell->parameter);
         nmo_parameterout_state_t *state = nmo_object_get_state(object);
-        state->base.type_guid = type->guid;
+        state->base.type_guid = cell->param_type;
         eng_map_put(&engine->param_map, cell->parameter, (int32_t)engine->params.count);
         param = &engine->params.data[engine->params.count++];
         *param = (eng_param_t){.id = cell->parameter, .kind = ENG_PARAM_OUTPUT, .array_value = true,
                                .source = -1, .owner_node = -1, .operation = -1};
         cell->owns_parameter = true;
     }
-    if (param != NULL && param->type_desc != type) {
+    if (param != NULL && (create || (type != NULL && param->type_desc != type))) {
         if (create || change->replace_value) {
             eng_param_release_data(param);
             param->data = cell->data;
             param->size = cell->size;
             cell->data = NULL;
         }
-        param->type = type->guid;
+        param->type = cell->param_type;
         param->type_desc = type;
     }
     if (cell->parameter != 0) {
@@ -1761,8 +1767,8 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
     const nmo_type_descriptor_t *type_desc = NULL;
     if (type == CKARRAYTYPE_PARAMETER) {
         type_desc = nmo_type_registry_find_by_guid(engine->types, parameter_type);
-        if (type_desc == NULL) return NMO_ERR_NOT_FOUND;
-        if (type_desc->size > UINT32_MAX || has_value_destructor(engine, parameter_type))
+        if (type_desc != NULL &&
+            (type_desc->size > UINT32_MAX || has_value_destructor(engine, parameter_type)))
             return NMO_ERR_NOT_SUPPORTED;
     }
 
@@ -1780,7 +1786,7 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
     for (size_t row = 0; row < rows; ++row) {
         eng_cell_t old = *eng_array_cell(array, row, (size_t)column);
         column_cell_change_t *change = &changes[row];
-        status = type_desc != NULL
+        status = type == CKARRAYTYPE_PARAMETER
             ? convert_to_parameter(engine, &old, old_column.type, type_desc, change)
             : convert_to_column_value(engine, &old, old_column.type, type, &change->next);
         if (status != NMO_OK) goto done;
@@ -1811,12 +1817,12 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
         }
     }
     array->columns[column].type = type;
-    array->columns[column].param_type = type_desc != NULL ? parameter_type : NMO_GUID_NULL;
+    array->columns[column].param_type = type == CKARRAYTYPE_PARAMETER ? parameter_type : NMO_GUID_NULL;
     for (size_t row = 0; row < rows; ++row) {
         column_cell_change_t *change = &changes[row];
         eng_cell_t *cell = eng_array_cell(array, row, (size_t)column);
         change->old = *cell;
-        if (type_desc != NULL) publish_column_parameter(engine, change, type_desc, create);
+        if (type == CKARRAYTYPE_PARAMETER) publish_column_parameter(engine, change, type_desc, create);
         *cell = change->next;
     }
     for (size_t row = 0; row < rows; ++row) {
