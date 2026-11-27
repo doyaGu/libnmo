@@ -171,17 +171,16 @@ typedef struct nmo_engine_physics_provider_extensions {
      * read-only query on a borrowed handle. False leaves the fallback in use. */
     bool (*core_point_to_world)(void *user_data, void *object, const float position_core[3],
                                 float position_world[3]);
-    /* When both hooks are present, the engine tries the wider query before
-     * the float query. It follows the same borrowing and failure rules.
-     * push_world_f64, when present, handles all world-space impulses. */
+    /* With push_world_f64, try the wider query and the core pose before
+     * accepting a float world point. Both use the same borrowed handle. */
     bool (*core_point_to_world_f64)(void *user_data, void *object, const float position_core[3],
                                     double position_world[3]);
     void (*push_world_f64)(void *user_data, void *object, const double position_world[3],
                            const float impulse[3]);
-    /* After the point queries fail, sample the current simulated core on the
-     * borrowed body handle, including while asleep or queued for revival.
-     * The engine uses the sample for this impulse only. Return false if a
-     * current pose is unavailable. This callback is read-only. */
+    /* Sample the current simulated core on the borrowed body handle,
+     * including while asleep or queued for revival. The sample is valid
+     * for this impulse only. Return false if unavailable. With a float
+     * push, this read follows the float point query. This is read-only. */
     bool (*read_core_pose)(void *user_data, void *object, nmo_engine_physics_core_pose_t *out);
     /* Apply the complete impulse in the simulation's own arithmetic, after
      * wake_up. This takes precedence over the point-query and push hooks. */
