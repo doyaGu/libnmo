@@ -20,6 +20,7 @@
 #include <math.h>
 
 #define GUID_IDENTITY NMO_GUID(0x15151652, 0xaeefffd5)
+#define GUID_OP NMO_GUID(0x2d5d6d01, 0x6a353eb0)
 #define OP_CONVERT NMO_GUID(0x428009b4, 0x1caa5c78)
 #define OP_GET_WIDTH NMO_GUID(0x5a4e13fe, 0x628b7ca2)
 #define OP_GET_VIEW_RECT NMO_GUID(0x2a143038, 0x03d126b9)
@@ -125,6 +126,84 @@ static void run_frame(engine_fixture_t *f, float delta_ms)
 {
     ASSERT_EQ(NMO_OK, nmo_engine_start(f->engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f->engine, delta_ms));
+}
+
+TEST(engine_operations, op_block_uses_the_same_integer_modulo_as_parameter_operations)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t block = fixture_block(&f, GUID_OP, "Modulo");
+    nmo_behavior_state_t *state = fixture_state(&f, block);
+    ASSERT_NOT_NULL(state);
+    const nmo_guid_t guid = NMO_OP_GUID_MODULO;
+    const uint32_t words[] = {guid.d1, guid.d2};
+    for (size_t i = 0; i < 2; i++) {
+        nmo_object_id_t local = nmo_behavior_ref_array_get_id(&state->local_parameters, i + 1);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(f.tx, local,
+                                                              (const uint8_t *)&words[i], sizeof(words[i])));
+    }
+    nmo_object_id_t a = local_int(&f, "A", -1), b = local_int(&f, "B", 3);
+    nmo_object_id_t out = BLOCK_POUT(&f, block, 0);
+    nmo_parameter_state_t *output = fixture_state(&f, out);
+    ASSERT_NOT_NULL(output);
+    output->type_guid = CKPGUID_INT;
+    const nmo_object_id_t locals[] = {a, b};
+    for (size_t i = 0; i < 2; i++) {
+        nmo_object_id_t input = BLOCK_PIN(&f, block, i);
+        nmo_parameterin_state_t *pin = fixture_state(&f, input);
+        ASSERT_NOT_NULL(pin);
+        pin->type_guid = CKPGUID_INT;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, locals[i], input));
+    }
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+    fixture_commit(&f, NULL);
+    run_frame(&f, 16.0f);
+
+    int32_t actual = 0;
+    read_value(&f, out, &actual, sizeof(actual));
+    ASSERT_EQ(2, actual);
+    const int32_t zero = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, b, &zero, sizeof(zero)));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    read_value(&f, out, &actual, sizeof(actual));
+    ASSERT_EQ(0, actual);
+    fixture_end(&f);
+}
+
+TEST(engine_operations, matrix_operations_preserve_native_rounding_and_replace_singular_results)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    const float matrix[16] = {
+        16777216.0f, 0.0f, 0.0f, 0.0f,
+        1.0f, 1.0f, 0.0f, 0.0f,
+        -16777216.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f,
+    };
+    const float vector[3] = {1.0f, 1.0f, 1.0f};
+    const float singular[16] = {0};
+    nmo_object_id_t transform = local_value(&f, CKPGUID_MATRIX, "Matrix", matrix, sizeof(matrix));
+    nmo_object_id_t input = local_value(&f, CKPGUID_VECTOR, "Vector", vector, sizeof(vector));
+    nmo_object_id_t zero = local_value(&f, CKPGUID_MATRIX, "Singular", singular, sizeof(singular));
+    nmo_object_id_t product = operation(&f, NMO_OP_GUID_MULTIPLY, input, transform, CKPGUID_VECTOR);
+    nmo_object_id_t inverse = operation(&f, NMO_OP_GUID_INVERSE, zero, 0, CKPGUID_MATRIX);
+    ASSERT_TRUE(product != 0 && inverse != 0);
+    nmo_object_id_t vector_reader = identity_of(&f, product, CKPGUID_VECTOR, f.script_in);
+    nmo_object_id_t matrix_reader = identity_of(&f, inverse, CKPGUID_MATRIX, f.script_in);
+    ASSERT_TRUE(vector_reader != 0 && matrix_reader != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, inverse, matrix, sizeof(matrix)));
+    run_frame(&f, 16.0f);
+
+    float actual[16];
+    read_value(&f, BLOCK_POUT(&f, vector_reader, 0), actual, sizeof(vector));
+    ASSERT_FLOAT_EQ(0.0f, actual[0], 0.0f);
+    ASSERT_FLOAT_EQ(1.0f, actual[1], 0.0f);
+    ASSERT_FLOAT_EQ(1.0f, actual[2], 0.0f);
+    read_value(&f, BLOCK_POUT(&f, matrix_reader, 0), actual, sizeof(actual));
+    ASSERT_EQ(0, memcmp(actual, singular, sizeof(actual)));
+    fixture_end(&f);
 }
 
 static void check_bool_publication(nmo_guid_t gate, uint32_t initial_left, uint32_t seed_value,
@@ -965,6 +1044,8 @@ TEST(engine_operations, grids_layer_by_name)
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_operations, op_block_uses_the_same_integer_modulo_as_parameter_operations);
+REGISTER_TEST(engine_operations, matrix_operations_preserve_native_rounding_and_replace_singular_results);
     REGISTER_TEST(engine_operations, signed_int_order_captures_left_before_right_publication);
     REGISTER_TEST(engine_operations, float_order_captures_left_before_right_publication);
     REGISTER_TEST(engine_operations, bool_not_reads_low_byte_and_publishes_full_ckbool);

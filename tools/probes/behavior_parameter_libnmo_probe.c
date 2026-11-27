@@ -31,7 +31,7 @@ static void run(nmo_engine_t *e, const char *name, nmo_guid_t op, nmo_guid_t t1,
                 r = parameter(e, tr, NULL, os);
     memset(r.data, 0xa5, os);
     r.kind = ENG_PARAM_OUTPUT;
-    nmo_status_t s = eng_operation_execute(e, op, &x, bs ? &y : NULL, &r, false);
+    nmo_status_t s = eng_operation_execute(e, op, &x, bs ? &y : NULL, &r, true);
     uint32_t u = 0;
     float f = 0;
     if (r.size >= 4) {

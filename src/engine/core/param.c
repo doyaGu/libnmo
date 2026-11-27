@@ -686,18 +686,18 @@ typedef union {
     float real;
 } eng_order_scalar_t;
 
-static const void *eng_order_sample(const eng_param_t *source, bool floating, eng_order_scalar_t *sample)
+static void eng_order_sample(const eng_param_t *source, bool floating, eng_order_scalar_t *sample)
 {
     if (floating) {
         eng_param_read_floats(source, &sample->real, 1);
-        return &sample->real;
+    } else {
+        sample->integer = eng_param_read_int(source);
     }
-    sample->integer = eng_param_read_int(source);
-    return &sample->integer;
 }
 
 static double eng_numeric_sample(const eng_param_t *source, bool floating)
 {
+    if (source == NULL) return 0.0;
     if (!floating) return eng_param_read_int(source);
     float value;
     eng_param_read_floats(source, &value, 1);
@@ -707,17 +707,18 @@ static double eng_numeric_sample(const eng_param_t *source, bool floating)
 static nmo_status_t eng_parameter_order(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
                                         eng_param_t *out, nmo_operation_fn fn, bool floating)
 {
-    eng_order_scalar_t a, b;
+    eng_order_scalar_t a = {0}, b = {0};
     eng_param_update(engine, left);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
     /* Capture each operand as its active read returns. A right-hand
      * publication can replace the word in left before the comparison. */
-    const void *lhs = eng_order_sample(left, floating, &a);
+    if (left != NULL) eng_order_sample(left, floating, &a);
     eng_param_update(engine, right);
     if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-    const void *rhs = eng_order_sample(right, floating, &b);
+    if (right != NULL) eng_order_sample(right, floating, &b);
     bool result;
-    nmo_status_t status = fn(lhs, left->type_desc, rhs, right->type_desc, &result, out->type_desc, NULL);
+    nmo_status_t status = fn(&a, left != NULL ? left->type_desc : NULL, &b,
+                             right != NULL ? right->type_desc : NULL, &result, out->type_desc, NULL);
     if (status != NMO_OK) return status;
     return eng_publish_word(engine, out, result);
 }
@@ -756,18 +757,16 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     if (!parameter_operation && (out->type_desc == NULL || engine->operations_registry == NULL)) {
         return NMO_ERR_NOT_FOUND;
     }
-    eng_op_lookup_t binding;
-    if (parameter_operation) {
-        binding = eng_operation_find(engine, guid, in1, in2, out);
-        if (binding.builtin == NULL && binding.cell == NULL) {
-            eng_note_missing_operation(engine, guid, out->type, eng_type_guid(binding.t1), eng_type_guid(binding.t2));
-            /* DoOperation attempts one active CopyValue, then returns NOTINITIALIZED
-             * regardless of the copy result. Input 2 does not participate. */
-            if (in1 != NULL) {
-                (void)eng_param_copy(engine, out, eng_param_real_source(engine, in1), true);
-            }
-            return NMO_ERR_INVALID_STATE;
+    eng_op_lookup_t binding = eng_operation_find(engine, guid, in1, in2, out);
+    if (binding.builtin == NULL && binding.cell == NULL) {
+        eng_note_missing_operation(engine, guid, out->type, eng_type_guid(binding.t1), eng_type_guid(binding.t2));
+        if (!parameter_operation) return NMO_ERR_NOT_FOUND;
+        /* DoOperation attempts one active CopyValue, then returns NOTINITIALIZED
+         * regardless of the copy result. Input 2 does not participate. */
+        if (in1 != NULL) {
+            (void)eng_param_copy(engine, out, eng_param_real_source(engine, in1), true);
         }
+        return NMO_ERR_INVALID_STATE;
     }
     /* The operands are the values the inputs read, brought up to date */
     eng_param_t *src1 = eng_is_none_type(in1) ? NULL : eng_param_real_source(engine, in1);
@@ -776,13 +775,11 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
         return NMO_ERR_INVALID_STATE; /* CKERR_NOTINITIALIZED */
     }
-    if (parameter_operation) {
-        const eng_scalar_reads_t order = eng_scalar_reads(&binding);
-        if (order != ENG_READ_DEFAULT)
-            return eng_eval_sampled(engine, &binding, order, binding.swap ? in2 : in1,
-                                    binding.swap ? in1 : in2, out);
-    }
-    if (parameter_operation && binding.builtin != NULL) {
+    const eng_scalar_reads_t order = eng_scalar_reads(&binding);
+    if (order != ENG_READ_DEFAULT)
+        return eng_eval_sampled(engine, &binding, order, binding.swap ? in2 : in1,
+                                binding.swap ? in1 : in2, out);
+    if (binding.builtin != NULL) {
         if (eng_per_second_binding(binding.builtin))
             return eng_per_second_active(engine, binding.builtin, src1, out);
         bool float_result, minimum;
@@ -805,7 +802,7 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
             return eng_publish_word(engine, out, compare(lhs, rhs));
         }
     }
-    if (parameter_operation && binding.cell != NULL) {
+    if (binding.cell != NULL) {
         nmo_operation_fn fn = binding.cell->desc.function;
         eng_param_t *left = binding.swap ? src2 : src1;
         eng_param_t *right = binding.swap ? src1 : src2;
@@ -831,13 +828,6 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         return NMO_ERR_VALIDATION_FAILED;
     }
 
-    if (!parameter_operation) {
-        binding = eng_operation_find(engine, guid, in1, in2, out);
-        if (binding.builtin == NULL && binding.cell == NULL) {
-            eng_note_missing_operation(engine, guid, out->type, eng_type_guid(binding.t1), eng_type_guid(binding.t2));
-            return NMO_ERR_NOT_FOUND;
-        }
-    }
     const nmo_type_descriptor_t *t1 = binding.t1, *t2 = binding.t2;
     if (binding.swap) {
         eng_param_t *t = src1;
@@ -859,10 +849,10 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
     const void *data2 = eng_operand_data(src2, t2, &zeros2);
     /* These stock scalar callbacks write a C bool. The bound parameter
      * operation publishes the result as a full CKBOOL. */
-    const nmo_operation_fn fn = parameter_operation && eng_is_none_type(in2)
+    const nmo_operation_fn fn = eng_is_none_type(in2)
         ? nmo_bound_inverse(nmo_bound_trigonometry(cell->desc.function)) : cell->desc.function;
-    const bool publish_ckbool = parameter_operation &&
-        (fn == nmo_builtin_bool_not || fn == nmo_builtin_dword_equal || fn == nmo_builtin_dword_not_equal);
+    const bool publish_ckbool =
+        fn == nmo_builtin_bool_not || fn == nmo_builtin_dword_equal || fn == nmo_builtin_dword_not_equal;
     bool bool_result = false;
     nmo_status_t status = (t1 != NULL && data1 == NULL) || (t2 != NULL && data2 == NULL)
                               ? NMO_ERR_NOMEM

@@ -126,11 +126,6 @@ MATH_OP(bound_inverse_float_to_int)
     NMO_RETURN_OK();
 }
 
-nmo_operation_fn nmo_bound_inverse(nmo_operation_fn fn)
-{
-    return fn == op_inverse_float_to_int ? bound_inverse_float_to_int : fn;
-}
-
 MATH_OP(op_deg_to_rad)
 {
     MATH_UNUSED();
@@ -307,16 +302,16 @@ MATH_OP(op_symmetry_vector2)
 }
 
 /*
- * CKVectorSphericToCartFloatFloat: the unit vector of elevation p1 and
- * azimuth p2, as the plugin computes it (ParameterOperations.dll 0x24B49280):
- * x = cos(elevation) cos(azimuth), y = sin(elevation), z = cos(elevation) sin(azimuth).
+ * CKVectorSphericToCartFloatFloat: NeMo2 stores the square of the second
+ * angle's cosine as X, the first angle's sine as Y, and cos(theta)*sin(phi) as Z.
  */
 MATH_OP(op_spheric_to_cartesian)
 {
     MATH_UNUSED();
     const float elevation = read_float(p1_data), azimuth = read_float(p2_data);
     const float cos_elevation = cosf(elevation);
-    const nmo_vector_t result = {cosf(azimuth) * cos_elevation, sinf(elevation),
+    const float cos_azimuth = cosf(azimuth);
+    const nmo_vector_t result = {cos_azimuth * cos_azimuth, sinf(elevation),
                                  cos_elevation * sinf(azimuth)};
     memcpy(result_data, &result, sizeof(result));
     NMO_RETURN_OK();
@@ -452,6 +447,23 @@ MATH_OP(op_inverse_matrix)
     }
     memcpy(result_data, &out, sizeof(out));
     NMO_RETURN_OK();
+}
+
+MATH_OP(bound_inverse_matrix)
+{
+    /* CKMatrixInverseMatrix publishes its zero-initialized result even when
+     * the matrix routine returns early for a singular matrix. */
+    nmo_matrix_t inverse = {0};
+    nmo_status_t status = op_inverse_matrix(p1_data, p1_type, p2_data, p2_type,
+                                            &inverse, result_type, user_data);
+    if (status == NMO_OK) memcpy(result_data, &inverse, sizeof(inverse));
+    return status;
+}
+
+nmo_operation_fn nmo_bound_inverse(nmo_operation_fn fn)
+{
+    if (fn == op_inverse_float_to_int) return bound_inverse_float_to_int;
+    return fn == op_inverse_matrix ? bound_inverse_matrix : fn;
 }
 
 /* ---- Components ---- */

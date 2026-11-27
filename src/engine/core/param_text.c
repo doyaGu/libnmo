@@ -16,11 +16,12 @@
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define DEG_PER_RAD 57.295776f
+#define DEG_PER_RAD 57.295776
 
 #define RAD_PER_DEG 0.017453292f
 
@@ -144,8 +145,9 @@ int32_t eng_param_read_int(const eng_param_t *param)
 /* CKAngleStringFunc: whole turns, then the degrees left ("%d:%g"). */
 static void angle_parts(float radians, int *turns, double *degrees)
 {
-    double total = (double)(radians * DEG_PER_RAD);
-    *turns = (int)(int64_t)(0.0027777778 * total);
+    double total = radians * DEG_PER_RAD;
+    double cycles = trunc(0.0027777778 * total);
+    *turns = cycles >= INT32_MIN && cycles <= INT32_MAX ? (int)cycles : 0;
     *degrees = total - (double)*turns * 360.0;
 }
 
@@ -352,6 +354,7 @@ nmo_status_t eng_param_set_text(nmo_engine_t *engine, eng_param_t *param, const 
         sscanf(text, "%f,%f,%f", &f[0], &f[1], &f[2]);
         return eng_param_write(engine, param, f, 3 * sizeof(float));
     case TEXT_QUATERNION:
+        f[3] = 1.0f;
         sscanf(text, "%f,%f,%f,%f", &f[0], &f[1], &f[2], &f[3]);
         return eng_param_write(engine, param, f, 4 * sizeof(float));
     case TEXT_RECT:

@@ -481,7 +481,7 @@ static nmo_status_t op_2_opposite(nmo_engine_t *e, eng_param_t *a, eng_param_t *
     return write_floats(e, o, r, 2);
 }
 
-/* Max takes the second component when the first is at most it, Min when the first is at least it */
+/* CKVector uses a strict comparison, while CK2dVector also accepts equality. */
 static nmo_status_t components_max_min(nmo_engine_t *e, eng_param_t *a, eng_param_t *b,
                                        eng_param_t *o, size_t count, bool max)
 {
@@ -489,7 +489,9 @@ static nmo_status_t components_max_min(nmo_engine_t *e, eng_param_t *a, eng_para
     read_dwords(a, x, count);
     read_dwords(b, y, count);
     for (size_t i = 0; i < count; i++) {
-        r[i] = (max ? x[i] <= y[i] : x[i] >= y[i]) ? y[i] : x[i];
+        bool take_first = count == 3 ? (max ? x[i] > y[i] : x[i] < y[i])
+                                     : (max ? x[i] >= y[i] : x[i] <= y[i]);
+        r[i] = take_first ? x[i] : y[i];
     }
     return write_floats(e, o, r, count);
 }
@@ -534,6 +536,15 @@ static nmo_status_t op_v_div_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
     return components_divide(e, a, b, o, 3);
 }
 
+static nmo_status_t op_v_div_v(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
+{
+    float left[3], right[3];
+    read_dwords(b, right, 3);
+    read_dwords(a, left, 3);
+    const float result[3] = {left[0] / right[0], left[1] / right[1], left[2] / right[2]};
+    return write_floats(e, o, result, 3);
+}
+
 static nmo_status_t op_2_div_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     return components_divide(e, a, b, o, 2);
@@ -548,15 +559,29 @@ static nmo_status_t op_2_mul_f(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
     return write_floats(e, o, r, 2);
 }
 
+static void matrix_column_products(const eng_matrix_t *matrix, int column,
+                                   const float vector[3], float *xy, float *z)
+{
+    /* NeMo2's non-aliasing transform rounds the products before summing. */
+    volatile float x_product = matrix->m[0][column] * vector[0];
+    volatile float y_product = matrix->m[1][column] * vector[1];
+    *xy = x_product + y_product;
+    *z = matrix->m[2][column] * vector[2];
+}
+
 /* CKVectorMultiplyVectorMatrix: Vx3DMultiplyMatrixVector */
 static nmo_status_t op_v_mul_m(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
     eng_matrix_t m;
     read_matrix(b, &m);
-    eng_vector_t v, r;
-    read_dwords(a, &v, 3);
-    eng_vector_transform(&r, &m, &v);
-    return write_floats(e, o, &r.x, 3);
+    float vector[3], result[3];
+    read_dwords(a, vector, 3);
+    for (int c = 0; c < 3; c++) {
+        float xy, z;
+        matrix_column_products(&m, c, vector, &xy, &z);
+        result[c] = (xy + z) + m.m[3][c];
+    }
+    return write_floats(e, o, result, 3);
 }
 
 static nmo_status_t op_distance_v(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
@@ -669,10 +694,17 @@ static nmo_status_t op_m_sub(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, en
    into a temporary and then multiplies by the second itself */
 static nmo_status_t op_m_mul(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, eng_param_t *o)
 {
-    eng_matrix_t x, y, r;
+    eng_matrix_t x, y, r = {0};
     read_matrix(a, &x);
     read_matrix(b, &y);
-    eng_matrix_multiply(&r, &x, &y);
+    for (int row = 0; row < 4; row++) {
+        for (int c = 0; c < 3; c++) {
+            float xy, z;
+            matrix_column_products(&x, c, y.m[row], &xy, &z);
+            r.m[row][c] = row == 3 ? xy + (z + x.m[3][c]) : xy + z;
+        }
+    }
+    r.m[3][3] = 1.0f;
     return write_matrix(e, o, &r);
 }
 
@@ -854,8 +886,8 @@ static nmo_status_t op_box_add(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
     read_dwords(a, r, 6);
     read_dwords(b, y, 6);
     for (int i = 0; i < 3; i++) {
-        r[i] = y[i] <= r[i] ? r[i] : y[i];
-        r[i + 3] = y[i + 3] >= r[i + 3] ? r[i + 3] : y[i + 3];
+        if (y[i] < r[i]) r[i] = y[i];
+        if (y[i + 3] > r[i + 3]) r[i + 3] = y[i + 3];
     }
     return write_floats(e, o, r, 6);
 }
@@ -866,8 +898,8 @@ static nmo_status_t op_box_sub(nmo_engine_t *e, eng_param_t *a, eng_param_t *b, 
     read_dwords(a, r, 6);
     read_dwords(b, y, 6);
     for (int i = 0; i < 3; i++) {
-        r[i] = y[i] >= r[i] ? r[i] : y[i];
-        r[i + 3] = y[i + 3] <= r[i + 3] ? r[i + 3] : y[i + 3];
+        if (y[i] > r[i]) r[i] = y[i];
+        if (y[i + 3] < r[i + 3]) r[i + 3] = y[i + 3];
     }
     return write_floats(e, o, r, 6);
 }
@@ -1125,6 +1157,7 @@ static const value_op_t value_ops[] = {
     {VO_OPPOSITE, V, V, N, op_v_opposite},
     {VO_MAX, V, V, V, op_v_max},
     {VO_MIN, V, V, V, op_v_min},
+    {VO_DIVISION, V, V, V, op_v_div_v},
     {VO_DIVISION, V, V, F, op_v_div_f},
     {VO_MULTIPLICATION, V, V, M, op_v_mul_m},
     {VO_DIVISION, Q, Q, Q, op_q_div},

@@ -847,9 +847,9 @@ static int bb_set_component(blk_t *b)
         if (mode < 1 || mode > 3) {
             return NMO_ENGINE_BR_OK; /* the CK switch leaves the value as it was */
         }
-        /* VxRect is left, top, right, bottom; VxBbox is Min, then Max */
-        memcpy(v, lo, n * sizeof(float));
-        memcpy(v + n, hi, n * sizeof(float));
+        /* VxRect is left, top, right, bottom; VxBbox stores Max before Min. */
+        memcpy(v, n == 2 ? lo : hi, n * sizeof(float));
+        memcpy(v + n, n == 2 ? hi : lo, n * sizeof(float));
         nmo_engine_block_set_output_value(b, 0, v, 2 * n * sizeof(float));
     }
     return NMO_ENGINE_BR_OK;

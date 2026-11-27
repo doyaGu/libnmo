@@ -996,7 +996,7 @@ TEST(builtin_operations, math_vector_functions) {
     /* Spheric To Cartesian: elevation first, azimuth second, as the plugin computes it */
     const float elevation = 0.5f, azimuth = 1.25f;
     ASSERT_EQ(NMO_OK, math_run(NMO_OP_GUID_SPHERIC_TO_CART, CKPGUID_FLOAT, CKPGUID_FLOAT, CKPGUID_VECTOR, &elevation, &azimuth, &out));
-    ASSERT_FLOAT_EQ(cosf(azimuth) * cosf(elevation), out.x, 1e-6f);
+    ASSERT_FLOAT_EQ(cosf(azimuth) * cosf(azimuth), out.x, 1e-6f);
     ASSERT_FLOAT_EQ(sinf(elevation), out.y, 1e-6f);
     ASSERT_FLOAT_EQ(cosf(elevation) * sinf(azimuth), out.z, 1e-6f);
     teardown_registries();
