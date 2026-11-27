@@ -243,6 +243,21 @@ static Scene scene(CKContext *c) {
     x.owner = static_cast<CKBeObject *>(c->CreateObject(CKCID_BEOBJECT));
     require(x.owner && x.level->AddObject(x.owner) == CK_OK, "owner"); return x;
 }
+static void scene_object_activity(CKContext *c) {
+    auto x = scene(c);
+    auto *array = static_cast<CKDataArray *>(c->CreateObject(CKCID_DATAARRAY));
+    auto *outside = static_cast<CKDataArray *>(c->CreateObject(CKCID_DATAARRAY));
+    require(array && outside && x.level->AddObject(array) == CK_OK, "scene data arrays");
+    require(c->Play() == CK_OK && c->GetCurrentScene() == x.scene, "play Level");
+    require(x.scene->IsObjectActive(x.scene) && array->IsActiveInCurrentScene() &&
+            !outside->IsActiveInCurrentScene() && !x.scene->IsObjectActive(nullptr), "activity identity");
+    x.scene->DeActivate(array);
+    require(!array->IsActiveInCurrentScene() && array->IsInScene(x.scene), "inactive member");
+    x.scene->Activate(array, FALSE);
+    require(array->IsActiveInCurrentScene(), "activate scriptless data array");
+    x.scene->RemoveObjectFromScene(array, FALSE);
+    require(!array->IsActiveInCurrentScene() && !array->IsInScene(x.scene), "removed member");
+}
 static void graph_scene_activity(CKContext *c) {
     auto x = scene(c);
     for (bool use_function : {false, true}) {
@@ -2181,6 +2196,7 @@ int main(int argc, char **argv) {
         {"runtime_save_callbacks", runtime_save_callbacks},
         {"attach_class", attach_class}, {"attach_priority", attach_priority},
         {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},
+        {"scene_object_activity", scene_object_activity},
         {"attach_scene_inheritance", attach_scene_inheritance}, {"deep_graph", deep_graph},
         {"saved_budget", saved_budget}, {"callback_mask", callback_mask}, {"owner_rollback", owner_rollback},
         {"copy_attach_callback", copy_attach_callback}, {"myself_partial_rollback", myself_partial_rollback},

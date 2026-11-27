@@ -55,6 +55,15 @@ nmo_object_id_t eng_current_scene_id(const nmo_engine_t *engine)
     return find_scene(engine, engine->current_scene)->id;
 }
 
+bool eng_current_scene_object_is_active(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    const eng_scene_t *scene = find_scene(engine, engine->current_scene);
+    if (scene == NULL || id == 0) return false;
+    if (id == scene->id) return true;
+    const eng_scene_member_t *member = eng_find_scene_member(scene, id);
+    return member != NULL && (member->flags & CK_SCENEOBJECT_ACTIVE) != 0;
+}
+
 bool eng_scene_contains(const eng_scene_t *scene, nmo_object_id_t id)
 {
     return id != 0 && (id == scene->id || eng_map_get(&scene->objects, id) >= 0);

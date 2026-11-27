@@ -507,9 +507,10 @@ nmo_status_t nmo_engine_activate_object(nmo_engine_t *engine, nmo_object_id_t ob
 
 bool nmo_engine_object_is_active(const nmo_engine_t *engine, nmo_object_id_t object_id)
 {
-    if (engine == NULL) {
-        return false;
-    }
+    if (engine == NULL || eng_find_object(engine, object_id) == NULL) return false;
+    if (engine->has_level_scene || engine->current_scene != 0)
+        return eng_current_scene_object_is_active(engine, object_id);
+
     int32_t index = eng_map_get(&engine->object_map, object_id);
     if (index >= 0) return engine->objects.data[index].active;
     int32_t entity = eng_entity_index(engine,object_id);

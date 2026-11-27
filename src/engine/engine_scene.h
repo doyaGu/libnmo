@@ -152,6 +152,7 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const struct eng_r
 eng_scene_t *eng_scene_by_id(nmo_engine_t *engine, nmo_object_id_t id);
 eng_scene_t *eng_current_scene(nmo_engine_t *engine);
 nmo_object_id_t eng_current_scene_id(const nmo_engine_t *engine);
+bool eng_current_scene_object_is_active(const nmo_engine_t *engine, nmo_object_id_t id);
 eng_scene_member_t *eng_find_scene_member(const eng_scene_t *scene, nmo_object_id_t id);
 nmo_status_t eng_scene_import(eng_scene_t *scene, const struct nmo_scene_state *state,
                               const eng_module_t *module, eng_saved_refs_t refs);

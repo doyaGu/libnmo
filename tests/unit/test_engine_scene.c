@@ -964,6 +964,34 @@ TEST(engine_scene, activation_ignores_nonmembers_until_they_join)
     fixture_end(&f);
 }
 
+TEST(engine_scene, current_scene_activity_uses_descriptors_for_scriptless_objects)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Table");
+    nmo_object_id_t outside = fixture_create(&f, NMO_CID_DATAARRAY, "Outside");
+    nmo_object_id_t scene = fixture_create(&f, NMO_CID_SCENE, "Main Scene");
+    const nmo_object_id_t ids[] = {array};
+    nmo_chunk_t *ics[] = {NULL};
+    nmo_object_id_t level = 0;
+    install_scene(&f, ids, ics, 1, &level);
+    ((nmo_level_state_t *)fixture_state(&f, level))->level_scene = nmo_ref_from_id(scene);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
+    ASSERT_TRUE(nmo_engine_object_is_active(f.engine, scene));
+    ASSERT_TRUE(nmo_engine_object_is_active(f.engine, array));
+    ASSERT_FALSE(nmo_engine_object_is_active(f.engine, outside));
+    ASSERT_FALSE(nmo_engine_object_is_active(f.engine, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, array, false));
+    ASSERT_TRUE(eng_in_scene(f.engine, array));
+    ASSERT_FALSE(nmo_engine_object_is_active(f.engine, array));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_object(f.engine, array, true));
+    ASSERT_TRUE(nmo_engine_object_is_active(f.engine, array));
+    eng_remove_from_level_scene(f.engine, array);
+    ASSERT_FALSE(nmo_engine_object_is_active(f.engine, array));
+    fixture_end(&f);
+}
+
 TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner)
 {
     engine_fixture_t f;
@@ -2360,6 +2388,7 @@ REGISTER_TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_rea
     REGISTER_TEST(engine_scene, relaunch_without_reset_discards_a_pending_script_deactivation);
     REGISTER_TEST(engine_scene, running_child_keeps_script_scene_activity_until_completion);
     REGISTER_TEST(engine_scene, activation_ignores_nonmembers_until_they_join);
+    REGISTER_TEST(engine_scene, current_scene_activity_uses_descriptors_for_scriptless_objects);
     REGISTER_TEST(engine_scene, activating_a_level_script_lists_its_inactive_owner);
     REGISTER_TEST(engine_scene, attach_inherits_membership_without_forcing_activity);
     REGISTER_TEST(engine_scene, transferred_scripts_leave_the_old_level_scene_and_join_the_new_owner);
