@@ -26,6 +26,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_manager_guids.h"
 #include "object/nmo_object_enum_defs.h"
+#include "type/nmo_param_guids.h"
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_workspace.h"
 #include "type/nmo_object_guids.h"
@@ -127,7 +128,15 @@ bool eng_parameter_state_bytes(const eng_module_t *module, const nmo_parameter_s
     uint32_t value = 0;
     switch (state->mode) {
     case CKPARAM_MODE_BUFFER:
-        if (state->buffer_data.count > 0) {
+        if (nmo_guid_equals(state->type_guid, CKPGUID_PARAMETERTYPE) &&
+            state->buffer_data.count == sizeof(nmo_guid_t) && module != NULL) {
+            nmo_guid_t guid;
+            memcpy(&guid, state->buffer_data.data, sizeof(guid));
+            const nmo_type_descriptor_t *type = nmo_type_registry_find_by_guid(module->engine->types, guid);
+            value = type != NULL ? (uint32_t)type->id : UINT32_MAX;
+            source = &value;
+            size = sizeof(value);
+        } else if (state->buffer_data.count > 0) {
             source = state->buffer_data.data;
             size = state->buffer_data.count;
         }

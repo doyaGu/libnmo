@@ -693,11 +693,9 @@ static int bb_insert_column(blk_t *b)
     if (array == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
+    int32_t at = get_in_int(b, 0, -1);
     size_t size = 0;
     const char *name = (const char *)nmo_engine_block_input_data(b, 1, &size);
-    if (name == NULL || size == 0) {
-        return NMO_ENGINE_BR_OK;
-    }
     int32_t type = get_in_int(b, 2, CKARRAYTYPE_INT);
     nmo_guid_t param_type = NMO_GUID(0u, 0u);
     if (type == CKARRAYTYPE_PARAMETER) {
@@ -706,16 +704,23 @@ static int bb_insert_column(blk_t *b)
             size_t value_size = 0;
             const void *value = nmo_engine_block_input_data(b, 3, &value_size);
             param_type = NMO_GUID(0u, 0u);
-            if (value != NULL && value_size == sizeof(param_type)) {
+            if (value != NULL && value_size == sizeof(nmo_type_id_t)) {
+                nmo_type_id_t id;
+                memcpy(&id, value, sizeof(id));
+                const nmo_type_descriptor_t *descriptor = nmo_type_registry_get_by_id(b->engine->types, id);
+                if (descriptor != NULL) param_type = descriptor->guid;
+            } else if (value != NULL && value_size == sizeof(param_type)) {
+                /* Existing hosts may still set a stable GUID directly. */
                 memcpy(&param_type, value, sizeof(param_type));
             }
         }
     }
-    int32_t at = get_in_int(b, 0, -1);
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     if (nmo_engine_array_insert_column(engine, array, at, type, param_type) == NMO_OK) {
         int32_t column = at < 0 ? nmo_engine_array_column_count(engine, array) - 1 : at;
-        nmo_engine_array_set_column_name(engine, array, column, name);
+        if (name != NULL && memchr(name, '\0', size) != NULL) {
+            nmo_engine_array_set_column_name(engine, array, column, name);
+        }
     }
     return NMO_ENGINE_BR_OK;
 }

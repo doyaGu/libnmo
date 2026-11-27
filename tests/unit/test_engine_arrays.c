@@ -786,6 +786,18 @@ TEST(engine_arrays, insert_column_default_parameter_type_is_vector)
     fixture_input_int(&f, BLOCK_PIN(&f, insert, 2), CKARRAYTYPE_PARAMETER);
     fixture_commit(&f, NULL);
 
+    const void *value = NULL;
+    size_t size = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine,
+                nmo_engine_behavior_input_parameter(f.engine, insert, 3), &value, &size, NULL));
+    ASSERT_EQ(sizeof(uint32_t), size);
+    uint32_t stored_type;
+    memcpy(&stored_type, value, sizeof(stored_type));
+    const nmo_type_descriptor_t *descriptor =
+        nmo_type_registry_get_by_id(nmo_context_get_type_registry(f.ctx), stored_type);
+    ASSERT_NOT_NULL(descriptor);
+    ASSERT_TRUE(nmo_guid_equals(CKPGUID_VECTOR, descriptor->guid));
+
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
     /* Key, Weight, Name, Object, then the Vector column */
