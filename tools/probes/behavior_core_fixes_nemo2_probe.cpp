@@ -450,9 +450,10 @@ static void modify_component_ports(CKContext *c) {
     InitializeModifyComponent(c);
     CKBehaviorPrototype *prototype = nullptr;
     require(CreateModifyComponentProto(&prototype) == CK_OK && prototype, "modify prototype");
+    // InitFromPrototype borrows the pin names used by GetPinIndex in the callback.
+    const std::unique_ptr<CKBehaviorPrototype> keep_prototype(prototype);
     auto *b = static_cast<CKBehavior *>(c->CreateObject(CKCID_BEHAVIOR));
     require(b && b->InitFromPrototype(prototype) == CK_OK, "initialize modify block");
-    delete prototype;
     CKDWORD flags = 0;
     b->SetLocalParameterValue(0, &flags);
     require(b->CallCallbackFunction(CKM_BEHAVIORCREATE) == CK_OK, "create chooses vector");
@@ -2015,14 +2016,22 @@ int main(int argc, char **argv) {
         {"deferred_child", deferred_child}, {"attach_copy_options", attach_copy_options},
         {"deletion_detach", deletion_detach},
     };
-    unsigned failed = 0;
+    const char *selected_case = argc == 3 && std::string(argv[1]) == "--case" ? argv[2] : nullptr;
+    unsigned ran = 0, failed = 0;
     for (const auto &test : cases) {
+        if (selected_case && std::string(test.name) != selected_case) continue;
+        ++ran;
         CKContext *c = nullptr; calls.clear(); activated = deactivated = 0;
         try { require(CKCreateContext(&c, nullptr, 0, 0) == CK_OK, "context");
             new RCKRenderManager(c); test.run(c); std::printf("PASS %s\n", test.name);
         } catch (const std::exception &e) { ++failed; std::printf("FAIL %s: %s\n", test.name, e.what()); }
         stop_target = nullptr; if (c) CKCloseContext(c);
     }
-    CKShutdown(); std::printf("%u passed, %u failed\n", unsigned(sizeof(cases) / sizeof(*cases)) - failed, failed);
+    CKShutdown();
+    if (ran == 0) {
+        std::fprintf(stderr, "Unknown case: %s\n", selected_case);
+        return 1;
+    }
+    std::printf("%u passed, %u failed\n", ran - failed, failed);
     return failed != 0;
 }
