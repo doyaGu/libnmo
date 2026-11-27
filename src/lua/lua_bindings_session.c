@@ -201,6 +201,12 @@ nmo_status_t nmo_lua_push_object_handle(lua_State *state,
 
     data->document = document;
     data->object_id = object_id;
+    if (nmo_object_repository_lookup_instance(nmo_document_get_repository(document),
+                                              object_id, &data->generation) == NULL) {
+        free(data);
+        NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
+                         "Cannot borrow an absent Lua object");
+    }
 
     nmo_lua_handle_scope_t *object_scope = nmo_lua_handle_scope_create();
     if (object_scope == NULL) {
@@ -416,11 +422,11 @@ nmo_status_t nmo_lua_check_object_handle(lua_State *state,
                          "Lua object handle document has no repository");
     }
 
-    nmo_object_t *object =
-        nmo_object_repository_find_by_id(repository, handle->object_id);
-    if (object == NULL) {
+    uint64_t generation;
+    nmo_object_t *object = nmo_object_repository_lookup_instance(repository, handle->object_id, &generation);
+    if (object == NULL || generation != handle->generation) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
-                         "Lua object handle is stale: target is no longer present");
+                         "Lua object handle is stale: original instance is no longer present");
     }
 
     if (out_handle != NULL) {

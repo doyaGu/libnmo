@@ -21,6 +21,7 @@
 typedef struct nmo_lua_object_handle_data {
     nmo_document_t *document;
     nmo_object_id_t object_id;
+    uint64_t generation;
 } nmo_lua_object_handle_data_t;
 
 typedef struct nmo_lua_script_edit_tx_handle_data {

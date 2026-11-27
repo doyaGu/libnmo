@@ -23,6 +23,11 @@ typedef struct nmo_object_repository_mutation_observer {
     void *user_data;
 } nmo_object_repository_mutation_observer_t;
 
+typedef struct repository_entry {
+    nmo_object_t *object;
+    uint64_t generation;
+} repository_entry_t;
+
 /**
  * Object repository structure
  */
@@ -32,7 +37,8 @@ typedef struct nmo_object_repository {
     nmo_allocator_debug_t allocator_debug;
 
     /* ID indexed map (provides both hash lookup and iteration) */
-    nmo_indexed_map_t *id_map; /* nmo_object_id_t -> nmo_object_t* */
+    nmo_indexed_map_t *id_map; /* nmo_object_id_t -> repository_entry_t */
+    uint64_t last_generation; /* survives clear and runtime ID reuse */
 
     /* Name hash table (for name lookup only) */
     nmo_hash_table_t *name_table; /* const char* -> nmo_object_t* */
@@ -88,7 +94,7 @@ static void nmo_object_repository_dispose_object_ptr(void *element, void *user_d
         return;
     }
 
-    nmo_object_t *obj = *(nmo_object_t **)element;
+    nmo_object_t *obj = ((repository_entry_t *)element)->object;
     if (obj != NULL) {
         nmo_object_destroy(obj);
     }
@@ -221,8 +227,8 @@ static void nmo_object_repository_unlink_name(
     nmo_object_t *replacement = NULL;
     size_t total_count = nmo_indexed_map_get_count(repo->id_map);
     for (size_t i = 0; i < total_count; i++) {
-        nmo_object_t *candidate = NULL;
-        if (nmo_indexed_map_get_value_at(repo->id_map, i, &candidate) &&
+        nmo_object_t *candidate = nmo_object_repository_get_by_index(repo, i);
+        if (candidate != NULL &&
             candidate != obj &&
             candidate->name != NULL &&
             strcmp(candidate->name, obj->name) == 0) {
@@ -267,7 +273,7 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
         NULL,
         &repo->allocator,
         sizeof(nmo_object_id_t),
-        sizeof(nmo_object_t *),
+        sizeof(repository_entry_t),
         INITIAL_CAPACITY,
         nmo_map_hash_uint32,
         NULL
@@ -370,8 +376,8 @@ static void nmo_object_repository_unlink_file_id(
     nmo_object_t *replacement = NULL;
     size_t total_count = nmo_indexed_map_get_count(repo->id_map);
     for (size_t i = 0; i < total_count; ++i) {
-        nmo_object_t *candidate = NULL;
-        if (nmo_indexed_map_get_value_at(repo->id_map, i, &candidate) &&
+        nmo_object_t *candidate = nmo_object_repository_get_by_index(repo, i);
+        if (candidate != NULL &&
             candidate != obj && candidate->file_id == obj->file_id) {
             replacement = candidate;
             break;
@@ -585,7 +591,9 @@ nmo_status_t nmo_object_repository_add(nmo_object_repository_t *repo, nmo_object
     }
 
     /* Add to ID map */
-    nmo_status_t insert_result = nmo_indexed_map_insert(repo->id_map, &obj->id, &obj);
+    if (repo->last_generation == UINT64_MAX) return NMO_ERR_LIMIT_EXCEEDED;
+    repository_entry_t entry = {obj, ++repo->last_generation};
+    nmo_status_t insert_result = nmo_indexed_map_insert(repo->id_map, &obj->id, &entry);
     if (insert_result != NMO_OK) {
         return insert_result;
     }
@@ -644,15 +652,18 @@ nmo_status_t nmo_object_repository_add(nmo_object_repository_t *repo, nmo_object
  */
 nmo_object_t *nmo_object_repository_find_by_id(const nmo_object_repository_t *repo,
                                                nmo_object_id_t id) {
-    if (repo == NULL) {
-        return NULL;
-    }
+    return nmo_object_repository_lookup_instance(repo, id, NULL);
+}
 
-    nmo_object_t *obj = NULL;
-    if (nmo_indexed_map_get(repo->id_map, &id, &obj) == NMO_OK) {
-        return obj;
+nmo_object_t *nmo_object_repository_lookup_instance(const nmo_object_repository_t *repo,
+                                                    nmo_object_id_t id, uint64_t *generation)
+{
+    repository_entry_t entry = {0};
+    if (repo != NULL && nmo_indexed_map_get(repo->id_map, &id, &entry) == NMO_OK) {
+        if (generation != NULL) *generation = entry.generation;
+        return entry.object;
     }
-
+    if (generation != NULL) *generation = 0;
     return NULL;
 }
 
@@ -705,8 +716,8 @@ nmo_status_t nmo_object_repository_take(
     *out_object = NULL;
 
     /* Get object before removing */
-    nmo_object_t *obj = NULL;
-    if (nmo_indexed_map_get(repo->id_map, &id, &obj) != NMO_OK || obj == NULL) {
+    nmo_object_t *obj = nmo_object_repository_find_by_id(repo, id);
+    if (obj == NULL) {
         return NMO_ERR_INVALID_ARGUMENT; /* Not found */
     }
 
@@ -756,8 +767,8 @@ nmo_status_t nmo_object_repository_rename(nmo_object_repository_t *repo,
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_t *obj = NULL;
-    if (nmo_indexed_map_get(repo->id_map, &id, &obj) != NMO_OK || obj == NULL) {
+    nmo_object_t *obj = nmo_object_repository_find_by_id(repo, id);
+    if (obj == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
 
@@ -805,8 +816,8 @@ nmo_status_t nmo_object_repository_set_type_guid(nmo_object_repository_t *repo,
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_t *obj = NULL;
-    if (nmo_indexed_map_get(repo->id_map, &id, &obj) != NMO_OK || obj == NULL) {
+    nmo_object_t *obj = nmo_object_repository_find_by_id(repo, id);
+    if (obj == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
 
@@ -870,9 +881,9 @@ nmo_object_t *nmo_object_repository_get_at(const nmo_object_repository_t *repo, 
         return NULL;
     }
 
-    nmo_object_t *obj = NULL;
-    if (nmo_indexed_map_get_value_at(repo->id_map, index, &obj)) {
-        return obj;
+    repository_entry_t entry;
+    if (nmo_indexed_map_get_value_at(repo->id_map, index, &entry)) {
+        return entry.object;
     }
 
     return NULL;
@@ -905,12 +916,7 @@ nmo_object_t **nmo_object_repository_get_all(nmo_object_repository_t *repo, size
 
     /* Fill array */
     for (size_t i = 0; i < obj_count; i++) {
-        nmo_object_t *obj = NULL;
-        if (nmo_indexed_map_get_value_at(repo->id_map, i, &obj)) {
-            repo->scratch_all[i] = obj;
-        } else {
-            repo->scratch_all[i] = NULL;
-        }
+        repo->scratch_all[i] = nmo_object_repository_get_by_index(repo, i);
     }
 
     *count = obj_count;
@@ -1000,8 +1006,8 @@ nmo_object_t **nmo_object_repository_find_by_class(nmo_object_repository_t *repo
     // First pass: count matching objects
     size_t match_count = 0;
     for (size_t i = 0; i < total_count; i++) {
-        nmo_object_t *obj = NULL;
-        if (nmo_indexed_map_get_value_at(repo->id_map, i, &obj) && obj->class_id == class_id) {
+        nmo_object_t *obj = nmo_object_repository_get_by_index(repo, i);
+        if (obj != NULL && obj->class_id == class_id) {
             match_count++;
         }
     }
@@ -1024,8 +1030,8 @@ nmo_object_t **nmo_object_repository_find_by_class(nmo_object_repository_t *repo
     // Second pass: fill the array
     size_t current_match = 0;
     for (size_t i = 0; i < total_count; i++) {
-        nmo_object_t *obj = NULL;
-        if (nmo_indexed_map_get_value_at(repo->id_map, i, &obj) && obj->class_id == class_id) {
+        nmo_object_t *obj = nmo_object_repository_get_by_index(repo, i);
+        if (obj != NULL && obj->class_id == class_id) {
             repo->scratch_class[current_match++] = obj;
         }
     }

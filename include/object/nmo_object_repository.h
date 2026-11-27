@@ -153,6 +153,12 @@ NMO_API nmo_status_t nmo_object_repository_add(nmo_object_repository_t *reposito
 NMO_API nmo_object_t *nmo_object_repository_find_by_id(const nmo_object_repository_t *repository,
                                                        nmo_object_id_t id);
 
+/** Look up a borrowed object and optionally its repository membership generation.
+ * Removal invalidates that generation, including after clear or same-ID reinsertion.
+ * Generations are local to this repository. A missing object has generation zero. */
+NMO_API nmo_object_t *nmo_object_repository_lookup_instance(
+    const nmo_object_repository_t *repository, nmo_object_id_t id, uint64_t *generation);
+
 /**
  * @brief Find object by name
  * @ownership borrowed (owned by repository)
