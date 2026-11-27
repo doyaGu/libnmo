@@ -578,6 +578,8 @@ TEST(engine_media, line_cubic_disc_and_cylinder_emitters_place_their_particles)
     }
 }
 
+bool abi3_reads_wave_and_instance(nmo_engine_t *engine, nmo_object_id_t sound);
+
 TEST(engine_media, voices_follow_the_sound_settings_and_instances)
 {
     engine_fixture_t f;
@@ -593,6 +595,10 @@ TEST(engine_media, voices_follow_the_sound_settings_and_instances)
     nmo_object_id_t first = fixture_block(&f, GUID_PLAY_SOUND_INSTANCE, "First");
     nmo_object_id_t second = fixture_block(&f, GUID_PLAY_SOUND_INSTANCE, "Second");
     nmo_object_id_t player = fixture_block(&f, GUID_WAVE_PLAYER, "Player");
+    nmo_object_id_t setup = fixture_block(&f, GUID_SOUND_MANAGER_SETUP, "Change source tone after instance creation");
+    ASSERT_TRUE(setup != 0);
+    input_float(&f, BLOCK_PIN(&f, setup, 2), 0.75f);
+    input_float(&f, BLOCK_PIN(&f, setup, 3), 1.0f);
     nmo_object_id_t blocks[4] = {volume, first, second, player};
     for (int i = 0; i < 4; i++) {
         ASSERT_TRUE(blocks[i] != 0 && fixture_target(&f, blocks[i]) != 0);
@@ -601,7 +607,8 @@ TEST(engine_media, voices_follow_the_sound_settings_and_instances)
     fixture_link(&f, f.script_in, BLOCK_IN(&f, volume, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, volume, 0), BLOCK_IN(&f, first, 0), 0);
     fixture_link(&f, BLOCK_OUT(&f, first, 0), BLOCK_IN(&f, second, 0), 0);
-    fixture_link(&f, BLOCK_OUT(&f, second, 0), BLOCK_IN(&f, player, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, second, 0), BLOCK_IN(&f, setup, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, setup, 0), BLOCK_IN(&f, player, 0), 0);
     input_float(&f, BLOCK_PIN(&f, volume, 0), 0.5f);
     for (int i = 1; i <= 2; i++) {
         input_float(&f, BLOCK_PIN(&f, blocks[i], 4), 50.0f); /* Min Delay */
@@ -610,11 +617,17 @@ TEST(engine_media, voices_follow_the_sound_settings_and_instances)
     input_float(&f, BLOCK_PIN(&f, player, 0), 100.0f); /* Fade In */
     fixture_commit(&f, NULL);
 
+    size_t count = 0;
+    float sentinel = 0;
+    const float *tones = &sentinel;
+    nmo_engine_voices_with_tones(f.engine, &count, &tones);
+    ASSERT_EQ(0u, count);
+    ASSERT_NULL(tones);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
-    size_t count = 0;
-    const nmo_engine_voice_t *voices = nmo_engine_voices(f.engine, &count);
+    ASSERT_TRUE(abi3_reads_wave_and_instance(f.engine, sound));
+    const nmo_engine_voice_t *voices = nmo_engine_voices_with_tones(f.engine, &count, &tones);
     /* The sound, and one instance: the second came within the first's Min Delay */
     ASSERT_EQ(2u, count);
     ASSERT_EQ(sound, voices[0].sound);
@@ -624,6 +637,9 @@ TEST(engine_media, voices_follow_the_sound_settings_and_instances)
     ASSERT_EQ(sound, voices[1].sound);
     ASSERT_TRUE(voices[1].key != voices[0].key);
     ASSERT_FLOAT_EQ(0.8f, voices[1].gain, 0.0001f);
+    ASSERT_NOT_NULL(tones);
+    ASSERT_FLOAT_EQ(0.75f, tones[0], 0.0f);
+    ASSERT_FLOAT_EQ(1.0f, tones[1], 0.0f); /* instance kept its tone from creation */
     fixture_end(&f);
 }
 
