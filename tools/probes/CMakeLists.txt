@@ -112,7 +112,10 @@ add_executable(behavior_data_nemo2_probe behavior_data_nemo2_probe.cpp
     "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_InterfaceManager_RT/InterfaceManager.cpp"
     "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_InterfaceManager_RT/NemoArray.cpp"
     "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/RestartCMO.cpp"
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/LoadCMO.cpp"
     "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/ReadArray.cpp"
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/WriteArray.cpp"
+    "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/PlayerActive.cpp"
     "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_InterfaceManager_RT/Behaviors/SetTaskSwitchHandler.cpp")
 target_include_directories(behavior_data_nemo2_probe PRIVATE
     "${NEMO2_SOURCE_DIR}/Source/BuildingBlocks/TT_DatabaseManager_RT"

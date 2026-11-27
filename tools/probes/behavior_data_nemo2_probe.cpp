@@ -5,12 +5,16 @@
 #include "InterfaceManager.h"
 #include <cstdio>
 #include <stdexcept>
+#include <string>
 
 extern CKERROR CreateCutStringProto(CKBehaviorPrototype **);
 extern CKERROR CreateCreateStringProto(CKBehaviorPrototype **);
 extern CKERROR CreateSetDatabasePropertiesProto(CKBehaviorPrototype **);
 extern int RestartCMO(const CKBehaviorContext &);
+extern int LoadCMO(const CKBehaviorContext &);
 extern int ReadArray(const CKBehaviorContext &);
+extern int WriteArray(const CKBehaviorContext &);
+extern int PlayerActive(const CKBehaviorContext &);
 extern int SetTaskSwitchHandler(const CKBehaviorContext &);
 static int updates;
 static void require(bool ok, const char *why) { if (!ok) throw std::runtime_error(why); }
@@ -126,6 +130,107 @@ static void read_array_consumes_input(CKContext *c) {
     std::printf("TT_READ_ARRAY_INPUT active=%d\n", !!b->IsInputActive(0));
     require(!b->IsInputActive(0), "read array consumes In even on cache miss");
 }
+
+static void observe_cmo_read(CKContext *, CKParameterOut *out, CKParameterIn *, CKParameterIn *)
+{
+    ++updates;
+    const std::string name(599, 'x');
+    out->SetValue(name.c_str(), static_cast<int>(name.size() + 1));
+}
+
+static void load_cmo_reads_before_game_info_and_truncates(CKContext *c)
+{
+    auto *b = simple(c, LoadCMO);
+    auto *name = b->CreateInputParameter(const_cast<char *>("Name"), CKPGUID_STRING);
+    CKGUID guid(0x6a0da002, 0x1245abcd);
+    auto *pm = c->GetParameterManager();
+    pm->RegisterOperationType(guid, const_cast<char *>("Observe Name"));
+    pm->RegisterOperationFunction(guid, CKPGUID_STRING, CKPGUID_NONE, CKPGUID_NONE, observe_cmo_read);
+    auto *op = static_cast<CKParameterOperation *>(c->CreateObject(CKCID_PARAMETEROPERATION));
+    require(op && name, "name operation and input");
+    op->Reconstruct(nullptr, guid, CKPGUID_STRING, CKPGUID_NONE, CKPGUID_NONE);
+    require(name->SetDirectSource(op->GetOutParameter()) == CK_OK, "active name source");
+    auto check_run = [&]() {
+        b->ActivateInput(0);
+        b->ActivateOutput(0, FALSE);
+        updates = 0;
+        require(b->Execute(16) == CKBR_OK && updates == 1, "name is demanded once");
+        require(b->IsInputActive(0) && b->IsOutputActive(0), "In is retained and Out is activated");
+    };
+
+    check_run(); // No Interface Manager.
+    auto *manager = new InterfaceManager(c);
+    manager->SetCmoName("previous");
+    check_run(); // Interface Manager without GameInfo.
+    TTPlayerCommand command;
+    require(!manager->PollPlayerCommand(command) && std::strcmp(manager->GetCmoName(), "previous") == 0,
+            "missing GameInfo preserves the name and posts no command");
+
+    CGameInfo info;
+    manager->SetGameInfo(&info);
+    check_run();
+    const std::string truncated(511, 'x');
+    require(manager->GetCmoName() == truncated, "manager stores at most 511 bytes of the name");
+    require(manager->PollPlayerCommand(command) && command.type == TT_PLAYER_COMMAND_CMO_LOAD &&
+            command.text.CStr() == truncated && !manager->PollPlayerCommand(command),
+            "only the truncated name is queued");
+    require(name->SetDirectSource(nullptr) == CK_OK, "disconnect CMO name");
+    b->ActivateOutput(0, FALSE);
+    require(b->Execute(16) == CKBR_OK && b->IsOutputActive(0) && manager->GetCmoName()[0] == '\0' &&
+            manager->PollPlayerCommand(command) && command.text.Empty(), "missing name is sent as empty");
+    manager->SetGameInfo(nullptr);
+}
+
+static void array_blocks_consume_input_on_hit_and_miss(CKContext *c)
+{
+    auto *manager = new InterfaceManager(c);
+    auto *array = static_cast<CKDataArray *>(c->CreateObject(CKCID_DATAARRAY, "Kept"));
+    require(array != nullptr, "array");
+    array->InsertColumn(-1, CKARRAYTYPE_INT, const_cast<char *>("Value"));
+    array->AddRow();
+    int value = 5;
+    array->SetElementValue(0, 0, &value);
+    auto *cache = manager->GetNemoArrayList();
+    cache->Add("level.cmo", array);
+    auto check_block = [&](int (*fn)(const CKBehaviorContext &), const char *cmo) {
+        auto *b = simple(c, fn);
+        require(b->CreateInputParameter(const_cast<char *>("Array"), CKPGUID_DATAARRAY) &&
+                b->CreateInputParameter(const_cast<char *>("CMO"), CKPGUID_STRING), "array block pins");
+        auto id = array->GetID();
+        input(c, b, 0, CKPGUID_DATAARRAY, &id, sizeof(id));
+        input(c, b, 1, CKPGUID_STRING, cmo, static_cast<int>(std::strlen(cmo) + 1));
+        b->ActivateInput(0);
+        require(b->Execute(16) == CKBR_OK && !b->IsInputActive(0) && b->IsOutputActive(0),
+                "consumes In and activates Out on both cache paths");
+    };
+    value = 7;
+    array->SetElementValue(0, 0, &value);
+    check_block(WriteArray, "level.cmo");
+    value = 9;
+    array->SetElementValue(0, 0, &value);
+    check_block(WriteArray, "missing.cmo");
+    check_block(ReadArray, "missing.cmo");
+    array->GetElementValue(0, 0, &value);
+    require(value == 9, "cache miss preserves the array");
+    check_block(ReadArray, "level.cmo");
+    array->GetElementValue(0, 0, &value);
+    require(value == 7, "read uses the value from the write that found the cache entry");
+}
+
+static void player_active_uses_interface_mode(CKContext *c)
+{
+    auto *b = simple(c, PlayerActive);
+    b->AddOutput(const_cast<char *>("Inactive"));
+    for (CKBOOL mode : {FALSE, TRUE, FALSE}) {
+        c->SetInterfaceMode(mode);
+        b->ActivateInput(0);
+        b->ActivateOutput(0, FALSE);
+        b->ActivateOutput(1, FALSE);
+        require(b->Execute(16) == CKBR_OK && b->IsInputActive(0), "In is retained");
+        require((b->IsOutputActive(0) != FALSE) == !mode && (b->IsOutputActive(1) != FALSE) == !!mode,
+                "only the outlet for the current context mode is activated");
+    }
+}
 static void task_switch_bool(CKContext *c) {
     auto *m = new InterfaceManager(c);
     CGameInfo info; m->SetGameInfo(&info);
@@ -169,6 +274,9 @@ int main() {
         {"database_empty_filename", database_empty_filename},
         {"restart_without_game_info", restart_without_game_info},
         {"read_array_consumes_input", read_array_consumes_input}, {"task_switch_bool", task_switch_bool},
+        {"load_cmo_reads_before_game_info_and_truncates", load_cmo_reads_before_game_info_and_truncates},
+        {"array_blocks_consume_input_on_hit_and_miss", array_blocks_consume_input_on_hit_and_miss},
+        {"player_active_uses_interface_mode", player_active_uses_interface_mode},
     };
     for (auto &test : cases) {
         CKContext *c = nullptr;
