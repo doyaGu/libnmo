@@ -401,6 +401,61 @@ TEST(engine_logics, message_data_carries_the_senders_parameters)
     fixture_end(&f);
 }
 
+TEST(engine_logics, received_message_resolves_live_objects_and_keeps_its_type_id)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    const char *const names[] = {"OnClick"};
+    fixture_install_messages(&f, names, 1);
+    nmo_object_id_t sender = fixture_create(&f, NMO_CID_3DENTITY, "Sender");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t data = block(&f, GUID_GET_MESSAGE_DATA, "Get Message Data");
+    target_owner(&f, data);
+    fixture_input_int(&f, BLOCK_PIN(&f, data, 0), 0);
+    nmo_object_id_t value = 0, output = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id,
+                NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_INT, "Payload", &value));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, data,
+                NMO_SCRIPT_EDIT_PARAM_OUT, CKPGUID_INT, "Data", &output));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, data, 0), 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+
+    ASSERT_EQ(1, nmo_engine_register_message_type(f.engine, "Custom"));
+    ASSERT_EQ(1, nmo_engine_register_message_type(f.engine, "Custom"));
+    ASSERT_EQ(-1, nmo_engine_register_message_type(f.engine, ""));
+    ASSERT_EQ(NMO_OK, nmo_engine_rename_message_type(f.engine, 0, NULL));
+    ASSERT_STR_EQ("", nmo_engine_message_type_name(f.engine, 0));
+
+    nmo_engine_block_t receiver = {f.engine, eng_map_get(&f.engine->node_map, data)};
+    nmo_engine_block_set_waiting_for_messages(&receiver, f.owner_id, true);
+    const eng_message_t message = {.type = 0, .sending = ENG_MESSAGE_SINGLE,
+        .sender = sender, .recipient = f.owner_id, .sent_by = -1};
+    const int32_t original = 42, sentinel = 17;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, value, &original, sizeof(original)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, output, &sentinel, sizeof(sentinel)));
+    ASSERT_EQ(NMO_OK, eng_send(f.engine, &message));
+    ASSERT_EQ(NMO_OK, eng_message_add_param(f.engine, eng_live_value_parameter(f.engine, value)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_EQ(1, nmo_engine_block_last_frame_message_count(&receiver, f.owner_id));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_rename_message_type(f.engine, 0, "Renamed"));
+    ASSERT_EQ(0, nmo_engine_message_type(f.engine, "Renamed"));
+    nmo_engine_destroy_object(f.engine, sender);
+    nmo_engine_destroy_object(f.engine, value);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+    ASSERT_EQ(1u, runs(&f, data));
+    nmo_object_id_t actual_sender = sender;
+    int32_t actual = 0;
+    read_value(&f, BLOCK_POUT(&f, data, 0), &actual_sender, sizeof(actual_sender));
+    read_value(&f, output, &actual, sizeof(actual));
+    ASSERT_EQ(0u, actual_sender);
+    ASSERT_EQ(sentinel, actual);
+    fixture_end(&f);
+}
+
 /* A group of `count` objects */
 static nmo_object_id_t make_group(engine_fixture_t *f, const char *name, const nmo_object_id_t *objects,
                                   size_t count)
@@ -723,6 +778,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_logics, hierarchy_parser_walks_the_target_depth_first);
     REGISTER_TEST(engine_logics, interpolators_blend_matrices_orientations_and_integers);
     REGISTER_TEST(engine_logics, message_data_carries_the_senders_parameters);
+    REGISTER_TEST(engine_logics, received_message_resolves_live_objects_and_keeps_its_type_id);
     REGISTER_TEST(engine_logics, group_blocks_add_remove_combine_and_clear);
     REGISTER_TEST(engine_logics, rendezvous_and_critical_sections_hold_objects_back);
     REGISTER_TEST(engine_logics, proximity_and_modify_component);

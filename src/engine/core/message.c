@@ -61,6 +61,31 @@ int32_t nmo_engine_message_type(const nmo_engine_t *engine, const char *name)
     return -1;
 }
 
+int32_t nmo_engine_register_message_type(nmo_engine_t *engine, const char *name)
+{
+    if (engine == NULL || engine->ending || name == NULL || name[0] == '\0') {
+        return -1;
+    }
+    return eng_message_type_add(engine, name);
+}
+
+nmo_status_t nmo_engine_rename_message_type(nmo_engine_t *engine, int32_t type, const char *name)
+{
+    if (engine == NULL || engine->ending || nmo_engine_message_type_name(engine, type) == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    const char *replacement = name != NULL ? name : "";
+    size_t size = strlen(replacement) + 1;
+    char *copy = malloc(size);
+    if (copy == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    memcpy(copy, replacement, size);
+    free(engine->messages.names.data[type]);
+    engine->messages.names.data[type] = copy;
+    return NMO_OK;
+}
+
 /* ============================================================================
  * Sending and waiting
  * ============================================================================ */
@@ -114,7 +139,10 @@ eng_param_t *eng_received_param(nmo_engine_t *engine, const eng_received_t *mess
         return NULL;
     }
     int32_t index = engine->messages.received_params.data[message->first_param + pos];
-    return index >= 0 && (size_t)index < engine->params.count ? &engine->params.data[index] : NULL;
+    if (index < 0 || (size_t)index >= engine->params.count) {
+        return NULL;
+    }
+    return eng_live_value_parameter(engine, engine->params.data[index].id);
 }
 
 nmo_status_t nmo_engine_send_message(nmo_engine_t *engine, int32_t type,

@@ -205,7 +205,8 @@ static int bb_get_message_data(blk_t *b)
         if (message == NULL || message->type != type) {
             continue;
         }
-        uint32_t sender = (uint32_t)message->sender;
+        nmo_object_id_t sender = eng_find_object(b->engine, message->sender) != NULL
+                                     ? message->sender : 0;
         nmo_engine_block_set_output_value(b, 0, &sender, sizeof(sender));
         if ((uint32_t)data_count != message->param_count) {
             continue;

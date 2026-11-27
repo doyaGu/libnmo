@@ -564,12 +564,17 @@ NMO_API nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine
 
 /* ---- Messages ---- */
 
-/** Number of message types the file declares. */
+/** Number of registered message types. */
 NMO_API int32_t nmo_engine_message_type_count(const nmo_engine_t *engine);
 /** Name of message type `type`; NULL when there is none. */
 NMO_API const char *nmo_engine_message_type_name(const nmo_engine_t *engine, int32_t type);
 /** The message type named `name`, or -1. */
 NMO_API int32_t nmo_engine_message_type(const nmo_engine_t *engine, const char *name);
+/** Register a nonempty name, or return its existing type. Returns -1 on failure. */
+NMO_API int32_t nmo_engine_register_message_type(nmo_engine_t *engine, const char *name);
+/** Change the name of a registered type without changing its ID. NULL clears the name. */
+NMO_API nmo_status_t nmo_engine_rename_message_type(nmo_engine_t *engine, int32_t type,
+                                                   const char *name);
 
 /** Send message `type` to object `recipient` (CKMessageManager::SendMessageSingle). */
 NMO_API nmo_status_t nmo_engine_send_message(nmo_engine_t *engine,
