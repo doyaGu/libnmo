@@ -80,13 +80,13 @@ struct gp_node {
 };
 
 /* IndoorLink: the linkers of the same grid one can walk to on a layer, and what it costs */
-typedef struct indoor_link {
-    int32_t layer;
-    ENG_VEC(gp_linker_t *) same;
-    ENG_VEC(float) cost;
-    ENG_VEC(int32_t) layer_cost;
-    ENG_VEC(int32_t) max_layer_cost;
-} indoor_link_t;
+typedef struct indoor_edge {
+    gp_linker_t *neighbor;
+    float cost;
+    int32_t layer_cost, max_layer_cost;
+} indoor_edge_t;
+
+typedef ENG_VEC(indoor_edge_t) indoor_link_t;
 
 /* NodeLinker: a teleporter or door square, or a problem's start or end (linker IDs -1, -2) */
 struct gp_linker {
@@ -446,10 +446,7 @@ static void linker_clear_connected(gp_linker_t *linker)
 {
     linker->connected.count = 0;
     for (int32_t i = 0; i < linker->layer_count; i++) {
-        linker->indoor[i].same.count = 0;
-        linker->indoor[i].cost.count = 0;
-        linker->indoor[i].layer_cost.count = 0;
-        linker->indoor[i].max_layer_cost.count = 0;
+        linker->indoor[i].count = 0;
     }
 }
 
@@ -467,30 +464,22 @@ static void linker_free(nmo_allocator_t *allocator, gp_linker_t *linker)
     }
     free(linker->connected.data);
     for (int32_t i = 0; i < linker->layer_count; i++) {
-        free(linker->indoor[i].same.data);
-        free(linker->indoor[i].cost.data);
-        free(linker->indoor[i].layer_cost.data);
-        free(linker->indoor[i].max_layer_cost.data);
+        nmo_free(allocator, linker->indoor[i].data);
     }
     nmo_free(allocator, linker->indoor);
     nmo_free(allocator, linker->ctx);
     nmo_free(allocator, linker);
 }
 
-static void indoor_push(indoor_link_t *link, int32_t layer, gp_linker_t *other, float cost, int32_t layer_cost,
+static bool indoor_push(gp_t *gp, indoor_link_t *link, gp_linker_t *neighbor, float cost, int32_t layer_cost,
                         int32_t max_layer_cost)
 {
-    gp_linker_t **same = NULL;
-    float *c = NULL;
-    int32_t *lc = NULL, *mlc = NULL;
-    link->layer = layer;
-    if (ENG_VEC_PUSH(link->same, same) && ENG_VEC_PUSH(link->cost, c) && ENG_VEC_PUSH(link->layer_cost, lc) &&
-        ENG_VEC_PUSH(link->max_layer_cost, mlc)) {
-        *same = other;
-        *c = cost;
-        *lc = layer_cost;
-        *mlc = max_layer_cost;
+    if (!nmo_reserve_items(gp->allocator, (void **)&link->data, link->count, &link->capacity,
+                           link->count + 1u, sizeof(*link->data))) {
+        return false;
     }
+    link->data[link->count++] = (indoor_edge_t){neighbor, cost, layer_cost, max_layer_cost};
+    return true;
 }
 
 static sub_path_t *sub_path_new(nmo_object_id_t grid, float cost)
@@ -1066,11 +1055,12 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
                 int32_t max_layer_value = 0;
                 grid_ctx_t *ctx = cases_distance(gp, engine, linker1->grid, layers[li], linker1->x, linker1->y,
                                                  linker2->x, linker2->y, &max_layer_value);
-                if (ctx != NULL) {
-                    indoor_push(&linker1->indoor[num_layer], layers[li], linker2, ctx->cost, (int32_t)ctx->layer_cost,
-                                max_layer_value);
-                    indoor_push(&linker2->indoor[num_layer], layers[li], linker1, ctx->cost, (int32_t)ctx->layer_cost,
-                                max_layer_value);
+                if (ctx != NULL &&
+                    (!indoor_push(gp, &linker1->indoor[num_layer], linker2, ctx->cost, (int32_t)ctx->layer_cost,
+                                  max_layer_value) ||
+                     !indoor_push(gp, &linker2->indoor[num_layer], linker1, ctx->cost, (int32_t)ctx->layer_cost,
+                                  max_layer_value))) {
+                    return false;
                 }
             }
             set_layer_index(gp, layers[li], num_layer);
@@ -1715,8 +1705,11 @@ static int st_before_start_linker(gp_t *gp, path_problem_t *p, int32_t context)
                 return 1;
             }
             if (p->node_end != NULL) {
-                indoor_push(&node_start->indoor[layer_index_of(gp, p->obstacle_layer)], node_start->indoor[layer_index_of(gp, p->obstacle_layer)].layer,
-                            node_end, p->node_end->ctx[context].cost, 0, 0);
+                indoor_link_t *link = &node_start->indoor[layer_index_of(gp, p->obstacle_layer)];
+                if (!indoor_push(gp, link, node_end, p->node_end->ctx[context].cost, 0, 0)) {
+                    p->function = st_path_not_found;
+                    return 0;
+                }
                 p->hyp_start_to_end = sub_path_new(p->grid_search, p->node_end->ctx[context].cost);
                 if (p->hyp_start_to_end != NULL) {
                     build_sub_path(p, context, p->hyp_start_to_end, true);
@@ -1779,7 +1772,10 @@ static int linkers_from(gp_t *gp, path_problem_t *p, int32_t context, bool from_
                 gp_linker_t *linker = p->it_info->linkers.data[p->it_linker - 1];
                 if (from_start) {
                     indoor_link_t *link = &p->dyn_start->indoor[layer_index_of(gp, p->obstacle_layer)];
-                    indoor_push(link, link->layer, linker, p->node_end->ctx[context].cost, 0, 0);
+                    if (!indoor_push(gp, link, linker, p->node_end->ctx[context].cost, 0, 0)) {
+                        p->function = st_path_not_found;
+                        return 0;
+                    }
                 } else {
                     linker->ctx[context].dynamic_link = p->dyn_end;
                     linker->ctx[context].dynamic_cost = p->node_end->ctx[context].cost;
@@ -2038,10 +2034,11 @@ static int st_grid2grid(gp_t *gp, path_problem_t *p, int32_t context)
         }
         if (linker->indoor != NULL) {
             indoor_link_t *link = &linker->indoor[layer_index_of(gp, p->obstacle_layer)];
-            for (size_t i = 0; i < link->same.count; i++) {
-                if (link->max_layer_cost.data[i] <= p->obstacle_threshold) {
-                    linker_successor(p, context, linker, link->same.data[i],
-                                     link->cost.data[i] + (float)link->layer_cost.data[i] * p->slowing_div_threshold);
+            for (size_t i = 0; i < link->count; i++) {
+                const indoor_edge_t *edge = &link->data[i];
+                if (edge->max_layer_cost <= p->obstacle_threshold) {
+                    linker_successor(p, context, linker, edge->neighbor,
+                                     edge->cost + (float)edge->layer_cost * p->slowing_div_threshold);
                 }
             }
         }
