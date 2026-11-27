@@ -114,7 +114,40 @@ static void global_animation_pose(CKContext *c) {
     play->GetOutputParameterValue(0, &step);
     std::printf("global_animation_pose x=%a step=%a\n", double(position.x), double(step));
     require(position.x == 0x1.97fff8p+6f && step == 0.2f, "default curve sample");
+    constexpr float deltas[] = {1.125f, 0.625f, 2.75f, 3.5f};
+    constexpr float positions[] = {0x1.9c8p+6f, 0x1.9fp+6f, 0x1.a9fffp+6f, 0x1.b8p+6f};
+    constexpr float progress[] = {0x1.4p-2f, 0x1.8p-2f, 0x1.4cccccp-1f, 0x1p+0f};
+    for (size_t i = 0; i < sizeof(deltas) / sizeof(*deltas); ++i) {
+        bc.DeltaTime = deltas[i];
+        require(raw->GetFunction()(bc) == CKBR_ACTIVATENEXTFRAME, "variable animation step");
+        body->GetPosition(&position);
+        play->GetOutputParameterValue(0, &step);
+        std::printf("global_animation_timeline delta=%a x=%a step=%a\n",
+                    double(deltas[i]), double(position.x), double(step));
+        require(position.x == positions[i] && step == progress[i], "variable curve sample");
+    }
+    bc.DeltaTime = 0.5f;
+    require(raw->GetFunction()(bc) == CKBR_OK && play->IsOutputActive(0), "end after step exceeds one");
     c->DestroyObject(play);
+}
+
+static void character_rotation_samples(CKContext *c) {
+    auto *actor = static_cast<CKCharacter *>(c->CreateObject(CKCID_CHARACTER));
+    auto *body = static_cast<CKBodyPart *>(c->CreateObject(CKCID_BODYPART));
+    auto *channel = static_cast<CKObjectAnimation *>(c->CreateObject(CKCID_OBJECTANIMATION));
+    require(actor && body && channel, "create rotation channel");
+    actor->AddChild(body);
+    actor->SetRootBodyPart(body);
+    channel->Set3dEntity(body);
+    VxQuaternion first(0.0f, 0.0f, 0.0f, 1.0f), last(0.0f, 0.70710678f, 0.0f, 0.70710678f);
+    channel->AddRotationKey(0.0f, &first);
+    channel->AddRotationKey(10.0f, &last);
+    for (float frame : {0.125f, 3.125f, 5.0f, 6.5f, 9.875f}) {
+        VxQuaternion pose;
+        require(channel->EvaluateRotation(frame, pose), "evaluate body rotation");
+        std::printf("character_rotation_frame frame=%a y=%a w=%a\n",
+                    double(frame), double(pose.y), double(pose.w));
+    }
 }
 static int nop(const CKBehaviorContext &ctx) {
     ++calls[ctx.Behavior->GetID()];
@@ -2114,6 +2147,7 @@ int main(int argc, char **argv) {
         {"graph_scene_activity", graph_scene_activity}, {"idle_character", idle_character},
         {"same_frame_character", same_frame_character},
         {"global_animation_pose", global_animation_pose},
+        {"character_rotation_samples", character_rotation_samples},
         {"runtime_save_callbacks", runtime_save_callbacks},
         {"attach_class", attach_class}, {"attach_priority", attach_priority},
         {"scene_nonmembers", scene_nonmembers}, {"scene_level_script", scene_level_script},

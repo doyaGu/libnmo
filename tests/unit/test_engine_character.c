@@ -1047,9 +1047,21 @@ TEST(engine_character, global_playback_takes_over_automatic_characters_without_s
         /* The NeMo2 default progression curve finds Y by bisection. */
         ASSERT_FLOAT_EQ(0x1.97fff8p+6f,x(f.engine,body),0);
         ASSERT_FLOAT_EQ(0,x(f.engine,actor),0);
-        ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,9));
+        const float durations[] = {1.125f, 0.625f, 2.75f, 3.5f};
+        const float positions[] = {0x1.9c8p+6f, 0x1.9fp+6f, 0x1.a9fffp+6f, 0x1.b8p+6f};
+        const float progress[] = {0x1.4p-2f, 0x1.8p-2f, 0x1.4cccccp-1f, 0x1p+0f};
+        for (size_t i = 0; i < COUNT(durations); ++i) {
+            ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,durations[i]));
+            ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine,play));
+            const float pose = x(f.engine,body);
+            ASSERT_EQ(0,memcmp(&positions[i],&pose,sizeof(pose)));
+            float step = -1;
+            read_value(&f,BLOCK_POUT(&f,play,0),&step,sizeof(step));
+            ASSERT_EQ(0,memcmp(&progress[i],&step,sizeof(step)));
+        }
+        ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,0.5f));
         ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,1));
-        ASSERT_EQ(3u,runs(&f,play));
+        ASSERT_EQ(7u,runs(&f,play));
         ASSERT_FLOAT_EQ(110,x(f.engine,body),0); ASSERT_FLOAT_EQ(2,frame(f.engine,primary),0);
         ASSERT_TRUE((state->base.entity_flags & CK_3DENTITY_CHARACTERDOPROCESS) != 0);
         nmo_object_id_t originals[] = {actor,body,primary}, copies[COUNT(originals)] = {0};
@@ -1060,6 +1072,37 @@ TEST(engine_character, global_playback_takes_over_automatic_characters_without_s
         ASSERT_FLOAT_EQ(0,x(f.engine,copies[0]),0);
         fixture_end(&f);
     }
+}
+
+TEST(engine_character, linear_body_rotation_matches_native_float_samples)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body, actor = character(&f,&body);
+    nmo_object_id_t animation = clip(&f,"Rotation",actor,body,10,0,0);
+    nmo_keyedanimation_state_t *keyed = fixture_state(&f,animation);
+    nmo_object_id_t channel = nmo_ref_runtime_id(&keyed->animation_ids[0]);
+    nmo_objectanimation_state_t *part = fixture_state(&f,channel);
+    float rotation[] = {0,0,0,0,1, 10,0,0.70710678f,0,0.70710678f};
+    nmo_objanim_controller_t controllers[] = {*part->controllers,{0x49ed4002u,2,sizeof(rotation),rotation}};
+    part->controllers = controllers;
+    part->controller_count = COUNT(controllers);
+    fixture_begin_edit(&f);
+    fixture_commit_bare(&f,NULL);
+    const struct { float frame,y,w; } samples[] = {
+        {0.125f,0x1.41b1a4p-7f,0x1.fff9aep-1f},
+        {3.125f,0x1.f19f98p-3f,0x1.f0a7fp-1f},
+        {5.0f,0x1.87de2ap-2f,0x1.d906bcp-1f},
+        {6.5f,0x1.f4592p-2f,0x1.beb7ccp-1f},
+        {9.875f,0x1.66778cp-1f,0x1.6d9352p-1f},
+    };
+    for (size_t i = 0; i < COUNT(samples); ++i) {
+        eng_animation_pose_t pose = eng_animation_sample_pose(f.engine,channel,samples[i].frame);
+        ASSERT_TRUE(pose.present & ENG_ANIM_ROTATION);
+        ASSERT_EQ(0,memcmp(&samples[i].y,&pose.rotation.y,sizeof(float)));
+        ASSERT_EQ(0,memcmp(&samples[i].w,&pose.rotation.w,sizeof(float)));
+    }
+    fixture_end(&f);
 }
 
 TEST(engine_character, loaded_character_controls_remap_parameters_and_execute_all_animation_formats)
@@ -1972,6 +2015,7 @@ REGISTER_TEST(engine_character, pose_blocks_report_native_owner_and_parameter_er
 REGISTER_TEST(engine_character, bodypart_frame_bypasses_exclusion_uses_child_duration_and_preserves_the_keyed_cursor);
 REGISTER_TEST(engine_character, forced_bodypart_frames_keep_secondary_exclusivity_and_zero_length_channels_unchanged);
 REGISTER_TEST(engine_character, global_playback_takes_over_automatic_characters_without_stopping_their_scripts);
+REGISTER_TEST(engine_character, linear_body_rotation_matches_native_float_samples);
 REGISTER_TEST(engine_character, loaded_character_controls_remap_parameters_and_execute_all_animation_formats);
 REGISTER_TEST(engine_character, runtime_playback_settings_drive_clocks_interrupts_and_copies_without_editing_sources);
 REGISTER_TEST(engine_character, automatic_processing_can_resume_and_register_a_late_scriptless_character);
