@@ -1,6 +1,7 @@
 #include "session/nmo_runtime_kernel.h"
 
 #include "format/nmo_id_remap.h"
+#include "format/nmo_interface_chunk.h"
 #include "format/nmo_object.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_class_ids.h"
@@ -36,6 +37,13 @@ static bool runtime_lookup_mapping(
         return false;
     }
     return nmo_id_remap_lookup_id(remap, old_id, out_new_id) == NMO_OK;
+}
+
+static nmo_object_id_t runtime_remap_layout_id(nmo_object_id_t id, void *user)
+{
+    const nmo_id_remap_t *remap = user;
+    nmo_object_id_t mapped;
+    return runtime_lookup_mapping(remap, id, &mapped) ? mapped : id;
 }
 
 static bool runtime_resolve_remapped_ref(
@@ -475,8 +483,11 @@ nmo_status_t nmo_runtime_remap_copy_refs(
         }
 
         if (nmo_guid_equals(current->guid, CKPGUID_BEHAVIOR)) {
-            NMO_RETURN_IF_ERROR(runtime_remap_behavior_refs(
-                (nmo_behavior_state_t *)current_instance, remap));
+            nmo_behavior_state_t *behavior = current_instance;
+            NMO_RETURN_IF_ERROR(runtime_remap_behavior_refs(behavior, remap));
+            if (behavior->interface_data != NULL && behavior->interface_ids_are_runtime) {
+                nmo_interface_data_map_ids(behavior->interface_data, runtime_remap_layout_id, (void *)remap);
+            }
         }
         if (nmo_guid_equals(current->guid, CKPGUID_BEOBJECT)) {
             NMO_RETURN_IF_ERROR(runtime_remap_beobject_attributes(
