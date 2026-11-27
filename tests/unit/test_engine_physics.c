@@ -2763,6 +2763,40 @@ TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it)
     fixture_end(&f);
 }
 
+TEST(engine_physics, buoyancy_preserves_the_current_at_large_coordinates)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t water = place(&f, "Water", 0, 0, 0);
+    nmo_object_id_t origin = place(&f, "Origin", 0, 0, 0);
+    const nmo_object_id_t points[] = {origin, place(&f, "Surface Z", 0, 0, 1),
+        place(&f, "Surface X", 1, 0, 0), origin, place(&f, "End", 1e20f, 1e20f, 0)};
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize water", water, 0, 0) != 0);
+    nmo_object_id_t block = block_of(&f, GUID_BUOYANCY, "Buoyancy", water, 0, 1);
+    ASSERT_TRUE(block != 0);
+    for (size_t i = 0; i < 5; i++) {
+        ASSERT_TRUE(points[i] != 0);
+        fixture_input_int(&f, BLOCK_PIN(&f, block, i), (int32_t)points[i]);
+    }
+    input_float(&f, BLOCK_PIN(&f, block, 5), 0.25f);
+    fixture_commit(&f, NULL);
+    recorder_t r = {0};
+    const nmo_engine_physics_provider_t provider = {
+        .user_data = &r, .create_object = rec_create_object, .add_buoyancy = rec_add_buoyancy,
+    };
+    nmo_engine_set_physics_provider(f.engine, &provider);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1, r.buoyancies);
+    ASSERT_FLOAT_EQ(0x1.6a09e6p-3f, r.last_buoyancy.current[0], 0.0f);
+    ASSERT_FLOAT_EQ(0x1.6a09e6p-3f, r.last_buoyancy.current[1], 0.0f);
+    ASSERT_FLOAT_EQ(0.0f, r.last_buoyancy.current[2], 0.0f);
+    fixture_end(&f);
+}
+
 TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once)
 {
     engine_fixture_t f;
@@ -3105,6 +3139,7 @@ REGISTER_TEST(engine_physics, profiler_reports_and_resets_physics_calls);
 REGISTER_TEST(engine_physics, profiler_counts_contact_cleanup_lookup);
 REGISTER_TEST(engine_physics, buoyancy_waits_for_its_object_and_reset_forgets_it);
 REGISTER_TEST(engine_physics, buoyancy_retries_a_flat_plane_and_installs_once);
+REGISTER_TEST(engine_physics, buoyancy_preserves_the_current_at_large_coordinates);
 REGISTER_TEST(engine_physics, replacing_a_live_provider_retires_its_world_and_opens_an_empty_one);
 REGISTER_TEST(engine_physics, both_reset_inputs_clear_the_world_and_allow_reinstallation);
 REGISTER_TEST(engine_physics, resetting_an_active_contact_emits_its_off_output);

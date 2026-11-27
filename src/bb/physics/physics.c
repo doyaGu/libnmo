@@ -1170,8 +1170,14 @@ static bool call_buoyancy(nmo_engine_t *engine, eng_physics_call_t *call)
     float d[3] = {end.x - start.x, end.y - start.y, end.z - start.z};
     float speed_squared = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
     if (speed_squared > 0.0001f) {
-        float scale = strength / sqrtf(speed_squared);
-        for (int k = 0; k < 3; k++) buoyancy.current[k] = d[k] * scale;
+        /* The threshold is a float calculation. IVP's fast_normize widens
+         * the squares independently, then stores the unit vector before mult. */
+        double x = d[0], y = d[1], z = d[2];
+        double length = sqrt(x * x + y * y + z * z);
+        for (int k = 0; k < 3; k++) {
+            float unit = (float)(d[k] / length);
+            buoyancy.current[k] = unit * strength;
+        }
     }
     buoyancy.density = get_in_float(b, 6, 998.0f);
     buoyancy.damp_factor = get_in_float(b, 7, 1.0f);
