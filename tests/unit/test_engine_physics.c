@@ -1710,6 +1710,93 @@ static bool int_attribute(engine_fixture_t *f, const char *name, nmo_object_id_t
     return nmo_beobject_attribute_array_append(&owner->attributes, param, type, NULL) == NMO_OK;
 }
 
+typedef struct physics_phase_probe {
+    nmo_object_id_t body, other, contact_on;
+    double time;
+    unsigned steps, publications;
+    bool contact_during_step, contact_during_publication;
+    float position_during_step, position_after_publication;
+} physics_phase_probe_t;
+
+static double phase_time(void *user)
+{
+    return ((physics_phase_probe_t *)user)->time;
+}
+
+static void step_physics_phase(void *user, nmo_engine_t *engine, float seconds)
+{
+    physics_phase_probe_t *probe = user;
+    if (probe->steps++ == 0) {
+        float matrix[16] = {0};
+        nmo_engine_entity_world_matrix(engine, probe->body, matrix);
+        probe->position_during_step = matrix[12];
+        nmo_engine_physics_contact(engine, probe->body, probe->other, true);
+        probe->contact_during_step = nmo_engine_io_is_active(engine, probe->contact_on);
+    }
+    probe->time += seconds;
+}
+
+static void publish_physics_phase(void *user, nmo_engine_t *engine)
+{
+    physics_phase_probe_t *probe = user;
+    if (probe->publications++ == 0) {
+        probe->contact_during_publication = nmo_engine_io_is_active(engine, probe->contact_on);
+        float matrix[16] = {0};
+        if (nmo_engine_entity_world_matrix(engine, probe->body, matrix)) {
+            matrix[12] = 7.0f;
+            nmo_engine_set_entity_world_matrix(engine, probe->body, matrix, false);
+            nmo_engine_entity_world_matrix(engine, probe->body, matrix);
+            probe->position_after_publication = matrix[12];
+        }
+    }
+}
+
+TEST(engine_physics, provider_pose_publication_follows_contact_processing)
+{
+    for (int separate_publication = 0; separate_publication <= 1; separate_publication++) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t body = place(&f, "Body", 2, 0, 0), other = place(&f, "Other", 0, 0, 0);
+        ASSERT_TRUE(body != 0 && other != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        ASSERT_TRUE(int_attribute(&f, "Continuous Contact ID", other, 1));
+        ASSERT_TRUE(block_of(&f, GUID_PHYSICALIZE, "Physicalize", body, 0, 0) != 0);
+        nmo_object_id_t contacts = block_of(&f, GUID_CONTINUOUS_CONTACT, "Contacts", body, 0, 0);
+        nmo_object_id_t on = fixture_block(&f, GUID_NOP, "On");
+        ASSERT_TRUE(contacts != 0 && on != 0);
+        nmo_object_id_t output = BLOCK_OUT(&f, contacts, 0);
+        input_float(&f, BLOCK_PIN(&f, contacts, 0), 0.0f);
+        fixture_link(&f, output, BLOCK_IN(&f, on, 0), 0);
+        fixture_commit(&f, NULL);
+        physics_phase_probe_t probe = {.body = body, .other = other, .contact_on = output};
+        const nmo_engine_physics_provider_t provider = {
+            .user_data = &probe, .simulate = step_physics_phase, .time = phase_time,
+        };
+        const nmo_engine_physics_provider_extensions_t extensions = {
+            .struct_size = separate_publication ? sizeof(extensions) :
+                offsetof(nmo_engine_physics_provider_extensions_t, publish_poses),
+            .publish_poses = publish_physics_phase,
+        };
+        ASSERT_EQ(NMO_OK, nmo_engine_replace_physics_provider_ex(f.engine, &provider, NULL, &extensions));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_FLOAT_EQ(2.0f, probe.position_during_step, 0.0f);
+        ASSERT_FALSE(probe.contact_during_step);
+        ASSERT_EQ(1u, probe.steps);
+        ASSERT_EQ((unsigned)separate_publication, probe.publications);
+        ASSERT_TRUE(nmo_engine_io_is_active(f.engine, output));
+        if (separate_publication) {
+            ASSERT_TRUE(probe.contact_during_publication);
+            ASSERT_FLOAT_EQ(7.0f, probe.position_after_publication, 0.0f);
+        }
+        ASSERT_EQ(0u, runs(&f, on));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, on));
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_physics, continuous_contact_waits_its_delays)
 {
     engine_fixture_t f;
@@ -3163,6 +3250,7 @@ REGISTER_TEST(engine_physics, collisions_ignore_a_retired_endpoint);
 REGISTER_TEST(engine_physics, coll_detection_listens_again_after_stop);
 REGISTER_TEST(engine_physics, collision_registration_resolves_target_once_per_lookup);
 REGISTER_TEST(engine_physics, continuous_contact_waits_its_delays);
+REGISTER_TEST(engine_physics, provider_pose_publication_follows_contact_processing);
 REGISTER_TEST(engine_physics, contact_start_delay_deduplicates_pending_group_records);
 REGISTER_TEST(engine_physics, retiring_a_contact_during_a_report_ends_only_active_groups);
 REGISTER_TEST(engine_physics, editing_contact_groups_rebuilds_outputs_and_clears_the_old_listener);

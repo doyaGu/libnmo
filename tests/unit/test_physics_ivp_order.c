@@ -150,7 +150,8 @@ static bool run_balls(bool second_below, float out[2][16])
         const float at[3] = {-3.0f, 1.0f, 0.3f}, impulse[3] = {6.0f, 0.0f, 0.0f};
         push(p, handles[2], at, impulse);
         for (int frame = 0; frame < 90; frame++) {
-            simulate(p, f.engine, 1.0f / 60.0f);
+            advance_world(p, f.engine, 1.0f / 60.0f);
+            publish_poses(p, f.engine);
         }
         ok = nmo_engine_entity_world_matrix(f.engine, resting, out[0]) &&
              nmo_engine_entity_world_matrix(f.engine, rolling, out[1]);
@@ -353,8 +354,8 @@ static bool observe_core_pose(void *data, void *handle, nmo_engine_physics_core_
 static void step_impulse_probe(void *data, nmo_engine_t *engine, float seconds)
 {
     impulse_probe_t *probe = data;
-    if (probe->suppress_publication) ivp_environment_simulate_dtime(probe->adapter.env, seconds);
-    else simulate(data, engine, seconds);
+    advance_world(data, engine, seconds);
+    if (!probe->suppress_publication) publish_poses(data, engine);
 }
 
 static impulse_probe_t *install_world_impulse_probe(nmo_engine_t *engine, bool wide, bool with_pose)

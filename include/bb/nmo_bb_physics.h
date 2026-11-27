@@ -185,6 +185,10 @@ typedef struct nmo_engine_physics_provider_extensions {
     /* Apply the complete impulse in the simulation's own arithmetic, after
      * wake_up. This takes precedence over the point-query and push hooks. */
     void (*apply_impulse)(void *user_data, void *object, const nmo_engine_physics_impulse_t *impulse);
+    /* Optional separate pose publication. With this hook, simulate advances
+     * the world and reports events. After contacts are processed, this hook
+     * writes the simulated poses to the scene. */
+    void (*publish_poses)(void *user_data, nmo_engine_t *engine);
 } nmo_engine_physics_provider_extensions_t;
 
 /** Optional paired hooks for providers that can close a world without reopening it.

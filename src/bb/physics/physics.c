@@ -272,6 +272,11 @@ nmo_status_t nmo_engine_replace_physics_provider_ex(
         if (extensions->struct_size >= with_apply_impulse) {
             next_extensions.apply_impulse = extensions->apply_impulse;
         }
+        const size_t with_publication = offsetof(nmo_engine_physics_provider_extensions_t, publish_poses) +
+                                        sizeof(extensions->publish_poses);
+        if (extensions->struct_size >= with_publication) {
+            next_extensions.publish_poses = extensions->publish_poses;
+        }
     }
     nmo_engine_physics_world_lifecycle_t hooks = {0};
     if (provider != NULL && lifecycle != NULL && lifecycle->open_world != NULL &&
@@ -1535,14 +1540,18 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     retry_physics_calls(engine, physics);
     if (finish_physics_mutations(engine, physics)) return;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
+    const eng_host_world_write_observer_t previous = engine->host_world_write_observer;
+    eng_host_world_write_observer_t observer = previous;
+    const bool separate_publication = provider != NULL && provider->simulate != NULL &&
+                                      physics->extensions.publish_poses != NULL;
     if (provider != NULL && provider->simulate != NULL) {
-        const eng_host_world_write_observer_t previous = engine->host_world_write_observer;
         if ((provider->push != NULL || physics->extensions.push_world_f64 != NULL) &&
             physics->extensions.push_core == NULL && physics->extensions.apply_impulse == NULL) {
-            engine->host_world_write_observer = (eng_host_world_write_observer_t){
+            observer = (eng_host_world_write_observer_t){
                 .write = remember_simulated_pose, .user = engine,
             };
         }
+        if (!separate_publication) engine->host_world_write_observer = observer;
         physics->simulating = true;
         provider->simulate(provider->user_data, engine, physics->physics_delta);
         physics->simulating = false;
@@ -1551,6 +1560,14 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     }
     physics->time += physics->physics_delta;
     contacts_process(engine);
+    if (separate_publication && !finish_physics_mutations(engine, physics)) {
+        engine->host_world_write_observer = observer;
+        physics->simulating = true;
+        physics->extensions.publish_poses(provider->user_data, engine);
+        physics->simulating = false;
+        engine->host_world_write_observer = previous;
+        (void)finish_physics_mutations(engine, physics);
+    }
 }
 
 /* ============================================================================

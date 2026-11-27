@@ -981,14 +981,20 @@ static void delete_surfaces(void *user_data)
     p->shape_count = 0;
 }
 
-/* simulate_dtime, then publish in reverse revival order. */
-static void simulate(void *user_data, nmo_engine_t *engine, float seconds)
+static void advance_world(void *user_data, nmo_engine_t *engine, float seconds)
+{
+    (void)engine;
+    nmo_physics_ivp_t *p = user_data;
+    if (p->env != NULL) ivp_environment_simulate_dtime(p->env, seconds);
+}
+
+/* The manager processes contact delays before publishing in reverse revival order. */
+static void publish_poses(void *user_data, nmo_engine_t *engine)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     if (p->env == NULL) {
         return;
     }
-    ivp_environment_simulate_dtime(p->env, seconds);
     for (ivp_body_t *body = p->last_awake; body != NULL; body = body->previous_awake) {
         ivp_object_t *object = body->object;
         if (object == NULL || ivp_object_is_unmoveable(object) || ivp_object_is_frozen(object)) {
@@ -1031,7 +1037,7 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .push = push,
         .wake_up = wake_up,
         .set_gravity = set_gravity,
-        .simulate = simulate,
+        .simulate = advance_world,
         .listen = listen_object,
         .time = now,
         .delete_surfaces = delete_surfaces,
@@ -1042,6 +1048,7 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .struct_size = sizeof(extensions), .push_core = push_core,
         .read_core_pose = read_core_pose,
         .apply_impulse = sizeof(ivp_real_t) == sizeof(double) ? apply_impulse : NULL,
+        .publish_poses = publish_poses,
     };
     nmo_status_t status = nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions);
     if (status != NMO_OK) {
