@@ -231,6 +231,52 @@ static void player_active_uses_interface_mode(CKContext *c)
                 "only the outlet for the current context mode is activated");
     }
 }
+
+static void player_command_queue(CKContext *c)
+{
+    auto *manager = new InterfaceManager(c);
+    for (int i = 0; i < 33; ++i) {
+        require(manager->PostPlayerCommand(TT_PLAYER_COMMAND_LIMIT_FPS, i) == (i < 31),
+                "queue retains 31 oldest entries");
+    }
+    manager->OnCKReset();
+    TTPlayerCommand command;
+    for (int i = 0; i < 31; ++i) {
+        require(manager->PollPlayerCommand(command) && command.param0 == i, "FIFO across reset");
+    }
+    require(!manager->PollPlayerCommand(command), "queue drained");
+    require(!manager->SendPlayerCommand(TT_PLAYER_COMMAND_SCREEN_MODE_CHANGE, 2, 0),
+            "synchronous command requires a handler");
+}
+
+static void nemo_array_limits(CKContext *c)
+{
+    auto *manager = new InterfaceManager(c);
+    auto *array = static_cast<CKDataArray *>(c->CreateObject(CKCID_DATAARRAY, const_cast<char *>("State")));
+    require(array != nullptr, "array");
+    array->InsertColumn(-1, CKARRAYTYPE_STRING, const_cast<char *>("Value"));
+    array->AddRow();
+    const std::string long_text(559, 'a');
+    array->SetElementStringValue(0, 0, const_cast<char *>(long_text.c_str()));
+    std::string cmo(130, 'x');
+    auto *cache = manager->GetNemoArrayList();
+    cache->Add(cmo.c_str(), array);
+    cmo[124] = 'y';
+    auto *saved = cache->Search(cmo.c_str(), array);
+    require(saved != nullptr, "cache key stores only the first 124 bytes");
+    char text[600];
+    saved->Read(array);
+    require(array->GetElementStringValue(0, 0, text, sizeof(text)) == 512, "install width");
+    saved->Write(array);
+    saved->Read(array);
+    require(array->GetElementStringValue(0, 0, text, sizeof(text)) == 128, "write width");
+    array->SetElementStringValue(0, 0, const_cast<char *>(""));
+    saved->Write(array);
+    array->SetElementStringValue(0, 0, const_cast<char *>("retained"));
+    saved->Read(array);
+    array->GetElementStringValue(0, 0, text, sizeof(text));
+    require(std::strcmp(text, "retained") == 0, "empty cache string preserves the cell");
+}
 static void task_switch_bool(CKContext *c) {
     auto *m = new InterfaceManager(c);
     CGameInfo info; m->SetGameInfo(&info);
@@ -277,6 +323,7 @@ int main() {
         {"load_cmo_reads_before_game_info_and_truncates", load_cmo_reads_before_game_info_and_truncates},
         {"array_blocks_consume_input_on_hit_and_miss", array_blocks_consume_input_on_hit_and_miss},
         {"player_active_uses_interface_mode", player_active_uses_interface_mode},
+        {"player_command_queue", player_command_queue}, {"nemo_array_limits", nemo_array_limits},
     };
     for (auto &test : cases) {
         CKContext *c = nullptr;
