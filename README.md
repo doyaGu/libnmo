@@ -543,8 +543,16 @@ data, and shell completions. Consumers can use either CMake or pkg-config:
 ```cmake
 find_package(libnmo CONFIG REQUIRED)
 target_link_libraries(app PRIVATE nmo::nmo)                  # core only
-target_link_libraries(app PRIVATE nmo::edit nmo::nmo)                # edit plans and script edits
 target_link_libraries(app PRIVATE nmo::lua nmo::project nmo::nmo)   # Lua and project; both bring nmo::edit
+```
+
+Applications that use the document editing interface can request the `edit`
+component. The imported target brings in the core library. The CMake package
+sets `libnmo_DATA_DIR` to the installed building-block catalog directory.
+
+```cmake
+find_package(libnmo 0.3 CONFIG REQUIRED COMPONENTS edit)
+target_link_libraries(app PRIVATE nmo::edit)
 ```
 
 ```sh
