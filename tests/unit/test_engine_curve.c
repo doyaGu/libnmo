@@ -16,6 +16,8 @@ typedef struct test_point {
     float in_x, in_y, out_x, out_y;
 } test_point_t;
 
+#define POINT_NOT_SAVED 0x80000000u
+
 /*
  * The progression curve of the Bezier Progression sample: the middle points
  * keep their own tangents, the end points take t,c,b ones. The tangents
@@ -58,6 +60,10 @@ static bool save_curve(engine_fixture_t *f, nmo_object_id_t param, const test_po
     nmo_chunk_write_float(curve, 0.0f); /* fitting coefficient */
     for (uint32_t i = 0; i < count; i++) {
         const test_point_t *p = &points[i];
+        if (p->flags == POINT_NOT_SAVED) {
+            nmo_chunk_write_dword(curve, 0);
+            continue;
+        }
         bool tangents = !zero_tcb_tangents || (p->flags & POINT_USE_TANGENTS) != 0;
         const float values[11] = {p->x, p->y, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                   tangents ? p->in_x : 0.0f, tangents ? p->in_y : 0.0f,
@@ -231,9 +237,10 @@ TEST(engine_curve, curve_defaults_linear_segments_and_old_curves)
 {
     engine_fixture_t f;
     fixture_begin(&f);
-    nmo_object_id_t unsaved = 0, linear = 0, old = 0, done = 0;
+    nmo_object_id_t unsaved = 0, linear = 0, sparse = 0, old = 0, done = 0;
     ASSERT_TRUE(bezier_block(&f, 100.0f, 0.0f, 1.0f, &unsaved, &done) != 0);
     ASSERT_TRUE(bezier_block(&f, 100.0f, 0.0f, 1.0f, &linear, &done) != 0);
+    ASSERT_TRUE(bezier_block(&f, 100.0f, 0.0f, 1.0f, &sparse, &done) != 0);
     ASSERT_TRUE(bezier_block(&f, 100.0f, 0.0f, 1.0f, &old, &done) != 0);
     /* Out of order: the curve sorts its points by x */
     const test_point_t points[3] = {
@@ -242,6 +249,8 @@ TEST(engine_curve, curve_defaults_linear_segments_and_old_curves)
         {POINT_LINEAR, 0.25f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f},
     };
     ASSERT_TRUE(save_curve(&f, linear, points, 3, true));
+    const test_point_t sparse_points[] = {{.flags = POINT_NOT_SAVED}, points[0], points[1], points[2]};
+    ASSERT_TRUE(save_curve(&f, sparse, sparse_points, 4, true));
     ASSERT_TRUE(save_old_curve(&f, old, points, 3));
     fixture_commit(&f, NULL);
 
@@ -254,6 +263,7 @@ TEST(engine_curve, curve_defaults_linear_segments_and_old_curves)
     /* The old format reads the same curve */
     for (int i = 0; i <= 8; i++) {
         ASSERT_FLOAT_EQ(curve_y(&f, linear, i / 8.0f), curve_y(&f, old, i / 8.0f), 0.0001f);
+        ASSERT_FLOAT_EQ(curve_y(&f, linear, i / 8.0f), curve_y(&f, sparse, i / 8.0f), 0);
     }
     /* Bytes that hold no curve */
     const float not_a_curve[4] = {1.0f, 1.0f, 1.0f, 1.0f};

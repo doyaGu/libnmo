@@ -237,12 +237,12 @@ static curve_point_t *curve_read(nmo_chunk_t *chunk, uint32_t *count)
         points = curve_resize(points, count, saved > 0 ? (uint32_t)saved : 0u);
         uint32_t kept = 0;
         for (uint32_t i = 0; points != NULL && i < *count; i++) {
-            curve_point_t *point = &points[i];
-            point->flags = (uint32_t)read_int(chunk);
-            if ((point->flags & CURVE_POINT_SAVED) == 0) {
+            uint32_t flags = (uint32_t)read_int(chunk);
+            if ((flags & CURVE_POINT_SAVED) == 0) {
                 continue;
             }
-            point->flags &= ~CURVE_POINT_SAVED;
+            curve_point_t *point = &points[kept++];
+            point->flags = flags & ~CURVE_POINT_SAVED;
             point->x = read_float(chunk);
             point->y = read_float(chunk);
             point->tension = read_float(chunk);
@@ -254,7 +254,6 @@ static curve_point_t *curve_read(nmo_chunk_t *chunk, uint32_t *count)
             point->in_y = read_float(chunk);
             point->out_x = read_float(chunk);
             point->out_y = read_float(chunk);
-            kept++;
         }
         if (points != NULL) {
             points = curve_resize(points, count, kept);
