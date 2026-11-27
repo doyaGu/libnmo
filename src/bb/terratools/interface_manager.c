@@ -260,11 +260,6 @@ static int bb_read_registry(blk_t *b)
  * The game info (CGameInfo)
  * ============================================================================ */
 
-static char *text_copy(const char *text)
-{
-    return eng_text_copy(text != NULL ? text : "", text != NULL ? strlen(text) : 0);
-}
-
 /* sprintf into an exact-size string; NULL when out of memory */
 static char *format_text(const char *format, ...)
 {
@@ -281,15 +276,6 @@ static char *format_text(const char *format, ...)
     return text;
 }
 
-static void free_game_info(eng_game_info_t *info)
-{
-    if (info != NULL) {
-        free(info->game_name);
-        free(info->level_name);
-        free(info);
-    }
-}
-
 static void free_nemo_array(eng_nemo_array_t *nemo)
 {
     for (size_t i = 0; i < nemo->elements.count; i++) {
@@ -302,7 +288,7 @@ static void free_nemo_array(eng_nemo_array_t *nemo)
 void eng_free_tt_interface(nmo_engine_t *engine)
 {
     eng_tt_t *tt = eng_tt(engine);
-    free_game_info(tt->game_info);
+    free(tt->game_info);
     tt->game_info = NULL;
     for (size_t i = 0; i < tt->nemo_arrays.count; i++) {
         free_nemo_array(&tt->nemo_arrays.data[i]);
@@ -400,7 +386,10 @@ static int get_name(blk_t *b, int32_t number, bool level)
     eng_game_info_t *info = game_info(b, number);
     if (info != NULL) {
         const char *name = level ? info->level_name : info->game_name;
-        nmo_engine_block_set_output_text(b, 0, name != NULL ? name : "");
+        eng_param_t *output = block_output(b, 0);
+        if (output != NULL && output->size > 0 && output->size <= sizeof(info->game_name)) {
+            nmo_engine_block_set_output_value(b, 0, name, output->size);
+        }
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -409,11 +398,13 @@ static int get_name(blk_t *b, int32_t number, bool level)
 static int set_name(blk_t *b, int32_t number, bool level)
 {
     eng_game_info_t *info = game_info(b, number);
-    char *name = info != NULL ? text_copy(input_string(b, 0)) : NULL;
-    if (name != NULL) {
-        char **field = level ? &info->level_name : &info->game_name;
-        free(*field);
-        *field = name;
+    if (info != NULL) {
+        size_t size = 0;
+        const void *name = nmo_engine_block_input_data(b, 0, &size);
+        if (name != NULL) {
+            char *field = level ? info->level_name : info->game_name;
+            memcpy(field, name, size < sizeof(info->game_name) ? size : sizeof(info->game_name));
+        }
     }
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -437,7 +428,10 @@ static int bb_create_game_info(blk_t *b)
         if (info == NULL) {
             return NMO_ENGINE_BR_OK;
         }
-        if (path == NULL) path = "\"Software\\\\Virtools\\\\Settings\"";
+        if (path == NULL) {
+            path = b->engine->host.default_registry_path;
+            if (path[0] == '\0') path = "\"Software\\\\Virtools\\\\Settings\"";
+        }
         strncpy(info->reg_subkey, path, sizeof(info->reg_subkey) - 1);
         info->handle = ++tt->game_infos_made;
         tt->game_info = info;
@@ -469,7 +463,7 @@ static int bb_delete_game_info(blk_t *b)
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    free_game_info(tt->game_info);
+    free(tt->game_info);
     tt->game_info = NULL;
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;

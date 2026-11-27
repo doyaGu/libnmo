@@ -28,6 +28,7 @@ typedef struct eng_host {
     void *write_file_user_data;
     nmo_engine_file_system_t files; /* the TT file blocks'; zeroed for none */
     ENG_VEC(eng_registry_value_t) registry;    /* what the TT blocks read */
+    char default_registry_path[512];
     ENG_VEC(eng_registry_value_t) environment; /* environment variables */
     char *current_directory;
     ENG_VEC(char *) paths[ENG_PATH_CATEGORIES]; /* CKPathManager: bitmap, data and sound paths */

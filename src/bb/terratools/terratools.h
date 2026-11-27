@@ -95,7 +95,7 @@ typedef struct eng_motor_band {
 /* TT_InterfaceManager_RT's CGameInfo: one at most, made by TT Create new GameInfo */
 typedef struct eng_game_info {
     int32_t handle; /* its "Address of GameInfo (hex)": the engine numbers them from 1 */
-    char *game_name, *level_name;
+    char game_name[128], level_name[128];
     char reg_subkey[512]; /* the registry blocks' keys start with it */
     int32_t game_score, level_score, game_id, level_id, game_bonus, level_bonus, level_reached;
 } eng_game_info_t;

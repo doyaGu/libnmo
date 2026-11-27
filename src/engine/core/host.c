@@ -206,6 +206,14 @@ nmo_status_t nmo_engine_set_registry_value(nmo_engine_t *engine, const char *sec
     return eng_registry_set(engine, section, name, value, false);
 }
 
+void nmo_engine_set_default_registry_path(nmo_engine_t *engine, const char *path)
+{
+    if (engine != NULL) {
+        snprintf(engine->host.default_registry_path, sizeof(engine->host.default_registry_path),
+                 "%s", path != NULL ? path : "");
+    }
+}
+
 const char *eng_registry_value(nmo_engine_t *engine, const char *section, const char *name)
 {
     const eng_registry_value_t *entry =

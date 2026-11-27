@@ -2842,6 +2842,9 @@ TEST(engine_tt, game_info_blocks_keep_the_game_and_level_fields)
     fixture_commit(&f, NULL);
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    char name_storage[16] = {0};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, BLOCK_POUT(&f, get_name, 0),
+                                                name_storage, sizeof(name_storage)));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, done));
     /* Without a game info the getter posts TT_MSG_NO_GAMEINFO with its number and goes on */
@@ -2868,7 +2871,9 @@ TEST(engine_tt, game_info_blocks_keep_the_game_and_level_fields)
     ASSERT_EQ(7, level[2]);
     ASSERT_EQ(0, id);
     const void *name = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, BLOCK_POUT(&f, get_name, 0), &name, NULL, NULL));
+    size_t name_size = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_param_value(f.engine, BLOCK_POUT(&f, get_name, 0), &name, &name_size, NULL));
+    ASSERT_EQ(sizeof(name_storage), name_size);
     ASSERT_STR_EQ("Ballance", (const char *)name);
     /* Commands stay queued across frames until the host polls them. */
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
@@ -3012,6 +3017,33 @@ static void set_int_cell_value(engine_fixture_t *f, nmo_object_id_t array, int32
 {
     nmo_engine_cell_t cell = {.type = CKARRAYTYPE_INT, .value = (uint32_t)value};
     ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f->engine, array, 0, column, &cell));
+}
+
+TEST(engine_tt, game_info_uses_the_host_default_only_when_the_path_is_unconnected)
+{
+    for (int connected = 0; connected < 2; ++connected) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t create = fixture_block(&f, GUID_CREATE_GAME_INFO, "Create");
+        nmo_object_id_t path = BLOCK_PIN(&f, create, 0);
+        if (connected) {
+            input_text(&f, path, "");
+        } else {
+            ASSERT_EQ(NMO_OK, nmo_script_edit_disconnect_parameter(f.tx, path));
+        }
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, create, 0), 0);
+        fixture_commit(&f, NULL);
+        char host_path[620];
+        memset(host_path, 'p', sizeof(host_path) - 1);
+        host_path[sizeof(host_path) - 1] = '\0';
+        nmo_engine_set_default_registry_path(f.engine, host_path);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
+        const eng_game_info_t *info = eng_tt(f.engine)->game_info;
+        ASSERT_NOT_NULL(info);
+        ASSERT_EQ(connected ? 0u : 511u, strlen(info->reg_subkey));
+        fixture_end(&f);
+    }
 }
 
 TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames)
@@ -3244,6 +3276,7 @@ TEST(engine_tt, player_active_uses_the_current_interface_mode)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_tt, player_active_uses_the_current_interface_mode);
+REGISTER_TEST(engine_tt, game_info_uses_the_host_default_only_when_the_path_is_unconnected);
 REGISTER_TEST(engine_tt, player_commands_keep_the_oldest_thirty_one_until_polled);
 REGISTER_TEST(engine_tt, load_database_fills_the_array_of_its_name);
 REGISTER_TEST(engine_tt, database_load_clears_matched_tables_only_with_an_active_manager);

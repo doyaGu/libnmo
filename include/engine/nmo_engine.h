@@ -356,6 +356,8 @@ NMO_API nmo_status_t nmo_engine_set_registry_value(nmo_engine_t *engine,
                                                    const char *section,
                                                    const char *name,
                                                    const char *value);
+/** Set the default TT GameInfo registry path for an unconnected Registry Path input. */
+NMO_API void nmo_engine_set_default_registry_path(nmo_engine_t *engine, const char *path);
 
 /**
  * Set an environment variable the TT blocks read (TT GetEnvironmentVariable)
