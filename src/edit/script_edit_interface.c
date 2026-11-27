@@ -165,25 +165,33 @@ static nmo_behavior_state_t *script_edit_resolve_interface_behavior_state(
         CKPGUID_BEHAVIOR);
 }
 
+/* An endpoint the transaction is about to destroy no longer exists: saved, it would
+   name an object the file does not have. */
 static bool script_edit_interface_endpoint_exists(
-    nmo_session_t *session,
+    const nmo_script_edit_tx_t *tx,
     nmo_object_id_t object_id,
     bool interface_ids_are_runtime)
 {
-    return object_id == 0u ||
-           script_edit_find_interface_object(session,
-                                             object_id,
-                                             interface_ids_are_runtime,
-                                             SCRIPT_EDIT_INTERFACE_OBJECT_ANY) != NULL;
+    if (object_id == 0u) {
+        return true;
+    }
+    nmo_object_t *object = script_edit_find_interface_object(
+        tx->session,
+        object_id,
+        interface_ids_are_runtime,
+        SCRIPT_EDIT_INTERFACE_OBJECT_ANY);
+    return object != NULL &&
+           !script_edit_is_pending_destroy(tx, nmo_object_get_id(object));
 }
 
 static bool script_edit_interface_link_is_valid(
-    nmo_session_t *session,
+    const nmo_script_edit_tx_t *tx,
     const nmo_behavior_index_t *index,
     nmo_object_id_t owner_id,
     const nmo_interface_link_t *link,
     bool interface_ids_are_runtime)
 {
+    nmo_session_t *session = tx->session;
     nmo_object_id_t link_id = 0u;
     const nmo_port_owner_t *owner = NULL;
 
@@ -191,10 +199,10 @@ static bool script_edit_interface_link_is_valid(
         return false;
     }
     if (link->type == NMO_INTERFACE_LINK_PARAMETER) {
-        return script_edit_interface_endpoint_exists(session,
+        return script_edit_interface_endpoint_exists(tx,
                                                      link->start.id,
                                                      interface_ids_are_runtime) &&
-               script_edit_interface_endpoint_exists(session,
+               script_edit_interface_endpoint_exists(tx,
                                                      link->end.id,
                                                      interface_ids_are_runtime);
     }
@@ -211,10 +219,10 @@ static bool script_edit_interface_link_is_valid(
             session, owner_id, "sub_behavior_links", link_id)) {
         return false;
     }
-    return script_edit_interface_endpoint_exists(session,
+    return script_edit_interface_endpoint_exists(tx,
                                                  link->start.id,
                                                  interface_ids_are_runtime) &&
-           script_edit_interface_endpoint_exists(session,
+           script_edit_interface_endpoint_exists(tx,
                                                  link->end.id,
                                                  interface_ids_are_runtime) &&
            link_id != 0u;
@@ -341,12 +349,13 @@ static bool script_edit_interface_graph_io_is_owner_relative(
 }
 
 static bool script_edit_interface_body_is_valid(
-    nmo_session_t *session,
+    const nmo_script_edit_tx_t *tx,
     const nmo_behavior_index_t *index,
     nmo_object_id_t owner_id,
     const nmo_interface_body_t *body,
     bool interface_ids_are_runtime)
 {
+    nmo_session_t *session = tx->session;
     nmo_behavior_state_t *owner_state = NULL;
 
     if (!body || !body->has_body) {
@@ -358,7 +367,7 @@ static bool script_edit_interface_body_is_valid(
     }
 
     for (size_t i = 0; i < body->link_count; ++i) {
-        if (!script_edit_interface_link_is_valid(session,
+        if (!script_edit_interface_link_is_valid(tx,
                                                  index,
                                                  owner_id,
                                                  &body->links[i],
@@ -462,7 +471,7 @@ NMO_API nmo_status_t nmo_script_edit_validate_interface_refs(
                                script_behavior_id);
             return NMO_ERR_VALIDATION_FAILED;
         }
-        if (!script_edit_interface_body_is_valid(tx->session,
+        if (!script_edit_interface_body_is_valid(tx,
                                                  index,
                                                  sub_behavior_id,
                                                  &sub->body,
@@ -477,7 +486,7 @@ NMO_API nmo_status_t nmo_script_edit_validate_interface_refs(
         }
     }
 
-    if (!script_edit_interface_body_is_valid(tx->session, index,
+    if (!script_edit_interface_body_is_valid(tx, index,
                                              script_behavior_id,
                                              &behavior->interface_data->script.body,
                                              interface_ids_are_runtime)) {
@@ -763,12 +772,13 @@ static bool script_edit_rewrite_interface_data_to_runtime(
 }
 
 static bool script_edit_canonicalize_interface_body(
-    nmo_session_t *session,
+    const nmo_script_edit_tx_t *tx,
     const nmo_behavior_index_t *index,
     nmo_object_id_t owner_id,
     nmo_interface_body_t *body,
     bool interface_ids_are_runtime)
 {
+    nmo_session_t *session = tx->session;
     nmo_behavior_state_t *owner_state = NULL;
     size_t write_index = 0u;
     bool changed = false;
@@ -782,7 +792,7 @@ static bool script_edit_canonicalize_interface_body(
     }
 
     for (size_t read_index = 0; read_index < body->link_count; ++read_index) {
-        if (!script_edit_interface_link_is_valid(session,
+        if (!script_edit_interface_link_is_valid(tx,
                                                  index,
                                                  owner_id,
                                                  &body->links[read_index],
@@ -943,7 +953,7 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
         if (write_index != read_index) {
             idata->subs[write_index] = *sub;
         }
-        if (script_edit_canonicalize_interface_body(tx->session,
+        if (script_edit_canonicalize_interface_body(tx,
                                                     index,
                                                     sub->behavior_id,
                                                     &idata->subs[write_index].body,
@@ -953,7 +963,7 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
         ++write_index;
     }
     idata->sub_count = write_index;
-    if (script_edit_canonicalize_interface_body(tx->session,
+    if (script_edit_canonicalize_interface_body(tx,
                                                 index,
                                                 script_behavior_id,
                                                 &idata->script.body,
@@ -1025,5 +1035,152 @@ nmo_status_t nmo_script_edit_interface_changed(nmo_script_edit_tx_t *tx,
     }
     tx->report.interface_changes++;
     nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    return NMO_OK;
+}
+
+typedef struct script_edit_interface_ref_list {
+    nmo_script_edit_interface_ref_t *refs;
+    size_t capacity;
+    size_t count;
+} script_edit_interface_ref_list_t;
+
+static void script_edit_interface_ref_list_add(
+    script_edit_interface_ref_list_t *list,
+    const nmo_script_edit_interface_ref_t *ref)
+{
+    if (list->count < list->capacity) {
+        list->refs[list->count] = *ref;
+    }
+    list->count++;
+}
+
+/* True when an ID the interface stores names node_id or a behavior inside it. The ID
+   is resolved in the interface's own ID space first, as the interface writer does. */
+static bool script_edit_interface_id_is_in_node(
+    nmo_session_t *session,
+    nmo_object_id_t interface_id,
+    bool interface_ids_are_runtime,
+    nmo_object_id_t node_id)
+{
+    nmo_object_t *object = script_edit_find_interface_object(
+        session,
+        interface_id,
+        interface_ids_are_runtime,
+        SCRIPT_EDIT_INTERFACE_OBJECT_ANY);
+    return object != NULL &&
+           script_edit_behavior_is_graph_member(
+               session, node_id, nmo_object_get_id(object));
+}
+
+static void script_edit_collect_node_link_refs(
+    nmo_session_t *session,
+    nmo_object_id_t interface_owner_id,
+    const nmo_interface_body_t *body,
+    bool interface_ids_are_runtime,
+    nmo_object_id_t node_id,
+    script_edit_interface_ref_list_t *list)
+{
+    if (!body || !body->has_body) {
+        return;
+    }
+    for (size_t i = 0; i < body->link_count; ++i) {
+        const nmo_interface_link_t *link = &body->links[i];
+        if (!script_edit_interface_id_is_in_node(
+                session, link->start.id, interface_ids_are_runtime, node_id) &&
+            !script_edit_interface_id_is_in_node(
+                session, link->end.id, interface_ids_are_runtime, node_id)) {
+            continue;
+        }
+        script_edit_interface_ref_list_add(list, &(nmo_script_edit_interface_ref_t){
+            .kind = NMO_SCRIPT_EDIT_INTERFACE_REF_LINK,
+            .interface_owner_id = interface_owner_id,
+            .entry_id = link->link_id,
+            .from_id = link->start.id,
+            .to_id = link->end.id,
+        });
+    }
+}
+
+static void script_edit_collect_node_interface_refs(
+    nmo_session_t *session,
+    nmo_object_id_t interface_owner_id,
+    const nmo_behavior_state_t *owner,
+    nmo_object_id_t node_id,
+    script_edit_interface_ref_list_t *list)
+{
+    const nmo_interface_data_t *idata = owner->interface_data;
+    const bool ids_are_runtime = owner->interface_ids_are_runtime;
+
+    for (size_t i = 0; i < idata->sub_count; ++i) {
+        const nmo_interface_behavior_t *sub = &idata->subs[i];
+        if (script_edit_interface_id_is_in_node(
+                session, sub->behavior_id, ids_are_runtime, node_id)) {
+            /* The box goes, and the layout inside it with it. */
+            script_edit_interface_ref_list_add(list, &(nmo_script_edit_interface_ref_t){
+                .kind = NMO_SCRIPT_EDIT_INTERFACE_REF_BEHAVIOR,
+                .interface_owner_id = interface_owner_id,
+                .entry_id = sub->behavior_id,
+            });
+            continue;
+        }
+        script_edit_collect_node_link_refs(
+            session, interface_owner_id, &sub->body, ids_are_runtime, node_id, list);
+    }
+    script_edit_collect_node_link_refs(
+        session, interface_owner_id, &idata->script.body, ids_are_runtime, node_id, list);
+}
+
+NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
+    nmo_workspace_t *workspace,
+    nmo_object_id_t parent_behavior_id,
+    nmo_object_id_t node_id,
+    nmo_script_edit_interface_ref_t *out_refs,
+    size_t capacity,
+    size_t *out_count)
+{
+    script_edit_interface_ref_list_t list = {
+        .refs = out_refs,
+        .capacity = capacity,
+    };
+    nmo_session_t *session = NULL;
+    nmo_object_repository_t *repo = NULL;
+    nmo_object_id_t owner_id = parent_behavior_id;
+
+    if (out_count) {
+        *out_count = 0u;
+    }
+    if (!workspace || parent_behavior_id == 0u || node_id == 0u || !out_count ||
+        (capacity > 0u && !out_refs)) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    session = nmo_workspace_internal_session(workspace);
+    repo = session ? nmo_session_get_repository(session) : NULL;
+    if (!repo) {
+        return NMO_ERR_INVALID_STATE;
+    }
+    if (!script_edit_find_behavior_state(session, parent_behavior_id, NULL)) {
+        return NMO_ERR_NOT_FOUND;
+    }
+
+    /* A walk up the graph never needs more steps than there are objects, so a cycle in
+       a damaged graph cannot make it loop forever. */
+    for (size_t visited = 0u;
+         owner_id != 0u && visited < nmo_object_repository_get_count(repo);
+         ++visited) {
+        const nmo_behavior_state_t *owner =
+            script_edit_find_behavior_state(session, owner_id, NULL);
+        if (!owner) {
+            break;
+        }
+        if (owner->interface_data) {
+            script_edit_collect_node_interface_refs(
+                session, owner_id, owner, node_id, &list);
+        }
+        if (!script_edit_find_direct_parent_behavior(session, owner_id, &owner_id)) {
+            break;
+        }
+    }
+
+    *out_count = list.count;
     return NMO_OK;
 }

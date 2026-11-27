@@ -329,9 +329,18 @@ static int script_run_lua_interface_sub_at(lua_State *state)
         return 1;
     }
 
-    lua_pushinteger(
-        state,
-        (lua_Integer)state_data->interface_data->subs[(size_t)(lua_index - 1)].behavior_id);
+    /* An interface loaded from a file names behaviors by the file's IDs; the other
+       executor calls take runtime IDs. */
+    nmo_object_id_t sub_id =
+        state_data->interface_data->subs[(size_t)(lua_index - 1)].behavior_id;
+    if (!state_data->interface_ids_are_runtime) {
+        nmo_object_t *sub = nmo_object_repository_find_by_file_id(
+            nmo_tool_owner_repository(workspace), sub_id);
+        if (sub != NULL) {
+            sub_id = nmo_object_get_id(sub);
+        }
+    }
+    lua_pushinteger(state, (lua_Integer)sub_id);
     return 1;
 }
 
@@ -574,8 +583,14 @@ static int script_run_lua_remove_node(lua_State *state)
     }
 
     if (mode == NMO_SCRIPT_EDIT_INTERFACE_PRESERVE &&
-        script_workspace_interface_references_behavior(workspace, parent_id, node_id)) {
-        return luaL_error(state, "Failed to apply script interface policy");
+        script_check_node_removal_preserves_interface(
+            workspace, parent_id, node_id,
+            "interface mode \"canonicalize\" to drop them, or \"remove\" to drop the interface") !=
+            NMO_OK) {
+        return luaL_error(state, "%s",
+                          nmo_last_error_message() != NULL
+                              ? nmo_last_error_message()
+                              : "Cannot preserve the script interface");
     }
 
     status = script_run_ensure_pending_plan(args);

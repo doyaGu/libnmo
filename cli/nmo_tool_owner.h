@@ -82,10 +82,6 @@ bool nmo_tool_owner_chunk_entries(
 void nmo_tool_owner_summary_output_bind(
     nmo_summary_output_t *output,
     nmo_workspace_t *workspace);
-bool nmo_tool_owner_interface_references_behavior(
-    nmo_workspace_t *workspace,
-    nmo_object_id_t parent_behavior_id,
-    nmo_object_id_t behavior_id);
 nmo_save_options_t nmo_tool_owner_save_options_default(void);
 void nmo_tool_owner_save_options_enable_compressed(nmo_save_options_t *options);
 void nmo_tool_owner_save_options_enable_sequential_ids(nmo_save_options_t *options);

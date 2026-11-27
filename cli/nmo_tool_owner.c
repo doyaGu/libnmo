@@ -103,20 +103,6 @@ void nmo_tool_owner_summary_output_bind(
     }
 }
 
-bool nmo_tool_owner_interface_references_behavior(
-    nmo_workspace_t *workspace,
-    nmo_object_id_t parent_behavior_id,
-    nmo_object_id_t behavior_id)
-{
-    nmo_interface_view_t view = {0};
-    nmo_session_t *session = nmo_workspace_internal_session(workspace);
-    if (session == NULL || parent_behavior_id == 0u || behavior_id == 0u) {
-        return false;
-    }
-    return nmo_interface_view_find_behavior(
-        session, parent_behavior_id, behavior_id, &view) == NMO_OK;
-}
-
 nmo_save_options_t nmo_tool_owner_save_options_default(void) {
     return nmo_save_options_default();
 }

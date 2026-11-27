@@ -116,10 +116,14 @@ const char *script_interface_mode_string(
 bool parse_script_interface_mode(
     const char *text,
     nmo_script_edit_interface_mode_t *out_mode);
-bool script_workspace_interface_references_behavior(
+/* Fails with an error naming the interface entries that still point at node_id,
+   because removing the node would leave them pointing at nothing. fix_hint says
+   which interface modes avoid that. */
+nmo_status_t script_check_node_removal_preserves_interface(
     nmo_workspace_t *workspace,
     nmo_object_id_t parent_behavior_id,
-    nmo_object_id_t behavior_id);
+    nmo_object_id_t node_id,
+    const char *fix_hint);
 nmo_object_id_t script_interface_root_for_object_workspace(
     nmo_workspace_t *workspace,
     nmo_object_id_t object_id);
