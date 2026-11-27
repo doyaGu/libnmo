@@ -513,9 +513,14 @@ static void force_controller(const ivp_event_sim_t *event_sim, ivp_object_t *obj
     ivp_core_t *core = ivp_object_get_core(joint->body->object);
     ivp_transform_r_t m;
     ivp_core_calc_at_matrix(core, ivp_environment_get_time(event_sim->environment), &m);
-    ivp_vec3r_t position_ws;
-    ivp_transform_point(&position_ws, &m, &joint->position_cs);
-    ivp_core_async_push_ws(core, &position_ws, &joint->force_ws);
+    ivp_vec3r_t local;
+    ivp_transform_inv_dir(&local, &m, &joint->force_ws);
+    /* The authored lever arm is stored directly in core space. A world
+     * round trip can erase it before the torque is applied. */
+    const ivp_vec3f_t point_cs = ivp_vec3f_from_r(&joint->position_cs);
+    const ivp_vec3f_t force_cs = ivp_vec3f_from_r(&local);
+    const ivp_vec3f_t force_ws = ivp_vec3f_from_r(&joint->force_ws);
+    ivp_core_async_push_core(core, &point_cs, &force_cs, &force_ws);
 }
 
 static nmo_status_t create_constraint(void *user_data, const nmo_engine_physics_constraint_t *c,

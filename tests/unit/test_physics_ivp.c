@@ -792,6 +792,39 @@ TEST(physics_ivp, an_external_force_anchor_is_installed_against_the_simulated_co
     fixture_end(&f);
 }
 
+TEST(physics_ivp, a_self_referential_force_keeps_its_lever_arm_at_large_coordinates)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t body = box(&f, "Body", 0, 0x1p54f, 0, 0.5f, 0.5f, 0.5f);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t globals = fixture_block(&f, GUID_GLOBALS, "Zero gravity");
+    nmo_object_id_t force = fixture_block(&f, GUID_FORCE, "Force at core point");
+    ASSERT_TRUE(globals != 0 && force != 0 && physicalize(&f, body, false, "") != 0);
+    fixture_input_value(&f, BLOCK_PIN(&f, globals, 0), (float[3]){0, 0, 0}, 3u * sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, globals, 0), 0);
+    fixture_input_int(&f, fixture_target(&f, force), (int32_t)body);
+    fixture_input_value(&f, BLOCK_PIN(&f, force, 0), (float[3]){0, 1, 0}, 3u * sizeof(float));
+    fixture_input_int(&f, BLOCK_PIN(&f, force, 1), (int32_t)body);
+    fixture_input_value(&f, BLOCK_PIN(&f, force, 2), (float[3]){1, 0, 0}, 3u * sizeof(float));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, force, 0), 0);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 4; frame++) {
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    }
+    float world[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, body, world));
+    ASSERT_TRUE(world[12] > 0.1f);
+    ASSERT_TRUE(world[1] < -0.1f);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
 TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running)
 {
     engine_fixture_t f;
@@ -841,5 +874,6 @@ REGISTER_TEST(physics_ivp, recreating_a_body_does_not_restore_its_force);
 REGISTER_TEST(physics_ivp, a_self_referential_impulse_uses_the_simulated_core_pose);
 REGISTER_TEST(physics_ivp, a_two_point_impulse_uses_the_simulated_automatic_center);
 REGISTER_TEST(physics_ivp, an_external_force_anchor_is_installed_against_the_simulated_core_pose);
+REGISTER_TEST(physics_ivp, a_self_referential_force_keeps_its_lever_arm_at_large_coordinates);
 REGISTER_TEST(physics_ivp, detaching_a_replaced_adapter_keeps_the_new_world_running);
 TEST_MAIN_END()
