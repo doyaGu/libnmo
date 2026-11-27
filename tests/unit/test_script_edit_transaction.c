@@ -8,6 +8,7 @@
 #include "runtime/nmo_workspace.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
+#include "../../src/edit/script_edit_internal.h"
 #include "../../src/runtime/runtime_internal.h"
 #include "../../src/behavior/behavior_internal.h"
 #include "object/nmo_object_edit.h"
@@ -2035,7 +2036,99 @@ TEST(script_edit_transaction, add_node_keeps_native_quaternion_constructor_defau
     ASSERT_EQ(NMO_OK,nmo_script_edit_commit(tx)); nmo_session_destroy(session); nmo_context_release(ctx);
 }
 
+typedef struct report_test_heap {
+    nmo_allocator_t base;
+    bool reject;
+    size_t live;
+} report_test_heap_t;
+
+static void *report_test_allocate(void *user, size_t size, size_t alignment)
+{
+    report_test_heap_t *heap = user;
+    if (heap->reject) return NULL;
+    void *ptr = nmo_alloc(&heap->base, size, alignment);
+    if (ptr) ++heap->live;
+    return ptr;
+}
+
+static void report_test_free(void *user, void *ptr)
+{
+    report_test_heap_t *heap = user;
+    --heap->live;
+    nmo_free(&heap->base, ptr);
+}
+
+TEST(script_edit_transaction, report_lists_survive_failed_growth_and_retry_in_order)
+{
+    report_test_heap_t heap = {.base = nmo_allocator_default()};
+    nmo_allocator_t allocator = nmo_allocator_custom(report_test_allocate, report_test_free, &heap);
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.allocator = &allocator});
+    ASSERT_NOT_NULL(ctx);
+    nmo_session_t *session = nmo_session_create(ctx);
+    ASSERT_NOT_NULL(session);
+    nmo_script_edit_tx_t *tx = NULL;
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "report growth", &tx));
+    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    const nmo_script_edit_report_t *report = nmo_script_edit_report(tx);
+    size_t count = 0;
+    do {
+        nmo_object_id_t id = count == 0 ? 100 : (nmo_object_id_t)count;
+        ASSERT_EQ(NMO_OK, script_edit_note_created_id(tx, id));
+        ASSERT_EQ(NMO_OK, script_edit_note_changed_id(tx, id));
+        ASSERT_EQ(NMO_OK, script_edit_append_deferred_destroy(tx, id));
+        ASSERT_EQ(NMO_OK, script_edit_append_removed_io_ref(tx, id, NMO_PORT_IO_OUT, count));
+    } while (++count < tx->created_object_ids.capacity);
+
+    const nmo_object_id_t *created = report->created_object_ids;
+    const nmo_object_id_t *changed = report->changed_object_ids;
+    heap.reject = true;
+    ASSERT_EQ(NMO_OK, script_edit_note_changed_id(tx, 100));
+    ASSERT_EQ(NMO_OK, script_edit_append_deferred_destroy(tx, 100));
+    ASSERT_EQ(NMO_ERR_NOMEM, script_edit_note_created_id(tx, 100));
+    ASSERT_EQ(NMO_ERR_NOMEM, script_edit_note_changed_id(tx, 101));
+    ASSERT_EQ(NMO_ERR_NOMEM, script_edit_append_deferred_destroy(tx, 101));
+    ASSERT_EQ(NMO_ERR_NOMEM, script_edit_append_removed_io_ref(tx, 100, NMO_PORT_IO_OUT, 0));
+    heap.reject = false;
+
+    ASSERT_TRUE(created == report->created_object_ids && changed == report->changed_object_ids);
+    ASSERT_EQ(count, report->created_objects);
+    ASSERT_EQ(count, report->created_object_id_count);
+    ASSERT_EQ(count, report->changed_object_id_count);
+    ASSERT_EQ(1u, report->changed_objects); /* counts marks independently of IDs */
+    ASSERT_EQ(count, report->deleted_objects);
+    ASSERT_EQ(count, tx->deferred_destroy_ids.count);
+    ASSERT_EQ(count, tx->removed_io_refs.count);
+    ASSERT_FALSE(script_edit_is_pending_destroy(tx, 101));
+
+    ASSERT_EQ(NMO_OK, script_edit_note_created_id(tx, 100));
+    ASSERT_EQ(NMO_OK, script_edit_note_changed_id(tx, 101));
+    ASSERT_EQ(NMO_OK, script_edit_append_deferred_destroy(tx, 101));
+    ASSERT_EQ(NMO_OK, script_edit_append_removed_io_ref(tx, 100, NMO_PORT_IO_OUT, 0));
+    ASSERT_EQ(count + 1u, report->created_objects);
+    ASSERT_EQ(count + 1u, report->created_object_id_count);
+    ASSERT_EQ(count + 1u, report->changed_object_id_count);
+    ASSERT_EQ(1u, report->changed_objects);
+    ASSERT_EQ(count + 1u, report->deleted_objects);
+    ASSERT_EQ(count + 1u, tx->removed_io_refs.count);
+    ASSERT_EQ(count + 1u, tx->deferred_destroy_ids.count);
+    for (size_t i = 0; i <= count; ++i) {
+        nmo_object_id_t id = i == 0 ? 100 : (nmo_object_id_t)i;
+        ASSERT_EQ(i == count ? 100u : id, report->created_object_ids[i]);
+        ASSERT_EQ(i == count ? 101u : id, report->changed_object_ids[i]);
+        ASSERT_EQ(i == count ? 101u : id, *(nmo_object_id_t *)nmo_array_get(&tx->deferred_destroy_ids, i));
+        const script_edit_removed_io_ref_t *ref = nmo_array_get(&tx->removed_io_refs, i);
+        ASSERT_EQ(i == count ? 100u : id, ref->owner_behavior_id);
+        ASSERT_EQ(NMO_PORT_IO_OUT, ref->kind);
+        ASSERT_EQ(i == count ? 0u : i, ref->removed_index);
+    }
+    nmo_script_edit_rollback(tx);
+    nmo_session_destroy(session);
+    nmo_context_release(ctx);
+    ASSERT_EQ(0u, heap.live);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(script_edit_transaction, report_lists_survive_failed_growth_and_retry_in_order);
     REGISTER_TEST(script_edit_transaction, add_node_keeps_native_quaternion_constructor_defaults);
     REGISTER_TEST(script_edit_transaction, rename_node_renames_a_behavior_and_rolls_back);
     REGISTER_TEST(script_edit_transaction,

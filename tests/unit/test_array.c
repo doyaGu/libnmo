@@ -161,6 +161,28 @@ TEST(nmo_array, append_array_and_extend) {
     nmo_array_dispose(&array);
 }
 
+static void *record_rejected_size(void *user, size_t bytes, size_t alignment) {
+    (void)alignment;
+    *(size_t *)user = bytes;
+    return NULL;
+}
+
+TEST(nmo_array, growth_near_the_byte_limit_requests_only_representable_sizes) {
+    size_t requested = 0;
+    nmo_allocator_t allocator = {.alloc = record_rejected_size, .user_data = &requested};
+    nmo_array_t array;
+    const size_t width = sizeof(uint32_t), limit = SIZE_MAX / width;
+    ASSERT_EQ(NMO_OK, nmo_array_init(&array, width, 0, &allocator));
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_array_ensure_space(&array, limit + 1u));
+    ASSERT_EQ(0u, requested);
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_array_ensure_space(&array, limit));
+    ASSERT_EQ(limit * width, requested);
+    ASSERT_NULL(array.data);
+    ASSERT_EQ(0u, array.count);
+    ASSERT_EQ(0u, array.capacity);
+    nmo_array_dispose(&array);
+}
+
 TEST(nmo_array, reserve_and_ensure_space) {
     nmo_array_t array;
     nmo_array_init(&array, sizeof(uint32_t), 0, NULL);
@@ -367,6 +389,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(nmo_array, set_insert_remove_pop);
     REGISTER_TEST(nmo_array, append_array_and_extend);
     REGISTER_TEST(nmo_array, reserve_and_ensure_space);
+    REGISTER_TEST(nmo_array, growth_near_the_byte_limit_requests_only_representable_sizes);
     REGISTER_TEST(nmo_array, lifecycle_callbacks);
     REGISTER_TEST(nmo_array, removal_copies_output_before_dispose);
     REGISTER_TEST(nmo_array, set_data_and_clone);
