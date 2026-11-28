@@ -5,6 +5,7 @@
  */
 
 #include "nmo_run_host.h"
+#include "nmo_run_file_branch.h"
 
 #include "behavior/nmo_behavior_view.h"
 
@@ -37,14 +38,16 @@ uint32_t nmo_run_key_code(const char *name, size_t length)
 
 bool nmo_run_frame_number(const char **text, uint32_t *out)
 {
-    const char *start = *text;
-    char *end = NULL;
-    unsigned long value = strtoul(start, &end, 10);
-    if (end == start || value > UINT32_MAX) {
-        return false;
-    }
-    *out = (uint32_t)value;
-    *text = end;
+    const char *p = *text;
+    uint32_t value = 0;
+    if (*p < '0' || *p > '9') return false;
+    do {
+        uint32_t digit = (uint32_t)(*p++ - '0');
+        if (value > (UINT32_MAX - digit) / 10) return false;
+        value = value * 10 + digit;
+    } while (*p >= '0' && *p <= '9');
+    *out = value;
+    *text = p;
     return true;
 }
 
@@ -127,31 +130,9 @@ bool nmo_run_set_registry(nmo_engine_t *engine, const char *text)
     return true;
 }
 
-static char *run_join(const char *folder, const char *name, size_t name_length)
-{
-    size_t folder_length = folder != NULL ? strlen(folder) : 0u;
-    char *joined = (char *)malloc(folder_length + name_length + 2u);
-    if (joined == NULL) {
-        return NULL;
-    }
-    size_t n = 0;
-    if (folder_length > 0) {
-        memcpy(joined, folder, folder_length);
-        n = folder_length;
-        if (joined[n - 1] != '/') {
-            joined[n++] = '/';
-        }
-    }
-    for (size_t i = 0; i < name_length; i++) {
-        joined[n++] = name[i] == '\\' ? '/' : name[i];
-    }
-    joined[n] = '\0';
-    return joined;
-}
-
 static bool run_file_exists(const char *path)
 {
-    FILE *file = fopen(path, "rb");
+    FILE *file = nmo_platform_fopen(path, "rb");
     if (file == NULL) {
         return false;
     }
@@ -161,7 +142,22 @@ static bool run_file_exists(const char *path)
 
 static bool run_is_directory(const char *path)
 {
-    return path != NULL && nmo_platform_is_directory(path);
+    return path != NULL && nmo_platform_is_directory(*path ? path : ".");
+}
+
+/* The resolver returns real paths even for bytes written in a branch. */
+static char *run_visible(nmo_run_files_t *files, char *path, bool directory)
+{
+    if (path && files->branch) {
+        char *visible = nmo_run_visible_path(files->branch, path);
+        free(path);
+        path = visible;
+    }
+    if (path && !(directory ? run_is_directory(path) : run_file_exists(path))) {
+        free(path);
+        path = NULL;
+    }
+    return path;
 }
 
 /* ---- Names matched without case ----
@@ -250,7 +246,9 @@ static const run_listing_t *run_listing_of(nmo_run_files_t *files, const char *f
     }
     cache->items = grown;
     memcpy(listing.folder, folder, length + 1u);
-    (void)nmo_platform_list_directory(folder, run_listing_visit, &listing);
+    char *visible = nmo_run_visible_path(files->branch, folder);
+    if (visible) nmo_run_list_visible(files->branch, visible, run_listing_visit, &listing);
+    free(visible);
     cache->items[cache->count] = listing;
     return &cache->items[cache->count++];
 }
@@ -268,9 +266,10 @@ static int run_lower(int c)
 static char *run_match_case(nmo_run_files_t *files, const char *folder, const char *part,
                             size_t length, bool directory)
 {
-    char *path = run_join(folder, "", 0);
+    char *path = nmo_run_join(folder, "", 0);
     size_t path_length = path != NULL ? strlen(path) : 0u;
-    if (path_length > 1 && path[path_length - 1] == '/') {
+    if (path_length > 1 && path[path_length - 1] == '/' &&
+        !(nmo_platform_is_windows() && path_length == 3 && path[1] == ':')) {
         path[path_length - 1] = '\0'; /* listed as the folder itself */
     }
     for (size_t i = 0; path != NULL && i < length;) {
@@ -296,17 +295,13 @@ static char *run_match_case(nmo_run_files_t *files, const char *folder, const ch
                     match = name;
                 }
             }
-            char *next = match != NULL ? run_join(path, match, strlen(match)) : NULL;
+            char *next = match != NULL ? nmo_run_join(path, match, strlen(match)) : NULL;
             free(path);
             path = next;
         }
         i = end + 1;
     }
-    if (path != NULL && (directory ? !run_is_directory(path) : !run_file_exists(path))) {
-        free(path);
-        path = NULL;
-    }
-    return path;
+    return run_visible(files, path, directory);
 }
 
 /*
@@ -362,9 +357,8 @@ static const char *run_resolve_file(void *user_data, const char *name)
             if (whole == 1 && outside) {
                 continue;
             }
-            char *candidate = run_join(folders[f], part, strlen(part));
-            if (candidate == NULL || !run_file_exists(candidate)) {
-                free(candidate);
+            char *candidate = run_visible(files, nmo_run_join(folders[f], part, strlen(part)), false);
+            if (candidate == NULL) {
                 candidate = run_match_case(files, folders[f], part, strlen(part), false);
             }
             if (candidate != NULL) {
@@ -399,8 +393,13 @@ static nmo_status_t run_write_file(void *user_data, const char *name, const void
         return NMO_ERR_INVALID_ARGUMENT;
     }
     run_listings_clear(files);
-    char *path = run_join(files->write, base, strlen(base));
-    FILE *file = path != NULL ? fopen(path, "wb") : NULL;
+    char *path = nmo_run_join(files->write, base, strlen(base));
+    if (files->branch && path) {
+        nmo_status_t status = nmo_run_branch_write(files->branch, path, data, size);
+        free(path);
+        return status;
+    }
+    FILE *file = path != NULL ? nmo_platform_fopen(path, "wb") : NULL;
     if (file == NULL) {
         free(path);
         return NMO_ERR_CANT_OPEN_FILE;
@@ -481,7 +480,7 @@ static char *run_place(const char *folder, const char *name)
 {
     size_t length = 0;
     const char *part = run_place_part(name, &length);
-    return part != NULL ? run_join(folder, part, length) : NULL;
+    return part != NULL ? nmo_run_join(folder, part, length) : NULL;
 }
 
 /* The folder a name means (any case), in the first of the folders the resolver reads that has it */
@@ -492,11 +491,9 @@ static char *run_find_directory(nmo_run_files_t *files, const char *name)
         if (folders[f] == NULL) {
             continue;
         }
-        char *path = name[0] != '\0' ? run_place(folders[f], name) : run_join(folders[f], "", 0);
-        if (run_is_directory(path)) {
-            return path;
-        }
-        free(path);
+        char *path = name[0] != '\0' ? run_place(folders[f], name) : nmo_run_join(folders[f], "", 0);
+        path = run_visible(files, path, true);
+        if (path) return path;
         size_t length = 0;
         const char *part = name[0] != '\0' ? run_place_part(name, &length) : NULL;
         path = part != NULL ? run_match_case(files, folders[f], part, length, true) : NULL;
@@ -544,15 +541,19 @@ static bool run_fs_exists(void *user_data, const char *name)
 static bool run_fs_copy(void *user_data, const char *source, const char *destination, bool overwrite)
 {
     nmo_run_files_t *files = (nmo_run_files_t *)user_data;
-    run_listings_clear(files);
-    const char *found = run_resolve_file(files, source);
-    char *from_path = found != NULL ? run_join(NULL, found, strlen(found)) : NULL;
+    const char *from_path = run_resolve_file(files, source);
     char *to_path = files->write != NULL ? run_place(files->write, destination) : NULL;
+    if (files->branch) {
+        bool ok = from_path && to_path && nmo_run_branch_copy(files->branch, from_path, to_path, overwrite);
+        run_listings_clear(files);
+        free(to_path);
+        return ok;
+    }
     bool done = false;
-    if (from_path != NULL && to_path != NULL && strcmp(from_path, to_path) != 0 &&
+    if (from_path != NULL && to_path != NULL && !nmo_platform_same_file(from_path, to_path) &&
         (overwrite || !run_file_exists(to_path)) && !run_is_directory(to_path)) {
-        FILE *in = fopen(from_path, "rb");
-        FILE *out = in != NULL ? fopen(to_path, "wb") : NULL;
+        FILE *in = nmo_platform_fopen(from_path, "rb");
+        FILE *out = in != NULL ? nmo_platform_fopen(to_path, "wb") : NULL;
         done = out != NULL;
         char buffer[4096];
         size_t n;
@@ -568,8 +569,8 @@ static bool run_fs_copy(void *user_data, const char *source, const char *destina
             fclose(in);
         }
     }
-    free(from_path);
     free(to_path);
+    run_listings_clear(files);
     return done;
 }
 
@@ -578,7 +579,8 @@ static bool run_fs_remove_file(void *user_data, const char *name)
     nmo_run_files_t *files = (nmo_run_files_t *)user_data;
     run_listings_clear(files);
     char *path = files->write != NULL ? run_place(files->write, name) : NULL;
-    bool done = path != NULL && nmo_platform_remove(path) == 0;
+    bool done = path && (files->branch ? nmo_run_branch_remove(files->branch, path, false)
+                                       : nmo_platform_remove(path) == 0);
     free(path);
     return done;
 }
@@ -588,7 +590,8 @@ static bool run_fs_create_directory(void *user_data, const char *name)
     nmo_run_files_t *files = (nmo_run_files_t *)user_data;
     run_listings_clear(files);
     char *path = files->write != NULL ? run_place(files->write, name) : NULL;
-    bool done = path != NULL && nmo_platform_make_directory(path) == 0;
+    bool done = path && (files->branch ? nmo_run_branch_mkdir(files->branch, path)
+                                       : nmo_platform_make_directory(path) == 0);
     if (done) {
         run_remember(&files->directories, &files->directory_count, files, path);
     }
@@ -601,7 +604,8 @@ static bool run_fs_remove_directory(void *user_data, const char *name)
     nmo_run_files_t *files = (nmo_run_files_t *)user_data;
     run_listings_clear(files);
     char *path = files->write != NULL ? run_place(files->write, name) : NULL;
-    bool done = path != NULL && nmo_platform_remove_directory(path) == 0;
+    bool done = path && (files->branch ? nmo_run_branch_remove(files->branch, path, true)
+                                       : nmo_platform_remove_directory(path) == 0);
     free(path);
     return done;
 }
@@ -699,7 +703,7 @@ static bool run_fs_list(void *user_data, const char *pattern, void (*found)(void
         return false;
     }
     run_mask_listing_t listing = {mask, NULL, 0, true};
-    (void)nmo_platform_list_directory(folder, run_list_visit, &listing); /* a folder it cannot read lists nothing */
+    (void)nmo_run_list_visible(files->branch, folder, run_list_visit, &listing); /* a folder it cannot read lists nothing */
     free(folder);
     if (listing.count > 1) {
         qsort(listing.names, listing.count, sizeof(*listing.names), run_compare_names);
@@ -721,8 +725,9 @@ static char *run_make_temporary_folder(void)
 }
 
 /* What nmo_run_files_t holds, with the temporary folder and the files saved in it removed */
-void nmo_run_files_release(nmo_run_files_t *files)
+bool nmo_run_files_release(nmo_run_files_t *files)
 {
+    bool ok = nmo_run_file_branch_close(files->branch);
     for (size_t i = 0; i < files->written_count; i++) {
         (void)nmo_platform_remove(files->written[i]);
         free(files->written[i]);
@@ -742,17 +747,21 @@ void nmo_run_files_release(nmo_run_files_t *files)
     free(files->folder);
     free(files->found);
     memset(files, 0, sizeof(*files));
+    return ok;
 }
 
 /* The folder of `file`, "" for the current one. */
 static char *run_folder_of(const char *file)
 {
-    const char *slash = file != NULL ? strrchr(file, '/') : NULL;
-    size_t length = slash != NULL ? (size_t)(slash - file) : 0u;
-    char *folder = (char *)malloc(length + 1u);
-    if (folder != NULL) {
-        memcpy(folder, file, length);
-        folder[length] = '\0';
+    const char *end = file;
+    for (const char *p = file; p && *p; ++p) {
+        if (nmo_platform_is_separator(*p)) end = p + 1;
+    }
+    size_t length = file ? (size_t)(end - file) : 0;
+    char *folder = malloc(length + 1);
+    if (folder) {
+        if (length) memcpy(folder, file, length);
+        folder[length] = 0;
     }
     return folder;
 }
@@ -793,6 +802,24 @@ bool nmo_run_files_init(nmo_run_files_t *files, const char *file, const char *pa
     return true;
 }
 
+nmo_run_file_branch_t *nmo_run_files_exchange_branch(nmo_run_files_t *files, nmo_run_file_branch_t *next)
+{
+    nmo_run_file_branch_t *previous = files->branch;
+    run_listings_clear(files);
+    files->branch = next;
+    return previous;
+}
+
+bool nmo_run_files_fork(nmo_run_files_t *child, const nmo_run_files_t *parent)
+{
+    *child = (nmo_run_files_t){.path = parent->path, .write = parent->write};
+    child->folder = nmo_run_join(parent->folder, "", 0);
+    child->branch = nmo_run_file_branch_create(parent->branch);
+    if (child->folder && child->branch) return true;
+    nmo_run_files_release(child);
+    return false;
+}
+
 const char *nmo_run_files_resolve(nmo_run_files_t *files, const char *name)
 {
     return files != NULL && name != NULL ? run_resolve_file(files, name) : NULL;
@@ -801,8 +828,8 @@ const char *nmo_run_files_resolve(nmo_run_files_t *files, const char *name)
 nmo_status_t nmo_run_files_write(nmo_run_files_t *files, const char *name, const void *data,
                                  size_t size)
 {
-    return files != NULL && name != NULL ? run_write_file(files, name, data, size)
-                                         : NMO_ERR_INVALID_ARGUMENT;
+    if (!files || !name || (!data && size)) return NMO_ERR_INVALID_ARGUMENT;
+    return run_write_file(files, name, data, size);
 }
 
 void nmo_run_files_attach(nmo_run_files_t *files, nmo_engine_t *engine)

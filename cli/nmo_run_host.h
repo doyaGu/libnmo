@@ -22,6 +22,7 @@
  * with each of its parts matched without case, as Windows finds it.
  */
 typedef struct nmo_run_files {
+    struct nmo_run_file_branch *branch; /* private writes over the parent view */
     const char *write;
     const char *path;
     char *folder;
@@ -44,6 +45,9 @@ typedef struct nmo_run_files {
  */
 bool nmo_run_files_init(nmo_run_files_t *files, const char *file, const char *path,
                         const char *write, bool temporary);
+/* Fork the writable view. The parent stays quiescent and alive until child release. */
+bool nmo_run_files_fork(nmo_run_files_t *child, const nmo_run_files_t *parent);
+struct nmo_run_file_branch *nmo_run_files_exchange_branch(nmo_run_files_t *files, struct nmo_run_file_branch *next);
 /* Where `name` (a name the document loads) is found, as the engine's resolver finds it; NULL for nowhere */
 const char *nmo_run_files_resolve(nmo_run_files_t *files, const char *name);
 /* Save `size` bytes of `data` as the document's file `name`, as the engine's writer saves it */
@@ -52,7 +56,7 @@ nmo_status_t nmo_run_files_write(nmo_run_files_t *files, const char *name, const
 /* Give `engine` the files' resolver, writer and file system (the file blocks') */
 void nmo_run_files_attach(nmo_run_files_t *files, nmo_engine_t *engine);
 /* What `files` holds, with the temporary folder and the files saved in it removed */
-void nmo_run_files_release(nmo_run_files_t *files);
+bool nmo_run_files_release(nmo_run_files_t *files);
 
 /*
  * The registry values of "KEY\NAME=VALUE;...", set in `engine` when not

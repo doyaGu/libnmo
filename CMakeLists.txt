@@ -467,6 +467,9 @@ target_include_directories(nmo
 # Enable threads support
 find_package(Threads REQUIRED)
 target_link_libraries(nmo PUBLIC Threads::Threads)
+if(APPLE)
+    target_link_libraries(nmo PUBLIC "-framework CoreFoundation")
+endif()
 
 # Link against math library on Unix-like platforms for pow()/friends
 if(UNIX)
@@ -595,6 +598,9 @@ install(FILES
 # pkg-config: the prefix is derived from the .pc location, so an unpacked
 # release archive works wherever it is extracted.
 set(_nmo_pc_system_libs ${CMAKE_THREAD_LIBS_INIT})
+if(APPLE)
+    list(APPEND _nmo_pc_system_libs "-framework CoreFoundation")
+endif()
 if(UNIX)
     list(APPEND _nmo_pc_system_libs -lm)
 endif()

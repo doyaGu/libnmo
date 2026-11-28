@@ -5,7 +5,8 @@
 # and starts it. Elsewhere it opens a window (with NMO_VIEWER) or runs
 # headless.
 
-add_executable(nmo_player player.c "${PROJECT_SOURCE_DIR}/cli/nmo_run_host.c")
+add_executable(nmo_player player.c "${PROJECT_SOURCE_DIR}/cli/nmo_run_host.c"
+                          "${PROJECT_SOURCE_DIR}/cli/nmo_run_file_branch.c")
 target_include_directories(nmo_player PRIVATE "${PROJECT_SOURCE_DIR}/cli")
 target_link_libraries(nmo_player PRIVATE nmo_bb_virtools nmo_bb_physics nmo_bb_terratools
                       nmo_render_soft nmo_engine nmo)

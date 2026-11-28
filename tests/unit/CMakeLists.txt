@@ -209,7 +209,7 @@ add_test(NAME test_cli_record COMMAND test_cli_record)
 
 if(TARGET nmo_engine)
     # What a run's host gives the engine (shared by the CLI and the web player)
-    add_executable(test_run_host test_run_host.c ../../cli/nmo_run_host.c)
+    add_executable(test_run_host test_run_host.c ../../cli/nmo_run_host.c ../../cli/nmo_run_file_branch.c)
     target_link_libraries(test_run_host PRIVATE nmo_engine nmo test_framework)
     target_include_directories(test_run_host PRIVATE ../../cli)
     if(NMO_BUILD_SHARED)

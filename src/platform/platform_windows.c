@@ -538,6 +538,49 @@ bool nmo_platform_same_file(const char *a, const char *b)
 
 /* ---- Directories ---- */
 
+bool nmo_platform_directory_folds_case(const char *parent) {
+    wchar_t *wide = platform_wide(parent);
+    HANDLE dir = wide ? CreateFileW(wide, FILE_READ_ATTRIBUTES,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL)
+                      : INVALID_HANDLE_VALUE;
+    free(wide);
+    if (dir == INVALID_HANDLE_VALUE) return false;
+    /* FileCaseSensitiveInfo was added in Windows 10. Older systems and volumes
+     * without per-directory case settings use Win32's case-insensitive lookup. */
+    DWORD flags = 0;
+    BOOL known = GetFileInformationByHandleEx(dir, (FILE_INFO_BY_HANDLE_CLASS)23,
+                                               &flags, sizeof(flags));
+    CloseHandle(dir);
+    return !known || !(flags & 1u);
+}
+
+char *nmo_platform_private_leaf_path(const char *slot, const char *name)
+{
+    size_t length = strlen(name);
+    if (!length || strpbrk(name, "/\\:<>\"|?*") || name[length - 1] == '.' || name[length - 1] == ' ')
+        return NULL;
+    for (const unsigned char *c = (const unsigned char *)name; *c; ++c)
+        if (*c < 32) return NULL;
+    /* A generated stem keeps DOS device names out of the backing path. File
+     * loaders can still select a decoder from the original extension. */
+    const char *extension = strrchr(name, '.');
+    return platform_format("%s/x%s", slot, extension && extension != name ? extension : "");
+}
+
+bool nmo_platform_private_leaf_matches(const char *path, const char *name,
+                                       const char *candidate, bool fold_case)
+{
+    (void)path;
+    if (!fold_case) return false;
+    wchar_t *a = platform_wide(name);
+    wchar_t *b = platform_wide(candidate);
+    bool equal = a && b && CompareStringOrdinal(a, -1, b, -1, TRUE) == CSTR_EQUAL;
+    platform_free(a);
+    platform_free(b);
+    return equal;
+}
+
 int nmo_platform_make_directory(const char *path)
 {
     wchar_t *wide = platform_wide(path);

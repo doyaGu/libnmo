@@ -30,6 +30,7 @@
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
+#include <CoreFoundation/CFString.h>
 #include <malloc/malloc.h>
 #ifdef NMO_HAS_CHECKPOINTS
 #include <mach/mach.h>
@@ -37,6 +38,15 @@
 #endif
 #endif
 
+#ifdef __linux__
+#include <linux/fs.h>
+#include <linux/magic.h>
+#include <sys/ioctl.h>
+#include <sys/vfs.h>
+#include <locale.h>
+#include <wchar.h>
+#include <wctype.h>
+#endif
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -452,6 +462,109 @@ bool nmo_platform_same_file(const char *a, const char *b)
 }
 
 /* ---- Directories ---- */
+
+/* The slot has one entry, so lookup also handles filesystem normalization and
+ * case aliases without conflating distinct hard links in the original folder. */
+static char *private_leaf(const char *prefix, size_t prefix_length, const char *name)
+{
+    if (!*name || strchr(name, '/') || !strcmp(name, ".") || !strcmp(name, "..")) return NULL;
+    size_t length = strlen(name);
+    if (prefix_length > SIZE_MAX - 2 || length > SIZE_MAX - prefix_length - 2) return NULL;
+    char *path = malloc(prefix_length + length + 2);
+    if (path) {
+        memcpy(path, prefix, prefix_length);
+        path[prefix_length] = '/';
+        memcpy(path + prefix_length + 1, name, length + 1);
+    }
+    return path;
+}
+
+bool nmo_platform_directory_folds_case(const char *parent) {
+#if defined(_PC_CASE_SENSITIVE)
+    return pathconf(parent, _PC_CASE_SENSITIVE) == 0;
+#elif defined(__linux__)
+    int fd = open(parent, O_RDONLY | O_DIRECTORY);
+    if (fd < 0) return false;
+    bool folded = false;
+#ifdef FS_CASEFOLD_FL
+    long attributes = 0;
+    folded = ioctl(fd, FS_IOC_GETFLAGS, &attributes) == 0 && (attributes & FS_CASEFOLD_FL);
+#endif
+    struct statfs volume;
+    if (!folded && fstatfs(fd, &volume) == 0) {
+        folded = volume.f_type == MSDOS_SUPER_MAGIC;
+#ifdef EXFAT_SUPER_MAGIC
+        folded = folded || volume.f_type == EXFAT_SUPER_MAGIC;
+#endif
+    }
+    close(fd);
+    return folded;
+#else
+    (void)parent;
+    return false;
+#endif
+}
+
+char *nmo_platform_private_leaf_path(const char *slot, const char *name)
+{
+    return private_leaf(slot, strlen(slot), name);
+}
+
+bool nmo_platform_private_leaf_matches(const char *path, const char *name,
+                                       const char *candidate, bool fold_case)
+{
+    const char *slash = strrchr(path, '/');
+    if (!slash) return false;
+    char *slot = strndup(path, (size_t)(slash - path));
+    if (!slot) return false;
+    bool native_case = nmo_platform_directory_folds_case(slot);
+    free(slot);
+    if (fold_case == native_case) {
+        char *alias = private_leaf(path, (size_t)(slash - path), candidate);
+        bool equal = alias && nmo_platform_same_file(path, alias);
+        free(alias);
+        return equal;
+    }
+#ifdef __APPLE__
+    /* TMPDIR can be on a differently formatted volume. Compare the logical
+     * names using the target's case rule and canonical Unicode equivalence. */
+    CFStringRef first = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+    CFStringRef second = CFStringCreateWithCString(NULL, candidate, kCFStringEncodingUTF8);
+    CFStringCompareFlags options = kCFCompareNonliteral;
+    if (fold_case) options |= kCFCompareCaseInsensitive;
+    bool equal = first && second && CFStringCompare(first, second, options) == kCFCompareEqualTo;
+    if (first) CFRelease(first);
+    if (second) CFRelease(second);
+    return equal;
+#elif defined(__linux__)
+    if (!fold_case) return false;
+    /* New casefold entries can live on a different volume than their storage.
+     * Use a thread-local UTF-8 locale without changing the process locale. */
+    locale_t locale = newlocale(LC_CTYPE_MASK, "C.UTF-8", 0);
+    if (!locale) return false;
+    locale_t previous = uselocale(locale);
+    mbstate_t left = {0}, right = {0};
+    bool equal = true;
+    while (*name && *candidate) {
+        wchar_t a, b;
+        size_t n = mbrtowc(&a, name, MB_CUR_MAX, &left);
+        size_t m = mbrtowc(&b, candidate, MB_CUR_MAX, &right);
+        if (n > MB_CUR_MAX || m > MB_CUR_MAX || towlower(a) != towlower(b)) {
+            equal = false;
+            break;
+        }
+        name += n;
+        candidate += m;
+    }
+    equal = equal && !*name && !*candidate;
+    uselocale(previous);
+    freelocale(locale);
+    return equal;
+#else
+    (void)name;
+    return false;
+#endif
+}
 
 int nmo_platform_make_directory(const char *path)
 {

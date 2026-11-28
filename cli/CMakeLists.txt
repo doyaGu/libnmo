@@ -9,6 +9,7 @@ add_library(nmo_cli_behavior_run INTERFACE)
 if(TARGET nmo_engine)
     target_sources(nmo_cli_behavior_run INTERFACE
         "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_host.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_file_branch.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_lua.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_uses.c"
