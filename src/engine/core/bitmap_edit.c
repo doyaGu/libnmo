@@ -200,5 +200,18 @@ bool nmo_engine_bitmap_copy_mipmap(nmo_engine_t *engine, nmo_object_id_t id, siz
 
 void nmo_engine_bitmap_mipmaps_changed(nmo_engine_t *engine, nmo_object_id_t id)
 {
+    nmo_engine_bitmap_invalidate(engine, id);
+}
+
+void nmo_engine_bitmap_set_transparency(nmo_engine_t *engine, nmo_object_id_t id, bool transparent)
+{
+    eng_texture_t *texture = engine != NULL ? eng_texture(engine, id) : NULL;
+    if (texture != NULL) {
+        texture->transparent = transparent;
+    }
+}
+
+void nmo_engine_bitmap_invalidate(nmo_engine_t *engine, nmo_object_id_t id)
+{
     if (engine != NULL) eng_texture_changed(engine, id);
 }

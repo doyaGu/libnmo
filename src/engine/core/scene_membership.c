@@ -658,3 +658,8 @@ void nmo_engine_scene_set_start_activity(nmo_engine_t *engine, nmo_object_id_t s
                           CK_SCENEOBJECT_START_LEAVE;
     if (flag != 0 && member != NULL) member->flags = (member->flags & ~mask) | flag;
 }
+
+void nmo_engine_scene_add_created_object(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    eng_add_to_level_scene(engine, id);
+}

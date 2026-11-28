@@ -829,3 +829,21 @@ nmo_status_t nmo_engine_step_elapsed(nmo_engine_t *engine, float elapsed_ms)
     if (!isfinite(delta_ms)) return NMO_ERR_INVALID_ARGUMENT;
     return step_frame(engine, elapsed_ms, delta_ms);
 }
+
+void nmo_engine_render_profile(nmo_engine_t *engine, bool enable)
+{
+    engine->profile.enabled = enable;
+}
+
+nmo_engine_behavior_statistics_t nmo_engine_behavior_statistics(const nmo_engine_t *engine)
+{
+    const eng_stats_t *stats = &engine->profile.last;
+    return (nmo_engine_behavior_statistics_t){
+        .frame_time = stats->frame_time,
+        .active_objects_executed = stats->active_objects_executed,
+        .behaviors_executed = stats->behaviors_executed,
+        .building_blocks_executed = stats->building_blocks_executed,
+        .links_parsed = stats->links_parsed,
+        .links_delayed = stats->links_delayed,
+    };
+}

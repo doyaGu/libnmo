@@ -35,6 +35,9 @@ NMO_API void nmo_engine_restore_initial_condition(nmo_engine_t *engine, nmo_obje
 NMO_API void nmo_engine_apply_descendant_initial_conditions(nmo_engine_t *engine, nmo_object_id_t root,
                                                             bool save);
 
+/** Include a newly created object in the level scene. */
+NMO_API void nmo_engine_scene_add_created_object(nmo_engine_t *engine, nmo_object_id_t id);
+
 #ifdef __cplusplus
 }
 #endif

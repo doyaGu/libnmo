@@ -270,3 +270,87 @@ bool nmo_engine_block_queue_view_tint(nmo_engine_block_t *block, nmo_engine_view
     *request = (view_tint_request_t){.node = block->node, .tint = tint};
     return true;
 }
+
+static void show_hierarchy(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
+{
+    eng_show(engine, id, show);
+    int32_t entity = eng_entity_index(engine, id);
+    if (entity >= 0) {
+        for (int32_t c = engine->entities.data[entity].first_child; c >= 0;
+             c = engine->entities.data[c].next_sibling) {
+            show_hierarchy(engine, engine->entities.data[c].id, show);
+        }
+        return;
+    }
+    if (eng_2d_entity(engine, id) == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < engine->render.entities_2d.count; i++) {
+        const eng_2d_t *child = &engine->render.entities_2d.data[i];
+        if (child->parent == id && !child->destroyed) {
+            show_hierarchy(engine, child->id, show);
+        }
+    }
+}
+
+void nmo_engine_object_show_hierarchy(nmo_engine_t *engine, nmo_object_id_t object, bool visible)
+{
+    show_hierarchy(engine, object, visible ? 1 : 0);
+}
+
+void nmo_engine_object_hide_hierarchy(nmo_engine_t *engine, nmo_object_id_t object)
+{
+    eng_show(engine, object, 2);
+}
+
+bool nmo_engine_entity2d_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *flags)
+{
+    const eng_2d_t *entity = eng_2d_entity(engine, id);
+    if (entity == NULL) {
+        return false;
+    }
+    if (flags != NULL) {
+        *flags = entity->flags;
+    }
+    return true;
+}
+
+void nmo_engine_entity2d_set_material(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t material)
+{
+    eng_2d_t *entity = eng_2d_entity(engine, id);
+    if (entity != NULL) {
+        entity->material = material;
+    }
+}
+
+void nmo_engine_entity2d_place(nmo_engine_t *engine, nmo_object_id_t id, float x, float y,
+                               bool homogeneous, nmo_object_id_t relative_to)
+{
+    eng_2d_set_position(engine, id, x, y, homogeneous, false, relative_to);
+}
+
+void nmo_engine_entity2d_resize(nmo_engine_t *engine, nmo_object_id_t id, float x, float y, bool homogeneous)
+{
+    eng_2d_set_size(engine, id, x, y, homogeneous, false);
+}
+
+void nmo_engine_entity2d_set_source_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect)
+{
+    eng_2d_t *entity = eng_2d_entity(engine, id);
+    if (entity != NULL) {
+        entity->source = rect;
+    }
+}
+
+void nmo_engine_entity2d_set_background(nmo_engine_t *engine, nmo_object_id_t id, bool background)
+{
+    eng_2d_set_background(engine, id, background);
+}
+
+void nmo_engine_entity2d_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flag, bool on)
+{
+    eng_2d_t *entity = eng_2d_entity(engine, id);
+    if (entity != NULL) {
+        entity->flags = on ? entity->flags | flag : entity->flags & ~flag;
+    }
+}

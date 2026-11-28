@@ -449,6 +449,31 @@ NMO_API int32_t nmo_engine_texture_user_mipmap_count(const nmo_engine_t *engine,
 NMO_API bool nmo_engine_texture_user_mipmap(nmo_engine_t *engine, nmo_object_id_t texture,
                                             int32_t level, nmo_engine_image_t *out);
 
+NMO_API void nmo_engine_sprite3d_set_mode(nmo_engine_t *engine, nmo_object_id_t id, uint32_t mode);
+NMO_API bool nmo_engine_sprite3d_exists(nmo_engine_t *engine, nmo_object_id_t id);
+NMO_API bool nmo_engine_entity_render_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *flags);
+NMO_API void nmo_engine_entity_set_render_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flags);
+NMO_API void nmo_engine_entity_set_render_priority(nmo_engine_t *engine, nmo_object_id_t id, int32_t priority);
+NMO_API void nmo_engine_render_set_options(nmo_engine_t *engine, uint32_t value);
+NMO_API void nmo_engine_render_set_shading(nmo_engine_t *engine, int32_t value);
+NMO_API void nmo_engine_render_enable_textures(nmo_engine_t *engine, bool value);
+NMO_API void nmo_engine_render_enable_wireframe(nmo_engine_t *engine, bool value);
+NMO_API void nmo_engine_render_clear_background(nmo_engine_t *engine, bool clear);
+NMO_API void nmo_engine_render_set_depth_only(nmo_engine_t *engine, const char *attribute_name);
+NMO_API void nmo_engine_material_assign_texture(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t texture);
+
+typedef struct nmo_engine_behavior_statistics {
+    float frame_time;
+    int32_t active_objects_executed;
+    int32_t behaviors_executed;
+    int32_t building_blocks_executed;
+    int32_t links_parsed;
+    int32_t links_delayed;
+} nmo_engine_behavior_statistics_t;
+
+NMO_API void nmo_engine_render_profile(nmo_engine_t *engine, bool enable);
+NMO_API nmo_engine_behavior_statistics_t nmo_engine_behavior_statistics(const nmo_engine_t *engine);
+
 #ifdef __cplusplus
 }
 #endif

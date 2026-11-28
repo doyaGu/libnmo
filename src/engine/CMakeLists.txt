@@ -82,6 +82,14 @@ set(NMO_ENGINE_SOURCES
     core/projection.c
     core/render.c
     core/render_overlay.c
+    core/render_effects/manager.c
+    core/render_effects/entities.c
+    core/render_effects/overlays.c
+    core/render_effects/geometry.c
+    core/render_effects/marks.c
+    core/render_effects/mesh_effects.c
+    core/render_effects/planes.c
+    core/render_effects/passes.c
     core/font.c
     core/run.c
     core/scene.c

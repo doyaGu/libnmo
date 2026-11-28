@@ -46,6 +46,11 @@ NMO_API bool nmo_engine_bitmap_copy_mipmap(nmo_engine_t *engine, nmo_object_id_t
 /** Notify render consumers after editing mipmap levels. */
 NMO_API void nmo_engine_bitmap_mipmaps_changed(nmo_engine_t *engine, nmo_object_id_t bitmap);
 
+/** Change the keying flag during a bitmap edit. Invalidate after the last change. */
+NMO_API void nmo_engine_bitmap_set_transparency(nmo_engine_t *engine, nmo_object_id_t id, bool transparent);
+/** Discard cached pixels so the next draw uses the current bitmap settings. */
+NMO_API void nmo_engine_bitmap_invalidate(nmo_engine_t *engine, nmo_object_id_t id);
+
 #ifdef __cplusplus
 }
 #endif

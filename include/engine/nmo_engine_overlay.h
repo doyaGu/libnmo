@@ -102,6 +102,17 @@ NMO_API nmo_status_t nmo_engine_view_tints_register(nmo_engine_t *engine);
  */
 NMO_API bool nmo_engine_block_queue_view_tint(nmo_engine_block_t *block, nmo_engine_view_tint_fn tint);
 
+NMO_API void nmo_engine_object_show_hierarchy(nmo_engine_t *engine, nmo_object_id_t object, bool visible);
+NMO_API void nmo_engine_object_hide_hierarchy(nmo_engine_t *engine, nmo_object_id_t object);
+NMO_API bool nmo_engine_entity2d_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *flags);
+NMO_API void nmo_engine_entity2d_set_material(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t material);
+NMO_API void nmo_engine_entity2d_place(nmo_engine_t *engine, nmo_object_id_t id, float x, float y,
+                               bool homogeneous, nmo_object_id_t relative_to);
+NMO_API void nmo_engine_entity2d_resize(nmo_engine_t *engine, nmo_object_id_t id, float x, float y, bool homogeneous);
+NMO_API void nmo_engine_entity2d_set_source_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect);
+NMO_API void nmo_engine_entity2d_set_background(nmo_engine_t *engine, nmo_object_id_t id, bool background);
+NMO_API void nmo_engine_entity2d_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flag, bool on);
+
 #ifdef __cplusplus
 }
 #endif

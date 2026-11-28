@@ -493,6 +493,12 @@ void nmo_engine_block_enable_input_parameter(nmo_engine_block_t *block, int pos,
     if (pin != NULL) pin->disabled = !enabled;
 }
 
+void nmo_engine_block_enable_output_parameter(nmo_engine_block_t *block, int pos, bool enabled)
+{
+    eng_param_t *param = block != NULL ? eng_block_pout(block, pos) : NULL;
+    if (param != NULL) param->disabled = !enabled;
+}
+
 /* Resolve the source and run its operation, as in GetRealSource followed by GetValue. */
 static eng_param_t *eng_block_read_source(nmo_engine_block_t *block, int pos)
 {

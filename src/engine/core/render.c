@@ -4664,3 +4664,119 @@ bool nmo_engine_mesh_face(const nmo_engine_t *engine, nmo_object_id_t mesh, int3
     }
     return true;
 }
+
+void nmo_engine_sprite3d_set_mode(nmo_engine_t *engine, nmo_object_id_t id, uint32_t mode)
+{
+    eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
+    if (sprite != NULL) {
+        sprite->mode = mode;
+    }
+}
+
+bool nmo_engine_sprite3d_exists(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return eng_sprite3d(engine, id) != NULL;
+}
+
+static uint32_t *moveable_flags(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    int32_t at = id != 0 ? eng_entity_index(engine, id) : -1;
+    return at >= 0 ? &engine->entities.data[at].moveable_flags : NULL;
+}
+
+bool nmo_engine_entity_render_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *flags)
+{
+    const uint32_t *value = moveable_flags(engine, id);
+    if (value == NULL) {
+        return false;
+    }
+    *flags = *value;
+    return true;
+}
+
+void nmo_engine_entity_set_render_flags(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flags)
+{
+    uint32_t *value = moveable_flags(engine, id);
+    if (value != NULL) {
+        *value = flags;
+    }
+}
+
+void nmo_engine_entity_set_render_priority(nmo_engine_t *engine, nmo_object_id_t id, int32_t priority)
+{
+    const int32_t index = eng_entity_index(engine, id);
+    if (index >= 0) {
+        engine->entities.data[index].render_priority = priority;
+    }
+}
+
+void nmo_engine_render_set_options(nmo_engine_t *engine, uint32_t value)
+{
+    eng_render_settings(engine)->render_options = value;
+}
+
+void nmo_engine_render_set_shading(nmo_engine_t *engine, int32_t value)
+{
+    eng_render_settings(engine)->shading = value;
+}
+
+void nmo_engine_render_enable_textures(nmo_engine_t *engine, bool value)
+{
+    eng_render_settings(engine)->use_textures = value;
+}
+
+void nmo_engine_render_enable_wireframe(nmo_engine_t *engine, bool value)
+{
+    eng_render_settings(engine)->wireframe_layer = value;
+}
+
+void nmo_engine_render_clear_background(nmo_engine_t *engine, bool clear)
+{
+    eng_render_t *render = eng_render_settings(engine);
+    if (clear) {
+        render->render_options |= CK_RENDER_CLEARBACK;
+    } else {
+        render->render_options &= ~(uint32_t)CK_RENDER_CLEARBACK;
+    }
+}
+
+void nmo_engine_render_set_depth_only(nmo_engine_t *engine, const char *attribute_name)
+{
+    const eng_attributes_t *attributes = &engine->attributes;
+
+    for (size_t t = 0; t < attributes->types.count; t++) {
+
+        const eng_attribute_type_t *type = &attributes->types.data[t];
+
+        if (!type->present || type->name == NULL || strcmp(type->name, attribute_name) != 0) {
+
+            continue;
+
+        }
+
+        for (size_t i = 0; i < attributes->values.count; i++) {
+
+            uint32_t *flags = attributes->values.data[i].type == (int32_t)t
+
+                                  ? moveable_flags(engine, attributes->values.data[i].object)
+
+                                  : NULL;
+
+            if (flags != NULL) {
+
+                *flags |= VX_MOVEABLE_ZBUFONLY | VX_MOVEABLE_RENDERFIRST;
+
+            }
+
+        }
+
+    }
+}
+
+void nmo_engine_material_assign_texture(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t texture)
+{
+    eng_material_t *material = eng_material(engine, id);
+    if (material != NULL) {
+        material->desc.texture = texture;
+    }
+}

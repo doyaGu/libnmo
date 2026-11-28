@@ -207,6 +207,8 @@ NMO_API nmo_status_t nmo_engine_block_set_input_parameter_type(nmo_engine_block_
 NMO_API bool nmo_engine_block_input_parameter_enabled(const nmo_engine_block_t *block, int pos);
 /** Enable or disable an input parameter without changing its connection. */
 NMO_API void nmo_engine_block_enable_input_parameter(nmo_engine_block_t *block, int pos, bool enabled);
+/** Set the enabled flag on an output parameter without changing its destinations. */
+NMO_API void nmo_engine_block_enable_output_parameter(nmo_engine_block_t *block, int pos, bool enabled);
 
 typedef struct nmo_engine_block_output_parameter {
     nmo_guid_t type;
