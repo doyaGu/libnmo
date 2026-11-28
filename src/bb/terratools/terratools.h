@@ -22,50 +22,6 @@ typedef struct eng_tt_time_interface {
     eng_tt_clock_t *(*clock)(void *state);
 } eng_tt_time_interface_t;
 
-/* A particle (Particle), in world space */
-typedef struct eng_particle {
-    float pos[3], dir[3];
-    float color[4], dcolor[4];
-    float size, dsize;
-    float angle, dangle;
-    float life;
-    int32_t frame;
-    float frame_time, dframe_time;
-    float dt;             /* the time it last moved by (m_DeltaTime) */
-    float bounce;         /* m_Bounce: how much a deflector sends it back */
-    float weight;         /* m_Weight: how much gravity and tunnels pull it */
-    float surface;        /* m_Surface: how much the winds and the atmosphere take it */
-} eng_particle_t;
-
-/* A particle's impact on a deflector: where, the deflector's normal there, which, and the
-   texture coordinates (a plane's and an object's) */
-typedef struct eng_impact {
-    float position[3], direction[3];
-    nmo_object_id_t object;
-    float uv[2];
-} eng_impact_t;
-
-/* A particle system's emitter (ParticleEmitter): its particles, and how they draw */
-typedef struct eng_emitter {
-    int32_t node;
-    nmo_object_id_t entity;
-    nmo_object_id_t texture;
-    int32_t render_mode;
-    int32_t source_blend, dest_blend;
-    int32_t frame_count;
-    uint32_t random;      /* the emitter's own rand() */
-    bool shown;           /* ShowParticles */
-    uint64_t updated;     /* the engine frame + 1 it last moved its particles in */
-    /* TimePointEmitter: where the entity was at its last emission, and the time since */
-    float trail_pos[3];
-    float trail_time;
-    bool trail_started;
-    ENG_VEC(eng_particle_t) particles;
-    /* The deflector impacts of its last update (ParticleImpact), and the next one to output */
-    ENG_VEC(struct eng_impact) impacts;
-    size_t current_impact;
-} eng_emitter_t;
-
 /* A band of TT_MotorSound's sounds, as a line of TT_LoadMotorSettings' file has it: the speeds
    it plays at and the pitch over them, and where its volume fades */
 typedef struct eng_motor_band {
@@ -102,7 +58,6 @@ typedef struct eng_tt {
     bool debug_mode; /* CTTDebugManager::m_DebugMode, which TT_DebugON sets */
     bool chrono_on;  /* TT_Chrono's chronoOn, one for every chronometer */
     eng_map_t video_textures; /* the textures TT_PreloadTextures put in video memory */
-    ENG_VEC(eng_emitter_t) emitters; /* ParticleManager's */
     /* TT_Toolbox_RT's motor settings, which every TT_MotorSound shares: the file's Volume, the
        last GlobalVolume a motor sound read, and each sound's band */
     float motor_volume, motor_global_volume;
@@ -124,13 +79,9 @@ eng_tt_t *eng_tt(const nmo_engine_t *engine);
 /* interface_manager.c: what the interface manager keeps goes */
 void eng_free_tt_interface(nmo_engine_t *engine);
 
-/* particles.c */
-void eng_free_emitters(nmo_engine_t *engine);
-
 /* Each file registers the blocks of one TT DLL */
 nmo_status_t eng_register_tt_database(nmo_engine_t *engine);
 nmo_status_t eng_register_tt_interface_manager(nmo_engine_t *engine);
 nmo_status_t eng_register_tt_toolbox(nmo_engine_t *engine);
-nmo_status_t eng_register_tt_particles(nmo_engine_t *engine);
 
 #endif /* NMO_BB_TERRATOOLS_INTERNAL_H */

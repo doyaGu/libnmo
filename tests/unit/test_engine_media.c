@@ -2,7 +2,7 @@
 #include "engine/nmo_engine_midi.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/engine_transform.h"
-#include "../../src/bb/terratools/terratools.h"
+#include "../../src/engine/core/particles/particles_internal.h"
 
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -301,10 +301,10 @@ TEST(engine_media, gravity_and_global_wind_push_the_particles)
 
     /* emitted still, then pushed before it moves: down by gravity * weight * 25 ms, along the
        field's Z by wind * surface * 25 ms, and moved by that for 25 ms */
-    const eng_tt_t *tt = eng_tt(f.engine);
-    ASSERT_EQ(1u, (uint32_t)tt->emitters.count);
-    ASSERT_TRUE(tt->emitters.data[0].particles.count >= 1);
-    const eng_particle_t *p = &tt->emitters.data[0].particles.data[0];
+    const eng_particles_t *particles = eng_particles_state(f.engine);
+    ASSERT_EQ(1u, (uint32_t)particles->emitters.count);
+    ASSERT_TRUE(particles->emitters.data[0].particles.count >= 1);
+    const eng_particle_t *p = &particles->emitters.data[0].particles.data[0];
     ASSERT_FLOAT_EQ(0.0f, p->dir[0], 1e-7f);
     ASSERT_FLOAT_EQ(-0.025f, p->dir[1], 1e-6f);
     ASSERT_FLOAT_EQ(0.05f, p->dir[2], 1e-6f);
@@ -341,10 +341,10 @@ TEST(engine_media, a_mutation_box_brings_size_and_color_to_its_own)
 
     /* inside the box: size 1 a quarter of the way to 2, blue half way to red, their own
        evolutions stopped */
-    const eng_tt_t *tt = eng_tt(f.engine);
-    ASSERT_EQ(1u, (uint32_t)tt->emitters.count);
-    ASSERT_TRUE(tt->emitters.data[0].particles.count >= 1);
-    const eng_particle_t *p = &tt->emitters.data[0].particles.data[0];
+    const eng_particles_t *particles = eng_particles_state(f.engine);
+    ASSERT_EQ(1u, (uint32_t)particles->emitters.count);
+    ASSERT_TRUE(particles->emitters.data[0].particles.count >= 1);
+    const eng_particle_t *p = &particles->emitters.data[0].particles.data[0];
     ASSERT_FLOAT_EQ(1.25f, p->size, 1e-5f);
     ASSERT_FLOAT_EQ(0.0f, p->dsize, 0.0f);
     ASSERT_FLOAT_EQ(0.5f, p->color[0], 1e-5f);
@@ -412,7 +412,7 @@ TEST(engine_media, an_infinite_plane_deflector_sends_the_particles_back)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
 
     /* 1.25 down from 0.5 crosses the plane at the origin: sent back up as far, as fast */
-    const eng_emitter_t *e = &eng_tt(f.engine)->emitters.data[0];
+    const eng_emitter_t *e = &eng_particles_state(f.engine)->emitters.data[0];
     ASSERT_EQ(1u, (uint32_t)e->particles.count);
     const eng_particle_t *p = &e->particles.data[0];
     ASSERT_FLOAT_EQ(1.25f, p->pos[1], 1e-5f);
@@ -444,7 +444,7 @@ TEST(engine_media, a_sphere_deflector_kills_the_particles_that_hit_it)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
 
     /* from z -2 to -0.75: through the unit sphere's surface at -1, so it dies */
-    ASSERT_EQ(0u, (uint32_t)eng_tt(f.engine)->emitters.data[0].particles.count);
+    ASSERT_EQ(0u, (uint32_t)eng_particles_state(f.engine)->emitters.data[0].particles.count);
     fixture_end(&f);
 }
 
@@ -489,8 +489,8 @@ TEST(engine_media, particles_draw_where_their_render_last_emitter_sorts)
         eng_show(f.engine, owners[i], 1);
     }
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
-    ASSERT_EQ(2u, (uint32_t)eng_tt(f.engine)->emitters.count);
-    ASSERT_EQ(nearer, eng_tt(f.engine)->emitters.data[0].entity);
+    ASSERT_EQ(2u, (uint32_t)eng_particles_state(f.engine)->emitters.count);
+    ASSERT_EQ(nearer, eng_particles_state(f.engine)->emitters.data[0].entity);
 
     /* each emitter's particles draw as its entity renders: among the transparent objects back to
        front, the far one's first (one pass over the emitters would draw the near one's first) */
@@ -548,7 +548,7 @@ TEST(engine_media, line_cubic_disc_and_cylinder_emitters_place_their_particles)
         fixture_commit(&f, NULL);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
-        const eng_emitter_t *e = &eng_tt(f.engine)->emitters.data[0];
+        const eng_emitter_t *e = &eng_particles_state(f.engine)->emitters.data[0];
         ASSERT_EQ(20u, (uint32_t)e->particles.count);
         for (size_t i = 0; i < e->particles.count; i++) {
             const eng_particle_t *p = &e->particles.data[i];

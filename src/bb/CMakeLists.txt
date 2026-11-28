@@ -103,7 +103,8 @@ set(NMO_BB_TERRATOOLS_SOURCES
     terratools/gravity/speedometer.c
     terratools/gravity/texture_sine.c
     terratools/interface_manager.c
-    terratools/particles.c
+    terratools/particles/particles.c
+    terratools/particles/system.c
     terratools/toolbox.c
 )
 

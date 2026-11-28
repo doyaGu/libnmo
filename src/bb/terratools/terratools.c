@@ -5,6 +5,7 @@
 
 #include "terratools.h"
 #include "gravity/gravity.h"
+#include "particles/particles.h"
 
 #include <stdlib.h>
 
@@ -12,12 +13,10 @@ static void tt_manager_destroy(nmo_engine_t *engine, void *state)
 {
     eng_tt_t *tt = (eng_tt_t *)state;
     eng_free_tt_interface(engine);
-    eng_free_emitters(engine);
     eng_map_release(&tt->video_textures);
 }
 
-/* The Terratools interface and debug managers, and what TT Sky, TT Simple Shadow,
-   TT_PreloadTextures and the particle systems keep */
+/* The Terratools interface and debug managers, and state shared by the toolbox */
 static const eng_manager_desc_t tt_manager = {
     .name = "TT Managers",
     .state_size = sizeof(eng_tt_t),
@@ -55,7 +54,7 @@ static nmo_status_t (*const terratools_sets[])(nmo_engine_t *engine) = {
     eng_register_tt_interface_manager,
     eng_register_tt_toolbox,
     bb_tt_register_gravity,
-    eng_register_tt_particles,
+    bb_tt_register_particles,
 };
 
 nmo_status_t nmo_bb_terratools_register(nmo_engine_t *engine)
