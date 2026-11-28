@@ -139,6 +139,26 @@ if(pack_violations)
         "Keep the engine free of packs; share what packs need through the engine (src/engine).\n")
 endif()
 
+# Migrated pack modules use the narrow engine/block interface.  Keep closed
+# seams closed while the remaining packs are converted incrementally.
+set(controller_source "${SOURCE_DIR}/src/bb/virtools/controllers.c")
+file(STRINGS "${controller_source}" controller_boundary_violations
+    REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|b->(engine|node)|engine_internal|bb_sdk[.]h|virtools[.]h")
+if(controller_boundary_violations)
+    message(FATAL_ERROR
+        "Engine/BB boundary regression in src/bb/virtools/controllers.c:\n"
+        "${controller_boundary_violations}\n"
+        "Use the public nmo_engine_* block API instead of engine representation details.\n")
+endif()
+
+file(STRINGS "${SOURCE_DIR}/src/bb/block_util.h" block_util_violations
+    REGEX "[.][.]/engine/|engine_internal|engine_block_util")
+if(block_util_violations)
+    message(FATAL_ERROR
+        "Private engine dependency in src/bb/block_util.h:\n"
+        "${block_util_violations}\n")
+endif()
+
 # The CLI and optional IVP adapter consume the engine and block packs through
 # their supported interfaces. Check relative paths of any depth.
 file(GLOB_RECURSE consumers "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
