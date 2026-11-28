@@ -362,7 +362,7 @@ TEST(engine_character_controller, loaded_and_copied_controllers_rebind_messages_
             ids[1] = nmo_engine_object_named(host.engine,"Root",NMO_CID_BODYPART);
             ids[2] = nmo_engine_object_named(host.engine,"Controller Script",NMO_CID_BEHAVIOR);
             ids[3] = nmo_engine_object_named(host.engine,"Controller",NMO_CID_BEHAVIOR);
-            ASSERT_TRUE(ids[0] != 0 && ids[0] != g.f.owner_id && ids[3] != 0); ASSERT_EQ(ids[1],eng_character_root(host.engine,ids[0]));
+            ASSERT_TRUE(ids[0] != 0 && ids[0] != g.f.owner_id && ids[3] != 0); ASSERT_EQ(ids[1],nmo_engine_character_root(host.engine,ids[0]));
             const eng_module_t *module = eng_module_of(host.engine,ids[3],NULL);
             for (size_t i = 0; i < g.animation_count; i++) {
                 ids[4+i] = eng_module_id(module,g.animations[i]);
@@ -376,7 +376,7 @@ TEST(engine_character_controller, loaded_and_copied_controllers_rebind_messages_
             ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0));
             ASSERT_EQ(ids[7],eng_character_active_animation(host.engine,ids[0]));
             ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.engine,ids,(int32_t)object_count,false,copies));
-            ASSERT_EQ(copies[1],eng_character_root(host.engine,copies[0])); expect_message_table(host.engine,copies[3],g.enhanced);
+            ASSERT_EQ(copies[1],nmo_engine_character_root(host.engine,copies[0])); expect_message_table(host.engine,copies[3],g.enhanced);
             ASSERT_EQ(copies[7],eng_character_active_animation(host.engine,copies[0]));
             for (size_t i = 0; i < g.animation_count; i++) {
                 ASSERT_EQ(copies[0],eng_animation_character(host.engine,copies[4+i]));

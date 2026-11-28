@@ -234,7 +234,7 @@ TEST(engine_character_goto, loaded_and_copied_graphs_rebind_messages_and_keep_li
         nmo_object_id_t target = nmo_engine_object_named(host.engine,"Destination",NMO_CID_3DENTITY);
         nmo_object_id_t block = nmo_engine_object_named(host.engine,"Go To",NMO_CID_BEHAVIOR);
         nmo_object_id_t loaded_script = nmo_engine_object_named(host.engine,"Go To Script",NMO_CID_BEHAVIOR);
-        ASSERT_TRUE(actor != 0 && actor != g.f.owner_id && block != 0); ASSERT_EQ(body,eng_character_root(host.engine,actor));
+        ASSERT_TRUE(actor != 0 && actor != g.f.owner_id && block != 0); ASSERT_EQ(body,nmo_engine_character_root(host.engine,actor));
         message_log_t log = {0}; nmo_engine_set_trace(host.engine,log_messages,&log);
         ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0)); ASSERT_EQ(1u,log.count);
         ASSERT_EQ(nmo_engine_message_type(host.engine,"Joy_Up"),log.types[0]); ASSERT_EQ(actor,log.recipients[0]); ASSERT_EQ(block,log.blocks[0]);
@@ -247,13 +247,13 @@ TEST(engine_character_goto, loaded_and_copied_graphs_rebind_messages_and_keep_li
         const eng_module_t *module = eng_module_of(host.engine,block,NULL);
         nmo_object_id_t ids[] = {actor,body,target,loaded_script,block,eng_module_id(module,actor_parameter),eng_module_id(module,target_parameter)}, copies[COUNT(ids)] = {0};
         ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.engine,ids,COUNT(ids),false,copies));
-        ASSERT_EQ(copies[1],eng_character_root(host.engine,copies[0]));
+        ASSERT_EQ(copies[1],nmo_engine_character_root(host.engine,copies[0]));
         eng_vector_t position = {0,0,30}; eng_entity_set_position(host.engine,eng_entity_index(host.engine,copies[2]),&position,-1,false);
         memset(&log,0,sizeof(log));
         ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[3],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0));
         ASSERT_EQ(1u,log.count); ASSERT_EQ(nmo_engine_message_type(host.engine,"Joy_Left"),log.types[0]);
         ASSERT_EQ(copies[0],log.recipients[0]); ASSERT_EQ(copies[4],log.blocks[0]);
-        nmo_engine_destroy_object(host.engine,body); ASSERT_EQ(0u,eng_character_root(host.engine,actor));
+        nmo_engine_destroy_object(host.engine,body); ASSERT_EQ(0u,nmo_engine_character_root(host.engine,actor));
         memset(&log,0,sizeof(log));
         ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.engine,copies[3],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,0));
         ASSERT_EQ(1u,log.count); ASSERT_EQ(copies[0],log.recipients[0]); ASSERT_EQ(nmo_engine_message_type(host.engine,"Joy_Left"),log.types[0]);

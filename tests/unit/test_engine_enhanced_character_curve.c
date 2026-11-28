@@ -323,7 +323,7 @@ TEST(engine_enhanced_character_curve, loaded_and_copied_followers_bind_their_own
         nmo_object_id_t ids[] = {actor,root,curve,walk,loaded_script,block,
             eng_module_id(module,actor_parameter),eng_module_id(module,path_parameter),eng_module_id(module,animation_parameter)}, copies[COUNT(ids)] = {0};
         ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.f.engine,ids,COUNT(ids),false,copies));
-        ASSERT_EQ(copies[1],eng_character_root(host.f.engine,copies[0])); ASSERT_EQ(copies[0],eng_animation_character(host.f.engine,copies[3]));
+        ASSERT_EQ(copies[1],nmo_engine_character_root(host.f.engine,copies[0])); ASSERT_EQ(copies[0],eng_animation_character(host.f.engine,copies[3]));
         const eng_vector_t shifted = {100,0,0}; eng_entity_set_position(host.f.engine,eng_entity_index(host.f.engine,copies[2]),&shifted,-1,false);
         host.f.owner_id = copies[0]; host.block = copies[5];
         ASSERT_EQ(NMO_OK,nmo_engine_activate_script(host.f.engine,copies[4],true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(host.f.engine,0));

@@ -290,6 +290,12 @@ TEST(engine_logics, hierarchy_parser_walks_the_target_depth_first)
     nmo_object_id_t done = nop_after(&f, BLOCK_OUT(&f, parser, 0), 0);
     start(&f);
 
+    ASSERT_EQ(a, nmo_engine_entity_first_child(f.engine, f.owner_id));
+    ASSERT_EQ(b, nmo_engine_entity_next_sibling(f.engine, a));
+    ASSERT_EQ(c, nmo_engine_entity_first_child(f.engine, a));
+    ASSERT_EQ(0u, nmo_engine_entity_next_sibling(f.engine, b));
+    ASSERT_EQ(0u, nmo_engine_entity_first_child(f.engine, c));
+
     const nmo_object_id_t order[] = {f.owner_id, a, c, b};
     const int32_t depths[] = {0, 1, 2, 1};
     for (int i = 0; i < 4; i++) {

@@ -796,6 +796,7 @@ TEST(engine_character, loaded_scriptless_characters_restore_primary_queues_and_k
             ASSERT_FLOAT_EQ(2,frame(host.engine,loaded_a),0);
             ASSERT_FLOAT_EQ(2,x(host.engine,loaded_actor),0);
             ASSERT_FLOAT_EQ(2,x(host.engine,loaded_body),0);
+            ASSERT_EQ(loaded_body,nmo_engine_character_root(host.engine,loaded_actor));
             ASSERT_EQ(loaded_actor,nmo_engine_entity_parent(host.engine,loaded_body));
             ASSERT_EQ(NMO_OK,nmo_engine_step(host.engine,3));
             ASSERT_FLOAT_EQ(5,x(host.engine,loaded_actor),1e-6f);

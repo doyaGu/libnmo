@@ -312,7 +312,7 @@ TEST(engine_character_curve, loaded_followers_rebind_messages_and_copies_keep_in
         /* External parameter sources are copied explicitly for independent targets. */
         nmo_object_id_t ids[] = {actor,root,curve_id,loaded_script,block,eng_module_id(module,actor_parameter),eng_module_id(module,path_parameter)}, copies[COUNT(ids)] = {0};
         ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(host.f.engine,ids,COUNT(ids),false,copies));
-        ASSERT_EQ(copies[1],eng_character_root(host.f.engine,copies[0]));
+        ASSERT_EQ(copies[1],nmo_engine_character_root(host.f.engine,copies[0]));
         float length = 0; ASSERT_TRUE(eng_curve_length(host.f.engine,copies[2],&length)); ASSERT_FLOAT_EQ(20,length,1e-5f);
         const eng_vector_t moved = {100,0,0}; eng_entity_set_position(host.f.engine,eng_entity_index(host.f.engine,copies[2]),&moved,-1,false);
         host.f.owner_id = copies[0]; host.block = copies[4]; host.messages = 0;

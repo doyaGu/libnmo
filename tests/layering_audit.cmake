@@ -143,7 +143,8 @@ endif()
 # seams closed while the remaining packs are converted incrementally.
 set(migrated_block_sources
     "src/bb/virtools/controllers.c"
-    "src/bb/virtools/effects.c")
+    "src/bb/virtools/effects.c"
+    "src/bb/virtools/logics/loops.c")
 foreach(source IN LISTS migrated_block_sources)
     file(STRINGS "${SOURCE_DIR}/${source}" block_boundary_violations
         REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|(b|block)->(engine|node)|engine_internal|bb_sdk[.]h|virtools[.]h")
