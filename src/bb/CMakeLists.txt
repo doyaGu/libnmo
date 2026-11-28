@@ -109,7 +109,22 @@ set(NMO_BB_TERRATOOLS_SOURCES
     terratools/interface_manager/registry.c
     terratools/particles/particles.c
     terratools/particles/system.c
-    terratools/toolbox.c
+    terratools/toolbox/controls.c
+    terratools/toolbox/deform.c
+    terratools/toolbox/effects.c
+    terratools/toolbox/files.c
+    terratools/toolbox/geometry.c
+    terratools/toolbox/mapping.c
+    terratools/toolbox/motion.c
+    terratools/toolbox/objects.c
+    terratools/toolbox/parameters.c
+    terratools/toolbox/register.c
+    terratools/toolbox/shadows.c
+    terratools/toolbox/sound.c
+    terratools/toolbox/sprites.c
+    terratools/toolbox/system.c
+    terratools/toolbox/textures.c
+    terratools/toolbox/time.c
 )
 
 set(NMO_BB_PC_LIBS "")
