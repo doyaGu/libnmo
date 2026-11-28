@@ -2,6 +2,7 @@
 
 #include "../../block_util.h"
 #include "materials.h"
+#include "../slot_playback.h"
 
 #include "engine/nmo_engine_bitmap.h"
 #include "engine/nmo_engine_material.h"

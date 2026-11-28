@@ -66,7 +66,15 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/sounds/manager.c
     virtools/sound_spectrum.c
     virtools/midi/midi.c
-    virtools/visuals.c
+    virtools/slot_playback.c
+    virtools/visuals/visuals.c
+    virtools/visuals/entities.c
+    virtools/visuals/statistics.c
+    virtools/visuals/overlays.c
+    virtools/visuals/geometry.c
+    virtools/visuals/mesh_effects.c
+    virtools/visuals/planes.c
+    virtools/visuals/passes.c
     virtools/world_environments/world_environments.c
     virtools/world_environments/settings.c
     virtools/world_environments/sky.c

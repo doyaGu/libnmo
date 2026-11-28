@@ -182,12 +182,6 @@ static inline void block_enable_pin(blk_t *b, int pos, bool enabled)
     if (pin != NULL) pin->disabled = !enabled;
 }
 
-static inline void block_enable_output(blk_t *b, int pos, bool enabled)
-{
-    eng_param_t *output = block_output(b, pos);
-    if (output != NULL) output->disabled = !enabled;
-}
-
 /* The block's local parameter at `pos`, as the engine holds it (a buffer a block keeps there) */
 static inline eng_param_t *block_local(blk_t *b, int pos)
 {
