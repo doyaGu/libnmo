@@ -10,6 +10,7 @@
 
 #define COUNT(a) (sizeof(a)/sizeof((a)[0]))
 #define GUID_LOCAL NMO_GUID(0x21f5f30d,0x08d5a1db)
+#define GUID_WORLD NMO_GUID(0xaa4aa6f0,0xddefdef4)
 #define GUID_NOP NMO_GUID(0x302561c4,0x0d282980)
 
 typedef struct matrix_fixture {
@@ -32,7 +33,7 @@ static void input(matrix_fixture_t *g, const eng_matrix_t *matrix)
     ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_bytes(g->f.tx,g->matrix,(const uint8_t *)matrix->m,sizeof(matrix->m)));
 }
 
-static void begin(matrix_fixture_t *g)
+static void begin_matrix_block(matrix_fixture_t *g, nmo_guid_t guid, const char *name)
 {
     memset(g,0,sizeof(*g)); fixture_begin_document(&g->f);
     g->parent = fixture_create(&g->f,NMO_CID_3DENTITY,"Parent"); g->other_parent = fixture_create(&g->f,NMO_CID_3DENTITY,"Other Parent");
@@ -51,11 +52,16 @@ static void begin(matrix_fixture_t *g)
     grand->parent = nmo_ref_from_id(g->child); grand->has_entityndata_chunk = 1;
     grand->world_matrix[12] = 6; grand->world_matrix[13] = 9; grand->world_matrix[14] = 12;
     g->f.script_id = fixture_add_script(&g->f,"Matrix Script",&g->f.script_in); fixture_begin_edit(&g->f);
-    g->block = fixture_block(&g->f,GUID_LOCAL,"Set Local Matrix"); g->out = fixture_block(&g->f,GUID_NOP,"After Matrix"); ASSERT_TRUE(g->block != 0 && g->out != 0);
+    g->block = fixture_block(&g->f,guid,name); g->out = fixture_block(&g->f,GUID_NOP,"After Matrix"); ASSERT_TRUE(g->block != 0 && g->out != 0);
     fixture_input_int(&g->f,fixture_target(&g->f,g->block),(int32_t)g->target);
     ASSERT_EQ(NMO_OK,nmo_script_edit_ensure_input_parameter_source(g->f.tx,BLOCK_PIN(&g->f,g->block,0),&g->matrix));
     eng_matrix_t matrix = requested(); input(g,&matrix);
     fixture_link(&g->f,g->f.script_in,BLOCK_IN(&g->f,g->block,0),0); fixture_link(&g->f,BLOCK_OUT(&g->f,g->block,0),BLOCK_IN(&g->f,g->out,0),0);
+}
+
+static void begin(matrix_fixture_t *g)
+{
+    begin_matrix_block(g, GUID_LOCAL, "Set Local Matrix");
 }
 
 static void commit(matrix_fixture_t *g)
@@ -77,14 +83,109 @@ static void world(matrix_fixture_t *g, nmo_object_id_t id, const eng_matrix_t *e
 
 static void position(matrix_fixture_t *g, nmo_object_id_t id, eng_vector_t expected)
 {
-    eng_vector_t actual = eng_entity_position(g->f.engine,eng_entity_index(g->f.engine,id),-1);
-    ASSERT_TRUE(isfinite(actual.x) && isfinite(actual.y) && isfinite(actual.z));
-    ASSERT_FLOAT_EQ(expected.x,actual.x,1e-4f); ASSERT_FLOAT_EQ(expected.y,actual.y,1e-4f); ASSERT_FLOAT_EQ(expected.z,actual.z,1e-4f);
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(g->f.engine, id, matrix));
+    ASSERT_TRUE(isfinite(matrix[12]) && isfinite(matrix[13]) && isfinite(matrix[14]));
+    ASSERT_FLOAT_EQ(expected.x, matrix[12], 1e-4f);
+    ASSERT_FLOAT_EQ(expected.y, matrix[13], 1e-4f);
+    ASSERT_FLOAT_EQ(expected.z, matrix[14], 1e-4f);
 }
 
 static void trigger(matrix_fixture_t *g)
 {
     ASSERT_EQ(NMO_OK,nmo_engine_activate_script(g->f.engine,g->f.script_id,true,true)); ASSERT_EQ(NMO_OK,nmo_engine_step(g->f.engine,0));
+}
+
+TEST(engine_world_matrix, sets_world_pose_and_moves_or_keeps_descendants)
+{
+    for (int hierarchy = 0; hierarchy < 2; ++hierarchy) {
+        matrix_fixture_t g;
+        begin_matrix_block(&g, GUID_WORLD, "Set World Matrix");
+        fixture_input_int(&g.f, BLOCK_PIN(&g.f, g.block, 1), hierarchy);
+        commit(&g);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_step(g.f.engine, 0));
+        eng_matrix_t expected = requested();
+        world(&g, g.target, &expected);
+        position(&g, g.child, hierarchy ? (eng_vector_t){2, -1, 5} : (eng_vector_t){5, 7, 9});
+        position(&g, g.grandchild, hierarchy ? (eng_vector_t){2.5f, -3.25f, 3 + 10.0f / 3}
+                                            : (eng_vector_t){6, 9, 12});
+        ASSERT_EQ(g.parent, nmo_engine_entity_parent(g.f.engine, g.target));
+        ASSERT_FALSE(nmo_engine_io_is_active(g.f.engine, BLOCK_IN(&g.f, g.block, 0)));
+        ASSERT_EQ(1u, runs(&g.f, g.out));
+        fixture_end(&g.f);
+    }
+}
+
+TEST(engine_world_matrix, disconnected_matrix_defaults_to_identity_and_descendants_follow)
+{
+    matrix_fixture_t g;
+    begin_matrix_block(&g, GUID_WORLD, "Set World Matrix");
+    nmo_parameterin_set_source_id(fixture_state(&g.f, BLOCK_PIN(&g.f, g.block, 0)), 0);
+    commit(&g);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(g.f.engine, 0));
+    const eng_matrix_t identity = {.m = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+    world(&g, g.target, &identity);
+    position(&g, g.child, (eng_vector_t){1, 1, 1});
+    ASSERT_EQ(1u, runs(&g.f, g.out));
+    fixture_end(&g.f);
+}
+
+TEST(engine_world_matrix, sets_io_before_reporting_an_invalid_target)
+{
+    for (int kind = 0; kind < 3; ++kind) {
+        matrix_fixture_t g;
+        begin_matrix_block(&g, GUID_WORLD, "Set World Matrix");
+        if (kind != 1) {
+            fixture_input_int(&g.f, fixture_target(&g.f, g.block), kind == 0 ? 0 : (int32_t)g.block);
+        }
+        commit(&g);
+        if (kind == 1) {
+            nmo_engine_destroy_object(g.f.engine, g.target);
+        }
+
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(g.f.engine, 0));
+        nmo_engine_event_t failure;
+        ASSERT_TRUE(nmo_engine_failure(g.f.engine, &failure));
+        ASSERT_EQ(NMO_ENGINE_BR_OWNERERROR, failure.result);
+        ASSERT_FALSE(nmo_engine_io_is_active(g.f.engine, BLOCK_IN(&g.f, g.block, 0)));
+        ASSERT_TRUE(nmo_engine_io_is_active(g.f.engine, BLOCK_OUT(&g.f, g.block, 0)));
+        ASSERT_EQ(0u, runs(&g.f, g.out));
+        fixture_end(&g.f);
+    }
+}
+
+static void count_external_matrix_writes(void *user, nmo_object_id_t id,
+                                         const eng_matrix_t *matrix)
+{
+    (void)id;
+    (void)matrix;
+    ++*(unsigned *)user;
+}
+
+TEST(engine_matrix, block_writes_do_not_notify_the_external_write_observer)
+{
+    const nmo_guid_t guids[] = {GUID_WORLD, GUID_LOCAL};
+    const char *const names[] = {"Set World Matrix", "Set Local Matrix"};
+    for (size_t i = 0; i < COUNT(guids); ++i) {
+        matrix_fixture_t g;
+        begin_matrix_block(&g, guids[i], names[i]);
+        commit(&g);
+
+        unsigned writes = 0;
+        g.f.engine->host_world_write_observer =
+            (eng_host_world_write_observer_t){count_external_matrix_writes, &writes};
+        ASSERT_EQ(NMO_OK, nmo_engine_step(g.f.engine, 0));
+        ASSERT_EQ(1u, runs(&g.f, g.out));
+        ASSERT_EQ(0u, writes);
+
+        float matrix[16];
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(g.f.engine, g.target, matrix));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(g.f.engine, g.target, matrix, false));
+        ASSERT_EQ(1u, writes);
+        fixture_end(&g.f);
+    }
 }
 
 TEST(engine_local_matrix, composes_local_pose_with_scaled_parent_and_propagates_or_preserves_descendants)
@@ -287,6 +388,10 @@ TEST(engine_local_matrix, local_matrix_operations_read_the_preceding_block_pose_
 }
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_world_matrix, sets_world_pose_and_moves_or_keeps_descendants);
+REGISTER_TEST(engine_world_matrix, disconnected_matrix_defaults_to_identity_and_descendants_follow);
+REGISTER_TEST(engine_world_matrix, sets_io_before_reporting_an_invalid_target);
+REGISTER_TEST(engine_matrix, block_writes_do_not_notify_the_external_write_observer);
 REGISTER_TEST(engine_local_matrix, composes_local_pose_with_scaled_parent_and_propagates_or_preserves_descendants);
 REGISTER_TEST(engine_local_matrix, root_entities_copy_all_sixteen_values_including_shear_reflection_and_singular_axes);
 REGISTER_TEST(engine_local_matrix, reapplying_a_matrix_is_absolute_and_kept_children_still_follow_later_parent_motion);

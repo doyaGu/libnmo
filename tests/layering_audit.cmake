@@ -148,6 +148,7 @@ set(migrated_block_sources
     "src/bb/virtools/effects.c"
     "src/bb/virtools/logics/interpolator.c"
     "src/bb/virtools/logics/loops.c"
+    "src/bb/virtools/matrix.c"
     "src/bb/virtools/mimic.c"
     "src/bb/virtools/move_to.c"
     "src/bb/virtools/position.c"
