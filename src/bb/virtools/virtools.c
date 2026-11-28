@@ -4,6 +4,7 @@
  */
 
 #include "virtools.h"
+#include "../toolbox_registration.h"
 
 /* The DLLs' blocks, in the order they are registered */
 static nmo_status_t (*const virtools_sets[])(nmo_engine_t *engine) = {
@@ -18,7 +19,6 @@ static nmo_status_t (*const virtools_sets[])(nmo_engine_t *engine) = {
     eng_register_logics_strings,
     eng_register_logics_attribute,
     bb_virtools_register_narratives,
-    bb_virtools_register_effects,
     bb_virtools_register_cameras,
     bb_virtools_register_characters,
     bb_virtools_register_lights,
@@ -36,6 +36,7 @@ static nmo_status_t (*const virtools_sets[])(nmo_engine_t *engine) = {
     bb_virtools_register_collisions,
     bb_virtools_register_grids,
     bb_virtools_register_mesh_modifiers,
+    bb_tt_register_legacy_toolbox,
 };
 
 /* Explicit non-default CKBehaviorPrototype masks from the matching NeMo2

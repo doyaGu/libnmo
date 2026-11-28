@@ -42,11 +42,7 @@ static int bb_create_system_font(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/*
- * Create Font and TT_CreateFontEx: the font of a texture's character grid,
- * proportional unless told otherwise. TT_CreateFontEx then takes each
- * character's coordinates from the rows of its FontCoordinatesData array.
- */
+/* Create Font: the font of a texture's character grid, proportional unless told otherwise. */
 static int bb_create_font(nmo_engine_block_t *b)
 {
     bb_deactivate_input(b, 0);
@@ -70,19 +66,13 @@ static int bb_create_font(nmo_engine_block_t *b)
     nmo_rect_t zone = {0.0f, 0.0f, (float)image.width, (float)image.height};
     nmo_engine_block_get_input_value(b, 4, &zone, sizeof(zone));
     int32_t first = bb_input_int(b, 5, 0);
-    bool extended = nmo_engine_block_input_parameter_count(b) > 6;
-    float space = extended ? 0.3f : bb_local_float(b, 0, 0.3f);
+    float space = bb_local_float(b, 0, 0.3f);
     const nmo_engine_texture_font_t desc = {
         .texture = texture, .zone = zone, .grid = {char_number[0], char_number[1]},
         .fixed = !proportional, .first_character = first, .space_percentage = space,
     };
     int32_t font = nmo_engine_font_create(engine, name, &desc);
     nmo_engine_block_set_output_value(b, 0, &font, sizeof(font));
-    if (!nmo_engine_font_is_drawable(engine, font)) {
-        return extended ? NMO_ENGINE_BR_PARAMETERERROR : NMO_ENGINE_BR_OK;
-    }
-    nmo_object_id_t coordinates = extended ? nmo_engine_block_get_input_object(b, 6) : 0;
-    nmo_engine_font_set_glyph_coordinates(engine, font, coordinates);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -1073,7 +1063,6 @@ static int cb_resize_view(nmo_engine_block_t *b, uint32_t message)
 static const nmo_engine_block_desc_t interface_blocks[] = {
     {NMO_GUID_INIT(0x936334fc, 0xf243684f), "Create System Font", bb_create_system_font, NULL, NULL},
     {NMO_GUID_INIT(0x7d644088, 0x40dd0349), "Create Font", bb_create_font, NULL, NULL},
-    {NMO_GUID_INIT(0x260e4eb0, 0x0e256b90), "TT_CreateFontEx", bb_create_font, NULL, NULL},
     {NMO_GUID_INIT(0x0153342c, 0xe543674f), "Delete Font", bb_delete_font, NULL, NULL},
     {NMO_GUID_INIT(0xdacfbd61, 0x7a6e65e7), "Set Font Properties", bb_set_font_properties, NULL, NULL},
     {NMO_GUID_INIT(0x055b29fe, 0x662d5ca0), "2D Text", bb_text_2d, cb_text, NULL},

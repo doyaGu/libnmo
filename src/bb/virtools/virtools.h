@@ -27,7 +27,6 @@ nmo_status_t eng_register_logics_groups(nmo_engine_t *engine);
 nmo_status_t eng_register_logics_strings(nmo_engine_t *engine);
 nmo_status_t eng_register_logics_attribute(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_narratives(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_effects(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_characters(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_controllers(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_sound_spectrum(nmo_engine_t *engine);

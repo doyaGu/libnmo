@@ -40,7 +40,6 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/collisions/motion.c
     virtools/collisions/paths.c
     virtools/controllers.c
-    virtools/effects.c
     virtools/grids/grids.c
     virtools/grids/path.c
     virtools/interface.c
@@ -128,6 +127,20 @@ set(NMO_BB_TERRATOOLS_SOURCES
 )
 
 set(NMO_BB_PC_LIBS "")
+
+# These Toolbox blocks were historically available from the Virtools pack.
+# Include the same implementations in both standalone archives and once in the shared library.
+set(NMO_BB_TOOLBOX_COMPAT_SOURCES
+    terratools/toolbox/initial_conditions.c
+    terratools/toolbox/keyboard.c
+    terratools/toolbox/legacy.c
+    terratools/toolbox/look_at.c
+    terratools/toolbox/render_resources.c
+)
+list(APPEND NMO_BB_TERRATOOLS_SOURCES ${NMO_BB_TOOLBOX_COMPAT_SOURCES})
+if(NOT NMO_BUILD_SHARED)
+    list(APPEND NMO_BB_VIRTOOLS_SOURCES ${NMO_BB_TOOLBOX_COMPAT_SOURCES})
+endif()
 foreach(_pack virtools physics terratools)
     string(TOUPPER "${_pack}" _PACK)
     set(_sources ${NMO_BB_${_PACK}_SOURCES})

@@ -148,7 +148,6 @@ set(migrated_block_sources
     "src/bb/virtools/controllers.c"
     "src/bb/virtools/curve_follow.c"
     "src/bb/virtools/curve_properties.c"
-    "src/bb/virtools/effects.c"
     "src/bb/virtools/interface.c"
     "src/bb/virtools/interface.h"
     "src/bb/virtools/interface_layouts.c"

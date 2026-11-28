@@ -34,6 +34,15 @@ static inline nmo_object_id_t toolbox_input_entity(nmo_engine_block_t *block, in
 }
 
 int tt_toolbox_joystick_waiter(nmo_engine_block_t *block);
+int tt_toolbox_look_at(nmo_engine_block_t *block);
+int tt_toolbox_flush_textures(nmo_engine_block_t *block);
+int tt_toolbox_restore_initial_condition(nmo_engine_block_t *block);
+int tt_toolbox_save_initial_condition(nmo_engine_block_t *block);
+int tt_toolbox_key_waiter(nmo_engine_block_t *block);
+int tt_toolbox_key_waiter_callback(nmo_engine_block_t *block, uint32_t message);
+int tt_toolbox_input_string(nmo_engine_block_t *block);
+int tt_toolbox_input_string_callback(nmo_engine_block_t *block, uint32_t message);
+int tt_toolbox_create_font_ex(nmo_engine_block_t *block);
 int tt_toolbox_test_for_joystick(nmo_engine_block_t *block);
 int tt_toolbox_joystick_vector_mapper(nmo_engine_block_t *block);
 int tt_toolbox_linear_volume(nmo_engine_block_t *block);

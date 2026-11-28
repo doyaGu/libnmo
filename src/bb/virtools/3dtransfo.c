@@ -5,7 +5,7 @@
  *
  * Each function does what the block's function in 3DTransfo.dll does (the
  * reference is the Ballanced source of the blocks, or the DLL where they
- * differ). TT LookAt (TT_Toolbox_RT.dll) is here with Look At. "Hierarchy"
+ * differ). "Hierarchy"
  * means the children move along: CK passes its opposite as KeepChildren. Play
  * Animation 3D Entity and Play Global Animation keep their progression, the
  * step the animation shows.
@@ -487,82 +487,6 @@ static int bb_look_at_pos(nmo_engine_block_t *b)
  * even modes the opposite) turned `speed` of the way toward `dir`, about the
  * up vector, then rolled about it; the local scale kept.
  */
-nmo_vector_t bb_virtools_orientate(nmo_engine_block_t *b, nmo_object_id_t entity,
-                                   nmo_vector_t dir, int32_t dir_mode, float roll,
-                                   nmo_vector_t up, float speed, bool keep)
-{
-    float scale[3];
-    if (nmo_engine_block_entity_scale(b, entity, true, scale) != NMO_OK) return up;
-    if ((dir_mode & 1) == 0) {
-        dir.x = -dir.x, dir.y = -dir.y, dir.z = -dir.z;
-    }
-    up.x *= 0.5f;
-    up.z *= 0.5f;
-    nmo_vector_t current[3] = {0};
-    nmo_engine_block_entity_orientation(b, entity, current);
-    nmo_vector_t right;
-    switch (dir_mode) {
-    case 5: /* Z */
-    case 6: /* -Z */
-        if (up.x > 1.5f) {
-            up = current[1];
-        }
-        dir = vector_toward(&current[2], &dir, speed);
-        right = nmo_vector_cross(&up, &dir);
-        up = nmo_vector_cross(&dir, &right);
-        nmo_vector_normalize(&dir);
-        nmo_vector_normalize(&right);
-        nmo_vector_normalize(&up);
-        nmo_engine_block_set_entity_orientation(b, entity, 0,
-            (nmo_vector_t[]){right, up, dir}, keep);
-        if (roll != 0.0f) {
-            const nmo_vector_t axis = {0.0f, 0.0f, 1.0f};
-            nmo_engine_block_rotate_entity(b, entity, entity, &axis, roll, keep);
-        }
-        break;
-    case 1: /* X */
-    case 2: /* -X */
-        if (up.x > 1.5f) {
-            up = current[1];
-        }
-        dir = vector_toward(&current[0], &dir, speed);
-        right = nmo_vector_cross(&dir, &up);
-        up = nmo_vector_cross(&right, &dir);
-        nmo_vector_normalize(&dir);
-        nmo_vector_normalize(&right);
-        nmo_vector_normalize(&up);
-        nmo_engine_block_set_entity_orientation(b, entity, 0,
-            (nmo_vector_t[]){dir, up, right}, keep);
-        if (roll != 0.0f) {
-            const nmo_vector_t axis = {1.0f, 0.0f, 0.0f};
-            nmo_engine_block_rotate_entity(b, entity, entity, &axis, roll, keep);
-        }
-        break;
-    case 3: /* Y */
-    case 4: /* -Y */
-        if (up.x > 1.5f) {
-            up = current[2];
-        }
-        dir = vector_toward(&current[1], &dir, speed);
-        right = nmo_vector_cross(&dir, &up);
-        up = nmo_vector_cross(&dir, &right);
-        nmo_vector_normalize(&dir);
-        nmo_vector_normalize(&right);
-        nmo_vector_normalize(&up);
-        nmo_engine_block_set_entity_orientation(b, entity, 0,
-            (nmo_vector_t[]){up, dir, right}, keep);
-        if (roll != 0.0f) {
-            const nmo_vector_t axis = {0.0f, 1.0f, 0.0f};
-            nmo_engine_block_rotate_entity(b, entity, entity, &axis, roll, keep);
-        }
-        break;
-    default:
-        break;
-    }
-    nmo_engine_block_set_entity_scale(b, entity, scale, false, true);
-    return up;
-}
-
 /* The Following Speed of a Look At: per 1/0.07 ms when Time Based, at most all the way. */
 static float look_speed(nmo_engine_block_t *b, float speed)
 {
@@ -607,45 +531,7 @@ static int bb_look_at(nmo_engine_block_t *b)
     if (dir.x != 0.0f || dir.y != 0.0f || dir.z != 0.0f) {
         nmo_vector_normalize(&dir);
         const nmo_vector_t up = {0.0f, 1.0f, 0.0f};
-        bb_virtools_orientate(b, entity, dir, bb_local_int(b, 1, 5), bb_local_float(b, 2, 0.0f), up,
-                  speed, false);
-    }
-    bb_deactivate_input(b, 0);
-    bb_activate_output(b, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
-/*
- * TT LookAt: Look At with the direction's components cleared as asked
- * (the three inputs all read "look X-Axis", as in the original).
- */
-static int bb_tt_look_at(nmo_engine_block_t *b)
-{
-    nmo_object_id_t entity = target_entity(b);
-    if (entity == 0) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    nmo_vector_t point = input_vector(b, 0, 0.0f, 0.0f, 0.0f), to;
-    nmo_object_id_t ref = input_entity(b, 1);
-    float speed = bb_input_float(b, 2, 1.0f);
-    bool clear = bb_input_int(b, 4, 1) != 0;
-    nmo_vector_t from = entity_position(b, entity, 0);
-    if (ref != 0) {
-        to = point_to_world(b, ref, point);
-    } else {
-        to = point;
-    }
-    speed = look_speed(b, speed);
-    nmo_vector_t dir = {to.x - from.x, to.y - from.y, to.z - from.z};
-    if (dir.x != 0.0f || dir.y != 0.0f || dir.z != 0.0f) {
-        if (clear) {
-            dir.x = dir.y = dir.z = 0.0f;
-        }
-        if (nmo_vector_magnitude(&dir) != 0.0f) {
-            nmo_vector_normalize(&dir);
-        }
-        const nmo_vector_t up = {0.0f, 1.0f, 0.0f};
-        bb_virtools_orientate(b, entity, dir, bb_local_int(b, 1, 5), bb_local_float(b, 2, 0.0f), up,
+        nmo_engine_block_orient_entity(b, entity, dir, bb_local_int(b, 1, 5), bb_local_float(b, 2, 0.0f), up,
                   speed, false);
     }
     bb_deactivate_input(b, 0);
@@ -696,7 +582,7 @@ static int bb_position_on_curve(nmo_engine_block_t *b)
     if (follow) {
         nmo_vector_t direction = {next.x-previous.x,next.y-previous.y,next.z-previous.z};
         nmo_vector_normalize(&direction);
-        up = bb_virtools_orientate(b,entity,direction,axis,roll,up,1,keep);
+        up = nmo_engine_block_orient_entity(b,entity,direction,axis,roll,up,1,keep);
         if (nmo_engine_block_set_local_value(b,0,&up,sizeof(up)) != NMO_OK) return NMO_ENGINE_BR_GENERICERROR;
     }
     if (bank) {
@@ -737,7 +623,6 @@ static const nmo_engine_block_desc_t transform_blocks[] = {
      NULL},
     {NMO_GUID_INIT(0x26843971, 0x86249317), "Look At", bb_look_at, NULL, NULL},
     {NMO_GUID_INIT(0xee6e5e6e, 0xe6e6e6e6), "Look At Pos", bb_look_at_pos, NULL, NULL},
-    {NMO_GUID_INIT(0x3d4861f8, 0x2861703d), "TT LookAt", bb_tt_look_at, NULL, NULL},
 };
 
 nmo_status_t bb_virtools_register_3dtransfo(nmo_engine_t *engine)

@@ -1,6 +1,7 @@
 /** @file register.c Register the TT Toolbox building blocks. */
 
 #include "blocks.h"
+#include "../../toolbox_registration.h"
 #include "../toolbox.h"
 
 static const nmo_engine_block_desc_t toolbox_blocks[] = {
@@ -104,7 +105,8 @@ static const nmo_engine_block_desc_t toolbox_blocks[] = {
 nmo_status_t bb_tt_register_toolbox(nmo_engine_t *engine)
 {
     nmo_status_t status = nmo_engine_toolbox_register(engine);
-    return status == NMO_OK
-        ? bb_register_blocks(engine, toolbox_blocks, sizeof(toolbox_blocks) / sizeof(toolbox_blocks[0]))
-        : status;
+    if (status == NMO_OK) {
+        status = bb_register_blocks(engine, toolbox_blocks, sizeof(toolbox_blocks) / sizeof(toolbox_blocks[0]));
+    }
+    return status == NMO_OK ? bb_tt_register_legacy_toolbox(engine) : status;
 }

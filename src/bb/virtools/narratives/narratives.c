@@ -121,63 +121,6 @@ static int bb_restore_ic(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* The classes TT Restore IC and TT Save IC take the hierarchy of (the 3D entity classes, as such) */
-static bool tt_ic_hierarchy_class(uint32_t class_id)
-{
-    switch (class_id) {
-    case NMO_CID_3DENTITY:
-    case NMO_CID_CAMERA:
-    case NMO_CID_TARGETCAMERA:
-    case NMO_CID_CURVEPOINT:
-    case NMO_CID_SPRITE3D:
-    case NMO_CID_LIGHT:
-    case NMO_CID_TARGETLIGHT:
-    case NMO_CID_CHARACTER:
-    case NMO_CID_3DOBJECT:
-    case NMO_CID_BODYPART:
-    case NMO_CID_CURVE:
-        return true;
-    default:
-        return false;
-    }
-}
-
-static int tt_ic(nmo_engine_block_t *b, bool save)
-{
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
-    bb_deactivate_input(b, 0);
-    bb_activate_output(b, 0);
-    nmo_object_id_t target = nmo_engine_block_target(b);
-    if (target == 0) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    if (!save) {
-        nmo_engine_restore_initial_condition(engine, target);
-    } else {
-        nmo_engine_save_initial_condition(engine, target);
-    }
-    nmo_engine_entity_handle_t entity;
-    bool has_entity = nmo_engine_entity_handle(engine, target, &entity);
-    uint8_t hierarchy = 0;
-    nmo_engine_block_get_input_value(b, 0, &hierarchy, sizeof(hierarchy));
-    if (has_entity && hierarchy != 0 &&
-        tt_ic_hierarchy_class((uint32_t)nmo_engine_object_class(engine, target))) {
-        nmo_engine_apply_descendant_initial_conditions(engine, target, save);
-    }
-    nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, target, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
-static int bb_tt_restore_ic(nmo_engine_block_t *b)
-{
-    return tt_ic(b, false);
-}
-
-static int bb_tt_save_ic(nmo_engine_block_t *b)
-{
-    return tt_ic(b, true);
-}
-
 /*
  * Object Create (ObjectCreator): a new object of the class and name, added
  * to the level, in the Object output (a dynamic object with Dynamic);
@@ -497,8 +440,6 @@ static int bb_launch_scene(nmo_engine_block_t *b)
 static const nmo_engine_block_desc_t blocks[] = {
     {NMO_GUID_INIT(0x7bd977d7, 0x26396c0c), "Object Load", bb_object_load, cb_object_load, NULL},
     {NMO_GUID_INIT(0x766e4e44, 0x4fac6d52), "Restore IC", bb_restore_ic, NULL, NULL},
-    {NMO_GUID_INIT(0x7e0f2f58, 0x232d3109), "TT Restore IC", bb_tt_restore_ic, NULL, NULL},
-    {NMO_GUID_INIT(0x30362f34, 0x1935316f), "TT Save IC", bb_tt_save_ic, NULL, NULL},
     {NMO_GUID_INIT(0x271538e6, 0x2fae49ac), "Object Create", bb_object_create, NULL, NULL},
     {NMO_GUID_INIT(0x3f6b0ac7, 0x47d20f78), "Object Copy", bb_object_copy, cb_object_copy, NULL},
     {NMO_GUID_INIT(0x74120ded, 0x76524673), "Object Delete", bb_object_delete, NULL, NULL},

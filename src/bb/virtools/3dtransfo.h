@@ -14,8 +14,4 @@ nmo_status_t bb_virtools_register_billboard(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_portals(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_portal_management(nmo_engine_t *engine);
 
-/* Turn a chosen local axis toward dir and return the up vector used. */
-nmo_vector_t bb_virtools_orientate(nmo_engine_block_t *block, nmo_object_id_t entity,
-    nmo_vector_t dir, int32_t dir_mode, float roll, nmo_vector_t up, float speed, bool keep);
-
 #endif

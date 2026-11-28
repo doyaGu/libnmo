@@ -299,7 +299,7 @@ static int bb_curve_layout_3d(nmo_engine_block_t *b)
         place_entity(b, entity, position, !hierarchy);
         if (follow) {
             const nmo_vector_t up = {0.0f, 1.0f, 0.0f};
-            bb_virtools_orientate(b, id, dir, direction, roll, up, 1.0f, !hierarchy);
+            nmo_engine_block_orient_entity(b, id, dir, direction, roll, up, 1.0f, !hierarchy);
         }
     }
     return NMO_ENGINE_BR_OK;
