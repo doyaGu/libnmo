@@ -26,6 +26,8 @@
 #define GUID_OBJECT_RENAME NMO_GUID(0x4cae18cc, 0x03520c5a)
 #define GUID_ATTACH_SCRIPT NMO_GUID(0x1dba5f4a, 0x14481212)
 #define GUID_ACTIVATE_SCRIPT NMO_GUID(0x4c7e7bc3, 0x0b693155)
+#define GUID_CALL_SCRIPT NMO_GUID(0x1a7d5b17, 0x70630fed)
+#define GUID_SOUND_LOAD NMO_GUID(0x02bc537c, 0x147c22e0)
 #define GUID_GET_CURRENT_SCENE NMO_GUID(0x00dc125f, 0x592b00a8)
 #define GUID_REMOVE_OBJECT_FROM_SCENE NMO_GUID(0x683925f3, 0x6fdd3f16)
 #define GUID_LAUNCH_SCENE NMO_GUID(0x188d6d43, 0x169613dd)
@@ -242,6 +244,100 @@ TEST(engine_narratives, legacy_activate_script_reads_reset_before_missing_script
     ASSERT_EQ(activate, failure.behavior_id);
     ASSERT_EQ(NMO_ENGINE_BR_PARAMETERERROR, failure.result);
     ASSERT_EQ(1u, observation.reads);
+    fixture_end(&f);
+}
+
+typedef struct call_order {
+    nmo_object_id_t delayed, continuation;
+    nmo_object_id_t executed[2];
+    unsigned count;
+} call_order_t;
+
+static void observe_call_order(const nmo_engine_event_t *event, void *user_data)
+{
+    call_order_t *order = user_data;
+    if (event->kind != NMO_ENGINE_EVENT_EXECUTE ||
+        (event->behavior_id != order->delayed && event->behavior_id != order->continuation)) return;
+    if (order->count < 2) order->executed[order->count] = event->behavior_id;
+    ++order->count;
+}
+
+TEST(engine_narratives, call_script_wait_completes_delayed_work_before_the_caller_continues)
+{
+    for (int32_t wait = 0; wait <= 1; ++wait) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        f.script_id = fixture_add_script(&f, "Caller", &f.script_in);
+        nmo_object_id_t callee_input = 0;
+        nmo_object_id_t callee = fixture_add_script(&f, "Callee", &callee_input);
+        ASSERT_TRUE(f.script_id != 0 && callee != 0);
+        fixture_begin_edit(&f);
+
+        nmo_object_id_t call = after(&f, GUID_CALL_SCRIPT, "Call", 0, 0);
+        nmo_object_id_t done = after(&f, GUID_NOP, "After Call", call, 0);
+        nmo_object_id_t first = fixture_block_in(&f, callee, GUID_NOP, "First");
+        nmo_object_id_t delayed = fixture_block_in(&f, callee, GUID_NOP, "Delayed");
+        ASSERT_TRUE(call != 0 && done != 0 && first != 0 && delayed != 0);
+        fixture_link_in(&f, callee, callee_input, BLOCK_IN(&f, first, 0), 0);
+        fixture_link_in(&f, callee, BLOCK_OUT(&f, first, 0), BLOCK_IN(&f, delayed, 0), 2);
+        fixture_input_int(&f, BLOCK_PIN(&f, call, 0), 1);
+        fixture_input_int(&f, BLOCK_PIN(&f, call, 1), (int32_t)callee);
+        fixture_input_int(&f, BLOCK_PIN(&f, call, 2), wait);
+        fixture_commit(&f, NULL);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+        call_order_t order = {.delayed = delayed, .continuation = done};
+        nmo_engine_set_trace(f.engine, observe_call_order, &order);
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+        ASSERT_EQ(1u, runs(&f, first));
+        ASSERT_EQ((uint64_t)wait, runs(&f, delayed));
+        ASSERT_EQ(1u, runs(&f, done));
+        ASSERT_EQ(1u + (unsigned)wait, order.count);
+        if (wait != 0) ASSERT_EQ(delayed, order.executed[0]);
+        ASSERT_EQ(done, order.executed[wait]);
+        ASSERT_TRUE(!nmo_engine_behavior_is_active(f.engine, callee));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+        ASSERT_EQ((uint64_t)wait, runs(&f, delayed));
+        fixture_end(&f);
+    }
+}
+
+TEST(engine_narratives, asynchronous_sound_load_reports_failure_on_the_next_frame)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    nmo_object_id_t sound = fixture_create(&f, NMO_CID_WAVESOUND, "Sound");
+    nmo_object_id_t load = after(&f, GUID_SOUND_LOAD, "Load", 0, 0);
+    nmo_object_id_t failed = fixture_block(&f, GUID_NOP, "Failed");
+    ASSERT_TRUE(sound != 0 && load != 0 && failed != 0);
+    target_of(&f, load, sound);
+    fixture_link(&f, BLOCK_OUT(&f, load, 1), BLOCK_IN(&f, failed, 0), 0);
+    nmo_object_id_t async = nmo_behavior_ref_array_get_id(
+        &((const nmo_behavior_state_t *)fixture_state(&f, load))->local_parameters, 2);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, async, "TRUE"));
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+    ASSERT_EQ(1u, runs(&f, load));
+    ASSERT_EQ(0u, runs(&f, failed));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *pending = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(pending);
+#endif
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+    ASSERT_EQ(1u, runs(&f, failed));
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, pending));
+    ASSERT_EQ(0u, runs(&f, failed));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+    ASSERT_EQ(1u, runs(&f, failed));
+    nmo_region_image_destroy(pending);
+#endif
     fixture_end(&f);
 }
 
@@ -737,6 +833,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_narratives, object_rename_and_attach_script);
     REGISTER_TEST(engine_narratives, attach_script_reads_reset_even_without_activation);
     REGISTER_TEST(engine_narratives, legacy_activate_script_reads_reset_before_missing_script);
+    REGISTER_TEST(engine_narratives, call_script_wait_completes_delayed_work_before_the_caller_continues);
+    REGISTER_TEST(engine_narratives, asynchronous_sound_load_reports_failure_on_the_next_frame);
     REGISTER_TEST(engine_narratives, attach_checks_owner_class_unless_a_target_is_used);
     REGISTER_TEST(engine_narratives, owner_callbacks_veto_and_roll_back_the_whole_behavior_tree);
     REGISTER_TEST(engine_narratives, failed_attachment_retries_a_vetoed_child_rollback);
