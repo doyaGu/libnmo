@@ -161,9 +161,13 @@ set(migrated_block_sources
     "src/bb/virtools/portals.c"
     "src/bb/virtools/position.c"
     "src/bb/virtools/sound_spectrum.c")
+file(GLOB_RECURSE camera_block_sources RELATIVE "${SOURCE_DIR}"
+    "${SOURCE_DIR}/src/bb/virtools/cameras/*.c"
+    "${SOURCE_DIR}/src/bb/virtools/cameras/*.h")
+list(APPEND migrated_block_sources ${camera_block_sources})
 foreach(source IN LISTS migrated_block_sources)
     file(STRINGS "${SOURCE_DIR}/${source}" block_boundary_violations
-        REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|(b|block)->(engine|node)|engine_internal|bb_sdk[.]h|virtools[.]h")
+        REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|(b|block)->(engine|node)|[.][.]/engine/|engine_internal|engine_block_util|bb_sdk[.]h|virtools[.]h")
     if(block_boundary_violations)
         message(FATAL_ERROR
             "Engine/BB boundary regression in ${source}:\n"

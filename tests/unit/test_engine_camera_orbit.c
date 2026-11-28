@@ -1,8 +1,6 @@
 /**
  * @file test_engine_camera_orbit.c
- * @brief Cameras.dll's orbit, Vertigo and Camera Color Filter blocks run in
- *        graphs: where the camera ends up, its field of view, and the
- *        quad the filter draws.
+ * @brief Graph fixtures for orbit, Vertigo, camera selection and tint rendering.
  */
 
 #include "engine_fixture.h"
@@ -11,6 +9,7 @@
 #include "core/nmo_arena.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameterin_schemas.h"
 
 #include <math.h>
 
@@ -18,6 +17,8 @@
 #define GUID_KEYBOARD_CAMERA_ORBIT NMO_GUID(0x07610f4d, 0x69747b9d)
 #define GUID_VERTIGO NMO_GUID(0xb00d010a, 0xc00d010a)
 #define GUID_CAMERA_COLOR_FILTER NMO_GUID(0x00cd010b, 0x00dd010b)
+#define GUID_SET_ACTIVE_CAMERA NMO_GUID(0x368f0ab1, 0x2d8957e4)
+#define GUID_GET_CURRENT_CAMERA NMO_GUID(0x368f22b1, 0x222957e4)
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 
 #define STEP_MS 10.0f
@@ -266,9 +267,90 @@ TEST(engine_camera_orbit, camera_color_filter_colors_the_view_of_its_camera)
     fixture_end(&f);
 }
 
+static void assert_tints(engine_fixture_t *f, nmo_object_id_t camera, uint32_t first_color)
+{
+    nmo_engine_frame_t frame;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f->engine, &frame));
+    ASSERT_EQ(camera, frame.camera);
+    const nmo_engine_draw_t *tints[2];
+    size_t count = 0;
+    for (int32_t i = 0; i < frame.draw_count; ++i) {
+        const nmo_engine_draw_t *draw = &frame.draws[i];
+        if (draw->kind == NMO_ENGINE_DRAW_QUAD && draw->blend && draw->object == 0) {
+            ASSERT_TRUE(count < 2);
+            tints[count++] = draw;
+        }
+    }
+    ASSERT_EQ(2, count);
+    ASSERT_EQ(first_color, tints[0]->color);
+    ASSERT_EQ(VXBLEND_ONE, tints[0]->source_blend);
+    ASSERT_EQ(VXBLEND_ONE, tints[0]->dest_blend);
+    ASSERT_EQ(0xBF0000FFu, tints[1]->color);
+    ASSERT_EQ(VXBLEND_SRCALPHA, tints[1]->source_blend);
+    ASSERT_EQ(VXBLEND_INVSRCALPHA, tints[1]->dest_blend);
+    ASSERT_FLOAT_EQ((float)frame.width, tints[1]->rect[2], 0.0f);
+    ASSERT_FLOAT_EQ((float)frame.height, tints[1]->rect[3], 0.0f);
+}
+
+TEST(engine_camera_orbit, queued_filters_match_the_active_camera_and_read_in_render_order)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    nmo_object_id_t camera = camera_at(&f, 0.0f, 1.0f);
+    nmo_object_id_t other = camera_at(&f, 5.0f, 1.0f);
+    ASSERT_TRUE(camera != 0 && other != 0);
+    nmo_object_id_t activate = block_on(&f, GUID_SET_ACTIVE_CAMERA, "Activate", camera);
+    nmo_object_id_t current = fixture_block(&f, GUID_GET_CURRENT_CAMERA, "Current");
+    nmo_object_id_t skipped = block_on(&f, GUID_CAMERA_COLOR_FILTER, "Other camera tint", other);
+    nmo_object_id_t first = block_on(&f, GUID_CAMERA_COLOR_FILTER, "Additive tint", camera);
+    nmo_object_id_t second = block_on(&f, GUID_CAMERA_COLOR_FILTER, "Hard light tint", camera);
+    ASSERT_TRUE(activate != 0 && current != 0 && skipped != 0 && first != 0 && second != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, activate, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, activate, 0), BLOCK_IN(&f, current, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, current, 0), BLOCK_IN(&f, skipped, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, skipped, 0), BLOCK_IN(&f, first, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, first, 0), BLOCK_IN(&f, second, 0), 0);
+    const float red[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    const float green[4] = {0.0f, 1.0f, 0.0f, 0.0f};
+    const float blue[4] = {0.0f, 0.0f, 1.0f, 0.0f};
+    nmo_object_id_t first_pin = BLOCK_PIN(&f, first, 0);
+    fixture_input_value(&f, first_pin, red, sizeof(red));
+    fixture_input_value(&f, BLOCK_PIN(&f, second, 0), blue, sizeof(blue));
+    input_float(&f, BLOCK_PIN(&f, first, 1), 0.5f);
+    input_float(&f, BLOCK_PIN(&f, second, 1), 0.75f);
+    fixture_input_int(&f, BLOCK_PIN(&f, second, 2), 1);
+    nmo_object_id_t first_source = nmo_parameterin_source_id(fixture_state(&f, first_pin));
+    ASSERT_TRUE(first_source != 0);
+    start(&f);
+    step(&f, 1);
+
+    nmo_object_id_t selected = 0;
+    read_value(&f, BLOCK_POUT(&f, current, 0), &selected, sizeof(selected));
+    ASSERT_EQ(camera, selected);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+#endif
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, first_source, green, sizeof(green)));
+    assert_tints(&f, camera, 0xFF007F00u);
+    nmo_engine_draw_t quad;
+    ASSERT_EQ(0, filter_quads(&f, &quad));
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+    assert_tints(&f, camera, 0xFF7F0000u);
+    ASSERT_EQ(0, filter_quads(&f, &quad));
+    nmo_region_image_destroy(root);
+#endif
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_camera_orbit, camera_orbit_turns_about_the_target_keeping_its_distance);
     REGISTER_TEST(engine_camera_orbit, keyboard_camera_orbit_turns_then_returns_after_off);
     REGISTER_TEST(engine_camera_orbit, vertigo_dollies_in_keeping_the_focal_size);
     REGISTER_TEST(engine_camera_orbit, camera_color_filter_colors_the_view_of_its_camera);
+    REGISTER_TEST(engine_camera_orbit, queued_filters_match_the_active_camera_and_read_in_render_order);
 TEST_MAIN_END()
