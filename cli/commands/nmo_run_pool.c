@@ -1,0 +1,258 @@
+#include "nmo_run_pool.h"
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+#include "../../src/platform/platform.h"
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct pool_handle {
+    struct pool_handle *next;
+    uint32_t id, serial;
+} pool_handle_t;
+
+typedef struct pool {
+    run_pool_worker_t *worker;
+    pool_handle_t *handles;
+    uint32_t issued;
+    bool closing, failed;
+} pool_t;
+
+static pool_handle_t **find_handle(pool_t *pool, uint64_t id) {
+    pool_handle_t **slot = &pool->handles;
+    while (*slot && (*slot)->id != id)
+        slot = &(*slot)->next;
+    return slot;
+}
+
+static bool release(pool_t *pool, pool_handle_t **slot) {
+    pool_handle_t *handle = *slot;
+    uint32_t serial = handle->serial;
+    *slot = handle->next;
+    free(handle);
+    for (handle = pool->handles; handle; handle = handle->next)
+        if (handle->serial == serial)
+            return true;
+    return run_node_drop(pool->worker->store, serial);
+}
+
+static bool publish(pool_t *pool, uint32_t source, bool capture, yyjson_mut_doc *doc,
+                    yyjson_mut_val *out) {
+    if (pool->issued == UINT32_MAX)
+        return false;
+    pool_handle_t *handle = malloc(sizeof(*handle));
+    if (!handle)
+        return false;
+    uint32_t id = pool->issued + 1;
+    bool ok = true;
+    if (capture) {
+        run_node_metrics_t m;
+        ok = run_node_capture(pool->worker->store, &pool->worker->world, id, &m);
+        if (ok) {
+            size_t bytes = m.host + m.image.engine_bytes + m.image.physics_bytes +
+                           m.image.handle_bytes + m.image.wave_bytes + m.image.geometry_bytes +
+                           nmo_platform_heap_bytes(handle, sizeof(*handle));
+            ok = yyjson_mut_obj_add_uint(doc, out, "bytes", bytes) &&
+                 yyjson_mut_obj_add_uint(doc, out, "workspace", m.workspace) &&
+                 yyjson_mut_obj_add_uint(doc, out, "geometry_bytes", m.image.geometry_bytes) &&
+                 yyjson_mut_obj_add_uint(doc, out, "wave_bytes", m.image.wave_bytes) &&
+                 yyjson_mut_obj_add_uint(doc, out, "capture_ns", m.capture_ns);
+            if (!ok)
+                pool->failed = true;
+        }
+    }
+    if (ok && !yyjson_mut_obj_add_uint(doc, out, "node", id)) {
+        pool->failed = true;
+        ok = false;
+    }
+    if (!ok) {
+        free(handle);
+        return false;
+    }
+    *handle = (pool_handle_t){pool->handles, id, capture ? id : source};
+    pool->handles = handle;
+    pool->issued = id;
+    return true;
+}
+
+static const char *string_value(yyjson_val *v) {
+    const char *s = yyjson_get_str(v);
+    return s && strlen(s) == yyjson_get_len(v) ? s : NULL;
+}
+
+static bool snapshot(pool_t *pool, yyjson_mut_doc *doc, yyjson_mut_val *out, bool observe) {
+    if (!observe)
+        return true;
+    yyjson_mut_val *state = yyjson_mut_obj_add_obj(doc, out, "state");
+    return state && pool->worker->snapshot(pool->worker->context, &pool->worker->world, doc, state);
+}
+
+static const char *timed_restore(pool_t *pool, uint32_t serial, bool rollback, yyjson_mut_doc *doc,
+                                 yyjson_mut_val *out) {
+    run_pool_worker_t *worker = pool->worker;
+    uint64_t start, end;
+    if (!nmo_platform_monotonic_ns(&start)) {
+        pool->failed = true;
+        return "clock_failed";
+    }
+    run_restore_result_t result = run_node_restore(worker->store, &worker->world, serial);
+    if (result != RUN_RESTORE_COMPLETE) {
+        pool->failed = rollback || result == RUN_RESTORE_CLEANUP_FAILED;
+        return rollback ? "rollback_failed" : "restore_failed";
+    }
+    if (!nmo_platform_monotonic_ns(&end)) {
+        pool->failed = true;
+        return "clock_failed";
+    }
+    if (!yyjson_mut_obj_add_uint(doc, out, rollback ? "rollback_ns" : "restore_ns", end - start)) {
+        pool->failed = true;
+        return "allocation_failed";
+    }
+    return NULL;
+}
+
+/* Restoring the source on a rejected command also discards its file writes.
+ * If that rollback fails, retire the worker before taking another request. */
+static const char *dispatch(pool_t *pool, yyjson_val *req, yyjson_mut_doc *doc,
+                            yyjson_mut_val *out) {
+    const char *op = string_value(yyjson_obj_get(req, "op"));
+    yyjson_val *node = yyjson_obj_get(req, "node");
+    yyjson_val *commands = yyjson_obj_get(req, "commands");
+    yyjson_val *observe = yyjson_obj_get(req, "observe");
+    bool want_state = !observe || yyjson_get_bool(observe);
+    run_pool_worker_t *w = pool->worker;
+    if (!op || (observe && !yyjson_is_bool(observe)))
+        return "invalid_request";
+    bool advance = !strcmp(op, "advance"), probe = !strcmp(op, "probe");
+    bool clone = !strcmp(op, "clone") || !strcmp(op, "fork");
+    if (!advance && !probe && !clone && strcmp(op, "restore") && strcmp(op, "release") &&
+        strcmp(op, "setup") && strcmp(op, "close") && strcmp(op, "root"))
+        return "unknown_operation";
+    if ((commands && !advance && !probe) || (yyjson_obj_get(req, "command") && strcmp(op, "setup")))
+        return "invalid_request";
+    if (!strcmp(op, "close")) {
+        if (node)
+            return "invalid_request";
+        pool->closing = true;
+        return NULL;
+    }
+    if (!strcmp(op, "setup")) {
+        if (w->store->root || node || commands)
+            return "invalid_setup";
+        yyjson_val *cmd = yyjson_obj_get(req, "command");
+        if (cmd) {
+            const char *line = string_value(cmd);
+            if (!line)
+                return "invalid_command";
+            int result = w->command(w->context, &w->world, line);
+            if (result < 0)
+                pool->failed = true;
+            if (result <= 0)
+                return "command_failed";
+        }
+        return snapshot(pool, doc, out, want_state) ? NULL : "snapshot_failed";
+    }
+    if (!strcmp(op, "root")) {
+        if (w->store->root || node || commands)
+            return "invalid_root";
+        if (!snapshot(pool, doc, out, want_state))
+            return "snapshot_failed";
+        return publish(pool, 0, true, doc, out) ? NULL : "capture_failed";
+    }
+    if (!yyjson_is_uint(node))
+        return "missing_node";
+    pool_handle_t **slot = find_handle(pool, yyjson_get_uint(node));
+    if (!*slot)
+        return "stale_node";
+    uint32_t serial = (*slot)->serial;
+    if (!strcmp(op, "release")) {
+        if (!release(pool, slot)) {
+            pool->failed = true;
+            return "release_failed";
+        }
+        return NULL;
+    }
+    if (clone)
+        return publish(pool, serial, false, doc, out) ? NULL : "clone_failed";
+    if (advance || probe) {
+        if (!yyjson_is_arr(commands) || !yyjson_arr_size(commands))
+            return "missing_commands";
+    } else if (commands)
+        return "invalid_request";
+    const char *error = timed_restore(pool, serial, false, doc, out);
+    if (error)
+        return error;
+
+    bool mutated = false;
+    bool sampled = false;
+    size_t i, count;
+    yyjson_val *cmd;
+    yyjson_arr_foreach(commands, i, count, cmd) {
+        const char *line = string_value(cmd);
+        int status = 0;
+        if (run_pool_is_lookahead(probe, count, line) && w->lookahead) {
+            sampled = true;
+            status = w->lookahead(w->context, &w->world, line + 10, doc, out) ? 1 : -1;
+        } else if (line && (!strncmp(line, "step ", 5) || !strncmp(line, "steer ", 6))) {
+            status = w->command(w->context, &w->world, line);
+        }
+        /* A syntax rejection precedes mutation. A failed step may be partial. */
+        if (status != 0)
+            mutated = true;
+        if (status <= 0) {
+            error = "command_failed";
+            break;
+        }
+    }
+    if (!error && !sampled && !snapshot(pool, doc, out, want_state))
+        error = "snapshot_failed";
+    if (!error && advance && !publish(pool, serial, true, doc, out))
+        error = "capture_failed";
+    if (mutated && (probe || error)) {
+        const char *rollback_error = timed_restore(pool, serial, true, doc, out);
+        if (rollback_error)
+            return rollback_error;
+    }
+    return error;
+}
+
+bool run_pool_serve(run_pool_worker_t *worker) {
+    pool_t pool = {.worker = worker};
+    while (!pool.closing && !pool.failed) {
+        size_t length;
+        char *line = run_control_line(&length);
+        if (!line) {
+            pool.failed = !feof(stdin) || ferror(stdin);
+            break;
+        }
+        yyjson_doc *request = yyjson_read(line, length, 0);
+        free(line);
+        yyjson_val *req = yyjson_doc_get_root(request), *id = yyjson_obj_get(req, "id");
+        yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *out = yyjson_mut_obj(doc);
+        yyjson_mut_doc_set_root(doc, out);
+        const char *error =
+            out && yyjson_is_uint(id) ? dispatch(&pool, req, doc, out) : "invalid_id";
+        /* Only committed results are visible on the wire. */
+        if (out && error)
+            yyjson_mut_obj_clear(out);
+        bool ok = out &&
+                  (yyjson_is_uint(id) ? yyjson_mut_obj_add_uint(doc, out, "id", yyjson_get_uint(id))
+                                      : yyjson_mut_obj_add_null(doc, out, "id")) &&
+                  yyjson_mut_obj_add_bool(doc, out, "ok", !error) &&
+                  (!error || yyjson_mut_obj_add_str(doc, out, "error", error));
+        char *json = ok ? yyjson_mut_write(doc, 0, NULL) : NULL;
+        if (!json || puts(json) < 0 || fflush(stdout) != 0)
+            pool.failed = true;
+        free(json);
+        yyjson_mut_doc_free(doc);
+        yyjson_doc_free(request);
+    }
+    while (pool.handles) {
+        pool_handle_t *next = pool.handles->next;
+        free(pool.handles);
+        pool.handles = next;
+    }
+    return !pool.failed;
+}
+#endif

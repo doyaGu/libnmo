@@ -80,7 +80,7 @@ static nmo_status_t load_json_plugin_data(nmo_context_t *ctx, const char *path)
         nmo_context_get_bb_registry(ctx), path);
 }
 
-static int apply_global_plugins(nmo_cmd_ctx_t *c)
+int nmo_cmd_ctx_apply_plugins(nmo_cmd_ctx_t *c)
 {
     if (c == NULL || c->ctx == NULL || c->global == NULL) {
         return NMO_CLI_EXIT_SUCCESS;
@@ -145,7 +145,7 @@ static int open_document(nmo_cmd_ctx_t *c, const nmo_load_options_t *load_option
     }
     c->owns_document = true;
 
-    int plugin_rc = apply_global_plugins(c);
+    int plugin_rc = nmo_cmd_ctx_apply_plugins(c);
     if (plugin_rc != NMO_CLI_EXIT_SUCCESS) {
         nmo_tool_close_document(c->ctx, c->document, c->workspace);
         c->ctx = NULL;
@@ -358,7 +358,7 @@ int nmo_cmd_ctx_init_with_document(nmo_cmd_ctx_t *c,
     c->owns_document = false;
     c->is_json = global && (global->format == NMO_CLI_FORMAT_JSON ||
                             global->format == NMO_CLI_FORMAT_JSON_PRETTY);
-    int plugin_rc = apply_global_plugins(c);
+    int plugin_rc = nmo_cmd_ctx_apply_plugins(c);
     if (plugin_rc != NMO_CLI_EXIT_SUCCESS) {
         return plugin_rc;
     }

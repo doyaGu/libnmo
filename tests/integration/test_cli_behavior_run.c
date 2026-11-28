@@ -1,6 +1,7 @@
 #include "../unit/engine_fixture.h"
 
 #include "../../cli/nmo_cli_common.h"
+#include "../../src/platform/platform.h"
 #include "yyjson.h"
 
 #ifndef _WIN32
@@ -277,6 +278,447 @@ static void write_text_file(const char *path, const char *text)
     fclose(file);
 }
 
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+static void set_saved_input(engine_fixture_t *f, nmo_object_id_t pin, const void *value, size_t size)
+{
+    nmo_object_id_t source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f->tx, pin, &source));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(f->tx, source, value, size));
+}
+
+static void set_saved_text(engine_fixture_t *f, nmo_object_id_t pin, const char *name)
+{
+    nmo_object_id_t source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f->tx, pin, &source));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f->tx, source, name));
+}
+
+TEST(cli_behavior_run, pool_recovers_after_engine_step_failure)
+{
+    const char *scene = NMO_TEST_SCRATCH_FILE("pool_failure.cmo");
+    const char *commands = NMO_TEST_SCRATCH_FILE("pool_failure.txt");
+    nmo_object_id_t behavior;
+    write_run_fixture(scene, RUN_UNKNOWN, &behavior);
+    write_text_file(commands, "{\"id\":1,\"op\":\"root\"}\n"
+                              "{\"id\":2,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 1 0\"]}\n"
+                              "{\"id\":3,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 0 0\"]}\n"
+                              "{\"id\":4,\"op\":\"close\"}\n");
+    char args[1024];
+    snprintf(args, sizeof(args), "behavior run --pool 1 --control --strict --unknown pass "
+             "--start all --observe Owner \"%s\" < \"%s\"", scene, commands);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    unsigned id = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc);
+        ++id;
+        ASSERT_EQ(id, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        ASSERT_EQ(id != 2, yyjson_get_bool(yyjson_obj_get(out, "ok")));
+        if (id == 2) ASSERT_EQ(3u, yyjson_obj_size(out));
+        if (id == 3) {
+            ASSERT_EQ(2u, yyjson_get_uint(yyjson_obj_get(out, "node")));
+            ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(out, "state"), "frame")));
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(4u, id);
+    remove(commands);
+    remove(scene);
+}
+
+TEST(cli_behavior_run, pool_migrates_jobs_and_pins_released_sources)
+{
+    const char *scene = NMO_TEST_SCRATCH_FILE("pool_workers.cmo");
+    const char *input = NMO_TEST_SCRATCH_FILE("pool_workers.txt");
+    nmo_object_id_t behavior;
+    write_run_fixture(scene, RUN_OK, &behavior);
+    write_text_file(input,
+        "{\"id\":1,\"op\":\"root\",\"observe\":false}\n"
+        "{\"id\":2,\"op\":\"advance\",\"node\":1,\"worker\":0,\"commands\":[\"step 2 0\"]}\n"
+        "{\"id\":3,\"op\":\"clone\",\"node\":2}\n"
+        "{\"id\":4,\"op\":\"submit\",\"action\":\"probe\",\"node\":3,\"worker\":1,"
+        "\"commands\":[\"step 1 0\"],\"held\":true}\n"
+        "{\"id\":5,\"op\":\"release\",\"node\":2}\n"
+        "{\"id\":6,\"op\":\"release\",\"node\":3}\n"
+        "{\"id\":7,\"op\":\"stats\"}\n"
+        "{\"id\":8,\"op\":\"start\",\"job\":1}\n"
+        "{\"id\":9,\"op\":\"wait\",\"job\":1}\n"
+        "{\"id\":10,\"op\":\"stats\"}\n"
+        "{\"id\":11,\"op\":\"advance\",\"node\":1,\"worker\":0,\"commands\":[\"step 1 0\"]}\n"
+        "{\"id\":12,\"op\":\"submit\",\"action\":\"advance\",\"node\":4,\"worker\":1,"
+        "\"commands\":[\"step 2 0\"],\"held\":true}\n"
+        "{\"id\":13,\"op\":\"release\",\"node\":4}\n"
+        "{\"id\":14,\"op\":\"cancel\",\"job\":2}\n"
+        "{\"id\":15,\"op\":\"wait\",\"job\":2}\n"
+        "{\"id\":16,\"op\":\"stats\"}\n"
+        "{\"id\":17,\"op\":\"submit\",\"action\":\"advance\",\"node\":1,\"worker\":2,"
+        "\"commands\":[\"step 2 0\"],\"held\":true}\n"
+        "{\"id\":18,\"op\":\"submit\",\"action\":\"advance\",\"node\":1,\"worker\":2,"
+        "\"commands\":[\"step 4 0\"]}\n"
+        "{\"id\":19,\"op\":\"wait\",\"job\":4}\n"
+        "{\"id\":20,\"op\":\"start\",\"job\":3}\n"
+        "{\"id\":21,\"op\":\"wait\",\"job\":3}\n"
+        "{\"id\":22,\"op\":\"restore\",\"node\":5,\"worker\":3}\n"
+        "{\"id\":23,\"op\":\"restore\",\"node\":6,\"worker\":3}\n"
+        "{\"id\":24,\"op\":\"stats\"}\n"
+        "{\"id\":25,\"op\":\"submit\",\"action\":\"probe\",\"node\":5,\"worker\":3,"
+        "\"commands\":[\"step 1 0\"],\"held\":true}\n"
+        "{\"id\":26,\"op\":\"submit\",\"action\":\"advance\",\"node\":6,\"worker\":0,"
+        "\"commands\":[\"step 1 0\"]}\n"
+        "{\"id\":27,\"op\":\"close\"}\n"
+        "{\"id\":28,\"op\":\"stats\"}\n");
+    char args[1024];
+    snprintf(args, sizeof(args), "behavior run --pool 4 --pool-cache 1 --control --observe Owner "
+             "--start all \"%s\" < \"%s\"", scene, input);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    uint32_t id = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc), *state = yyjson_obj_get(out, "state");
+        ++id;
+        ASSERT_EQ(id, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        ASSERT_EQ(id != 15, yyjson_get_bool(yyjson_obj_get(out, "ok")));
+        if (id == 4 || id == 9) ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(out, "worker")));
+        if (id == 7) {
+            ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(out, "held")));
+            ASSERT_EQ(2u, yyjson_get_uint(yyjson_obj_get(out, "logical_nodes")));
+            ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(out, "handles")));
+        }
+        if (id == 9) ASSERT_EQ(3u, yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        if (id == 10 || id == 16) {
+            ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(out, "jobs")));
+            ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(out, "logical_nodes")));
+            ASSERT_TRUE(yyjson_get_uint(yyjson_obj_get(out, "replayed_frames")) >= 2);
+        }
+        if (id == 15) {
+            ASSERT_EQ(3u, yyjson_obj_size(out));
+            ASSERT_STR_EQ("stale_job", yyjson_get_str(yyjson_obj_get(out, "error")));
+        }
+        if (id == 16) ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(out, "cancelled")));
+        if (id == 19 || id == 22) ASSERT_EQ(4u, yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        if (id == 21 || id == 23) ASSERT_EQ(2u, yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        if (id == 24) {
+            ASSERT_EQ(4u, yyjson_arr_size(yyjson_obj_get(out, "workers")));
+            ASSERT_TRUE(yyjson_get_uint(yyjson_obj_get(out, "evictions")) > 0);
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(27u, id);
+    write_text_file(input,
+        "{\"id\":1,\"op\":\"root\",\"observe\":false}\n"
+        "{\"id\":2,\"op\":\"submit\",\"action\":\"advance\",\"node\":1,"
+        "\"commands\":[\"step 2 0\"],\"held\":true}\n"
+        "{\"id\":3,\"op\":\"submit\",\"action\":\"advance\",\"node\":1,"
+        "\"commands\":[\"step 4 0\"]}\n");
+    result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_NOT_NULL(strstr(result.output, "\"id\":3"));
+    ASSERT_NULL(strstr(result.output, "\"ok\":false"));
+    snprintf(args, sizeof(args), "behavior run --pool 4 --control --observe Owner "
+             "--script 9999999 \"%s\" < \"%s\"", scene, input);
+    result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_INTERNAL_ERROR, result.exit_code);
+    ASSERT_NOT_NULL(strstr(result.output, "is not a script"));
+    ASSERT_NULL(strstr(result.output, "\"id\":"));
+    remove(input);
+    remove(scene);
+}
+
+TEST(cli_behavior_run, pool_lookahead_is_speculative_and_uses_legacy_probe_fields)
+{
+    const char *scene = NMO_TEST_SCRATCH_FILE("pool_lookahead.cmo");
+    const char *input = NMO_TEST_SCRATCH_FILE("pool_lookahead.txt");
+    nmo_object_id_t behavior;
+    write_run_fixture(scene, RUN_OK, &behavior);
+    write_text_file(input,
+        "{\"id\":1,\"op\":\"root\"}\n"
+        "{\"id\":2,\"op\":\"probe\",\"node\":1,\"commands\":[\"lookahead 3 0 1\"]}\n"
+        "{\"id\":3,\"op\":\"advance\",\"node\":1,\"commands\":[\"lookahead 3 0 1\"]}\n"
+        "{\"id\":4,\"op\":\"probe\",\"node\":1,\"commands\":[\"lookahead 3 10 16 1,1\"]}\n"
+        "{\"id\":5,\"op\":\"restore\",\"node\":1}\n"
+        "{\"id\":6,\"op\":\"close\"}\n");
+    const uint32_t widths[] = {1, 4};
+    for (size_t w = 0; w < sizeof(widths) / sizeof(widths[0]); ++w) {
+        char args[1024];
+        snprintf(args, sizeof(args),
+                 "behavior run --control --pool %u --observe Owner --steer-object Owner "
+                 "\"%s\" < \"%s\"",
+                 widths[w], scene, input);
+        run_result_t result = run_cli(args);
+        ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+        uint32_t id = 0;
+        for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+            yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+            ASSERT_NOT_NULL(doc);
+            yyjson_val *reply = yyjson_doc_get_root(doc);
+            ++id;
+            ASSERT_EQ(id, yyjson_get_uint(yyjson_obj_get(reply, "id")));
+            ASSERT_EQ(id != 3 && id != 4, yyjson_get_bool(yyjson_obj_get(reply, "ok")));
+            if (id == 2) {
+                yyjson_val *sample = yyjson_obj_get(reply, "sample");
+                ASSERT_EQ(3u, yyjson_get_uint(yyjson_obj_get(sample, "frame")));
+                ASSERT_EQ(3u, yyjson_arr_size(yyjson_obj_get(sample, "velocity")));
+                ASSERT_NULL(yyjson_obj_get(reply, "node"));
+            } else if (id == 5) {
+                yyjson_val *state = yyjson_obj_get(reply, "state");
+                ASSERT_NOT_NULL(state);
+                ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(state, "frame")));
+            }
+            yyjson_doc_free(doc);
+        }
+        ASSERT_EQ(6u, id);
+    }
+    remove(input);
+    remove(scene);
+}
+
+TEST(cli_behavior_run, checkpoint_control_rejects_malformed_requests) {
+    const char *scene = NMO_TEST_SCRATCH_FILE("invalid_checkpoint.cmo");
+    const char *commands = NMO_TEST_SCRATCH_FILE("invalid_checkpoint.txt");
+    nmo_object_id_t behavior;
+    write_run_fixture(scene, RUN_OK, &behavior);
+    char args[1024];
+    snprintf(args, sizeof(args), "behavior run --control --pool 1 --steer-object Owner "
+             "--observe Owner \"%s\" < \"%s\"", scene, commands);
+    write_text_file(commands,
+        "{\"id\":1,\"op\":\"unrecognized\"}\n"
+        "{\"id\":2,\"op\":\"setup\",\"command\":\"step1 0\"}\n"
+        "{\"id\":3,\"op\":\"setup\",\"command\":\"step -0 0\"}\n"
+        "{\"id\":4,\"op\":\"setup\",\"command\":\"step 4294967296 0\"}\n"
+        "{\"id\":5,\"op\":\"setup\",\"command\":\"steer 1 0 pace=nan 0,0\"}\n"
+        "{\"id\":6,\"op\":\"root\"}\n"
+        "{\"id\":7,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 2\\n0\"]}\n"
+        "{\"id\":8,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 1 0\",\"step -1 0\"]}\n"
+        "{\"id\":9,\"op\":\"restore\",\"node\":1}\n"
+        "{\"id\":10,\"op\":\"close\"}\n");
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    uint32_t id = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc);
+        ++id;
+        ASSERT_EQ(id, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        if (id == 6 || id == 9 || id == 10) {
+            ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(out, "ok")));
+            if (id == 9) {
+                ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(out, "state"), "frame")));
+            }
+        } else {
+            ASSERT_FALSE(yyjson_get_bool(yyjson_obj_get(out, "ok")));
+            ASSERT_EQ(3u, yyjson_obj_size(out));
+            ASSERT_STR_EQ(id == 1 ? "unknown_operation" : "command_failed",
+                          yyjson_get_str(yyjson_obj_get(out, "error")));
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(10u, id);
+    snprintf(args, sizeof(args), "behavior run --control --physics ivp-region --observe Owner "
+             "\"%s\" < \"%s\"", scene, commands);
+    write_text_file(commands, "probe 1 2 0 0,0\n");
+    result = run_cli(args);
+    ASSERT_TRUE(result.exit_code != NMO_CLI_EXIT_SUCCESS);
+    ASSERT_NULL(strstr(result.output, "\"probe\":"));
+    write_text_file(commands, "node save 0\nnode bench 0 99999999\n");
+    result = run_cli(args);
+    ASSERT_TRUE(result.exit_code != NMO_CLI_EXIT_SUCCESS);
+    ASSERT_NULL(strstr(result.output, "\"restore_ns\":["));
+    snprintf(args, sizeof(args), "behavior run --headless --control --physics ivp-region "
+             "--observe Owner \"%s\" < \"%s\"", scene, commands);
+    write_text_file(commands, "probe 1 0 0 0,0\nquit\n");
+    ASSERT_TRUE(run_cli(args).exit_code != NMO_CLI_EXIT_SUCCESS);
+    write_text_file(commands, "node save 0\nquit\n");
+    ASSERT_TRUE(run_cli(args).exit_code != NMO_CLI_EXIT_SUCCESS);
+    result = run_cli("behavior run --window --control --observe Owner nonexistent-control.cmo");
+    ASSERT_EQ(NMO_CLI_EXIT_ARG_ERROR, result.exit_code);
+    remove(commands);
+    remove(scene);
+}
+
+/* All requests are pipelined before the worker starts. The two inputs cause
+ * different file effects and outcomes in the same scene used by the legacy probe. */
+static void check_pool_file_branches(const char *scene, const char *write_dir,
+                                     const char *commands, uint32_t workers)
+{
+    char args[1024], transcript[4096];
+    snprintf(args, sizeof(args), "behavior run --control --pool %u --observe Owner --start all "
+             "--write \"%s\" \"%s\" < \"%s\"", workers, write_dir, scene, commands);
+    snprintf(transcript, sizeof(transcript),
+        "{\"id\":1,\"op\":\"root\"}\n"
+        "{\"id\":2,\"op\":\"clone\",\"node\":1}\n"
+        "{\"id\":3,\"op\":\"advance\",\"node\":2,\"commands\":[\"step 4 4\",\"step -1 8\"]}\n"
+        "{\"id\":4,\"op\":\"restore\",\"node\":2}\n"
+        "{\"id\":5,\"op\":\"advance\",\"node\":2,\"commands\":[\"step 4 4\"]}\n"
+        "{\"id\":6,\"op\":\"release\",\"node\":1}\n"
+        "{\"id\":7,\"op\":\"release\",\"node\":1}\n"
+        "{\"id\":8,\"op\":\"restore\",\"node\":1}\n"
+        "{\"id\":9,\"op\":\"probe\",\"node\":2,\"commands\":[\"step 4 8\"]}\n"
+        "{\"id\":10,\"op\":\"probe\",\"node\":2,\"commands\":[\"step 4 4\"]}\n"
+        "{\"id\":11,\"op\":\"fork\",\"node\":3}\n"
+        "{\"id\":12,\"op\":\"release\",\"node\":3}\n"
+        "{\"id\":13,\"op\":\"restore\",\"node\":4%s}\n"
+        "{\"id\":14,\"op\":\"advance\",\"node\":2,\"commands\":[\"step 4 8\"]}\n"
+        "{\"id\":15,\"op\":\"release\",\"node\":2}\n"
+        "{\"id\":16,\"op\":\"restore\",\"node\":5%s}\n"
+        "{\"id\":17,\"op\":\"release\",\"node\":4}\n"
+        "{\"id\":18,\"op\":\"release\",\"node\":5}\n"
+        "{\"id\":19,\"op\":\"restore\",\"node\":5}\n"
+        "{\"id\":20,\"op\":\"close\"}\n"
+        "{\"id\":21,\"op\":\"root\"}\n", workers > 1 ? ",\"worker\":3" : "",
+        workers > 1 ? ",\"worker\":2" : "");
+    write_text_file(commands, transcript);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    uint32_t replies = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc);
+        uint32_t id = ++replies;
+        ASSERT_EQ(id, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        bool stale = id == 7 || id == 8 || id == 19;
+        ASSERT_EQ(!stale && id != 3, yyjson_get_bool(yyjson_obj_get(out, "ok")));
+        if (stale || id == 3)
+            ASSERT_STR_EQ(stale ? "stale_node" : "command_failed", yyjson_get_str(yyjson_obj_get(out, "error")));
+        if (id == 1 || id == 4 || id == 5 || id == 9 || id == 10 || id == 13 || id == 14 || id == 16) {
+            yyjson_val *state = yyjson_obj_get(out, "state");
+            yyjson_val *game = yyjson_obj_get(state, "gameplay");
+            ASSERT_NOT_NULL(game);
+            ASSERT_EQ(id == 5 || id == 10 || id == 13, yyjson_get_bool(yyjson_obj_get(game, "finished")));
+            if (id == 4) ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(state, "frame")));
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(20u, replies); /* the request after close was never accepted */
+    write_text_file(commands, "{\"id\":50,\"op\":\"root\"}\n");
+    result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    ASSERT_TRUE(strstr(result.output, "\"id\":50") != NULL);
+}
+
+/* With overwrite disabled a leaked copy would also stop the second candidate.
+ * Object Load only sends Level_Finish after it parses the private copy. */
+TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_absent)
+{
+    const char source[] = "probe_asset.cmo", copy_name[] = "probe_saved.cmo";
+    const char *scene = NMO_TEST_SCRATCH_FILE("probe_io_scene.cmo");
+    const char *commands = NMO_TEST_SCRATCH_FILE("probe_io_commands.txt");
+    char *write_dir = nmo_platform_make_temporary_directory("nmo-probe-test-");
+    ASSERT_NOT_NULL(write_dir);
+    char saved[1024];
+    ASSERT_TRUE(snprintf(saved, sizeof(saved), "%s/%s", write_dir, copy_name) < (int)sizeof(saved));
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, NMO_TEST_SCRATCH_FILE("probe_asset.cmo"), NULL, NULL));
+    fixture_end(&f);
+    fixture_begin_document(&f);
+    static const char *const messages[] = {"OnClick", "Level_Finish"};
+    fixture_install_messages(&f, messages, 2);
+    f.script_id = fixture_add_script(&f, "File branch", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t left = fixture_block(&f, NMO_GUID(0x016d010b, 0x017d010b), "Left arrow");
+    nmo_object_id_t copy = fixture_block(&f, NMO_GUID(0x22e510f9, 0x070f528a), "Copy");
+    nmo_object_id_t load = fixture_block(&f, NMO_GUID(0x7bd977d7, 0x26396c0c), "Read copy");
+    nmo_object_id_t send = fixture_block(&f, NMO_GUID(0xa20e8d5b, 0xdf002150), "Finish");
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, left, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, left, 0), BLOCK_IN(&f, copy, 0), 0);
+    set_saved_input(&f, BLOCK_PIN(&f, left, 0), &(int32_t){0xcb}, 4);
+    fixture_link(&f, BLOCK_OUT(&f, copy, 0), BLOCK_IN(&f, load, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, load, 0), BLOCK_IN(&f, send, 0), 0);
+    set_saved_text(&f, BLOCK_PIN(&f, copy, 0), source);
+    set_saved_text(&f, BLOCK_PIN(&f, copy, 1), copy_name);
+    set_saved_input(&f, BLOCK_PIN(&f, copy, 2), &(int32_t){0}, 4);
+    set_saved_text(&f, BLOCK_PIN(&f, load, 0), copy_name);
+    set_saved_text(&f, BLOCK_PIN(&f, send, 0), "Level_Finish");
+    nmo_object_id_t sender = 0, recipient = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, fixture_target(&f, send), &sender));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_object(f.tx, sender, f.owner_id));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, send, 1), &recipient));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_object(f.tx, recipient, f.owner_id));
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, scene, NULL, NULL));
+    fixture_end(&f);
+    const char *right = "step 1 8\nstep 1 8\nstep 1 8\nstep 1 8\nquit\n";
+    const char *backends[] = {
+        "ivp-region",
+#ifndef _WIN32
+        "ivp",
+#endif
+    };
+    for (size_t i = 0; i < sizeof(backends)/sizeof(backends[0]); ++i) {
+        char args[1024];
+        snprintf(args, sizeof(args), "behavior run --control --observe Owner --start all "
+                 "--physics %s --write \"%s\" \"%s\" < \"%s\"", backends[i], write_dir, scene, commands);
+        write_text_file(commands, right);
+        run_result_t independent = run_cli(args);
+        ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, independent.exit_code);
+        char trial[160];
+        snprintf(trial, sizeof(trial), "probe 4 0 4,8,4 0,0\n%s", right);
+        write_text_file(commands, trial);
+        run_result_t result = run_cli(args);
+        ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+        unsigned seen = 0, parents = 0, replayed = 0;
+        for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+            yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+            yyjson_val *root = yyjson_doc_get_root(doc);
+            if (yyjson_obj_get(root, "probe")) {
+                uint64_t index = yyjson_get_uint(yyjson_obj_get(root, "probe"));
+                ASSERT_TRUE(index < 3);
+                ASSERT_EQ(index != 1, yyjson_get_bool(yyjson_obj_get(root, "finished")));
+                seen |= 1u << index;
+            } else if (yyjson_obj_get(root, "gameplay")) {
+                ASSERT_FALSE(yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(root, "gameplay"), "finished")));
+                uint64_t frame = yyjson_get_uint(yyjson_obj_get(root, "frame"));
+                if (!frame) ++parents;
+                else {
+                    ASSERT_EQ(++replayed, frame);
+                    const char *match = strstr(independent.output, line);
+                    ASSERT_TRUE(match && (match == independent.output || match[-1] == '\n') &&
+                                (match[strlen(line)] == '\n' || match[strlen(line)] == '\0'));
+                }
+            }
+            yyjson_doc_free(doc);
+        }
+        ASSERT_TRUE(parents >= 2);
+        ASSERT_EQ(4u, replayed);
+        ASSERT_EQ(7u, seen);
+        ASSERT_EQ(0, nmo_platform_path_kind(saved));
+    }
+    char node_args[1024];
+    snprintf(node_args, sizeof(node_args), "behavior run --control --observe Owner --start all "
+             "--physics ivp-region --write \"%s\" \"%s\" < \"%s\"", write_dir, scene, commands);
+    write_text_file(commands, "node save 0\nstep 4 4\nnode save 1\nnode load 0\n"
+                              "step 4 8\nnode save 2\nnode load 1\nnode load 0\nstep 4 4\nquit\n");
+    run_result_t branches = run_cli(node_args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, branches.exit_code);
+    const bool finished[] = {false, false, true, true, false, false, false, true, false, true};
+    size_t index = 0;
+    for (char *line = strtok(branches.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        yyjson_val *game = yyjson_obj_get(yyjson_doc_get_root(doc), "gameplay");
+        if (game) {
+            ASSERT_TRUE(index < sizeof(finished) / sizeof(finished[0]));
+            ASSERT_EQ(finished[index++], yyjson_get_bool(yyjson_obj_get(game, "finished")));
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(sizeof(finished) / sizeof(finished[0]), index);
+    check_pool_file_branches(scene, write_dir, commands, 1);
+    check_pool_file_branches(scene, write_dir, commands, 4);
+    ASSERT_EQ(0, nmo_platform_path_kind(saved));
+    ASSERT_EQ(0, nmo_platform_remove_directory(write_dir));
+    free(write_dir);
+    remove(commands);
+    remove(scene);
+    remove(NMO_TEST_SCRATCH_FILE("probe_asset.cmo"));
+}
+#endif
+
 TEST(cli_behavior_run, lua_script_watches_the_run_and_fails_it)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
@@ -405,6 +847,13 @@ TEST(cli_behavior_run, record_uses_names_activated_scripts)
 }
 
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+REGISTER_TEST(cli_behavior_run, pool_recovers_after_engine_step_failure);
+REGISTER_TEST(cli_behavior_run, pool_migrates_jobs_and_pins_released_sources);
+REGISTER_TEST(cli_behavior_run, pool_lookahead_is_speculative_and_uses_legacy_probe_fields);
+REGISTER_TEST(cli_behavior_run, checkpoint_control_rejects_malformed_requests);
+REGISTER_TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_absent);
+#endif
 REGISTER_TEST(cli_behavior_run, strict_reports_failures_in_json_even_when_quiet);
 REGISTER_TEST(cli_behavior_run, default_unknown_policy_and_successful_strict_runs_still_succeed);
 REGISTER_TEST(cli_behavior_run, strict_text_names_the_failure);

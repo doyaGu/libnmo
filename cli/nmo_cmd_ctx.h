@@ -72,6 +72,9 @@ typedef struct nmo_cmd_ctx {
     nmo_load_diagnostics_t *load_diagnostics; /**< Borrowed from load options. */
 } nmo_cmd_ctx_t;
 
+/* Install the CLI's configured plugin definitions in this context. */
+int nmo_cmd_ctx_apply_plugins(nmo_cmd_ctx_t *c);
+
 typedef struct nmo_cmd_in_session_result {
     bool changed;
     bool dry_run;

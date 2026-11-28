@@ -11,9 +11,18 @@ if(TARGET nmo_engine)
         "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_host.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/nmo_run_file_branch.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_checkpoint.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_pool.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_lua.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_cmd_behavior_run_uses.c"
     )
+    if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
+        target_sources(nmo_cli_behavior_run INTERFACE
+            "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_pool_local.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/commands/nmo_run_scheduler.c"
+        )
+        target_link_libraries(nmo_cli_behavior_run INTERFACE Threads::Threads)
+    endif()
     target_link_libraries(nmo_cli_behavior_run INTERFACE
         nmo_bb_virtools nmo_bb_physics nmo_bb_terratools nmo_engine
     )
@@ -123,6 +132,9 @@ if(NMO_BUILD_SHARED)
         endif()
         set_target_properties(nmo_cli PROPERTIES INSTALL_RPATH "${_nmo_cli_install_rpath}")
     endif()
+endif()
+if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
+    target_compile_definitions(nmo_cli PRIVATE NMO_HAS_CHECKPOINT_PROBE=1)
 endif()
 if(TARGET nmo_physics_ivp)
     target_link_libraries(nmo_cli PRIVATE nmo_physics_ivp)

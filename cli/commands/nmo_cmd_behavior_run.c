@@ -10,6 +10,12 @@
 #include "../nmo_cli_record.h"
 #include "../nmo_opt.h"
 #include "../nmo_run_host.h"
+#include "nmo_run_pool.h"
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+#include "../nmo_run_file_branch.h"
+#include "../../src/platform/threads.h"
+#include "nmo_run_scheduler.h"
+#endif
 #include "nmo_cmd_behavior_run_lua.h"
 #include "nmo_cmd_behavior_run_uses.h"
 
@@ -41,6 +47,7 @@
 #ifdef NMO_HAS_RENDER_GPU
 #include "render/nmo_render_gpu.h"
 #endif
+
 
 /* What draws a run's frames (--renderer) */
 typedef enum run_renderer {
@@ -76,6 +83,7 @@ typedef struct run_args {
     size_t lua_arg_count;
     const char *messages; /* "Level_Finish@4000:All_Gameplay,...": messages the host sends */
     const char *registry; /* "Software\Game\Settings\Language=1;...": registry values */
+    bool region_physics;
     bool physics_ivp;     /* --physics ivp: simulate the physics blocks with libivp */
     bool window;          /* --window: show the frames and take the keyboard and mouse */
     bool frames_given;    /* -n given: a window closes after that many frames */
@@ -86,6 +94,8 @@ typedef struct run_args {
     run_renderer_t renderer; /* --renderer */
     bool quiet;           /* --quiet, or a window played until it closes: no events listed */
     bool control;         /* stdin step commands; the engine waits between commands */
+    uint32_t pool;        /* number of worker-owned worlds, zero for normal runs */
+    uint32_t pool_cache;  /* maximum resident children per parallel worker */
     bool real_time;       /* a window with no --delta or --shot: frames take the time that passed */
 } run_args_t;
 
@@ -111,26 +121,6 @@ typedef struct run_args {
  * as a player's finger lifts: physics puts a body at rest to sleep, and
  * only a force set anew wakes it.
  */
-typedef struct run_steer {
-    float *points; /* x, z, y (-INFINITY: any height), frames to hold (-1: rush;
-                      -1.25: precision;
-                      -1 - N: push for N frames) */
-    char **waits;  /* each point's object to wait for, or NULL */
-    float *wait_at; /* where it is waited for: x, z, reach */
-    long count;
-    uint32_t first, last;
-    long next;
-    long held; /* frames spent at the next point since reaching it */
-    long still; /* frames the object has not moved with keys held */
-    bool placed;
-    float x, y, z; /* the object last frame */
-    float err_ahead, err_right; /* precision-mode delta-sigma accumulators */
-    unsigned last_keys; /* arrow key bitmask applied on the last steered frame */
-    const char *objects; /* "NAME,NAME" */
-    nmo_object_id_t *ids; /* each name's object once found, or 0 */
-    float pace;           /* its speeds on the road and through bends, times this; 0: as they are */
-    FILE *log;           /* frame, position, speed, next point and keys, or NULL */
-} run_steer_t;
 
 static char *run_strndup(const char *text, size_t length);
 
@@ -152,24 +142,24 @@ static char *run_strndup(const char *text, size_t length);
 
 static bool run_steer_precise(const run_steer_t *steer, long i)
 {
-    return steer->points[i * 4 + 3] == STEER_PRECISION;
+    return steer->route.points[i * 4 + 3] == STEER_PRECISION;
 }
 
 /* Whether the object must stop at point i: the last (unless marked "rush"),
  * or one with a height to wait for, frames to hold or an object to wait for. */
 static bool run_steer_stops(const run_steer_t *steer, long i)
 {
-    const float *point = &steer->points[i * 4];
-    if (isfinite(point[2]) || point[3] > 0.0f || point[3] < -1.5f || steer->waits[i] != NULL) {
+    const float *point = &steer->route.points[i * 4];
+    if (isfinite(point[2]) || point[3] > 0.0f || point[3] < -1.5f || steer->route.waits[i] != NULL) {
         return true;
     }
-    return i + 1 >= steer->count && point[3] != -1.0f;
+    return i + 1 >= steer->route.count && point[3] != -1.0f;
 }
 
 /* The frames point i is pushed for, reached or not; 0 for another point. */
 static long run_steer_push(const run_steer_t *steer, long i)
 {
-    float hold = steer->points[i * 4 + 3];
+    float hold = steer->route.points[i * 4 + 3];
     return hold < -1.5f ? (long)(-hold - 1.0f) : 0;
 }
 
@@ -213,9 +203,10 @@ static float run_steer_corner_speed(const run_steer_t *steer, const run_steer_pr
         return 0.0f;
     }
     float pace = steer->pace > 0.0f ? steer->pace : 1.0f;
-    /* A final rush point has no outgoing segment. */
-    if (i + 1 == steer->count) return prof->slow * pace;
-    const float *point = &steer->points[i * 4];
+    /* With no outgoing segment, approach conservatively. Once the rush itself
+     * is active run_steer_heading accelerates through it at full speed. */
+    if (i + 1 == steer->route.count) return prof->slow * pace;
+    const float *point = &steer->route.points[i * 4];
     float ax = i > 0 ? point[-4] : x, az = i > 0 ? point[-3] : z;
     float ux = point[0] - ax, uz = point[1] - az, wx = point[4] - point[0], wz = point[5] - point[1];
     float ul = hypotf(ux, uz), wl = hypotf(wx, wz);
@@ -244,7 +235,7 @@ static void run_steer_heading(const run_steer_t *steer, const run_steer_profile_
                               float *dx, float *dz)
 {
     long i = steer->next;
-    const float *point = &steer->points[i * 4];
+    const float *point = &steer->route.points[i * 4];
     bool precise = run_steer_precise(steer, i);
     float carrot = precise ? 2.0f : STEER_CARROT;
     float lookahead = precise ? fminf(prof->lookahead, 14.0f) : prof->lookahead;
@@ -272,8 +263,8 @@ static void run_steer_heading(const run_steer_t *steer, const run_steer_profile_
     float tx = point[0], tz = point[1], walked = left;
     float wanted = (precise ? 0.22f : prof->fast) * (steer->pace > 0.0f ? steer->pace : 1.0f);
     bool aimed = left >= carrot;
-    for (long k = i; k < steer->count; k++) {
-        const float *pk = &steer->points[k * 4];
+    for (long k = i; k < steer->route.count; k++) {
+        const float *pk = &steer->route.points[k * 4];
         if (k > i) {
             float seg = hypotf(pk[0] - pk[-4], pk[1] - pk[-3]);
             walked += seg;
@@ -319,7 +310,7 @@ static void run_steer_heading(const run_steer_t *steer, const run_steer_profile_
      * it is pulled back across: the aim alone lets it settle as far off as
      * the keys' dead zone */
     if (i > 0 && (precise || left > STEER_CARROT)) {
-        const float *from = &steer->points[(i - 1) * 4];
+        const float *from = &steer->route.points[(i - 1) * 4];
         float px = point[0] - from[0], pz = point[1] - from[1], pl = hypotf(px, pz);
         if (pl > 0.0f) {
             float off = ((x - from[0]) * pz - (z - from[1]) * px) / pl;
@@ -343,22 +334,7 @@ static bool run_steer_number(const char *text, size_t length, float *out)
     return true;
 }
 
-static void run_free_steer(run_steer_t *steer)
-{
-    for (long i = 0; steer->waits != NULL && i < steer->count; i++) {
-        free(steer->waits[i]);
-    }
-    free(steer->waits);
-    free(steer->wait_at);
-    free(steer->points);
-    free(steer->ids);
-    steer->ids = NULL;
-    steer->waits = NULL;
-    steer->wait_at = NULL;
-    steer->points = NULL;
-}
-
-static bool run_parse_steer(const char *spec, run_steer_t *out)
+static bool run_parse_route(const char *spec, run_route_t *out)
 {
     const char *at = strrchr(spec, '@');
     if (at == NULL) {
@@ -380,13 +356,13 @@ static bool run_parse_steer(const char *spec, run_steer_t *out)
         count += *q == ';';
     }
     count++;
-    run_steer_t steer = {.count = count, .first = first, .last = last};
+    run_route_t route = {.count = count, .first = first, .last = last};
     if (out != NULL) {
-        steer.points = (float *)calloc((size_t)count * 4u, sizeof(float));
-        steer.waits = (char **)calloc((size_t)count, sizeof(char *));
-        steer.wait_at = (float *)calloc((size_t)count * 3u, sizeof(float));
-        if (steer.points == NULL || steer.waits == NULL || steer.wait_at == NULL) {
-            run_free_steer(&steer);
+        route.points = (float *)calloc((size_t)count * 4u, sizeof(float));
+        route.waits = (char **)calloc((size_t)count, sizeof(char *));
+        route.wait_at = (float *)calloc((size_t)count * 3u, sizeof(float));
+        if (route.points == NULL || route.waits == NULL || route.wait_at == NULL) {
+            run_free_route(&route);
             return false;
         }
     }
@@ -404,7 +380,7 @@ static bool run_parse_steer(const char *spec, run_steer_t *out)
             const char *comma = memchr(f, ',', (size_t)(stop - f));
             const char *end = comma != NULL ? comma : stop;
             if (n == 8) {
-                run_free_steer(&steer);
+                run_free_route(&route);
                 return false;
             }
             fields[n] = f;
@@ -438,27 +414,27 @@ static bool run_parse_steer(const char *spec, run_steer_t *out)
             ok = run_steer_number(fields[5 + k], lengths[5 + k], &wait[k]);
         }
         if (!ok || (n == 8 && (lengths[4] == 0 || wait[2] <= 0.0f))) {
-            run_free_steer(&steer);
+            run_free_route(&route);
             return false;
         }
         if (out != NULL) {
-            steer.points[i * 4] = x;
-            steer.points[i * 4 + 1] = z;
-            steer.points[i * 4 + 2] = y;
-            steer.points[i * 4 + 3] = hold;
+            route.points[i * 4] = x;
+            route.points[i * 4 + 1] = z;
+            route.points[i * 4 + 2] = y;
+            route.points[i * 4 + 3] = hold;
             if (n == 8) {
-                steer.waits[i] = run_strndup(fields[4], lengths[4]);
-                if (steer.waits[i] == NULL) {
-                    run_free_steer(&steer);
+                route.waits[i] = run_strndup(fields[4], lengths[4]);
+                if (route.waits[i] == NULL) {
+                    run_free_route(&route);
                     return false;
                 }
-                memcpy(&steer.wait_at[i * 3], wait, sizeof(wait));
+                memcpy(&route.wait_at[i * 3], wait, sizeof(wait));
             }
         }
         q = stop + 1;
     }
     if (out != NULL) {
-        *out = steer;
+        *out = route;
     }
     return true;
 }
@@ -515,33 +491,33 @@ static bool run_steer_copy_of(const char *name, const char *wanted)
  * place itself tells the copies apart. */
 static bool run_steer_waited(const nmo_engine_t *engine, const run_steer_t *steer, long i)
 {
-    if (steer->waits[i] == NULL) {
+    if (steer->route.waits[i] == NULL) {
         return true;
     }
     float m[16];
-    const float *at = &steer->wait_at[i * 3];
+    const float *at = &steer->route.wait_at[i * 3];
     for (int32_t k = 0; k < nmo_engine_physics_object_count(engine); k++) {
         nmo_engine_physics_object_t object;
         if (nmo_engine_physics_object_at(engine, k, &object) && !object.fixed &&
-            run_steer_copy_of(nmo_engine_object_name(engine, object.entity), steer->waits[i]) &&
+            run_steer_copy_of(nmo_engine_object_name(engine, object.entity), steer->route.waits[i]) &&
             nmo_engine_entity_world_matrix(engine, object.entity, m) &&
             hypotf(m[12] - at[0], m[14] - at[1]) <= at[2]) {
             return true;
         }
     }
-    nmo_object_id_t id = nmo_engine_object_named(engine, steer->waits[i], NMO_CID_3DENTITY);
+    nmo_object_id_t id = nmo_engine_object_named(engine, steer->route.waits[i], NMO_CID_3DENTITY);
     return id != 0 && nmo_engine_entity_world_matrix(engine, id, m) &&
            hypotf(m[12] - at[0], m[14] - at[1]) <= at[2];
 }
 
-static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t frame)
+static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t frame, FILE *log)
 {
-    if (frame < steer->first || frame > steer->last) {
+    if (frame < steer->route.first || frame > steer->route.last) {
         return;
     }
     static const char *const arrows[] = {"Up", "Down", "Left", "Right"};
     bool down[4] = {false, false, false, false};
-    nmo_object_id_t steered = frame >= steer->first && frame <= steer->last
+    nmo_object_id_t steered = frame >= steer->route.first && frame <= steer->route.last
                                   ? run_steer_object(engine, steer)
                                   : 0;
     float m[16] = {0};
@@ -557,13 +533,13 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
         vz_last = vz;
         if (!steer->placed || hypotf(vx, vz) > STEER_JUMP) {
             long nearest = 0;
-            for (long i = 1; i < steer->count; i++) {
-                if (hypotf(steer->points[i * 4] - x, steer->points[i * 4 + 1] - z) <
-                    hypotf(steer->points[nearest * 4] - x, steer->points[nearest * 4 + 1] - z)) {
+            for (long i = 1; i < steer->route.count; i++) {
+                if (hypotf(steer->route.points[i * 4] - x, steer->route.points[i * 4 + 1] - z) <
+                    hypotf(steer->route.points[nearest * 4] - x, steer->route.points[nearest * 4 + 1] - z)) {
                     nearest = i;
                 }
             }
-            steer->next = nearest + 1 < steer->count ? nearest + 1 : nearest;
+            steer->next = nearest + 1 < steer->route.count ? nearest + 1 : nearest;
             steer->held = 0;
             steer->err_ahead = 0.0f;
             steer->err_right = 0.0f;
@@ -573,20 +549,20 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
         steer->x = x;
         steer->y = y;
         steer->z = z;
-        if (steer->next + 1 < steer->count && run_steer_push(steer, steer->next) > 0 &&
+        if (steer->next + 1 < steer->route.count && run_steer_push(steer, steer->next) > 0 &&
             (++steer->held >= run_steer_push(steer, steer->next) ||
-             m[13] >= steer->points[steer->next * 4 + 2])) {
+             m[13] >= steer->route.points[steer->next * 4 + 2])) {
             steer->next++;
             steer->held = 0;
         }
-        while (steer->next + 1 < steer->count && run_steer_push(steer, steer->next) == 0 &&
-               hypotf(steer->points[steer->next * 4] - x,
-                      steer->points[steer->next * 4 + 1] - z) <
+        while (steer->next + 1 < steer->route.count && run_steer_push(steer, steer->next) == 0 &&
+               hypotf(steer->route.points[steer->next * 4] - x,
+                      steer->route.points[steer->next * 4 + 1] - z) <
                    (run_steer_stops(steer, steer->next) ? STEER_STOP_REACH :
                     run_steer_precise(steer, steer->next) ? 1.0f : STEER_REACH) &&
-               m[13] >= steer->points[steer->next * 4 + 2] &&
+               m[13] >= steer->route.points[steer->next * 4 + 2] &&
                run_steer_waited(engine, steer, steer->next)) {
-            if ((float)steer->held < steer->points[steer->next * 4 + 3]) {
+            if ((float)steer->held < steer->route.points[steer->next * 4 + 3]) {
                 steer->held++;
                 break;
             }
@@ -654,7 +630,7 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
             steer->err_right = 0.0f;
         }
     }
-    if (frame >= steer->first) {
+    if (frame >= steer->route.first) {
         unsigned mask = 0;
         for (int k = 0; k < 4; k++) {
             nmo_engine_set_key(engine, nmo_run_key_code(arrows[k], strlen(arrows[k])), down[k]);
@@ -663,18 +639,18 @@ static void run_steer_frame(nmo_engine_t *engine, run_steer_t *steer, uint32_t f
             }
         }
         steer->last_keys = mask;
-        if (steer->log != NULL && steered != 0 && steer->placed) {
-            fprintf(steer->log, "%u,%.3f,%.3f,%.3f,%.4f,%ld,%d,%d,%d,%d,%u,\"", frame, m[12], m[13],
+        if (log != NULL && steered != 0 && steer->placed) {
+            fprintf(log, "%u,%.3f,%.3f,%.3f,%.4f,%ld,%d,%d,%d,%d,%u,\"", frame, m[12], m[13],
                     m[14], hypotf(vx_last, vz_last), steer->next, down[0], down[1], down[2],
                     down[3], steered);
             const char *name = nmo_engine_object_name(engine, steered);
             for (const char *p = name != NULL ? name : ""; *p; p++) {
                 if (*p == '"') {
-                    fputc('"', steer->log);
+                    fputc('"', log);
                 }
-                fputc(*p, steer->log);
+                fputc(*p, log);
             }
-            fputs("\"\n", steer->log);
+            fputs("\"\n", log);
         }
     }
 }
@@ -758,31 +734,20 @@ static void run_send_messages(nmo_engine_t *engine, const run_message_t *message
     }
 }
 
-typedef struct run_unknown {
-    nmo_guid_t prototype;
-    nmo_object_id_t first_behavior;
-    uint64_t count;
-} run_unknown_t;
 
 typedef struct run_state {
     const nmo_script_model_t *model;
     const nmo_engine_t *engine;
+#ifdef NMO_HAS_PHYSICS_IVP
+    nmo_physics_ivp_t *physics;
+#endif
     const run_args_t *args;
+    nmo_run_files_t *files;
     nmo_cli_record_array_t *events;
-    run_unknown_t *unknown;
-    size_t unknown_count;
-    size_t unknown_capacity;
-    uint64_t executions;
-    nmo_object_id_t last_unknown;  /* the block an "unknown block" event named last */
-    nmo_object_id_t op_behavior;   /* the Op block whose operation ran last */
-    nmo_object_id_t effect_behavior; /* the block an effect event named last */
-    nmo_object_id_t effect_target;
-    int32_t op_status;
-    uint64_t deaths;
-    uint64_t death_frame;
-    uint64_t checkpoints;      /* frames a "Checkpoint reached" was sent in */
-    uint64_t checkpoint_frame; /* the last of them */
-    bool finished;
+    run_progress_t progress;
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    run_node_store_t nodes;
+#endif
     bool ok;
     run_uses_t *uses; /* --record-uses */
 } run_state_t;
@@ -823,73 +788,79 @@ static void run_count_unknown(run_state_t *state, nmo_object_id_t id, const nmo_
     if (node == NULL) {
         return;
     }
-    for (size_t i = 0; i < state->unknown_count; i++) {
-        if (nmo_guid_equals(state->unknown[i].prototype, node->prototype_guid)) {
-            state->unknown[i].count++;
+    for (size_t i = 0; i < state->progress.unknown_count; i++) {
+        if (nmo_guid_equals(state->progress.unknown[i].prototype, node->prototype_guid)) {
+            state->progress.unknown[i].count++;
             return;
         }
     }
-    if (state->unknown_count == state->unknown_capacity) {
-        size_t capacity = state->unknown_capacity ? state->unknown_capacity * 2u : 16u;
+    if (state->progress.unknown_count == state->progress.unknown_capacity) {
+        size_t capacity = state->progress.unknown_capacity ? state->progress.unknown_capacity * 2u : 16u;
         run_unknown_t *grown =
-            (run_unknown_t *)realloc(state->unknown, capacity * sizeof(*grown));
+            (run_unknown_t *)realloc(state->progress.unknown, capacity * sizeof(*grown));
         if (grown == NULL) {
             state->ok = false;
             return;
         }
-        state->unknown = grown;
-        state->unknown_capacity = capacity;
+        state->progress.unknown = grown;
+        state->progress.unknown_capacity = capacity;
     }
-    state->unknown[state->unknown_count++] = (run_unknown_t){
+    state->progress.unknown[state->progress.unknown_count++] = (run_unknown_t){
         .prototype = node->prototype_guid,
         .first_behavior = id,
         .count = 1,
     };
 }
 
+static void run_gameplay_trace(const nmo_engine_event_t *event, void *user_data)
+{
+    run_state_t *state = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_MESSAGE_SENT) {
+        const char *message = nmo_engine_message_type_name(state->engine, event->result);
+        if (message != NULL && strcmp(message, "Ball Off") == 0) {
+            state->progress.gameplay.deaths++;
+            state->progress.gameplay.death_frame = event->frame;
+        }
+        if (message != NULL && strcmp(message, "Level_Finish") == 0) state->progress.gameplay.finished = true;
+        /* a checkpoint's objects each send it, in the one frame */
+        if (message != NULL && strcmp(message, "Checkpoint reached") == 0 &&
+            (state->progress.gameplay.checkpoints == 0 || event->frame != state->progress.gameplay.checkpoint_frame)) {
+            state->progress.gameplay.checkpoints++;
+            state->progress.gameplay.checkpoint_frame = event->frame;
+        }
+    }
+}
+
 static void run_trace(const nmo_engine_event_t *event, void *user_data)
 {
     run_state_t *state = (run_state_t *)user_data;
     run_uses_event(state->uses, state->engine, event);
-    if (state->args->control && event->kind == NMO_ENGINE_EVENT_MESSAGE_SENT) {
-        const char *message = nmo_engine_message_type_name(state->engine, event->result);
-        if (message != NULL && strcmp(message, "Ball Off") == 0) {
-            state->deaths++;
-            state->death_frame = event->frame;
-        }
-        if (message != NULL && strcmp(message, "Level_Finish") == 0) state->finished = true;
-        /* a checkpoint's objects each send it, in the one frame */
-        if (message != NULL && strcmp(message, "Checkpoint reached") == 0 &&
-            (state->checkpoints == 0 || event->frame != state->checkpoint_frame)) {
-            state->checkpoints++;
-            state->checkpoint_frame = event->frame;
-        }
-    }
+    if (state->args->control) run_gameplay_trace(event, state);
     const nmo_script_node_t *node =
         event->behavior_id != 0 ? nmo_engine_script_node(state->engine, event->behavior_id)
                                 : NULL;
     if (event->kind == NMO_ENGINE_EVENT_EXECUTE && node != NULL &&
         node->kind == NMO_SCRIPT_NODE_BUILDING_BLOCK) {
-        state->executions++;
+        state->progress.executions++;
     }
     if (event->kind == NMO_ENGINE_EVENT_UNKNOWN_BLOCK) {
         run_count_unknown(state, event->behavior_id, node);
-        state->last_unknown = event->behavior_id;
+        state->progress.last_unknown = event->behavior_id;
     }
     if (event->kind == NMO_ENGINE_EVENT_EFFECT) {
-        state->effect_behavior = event->behavior_id;
-        state->effect_target = event->object_id;
+        state->progress.effect_behavior = event->behavior_id;
+        state->progress.effect_target = event->object_id;
     }
     if (event->kind == NMO_ENGINE_EVENT_OPERATION && event->behavior_id != 0) {
-        state->op_behavior = event->behavior_id;
-        state->op_status = event->result;
+        state->progress.op_behavior = event->behavior_id;
+        state->progress.op_status = event->result;
     }
     /* What an execute line notes about the block, from the events just before it */
     const char *note = "";
     char *effect_note = NULL;
-    if (event->kind == NMO_ENGINE_EVENT_EXECUTE && event->behavior_id == state->effect_behavior) {
-        char *target = state->effect_target != 0
-                           ? run_label_dup(state->engine, state->effect_target)
+    if (event->kind == NMO_ENGINE_EVENT_EXECUTE && event->behavior_id == state->progress.effect_behavior) {
+        char *target = state->progress.effect_target != 0
+                           ? run_label_dup(state->engine, state->progress.effect_target)
                            : NULL;
         const char *shown = target != NULL ? target : "the scene";
         size_t length = strlen(" (effect on )") + strlen(shown) + 1u;
@@ -899,19 +870,19 @@ static void run_trace(const nmo_engine_event_t *event, void *user_data)
             note = effect_note;
         }
         free(target);
-        state->effect_behavior = 0;
+        state->progress.effect_behavior = 0;
     } else if (event->kind == NMO_ENGINE_EVENT_EXECUTE) {
-        if (event->behavior_id == state->last_unknown) {
+        if (event->behavior_id == state->progress.last_unknown) {
             note = " (no function)";
-        } else if (event->behavior_id == state->op_behavior && state->op_status != 0) {
+        } else if (event->behavior_id == state->progress.op_behavior && state->progress.op_status != 0) {
             note = " (operation not supported)";
         } else if (event->result == NMO_ENGINE_BR_ACTIVATENEXTFRAME) {
             note = " (stays active)";
         } else if (event->result != NMO_ENGINE_BR_OK) {
             note = " (error)";
         }
-        state->last_unknown = 0;
-        state->op_behavior = 0;
+        state->progress.last_unknown = 0;
+        state->progress.op_behavior = 0;
     }
     if (!state->ok || state->args->quiet || !run_event_shown(state->args, event, node)) {
         free(effect_note);
@@ -1294,26 +1265,6 @@ static bool run_observe_matches(const char *patterns, const char *name)
  * A command's frames end early when the ball is lost, a checkpoint is
  * reached, or the level is finished.
  */
-typedef struct run_control {
-    int remaining;          /* frames left of the command running */
-    bool steering;          /* a steer command runs: its points hold the arrow keys */
-    unsigned pass;          /* it ends heading for this many last points, not stopped at the last */
-    unsigned bodies;        /* the answers list the movable physical bodies: 1 places, 2 axes too */
-    unsigned keys;          /* the arrow keys a step command holds */
-    int probe;              /* in a probe's copy: 1 holding its keys, 2 steering on; else 0 */
-    int probe_index;        /* which of the probe's keys this copy holds */
-    unsigned probe_after;   /* frames it steers on for */
-    uint64_t probe_deaths;  /* the deaths when it began */
-    char *probe_points;     /* and the points it steers through */
-    nmo_object_id_t ball;   /* the --steer-object shown, or 0 */
-    float at[3], before[3]; /* where it is, and where it was a frame ago */
-    float prev_vy;          /* vertical move the frame before */
-    bool has_prev_vy;
-    bool airborne;          /* true once free-fall acceleration begins, until landing */
-    int ground_frames;      /* consecutive non-accelerating frames while airborne */
-    float grounded[3];      /* last ball position before entering free fall */
-    bool has_grounded;
-} run_control_t;
 
 /* Where the steered object is after a frame */
 static void run_control_track(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer)
@@ -1376,21 +1327,21 @@ static void run_control_track(nmo_engine_t *engine, run_control_t *control, run_
 
 static bool run_control_arrived(const run_control_t *control, const run_steer_t *steer)
 {
-    if (!control->steering || steer->points == NULL) {
+    if (!control->steering || steer->route.points == NULL) {
         return false;
     }
     if (control->pass > 0) {
-        return steer->next + (long)control->pass >= steer->count;
+        return steer->next + (long)control->pass >= steer->route.count;
     }
-    if (steer->next + 1 < steer->count) {
+    if (steer->next + 1 < steer->route.count) {
         return false;
     }
-    const float *last = &steer->points[(steer->count - 1) * 4];
+    const float *last = &steer->route.points[(steer->route.count - 1) * 4];
     if (control->ball == 0) {
         return false;
     }
     float dist = hypotf(last[0] - control->at[0], last[1] - control->at[2]);
-    if (last[3] == -1.0f && !isfinite(last[2]) && steer->waits[steer->count - 1] == NULL) {
+    if (last[3] == -1.0f && !isfinite(last[2]) && steer->route.waits[steer->route.count - 1] == NULL) {
         return dist < STEER_STOP_REACH;
     }
     return dist < STEER_STOP_REACH &&
@@ -1398,8 +1349,34 @@ static bool run_control_arrived(const run_control_t *control, const run_steer_t 
                STEER_STOP_SPEED;
 }
 
+#ifdef NMO_HAS_PHYSICS_IVP
+static bool run_control_ivp(yyjson_mut_doc *doc, yyjson_mut_val *root,
+                            const nmo_physics_ivp_t *physics)
+{
+    yyjson_mut_val *rows = yyjson_mut_obj_add_arr(doc, root, "ivp");
+    if (rows == NULL) return false;
+    for (size_t i = 0; i < nmo_physics_ivp_body_count(physics); ++i) {
+        nmo_physics_ivp_body_state_t body;
+        if (!nmo_physics_ivp_body_state_at(physics, i, &body)) return false;
+        yyjson_mut_val *row = yyjson_mut_arr_add_arr(doc, rows);
+        if (!row || !yyjson_mut_arr_add_uint(doc, row, body.entity) ||
+            !yyjson_mut_arr_add_bool(doc, row, body.present) ||
+            !yyjson_mut_arr_add_uint(doc, row, body.movement) ||
+            !yyjson_mut_arr_add_bool(doc, row, body.fixed)) return false;
+        const double *vectors[] = {body.position, body.orientation, body.velocity, body.angular_velocity};
+        const size_t lengths[] = {3, 4, 3, 3};
+        for (size_t v = 0; v < 4; ++v) {
+            for (size_t k = 0; k < lengths[v]; ++k) {
+                if (!yyjson_mut_arr_add_real(doc, row, vectors[v][k])) return false;
+            }
+        }
+    }
+    return true;
+}
+#endif
+
 static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_engine_t *engine,
-                              const run_control_t *control, const run_steer_t *steer)
+                              const run_control_t *control, const run_steer_t *steer, const float *view)
 {
     bool ok = true;
     if (control->ball != 0) {
@@ -1415,14 +1392,13 @@ static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_eng
                  yyjson_mut_arr_add_real(doc, velocity, control->at[k] - control->before[k]);
         }
     }
-    if (ok && control->steering && steer->points != NULL) {
+    if (ok && control->steering && steer->route.points != NULL) {
         yyjson_mut_val *steering = yyjson_mut_obj_add_obj(doc, root, "steer");
         ok = steering != NULL && yyjson_mut_obj_add_int(doc, steering, "next", steer->next) &&
-             yyjson_mut_obj_add_int(doc, steering, "count", steer->count);
+             yyjson_mut_obj_add_int(doc, steering, "count", steer->route.count);
     }
     if (ok) {
-        float view[16];
-        if (nmo_engine_camera_view(engine, view) == NMO_OK) {
+        if (view != NULL) {
             float rx = view[0], rz = view[2], fx = view[8], fz = view[10];
             float rl = hypotf(rx, rz), fl = hypotf(fx, fz);
             if (rl > 0.0f && fl > 0.0f) {
@@ -1464,22 +1440,20 @@ static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_eng
     return ok;
 }
 
-static bool run_control_snapshot(nmo_engine_t *engine, const run_args_t *args, const run_state_t *state,
-                                 const run_control_t *control, const run_steer_t *steer)
+static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_engine_t *engine,
+                                const run_args_t *args, const run_state_t *state,
+                                const run_control_t *control, const run_steer_t *steer, const float *view)
 {
-    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
-    if (doc == NULL) {
-        return false;
-    }
-    yyjson_mut_val *root = yyjson_mut_obj(doc);
-    yyjson_mut_doc_set_root(doc, root);
     bool ok = root != NULL && yyjson_mut_obj_add_uint(doc, root, "frame", nmo_engine_frame(engine)) &&
               yyjson_mut_obj_add_real(doc, root, "time_ms", nmo_engine_time(engine));
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    if (args->region_physics) ok = ok && yyjson_mut_obj_add_str(doc, root, "probe_backend", "checkpoint");
+#endif
     yyjson_mut_val *gameplay = yyjson_mut_obj_add_obj(doc, root, "gameplay");
-    ok = ok && gameplay != NULL && yyjson_mut_obj_add_uint(doc, gameplay, "deaths", state->deaths) &&
-         yyjson_mut_obj_add_uint(doc, gameplay, "death_frame", state->death_frame) &&
-         yyjson_mut_obj_add_uint(doc, gameplay, "checkpoints", state->checkpoints) &&
-         yyjson_mut_obj_add_bool(doc, gameplay, "finished", state->finished);
+    ok = ok && gameplay != NULL && yyjson_mut_obj_add_uint(doc, gameplay, "deaths", state->progress.gameplay.deaths) &&
+         yyjson_mut_obj_add_uint(doc, gameplay, "death_frame", state->progress.gameplay.death_frame) &&
+         yyjson_mut_obj_add_uint(doc, gameplay, "checkpoints", state->progress.gameplay.checkpoints) &&
+         yyjson_mut_obj_add_bool(doc, gameplay, "finished", state->progress.gameplay.finished);
     if (ok && control->has_grounded) {
         yyjson_mut_val *grounded = yyjson_mut_obj_add_arr(doc, gameplay, "grounded");
         ok = grounded != NULL;
@@ -1487,7 +1461,10 @@ static bool run_control_snapshot(nmo_engine_t *engine, const run_args_t *args, c
             ok = yyjson_mut_arr_add_real(doc, grounded, control->grounded[k]);
         }
     }
-    ok = ok && run_control_world(doc, root, engine, control, steer);
+    ok = ok && run_control_world(doc, root, engine, control, steer, view);
+#ifdef NMO_HAS_PHYSICS_IVP
+    if (ok && control->report_ivp) ok = run_control_ivp(doc, root, state->physics);
+#endif
     yyjson_mut_val *entities = yyjson_mut_obj_add_arr(doc, root, "entities");
     ok = ok && entities != NULL;
     for (size_t i = 0; ok && i < nmo_engine_entity_count(engine); i++) {
@@ -1508,6 +1485,16 @@ static bool run_control_snapshot(nmo_engine_t *engine, const run_args_t *args, c
             ok = yyjson_mut_arr_add_real(doc, pose, matrix[k]);
         }
     }
+    return ok;
+}
+
+static bool run_control_snapshot(nmo_engine_t *engine, const run_args_t *args, const run_state_t *state,
+                                 const run_control_t *control, const run_steer_t *steer, const float *view)
+{
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    bool ok = root && run_snapshot_fields(doc, root, engine, args, state, control, steer, view);
     char *json = ok ? yyjson_mut_write(doc, 0, NULL) : NULL;
     ok = json != NULL && puts(json) >= 0 && fflush(stdout) == 0;
     free(json);
@@ -1516,14 +1503,14 @@ static bool run_control_snapshot(nmo_engine_t *engine, const run_args_t *args, c
 }
 
 /* A line of stdin without its end, however long; NULL at the end of the input or on OOM */
-static char *run_control_line(void)
+char *run_control_line(size_t *size)
 {
     size_t length = 0, capacity = 64;
     char *line = (char *)malloc(capacity);
     int c = EOF;
     while (line != NULL && (c = fgetc(stdin)) != EOF && c != '\n') {
         if (length + 2 > capacity) {
-            char *grown = (char *)realloc(line, capacity * 2);
+            char *grown = capacity <= SIZE_MAX / 2 ? (char *)realloc(line, capacity * 2) : NULL;
             if (grown == NULL) {
                 free(line);
                 return NULL;
@@ -1533,7 +1520,7 @@ static char *run_control_line(void)
         }
         line[length++] = (char)c;
     }
-    if (line == NULL || (c == EOF && length == 0)) {
+    if (line == NULL || (c == EOF && (length == 0 || ferror(stdin)))) {
         free(line);
         return NULL;
     }
@@ -1541,34 +1528,36 @@ static char *run_control_line(void)
         length--;
     }
     line[length] = '\0';
+    if (size) *size = length;
     return line;
 }
 
-/* The points of a steer command in place of the last one's; none for NULL */
-static bool run_control_steer(run_steer_t *steer, const char *points)
-{
-    run_steer_t next = {0};
-    if (points != NULL) {
-        size_t length = strlen(points);
-        char *spec = (char *)malloc(length + 3);
-        if (spec == NULL) {
-            return false;
-        }
-        memcpy(spec, points, length);
-        memcpy(spec + length, "@0", 3);
-        bool ok = run_parse_steer(spec, &next);
-        free(spec);
-        if (!ok) {
-            return false;
-        }
+/* The command form supplies pace separately and implicitly starts the route at frame zero. */
+static bool run_control_route(const char *points, run_route_t *route, float *pace) {
+    *pace = 0.0f;
+    if (!strncmp(points, "pace=", 5)) {
+        const char *value = points + 5;
+        size_t length = strcspn(value, " \t");
+        if (!value[length] || !run_steer_number(value, length, pace) ||
+            *pace < 0.0f || *pace > 4.0f) return false;
+        points = value + length + strspn(value + length, " \t");
     }
-    next.objects = steer->objects;
-    next.ids = steer->ids;
-    next.log = steer->log;
-    steer->ids = NULL;
-    run_free_steer(steer);
-    *steer = next;
-    return true;
+    size_t length = strlen(points);
+    if (length > SIZE_MAX - 3) return false;
+    char *spec = malloc(length + 3);
+    if (!spec) return false;
+    memcpy(spec, points, length);
+    memcpy(spec + length, "@0", 3);
+    bool ok = run_parse_route(spec, route);
+    free(spec);
+    return ok;
+}
+
+static void run_control_set_route(run_steer_t *steer, run_route_t route) {
+    run_free_route(&steer->route);
+    *steer = (run_steer_t){
+        .route = route, .objects = steer->objects, .ids = steer->ids, .id_count = steer->id_count
+    };
 }
 
 static bool run_control_fork(const char *in, const char *out)
@@ -1603,16 +1592,12 @@ static void run_control_keys(nmo_engine_t *engine, const run_control_t *control)
 /* The frames a command asks for; 0 for one that asks for none, -1 for none known */
 /* A steer command's points, with the pace before them if one is given, begun */
 static bool run_control_start(run_control_t *control, run_steer_t *steer, const char *points,
-                              unsigned pass)
+                              uint32_t pass)
 {
-    float pace = 0.0f;
-    int paced = 0;
-    if (sscanf(points, "pace=%f %n", &pace, &paced) == 1 && paced > 0) {
-        points += paced;
-    }
-    if (pace < 0.0f || pace > 4.0f || steer->objects == NULL || !run_control_steer(steer, points)) {
-        return false;
-    }
+    float pace;
+    run_route_t route = {0};
+    if (!steer->objects || !run_control_route(points, &route, &pace)) return false;
+    run_control_set_route(steer, route);
     steer->pace = pace;
     /* it starts at its first point, moving as the object does now */
     steer->placed = control->ball != 0;
@@ -1626,33 +1611,139 @@ static bool run_control_start(run_control_t *control, run_steer_t *steer, const 
     return true;
 }
 
-/* probe COUNT AFTER KEYS,KEYS,... POINTS: for each KEYS, a copy of the game holds them for COUNT
-   frames and then steers through POINTS for up to AFTER, tells in a line where that left it, and
-   ends. The game itself waits for them all, having run no frame. In a copy, the frames it is to
-   run first; in the game, 0; -1 when the command is not one. */
-static int run_control_probe(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
-                             const run_state_t *state, char *text)
+typedef struct run_frame_inputs {
+    const run_message_t *messages;
+    long message_count;
+    const nmo_run_key_t *keys;
+    long key_count;
+} run_frame_inputs_t;
+
+static void run_apply_frame_inputs(nmo_engine_t *engine, const run_frame_inputs_t *inputs,
+                                   const run_control_t *control, run_steer_t *steer,
+                                   uint32_t frame, FILE *steer_log)
 {
-    char *end = NULL;
-    unsigned long count = strtoul(text, &end, 10);
-    if (end == text) {
-        return -1;
+    run_send_messages(engine, inputs->messages, inputs->message_count, frame);
+    nmo_run_apply_keys(engine, inputs->keys, inputs->key_count, frame);
+    if (control != NULL && !control->steering) run_control_keys(engine, control);
+    if (steer->route.points != NULL) run_steer_frame(engine, steer, frame, steer_log);
+}
+
+static void run_control_end_frame(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
+                                  const run_gameplay_t *before, const run_gameplay_t *after)
+{
+    control->remaining--;
+    run_control_track(engine, control, steer);
+    if (after->deaths != before->deaths || after->checkpoints != before->checkpoints ||
+        after->finished || run_control_arrived(control, steer)) {
+        control->remaining = 0;
     }
-    text = end;
-    unsigned long after = strtoul(text, &end, 10);
-    if (end == text || count < 1 || count > 10000 || after > 10000) {
-        return -1;
+}
+
+/* Both the key hold and optional steering phase use the normal command's per-frame
+ * inputs and terminal conditions. Speculative frames have no CLI output sinks. */
+static bool run_probe_phase(nmo_engine_t *engine, const run_frame_inputs_t *inputs,
+                            run_state_t *state, run_control_t *control, run_steer_t *steer,
+                            uint32_t frames, float delta)
+{
+    control->remaining = (int)frames;
+    while (control->remaining > 0 && !nmo_engine_exit_requested(engine)) {
+        run_gameplay_t before = state->progress.gameplay;
+        run_apply_frame_inputs(engine, inputs, control, steer, (uint32_t)nmo_engine_frame(engine), NULL);
+        if (nmo_engine_step(engine, delta) != NMO_OK) return false;
+        run_control_end_frame(engine, control, steer, &before, &state->progress.gameplay);
     }
-    while (*end == ' ') {
-        end++;
+    return true;
+}
+
+typedef struct run_probe_result {
+    uint64_t frame;
+    run_gameplay_t gameplay;
+    float at[3], velocity[3];
+} run_probe_result_t;
+
+static int run_format_probe(char *buffer, size_t capacity, size_t index,
+                            const run_probe_result_t *result)
+{
+    const float *at = result->at, *velocity = result->velocity;
+    return snprintf(buffer, capacity, "{\"probe\":%zu,\"frame\":%llu,\"deaths\":%llu,\"checkpoints\":%llu,\"finished\":%s,"
+           "\"at\":[%.4f,%.4f,%.4f],\"speed\":%.5f,\"velocity\":[%.5f,%.5f,%.5f]}",
+           index, (unsigned long long)result->frame, (unsigned long long)result->gameplay.deaths,
+           (unsigned long long)result->gameplay.checkpoints, result->gameplay.finished ? "true" : "false",
+           (double)at[0], (double)at[1], (double)at[2], (double)hypotf(velocity[0], velocity[2]),
+           (double)velocity[0], (double)velocity[1], (double)velocity[2]);
+}
+
+static void run_print_probe(size_t index, const run_probe_result_t *result)
+{
+    char buffer[768];
+    int written = run_format_probe(buffer, sizeof(buffer), index, result);
+    if (written >= 0 && (size_t)written < sizeof(buffer)) puts(buffer);
+    fflush(stdout);
+}
+
+/* The main route and its progress stay with the parent. Each candidate begins
+ * with its own controller and a fresh route, with the same resolved ball IDs. */
+static bool run_probe_candidate(nmo_engine_t *engine, const run_state_t *state,
+                                const run_frame_inputs_t *inputs, const run_control_t *parent,
+                                const run_steer_t *parent_steer, uint32_t count, uint32_t after,
+                                const char *points, uint32_t mask, run_probe_result_t *result)
+{
+    run_control_t control = *parent;
+    run_steer_t steer = {.objects = parent_steer->objects, .id_count = parent_steer->id_count};
+    if (parent_steer->ids) {
+        size_t bytes = steer.id_count * sizeof(*steer.ids);
+        steer.ids = malloc(bytes);
+        if (!steer.ids) return false;
+        memcpy(steer.ids, parent_steer->ids, bytes);
     }
-    char *keys = end, *points = strchr(end, ' ');
-    if (points == NULL) {
-        return -1;
+    run_state_t branch = {.engine = engine, .progress.gameplay = state->progress.gameplay};
+    nmo_engine_set_trace(engine, run_gameplay_trace, &branch);
+    control.steering = false;
+    control.keys = mask;
+    run_control_keys(engine, &control);
+    bool ok = run_probe_phase(engine, inputs, &branch, &control, &steer, count, state->args->delta_ms);
+    if (ok && after && branch.progress.gameplay.deaths == state->progress.gameplay.deaths &&
+        !branch.progress.gameplay.finished) {
+        ok = run_control_start(&control, &steer, points, 0) &&
+             run_probe_phase(engine, inputs, &branch, &control, &steer, after, state->args->delta_ms);
     }
-    *points++ = '\0';
+    if (ok) {
+        result->frame = nmo_engine_frame(engine);
+        result->gameplay = branch.progress.gameplay;
+        for (size_t k = 0; k < 3; ++k) {
+            result->at[k] = control.at[k];
+            result->velocity[k] = control.at[k] - control.before[k];
+        }
+    }
+    nmo_engine_set_trace(engine, NULL, NULL);
+    run_free_route(&steer.route);
+    free(steer.ids);
+    return ok;
+}
+
+static bool take_separator(const char **text) {
+    size_t length = strspn(*text, " \t");
+    *text += length;
+    return length != 0;
+}
+
+static int run_control_probe(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
+                             const run_state_t *state, const run_frame_inputs_t *inputs, char *text)
+{
+    const char *cursor = text;
+    uint32_t count, after;
+    if (!nmo_run_frame_number(&cursor, &count) || !take_separator(&cursor) ||
+        !nmo_run_frame_number(&cursor, &after) || !take_separator(&cursor) ||
+        count == 0 || count > 10000 || after > 10000) return -1;
+    const char *keys = cursor;
+    size_t key_length = strcspn(keys, " \t");
+    if (!key_length || !keys[key_length]) return -1;
+    const char *points = keys + key_length;
+    take_separator(&points);
+    float pace;
+    if (after && (!steer->objects || !run_control_route(points, NULL, &pace))) return -1;
     size_t copies = 1;
-    for (const char *c = keys; *c != '\0'; c++) {
+    for (const char *c = keys; c < keys + key_length; c++) {
         copies += *c == ',';
     }
     unsigned char *masks = malloc(copies * sizeof(*masks));
@@ -1660,67 +1751,110 @@ static int run_control_probe(nmo_engine_t *engine, run_control_t *control, run_s
         return -1;
     }
     size_t parsed = 0;
-    for (const char *item = keys; parsed < copies; item = end + 1) {
-        unsigned long mask = strtoul(item, &end, 10);
-        if (end == item || mask > 15 || (*end != ',' && *end != '\0')) break;
+    while (parsed < copies) {
+        uint32_t mask;
+        if (!nmo_run_frame_number(&cursor, &mask) || mask > 15 ||
+            (cursor != keys + key_length && *cursor != ',')) break;
         masks[parsed++] = (unsigned char)mask;
-        if (*end == '\0') break;
+        if (cursor == keys + key_length) break;
+        ++cursor;
     }
 
-    size_t child_index;
-    nmo_platform_fork_result_t result = nmo_platform_fork_batch(parsed, &child_index);
-    if (result == NMO_PLATFORM_FORK_CHILD) {
-        control->probe = 1;
-        control->probe_index = (int)child_index;
-        control->probe_after = (unsigned)after;
-        control->probe_deaths = state->deaths;
-        control->probe_points = run_strndup(points, strlen(points));
-        run_control_steer(steer, NULL);
-        control->steering = false;
-        control->keys = masks[child_index];
+    if (parsed != copies) {
         free(masks);
-        run_control_keys(engine, control);
-        return (int)count;
+        return -1;
+    }
+    run_probe_result_t response;
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    if (state->args->region_physics) {
+        if (state->args->lua || state->args->window || state->args->headless || state->args->shots) {
+            fprintf(stderr, "Error: checkpoint probe requires frame input without Lua or a renderer\n");
+            free(masks);
+            return -1;
+        }
+        nmo_engine_checkpoint_t *root = NULL;
+        bool ok = nmo_engine_checkpoint_capture(engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root) == NMO_OK;
+        for (size_t i = 0; ok && i < copies; ++i) {
+            nmo_run_files_t files;
+            if (!nmo_run_files_fork(&files, state->files)) { ok = false; break; }
+            nmo_run_files_attach(&files, engine);
+            ok = run_probe_candidate(engine, state, inputs, control, steer, count,
+                                     after, points, masks[i], &response);
+            if (nmo_engine_checkpoint_restore(engine, root) != NMO_OK) {
+                nmo_run_files_attach(state->files, engine);
+                ok = false;
+            }
+            if (!nmo_run_files_release(&files)) ok = false;
+            if (ok) run_print_probe(i, &response);
+        }
+        nmo_engine_checkpoint_destroy(root);
+        free(masks);
+        return ok ? 0 : -1;
+    }
+#endif
+    size_t child_index;
+    nmo_platform_fork_result_t result = nmo_platform_fork_batch(copies, &child_index);
+    if (result == NMO_PLATFORM_FORK_CHILD) {
+        nmo_run_files_t files;
+        if (!nmo_run_files_fork(&files, state->files)) _Exit(1);
+        nmo_run_files_attach(&files, engine);
+        bool ok = run_probe_candidate(engine, state, inputs, control, steer, count,
+                                      after, points, masks[child_index], &response);
+        if (!nmo_run_files_release(&files)) ok = false;
+        if (ok) run_print_probe(child_index, &response);
+        _Exit(ok ? 0 : 1);
     }
     free(masks);
     if (result == NMO_PLATFORM_FORK_UNSUPPORTED) {
         fprintf(stderr, "Error: control cannot probe on this platform\n");
     }
-    return result == NMO_PLATFORM_FORK_PARENT && parsed == copies ? 0 : -1;
+    return result == NMO_PLATFORM_FORK_PARENT ? 0 : -1;
 }
 
-/* In a probe's copy, between its two parts and at its end: the frames it steers on for, or its
-   line told and the copy ended */
-static int run_control_probed(nmo_engine_t *engine, const run_state_t *state, run_control_t *control,
-                              run_steer_t *steer)
+static int run_local_command(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
+                             const run_state_t *state, const char *line)
 {
-    if (control->probe == 1 && control->probe_after > 0 && state->deaths == control->probe_deaths &&
-        !state->finished && control->probe_points != NULL &&
-        run_control_start(control, steer, control->probe_points, 0)) {
-        control->probe = 2;
-        return (int)control->probe_after;
+    (void)state;
+    if (strpbrk(line, "\r\n")) return -1;
+    size_t length = strcspn(line, " \t");
+    const char *args = line + length;
+    uint32_t count, mask;
+    if (!take_separator(&args) || !nmo_run_frame_number(&args, &count)) return -1;
+    bool more = take_separator(&args);
+    if (length == 6 && !strncmp(line, "bodies", length) && !*args && count <= 2) {
+        control->bodies = count;
+        return 0;
     }
-    printf("{\"probe\":%d,\"frame\":%llu,\"deaths\":%llu,\"checkpoints\":%llu,\"finished\":%s,"
-           "\"at\":[%.4f,%.4f,%.4f],\"speed\":%.5f,\"velocity\":[%.5f,%.5f,%.5f]}\n",
-           control->probe_index, (unsigned long long)nmo_engine_frame(engine),
-           (unsigned long long)state->deaths, (unsigned long long)state->checkpoints,
-           state->finished ? "true" : "false", (double)control->at[0], (double)control->at[1],
-           (double)control->at[2],
-           (double)hypotf(control->at[0] - control->before[0], control->at[2] - control->before[2]),
-           (double)(control->at[0] - control->before[0]),
-           (double)(control->at[1] - control->before[1]),
-           (double)(control->at[2] - control->before[2]));
-    fflush(stdout);
-    _Exit(0);
+#ifdef NMO_HAS_PHYSICS_IVP
+    if (length == 9 && !strncmp(line, "ivp-state", length) && !*args && count <= 1 && state->physics) {
+        control->report_ivp = count != 0;
+        return 0;
+    }
+#endif
+    if (!more || count > 10000 || !nmo_run_frame_number(&args, &mask)) return -1;
+    more = take_separator(&args);
+    if (length == 5 && !strncmp(line, "steer", length)) {
+        if (!more || !count || mask > 255 || !run_control_start(control, steer, args, mask)) return -1;
+        return (int)count;
+    }
+    if (length != 4 || strncmp(line, "step", length) || *args || mask > 15) return -1;
+    run_control_set_route(steer, (run_route_t){0});
+    control->steering = false;
+    control->keys = mask;
+    run_control_keys(engine, control);
+    return (int)count;
 }
 
 static int run_control_command(nmo_engine_t *engine, run_control_t *control, run_steer_t *steer,
-                               const run_state_t *state, char *line)
+                               const run_state_t *state, const run_frame_inputs_t *inputs, char *line)
 {
-    unsigned count = 0, mask = 0, pass = 0;
-    int used = 0;
-    char extra;
     if (strncmp(line, "fork ", 5) == 0) {
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+        if (state->nodes.root) {
+            fprintf(stderr, "Error: this process owns retained node file layers; use node load to branch\n");
+            return -1;
+        }
+#endif
         char *in = line + 5, *out = strchr(in, ' ');
         if (out == NULL) {
             return -1;
@@ -1728,51 +1862,135 @@ static int run_control_command(nmo_engine_t *engine, run_control_t *control, run
         *out++ = '\0';
         return run_control_fork(in, out) ? 0 : -1;
     }
-    if (sscanf(line, "bodies %u %c", &mask, &extra) == 1 && mask <= 2) {
-        control->bodies = mask;
-        return 0;
-    }
     if (strncmp(line, "probe ", 6) == 0) {
-        return run_control_probe(engine, control, steer, state, line + 6);
+        return run_control_probe(engine, control, steer, state, inputs, line + 6);
     }
-    if (sscanf(line, "steer %u %u %n", &count, &pass, &used) == 2 && used > 0) {
-        if (count < 1 || count > 10000 || pass > 255 ||
-            !run_control_start(control, steer, line + used, pass)) {
-            return -1;
-        }
-        return (int)count;
-    }
-    if (sscanf(line, "step %u %u %c", &count, &mask, &extra) != 2 || count > 10000 || mask > 15) {
-        return -1;
-    }
-    run_control_steer(steer, NULL);
-    control->steering = false;
-    control->keys = mask;
-    run_control_keys(engine, control);
-    return (int)count;
+    return run_local_command(engine, control, steer, state, line);
 }
 
-static int run_control_request(nmo_engine_t *engine, const run_args_t *args, const run_state_t *state,
-                               run_control_t *control, run_steer_t *steer)
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+typedef struct run_pool_context {
+    run_state_t *state;
+    const run_frame_inputs_t *inputs;
+} run_pool_context_t;
+
+static int run_pool_command(void *context, run_node_world_t *world, const char *line)
 {
-    if (control->probe != 0) {
-        return run_control_probed(engine, state, control, steer);
-    }
+    run_pool_context_t *ctx = context;
+    run_state_t *state = ctx->state;
+    /* An earlier job can have failed to grow its trace counters. Its progress
+     * was rolled back before dispatch admitted this command. */
+    state->ok = true;
+    state->nodes.at_saved_boundary = false;
+    int frames = run_local_command(world->engine, world->control, world->steer, state, line);
+    if (frames < 0) return 0;
+    if (frames && !run_probe_phase(world->engine, ctx->inputs, state, world->control, world->steer,
+                                  (unsigned)frames, state->args->delta_ms)) return -1;
+    if (frames) world->has_camera = nmo_engine_camera_view(world->engine, world->camera) == NMO_OK;
+    return state->ok && run_node_record_input(&state->nodes, line) ? 1 : -1;
+}
+
+/* Use the same conditional steer, controller history and decimal precision as
+ * the control probe. Both pool entry points restore the source after this call. */
+static bool run_pool_lookahead(void *context, run_node_world_t *world, const char *args,
+                               yyjson_mut_doc *doc, yyjson_mut_val *out)
+{
+    run_pool_context_t *ctx = context;
+    uint32_t hold, after, mask;
+    if (strpbrk(args, "\r\n") || !nmo_run_frame_number(&args, &hold) || !hold || hold > 10000 ||
+        !take_separator(&args) || !nmo_run_frame_number(&args, &after) || after > 10000 ||
+        !take_separator(&args) || !nmo_run_frame_number(&args, &mask) || mask > 15 ||
+        (*args && !take_separator(&args))) return false;
+    float pace;
+    if (after && (!world->steer->objects || !run_control_route(args, NULL, &pace))) return false;
+
+    run_probe_result_t result;
+    ctx->state->nodes.at_saved_boundary = false;
+    bool ok = run_probe_candidate(world->engine, ctx->state, ctx->inputs, world->control,
+                                  world->steer, hold, after, args, mask, &result);
+    nmo_engine_set_trace(world->engine, run_trace, ctx->state);
+    if (!ok) return false;
+    char buffer[768];
+    int written = run_format_probe(buffer, sizeof(buffer), 0, &result);
+    if (written < 0 || (size_t)written >= sizeof(buffer)) return false;
+    yyjson_mut_val *sample = yyjson_mut_rawncpy(doc, buffer, (size_t)written);
+    return sample && yyjson_mut_obj_add_val(doc, out, "sample", sample);
+}
+
+static bool run_pool_snapshot(void *context, const run_node_world_t *world, yyjson_mut_doc *doc, yyjson_mut_val *out)
+{
+    run_pool_context_t *ctx = context;
+    return run_snapshot_fields(doc, out, world->engine, ctx->state->args, ctx->state, world->control,
+                               world->steer, world->has_camera ? world->camera : NULL);
+}
+
+static bool run_pool_full_snapshot(void *context, const run_node_world_t *world,
+                                   yyjson_mut_doc *doc, yyjson_mut_val *out, bool *matches_request)
+{
+    run_control_t control = *world->control;
+    *matches_request = control.bodies == 2;
+    control.bodies = 2;
+#ifdef NMO_HAS_PHYSICS_IVP
+    *matches_request = *matches_request && control.report_ivp;
+    control.report_ivp = true;
+#endif
+    run_node_world_t view = *world;
+    view.control = &control;
+    return run_pool_snapshot(context, &view, doc, out);
+}
+#endif
+
+static int run_control_request(nmo_engine_t *engine, const run_args_t *args, run_state_t *state,
+                               run_control_t *control, run_steer_t *steer, const run_frame_inputs_t *inputs)
+{
+    /* Preparing a target camera reorients the entity. All replies at this frame
+     * must observe the same preparation, including after a batch of probes. */
+    float matrix[16];
+    const float *view = nmo_engine_camera_view(engine, matrix) == NMO_OK ? matrix : NULL;
     for (;;) {
-        if (!run_control_snapshot(engine, args, state, control, steer)) {
+        if (!run_control_snapshot(engine, args, state, control, steer, view)) {
             return -1;
         }
-        char *line = run_control_line();
-        if (line == NULL || strcmp(line, "quit") == 0) {
+        size_t length = 0;
+        char *line = run_control_line(&length);
+        if (!line) return feof(stdin) && !ferror(stdin) ? 0 : -1;
+        if (memchr(line, 0, length) || memchr(line, '\r', length)) {
+            free(line);
+            return -1;
+        }
+        if (strcmp(line, "quit") == 0) {
             free(line);
             return 0;
         }
-        int frames = run_control_command(engine, control, steer, state, line);
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+        if (!strncmp(line, "node ", 5)) {
+            run_node_world_t world = {engine, state->files, control, steer, &state->progress, matrix, view != NULL};
+            bool ok = state->ok && args->region_physics && !args->lua && !args->window &&
+                      !args->headless && !args->shots &&
+                      !args->record_uses && !args->steer_log && !args->physics_log &&
+                      run_node_command(&state->nodes, &world, line + 5);
+            free(line);
+            if (!ok) {
+                fprintf(stderr, "Error: checkpoint node command failed\n");
+                return -1;
+            }
+            view = world.has_camera ? matrix : NULL;
+            continue;
+        }
+        /* Ordinary commands can touch engine bytes even without advancing a frame. */
+        state->nodes.at_saved_boundary = false;
+#endif
+        int frames = run_control_command(engine, control, steer, state, inputs, line);
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+        if (frames >= 0 && (!strncmp(line, "step ", 5) || !strncmp(line, "steer ", 6)) &&
+            !run_node_record_input(&state->nodes, line)) frames = -1;
+#endif
         free(line);
         if (frames < 0) {
             fprintf(stderr, "Error: control expects step COUNT(0..10000) MASK(0..15), "
                             "steer COUNT(1..10000) PASS(0..255) [pace=F(0..4)] POINTS, "
-                            "probe COUNT AFTER KEYS,... POINTS, bodies 0|1|2, fork IN OUT, or quit\n");
+                            "probe COUNT AFTER KEYS,... POINTS, bodies 0|1|2, "
+                            "ivp-state 0|1 (with IVP), fork IN OUT, or quit\n");
         }
         if (frames != 0) {
             return frames;
@@ -1820,8 +2038,8 @@ static bool run_add_unknown(nmo_cli_record_t *rec, const run_state_t *state)
         return false;
     }
     nmo_cli_record_array_omit_empty(list);
-    for (size_t i = 0; i < state->unknown_count; i++) {
-        const run_unknown_t *u = &state->unknown[i];
+    for (size_t i = 0; i < state->progress.unknown_count; i++) {
+        const run_unknown_t *u = &state->progress.unknown[i];
         const nmo_script_node_t *node = nmo_engine_script_node(state->engine, u->first_behavior);
         const char *name = node != NULL && node->prototype_name != NULL ? node->prototype_name
                                                                          : "?";
@@ -2137,8 +2355,23 @@ static nmo_status_t run_window_show(run_window_t *window, nmo_engine_t *engine, 
     return status;
 }
 
-static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
+typedef struct run_parallel_host {
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    nmo_platform_mutex_t bootstrap;
+    nmo_physics_ivp_geometry_cache_t *geometry;
+#endif
+    nmo_cmd_ctx_t *source;
+    const run_args_t *args;
+} run_parallel_host_t;
+
+struct run_pool_lane;
+static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
+                     run_parallel_host_t *host, struct run_pool_lane *lane)
 {
+#ifndef NMO_HAS_CHECKPOINT_PROBE
+    (void)host;
+    (void)lane;
+#endif
     nmo_engine_options_t options = nmo_engine_options_default();
     options.unknown_block = args->unknown;
     options.max_iterations = (int32_t)args->max_iterations;
@@ -2146,7 +2379,23 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
     options.fail_on = args->strict ? NMO_ENGINE_FAIL_ALL : 0;
 
     nmo_engine_t *engine = NULL;
-    nmo_status_t status = nmo_engine_create(ctx->workspace, &options, &engine);
+    nmo_status_t status;
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    if (host) {
+        /* The parsed primary document is pinned through join. Its lazy indices
+         * may be built during bootstrap; no task ever mutates the source. */
+        nmo_platform_mutex_lock(&host->bootstrap);
+        status = nmo_engine_create_worker(host->source->workspace, ctx->ctx, &options,
+                                          256u * 1024u * 1024u, &engine);
+        nmo_platform_mutex_unlock(&host->bootstrap);
+    } else
+#endif
+#ifdef NMO_HAS_CHECKPOINTS
+    if (args->region_physics)
+        status = nmo_engine_create_with_region(ctx->workspace, &options, 256u * 1024u * 1024u, &engine);
+    else
+#endif
+        status = nmo_engine_create(ctx->workspace, &options, &engine);
     /* The block packs, as a player loads the building block DLLs */
     if (status == NMO_OK) {
         status = nmo_bb_virtools_register(engine);
@@ -2165,7 +2414,14 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
     }
 #ifdef NMO_HAS_PHYSICS_IVP
     nmo_physics_ivp_t *physics = NULL;
-    if (args->physics_ivp && nmo_physics_ivp_attach(engine, &physics) != NMO_OK) {
+    if (args->physics_ivp) {
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+        if (host) status = nmo_physics_ivp_attach_shared(engine, host->geometry, &physics);
+        else
+#endif
+            status = nmo_physics_ivp_attach(engine, &physics);
+    }
+    if (status != NMO_OK) {
         fprintf(stderr, "Error: Out of memory\n");
         nmo_engine_destroy(engine);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -2185,10 +2441,17 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
     nmo_run_files_t files;
     bool files_ok = nmo_run_files_init(&files, ctx->file_path, args->path, args->write,
                                        args->window || args->headless);
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    if (files_ok && args->pool) {
+        files.branch = nmo_run_file_branch_create(NULL);
+        files_ok = files.branch != NULL;
+    }
+#endif
     nmo_run_files_attach(&files, engine);
     if (!files_ok || !nmo_run_set_registry(engine, args->registry) ||
         !nmo_run_add_paths(engine)) {
         fprintf(stderr, "Error: Out of memory\n");
+        run_window_close(window, engine);
 #ifdef NMO_HAS_PHYSICS_IVP
         nmo_physics_ivp_detach(physics);
 #endif
@@ -2198,7 +2461,10 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
     }
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
-    run_state_t state = {.model = model, .engine = engine, .args = args, .ok = rec != NULL};
+    run_state_t state = {.model = model, .engine = engine, .args = args, .files = &files, .ok = rec != NULL};
+#ifdef NMO_HAS_PHYSICS_IVP
+    state.physics = physics;
+#endif
     if (state.ok) {
         state.events = nmo_cli_record_array(rec, "events", NULL);
         state.ok = state.events != NULL;
@@ -2233,8 +2499,9 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         (messages != NULL && run_parse_messages(args->messages, messages) != message_count)) {
         status = NMO_ERR_NOMEM;
     }
+    FILE *steer_log = NULL;
     run_steer_t steer = {0};
-    if (args->steer != NULL && !run_parse_steer(args->steer, &steer)) {
+    if (args->steer != NULL && !run_parse_route(args->steer, &steer.route)) {
         status = NMO_ERR_NOMEM;
     }
     steer.objects = args->steer_objects;
@@ -2243,6 +2510,7 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         for (const char *c = steer.objects; *c != '\0'; c++) {
             names += *c == ',';
         }
+        steer.id_count = names;
         steer.ids = (nmo_object_id_t *)calloc(names, sizeof(nmo_object_id_t)); /* NULL: looked up each frame */
     }
     FILE *physics_log = NULL;
@@ -2256,12 +2524,12 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         }
     }
     if (status == NMO_OK && args->steer_log != NULL) {
-        steer.log = fopen(args->steer_log, "w");
-        if (steer.log == NULL) {
+        steer_log = fopen(args->steer_log, "w");
+        if (steer_log == NULL) {
             fprintf(stderr, "Error: cannot write %s\n", args->steer_log);
             status = NMO_ERR_INVALID_ARGUMENT;
         } else {
-            fputs("frame,x,y,z,speed,next,up,down,left,right,object_id,object_name\n", steer.log);
+            fputs("frame,x,y,z,speed,next,up,down,left,right,object_id,object_name\n", steer_log);
         }
     }
     if (status == NMO_OK && args->record_uses != NULL) {
@@ -2279,12 +2547,32 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
     }
     double last_frame = run_window_time(window);
     run_control_t control = {0};
+    const run_frame_inputs_t inputs = {.messages = messages, .message_count = message_count,
+                                       .keys = keys, .key_count = key_count};
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    if (args->pool && status == NMO_OK) {
+        float camera[16];
+        run_pool_context_t context = {&state, &inputs};
+        run_pool_worker_t worker = {
+            .store = &state.nodes,
+            .world = {engine, &files, &control, &steer, &state.progress, camera,
+                      nmo_engine_camera_view(engine, camera) == NMO_OK},
+            .context = &context, .command = run_pool_command, .snapshot = run_pool_snapshot,
+            .lookahead = run_pool_lookahead, .full_snapshot = run_pool_full_snapshot
+        };
+        if (!state.ok || !(lane ? run_pool_lane_serve(lane, &worker) : run_pool_serve(&worker)))
+            status = NMO_ERR_INTERNAL;
+    }
+#endif
     for (uint32_t f = 0;
-         status == NMO_OK &&
+         !args->pool && status == NMO_OK &&
          (args->control || f < args->frames || (args->window && !args->frames_given));
          f++) {
         if (args->control && control.remaining == 0) {
-            control.remaining = run_control_request(engine, args, &state, &control, &steer);
+            control.remaining = run_control_request(engine, args, &state, &control, &steer, &inputs);
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+            if (state.nodes.root) f = (uint32_t)nmo_engine_frame(engine);
+#endif
             if (control.remaining <= 0) {
                 if (control.remaining < 0) {
                     status = NMO_ERR_INVALID_ARGUMENT;
@@ -2294,7 +2582,7 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         }
         /* Release steering once, before collecting this frame's player
            input. Later frames must leave the player's arrow keys alone. */
-        if (steer.points != NULL && f > steer.last && f - steer.last == 1) {
+        if (steer.route.points != NULL && f > steer.route.last && f - steer.route.last == 1) {
             const char *const arrows[] = {"Up", "Down", "Left", "Right"};
             for (int k = 0; k < 4; k++) {
                 nmo_engine_set_key(engine, nmo_run_key_code(arrows[k], strlen(arrows[k])), false);
@@ -2303,27 +2591,15 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         if (window != NULL && !run_window_poll(window)) {
             break;
         }
-        run_send_messages(engine, messages, message_count, f);
-        nmo_run_apply_keys(engine, keys, key_count, f);
-        if (args->control && !control.steering) {
-            run_control_keys(engine, &control);
-        }
-        if (steer.points != NULL) {
-            run_steer_frame(engine, &steer, f);
-        }
-        uint64_t deaths_before = state.deaths, checkpoints_before = state.checkpoints;
+        run_apply_frame_inputs(engine, &inputs, args->control ? &control : NULL, &steer, f, steer_log);
+        run_gameplay_t before = state.progress.gameplay;
         status = window != NULL ? run_window_step(engine, window, args, args->delta_ms, &last_frame)
                                 : nmo_engine_step(engine, args->delta_ms);
         /* A command ends at the native terminal event, before automatic respawn
          * can hide the failed attempt from an interactive authoring client, and
          * where its steering was to take the object. */
         if (args->control) {
-            control.remaining--;
-            run_control_track(engine, &control, &steer);
-            if (state.deaths != deaths_before || state.checkpoints != checkpoints_before ||
-                state.finished || run_control_arrived(&control, &steer)) {
-                control.remaining = 0;
-            }
+            run_control_end_frame(engine, &control, &steer, &before, &state.progress.gameplay);
         }
         if (status == NMO_OK && physics_log != NULL && !run_log_physics(physics_log, engine)) {
             status = NMO_ERR_INVALID_ARGUMENT;
@@ -2356,10 +2632,11 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
         lua = NULL;
     }
     free(keys);
-    run_free_steer(&steer);
-    if (steer.log != NULL) {
-        bool failed = ferror(steer.log) != 0;
-        if (fclose(steer.log) != 0 || failed) {
+    run_free_route(&steer.route);
+    free(steer.ids);
+    if (steer_log != NULL) {
+        bool failed = ferror(steer_log) != 0;
+        if (fclose(steer_log) != 0 || failed) {
             fprintf(stderr, "Error: cannot finish writing %s\n", args->steer_log);
             status = NMO_ERR_INVALID_ARGUMENT;
         }
@@ -2383,7 +2660,7 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
     }
     nmo_engine_set_trace(engine, NULL, NULL);
 
-    bool report = exit_code == NMO_CLI_EXIT_SUCCESS || exit_code == NMO_CLI_EXIT_STRICT_FAILURE;
+    bool report = !args->pool && (exit_code == NMO_CLI_EXIT_SUCCESS || exit_code == NMO_CLI_EXIT_STRICT_FAILURE);
     bool ok = state.ok && report;
     ok = ok && nmo_cli_record_uint(rec, "frames", "Frames", nmo_engine_frame(engine));
     ok = ok && nmo_cli_record_real(rec, "delta_ms", "Frame time (ms)", args->delta_ms, "%.3f");
@@ -2392,7 +2669,7 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
                                                           ? "script"
                                                           : run_start_name(args->start));
     ok = ok && nmo_cli_record_uint(rec, "block_executions", "Building block executions",
-                                   state.executions);
+                                   state.progress.executions);
     ok = ok && nmo_cli_record_bool(rec, "exited", "Exited to system",
                                    nmo_engine_exit_requested(engine));
     ok = ok && run_add_failure(rec, engine);
@@ -2415,14 +2692,55 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
     } else {
         nmo_cli_record_free(rec);
     }
-    free(state.unknown);
+    free(state.progress.unknown);
     run_window_close(window, engine);
 #ifdef NMO_HAS_PHYSICS_IVP
     nmo_physics_ivp_detach(physics);
 #endif
     nmo_engine_destroy(engine);
-    nmo_run_files_release(&files);
+    if (!nmo_run_files_release(&files)) exit_code = NMO_CLI_EXIT_INTERNAL_ERROR;
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    if (!run_node_store_close(&state.nodes)) exit_code = NMO_CLI_EXIT_INTERNAL_ERROR;
+#endif
     return exit_code;
+}
+
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+static uint64_t run_shared_geometry_bytes(void *context)
+{
+    run_parallel_host_t *host = context;
+    return nmo_physics_ivp_geometry_cache_bytes(host->geometry);
+}
+
+static bool run_launch_worker(void *context, run_pool_lane_t *lane)
+{
+    run_parallel_host_t *host = context;
+    nmo_cmd_ctx_t worker = {.file_path = host->source->file_path, .global = host->source->global};
+    if (!nmo_tool_open_context(&worker.ctx, NULL)) return false;
+    bool ok = nmo_cmd_ctx_apply_plugins(&worker) == NMO_CLI_EXIT_SUCCESS &&
+              run_world(&worker, host->args, host, lane) == NMO_CLI_EXIT_SUCCESS;
+    nmo_context_release(worker.ctx);
+    return ok;
+}
+#endif
+
+static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
+{
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+    if (args->pool > 1) {
+        run_parallel_host_t host = {.source = ctx, .args = args};
+        if (!nmo_platform_mutex_init(&host.bootstrap)) return NMO_CLI_EXIT_INTERNAL_ERROR;
+        host.geometry = nmo_physics_ivp_geometry_cache_create();
+        size_t empty_cache = nmo_physics_ivp_geometry_cache_bytes(host.geometry);
+        bool ok = host.geometry && run_pool_scheduler_serve(
+            args->pool, args->pool_cache, run_launch_worker, run_shared_geometry_bytes, &host);
+        ok = ok && nmo_physics_ivp_geometry_cache_bytes(host.geometry) == empty_cache;
+        nmo_physics_ivp_geometry_cache_destroy(host.geometry);
+        nmo_platform_mutex_destroy(&host.bootstrap);
+        return ok ? NMO_CLI_EXIT_SUCCESS : NMO_CLI_EXIT_INTERNAL_ERROR;
+    }
+#endif
+    return run_world(ctx, args, NULL, NULL);
 }
 
 static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_file,
@@ -2457,7 +2775,10 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
         {"--physics-log", NULL, NMO_OPT_STRING,
          "Write movable physical bodies after every step: CSV frame, id, name, and 16 world matrix values"},
         {"--control", NULL, NMO_OPT_FLAG, "Pause for commands on stdin (step COUNT MASK, steer COUNT PASS POINTS, bodies 0|1|2, "
-         "fork IN OUT, quit) and answer each with a JSON snapshot"},
+         "ivp-state 0|1 (with IVP), fork IN OUT, quit) and answer each with a JSON snapshot"},
+        {"--pool", NULL, NMO_OPT_UINT, "Serve checkpoint requests on 1, 4 or 8 worker-owned worlds"},
+        {"--pool-cache", NULL, NMO_OPT_UINT,
+         "Maximum resident children per parallel worker, excluding the pinned root (default 64)"},
         {"--observe", NULL, NMO_OPT_STRING, "Report final world matrices of named entities: NAME,NAME,..."},
         {"--observe-array", NULL, NMO_OPT_STRING, "Report the final cells of named data arrays: NAME,NAME,..."},
         {"--record-uses", NULL, NMO_OPT_STRING,
@@ -2477,7 +2798,11 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
         {"--registry", NULL, NMO_OPT_STRING,
          "Registry values the TT blocks read: KEY\\NAME=VALUE;..."},
         {"--physics", NULL, NMO_OPT_STRING,
-         "Simulate the physics blocks: none or ivp (default: none; ivp when built with libivp)"},
+         "Simulate the physics blocks: none or ivp"
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+         " or ivp-region (native checkpoint storage)"
+#endif
+         " (default: none; ivp when built with libivp)"},
         {"--window", "-w", NMO_OPT_FLAG,
          "Show the frames in a window and play with its keyboard and mouse, until it closes"},
         {"--shot", NULL, NMO_OPT_STRING, "Save the window at frames: FILE.png@FRAME,..."},
@@ -2494,7 +2819,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "List no events, only the summary (the default for a window played until it closes)"},
     };
     enum { OPT_FRAMES, OPT_DELTA, OPT_START, OPT_SCRIPT, OPT_UNKNOWN, OPT_STRICT, OPT_MAX_ITER, OPT_SEED,
-           OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG, OPT_PHYSICS_LOG, OPT_CONTROL, OPT_OBSERVE, OPT_OBSERVE_ARRAY, OPT_RECORD_USES, OPT_LUA, OPT_PATH, OPT_WRITE, OPT_MESSAGE, OPT_REGISTRY, OPT_PHYSICS,
+           OPT_TRACE, OPT_KEYS, OPT_STEER, OPT_STEER_OBJECT, OPT_STEER_LOG, OPT_PHYSICS_LOG, OPT_CONTROL, OPT_POOL, OPT_POOL_CACHE, OPT_OBSERVE, OPT_OBSERVE_ARRAY, OPT_RECORD_USES, OPT_LUA, OPT_PATH, OPT_WRITE, OPT_MESSAGE, OPT_REGISTRY, OPT_PHYSICS,
            OPT_WINDOW, OPT_SHOT, OPT_HEADLESS, OPT_RENDERER, OPT_MUTE, OPT_MIPMAPS, OPT_QUIET, OPT_COUNT };
 
     nmo_opt_val_t vals[OPT_COUNT];
@@ -2588,7 +2913,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
         fprintf(stderr, "Error: --steer-log needs --steer or --control\n");
         return false;
     }
-    if (out->steer != NULL && !run_parse_steer(out->steer, NULL)) {
+    if (out->steer != NULL && !run_parse_route(out->steer, NULL)) {
         fprintf(stderr, "Error: Invalid --steer: %s\n", out->steer);
         return false;
     }
@@ -2617,8 +2942,8 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     }
 
     if (out->control) {
-        if (out->steer != NULL || out->keys != NULL || out->observe == NULL || !expect_file) {
-            fprintf(stderr, "Error: --control needs --observe and a file, without --steer or --keys\n");
+        if (out->window || out->steer != NULL || out->keys != NULL || out->observe == NULL || !expect_file) {
+            fprintf(stderr, "Error: --control needs --observe and a file, without --window, --steer or --keys\n");
             return false;
         }
         out->quiet = true;
@@ -2638,7 +2963,32 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
     }
 
     const char *physics = nmo_opt_str(&vals[OPT_PHYSICS]);
+    out->pool = nmo_opt_uint_or(&vals[OPT_POOL], 0);
+    out->pool_cache = nmo_opt_uint_or(&vals[OPT_POOL_CACHE], 64);
+    if (vals[OPT_POOL_CACHE].present && (out->pool < 2 || !out->pool_cache)) {
+        fprintf(stderr, "Error: --pool-cache requires a parallel pool and a positive capacity\n");
+        return false;
+    }
+    if (vals[OPT_POOL].present) {
+#ifndef NMO_HAS_CHECKPOINT_PROBE
+        fprintf(stderr, "Error: --pool requires native IVP checkpoints\n");
+        return false;
+#else
+        if ((out->pool != 1 && out->pool != 4 && out->pool != 8) || !out->control ||
+            (physics && strcmp(physics, "ivp-region")) || out->window || out->shots || out->headless ||
+            out->lua || out->record_uses || out->steer_log || out->physics_log) {
+            fprintf(stderr, "Error: use --control --pool 1, 4 or 8 with ivp-region and without external frame callbacks or logs\n");
+            return false;
+        }
+        physics = "ivp-region";
+#endif
+    }
+    out->region_physics = false;
     out->physics_ivp = physics != NULL && strcmp(physics, "ivp") == 0;
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    out->region_physics = physics && strcmp(physics, "ivp-region") == 0;
+    out->physics_ivp |= out->region_physics;
+#endif
     if (physics != NULL && strcmp(physics, "none") != 0 && !out->physics_ivp) {
         return false;
     }

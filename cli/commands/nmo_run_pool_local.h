@@ -1,0 +1,54 @@
+#ifndef NMO_RUN_POOL_LOCAL_H
+#define NMO_RUN_POOL_LOCAL_H
+
+#include "nmo_run_pool.h"
+
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+/* Lossless encoding of the canonical full observation, local to this pool process.
+ * Free a returned observation with free(). Accounting includes its allocation. */
+typedef struct run_pool_observation run_pool_observation_t;
+run_pool_observation_t *run_pool_observation_create(const char *json, size_t length);
+bool run_pool_observation_equal(const run_pool_observation_t *a, const run_pool_observation_t *b);
+size_t run_pool_observation_bytes(const run_pool_observation_t *observation);
+
+/* The scheduler retains this immutable node and its ancestors for the whole job.
+ * A worker caches only its own checkpoint and the numeric identity of the node. */
+typedef struct run_logical_node {
+    const struct run_logical_node *parent;
+    uint32_t serial;
+    const char *const *commands;
+    size_t count;
+    const run_pool_observation_t *observation;
+} run_logical_node_t;
+
+typedef struct run_pool_local run_pool_local_t;
+typedef struct run_pool_local_stats {
+    /* Hits distinguish an exact match (including the root) from a nonroot ancestor.
+     * Edges count verified replays; frames include work discarded on mismatch. */
+    uint64_t local_hits, ancestor_hits, replayed_edges, replayed_frames, evictions;
+    uint64_t root_bytes, cache_bytes, cached_nodes;
+} run_pool_local_stats_t;
+
+/* All operations, including cleanup, execute on the worker that owns the world.
+ * Capacity bounds cached children; the sector root remains available separately. */
+run_pool_local_t *run_pool_local_create(run_pool_worker_t *worker, size_t capacity);
+bool run_pool_local_destroy(run_pool_local_t *local);
+bool run_pool_local_forget(run_pool_local_t *local, uint32_t serial);
+bool run_pool_local_retired(const run_pool_local_t *local);
+void run_pool_local_stats(const run_pool_local_t *local, run_pool_local_stats_t *out);
+
+/* On success root and advance return a malloc-owned full observation, also for
+ * observe=false. Pass a valid observation output for every root or execute call.
+ * The scheduler publishes fields only for a successful request. */
+const char *run_pool_local_setup(run_pool_local_t *local, const char *command, bool observe,
+                                 yyjson_mut_doc *doc, yyjson_mut_val *out);
+const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool observe,
+                                yyjson_mut_doc *doc, yyjson_mut_val *out,
+                                run_pool_observation_t **observation);
+const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
+                                   const run_logical_node_t *source, uint32_t serial,
+                                   const char *const *commands, size_t count, bool observe,
+                                   yyjson_mut_doc *doc, yyjson_mut_val *out,
+                                   run_pool_observation_t **observation);
+#endif
+#endif

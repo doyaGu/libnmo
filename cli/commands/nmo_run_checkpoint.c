@@ -1,0 +1,370 @@
+#include "nmo_run_checkpoint.h"
+#include <stdlib.h>
+#include <string.h>
+
+void run_free_route(run_route_t *route) {
+    for (long i = 0; route->waits != NULL && i < route->count; i++) {
+        free(route->waits[i]);
+    }
+    free(route->waits);
+    free(route->wait_at);
+    free(route->points);
+    *route = (run_route_t){0};
+}
+
+#ifdef NMO_HAS_CHECKPOINT_PROBE
+#include "../nmo_run_file_branch.h"
+#include "engine/nmo_engine.h"
+#include "../../src/platform/platform.h"
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+
+/* A worker may drop an intermediate image while a descendant still needs the
+ * original command chain. Only the small immutable edges retain one another. */
+typedef struct run_edge {
+    struct run_edge *parent;
+    size_t references;
+    uint32_t serial;
+    char commands[];
+} run_edge_t;
+
+typedef struct run_node {
+    struct run_node *previous;
+    run_edge_t *edge;
+    nmo_engine_checkpoint_t *image;
+    nmo_run_file_branch_t *files;
+    run_progress_t progress;
+    run_steer_t steer;
+    run_control_t control;
+    bool has_camera;
+    float camera[16];
+} run_node_t;
+
+static void *copy_array(const void *source, size_t count, size_t unit, size_t *bytes) {
+    if (!source || !count || count > SIZE_MAX / unit)
+        return NULL;
+    size_t length = count * unit;
+    void *copy = malloc(length);
+    if (copy) {
+        memcpy(copy, source, length);
+        if (bytes)
+            *bytes += nmo_platform_heap_bytes(copy, length);
+    }
+    return copy;
+}
+
+static void release_host(run_steer_t *steer, run_progress_t *progress) {
+    run_free_route(&steer->route);
+    free(steer->ids);
+    free(progress->unknown);
+}
+
+/* All allocations are staged before either live region changes. */
+static bool copy_host(run_steer_t *dst, run_progress_t *progress, const run_steer_t *src,
+                      const run_progress_t *from, size_t *bytes) {
+    *dst = *src;
+    *progress = *from;
+    progress->unknown_capacity = from->unknown_count;
+    progress->unknown =
+        copy_array(from->unknown, from->unknown_count, sizeof(*from->unknown), bytes);
+    dst->ids = copy_array(src->ids, src->id_count, sizeof(*src->ids), bytes);
+    const run_route_t *route = &src->route;
+    size_t count = (size_t)route->count;
+    dst->route.points = copy_array(route->points, count, 4 * sizeof(float), bytes);
+    dst->route.wait_at = copy_array(route->wait_at, count, 3 * sizeof(float), bytes);
+    dst->route.waits = route->waits ? calloc(count, sizeof(char *)) : NULL;
+    if ((from->unknown_count && !progress->unknown) || (src->ids && !dst->ids) ||
+        (route->points && !dst->route.points) || (route->wait_at && !dst->route.wait_at) ||
+        (route->waits && !dst->route.waits))
+        return false;
+    if (route->waits) {
+        if (bytes)
+            *bytes += nmo_platform_heap_bytes(dst->route.waits, count * sizeof(char *));
+        for (size_t i = 0; i < count; ++i) {
+            if (!route->waits[i])
+                continue;
+            dst->route.waits[i] =
+                copy_array(route->waits[i], strlen(route->waits[i]) + 1, 1, bytes);
+            if (!dst->route.waits[i])
+                return false;
+        }
+    }
+    return true;
+}
+
+/* Preserve accepted inputs on the actual search edge. Restoring any node starts
+ * a fresh edge, including when it is an already-expanded sibling. */
+bool run_node_record_input(run_node_store_t *store, const char *line) {
+    if (store->external_history)
+        return true;
+    if (!store->root)
+        return true;
+    size_t n = strlen(line);
+    if (store->command_bytes > SIZE_MAX - 2 || n > SIZE_MAX - 2 - store->command_bytes)
+        return false;
+    size_t size = store->command_bytes + n + (store->command_bytes != 0);
+    char *next = realloc(store->commands, size + 1);
+    if (!next)
+        return false;
+    if (store->command_bytes)
+        next[store->command_bytes++] = '\n';
+    memcpy(next + store->command_bytes, line, n + 1);
+    store->commands = next;
+    store->command_bytes = size;
+    return true;
+}
+
+static void clear_commands(run_node_store_t *store) {
+    free(store->commands);
+    store->commands = NULL;
+    store->command_bytes = 0;
+}
+
+static run_node_t *lookup(const run_node_store_t *store, uint32_t serial) {
+    for (run_node_t *node = store->latest; node; node = node->previous)
+        if (node->edge->serial == serial)
+            return node;
+    return NULL;
+}
+
+static bool dispose(run_node_t *node) {
+    bool ok = nmo_run_file_branch_close(node->files);
+    release_host(&node->steer, &node->progress);
+    nmo_engine_checkpoint_destroy(node->image);
+    run_edge_t *edge = node->edge;
+    while (edge && --edge->references == 0) {
+        run_edge_t *parent = edge->parent;
+        free(edge);
+        edge = parent;
+    }
+    free(node);
+    return ok;
+}
+
+bool run_node_store_close(run_node_store_t *store) {
+    bool ok = true;
+    while (store->latest) {
+        run_node_t *node = store->latest;
+        store->latest = node->previous;
+        if (!dispose(node))
+            ok = false;
+    }
+    clear_commands(store);
+    *store = (run_node_store_t){0};
+    return ok;
+}
+
+bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                      run_node_metrics_t *metrics) {
+    const char *commands = store->commands ? store->commands : "";
+    uint64_t start, end;
+    if (!nmo_platform_monotonic_ns(&start) || lookup(store, serial))
+        return false;
+    size_t length = strlen(commands) + 1;
+    run_edge_t *parent = store->current && !store->external_history ? store->current->edge : NULL;
+    if (length > SIZE_MAX - sizeof(run_edge_t) || (parent && parent->references == SIZE_MAX))
+        return false;
+    run_node_t *node = calloc(1, sizeof(*node));
+    if (!node)
+        return false;
+    node->edge = malloc(sizeof(*node->edge) + length);
+    if (!node->edge)
+        goto fail;
+    *node->edge = (run_edge_t){.parent = parent, .references = 1, .serial = serial};
+    if (parent)
+        ++parent->references;
+    memcpy(node->edge->commands, commands, length);
+    size_t host_bytes = nmo_platform_heap_bytes(node, sizeof(*node)) +
+                        nmo_platform_heap_bytes(node->edge, sizeof(*node->edge) + length);
+    node->control = *world->control;
+    node->has_camera = world->has_camera;
+    if (node->has_camera)
+        memcpy(node->camera, world->camera, sizeof(node->camera));
+    if (!copy_host(&node->steer, &node->progress, world->steer, world->progress, &host_bytes))
+        goto fail;
+    nmo_status_t status =
+        store->root ? nmo_engine_checkpoint_capture_relative(world->engine, store->root->image,
+                                                             &node->image)
+                    : nmo_engine_checkpoint_capture_sector_root(
+                          world->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &node->image);
+    if (status != NMO_OK)
+        goto fail;
+    nmo_run_file_branch_t *live = nmo_run_file_branch_create(world->files->branch);
+    if (!live)
+        goto fail;
+    node->files = nmo_run_files_exchange_branch(world->files, live);
+    node->previous = store->latest;
+    store->latest = store->current = node;
+    store->at_saved_boundary = true;
+    if (!store->root)
+        store->root = node;
+    clear_commands(store);
+    if (!nmo_platform_monotonic_ns(&end))
+        end = start;
+    host_bytes += nmo_run_file_branch_bytes(node->files);
+    if (node == store->root)
+        host_bytes += sizeof(*store);
+    *metrics =
+        (run_node_metrics_t){.root = store->root->edge->serial,
+                             .has_parent = parent != NULL,
+                             .parent = parent ? parent->serial : 0,
+                             .input = length - 1,
+                             .host = host_bytes,
+                             .image = nmo_engine_checkpoint_stats(node->image),
+                             .workspace = nmo_engine_checkpoint_workspace_bytes(world->engine),
+                             .capture_ns = end - start};
+    return true;
+fail:
+    dispose(node);
+    return false;
+}
+
+bool run_node_drop(run_node_store_t *store, uint32_t serial) {
+    run_node_t **link = &store->latest;
+    while (*link && (*link)->edge->serial != serial)
+        link = &(*link)->previous;
+    run_node_t *node = *link;
+    if (!node)
+        return false;
+    if (node == store->root)
+        return true; /* pinned by the sector */
+    if (node == store->current) {
+        store->current = NULL;
+        store->at_saved_boundary = false;
+    }
+    *link = node->previous;
+    return dispose(node);
+}
+
+static run_restore_result_t restore(run_node_store_t *store, run_node_world_t *world,
+                                    uint32_t serial, nmo_engine_checkpoint_timings_t *times) {
+    run_node_t *node = lookup(store, serial);
+    if (!node)
+        return RUN_RESTORE_REJECTED;
+    run_steer_t steer;
+    run_progress_t progress;
+    nmo_run_file_branch_t *next = nmo_run_file_branch_create(node->files);
+    if (!next)
+        return RUN_RESTORE_REJECTED;
+    const nmo_engine_checkpoint_t *source = store->at_saved_boundary ? store->current->image : NULL;
+    if (!copy_host(&steer, &progress, &node->steer, &node->progress, NULL) ||
+        nmo_engine_checkpoint_restore_timed(world->engine, node->image, source, times) != NMO_OK) {
+        release_host(&steer, &progress);
+        nmo_run_file_branch_close(next);
+        return RUN_RESTORE_REJECTED;
+    }
+    release_host(world->steer, world->progress);
+    *world->steer = steer;
+    *world->control = node->control;
+    *world->progress = progress;
+    world->has_camera = node->has_camera;
+    if (world->has_camera)
+        memcpy(world->camera, node->camera, sizeof(node->camera));
+    store->current = node;
+    store->at_saved_boundary = true;
+    clear_commands(store);
+    return nmo_run_file_branch_close(nmo_run_files_exchange_branch(world->files, next))
+               ? RUN_RESTORE_COMPLETE
+               : RUN_RESTORE_CLEANUP_FAILED;
+}
+
+run_restore_result_t run_node_restore(run_node_store_t *store, run_node_world_t *world,
+                                      uint32_t serial) {
+    return restore(store, world, serial, NULL);
+}
+
+static bool read_serial(const char **cursor, uint32_t *serial) {
+    const char *p = *cursor;
+    while (*p == ' ')
+        ++p;
+    if (*p < '0' || *p > '9')
+        return false;
+    if (!nmo_run_frame_number(&p, serial) || (*p && *p != ' '))
+        return false;
+    *cursor = p;
+    return true;
+}
+
+bool run_node_command(run_node_store_t *store, run_node_world_t *world, const char *command) {
+    uint32_t id;
+    if (!strncmp(command, "save ", 5)) {
+        command += 5;
+        run_node_metrics_t m;
+        if (!read_serial(&command, &id) || *command || !run_node_capture(store, world, id, &m))
+            return false;
+        printf("{\"root_serial\":%u,\"parent_serial\":", m.root);
+        if (m.has_parent)
+            printf("%u", m.parent);
+        else
+            fputs("null", stdout);
+        printf(",\"input_bytes\":%zu,\"engine\":%zu,\"physics\":%zu,\"handle\":%zu,\"host\":%zu,"
+               "\"waves\":%zu,\"geometry\":%zu,\"raw_engine\":%zu,\"raw_physics\":%zu,"
+               "\"workspace\":%zu,\"capture_ns\":%llu}\n",
+               m.input, m.image.engine_bytes, m.image.physics_bytes, m.image.handle_bytes, m.host,
+               m.image.wave_bytes, m.image.geometry_bytes, m.image.engine_raw_bytes,
+               m.image.physics_raw_bytes, m.workspace, (unsigned long long)m.capture_ns);
+        return true;
+    }
+    if (!strncmp(command, "load ", 5)) {
+        command += 5;
+        return read_serial(&command, &id) && !*command &&
+               restore(store, world, id, NULL) == RUN_RESTORE_COMPLETE;
+    }
+    if (!strcmp(command, "verify"))
+        return store->current &&
+               nmo_engine_checkpoint_matches(world->engine, store->current->image);
+    if (!strncmp(command, "profile ", 8)) {
+        command += 8;
+        nmo_engine_checkpoint_timings_t times = {0};
+        uint64_t start, end;
+        if (!read_serial(&command, &id) || *command || !nmo_platform_monotonic_ns(&start) ||
+            restore(store, world, id, &times) != RUN_RESTORE_COMPLETE ||
+            !nmo_platform_monotonic_ns(&end) || !times.available || end < start)
+            return false;
+        /* The three consecutive inner intervals telescope to one uint64_t duration. */
+        uint64_t engine_ns = times.prepare_ns + times.physics_ns + times.commit_ns;
+        if (engine_ns > end - start)
+            return false;
+        printf("{\"engine_prepare\":%llu,\"physics_restore\":%llu,\"engine_commit\":%llu,\"host_"
+               "restore\":%llu,\"workspace_bytes\":%zu}\n",
+               (unsigned long long)times.prepare_ns, (unsigned long long)times.physics_ns,
+               (unsigned long long)times.commit_ns,
+               (unsigned long long)(end - start - engine_ns),
+               nmo_engine_checkpoint_workspace_bytes(world->engine));
+        return true;
+    }
+    if (strncmp(command, "bench ", 6))
+        return false;
+    command += 6;
+    const char *cursor = command;
+    size_t count = 0;
+    while (*cursor) {
+        if (!read_serial(&cursor, &id))
+            return false;
+        ++count;
+    }
+    if (!count || count > SIZE_MAX / sizeof(uint64_t))
+        return false;
+    uint64_t *samples = malloc(count * sizeof(*samples));
+    if (!samples)
+        return false;
+    for (size_t i = 0; i < count; ++i) {
+        uint64_t start, end;
+        if (!read_serial(&command, &id) || !nmo_platform_monotonic_ns(&start) ||
+            restore(store, world, id, NULL) != RUN_RESTORE_COMPLETE ||
+            !nmo_platform_monotonic_ns(&end)) {
+            free(samples);
+            return false;
+        }
+        samples[i] = end - start;
+    }
+    fputs("{\"restore_ns\":[", stdout);
+    for (size_t i = 0; i < count; ++i) {
+        printf("%s%llu", i ? "," : "", (unsigned long long)samples[i]);
+    }
+    puts("]}");
+    free(samples);
+    return true;
+}
+#endif
