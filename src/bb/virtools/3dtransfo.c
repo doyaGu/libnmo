@@ -825,7 +825,7 @@ static const nmo_engine_block_desc_t eng_3dtransfo_blocks[] = {
 nmo_status_t eng_register_3dtransfo(nmo_engine_t *engine)
 {
     nmo_status_t status = ENG_REGISTER_BLOCKS(engine, eng_3dtransfo_blocks);
-    if (status == NMO_OK) status = eng_register_mimic(engine);
+    if (status == NMO_OK) status = bb_virtools_register_mimic(engine);
     if (status == NMO_OK) status = bb_virtools_register_move_to(engine);
     if (status == NMO_OK) status = bb_virtools_register_curve_follow(engine);
     if (status == NMO_OK) status = eng_register_curve_properties(engine);

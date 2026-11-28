@@ -6,6 +6,7 @@
 #ifndef NMO_ENGINE_BLOCK_H
 #define NMO_ENGINE_BLOCK_H
 
+#include "core/nmo_math.h"
 #include "engine/nmo_engine.h"
 
 #define NMO_ENGINE_BLOCK_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
@@ -271,6 +272,16 @@ NMO_API nmo_status_t nmo_engine_block_entity_point_to_world(nmo_engine_block_t *
                                                             nmo_object_id_t entity_id,
                                                             const float point[3],
                                                             float out_position[3]);
+/** Read a live entity's quaternion; `reference_id` 0 means world space. */
+NMO_API nmo_status_t nmo_engine_block_entity_quaternion(nmo_engine_block_t *block,
+                                                        nmo_object_id_t entity_id,
+                                                        nmo_object_id_t reference_id,
+                                                        nmo_quaternion_t *out_quaternion);
+/** Read a live entity's local or world axis lengths. */
+NMO_API nmo_status_t nmo_engine_block_entity_scale(nmo_engine_block_t *block,
+                                                   nmo_object_id_t entity_id,
+                                                   bool local_space,
+                                                   float out_scale[3]);
 /** Move a live entity in `reference_id` space; 0 means world space. */
 NMO_API nmo_status_t nmo_engine_block_set_entity_position(nmo_engine_block_t *block,
                                                           nmo_object_id_t entity_id,
@@ -283,6 +294,19 @@ NMO_API nmo_status_t nmo_engine_block_translate_entity(nmo_engine_block_t *block
                                                        nmo_object_id_t reference_id,
                                                        const float vector[3],
                                                        bool keep_children);
+/** Apply a quaternion in `reference_id` space, optionally preserving local scale. */
+NMO_API nmo_status_t nmo_engine_block_set_entity_quaternion(nmo_engine_block_t *block,
+                                                            nmo_object_id_t entity_id,
+                                                            nmo_object_id_t reference_id,
+                                                            const nmo_quaternion_t *quaternion,
+                                                            bool keep_children,
+                                                            bool keep_scale);
+/** Set a live entity's local or world axis lengths. */
+NMO_API nmo_status_t nmo_engine_block_set_entity_scale(nmo_engine_block_t *block,
+                                                       nmo_object_id_t entity_id,
+                                                       const float scale[3],
+                                                       bool keep_children,
+                                                       bool local_space);
 
 /* ---- Messages ---- */
 

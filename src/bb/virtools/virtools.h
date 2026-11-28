@@ -51,7 +51,7 @@ nmo_status_t eng_register_portal_management(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_move_to(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_curve_follow(nmo_engine_t *engine);
 nmo_status_t eng_register_curve_properties(nmo_engine_t *engine);
-nmo_status_t eng_register_mimic(nmo_engine_t *engine);
+nmo_status_t bb_virtools_register_mimic(nmo_engine_t *engine);
 nmo_status_t eng_register_collisions(nmo_engine_t *engine);
 nmo_status_t eng_register_grids(nmo_engine_t *engine);
 nmo_status_t eng_register_mesh_modifiers(nmo_engine_t *engine);

@@ -670,6 +670,43 @@ nmo_status_t nmo_engine_block_entity_point_to_world(nmo_engine_block_t *block,
     return NMO_OK;
 }
 
+nmo_status_t nmo_engine_block_entity_quaternion(nmo_engine_block_t *block,
+                                                nmo_object_id_t entity_id,
+                                                nmo_object_id_t reference_id,
+                                                nmo_quaternion_t *out_quaternion)
+{
+    if (block == NULL || out_quaternion == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_block_entity(block, entity_id);
+    if (entity < 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    return eng_entity_quaternion(block->engine, entity, out_quaternion,
+                                 eng_block_reference(block, reference_id))
+               ? NMO_OK
+               : NMO_ERR_INVALID_STATE;
+}
+
+nmo_status_t nmo_engine_block_entity_scale(nmo_engine_block_t *block,
+                                           nmo_object_id_t entity_id,
+                                           bool local_space,
+                                           float out_scale[3])
+{
+    if (block == NULL || out_scale == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_block_entity(block, entity_id);
+    if (entity < 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    eng_vector_t scale = eng_entity_scale(block->engine, entity, local_space);
+    out_scale[0] = scale.x;
+    out_scale[1] = scale.y;
+    out_scale[2] = scale.z;
+    return NMO_OK;
+}
+
 nmo_status_t nmo_engine_block_set_entity_position(nmo_engine_block_t *block,
                                                   nmo_object_id_t entity_id,
                                                   nmo_object_id_t reference_id,
@@ -705,6 +742,45 @@ nmo_status_t nmo_engine_block_translate_entity(nmo_engine_block_t *block,
     const eng_vector_t value = {vector[0], vector[1], vector[2]};
     eng_entity_translate(block->engine, entity, &value,
                          eng_block_reference(block, reference_id), keep_children);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_set_entity_quaternion(nmo_engine_block_t *block,
+                                                    nmo_object_id_t entity_id,
+                                                    nmo_object_id_t reference_id,
+                                                    const nmo_quaternion_t *quaternion,
+                                                    bool keep_children,
+                                                    bool keep_scale)
+{
+    if (block == NULL || quaternion == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_block_entity(block, entity_id);
+    if (entity < 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    return eng_entity_set_quaternion(block->engine, entity, quaternion,
+                                     eng_block_reference(block, reference_id), keep_children,
+                                     keep_scale)
+               ? NMO_OK
+               : NMO_ERR_INVALID_STATE;
+}
+
+nmo_status_t nmo_engine_block_set_entity_scale(nmo_engine_block_t *block,
+                                               nmo_object_id_t entity_id,
+                                               const float scale[3],
+                                               bool keep_children,
+                                               bool local_space)
+{
+    if (block == NULL || scale == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_block_entity(block, entity_id);
+    if (entity < 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    const eng_vector_t value = {scale[0], scale[1], scale[2]};
+    eng_entity_set_scale(block->engine, entity, &value, keep_children, local_space);
     return NMO_OK;
 }
 
