@@ -14,5 +14,6 @@
 
 #include "engine/nmo_engine.h"
 #include "engine/nmo_engine_block.h"
+#include "engine/nmo_engine_curve.h"
 
 #endif /* NMO_ENGINE_UMBRELLA_H */

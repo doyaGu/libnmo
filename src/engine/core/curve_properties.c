@@ -1,4 +1,5 @@
 #include "../engine_internal.h"
+#include "engine/nmo_engine_curve.h"
 #include "object/builtin/nmo_curve_schemas.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
@@ -37,6 +38,31 @@ bool eng_curve_set_properties(nmo_engine_t *engine, nmo_object_id_t curve, const
     }
     entry->properties = saved;
     return true;
+}
+
+nmo_status_t nmo_engine_curve_get_properties(
+    const nmo_engine_t *engine, nmo_object_id_t curve_id,
+    nmo_engine_curve_properties_t *out_properties)
+{
+    if (engine == NULL || out_properties == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    eng_curve_properties_t properties;
+    if (!eng_curve_get_properties(engine,curve_id,&properties)) return NMO_ERR_NOT_FOUND;
+    out_properties->opened = properties.opened;
+    out_properties->step_count = properties.step_count;
+    out_properties->fitting_coeff = properties.fitting_coeff;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_curve_set_properties(
+    nmo_engine_t *engine, nmo_object_id_t curve_id,
+    const nmo_engine_curve_properties_t *properties)
+{
+    if (engine == NULL || properties == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    eng_curve_properties_t current;
+    if (!eng_curve_get_properties(engine,curve_id,&current)) return NMO_ERR_NOT_FOUND;
+    const eng_curve_properties_t value = {
+        properties->opened, properties->step_count, properties->fitting_coeff};
+    return eng_curve_set_properties(engine,curve_id,&value) ? NMO_OK : NMO_ERR_NOMEM;
 }
 
 void eng_copy_curve_properties(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target)

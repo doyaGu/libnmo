@@ -1,5 +1,7 @@
 #include "../engine_internal.h"
+#include "engine/nmo_engine_curve.h"
 #include "object/builtin/nmo_curve_schemas.h"
+#include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
 
@@ -92,6 +94,16 @@ bool eng_curve_remove_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
     return true;
 }
 
+nmo_status_t nmo_engine_curve_remove_point(nmo_engine_t *engine,
+                                           nmo_object_id_t curve_id,
+                                           nmo_object_id_t point_id)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (!live_point(engine,point_id) || eng_curve_points(engine,curve_id) == NULL)
+        return NMO_ERR_NOT_FOUND;
+    return eng_curve_remove_point(engine,curve_id,point_id) ? NMO_OK : NMO_ERR_INTERNAL;
+}
+
 bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_object_id_t precursor, nmo_object_id_t point)
 {
     if (!live_point(engine,point)) return false;
@@ -111,6 +123,42 @@ bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
     eng_entity_set_parent(engine,eng_entity_index(engine,point),eng_entity_index(engine,curve),true);
     store_points(engine,curve,saved); /* The topology entry already exists. */
     return true;
+}
+
+nmo_status_t nmo_engine_curve_create_point(
+    nmo_engine_t *engine, nmo_object_id_t curve_id,
+    const nmo_engine_curve_point_create_t *create,
+    nmo_object_id_t *out_point_id)
+{
+    if (engine == NULL || create == NULL || out_point_id == NULL)
+        return NMO_ERR_INVALID_ARGUMENT;
+    *out_point_id = 0;
+    eng_curve_properties_t properties;
+    if (!eng_curve_get_properties(engine,curve_id,&properties)) return NMO_ERR_NOT_FOUND;
+    const eng_curve_points_t *points = eng_curve_points(engine,curve_id);
+    if (points == NULL) return NMO_ERR_NOMEM;
+    if (create->index > (int32_t)points->count) return NMO_ERR_OUT_OF_BOUNDS;
+    nmo_object_id_t precursor = create->index >= 0 && (size_t)create->index < points->count
+        ? points->ids[create->index] : 0;
+    nmo_object_id_t point = eng_create_related_object_with_options(
+        engine,curve_id,NMO_CID_CURVEPOINT,create->name,create->dynamic);
+    if (point == 0) return NMO_ERR_NOMEM;
+    int32_t entity = eng_entity_index(engine,point);
+    if (entity < 0) {
+        nmo_engine_destroy_object(engine,point);
+        return NMO_ERR_INTERNAL;
+    }
+    const eng_vector_t position = {
+        create->position[0],create->position[1],create->position[2]};
+    eng_entity_set_position(engine,entity,&position,
+                            eng_entity_index(engine,create->reference_id),false);
+    eng_entity_set_scale(engine,entity,&(eng_vector_t){.4f,.4f,.4f},false,true);
+    if (!eng_curve_insert_point(engine,curve_id,precursor,point)) {
+        nmo_engine_destroy_object(engine,point);
+        return NMO_ERR_NOMEM;
+    }
+    *out_point_id = point;
+    return NMO_OK;
 }
 
 void eng_copy_curve_points(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,

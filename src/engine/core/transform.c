@@ -14,6 +14,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_curve.h"
 
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -1875,6 +1876,14 @@ bool eng_curve_local_position(nmo_engine_t *engine, nmo_object_id_t curve, float
 bool eng_curve_length(nmo_engine_t *engine, nmo_object_id_t curve, float *out)
 {
     return out != NULL && eng_curve_sample(engine,curve,0,NULL,out,0,NULL,NULL,false,NULL,NULL,0,NULL, NULL);
+}
+
+nmo_status_t nmo_engine_curve_length(nmo_engine_t *engine,
+                                     nmo_object_id_t curve_id,
+                                     float *out_length)
+{
+    if (engine == NULL || out_length == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    return eng_curve_length(engine,curve_id,out_length) ? NMO_OK : NMO_ERR_NOT_FOUND;
 }
 
 bool eng_curve_mesh_points(nmo_engine_t *engine, nmo_object_id_t curve, eng_vector_t **out,
