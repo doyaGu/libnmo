@@ -161,10 +161,12 @@ set(migrated_block_sources
     "src/bb/virtools/portals.c"
     "src/bb/virtools/position.c"
     "src/bb/virtools/sound_spectrum.c")
-file(GLOB_RECURSE camera_block_sources RELATIVE "${SOURCE_DIR}"
-    "${SOURCE_DIR}/src/bb/virtools/cameras/*.c"
-    "${SOURCE_DIR}/src/bb/virtools/cameras/*.h")
-list(APPEND migrated_block_sources ${camera_block_sources})
+foreach(suite IN ITEMS cameras lights)
+    file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
+        "${SOURCE_DIR}/src/bb/virtools/${suite}/*.c"
+        "${SOURCE_DIR}/src/bb/virtools/${suite}/*.h")
+    list(APPEND migrated_block_sources ${suite_sources})
+endforeach()
 foreach(source IN LISTS migrated_block_sources)
     file(STRINGS "${SOURCE_DIR}/${source}" block_boundary_violations
         REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|(b|block)->(engine|node)|[.][.]/engine/|engine_internal|engine_block_util|bb_sdk[.]h|virtools[.]h")

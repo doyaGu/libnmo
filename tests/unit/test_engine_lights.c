@@ -1,7 +1,6 @@
 /**
  * @file test_engine_lights.c
- * @brief Lights.dll blocks run in graphs: what they leave on the target
- *        light the engine keeps.
+ * @brief Graph fixtures for light settings, color progression and sprite lifetime.
  */
 
 #include "engine_fixture.h"
@@ -9,9 +8,11 @@
 
 #include "object/builtin/nmo_light_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "type/nmo_param_guids.h"
 
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
+#define GUID_SET_LIGHT_COLOR NMO_GUID(0x32115590, 0x78951230)
 #define GUID_SET_LIGHT_ATTENUATION NMO_GUID(0xd63d004d, 0xd54d8100)
 #define GUID_SET_LINEAR_ATTENUATION NMO_GUID(0x45895551, 0x59486677)
 #define GUID_SET_QUADRATIC_ATTENUATION NMO_GUID(0x0a0e0f18, 0x7a01ef09)
@@ -22,6 +23,7 @@
 #define GUID_SET_LIGHT_TARGET NMO_GUID(0x02580258, 0x02580258)
 #define GUID_LIGHT_COLOR_PROGRESSION NMO_GUID(0x20171e01, 0x234a1b62)
 #define GUID_LIGHT_SPRITE NMO_GUID(0x4def3319, 0x075b5cc8)
+#define GUID_ADDITION NMO_GUID(0x33cc6b49, 0x3589282b)
 
 #define STEP_MS 10.0f
 
@@ -161,6 +163,82 @@ TEST(engine_lights, setters_change_the_light_the_engine_keeps)
     fixture_end(&f);
 }
 
+typedef struct attenuation_reads {
+    nmo_engine_t *engine;
+    nmo_object_id_t light;
+    nmo_object_id_t operations[3];
+    nmo_object_id_t seen[3];
+    float before[3][3];
+    size_t count;
+} attenuation_reads_t;
+
+static void observe_attenuation_read(const nmo_engine_event_t *event, void *data)
+{
+    attenuation_reads_t *reads = data;
+    if (event->kind != NMO_ENGINE_EVENT_OPERATION) return;
+    for (size_t i = 0; i < 3; ++i) {
+        if (event->object_id == reads->operations[i] && reads->count < 3) {
+            const eng_light_t *light = eng_light(reads->engine, reads->light);
+            if (light == NULL) return;
+            const size_t row = reads->count++;
+            reads->seen[row] = event->object_id;
+            memcpy(reads->before[row], light->attenuation, sizeof(light->attenuation));
+            return;
+        }
+    }
+}
+
+TEST(engine_lights, attenuation_commits_each_coefficient_before_the_next_active_read)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t light = fixture_create(&f, NMO_CID_LIGHT, "Light");
+    nmo_light_state_t *state = fixture_state(&f, light);
+    ASSERT_NOT_NULL(state);
+    state->light_data.attenuation0 = 11.0f;
+    state->light_data.attenuation1 = 12.0f;
+    state->light_data.attenuation2 = 13.0f;
+    nmo_object_id_t setter = block_on(&f, GUID_SET_LIGHT_ATTENUATION, "Attenuation", light);
+    ASSERT_TRUE(setter != 0);
+    attenuation_reads_t reads = {.light = light};
+    nmo_object_id_t zero = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+        CKPGUID_FLOAT, "Zero", &zero));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, zero, "0"));
+    const char *values[] = {"2", "4", "8"};
+    for (int i = 0; i < 3; ++i) {
+        nmo_object_id_t value = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+            CKPGUID_FLOAT, "Coefficient", &value));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, value, values[i]));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, GUID_ADDITION,
+            value, zero, 0, &reads.operations[i]));
+        const nmo_parameteroperation_state_t *operation = fixture_state(&f, reads.operations[i]);
+        ASSERT_NOT_NULL(operation);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(operation),
+            BLOCK_PIN(&f, setter, i)));
+    }
+    start(&f);
+    reads.engine = f.engine;
+    nmo_engine_set_trace(f.engine, observe_attenuation_read, &reads);
+    step(&f, 1);
+
+    ASSERT_EQ(3u, reads.count);
+    const float expected[3][3] = {{11, 12, 13}, {2, 12, 13}, {2, 4, 13}};
+    for (size_t i = 0; i < 3; ++i) {
+        ASSERT_EQ(reads.operations[i], reads.seen[i]);
+        for (size_t c = 0; c < 3; ++c) {
+            ASSERT_FLOAT_EQ(expected[i][c], reads.before[i][c], 0.0f);
+        }
+    }
+    const eng_light_t *out = eng_light(f.engine, light);
+    ASSERT_NOT_NULL(out);
+    ASSERT_FLOAT_EQ(2.0f, out->attenuation[0], 0.0f);
+    ASSERT_FLOAT_EQ(4.0f, out->attenuation[1], 0.0f);
+    ASSERT_FLOAT_EQ(8.0f, out->attenuation[2], 0.0f);
+    fixture_end(&f);
+}
+
 TEST(engine_lights, set_light_target_takes_plain_3d_entities_only)
 {
     engine_fixture_t f;
@@ -233,6 +311,9 @@ TEST(engine_lights, light_sprite_follows_the_light_until_off)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
     nmo_object_id_t light = fixture_create(&f, NMO_CID_LIGHT, "Omni");
     nmo_light_state_t *state = (nmo_light_state_t *)fixture_state(&f, light);
     nmo_object_id_t texture = fixture_create(&f, NMO_CID_TEXTURE, "Glow");
@@ -240,49 +321,74 @@ TEST(engine_lights, light_sprite_follows_the_light_until_off)
     const float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 4, 5, 1};
     memcpy(state->entity.world_matrix, world, sizeof(world));
     state->entity.has_entityndata_chunk = 1;
-    state->light_data.diffuse = (nmo_color_t){0.5f, 0.25f, 1.0f, 0.5f};
     state->light_data.range = 20.0f;
     f.owner_id = light; /* the script is the light's */
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     ASSERT_TRUE(f.script_id != 0);
     fixture_begin_edit(&f);
     nmo_object_id_t sprite_block = fixture_block(&f, GUID_LIGHT_SPRITE, "Light Sprite");
-    ASSERT_TRUE(sprite_block != 0);
-    fixture_link(&f, f.script_in, BLOCK_IN(&f, sprite_block, 0), 0);
-    fixture_link(&f, BLOCK_OUT(&f, sprite_block, 0), BLOCK_IN(&f, sprite_block, 1), 3); /* Off later */
+    nmo_object_id_t color_block = block_on(&f, GUID_SET_LIGHT_COLOR, "Color", light);
+    ASSERT_TRUE(sprite_block != 0 && color_block != 0);
+    const nmo_color_t color = {0.5f, 0.25f, 1.0f, 0.5f};
+    fixture_input_value(&f, BLOCK_PIN(&f, color_block, 0), &color, sizeof(color));
+    fixture_link(&f, BLOCK_OUT(&f, color_block, 0), BLOCK_IN(&f, sprite_block, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, sprite_block, 0), BLOCK_IN(&f, sprite_block, 1), 3);
     fixture_input_int(&f, BLOCK_PIN(&f, sprite_block, 0), (int32_t)texture);
     float scale = 0.5f;
     fixture_input_value(&f, BLOCK_PIN(&f, sprite_block, 1), &scale, sizeof(scale));
     start(&f);
 
     step(&f, 1);
-    /* The sprite the block made when it loaded */
-    nmo_object_id_t sprite = 0;
-    for (size_t i = 0; i < f.engine->render.sprites_3d.count; i++) {
-        sprite = f.engine->render.sprites_3d.data[i].id;
-    }
+    nmo_object_id_t sprite = nmo_engine_object_named(f.engine, "DOL Sprite3D", NMO_CID_SPRITE3D);
     ASSERT_TRUE(sprite != 0);
     ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, sprite));
-    const eng_matrix_t *at = &f.engine->entities.data[eng_entity_index(f.engine, sprite)].world;
-    ASSERT_FLOAT_EQ(3.0f, at->m[3][0], 0.0f);
-    ASSERT_FLOAT_EQ(5.0f, at->m[3][2], 0.0f);
-    const eng_sprite3d_t *shape = eng_sprite3d(f.engine, sprite);
-    ASSERT_FLOAT_EQ(10.0f, shape->max.x - shape->min.x, 1e-5f);
+    float at[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, sprite, at));
+    ASSERT_FLOAT_EQ(3.0f, at[12], 0.0f);
+    ASSERT_FLOAT_EQ(5.0f, at[14], 0.0f);
+    nmo_vector2_t size;
+    nmo_object_id_t material;
+    ASSERT_TRUE(nmo_engine_sprite3d_get(f.engine, sprite, &size, &material));
+    ASSERT_FLOAT_EQ(10.0f, size.x, 1e-5f);
     nmo_engine_material_t desc;
-    ASSERT_TRUE(nmo_engine_material(f.engine, shape->material, &desc));
+    ASSERT_TRUE(nmo_engine_material(f.engine, material, &desc));
     ASSERT_EQ(texture, desc.texture);
-    ASSERT_FLOAT_EQ(127.0f / 255.0f, desc.diffuse[0], 1e-6f);
-    ASSERT_FLOAT_EQ(63.0f / 255.0f, desc.diffuse[1], 1e-6f);
-    ASSERT_FLOAT_EQ(1.0f, desc.diffuse[3], 1e-6f);
+    ASSERT_FLOAT_EQ((float)(127.0 * 0.0039215689), desc.diffuse[0], 0.0f);
+    ASSERT_FLOAT_EQ((float)(63.0 * 0.0039215689), desc.diffuse[1], 0.0f);
+    ASSERT_FLOAT_EQ((float)(255.0 * 0.0039215689), desc.diffuse[3], 0.0f);
     ASSERT_TRUE(desc.alpha_blend && !desc.z_write);
+    ASSERT_EQ(VXBLEND_ONE, desc.source_blend);
+    ASSERT_EQ(VXBLEND_ONE, desc.dest_blend);
 
-    step(&f, 4);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+#endif
+    float moved[16];
+    memcpy(moved, world, sizeof(moved));
+    moved[12] = 8.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, light, moved, false));
+    step(&f, 1);
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, sprite, at));
+    ASSERT_FLOAT_EQ(8.0f, at[12], 0.0f);
+    step(&f, 3);
     ASSERT_TRUE(!nmo_engine_object_is_visible(f.engine, sprite));
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+    ASSERT_TRUE(nmo_engine_object_is_visible(f.engine, sprite));
+    step(&f, 1);
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, sprite, at));
+    ASSERT_FLOAT_EQ(3.0f, at[12], 0.0f);
+    step(&f, 3);
+    ASSERT_TRUE(!nmo_engine_object_is_visible(f.engine, sprite));
+    nmo_region_image_destroy(root);
+#endif
     fixture_end(&f);
 }
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_lights, setters_change_the_light_the_engine_keeps);
+    REGISTER_TEST(engine_lights, attenuation_commits_each_coefficient_before_the_next_active_read);
     REGISTER_TEST(engine_lights, set_light_target_takes_plain_3d_entities_only);
     REGISTER_TEST(engine_lights, light_color_progression_stops_short_of_the_end_color);
     REGISTER_TEST(engine_lights, light_sprite_follows_the_light_until_off);
