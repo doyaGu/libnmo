@@ -232,6 +232,11 @@ nmo_object_id_t nmo_engine_render_camera(const nmo_engine_t *engine)
     return eng_entity_index(engine, camera) >= 0 && nmo_engine_is_camera(engine, camera) ? camera : 0;
 }
 
+bool nmo_engine_render_has_camera_attachment(const nmo_engine_t *engine)
+{
+    return engine != NULL && engine->render.camera != 0;
+}
+
 bool nmo_engine_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera)
 {
     if (engine == NULL || (camera != 0 && !nmo_engine_is_camera(engine, camera))) return false;

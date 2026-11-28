@@ -183,25 +183,6 @@ nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine)
     return draw;
 }
 
-void eng_render_apply_scene(nmo_engine_t *engine, uint32_t background_color,
-                            nmo_object_id_t background_texture, uint32_t ambient_light,
-                            int32_t fog_mode, uint32_t fog_color, float fog_start,
-                            float fog_end, float fog_density, nmo_object_id_t camera)
-{
-    eng_render_t *render = &engine->render;
-    if (camera != 0) {
-        render->camera = camera;
-    }
-    render->background_color = background_color;
-    render->background_texture = background_texture;
-    render->fog_color = fog_color;
-    render->fog_mode = fog_mode;
-    render->fog_start = fog_start;
-    render->fog_end = fog_end;
-    render->fog_density = fog_density;
-    render->ambient_light = ambient_light;
-}
-
 eng_render_t *eng_render_settings(nmo_engine_t *engine)
 {
     eng_render_t *render = &engine->render;

@@ -14,6 +14,8 @@ set(NMO_ENGINE_SOURCES
     core/billboard.c
     core/camera.c
     core/light.c
+    core/environment.c
+    core/sky.c
     core/build.c
     core/copy.c
     core/curve.c

@@ -18,6 +18,8 @@ NMO_API bool nmo_engine_is_camera(const nmo_engine_t *engine, nmo_object_id_t ca
 NMO_API bool nmo_engine_is_target_camera(const nmo_engine_t *engine, nmo_object_id_t camera);
 /** Return the live camera attached to the render context, or 0 when absent. */
 NMO_API nmo_object_id_t nmo_engine_render_camera(const nmo_engine_t *engine);
+/** Check whether the context has a camera attachment, without resolving the object. */
+NMO_API bool nmo_engine_render_has_camera_attachment(const nmo_engine_t *engine);
 /** Attach a camera to the render context. Pass 0 to detach the current camera. */
 NMO_API bool nmo_engine_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera);
 
