@@ -212,11 +212,13 @@ static float run_steer_corner_speed(const run_steer_t *steer, const run_steer_pr
     if (run_steer_stops(steer, i)) {
         return 0.0f;
     }
+    float pace = steer->pace > 0.0f ? steer->pace : 1.0f;
+    /* A final rush point has no outgoing segment. */
+    if (i + 1 == steer->count) return prof->slow * pace;
     const float *point = &steer->points[i * 4];
     float ax = i > 0 ? point[-4] : x, az = i > 0 ? point[-3] : z;
     float ux = point[0] - ax, uz = point[1] - az, wx = point[4] - point[0], wz = point[5] - point[1];
     float ul = hypotf(ux, uz), wl = hypotf(wx, wz);
-    float pace = steer->pace > 0.0f ? steer->pace : 1.0f;
     if (ul <= 0.0f || wl <= 0.0f) {
         return prof->slow * pace;
     }
