@@ -1,8 +1,9 @@
 # Block packs: the building block ports, each pack the blocks of a set of
 # DLLs with the managers they bring along, a file for each DLL (Logics.dll by
-# category). They build on the engine component (nmo_engine) through
-# bb_sdk.h; the engine does not depend on them. A host registers the packs it
-# wants on an engine (nmo_bb_<pack>_register).
+# category). They use the public engine block API; sources still being moved
+# off engine representation details include bb_sdk.h. The engine does not
+# depend on the packs. An application registers the packs it wants through
+# nmo_bb_<pack>_register().
 #
 #   nmo_bb_virtools    the stock building block DLLs (bb/nmo_bb_virtools.h)
 #   nmo_bb_physics     physics_RT and the physics manager (bb/nmo_bb_physics.h)

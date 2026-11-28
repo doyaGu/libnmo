@@ -497,6 +497,10 @@ NMO_API int32_t nmo_engine_script_count(const nmo_engine_t *engine);
 NMO_API nmo_object_id_t nmo_engine_script_id(const nmo_engine_t *engine, int32_t index);
 /** CK_CLASSID of an object of any file the engine runs; 0 when there is none. */
 NMO_API int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_id_t id);
+/** True only when `id` is live and its class is `base` or derives from it. */
+NMO_API bool nmo_engine_object_is_derived_from(const nmo_engine_t *engine,
+                                               nmo_object_id_t id,
+                                               nmo_class_id_t base);
 /**
  * CKContext::DestroyObjects for the engine: a destroyed behavioral object
  * leaves the behavior manager for good and its scripts stop; a destroyed

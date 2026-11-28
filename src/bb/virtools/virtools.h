@@ -34,7 +34,7 @@ nmo_status_t eng_register_animation_sync(nmo_engine_t *engine);
 nmo_status_t eng_register_unlimited_controller(nmo_engine_t *engine);
 nmo_status_t eng_register_lights(nmo_engine_t *engine);
 nmo_status_t eng_register_world_environments(nmo_engine_t *engine);
-nmo_status_t eng_register_controllers(nmo_engine_t *engine);
+nmo_status_t bb_virtools_register_controllers(nmo_engine_t *engine);
 nmo_status_t eng_register_interface(nmo_engine_t *engine);
 nmo_status_t eng_register_interface_layouts(nmo_engine_t *engine);
 nmo_status_t eng_register_sounds(nmo_engine_t *engine);

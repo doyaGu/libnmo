@@ -1,0 +1,61 @@
+/** @file block_util.h Small public-API helpers shared by block packs. */
+
+#ifndef NMO_BB_BLOCK_UTIL_H
+#define NMO_BB_BLOCK_UTIL_H
+
+#include "engine/nmo_engine_block.h"
+
+static inline bool bb_input_active(const nmo_engine_block_t *block, int pos)
+{
+    return nmo_engine_block_is_input_active(block, pos);
+}
+
+static inline void bb_deactivate_input(nmo_engine_block_t *block, int pos)
+{
+    nmo_engine_block_activate_input(block, pos, false);
+}
+
+static inline void bb_activate_output(nmo_engine_block_t *block, int pos)
+{
+    nmo_engine_block_activate_output(block, pos, true);
+}
+
+static inline int32_t bb_input_int(nmo_engine_block_t *block, int pos, int32_t fallback)
+{
+    int32_t value = fallback;
+    nmo_engine_block_get_input_value(block, pos, &value, sizeof(value));
+    return value;
+}
+
+static inline int32_t bb_local_int(const nmo_engine_block_t *block, int pos, int32_t fallback)
+{
+    int32_t value = fallback;
+    nmo_engine_block_get_local_value(block, pos, &value, sizeof(value));
+    return value;
+}
+
+static inline int32_t bb_output_int(const nmo_engine_block_t *block, int pos)
+{
+    int32_t value = 0;
+    nmo_engine_block_get_output_value(block, pos, &value, sizeof(value));
+    return value;
+}
+
+static inline void bb_set_output_int(nmo_engine_block_t *block, int pos, int32_t value)
+{
+    nmo_engine_block_set_output_value(block, pos, &value, sizeof(value));
+}
+
+static inline nmo_status_t bb_register_blocks(nmo_engine_t *engine,
+                                              const nmo_engine_block_desc_t *blocks,
+                                              size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        nmo_status_t status = nmo_engine_register_block_ex(
+            engine, &blocks[i], NMO_ENGINE_BLOCK_CHECKPOINT_SAFE);
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
+}
+
+#endif /* NMO_BB_BLOCK_UTIL_H */

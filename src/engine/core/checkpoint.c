@@ -28,7 +28,7 @@ static bool has_external_state(const nmo_engine_t *engine) {
         return true;
     for (size_t i = 0; i < engine->blocks.count; ++i) {
         const eng_block_entry_t *block = &engine->blocks.data[i];
-        if (!block->builtin || block->callback_arg)
+        if (!(block->registration_flags & NMO_ENGINE_BLOCK_CHECKPOINT_SAFE) || block->callback_arg)
             return true;
     }
     return false;

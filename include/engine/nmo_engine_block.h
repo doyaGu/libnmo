@@ -59,12 +59,19 @@ typedef struct nmo_engine_block_desc {
     void *user_data;
 } nmo_engine_block_desc_t;
 
+/** All mutable state that affects later frames is stored by the engine. */
+#define NMO_ENGINE_BLOCK_CHECKPOINT_SAFE 0x00000001u
+
 /**
  * Register a building block function, replacing a built-in one for the same
  * GUID. Only before nmo_engine_start(). The name is copied.
  */
 NMO_API nmo_status_t nmo_engine_register_block(nmo_engine_t *engine,
                                                const nmo_engine_block_desc_t *desc);
+/** Register one block with NMO_ENGINE_BLOCK_* flags. Unknown flags are rejected. */
+NMO_API nmo_status_t nmo_engine_register_block_ex(nmo_engine_t *engine,
+                                                  const nmo_engine_block_desc_t *desc,
+                                                  uint32_t flags);
 
 /* NeMo2 CKCB bits; RESET and READSTATE intentionally share 0x1000. */
 #define NMO_ENGINE_CB_PRESAVE 0x00000001u
@@ -106,7 +113,7 @@ NMO_API nmo_status_t nmo_engine_notify_behavior_edited(nmo_engine_t *engine,
 
 /** Invoke an isolated synchronous native sibling with one pulse input and output
  * and up to two int inputs backed by distinct private locals of the parent.
- * The caller verifies the prototype contract. The call requires one synchronous
+ * The caller verifies the prototype. The call requires one synchronous
  * completion pulse and consumes it. */
 NMO_API nmo_status_t nmo_engine_block_call_isolated(nmo_engine_block_t *block, const char *name,
                                                     nmo_guid_t prototype, uint32_t version,
@@ -226,6 +233,11 @@ NMO_API nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *
  * The returned bytes are borrowed until the block next writes that Local. */
 NMO_API const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos,
                                                size_t *size, nmo_guid_t *type);
+/** Replace bytes in the stored Local without source evaluation or publication.
+ * This is for a block's opaque cached state, not observable output data. */
+NMO_API nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos,
+                                                      size_t offset, const void *data,
+                                                      size_t size);
 NMO_API nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block,
                                                       int pos,
                                                       const void *data,

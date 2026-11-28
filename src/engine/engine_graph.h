@@ -78,13 +78,14 @@ typedef struct eng_operation {
 typedef struct eng_block_entry {
     nmo_engine_block_desc_t desc;
     char *name;
-    bool builtin;
+    uint32_t registration_flags;
     uint32_t callback_mask;
     void *callback_arg;
 } eng_block_entry_t;
 
-nmo_status_t eng_register_builtin_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc);
 void eng_lifecycle_notify(nmo_engine_t *engine, uint32_t message);
+nmo_status_t eng_register_builtin_block(nmo_engine_t *engine,
+                                        const nmo_engine_block_desc_t *desc);
 uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count);
 bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *name);
 bool eng_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,

@@ -814,6 +814,16 @@ int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_id_t id)
     return object != NULL ? (int32_t)nmo_object_get_class_id(object) : 0;
 }
 
+bool nmo_engine_object_is_derived_from(const nmo_engine_t *engine, nmo_object_id_t id,
+                                       nmo_class_id_t base)
+{
+    int32_t class_id = nmo_engine_object_class(engine, id);
+    return class_id > 0 && base > 0 &&
+           ((nmo_class_id_t)class_id == base ||
+            nmo_type_registry_is_class_derived_from(engine->types,
+                                                    (nmo_class_id_t)class_id, base));
+}
+
 const nmo_script_node_t *nmo_engine_script_node(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_id_t local = 0;

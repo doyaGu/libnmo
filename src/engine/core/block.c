@@ -28,10 +28,11 @@ static eng_block_entry_t *eng_find_block(const nmo_engine_t *engine, nmo_guid_t 
     return NULL;
 }
 
-static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc, bool builtin)
+static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc,
+                                   uint32_t flags)
 {
     if (engine == NULL || desc == NULL || (desc->function == NULL && desc->callback == NULL) ||
-        nmo_guid_is_null(desc->guid)) {
+        nmo_guid_is_null(desc->guid) || (flags & ~NMO_ENGINE_BLOCK_CHECKPOINT_SAFE)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (engine->started) {
@@ -50,7 +51,7 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
         return NMO_ERR_NOMEM;
     }
     free(entry->name);
-    entry->builtin = builtin;
+    entry->registration_flags = flags;
     entry->desc = *desc;
     entry->name = name;
     entry->desc.name = name;
@@ -61,12 +62,20 @@ static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_
 
 nmo_status_t nmo_engine_register_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc)
 {
-    return register_block(engine, desc, false);
+    return register_block(engine, desc, 0);
 }
 
-nmo_status_t eng_register_builtin_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc)
+nmo_status_t nmo_engine_register_block_ex(nmo_engine_t *engine,
+                                          const nmo_engine_block_desc_t *desc,
+                                          uint32_t flags)
 {
-    return register_block(engine, desc, true);
+    return register_block(engine, desc, flags);
+}
+
+nmo_status_t eng_register_builtin_block(nmo_engine_t *engine,
+                                        const nmo_engine_block_desc_t *desc)
+{
+    return nmo_engine_register_block_ex(engine, desc, NMO_ENGINE_BLOCK_CHECKPOINT_SAFE);
 }
 
 nmo_status_t nmo_engine_configure_block_callback(nmo_engine_t *engine, nmo_guid_t guid,
@@ -527,6 +536,18 @@ const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos
     if (type)
         *type = param ? param->type : NMO_GUID_NULL;
     return param && param->kind == ENG_PARAM_LOCAL && !param->myself ? param->data : NULL;
+}
+
+nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos,
+                                              size_t offset, const void *data, size_t size)
+{
+    eng_param_t *param = eng_block_local(block, pos);
+    if (param == NULL || param->kind != ENG_PARAM_LOCAL || param->myself)
+        return NMO_ERR_NOT_FOUND;
+    if ((data == NULL && size != 0) || offset > param->size || size > param->size - offset)
+        return NMO_ERR_INVALID_ARGUMENT;
+    if (size != 0) memcpy(param->data + offset, data, size);
+    return NMO_OK;
 }
 
 nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block, int pos,
