@@ -21,8 +21,10 @@
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/nmo_object_edit.h"
 #include "type/nmo_param_guids.h"
+#include "type/nmo_type_guids.h"
 #include "object/nmo_ref.h"
 
 #define GUID_BLINK NMO_GUID(0xf00d010a, 0xfa0d010a)
@@ -623,6 +625,97 @@ TEST(engine_visuals, show_object_information_draws_box_and_face_normals_after_th
     /* drawn the frame after the block ran, not later */
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
     ASSERT_EQ(0, primitive_draws(&frame, object, &box));
+    fixture_end(&f);
+}
+
+typedef struct info_reads {
+    nmo_object_id_t operations[3];
+    nmo_object_id_t observed[3];
+    size_t count;
+} info_reads_t;
+
+static void record_info_reads(const nmo_engine_event_t *event, void *user_data)
+{
+    info_reads_t *reads = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION) {
+        if (reads->count < 3) {
+            reads->observed[reads->count] = event->object_id;
+        }
+        reads->count++;
+    }
+}
+
+static void assert_info_reads(const info_reads_t *reads)
+{
+    ASSERT_EQ(3u, reads->count);
+    for (size_t i = 0; i < 3; i++) {
+        ASSERT_EQ(reads->operations[i], reads->observed[i]);
+    }
+}
+
+TEST(engine_visuals, diagnostic_render_reads_operations_in_order_and_consumes_its_queue)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Material");
+    ASSERT_TRUE(material != 0);
+    nmo_object_id_t mesh = 0;
+    nmo_object_id_t object = face_object(&f, "Face", material, &mesh);
+    ASSERT_TRUE(object != 0 && mesh != 0);
+    nmo_mesh_update_bounding_volumes(fixture_state(&f, mesh));
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_script_edit_add_node_options_t options = {.no_defaults = true};
+    nmo_object_id_t info = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_node_ex(f.tx, f.script_id, GUID_SHOW_OBJECT_INFORMATION,
+        "Show Object Information", &options, &info));
+    fixture_input_int(&f, fixture_target(&f, info), (int32_t)object);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, info, 0), 0);
+
+    nmo_object_id_t on = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+        CKPGUID_BOOL, "True", &on));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, on, "TRUE"));
+    info_reads_t reads = {0};
+    const int pins[] = {0, 7, 10}; /* box, face normals, sphere */
+    for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); i++) {
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(f.tx, f.script_id, NMO_OP_GUID_AND,
+            CKPGUID_BOOL, CKPGUID_BOOL, CKPGUID_BOOL, on, on, 0, &reads.operations[i]));
+        const nmo_parameteroperation_state_t *op = fixture_state(&f, reads.operations[i]);
+        ASSERT_NOT_NULL(op);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(op),
+            BLOCK_PIN(&f, info, pins[i])));
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_set_trace(f.engine, record_info_reads, &reads);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f));
+    ASSERT_EQ(0u, reads.count);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *before_render = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(before_render);
+#endif
+
+    nmo_engine_frame_t frame;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    assert_info_reads(&reads);
+    const nmo_engine_draw_t *box = NULL;
+    ASSERT_EQ(3, primitive_draws(&frame, object, &box));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    assert_info_reads(&reads);
+    ASSERT_EQ(0, primitive_draws(&frame, object, &box));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, before_render));
+    reads.count = 0;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    assert_info_reads(&reads);
+    ASSERT_EQ(3, primitive_draws(&frame, object, &box));
+    nmo_region_image_destroy(before_render);
+#endif
     fixture_end(&f);
 }
 
@@ -1725,6 +1818,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_visuals, render_curve_draws_the_curve_each_frame_until_off);
     REGISTER_TEST(engine_visuals, render_curve_line_mode_draws_the_line_mesh);
     REGISTER_TEST(engine_visuals, show_object_information_draws_box_and_face_normals_after_the_scene);
+    REGISTER_TEST(engine_visuals, diagnostic_render_reads_operations_in_order_and_consumes_its_queue);
     REGISTER_TEST(engine_visuals, the_scene_graph_orders_children_priorities_and_transparent_objects);
     REGISTER_TEST(engine_visuals, the_camera_culls_what_is_out_of_view_as_the_scene_graph_is_traversed);
     REGISTER_TEST(engine_visuals, simple_shadow_multiplies_the_floors_under_its_owner_until_off);

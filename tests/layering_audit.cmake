@@ -160,8 +160,10 @@ set(migrated_block_sources
     "src/bb/virtools/portal_management.c"
     "src/bb/virtools/portals.c"
     "src/bb/virtools/position.c"
-    "src/bb/virtools/sound_spectrum.c")
-foreach(suite IN ITEMS cameras characters collisions grids lights materials mesh_modifiers midi narratives sounds world_environments)
+    "src/bb/virtools/sound_spectrum.c"
+    "src/bb/virtools/slot_playback.c"
+    "src/bb/virtools/slot_playback.h")
+foreach(suite IN ITEMS cameras characters collisions grids lights materials mesh_modifiers midi narratives sounds visuals world_environments)
     file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
         "${SOURCE_DIR}/src/bb/virtools/${suite}/*.c"
         "${SOURCE_DIR}/src/bb/virtools/${suite}/*.h")
