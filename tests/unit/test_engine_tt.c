@@ -83,6 +83,8 @@
 #define GUID_SET_FSAA NMO_GUID(0x30bd6156, 0x14772834)
 #define GUID_VIEW_FRUSTUM_CLIPPING NMO_GUID(0x412e4cd0, 0x6f860de3)
 #define GUID_BITMAP_FONT NMO_GUID(0x173e60ff, 0x4db14bcc)
+#define GUID_TT_SKY NMO_GUID(0x36691920, 0x3b261630)
+#define GUID_TT_SIMPLE_SHADOW NMO_GUID(0x7f0517c2, 0x52cc76bb)
 #define GUID_SKY_AROUND NMO_GUID(0x2c7d5826, 0x688778f4)
 #define GUID_SHADOW_PLANE NMO_GUID(0x137c3d66, 0x3ff1752d)
 #define GUID_SHADOW_MAPPING NMO_GUID(0x334c7dfe, 0x47c81a31)
@@ -2179,6 +2181,103 @@ static void floor_attribute(engine_fixture_t *f, nmo_object_id_t object)
                                                           parameter, attribute, NULL));
 }
 
+static const nmo_engine_draw_t *mesh_draw_of(const nmo_engine_frame_t *frame, nmo_object_id_t mesh)
+{
+    for (int32_t i = 0; i < frame->draw_count; i++) {
+        if (frame->draws[i].kind == NMO_ENGINE_DRAW_MESH && frame->draws[i].mesh == mesh) {
+            return &frame->draws[i];
+        }
+    }
+    return NULL;
+}
+
+TEST(engine_tt, prism_sky_and_simple_shadow_replay_their_render_state)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    nmo_object_id_t ground_mesh = 0;
+    nmo_object_id_t ground = grid_object(&f, "Ground", 11, &ground_mesh);
+    nmo_object_id_t box = unit_cube(&f, "Caster", 5.0f, 2.0f, 5.0f);
+    ASSERT_TRUE(ground != 0 && box != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    floor_attribute(&f, ground);
+    nmo_object_id_t sky = started_block(&f, GUID_TT_SKY, "Prism sky");
+    nmo_object_id_t shadow = started_block(&f, GUID_TT_SIMPLE_SHADOW, "Floor shadow");
+    ASSERT_TRUE(sky != 0 && shadow != 0);
+    fixture_input_int(&f, fixture_target(&f, shadow), (int32_t)box);
+    fixture_input_int(&f, BLOCK_PIN(&f, sky, 2), (int32_t)box);
+    const float distortion = 0.25f;
+    fixture_input_value(&f, BLOCK_PIN(&f, sky, 0), &distortion, sizeof(distortion));
+    const float color[4] = {0.25f, 0.5f, 1.0f, 0.5f};
+    fixture_input_value(&f, BLOCK_PIN(&f, sky, 1), color, sizeof(color));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, sky, 1), 2);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, shadow, 1), 2);
+    nmo_object_id_t sides = local_of(&f, sky, 0);
+    nmo_object_id_t top = local_of(&f, sky, 1);
+    nmo_object_id_t bottom = local_of(&f, sky, 2);
+    ASSERT_TRUE(sides != 0 && top != 0 && bottom != 0);
+    fixture_commit(&f, NULL);
+    const int32_t four = 4, yes = 1;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, sides, &four, sizeof(four)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, top, &yes, sizeof(yes)));
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, bottom, &yes, sizeof(yes)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const float world[16] = {2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 2, 5, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, box, world, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+
+    nmo_object_id_t prism = nmo_engine_object_named(f.engine, "TT_Sky_Mesh", NMO_CID_MESH);
+    ASSERT_TRUE(prism != 0);
+    nmo_engine_mesh_t mesh;
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, prism, &mesh));
+    ASSERT_EQ(40, mesh.vertex_count);
+    ASSERT_EQ(16, mesh.face_count);
+    ASSERT_EQ(0x804080FFu, mesh.colors[0]);
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, ground_mesh, &mesh));
+    ASSERT_EQ(0, mesh.channel_count);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *queued = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(queued);
+#endif
+
+    nmo_engine_frame_t frame;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    const nmo_engine_draw_t *sky_draw = mesh_draw_of(&frame, prism);
+    ASSERT_NOT_NULL(sky_draw);
+    ASSERT_EQ(&frame.draws[0], sky_draw);
+    ASSERT_TRUE(sky_draw->no_z_test && sky_draw->no_z_write);
+    ASSERT_FLOAT_EQ(2.0f, sky_draw->world[0], 0.0f);
+    ASSERT_FLOAT_EQ(frame.view[12], sky_draw->world[12], 0.0f);
+    ASSERT_FLOAT_EQ(0.5f + 0.25f * (3.14159265358979f - 0.5f), sky_draw->fov, 1e-6f);
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, ground_mesh, &mesh));
+    ASSERT_EQ(1, mesh.channel_count);
+    nmo_object_id_t material = nmo_engine_object_named(f.engine, "TT_SimpleShadow Material", NMO_CID_MATERIAL);
+    ASSERT_EQ(material, mesh.channels[0].material);
+    ASSERT_EQ(VXBLEND_SRCCOLOR, mesh.channels[0].dest_blend);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_TRUE(mesh_draw_of(&frame, prism) == NULL);
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, ground_mesh, &mesh));
+    ASSERT_EQ(0, mesh.channel_count);
+
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, queued));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_NOT_NULL(mesh_draw_of(&frame, prism));
+    ASSERT_TRUE(nmo_engine_mesh(f.engine, ground_mesh, &mesh));
+    ASSERT_EQ(1, mesh.channel_count);
+    ASSERT_EQ(material, mesh.channels[0].material);
+    nmo_region_image_destroy(queued);
+#endif
+    fixture_end(&f);
+}
+
 /* The frame's TRIANGLES draw of `object`; NULL for none */
 static const nmo_engine_draw_t *triangles_of(const nmo_engine_frame_t *frame, nmo_object_id_t object)
 {
@@ -2303,6 +2402,13 @@ TEST(engine_tt, real_shadow_mapping_throws_the_square_from_the_light)
     ASSERT_FLOAT_EQ(0.5f, under.x, 1e-5f);
     ASSERT_FLOAT_EQ(0.5f, under.y, 1e-5f);
     ASSERT_FLOAT_EQ(-(5.0f - 1.25f * r) / (2.5f * r), farther.x, 1e-4f);
+    /* A second render in the same frame must leave the consumed point outputs alone. */
+    const nmo_object_id_t point = BLOCK_POUT(&f, block, 0);
+    const float sentinel[3] = {-1.0f, -2.0f, -3.0f};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, point, sentinel, sizeof(sentinel)));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    read_value(&f, point, center, sizeof(center));
+    ASSERT_EQ(0, memcmp(sentinel, center, sizeof(center)));
     for (int i = 0; i < 3; i++) {
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
         ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
@@ -3395,6 +3501,7 @@ REGISTER_TEST(engine_tt, bump_and_refraction_move_uvs_toward_light_and_eye);
 REGISTER_TEST(engine_tt, save_alpha_moves_alpha_into_the_colour_and_saves);
 REGISTER_TEST(engine_tt, fsaa_bitmap_font_and_frustum_clipping);
 REGISTER_TEST(engine_tt, sky_around_follows_the_viewpoint);
+REGISTER_TEST(engine_tt, prism_sky_and_simple_shadow_replay_their_render_state);
 REGISTER_TEST(engine_tt, shadow_plane_and_mapping_project_the_box_from_the_light);
 REGISTER_TEST(engine_tt, real_shadow_mapping_throws_the_square_from_the_light);
 REGISTER_TEST(engine_tt, lens_flare_draws_its_flares_in_front_of_the_eye);

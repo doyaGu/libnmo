@@ -16,6 +16,7 @@
 #include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
+#include "object/builtin/nmo_sound_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_enum_defs.h"
@@ -45,6 +46,7 @@
 #define GUID_FRUSTUM_OBJECT NMO_GUID(0x4d6075e1, 0x2dda272e)
 #define GUID_BOX_FACE NMO_GUID(0x0f1c5480, 0x04a811cb)
 #define GUID_FACE_FACE NMO_GUID(0x11426a61, 0x1a815584)
+#define GUID_GET_SOUND_PROPERTIES NMO_GUID(0x30fa6a70, 0x3b3f728a)
 #define GUID_PROXIMITY_VOLUME NMO_GUID(0x38571b61, 0x64cd2174)
 #define GUID_TEXTURE_SINE NMO_GUID(0x009c1208, 0x3a8d779e)
 #define GUID_CHARACTER_NEAREST NMO_GUID(0x4321abcd, 0x0eeaabdd)
@@ -1114,6 +1116,39 @@ TEST(engine_transform, proximity_volume_control_runs_until_off)
     fixture_end(&f);
 }
 
+TEST(engine_transform, get_sound_properties_reports_gain_after_proximity_control)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = fixture_create(&f, NMO_CID_3DENTITY, "Source");
+    nmo_object_id_t b = fixture_create(&f, NMO_CID_3DENTITY, "Listener");
+    nmo_object_id_t sound = fixture_create(&f, NMO_CID_WAVESOUND, "Hum");
+    ASSERT_TRUE(a != 0 && b != 0 && sound != 0);
+    ASSERT_TRUE(place_entity(&f, a, 0.0f, 0.0f, 0.0f, 0) != 0);
+    ASSERT_TRUE(place_entity(&f, b, 5.0f, 0.0f, 0.0f, 0) != 0);
+    nmo_wavesound_state_t *state = fixture_state(&f, sound);
+    ASSERT_NOT_NULL(state);
+    state->has_data2 = 1;
+    state->gain = 0.25f;
+    state->pitch = 1.5f;
+    state->pan = -0.5f;
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t outs[2];
+    ASSERT_TRUE(proximity_volume(&f, "Gain", a, b, sound, outs) != 0);
+    nmo_object_id_t read = target_block(&f, GUID_GET_SOUND_PROPERTIES, "Read sound", sound,
+        BLOCK_OUT(&f, outs[0], 0));
+    ASSERT_TRUE(read != 0);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, read));
+    ASSERT_FLOAT_EQ((float)(pow(50.0, 0.75) * 0.02), output_float(&f, read, 0), 1e-6f);
+    ASSERT_FLOAT_EQ(1.5f, output_float(&f, read, 1), 0.0f);
+    ASSERT_FLOAT_EQ(-0.5f, output_float(&f, read, 2), 0.0f);
+    fixture_end(&f);
+}
+
 TEST(engine_transform, texture_sine_runs_its_clock_and_checks_the_channel)
 {
     engine_fixture_t f;
@@ -1163,8 +1198,8 @@ TEST(engine_transform, texture_sine_runs_its_clock_and_checks_the_channel)
             /* At time 0, each saved UV swayed toward 0.5 by the wave at its place: -2, then 0 */
             nmo_engine_mesh_t desc;
             ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &desc));
-            ASSERT_FLOAT_EQ(cosf(-2.0f) * 0.5f * 0.1f, desc.vertices[0].uv.x, 0.0001f);
-            ASSERT_FLOAT_EQ(sinf(-2.0f) * 0.5f * 0.1f, desc.vertices[0].uv.y, 0.0001f);
+            ASSERT_FLOAT_EQ((float)(cos(-2.0) * 0.5 * amplitude), desc.vertices[0].uv.x, 0.0f);
+            ASSERT_FLOAT_EQ((float)(sin(-2.0) * 0.5 * amplitude), desc.vertices[0].uv.y, 0.0f);
             ASSERT_FLOAT_EQ(0.95f, desc.vertices[1].uv.x, 0.0001f);
             ASSERT_FLOAT_EQ(1.0f, desc.vertices[1].uv.y, 0.0001f);
         }
@@ -1924,5 +1959,6 @@ REGISTER_TEST(engine_transform, multi_collision_detection_loops_over_the_collidi
 REGISTER_TEST(engine_transform, object_slider_avoid_obstacles_and_home_on_entity_steer_around_and_off_objects);
 REGISTER_TEST(engine_transform, nodal_paths_are_loaded_searched_and_switched);
 REGISTER_TEST(engine_transform, proximity_volume_control_runs_until_off);
+REGISTER_TEST(engine_transform, get_sound_properties_reports_gain_after_proximity_control);
 REGISTER_TEST(engine_transform, texture_sine_runs_its_clock_and_checks_the_channel);
 TEST_MAIN_END()
