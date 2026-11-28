@@ -1,8 +1,13 @@
 #include "engine_fixture.h"
+#include "../../src/physics_ivp/checkpoint.h"
+#ifdef NMO_HAS_CHECKPOINTS
+#include "../../src/engine/engine_internal.h"
+#endif
 
 #include "engine/nmo_physics_ivp.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
+#include "object/builtin/nmo_group_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_ref.h"
@@ -455,10 +460,15 @@ TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact)
     fixture_end(&f);
 }
 
-static void assert_offset_ball_collisions(int32_t ball_count)
+static void assert_offset_ball_collisions(int32_t ball_count, bool use_region)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (use_region) f.region_capacity = 1024u * 1024u;
+#else
+    (void)use_region;
+#endif
     nmo_object_id_t support = box(&f, "Support", 0, 0, 0, 0.1f, 0.1f, 0.1f);
     nmo_object_id_t left = box(&f, "Left", -4, 4, 0, 0.2f, 0.2f, 0.2f);
     nmo_object_id_t right = box(&f, "Right", 4, 4, 0, 0.2f, 0.2f, 0.2f);
@@ -522,19 +532,601 @@ static void assert_offset_ball_collisions(int32_t ball_count)
         ASSERT_FLOAT_EQ(radii[i], point[1], 0.15f);
     }
     if (ball_count == 1) ASSERT_EQ(0u, runs(&f, hit[1]));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_ivp_image_t *image = NULL;
+    if (use_region) {
+        image = nmo_ivp_capture(physics);
+        ASSERT_NOT_NULL(image);
+        size_t count = nmo_physics_ivp_body_count(physics);
+        ASSERT_TRUE(count > 0);
+        /* Removing the provider runs BB teardown, including the compound surface. */
+        ASSERT_EQ(NMO_OK, nmo_engine_release_physics_provider(f.engine, physics));
+        ASSERT_EQ(0u, nmo_physics_ivp_body_count(physics));
+        ASSERT_TRUE(nmo_ivp_restore(physics, image));
+        ASSERT_EQ(count, nmo_physics_ivp_body_count(physics));
+    }
+#endif
     nmo_physics_ivp_detach(physics);
     fixture_end(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_ivp_image_destroy(image);
+#endif
 }
 
 TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers)
 {
-    assert_offset_ball_collisions(2);
+    assert_offset_ball_collisions(2, false);
 }
 
 TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center)
 {
-    assert_offset_ball_collisions(1);
+    assert_offset_ball_collisions(1, false);
 }
+
+#ifdef NMO_HAS_CHECKPOINTS
+static const char *resolve_checkpoint_asset(void *path, const char *name)
+{
+    (void)name;
+    return path;
+}
+
+typedef struct checkpoint_resolver_test {
+    nmo_engine_t *world;
+    const nmo_engine_checkpoint_t *image;
+    nmo_status_t attempted;
+} checkpoint_resolver_test_t;
+
+static const char *try_checkpoint_from_resolver(void *user, const char *name)
+{
+    (void)name;
+    checkpoint_resolver_test_t *test = user;
+    test->attempted = nmo_engine_checkpoint_restore(test->world, test->image);
+    return NULL;
+}
+
+TEST(physics_ivp, checkpoint_rejection_preserves_the_live_frame_and_its_resources)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    nmo_object_id_t id = fixture_create(&f, NMO_CID_TEXTURE, "Branch surface");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_capture(f.engine, 0, &root));
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_status(f.engine, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_engine_checkpoint_capture(f.engine, 2u, &root));
+    ASSERT_NULL(root);
+    eng_texture_t *texture = eng_texture(f.engine, id);
+    ASSERT_NOT_NULL(texture);
+    ASSERT_TRUE(eng_texture_create(f.engine, texture, 4, 4, 0));
+    eng_surface_t *surface = eng_texture_surface(f.engine, texture, 0);
+    ASSERT_NOT_NULL(surface);
+    surface->rgba[0] = 37;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &root));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_TRUE(eng_texture_resize(f.engine, texture, 32, 32));
+    surface = eng_texture_surface(f.engine, texture, 0);
+    ASSERT_NOT_NULL(surface);
+    surface->rgba[0] = 91;
+
+    nmo_engine_set_file_resolver(f.engine, resolve_checkpoint_asset, NULL);
+    nmo_engine_checkpoint_timings_t timings = {.available = true, .physics_ns = 13};
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_restore_timed(f.engine, root, NULL,
+                                                                        &timings));
+    ASSERT_FALSE(timings.available);
+    ASSERT_EQ(0u, timings.prepare_ns | timings.physics_ns | timings.commit_ns);
+    nmo_engine_set_file_resolver(f.engine, NULL, NULL);
+    nmo_engine_checkpoint_t *host_image = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &host_image));
+    checkpoint_resolver_test_t resolver = {f.engine, host_image, NMO_OK};
+    nmo_engine_set_file_resolver(f.engine, try_checkpoint_from_resolver, &resolver);
+    ASSERT_EQ(NMO_ERR_FILE_NOT_FOUND, nmo_engine_load(f.engine, "missing.cmo", false, NULL));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, resolver.attempted);
+    nmo_engine_set_file_resolver(f.engine, NULL, NULL);
+    nmo_engine_checkpoint_destroy(host_image);
+    /* Exhaust the last resource reservation after both regions were captured.
+     * Restore also needs a pin before it can commit either region. */
+    eng_wave_cache_t *cache = f.engine->media.waves;
+    size_t refs = cache->references;
+    cache->references = SIZE_MAX;
+    nmo_engine_checkpoint_t *failed = root;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_engine_checkpoint_capture(f.engine, 0, &failed));
+    ASSERT_NULL(failed);
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_engine_checkpoint_restore(f.engine, root));
+    cache->references = refs;
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
+    ASSERT_EQ(91, surface->rgba[0]);
+    ASSERT_EQ(32, surface->width);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(0u, nmo_engine_frame(f.engine));
+    surface = eng_texture_surface(f.engine, eng_texture(f.engine, id), 0);
+    ASSERT_NOT_NULL(surface);
+    ASSERT_EQ(4, surface->width);
+    ASSERT_EQ(37, surface->rgba[0]);
+    nmo_physics_ivp_detach(physics);
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_restore(f.engine, root));
+    fixture_end(&f);
+    nmo_engine_checkpoint_destroy(root);
+}
+
+static void check_parameter_delete_boundary(const nmo_engine_t *engine,
+                                            nmo_object_id_t parameter, void *data,
+                                            size_t size, void *user) {
+    (void)engine;
+    (void)parameter;
+    (void)data;
+    (void)size;
+    checkpoint_resolver_test_t *test = user;
+    test->attempted = nmo_engine_checkpoint_restore(test->world, test->image);
+}
+
+static void check_parameter_copy_boundary(const nmo_engine_t *engine,
+                                          nmo_object_id_t destination, void *data,
+                                          size_t capacity, nmo_object_id_t source,
+                                          const void *value, size_t size, void *user) {
+    checkpoint_resolver_test_t *test = user;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_replace_physics_provider(test->world, NULL, NULL));
+    (void)source;
+    check_parameter_delete_boundary(engine, destination, data, capacity, user);
+    if (size <= capacity) memcpy(data, value, size);
+}
+
+static void check_matrix_write_boundary(void *user, nmo_object_id_t id,
+                                        const eng_matrix_t *matrix) {
+    (void)id;
+    (void)matrix;
+    checkpoint_resolver_test_t *test = user;
+    test->attempted = nmo_engine_checkpoint_restore(test->world, test->image);
+}
+
+TEST(physics_ivp, checkpoint_reentry_is_rejected_during_out_of_step_host_callbacks) {
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 2u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    checkpoint_resolver_test_t host = {.world = f.engine};
+    const nmo_engine_param_delete_hooks_t hooks = {
+        .type = CKPGUID_INT, .copy_value = check_parameter_copy_boundary,
+        .delete_value = check_parameter_delete_boundary, .user_data = &host
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_register_param_delete_hooks(f.engine, &hooks));
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(
+        f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+    host.image = root;
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    int32_t value = 0, expected = 37;
+    host.attempted = NMO_OK;
+    eng_param_copy_bytes(f.engine, 0, &value, sizeof(value), 0,
+                         &expected, sizeof(expected), CKPGUID_INT);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, host.attempted);
+    ASSERT_EQ(expected, value);
+    host.attempted = NMO_OK;
+    eng_notify_value_delete(f.engine, CKPGUID_INT, (uint8_t *)&value, sizeof(value));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, host.attempted);
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, matrix));
+    matrix[12] = 3.0f;
+    f.engine->host_world_write_observer =
+        (eng_host_world_write_observer_t){check_matrix_write_boundary, &host};
+    host.attempted = NMO_OK;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, matrix, false));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, host.attempted);
+    ASSERT_EQ(1u, nmo_engine_frame(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(0u, nmo_engine_frame(f.engine));
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+    nmo_engine_checkpoint_destroy(root);
+}
+
+static int host_checkpoint_block(nmo_engine_block_t *block)
+{
+    (void)block;
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(physics_ivp, sibling_worlds_keep_their_own_portals_waiters_and_registrations)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    nmo_object_id_t first = fixture_create(&f, NMO_CID_PLACE, "First place");
+    nmo_object_id_t second = fixture_create(&f, NMO_CID_PLACE, "Second place");
+    nmo_object_id_t gate = fixture_create(&f, NMO_CID_SYNCHRO, "Wait for both");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *older = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &older));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    nmo_engine_t *world = NULL;
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f.workspace, NULL, f.region_capacity, &world));
+    ASSERT_EQ(NMO_OK, nmo_bb_physics_register(world));
+    const nmo_engine_block_desc_t external = {GUID_NOP, "Host callback", host_checkpoint_block, NULL, NULL};
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block(world, &external));
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(world, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(world, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_status(world, 0));
+    eng_synchro_t *wait = eng_synchro(world, gate);
+    ASSERT_NOT_NULL(wait);
+    wait->max_waiters = 2;
+    ASSERT_FALSE(eng_rendezvous_pass(world, wait, first));
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(world, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_restore(f.engine, root));
+    nmo_engine_checkpoint_t *foreign = root;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_capture_relative(f.engine, root, &foreign));
+    ASSERT_NULL(foreign);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+
+    /* Both worlds listen to the same type registry. Its intrusive list can
+     * change independently of a snapshot when an older sibling goes away. */
+    nmo_physics_ivp_detach(older);
+    nmo_engine_destroy(f.engine);
+    f.engine = NULL;
+    for (size_t i = 0; i < 3; ++i) {
+        ASSERT_TRUE(eng_place_add_portal(world, first, second, 0));
+        ASSERT_EQ(1u, eng_place_portals(world, first)->count);
+        ASSERT_TRUE(eng_rendezvous_pass(world, eng_synchro(world, gate), second));
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(world, root));
+        ASSERT_NULL(world->type_retirement.next);
+        ASSERT_EQ(0u, eng_place_portals(world, first)->count);
+        wait = eng_synchro(world, gate);
+        ASSERT_EQ(1u, wait->arrived.count);
+        ASSERT_EQ(first, wait->arrived.data[0]);
+        ASSERT_EQ(0u, wait->passed.count);
+    }
+    nmo_physics_ivp_detach(physics);
+    nmo_engine_destroy(world);
+    nmo_engine_checkpoint_destroy(root);
+    fixture_end(&f);
+}
+
+TEST(physics_ivp, a_loaded_document_and_its_object_ids_follow_the_frame)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("probe_module.cmo");
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking;
+    nmo_allocator_t allocator = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    f.region_capacity = 4u * 1024u * 1024u;
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_set_file_resolver(f.engine, resolve_checkpoint_asset, (void *)path);
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+    ASSERT_NOT_NULL(root);
+    int32_t first_file = -1;
+    nmo_object_id_t first_id = 0;
+    for (size_t i = 0; i < 3; ++i) {
+        int32_t file = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "probe_module.cmo", false, &file));
+        ASSERT_EQ(1, nmo_engine_loaded_object_count(f.engine, file));
+        nmo_object_id_t id = nmo_engine_loaded_object(f.engine, file, 0);
+        ASSERT_TRUE(id > f.owner_id);
+        ASSERT_STR_EQ("Owner", nmo_engine_object_name(f.engine, id));
+        if (!i) { first_file = file; first_id = id; }
+        ASSERT_EQ(first_file, file);
+        ASSERT_EQ(first_id, id);
+        nmo_engine_checkpoint_t *loaded = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, root, &loaded));
+        ASSERT_NOT_NULL(loaded);
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+        ASSERT_EQ(0, nmo_engine_loaded_object_count(f.engine, file));
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, loaded));
+        ASSERT_STR_EQ("Owner", nmo_engine_object_name(f.engine, id));
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+        nmo_engine_checkpoint_destroy(loaded);
+    }
+    nmo_engine_checkpoint_destroy(root);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+    ASSERT_EQ(0u, stats.current_bytes);
+    ASSERT_EQ(0, remove(path));
+}
+
+/* Loading must preserve this allocator across temporary decode/swap operations.
+ * Pin the logical owner before exercising a sibling that grows these arrays. */
+static void check_world_array(const nmo_engine_t *world, const nmo_array_t *array,
+                              size_t count) {
+    ASSERT_TRUE(array->allocator.alloc == world->region_storage->alloc);
+    ASSERT_TRUE(array->allocator.free == world->region_storage->free);
+    ASSERT_TRUE(array->allocator.user_data == world->region_storage->user_data);
+    ASSERT_EQ(count, array->count);
+}
+
+TEST(physics_ivp, dynamic_schema_arrays_follow_their_world_across_siblings) {
+    const char *path = NMO_TEST_SCRATCH_FILE("array_module.cmo");
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking;
+    nmo_allocator_t allocator =
+        nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    f.script_id = fixture_add_script(&f, "File script", &f.script_in);
+    nmo_object_id_t group_id = fixture_create(&f, NMO_CID_GROUP, "File group");
+    nmo_object_id_t param_id = fixture_create(&f, NMO_CID_PARAMETEROUT, "File value");
+    nmo_group_state_t *source = fixture_state(&f, group_id);
+    nmo_parameter_state_t *value = fixture_state(&f, param_id);
+    ASSERT_NOT_NULL(source);
+    ASSERT_NOT_NULL(value);
+    source->has_group_data = 1;
+    nmo_ref_t member = nmo_ref_from_id(f.owner_id);
+    ASSERT_EQ(NMO_OK, nmo_array_append(&source->object_ids, &member));
+    ASSERT_EQ(NMO_OK, nmo_beobject_attribute_array_append(
+        &source->base.attributes, param_id, 0, NULL));
+    value->type_guid = CKPGUID_INT;
+    value->mode = CKPARAM_MODE_BUFFER;
+    value->has_state = true;
+    uint8_t *bytes = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&value->buffer_data, 4, (void **)&bytes));
+    bytes[0] = 19;
+    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+
+    f.region_capacity = 4u * 1024u * 1024u;
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_set_file_resolver(f.engine, resolve_checkpoint_asset, (void *)path);
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(
+        f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+
+    for (size_t trial = 0; trial < 3; ++trial) {
+        int32_t file = -1;
+        ASSERT_EQ(NMO_OK, nmo_engine_load(f.engine, "array_module.cmo", false, &file));
+        const nmo_object_repository_t *repo = f.engine->modules.data[file].repo;
+        nmo_group_state_t *group = nmo_object_get_state(
+            nmo_object_repository_find_by_name(repo, "File group"));
+        nmo_beobject_state_t *owner = nmo_object_get_state(
+            nmo_object_repository_find_by_name(repo, "Owner"));
+        nmo_behavior_state_t *script = nmo_object_get_state(
+            nmo_object_repository_find_by_name(repo, "File script"));
+        value = nmo_parameter_get_mutable_state(
+            nmo_object_repository_find_by_name(repo, "File value"));
+        ASSERT_NOT_NULL(group);
+        ASSERT_NOT_NULL(owner);
+        ASSERT_NOT_NULL(script);
+        ASSERT_NOT_NULL(value);
+        check_world_array(f.engine, &group->object_ids, 1);
+        check_world_array(f.engine, &group->base.attributes, 1);
+        check_world_array(f.engine, &owner->scripts, 1);
+        check_world_array(f.engine, &script->inputs, 1);
+        check_world_array(f.engine, &value->buffer_data, 4);
+
+        nmo_object_id_t created = eng_create_runtime_object(f.engine, NMO_CID_GROUP, "New group");
+        ASSERT_TRUE(created != 0);
+        nmo_group_state_t *live = nmo_object_get_state(eng_find_object(f.engine, created));
+        ASSERT_NOT_NULL(live);
+        check_world_array(f.engine, &live->object_ids, 0);
+        ASSERT_EQ(NMO_OK, nmo_array_append(&live->object_ids, &member));
+        nmo_engine_checkpoint_t *loaded = NULL;
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, root, &loaded));
+        ASSERT_EQ(NMO_OK, nmo_array_reserve(&group->object_ids, 128));
+        ASSERT_EQ(NMO_OK, nmo_array_reserve(&live->object_ids, 128));
+        ASSERT_EQ(NMO_OK, nmo_array_reserve(&value->buffer_data, 1024));
+        ((uint8_t *)value->buffer_data.data)[0] = 83;
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+        ASSERT_EQ(0, nmo_engine_loaded_object_count(f.engine, file));
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, loaded));
+        repo = f.engine->modules.data[file].repo;
+        group = nmo_object_get_state(nmo_object_repository_find_by_name(repo, "File group"));
+        live = nmo_object_get_state(eng_find_object(f.engine, created));
+        value = nmo_parameter_get_mutable_state(
+            nmo_object_repository_find_by_name(repo, "File value"));
+        ASSERT_NOT_NULL(group);
+        ASSERT_NOT_NULL(live);
+        ASSERT_NOT_NULL(value);
+        check_world_array(f.engine, &group->object_ids, 1);
+        check_world_array(f.engine, &live->object_ids, 1);
+        ASSERT_EQ(member.id, ((nmo_ref_t *)live->object_ids.data)->id);
+        ASSERT_EQ(19, ((uint8_t *)value->buffer_data.data)[0]);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+        ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, root));
+        nmo_engine_checkpoint_destroy(loaded);
+    }
+    nmo_engine_checkpoint_destroy(root);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+    ASSERT_EQ(0u, stats.current_bytes);
+    ASSERT_EQ(0, remove(path));
+}
+
+TEST(physics_ivp, frame_images_own_their_positive_and_negative_pcm_lookups)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("probe_cache.wav");
+    unsigned char wav[] = {
+        'R','I','F','F',38,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,
+        1,0,1,0,0x40,0x1f,0,0,0x40,0x1f,0,0,1,0,8,0,'d','a','t','a',2,0,0,0,19,0
+    };
+    FILE *out = fopen(path, "wb");
+    ASSERT_NOT_NULL(out);
+    ASSERT_EQ(sizeof(wav), fwrite(wav, 1, sizeof(wav), out));
+    ASSERT_EQ(0, fclose(out));
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_set_file_resolver(f.engine, resolve_checkpoint_asset, NULL);
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+    ASSERT_NOT_NULL(root);
+    ASSERT_NULL(eng_wave(f.engine, "tone.wav"));
+    nmo_engine_checkpoint_t *missing = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &missing));
+    ASSERT_NOT_NULL(missing);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+    nmo_engine_set_file_resolver(f.engine, resolve_checkpoint_asset, (void *)path);
+    const eng_wave_t *tone = eng_wave(f.engine, "tone.wav");
+    ASSERT_NOT_NULL(tone);
+    ASSERT_EQ(19u, tone->data[0]);
+    nmo_engine_checkpoint_t *loaded = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, root, &loaded));
+    ASSERT_NOT_NULL(loaded);
+    ASSERT_EQ(0, remove(path));
+    for (size_t i = 0; i < 2; ++i) {
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, missing));
+        ASSERT_NULL(eng_wave(f.engine, "tone.wav"));
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, loaded));
+        ASSERT_TRUE(eng_wave(f.engine, "tone.wav") == tone);
+    }
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_NULL(eng_wave(f.engine, "tone.wav"));
+    nmo_engine_checkpoint_t *bad = root;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_capture_relative(f.engine, loaded, &bad));
+    ASSERT_NULL(bad);
+    nmo_engine_checkpoint_destroy(root);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, loaded));
+    ASSERT_TRUE(eng_wave(f.engine, "tone.wav") == tone);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+    nmo_engine_checkpoint_destroy(missing);
+    nmo_engine_checkpoint_destroy(loaded);
+}
+
+TEST(physics_ivp, decoded_siblings_survive_release_and_switch_roots)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 1024u * 1024u;
+    nmo_object_id_t crate = box(&f, "Crate", 0, 5, 0, 0.5f, 0.5f, 0.5f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, crate, false, "Crate") != 0);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+
+    const uint32_t flags = NMO_ENGINE_CHECKPOINT_HOST_MANAGED;
+    nmo_engine_checkpoint_t *empty = NULL, *empty_child = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, flags, &empty));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, empty, &empty_child));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(1u, nmo_physics_ivp_body_count(physics));
+    nmo_engine_checkpoint_t *with_body = NULL, *large = NULL, *small = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, flags, &with_body));
+    ASSERT_TRUE(nmo_engine_checkpoint_stats(with_body).physics_raw_bytes >
+                nmo_engine_checkpoint_stats(empty).physics_raw_bytes);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, with_body, &large));
+
+    /* Make a sibling whose watermark lies below its encoding root, then drop its last
+     * handle while its decode is the source for the next, larger sibling. */
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, empty));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture_relative(f.engine, with_body, &small));
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, small));
+    nmo_engine_checkpoint_destroy(small);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, large));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, large));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, empty_child));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, empty_child));
+    nmo_engine_checkpoint_destroy(empty_child);
+    nmo_engine_checkpoint_destroy(empty);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, large));
+    ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, large));
+    nmo_engine_checkpoint_destroy(large);
+    nmo_engine_checkpoint_destroy(with_body);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
+TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 1024u * 1024u;
+    nmo_object_id_t floor = box(&f, "Floor", 0, 0, 0, 10, 0.5f, 10);
+    nmo_object_id_t crate = box(&f, "Crate", 0, 5, 0, 0.5f, 0.5f, 0.5f);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    ASSERT_TRUE(physicalize(&f, floor, true, "Floor") != 0);
+    ASSERT_TRUE(physicalize(&f, crate, false, "Crate") != 0);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(2u, nmo_physics_ivp_body_count(physics));
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+    ASSERT_NOT_NULL(root);
+    enum { frames = 90 };
+    float pose[frames][16];
+    nmo_physics_ivp_body_state_t baseline[frames];
+    uint64_t root_frame = nmo_engine_frame(f.engine);
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass) {
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+        }
+        ASSERT_EQ(root_frame, nmo_engine_frame(f.engine));
+        for (size_t i = 0; i < frames; ++i) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+            float matrix[16];
+            ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, crate, matrix));
+            nmo_physics_ivp_body_state_t body;
+            ASSERT_TRUE(nmo_physics_ivp_body_state_at(physics, 0, &body));
+            if (body.entity != crate) ASSERT_TRUE(nmo_physics_ivp_body_state_at(physics, 1, &body));
+            ASSERT_EQ(crate, body.entity);
+            if (pass == 0) {
+                memcpy(pose[i], matrix, sizeof(matrix));
+                baseline[i] = body;
+            } else {
+                ASSERT_MEM_EQ(pose[i], matrix, sizeof(matrix));
+                ASSERT_EQ(baseline[i].movement, body.movement);
+                ASSERT_MEM_EQ(baseline[i].position, body.position, sizeof(body.position));
+                ASSERT_MEM_EQ(baseline[i].orientation, body.orientation, sizeof(body.orientation));
+                ASSERT_MEM_EQ(baseline[i].velocity, body.velocity, sizeof(body.velocity));
+                ASSERT_MEM_EQ(baseline[i].angular_velocity, body.angular_velocity, sizeof(body.angular_velocity));
+            }
+        }
+    }
+    ASSERT_TRUE(pose[0][13] - pose[frames - 1][13] > 2.0f);
+    /* A replacement provider leaves the engine half valid, but its IVP
+     * identity differs. Reject the pair without rewinding either region. */
+    nmo_physics_ivp_t *old = physics;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_try_detach(old));
+    size_t before = nmo_physics_ivp_body_count(physics);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(root_frame + frames, nmo_engine_frame(f.engine));
+    ASSERT_EQ(before, nmo_physics_ivp_body_count(physics));
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+    nmo_engine_checkpoint_destroy(root);
+}
+
+TEST(physics_ivp, a_checkpoint_pins_compound_geometry_across_world_teardown)
+{
+    assert_offset_ball_collisions(2, true);
+}
+#endif
 
 TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale)
 {
@@ -937,6 +1529,17 @@ REGISTER_TEST(physics_ivp, a_reset_rebuilds_named_collision_shapes_from_new_geom
 REGISTER_TEST(physics_ivp, clearing_a_named_surface_rebuilds_its_automatic_mass_center);
 REGISTER_TEST(physics_ivp, a_landing_is_heard_with_its_speed);
 REGISTER_TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact);
+#ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(physics_ivp, a_checkpoint_pins_compound_geometry_across_world_teardown);
+    REGISTER_TEST(physics_ivp, sibling_worlds_keep_their_own_portals_waiters_and_registrations);
+    REGISTER_TEST(physics_ivp, checkpoint_rejection_preserves_the_live_frame_and_its_resources);
+    REGISTER_TEST(physics_ivp, checkpoint_reentry_is_rejected_during_out_of_step_host_callbacks);
+    REGISTER_TEST(physics_ivp, a_loaded_document_and_its_object_ids_follow_the_frame);
+    REGISTER_TEST(physics_ivp, dynamic_schema_arrays_follow_their_world_across_siblings);
+    REGISTER_TEST(physics_ivp, frame_images_own_their_positive_and_negative_pcm_lookups);
+    REGISTER_TEST(physics_ivp, decoded_siblings_survive_release_and_switch_roots);
+    REGISTER_TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame);
+#endif
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);
 REGISTER_TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale);

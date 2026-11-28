@@ -28,6 +28,7 @@
 #define GUID_SET_POSITION NMO_GUID(0xe456e78a, 0x456789aa)
 
 #include "../../src/physics_ivp/physics_ivp.c"
+#include "../../src/physics_ivp/checkpoint.h"
 
 /* The body records (the floor's, then the two balls'), handed out in `pool_order` */
 static ivp_body_t pool[3];
@@ -1065,7 +1066,152 @@ TEST(physics_ivp_order, any_failed_attachment_keeps_existing_and_later_contacts)
 }
 #endif
 
+#ifdef NMO_HAS_CHECKPOINTS
+typedef struct branch_world {
+    engine_fixture_t fixture;
+    nmo_physics_ivp_t *physics;
+    nmo_engine_physics_object_t floor;
+    nmo_object_id_t mesh;
+    void *ball;
+} branch_world_t;
+
+static void open_branch_world(branch_world_t *world, bool region, nmo_physics_ivp_geometry_cache_t *cache)
+{
+    engine_fixture_t *f = &world->fixture;
+    fixture_begin_document(f);
+    if (region) f->region_capacity = 1024u * 1024u;
+    world->floor = physical(entity(f, "Floor", 0, 0, 0, 5, 0.5f, 5, &world->mesh));
+    world->floor.shape = NMO_ENGINE_PHYSICS_POLYGON;
+    world->floor.fixed = true;
+    world->floor.collision_surface = "Floor";
+    world->floor.convex = &world->mesh;
+    world->floor.convex_count = 1;
+    nmo_engine_physics_object_t ball = physical(entity(f, "Ball", 0, 3, 0, 1, 1, 1, NULL));
+    ball.start_frozen = true;
+    f->script_id = fixture_add_script(f, "Script", &f->script_in);
+    fixture_begin_edit(f);
+    fixture_commit(f, NULL);
+    if (cache) {
+        ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach_shared(f->engine, cache, &world->physics));
+    } else {
+        ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f->engine, &world->physics));
+    }
+    void *floor;
+    ASSERT_EQ(NMO_OK, create_object(world->physics, &world->floor, &floor));
+    ASSERT_EQ(NMO_OK, create_object(world->physics, &ball, &world->ball));
+}
+
+static void compare_bodies(branch_world_t *world, nmo_physics_ivp_body_state_t expected[90][2],
+                           bool record)
+{
+    wake_up(world->physics, world->ball);
+    for (size_t frame = 0; frame < 90; ++frame) {
+        advance_world(world->physics, world->fixture.engine, 1.0f / 60.0f);
+        for (size_t i = 0; i < 2; ++i) {
+            nmo_physics_ivp_body_state_t actual;
+            ASSERT_TRUE(nmo_physics_ivp_body_state_at(world->physics, i, &actual));
+            nmo_physics_ivp_body_state_t *ref = &expected[frame][i];
+            if (record) {
+                *ref = actual;
+                continue;
+            }
+            ASSERT_EQ(actual.entity, ref->entity);
+            ASSERT_EQ(actual.movement, ref->movement);
+            ASSERT_EQ(actual.fixed, ref->fixed);
+            ASSERT_EQ(actual.present, ref->present);
+            ASSERT_EQ(memcmp(actual.position, ref->position, sizeof(actual.position)), 0);
+            ASSERT_EQ(memcmp(actual.orientation, ref->orientation, sizeof(actual.orientation)), 0);
+            ASSERT_EQ(memcmp(actual.velocity, ref->velocity, sizeof(actual.velocity)), 0);
+            ASSERT_EQ(memcmp(actual.angular_velocity, ref->angular_velocity, sizeof(actual.angular_velocity)), 0);
+        }
+    }
+}
+
+TEST(physics_ivp_order, siblings_keep_geometry_and_replay_the_independent_contact_trajectory)
+{
+    branch_world_t legacy, world, foreign;
+    nmo_physics_ivp_body_state_t expected[90][2];
+    open_branch_world(&legacy, false, NULL);
+    compare_bodies(&legacy, expected, true);
+    bool bounced = false;
+    for (size_t i = 1; i < 90; ++i) {
+        if (expected[i - 1][1].velocity[1] < 0 && expected[i][1].velocity[1] > 0) bounced = true;
+    }
+    ASSERT_TRUE(bounced);
+    nmo_physics_ivp_detach(legacy.physics);
+    fixture_end(&legacy.fixture);
+
+    nmo_physics_ivp_geometry_cache_t *cache = nmo_physics_ivp_geometry_cache_create();
+    ASSERT_NOT_NULL(cache);
+    size_t empty = nmo_physics_ivp_geometry_cache_bytes(cache);
+    open_branch_world(&world, true, cache);
+    size_t occupied = nmo_physics_ivp_geometry_cache_bytes(cache);
+    ASSERT_TRUE(occupied > empty);
+    open_branch_world(&foreign, true, cache);
+    ASSERT_EQ(occupied, nmo_physics_ivp_geometry_cache_bytes(cache));
+    ASSERT_NE(world.physics->shapes[0], foreign.physics->shapes[0]);
+    ASSERT_EQ(world.physics->shapes[0]->shared, foreign.physics->shapes[0]->shared);
+    nmo_physics_ivp_t *p = world.physics;
+    ASSERT_TRUE(ivp_memory_region_is_allocator(p->env->allocator));
+    nmo_ivp_image_t *root = nmo_ivp_capture(p);
+    ASSERT_NOT_NULL(root);
+    ASSERT_FALSE(nmo_ivp_restore(foreign.physics, root));
+    nmo_ivp_image_t *delta = nmo_ivp_checkpoint_ops.capture(p, root);
+    ASSERT_NOT_NULL(delta);
+    ASSERT_FALSE(nmo_ivp_restore(foreign.physics, delta));
+    ASSERT_TRUE(nmo_ivp_restore(p, delta));
+    nmo_ivp_image_destroy(delta);
+    compare_bodies(&foreign, expected, false);
+    nmo_physics_ivp_detach(foreign.physics);
+    fixture_end(&foreign.fixture);
+
+    compare_bodies(&world, expected, false);
+    ivp_shape_t *old_floor = p->shapes[0];
+    destroy_object(p, world.ball);
+    destroy_object(p, p->bodies[0]);
+    delete_surfaces(p);
+    void *floor;
+    world.floor.scale[0] *= 2; /* same display name, different compiled geometry */
+    ASSERT_EQ(NMO_OK, create_object(p, &world.floor, &floor));
+    ASSERT_NE(p->shapes[0]->shared, old_floor->shared);
+    ASSERT_NE(p->shapes[0], old_floor);
+    ivp_shape_t *new_floor = p->shapes[0];
+    nmo_ivp_image_t *sibling = nmo_ivp_capture(p);
+    ASSERT_NOT_NULL(sibling);
+    /* Both the cache and a body pin the old floor. Fail its second retain and
+     * check the first retain was undone before touching the new world's pins. */
+    size_t old_references = old_floor->references;
+    size_t new_references = new_floor->references;
+    old_floor->references = SIZE_MAX - 1;
+    ASSERT_FALSE(nmo_ivp_restore(p, root));
+    ASSERT_EQ(SIZE_MAX - 1, old_floor->references);
+    ASSERT_EQ(new_references, new_floor->references);
+    ASSERT_EQ(new_floor, p->shapes[0]);
+    ASSERT_EQ(1u, p->body_count);
+    old_floor->references = old_references;
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        ASSERT_TRUE(nmo_ivp_restore(p, root));
+        ASSERT_EQ(p->bodies[1], world.ball);
+        ASSERT_EQ(p->shapes[0], old_floor);
+        compare_bodies(&world, expected, false);
+        ASSERT_TRUE(nmo_ivp_restore(p, sibling));
+        ASSERT_EQ(p->body_count, 1u);
+        ASSERT_EQ(p->shapes[0], new_floor);
+    }
+    nmo_ivp_image_destroy(root);
+    nmo_physics_ivp_detach(p);
+    fixture_end(&world.fixture);
+    ASSERT_TRUE(nmo_physics_ivp_geometry_cache_bytes(cache) > empty);
+    nmo_ivp_image_destroy(sibling);
+    ASSERT_EQ(empty, nmo_physics_ivp_geometry_cache_bytes(cache));
+    nmo_physics_ivp_geometry_cache_destroy(cache);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(physics_ivp_order, siblings_keep_geometry_and_replay_the_independent_contact_trajectory);
+#endif
 REGISTER_TEST(physics_ivp_order, a_ball_hitting_a_ball_does_not_depend_on_their_addresses);
 REGISTER_TEST(physics_ivp_order, native_core_impulse_projects_before_rounding_the_world_impulse);
 REGISTER_TEST(physics_ivp_order, queried_world_points_preserve_small_lever_arms_at_large_coordinates);

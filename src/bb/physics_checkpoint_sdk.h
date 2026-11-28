@@ -1,0 +1,17 @@
+#ifndef NMO_BB_PHYSICS_CHECKPOINT_SDK_H
+#define NMO_BB_PHYSICS_CHECKPOINT_SDK_H
+
+#include "bb/nmo_bb_physics.h"
+#include "../engine/engine_checkpoint_provider.h"
+
+/* Native adapter interface. All engine state and the BB's quiescence checks
+ * stay inside the provider replacement transaction. Installed providers use
+ * the public nmo_engine_replace_physics_provider_ex() entry point. */
+#ifdef NMO_HAS_CHECKPOINTS
+NMO_API nmo_status_t eng_physics_replace_checkpoint_provider(
+    nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+    const nmo_engine_physics_world_lifecycle_t *lifecycle,
+    const nmo_engine_physics_provider_extensions_t *extensions,
+    const eng_checkpoint_provider_t *checkpoints);
+#endif
+#endif

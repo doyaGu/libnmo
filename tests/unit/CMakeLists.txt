@@ -467,6 +467,12 @@ if(TARGET nmo_engine)
         # Compiles the provider in itself (its body records from a pool), so links libivp directly
         add_unit_test(test_physics_ivp_order)
         target_link_libraries(test_physics_ivp_order PRIVATE ivp ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
+        if(NMO_ENABLE_CHECKPOINTS)
+            target_sources(test_physics_ivp_order PRIVATE
+                "${PROJECT_SOURCE_DIR}/src/physics_ivp/checkpoint.c"
+                "${PROJECT_SOURCE_DIR}/src/physics_ivp/geometry_cache.c"
+                "${PROJECT_SOURCE_DIR}/src/platform/threads.c")
+        endif()
         if(NMO_IVP_HAS_PHANTOM_ROLLBACK)
             target_compile_definitions(test_physics_ivp_order PRIVATE NMO_IVP_HAS_PHANTOM_ROLLBACK=1)
         endif()

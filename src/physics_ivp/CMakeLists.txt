@@ -7,6 +7,29 @@ get_directory_property(_nmo_ivp_options COMPILE_OPTIONS)
 set_directory_properties(PROPERTIES COMPILE_OPTIONS "")
 set(IVP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(IVP_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+if(NMO_ENABLE_CHECKPOINTS)
+    include(CheckCSourceCompiles)
+    function(nmo_check_ivp_images)
+        set(CMAKE_REQUIRED_INCLUDES "${NMO_IVP_SOURCE_DIR}/include")
+        set(CMAKE_REQUIRED_DEFINITIONS "-DIVP_ENABLE_CHECKPOINTS=1")
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+        unset(NMO_IVP_HAS_CHECKPOINT_IMAGES CACHE)
+        check_c_source_compiles("
+            #include <ivp/base/ivp_memory_region.h>
+            int main(void) {
+                (void)&ivp_memory_region_export;
+                (void)&ivp_memory_region_validate_image;
+                (void)&ivp_memory_region_import;
+                return 0;
+            }" NMO_IVP_HAS_CHECKPOINT_IMAGES)
+    endfunction()
+    nmo_check_ivp_images()
+    if(NOT NMO_IVP_HAS_CHECKPOINT_IMAGES)
+        message(FATAL_ERROR "NMO_ENABLE_CHECKPOINTS requires libivp with checked region image export, validation and import")
+    endif()
+endif()
+# libnmo owns this option when it embeds libivp, including reconfigured build trees.
+set(IVP_ENABLE_CHECKPOINTS ${NMO_ENABLE_CHECKPOINTS})
 add_subdirectory("${NMO_IVP_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/libivp" EXCLUDE_FROM_ALL)
 # ...and its warnings stay warnings: a newer compiler than libivp's own CI
 # (Emscripten's) must not stop libnmo's build
@@ -33,6 +56,9 @@ endfunction()
 nmo_check_ivp_phantom_rollback()
 
 add_library(nmo_physics_ivp STATIC "${CMAKE_CURRENT_SOURCE_DIR}/physics_ivp.c")
+if(NMO_ENABLE_CHECKPOINTS)
+    target_sources(nmo_physics_ivp PRIVATE checkpoint.c geometry_cache.c ../platform/threads.c)
+endif()
 target_compile_options(nmo_physics_ivp PRIVATE ${_nmo_ivp_options})
 target_link_libraries(nmo_physics_ivp PUBLIC nmo_bb_physics PRIVATE ivp)
 target_compile_definitions(nmo_physics_ivp PUBLIC NMO_HAS_PHYSICS_IVP=1)

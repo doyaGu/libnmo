@@ -20,6 +20,61 @@ extern "C" {
 
 typedef struct nmo_physics_ivp nmo_physics_ivp_t;
 
+#ifdef NMO_HAS_CHECKPOINTS
+typedef struct nmo_physics_ivp_geometry_cache nmo_physics_ivp_geometry_cache_t;
+/**
+ * @brief Create an empty thread-safe cache of immutable, compiled IVP surfaces.
+ * @return Owned cache or NULL on allocation failure.
+ */
+nmo_physics_ivp_geometry_cache_t *nmo_physics_ivp_geometry_cache_create(void);
+/**
+ * @brief Destroy a cache after releasing every attached world and its checkpoints.
+ * @param cache Owned cache, or NULL.
+ */
+void nmo_physics_ivp_geometry_cache_destroy(nmo_physics_ivp_geometry_cache_t *cache);
+/**
+ * @brief Report live allocations for the shared index and its distinct geometry.
+ * @param cache Cache to inspect.
+ * @return Allocated bytes, or zero for NULL.
+ */
+size_t nmo_physics_ivp_geometry_cache_bytes(nmo_physics_ivp_geometry_cache_t *cache);
+/**
+ * @brief Attach a checkpoint provider that interns geometry in the supplied cache.
+ * @param engine Worker-owned region engine.
+ * @param cache Borrowed cache that must outlive the provider and its checkpoints.
+ * @param out_physics Receives the owned provider on success.
+ * @return NMO_OK on success or an attachment error.
+ */
+nmo_status_t nmo_physics_ivp_attach_shared(nmo_engine_t *engine,
+        nmo_physics_ivp_geometry_cache_t *cache, nmo_physics_ivp_t **out_physics);
+#endif
+
+/** Last-PSI state, including static and sleeping bodies. Orientation is x,y,z,w.
+ * Entity IDs remain comparable across runs. Provider enumeration order can change. */
+typedef struct nmo_physics_ivp_body_state {
+    nmo_object_id_t entity;
+    bool present;
+    bool fixed;
+    uint32_t movement;
+    double position[3], orientation[4], velocity[3], angular_velocity[3];
+} nmo_physics_ivp_body_state_t;
+
+/**
+ * @brief Count the provider's body records, including static and sleeping bodies.
+ * @param physics Attached provider to inspect between frames on its owning thread, or NULL.
+ * @return Number of records, or zero for NULL.
+ */
+size_t nmo_physics_ivp_body_count(const nmo_physics_ivp_t *physics);
+/**
+ * @brief Copy one body's last-PSI observation.
+ * @param physics Attached provider to inspect between frames on its owning thread.
+ * @param index Current enumeration index from zero to nmo_physics_ivp_body_count() minus one.
+ * @param out Receives the entity ID and state. A record without an IVP object has present false.
+ * @return True on success, or false for an invalid index or NULL argument.
+ */
+bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *physics, size_t index,
+                                   nmo_physics_ivp_body_state_t *out);
+
 /** Make the provider and set it on `engine` (nmo_engine_set_physics_provider). */
 nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **out_physics);
 /** Take the provider off its engine and free it when the engine is between callbacks. */

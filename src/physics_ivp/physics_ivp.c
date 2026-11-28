@@ -19,28 +19,23 @@
  * makes its object a phantom and floats the cores in it in a liquid.
  */
 
-#include "engine/nmo_physics_ivp.h"
-#include "bb/nmo_bb_physics.h"
+#include "physics_ivp_internal.h"
+#include "checkpoint.h"
+#ifdef NMO_HAS_CHECKPOINTS
+#include "geometry_cache.h"
+#endif
+#ifdef NMO_HAS_CHECKPOINTS
+#include "../platform/platform.h"
+#endif
 #include "../core/rotation.h"
 #include "../core/allocator_util.h"
 
 #include <ivp/builder/ivp_build_ledge.h>
 #include <ivp/builder/ivp_build_ledge_soup.h>
 #include <ivp/builder/ivp_build_surface.h>
-#include <ivp/controllers/ivp_actuator_spring.h>
-#include <ivp/controllers/ivp_constraint.h>
 #include <ivp/controllers/ivp_constraint_types.h>
-#include <ivp/controllers/ivp_controller.h>
-#include <ivp/controllers/ivp_controller_buoyancy.h>
-#include <ivp/controllers/ivp_liquid_surface.h>
 #include <ivp/dynamics/ivp_core.h>
-#include <ivp/dynamics/ivp_environment.h>
-#include <ivp/dynamics/ivp_object.h>
 #include <ivp/dynamics/ivp_phantom.h>
-#include <ivp/events/ivp_listener_collision.h>
-#include <ivp/events/ivp_listener_object.h>
-#include <ivp/geometry/ivp_compact_surface.h>
-#include <ivp/geometry/ivp_surman.h>
 #include <ivp/math/ivp_quat.h>
 #include <ivp/math/ivp_transform.h>
 
@@ -49,72 +44,48 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* A physical object: the IVP object, its ball surface manager and collision listener */
-typedef struct ivp_body {
-    struct nmo_physics_ivp *owner;
-    ivp_object_t *object; /* NULL once its environment is gone */
-    nmo_object_id_t entity;
-    float world_scale[3];
-    struct ivp_body *previous_awake, *next_awake;
-    ivp_surman_ball_t ball;
-    ivp_compact_surface_t *compound_surface;
-    ivp_surman_polygon_t compound_surman;
-    ivp_collision_listener_t listener;
-    bool listening;
-} ivp_body_t;
+size_t nmo_physics_ivp_body_count(const nmo_physics_ivp_t *p)
+{
+    return p != NULL ? p->body_count : 0;
+}
 
-/* A polygon shape, kept by its surface name */
-typedef struct ivp_shape {
-    char *name;
-    ivp_compact_surface_t *surface;
-    ivp_surman_polygon_t surman;
-} ivp_shape_t;
-
-/* A buoyancy's liquid surface, and its attacher until that goes */
-typedef struct ivp_liquid {
-    ivp_liquid_surface_simple_t surface;
-    ivp_buoyancy_attacher_t *attacher;
-} ivp_liquid_t;
-
-/* A constraint, spring or force: its IVP state and controller */
-typedef struct ivp_joint {
-    nmo_engine_physics_constraint_kind_t kind;
-    ivp_constraint_state_t constraint;
-    ivp_spring_state_t spring;
-    /* force: where (core space) and what (world space) it pushes */
-    ivp_body_t *body;
-    ivp_vec3r_t position_cs;
-    ivp_vec3r_t force_ws;
-    ivp_controller_handle_t controller;
-    bool alive;
-} ivp_joint_t;
-
-struct nmo_physics_ivp {
-    nmo_engine_t *engine;
-    nmo_allocator_t *allocator;
-    ivp_allocator_t ivp_allocator;
-    size_t allocation_failures;
-    ivp_environment_t *env;
-    ivp_vec3r_t gravity;
-    ivp_shape_t **shapes;
-    size_t shape_count, shape_capacity;
-    ivp_body_t **bodies;
-    size_t body_count, body_capacity;
-    ivp_listener_object_t object_listener;
-    ivp_body_t *last_awake;
-    ivp_joint_t **joints;
-    size_t joint_count, joint_capacity;
-    /* CKIpionManager::m_LiquidSurfaces: the liquids' surfaces, which their buoyancy reads */
-    ivp_liquid_t **liquids;
-    size_t liquid_count, liquid_capacity;
-};
-
-enum { IVP_STORAGE_ALIGNMENT = 16 };
+bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *p, size_t index,
+                                   nmo_physics_ivp_body_state_t *out)
+{
+    if (p == NULL || index >= p->body_count || out == NULL) return false;
+    const ivp_body_t *body = p->bodies[index];
+    const ivp_object_t *object = body->object;
+    *out = (nmo_physics_ivp_body_state_t){.entity = body->entity, .present = object != NULL};
+    if (object != NULL) {
+        ivp_vec3r_t pos, speed;
+        ivp_quatr_t q;
+        ivp_vec3f_t spin;
+        ivp_object_get_position(object, &pos);
+        ivp_object_get_orientation(object, &q);
+        ivp_object_get_speed(object, &speed);
+        ivp_object_get_rot_speed(object, &spin);
+        out->movement = (uint32_t)object->object_movement_state;
+        out->fixed = ivp_object_is_unmoveable(object);
+        out->orientation[0] = q.x;
+        out->orientation[1] = q.y;
+        out->orientation[2] = q.z;
+        out->orientation[3] = q.w;
+        for (int i = 0; i < 3; ++i) {
+            out->position[i] = pos.k[i];
+            out->velocity[i] = speed.k[i];
+            out->angular_velocity[i] = spin.k[i];
+        }
+    }
+    return true;
+}
 
 static void *allocate_ivp(size_t size, void *ctx)
 {
     nmo_physics_ivp_t *p = ctx;
-    void *data = nmo_alloc(p->allocator, size, IVP_STORAGE_ALIGNMENT);
+    void *data = nmo_alloc(&p->host, size, IVP_STORAGE_ALIGNMENT);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (p->region) p->builder_bytes += nmo_platform_aligned_heap_bytes(data, size, IVP_STORAGE_ALIGNMENT);
+#endif
     if (data == NULL) p->allocation_failures++;
     return data;
 }
@@ -122,7 +93,14 @@ static void *allocate_ivp(size_t size, void *ctx)
 static void *resize_ivp(void *old, size_t old_size, size_t new_size, void *ctx)
 {
     nmo_physics_ivp_t *p = ctx;
-    void *data = nmo_realloc_copy(p->allocator, old, old_size, new_size, IVP_STORAGE_ALIGNMENT);
+#ifdef NMO_HAS_CHECKPOINTS
+    size_t before = p->region ? nmo_platform_aligned_heap_bytes(old, old_size, IVP_STORAGE_ALIGNMENT) : 0;
+#endif
+    void *data = nmo_realloc_copy(&p->host, old, old_size, new_size, IVP_STORAGE_ALIGNMENT);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (p->region && (data || !new_size))
+        p->builder_bytes += nmo_platform_aligned_heap_bytes(data, new_size, IVP_STORAGE_ALIGNMENT) - before;
+#endif
     if (data == NULL && new_size != 0) p->allocation_failures++;
     return data;
 }
@@ -131,22 +109,74 @@ static void free_ivp(void *data, size_t size, void *ctx)
 {
     (void)size;
     nmo_physics_ivp_t *p = ctx;
-    nmo_free(p->allocator, data);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (p->region) p->builder_bytes -= nmo_platform_aligned_heap_bytes(data, size, IVP_STORAGE_ALIGNMENT);
+#endif
+    nmo_free(&p->host, data);
 }
 
 static void initialize_adapter(nmo_physics_ivp_t *p, nmo_engine_t *engine)
 {
     p->engine = engine;
     p->allocator = nmo_engine_get_allocator(engine);
+    p->host = *p->allocator;
     p->ivp_allocator = (ivp_allocator_t){allocate_ivp, resize_ivp, free_ivp, p};
     p->gravity = ivp_vec3r(0, -9.81, 0);
 }
 
-static void free_shape(nmo_physics_ivp_t *p, ivp_shape_t *shape)
+/* A shape can outlive its creating provider when a checkpoint owns it.
+ * Checkpointable worlds build geometry on the independent system allocator. */
+static void free_surface_bytes(void *data, size_t size, void *ctx)
 {
-    ivp_compact_surface_free(&p->ivp_allocator, shape->surface);
-    nmo_free(p->allocator, shape->name);
-    nmo_free(p->allocator, shape);
+    (void)size;
+    nmo_free(ctx, data);
+}
+
+void nmo_ivp_release_shape(ivp_shape_t *shape)
+{
+    if (!shape || --shape->references != 0) return;
+    nmo_allocator_t allocator = shape->allocator;
+    const ivp_allocator_t release = {.free = free_surface_bytes, .ctx = &allocator};
+#ifdef NMO_HAS_CHECKPOINTS
+    if (shape->shared)
+        nmo_ivp_geometry_release(shape->shared);
+    else
+#endif
+        ivp_compact_surface_free(&release, (ivp_compact_surface_t *)shape->surman.compact_surface);
+    nmo_free(&allocator, shape->name);
+    nmo_free(&allocator, shape);
+}
+
+/* Takes ownership of the builder output, including on failure. */
+static ivp_shape_t *own_surface(nmo_physics_ivp_t *p, ivp_compact_surface_t *surface)
+{
+    if (!surface) return NULL;
+    ivp_shape_t *shape = nmo_alloc_zeroed_array(&p->host, 1, sizeof(*shape), IVP_STORAGE_ALIGNMENT);
+    if (!shape) {
+        ivp_compact_surface_free(&p->ivp_allocator, surface);
+        return NULL;
+    }
+    shape->allocator = p->host;
+    shape->references = 1;
+#ifdef NMO_HAS_CHECKPOINTS
+    /* The soup and input ledges have been released. Only the compact surface remains. */
+    shape->surface_bytes = p->builder_bytes;
+    p->builder_bytes = 0;
+    nmo_physics_ivp_geometry_cache_t *cache = nmo_ivp_geometry_cache(p);
+    if (cache) {
+        shape->shared = nmo_ivp_geometry_retain(cache, &surface, &p->host,
+                                                       shape->surface_bytes);
+        if (!shape->shared) {
+            ivp_allocator_t release = {.free = free_surface_bytes, .ctx = &p->host};
+            ivp_compact_surface_free(&release, surface);
+            nmo_free(&p->host, shape);
+            return NULL;
+        }
+        shape->surface_bytes = 0; /* charged once to the pool */
+    }
+#endif
+    ivp_surman_polygon_init(&shape->surman, surface);
+    return shape;
 }
 
 /* Which of two balls' bodies comes first in their contact: IVP compares the objects'
@@ -200,6 +230,10 @@ static ivp_environment_t *environment(nmo_physics_ivp_t *p)
         ivp_environment_config_init(&config);
         config.gravity = p->gravity;
         config.allocator = &p->ivp_allocator;
+#ifdef NMO_HAS_CHECKPOINTS
+        /* IVP recognizes its native vtable; random state stays environment-local. */
+        if (p->region) config.allocator = (ivp_allocator_t *)ivp_memory_region_allocator(p->region);
+#endif
         p->env = ivp_environment_create(&config);
         if (p->env != NULL) {
             ivp_environment_set_client_data_compare(p->env, body_order_less);
@@ -255,12 +289,12 @@ static bool add_convex(nmo_physics_ivp_t *p, ivp_ledge_soup_t *soup,
 {
     int32_t count = nmo_engine_mesh_vertex_count(p->engine, mesh);
     if (count <= 0) return true;
-    ivp_vec3f_t *points = nmo_alloc_zeroed_array(p->allocator, (size_t)count,
+    ivp_vec3f_t *points = nmo_alloc_zeroed_array(&p->host, (size_t)count,
                                                sizeof(*points), IVP_STORAGE_ALIGNMENT);
-    float (*raw)[3] = nmo_alloc_zeroed_array(p->allocator, (size_t)count, sizeof(*raw), 0);
+    float (*raw)[3] = nmo_alloc_zeroed_array(&p->host, (size_t)count, sizeof(*raw), 0);
     if (points == NULL || raw == NULL) {
-        nmo_free(p->allocator, points);
-        nmo_free(p->allocator, raw);
+        nmo_free(&p->host, points);
+        nmo_free(&p->host, raw);
         return false;
     }
     int n = 0;
@@ -277,8 +311,8 @@ static bool add_convex(nmo_physics_ivp_t *p, ivp_ledge_soup_t *soup,
     }
     const size_t failures = p->allocation_failures;
     ivp_compact_ledge_t *ledge = n > 0 ? ivp_build_convex_ledge(soup->alloc, points, n) : NULL;
-    nmo_free(p->allocator, points);
-    nmo_free(p->allocator, raw);
+    nmo_free(&p->host, points);
+    nmo_free(&p->host, raw);
     return ledge != NULL ? add_ledge(soup, ledge) : p->allocation_failures == failures;
 }
 
@@ -325,6 +359,9 @@ static ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics
     for (size_t i = 0; i < p->shape_count; i++) {
         if (strcmp(p->shapes[i]->name, desc->collision_surface) == 0) return p->shapes[i];
     }
+#ifdef NMO_HAS_CHECKPOINTS
+    p->builder_bytes = 0;
+#endif
     ivp_ledge_soup_t soup;
     ivp_ledge_soup_init(&soup, &p->ivp_allocator);
     bool complete = true;
@@ -334,21 +371,15 @@ static ivp_shape_t *polygon_shape(nmo_physics_ivp_t *p, const nmo_engine_physics
     for (int32_t i = 0; complete && i < desc->concave_count; i++) {
         if (desc->concave[i] != 0) complete = add_concave(p, &soup, desc->concave[i], desc->scale);
     }
-    ivp_compact_surface_t *surface = finish_surface(&soup, complete);
-    if (surface == NULL) return NULL;
-    ivp_shape_t *shape = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*shape), IVP_STORAGE_ALIGNMENT);
-    char *name = nmo_strdup(p->allocator, desc->collision_surface);
-    if (shape == NULL || name == NULL ||
+    ivp_shape_t *shape = own_surface(p, finish_surface(&soup, complete));
+    if (!shape) return NULL;
+    shape->name = nmo_strdup(&p->host, desc->collision_surface);
+    if (!shape->name ||
         !nmo_reserve_items(p->allocator, (void **)&p->shapes, p->shape_count, &p->shape_capacity,
                            p->shape_count + 1u, sizeof(*p->shapes))) {
-        nmo_free(p->allocator, shape);
-        nmo_free(p->allocator, name);
-        ivp_compact_surface_free(&p->ivp_allocator, surface);
+        nmo_ivp_release_shape(shape);
         return NULL;
     }
-    shape->name = name;
-    shape->surface = surface;
-    ivp_surman_polygon_init(&shape->surman, surface);
     p->shapes[p->shape_count++] = shape;
     return shape;
 }
@@ -384,6 +415,9 @@ static ivp_compact_surface_t *compound_ball_surface(nmo_physics_ivp_t *p,
     const nmo_engine_physics_ball_t *balls = NULL;
     int32_t count = nmo_engine_physics_balls(p->engine, desc->entity, &balls);
     if (count <= 0) return NULL;
+#ifdef NMO_HAS_CHECKPOINTS
+    p->builder_bytes = 0;
+#endif
     ivp_ledge_soup_t soup;
     ivp_ledge_soup_init(&soup, &p->ivp_allocator);
     bool complete = true;
@@ -397,9 +431,10 @@ static ivp_compact_surface_t *compound_ball_surface(nmo_physics_ivp_t *p,
 
 static void free_body(ivp_body_t *body)
 {
-    if (body->compound_surface != NULL) {
-        ivp_compact_surface_free(&body->owner->ivp_allocator, body->compound_surface);
-    }
+    nmo_ivp_release_shape(body->shape);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_free(body->owner->allocator, body->owned_name);
+#endif
     nmo_free(body->owner->allocator, body);
 }
 
@@ -425,6 +460,19 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     const ivp_surman_t *surman = NULL;
     ivp_object_template_t t;
     ivp_object_template_init(&t);
+#ifdef NMO_HAS_CHECKPOINTS
+    const char *name = nmo_engine_object_name(p->engine, desc->entity);
+    if (p->region && name) {
+        body->owned_name = nmo_strdup(p->allocator, name);
+        if (!body->owned_name) {
+            free_body(body);
+            return NMO_ERR_NOMEM;
+        }
+    }
+    t.name = p->region ? body->owned_name : name;
+#else
+    t.name = nmo_engine_object_name(p->engine, desc->entity);
+#endif
     const size_t previous_shapes = p->shape_count;
     if (desc->shape == NMO_ENGINE_PHYSICS_BALL) {
         t.type = IVP_OBJECT_BALL;
@@ -432,21 +480,26 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
         ivp_surman_ball_init(&body->ball, desc->ball_radius);
         surman = &body->ball.base;
     } else if (desc->shape == NMO_ENGINE_PHYSICS_COMPOUND_BALLS) {
-        body->compound_surface = compound_ball_surface(p, desc);
-        if (body->compound_surface == NULL) {
+        body->shape = own_surface(p, compound_ball_surface(p, desc));
+        if (body->shape == NULL) {
             free_body(body);
             return NMO_ERR_INVALID_ARGUMENT;
         }
         t.type = IVP_OBJECT_POLYGON;
-        ivp_surman_polygon_init(&body->compound_surman, body->compound_surface);
-        surman = &body->compound_surman.base;
+        surman = &body->shape->surman.base;
     } else {
         ivp_shape_t *shape = polygon_shape(p, desc);
         if (shape == NULL) {
-            nmo_free(p->allocator, body);
+            free_body(body);
             return NMO_ERR_INVALID_ARGUMENT;
         }
         t.type = IVP_OBJECT_POLYGON;
+        if (shape->references == SIZE_MAX) {
+            free_body(body);
+            return NMO_ERR_NOMEM;
+        }
+        body->shape = shape;
+        ++shape->references;
         surman = &shape->surman.base;
     }
     t.mass = desc->mass;
@@ -454,7 +507,6 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     t.material.friction = desc->friction;
     t.material.elasticity = desc->elasticity;
     t.physical_unmoveable = desc->fixed;
-    t.name = nmo_engine_object_name(p->engine, desc->entity);
     t.rot_inertia_is_factor = true;
     t.rot_speed_damp_factor =
         ivp_vec3r(desc->rotation_damping, desc->rotation_damping, desc->rotation_damping);
@@ -471,7 +523,7 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     t.start_in_simulation = false;
     body->object = ivp_environment_create_object(env, &t, surman);
     if (body->object == NULL) {
-        if (p->shape_count > previous_shapes) free_shape(p, p->shapes[--p->shape_count]);
+        if (p->shape_count > previous_shapes) nmo_ivp_release_shape(p->shapes[--p->shape_count]);
         free_body(body);
         return NMO_ERR_INVALID_ARGUMENT;
     }
@@ -833,6 +885,14 @@ static void attacher_deleted(void *ctx, ivp_buoyancy_attacher_t *attacher)
  * side), and a buoyancy attached to those cores with the block's factors
  * and IVP_Template_Buoyancy's other values as the DLL sets them.
  */
+static size_t environment_failures(const nmo_physics_ivp_t *p)
+{
+#ifdef NMO_HAS_CHECKPOINTS
+    if (p->region) return ivp_memory_region_failures(p->region);
+#endif
+    return p->allocation_failures;
+}
+
 static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine_physics_buoyancy_t *b)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
@@ -852,7 +912,7 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     ivp_template_phantom_t phantom_template;
     ivp_template_phantom_init(&phantom_template);
     phantom_template.manage_intruding_cores = true;
-    const size_t failures = p->allocation_failures;
+    const size_t failures = environment_failures(p);
     ivp_controller_phantom_t *phantom = ivp_object_get_controller_phantom(body->object);
     const bool new_phantom = phantom == NULL;
     if (new_phantom) {
@@ -861,7 +921,7 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     if (phantom == NULL) {
         nmo_free(p->allocator, liquid);
         nmo_free(p->allocator, t);
-        return p->allocation_failures != failures ? NMO_ERR_NOMEM : NMO_ERR_INVALID_ARGUMENT;
+        return environment_failures(p) != failures ? NMO_ERR_NOMEM : NMO_ERR_INVALID_ARGUMENT;
     }
     /* IVP_U_Float_Hesse::calc_hesse and normize, in its float and double steps */
     const float *p0 = b->surface[0], *p1 = b->surface[1], *p2 = b->surface[2];
@@ -912,7 +972,7 @@ static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine
     liquid->attacher =
         ivp_buoyancy_attacher_create(p->env, t, ivp_controller_phantom_get_intruding_cores(phantom));
     nmo_free(p->allocator, t);
-    if (liquid->attacher == NULL || p->allocation_failures != failures) {
+    if (liquid->attacher == NULL || environment_failures(p) != failures) {
         if (liquid->attacher != NULL) ivp_buoyancy_attacher_destroy(liquid->attacher);
 #ifdef NMO_IVP_HAS_PHANTOM_ROLLBACK
         if (new_phantom) ivp_object_rollback_phantom_conversion(body->object);
@@ -982,7 +1042,7 @@ static void delete_surfaces(void *user_data)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     for (size_t i = 0; i < p->shape_count; i++) {
-        free_shape(p, p->shapes[i]);
+        nmo_ivp_release_shape(p->shapes[i]);
     }
     p->shape_count = 0;
 }
@@ -1022,18 +1082,38 @@ static void publish_poses(void *user_data, nmo_engine_t *engine)
     }
 }
 
+static void free_adapter(nmo_physics_ivp_t *p)
+{
+#ifdef NMO_HAS_CHECKPOINTS
+    if (p->region) {
+        nmo_ivp_region_adapter_destroy(p);
+        return;
+    }
+#endif
+    nmo_free(p->allocator, p);
+}
+
 nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **out_physics)
 {
     if (engine == NULL || out_physics == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_physics = NULL;
-    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
-    nmo_physics_ivp_t *p = nmo_alloc_zeroed_array(allocator, 1, sizeof(*p), IVP_STORAGE_ALIGNMENT);
-    if (p == NULL) {
-        return NMO_ERR_NOMEM;
+    nmo_physics_ivp_t *p;
+#ifdef NMO_HAS_CHECKPOINTS
+    if (nmo_engine_has_runtime_region(engine)) {
+        p = nmo_ivp_region_adapter_create();
+        if (!p) return NMO_ERR_NOMEM;
+        initialize_adapter(p, engine);
+        p->allocator = &p->region_allocator;
+        p->host = nmo_allocator_default();
+    } else
+#endif
+    {
+        p = nmo_alloc_zeroed_array(nmo_engine_get_allocator(engine), 1, sizeof(*p), IVP_STORAGE_ALIGNMENT);
+        if (!p) return NMO_ERR_NOMEM;
+        initialize_adapter(p, engine);
     }
-    initialize_adapter(p, engine);
     nmo_engine_physics_provider_t provider = {
         .user_data = p,
         .create_object = create_object,
@@ -1056,9 +1136,15 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .apply_impulse = sizeof(ivp_real_t) == sizeof(double) ? apply_impulse : NULL,
         .publish_poses = publish_poses,
     };
-    nmo_status_t status = nmo_engine_replace_physics_provider_ex(engine, &provider, &lifecycle, &extensions);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_status_t status = eng_physics_replace_checkpoint_provider(
+        engine, &provider, &lifecycle, &extensions, p->region ? &nmo_ivp_checkpoint_ops : NULL);
+#else
+    nmo_status_t status = nmo_engine_replace_physics_provider_ex(
+        engine, &provider, &lifecycle, &extensions);
+#endif
     if (status != NMO_OK) {
-        nmo_free(p->allocator, p);
+        free_adapter(p);
         return status;
     }
     *out_physics = p;
@@ -1087,6 +1173,6 @@ nmo_status_t nmo_physics_ivp_try_detach(nmo_physics_ivp_t *p)
     nmo_free(p->allocator, p->joints);
     nmo_free(p->allocator, p->shapes);
     nmo_free(p->allocator, p->liquids);
-    nmo_free(p->allocator, p);
+    free_adapter(p);
     return NMO_OK;
 }

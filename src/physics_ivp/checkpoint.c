@@ -1,0 +1,379 @@
+#include "checkpoint.h"
+#include "physics_ivp_internal.h"
+#include "geometry_cache.h"
+
+#include "../core/region_patch.h"
+#include "../platform/platform.h"
+#include <stdlib.h>
+#include <string.h>
+
+/* The region contains only the stable pointer to this owner-thread workspace.
+ * It holds one complete decode and scratch for this world's packed changed lines. */
+struct nmo_ivp_workspace {
+    nmo_physics_ivp_geometry_cache_t *geometry;
+    uint64_t last_serial, cached_serial, cached_root_serial;
+    size_t cached_size, directory_capacity;
+    nmo_region_patch_t directory; /* Owns only the previous image's tile directory. */
+    nmo_checkpoint_buffer_t decoded, lines;
+    ivp_shape_t **outgoing;
+    size_t outgoing_capacity;
+};
+
+struct nmo_ivp_image {
+    ivp_memory_image_info_t info;
+    size_t size, shape_capacity;
+    const struct nmo_ivp_image *root;
+    nmo_region_patch_t patch;
+    uint64_t serial;
+    unsigned char *bytes;
+    size_t shape_count;
+    ivp_shape_t *shapes[];
+};
+
+/* The BB provider allocator accepts unsized frees. Keep IVP's exact allocation
+ * size in its own image; adding a full header preserves native alignment. */
+typedef union ivp_adapter_header {
+    size_t size;
+    unsigned char padding[IVP_STORAGE_ALIGNMENT];
+} ivp_adapter_header_t;
+
+static void *adapter_allocate(void *ctx, size_t size, size_t alignment) {
+    if (!size || alignment > IVP_STORAGE_ALIGNMENT ||
+        size > SIZE_MAX - sizeof(ivp_adapter_header_t))
+        return NULL;
+    size_t total = size + sizeof(ivp_adapter_header_t);
+    ivp_adapter_header_t *header = ivp_alloc(ivp_memory_region_allocator(ctx), total);
+    if (!header)
+        return NULL;
+    header->size = total;
+    return header + 1;
+}
+
+static void adapter_free(void *ctx, void *data) {
+    if (!data)
+        return;
+    ivp_adapter_header_t *header = (ivp_adapter_header_t *)data - 1;
+    ivp_free(ivp_memory_region_allocator(ctx), header, header->size);
+}
+
+nmo_physics_ivp_t *nmo_ivp_region_adapter_create(void) {
+    ivp_memory_region_t *region = ivp_memory_region_create(0, NULL);
+    if (!region)
+        return NULL;
+    nmo_physics_ivp_t *p = ivp_alloc(ivp_memory_region_allocator(region), sizeof(*p));
+    if (!p || !(p->workspace = calloc(1, sizeof(*p->workspace)))) {
+        ivp_memory_region_destroy(region);
+        return NULL;
+    }
+    p->region = region;
+    p->region_allocator = nmo_allocator_custom(adapter_allocate, adapter_free, region);
+    return p;
+}
+
+nmo_physics_ivp_geometry_cache_t *nmo_ivp_geometry_cache(const nmo_physics_ivp_t *p)
+{
+    return p->workspace ? p->workspace->geometry : NULL;
+}
+
+nmo_status_t nmo_physics_ivp_attach_shared(nmo_engine_t *engine,
+        nmo_physics_ivp_geometry_cache_t *cache, nmo_physics_ivp_t **out)
+{
+    if (!engine || !cache || !out || !nmo_engine_has_runtime_region(engine))
+        return NMO_ERR_INVALID_ARGUMENT;
+    nmo_status_t status = nmo_physics_ivp_attach(engine, out);
+    if (status == NMO_OK) (*out)->workspace->geometry = cache;
+    return status;
+}
+
+void nmo_ivp_region_adapter_destroy(nmo_physics_ivp_t *p) {
+    free(p->workspace->outgoing);
+    free(p->workspace->decoded.data);
+    free(p->workspace->lines.data);
+    free(p->workspace->directory.tiles);
+    free(p->workspace);
+    ivp_memory_region_destroy(p->region);
+}
+
+static bool pin_shape(nmo_ivp_image_t *image, ivp_shape_t *shape) {
+    if (shape) {
+        if (shape->references == SIZE_MAX)
+            return false;
+        ++shape->references;
+        image->shapes[image->shape_count++] = shape;
+    }
+    return true;
+}
+
+/* The decoded bytes survive destruction of their image and its root. Keeping a
+ * private directory lets this world undo source-only lines on its next decode. */
+static void remember_image(struct nmo_ivp_workspace *w, const nmo_ivp_image_t *image) {
+    w->cached_serial = image->serial;
+    w->cached_root_serial = 0;
+    w->cached_size = image->size;
+    size_t count = image->patch.count;
+    if (count > w->directory_capacity) {
+        nmo_region_tile_t *tiles = realloc(w->directory.tiles, count * sizeof(*tiles));
+        if (!tiles)
+            return; /* The exact decode remains usable. Rebuild other images from their root. */
+        w->directory.tiles = tiles;
+        w->directory_capacity = count;
+    }
+    if (count)
+        memcpy(w->directory.tiles, image->patch.tiles, count * sizeof(*image->patch.tiles));
+    w->directory.count = count;
+    w->cached_root_serial = image->root->serial;
+}
+
+static nmo_ivp_image_t *capture(const nmo_physics_ivp_t *p, const nmo_ivp_image_t *root) {
+    if (!p || !p->region || p->workspace->last_serial == UINT64_MAX)
+        return NULL;
+    size_t limit = (SIZE_MAX - sizeof(nmo_ivp_image_t)) / sizeof(ivp_shape_t *);
+    if (p->shape_count > limit || p->body_count > limit - p->shape_count)
+        return NULL;
+    size_t capacity = p->shape_count + p->body_count;
+    nmo_ivp_image_t *image = calloc(1, sizeof(*image) + capacity * sizeof(*image->shapes));
+    if (!image)
+        return NULL;
+    image->shape_capacity = capacity;
+    image->root = root;
+    image->size = ivp_memory_region_used(p->region);
+    image->bytes = malloc(image->size);
+    if (!image->bytes ||
+        ivp_memory_region_export(p->region, image->bytes, image->size, &image->info) != IVP_OK) {
+        nmo_ivp_image_destroy(image);
+        return NULL;
+    }
+    if (root &&
+        (root->root || root->info.region_id != image->info.region_id ||
+         !nmo_region_patch_encode(&image->patch, root->bytes, root->size, image->bytes,
+                                  image->size, NULL, 0, 0)))
+        goto fail;
+    for (size_t i = 0; i < p->shape_count; ++i) {
+        if (!pin_shape(image, p->shapes[i]))
+            goto fail;
+    }
+    for (size_t i = 0; i < p->body_count; ++i) {
+        if (!pin_shape(image, p->bodies[i]->shape))
+            goto fail;
+    }
+    image->serial = ++p->workspace->last_serial;
+    if (root) {
+        struct nmo_ivp_workspace *workspace = p->workspace;
+        free(workspace->decoded.data);
+        workspace->decoded = (nmo_checkpoint_buffer_t){image->size, image->bytes};
+        remember_image(workspace, image);
+        image->bytes = NULL;
+    }
+    return image;
+fail:
+    nmo_ivp_image_destroy(image);
+    return NULL;
+}
+
+nmo_ivp_image_t *nmo_ivp_capture(const nmo_physics_ivp_t *p) {
+    return capture(p, NULL);
+}
+
+static bool valid_full_image(const nmo_physics_ivp_t *p, const nmo_ivp_image_t *root) {
+    return root && !root->root &&
+           ivp_memory_region_validate_image(p->region, root->info, root->bytes, root->size) ==
+               IVP_OK;
+}
+
+static bool decode(const nmo_ivp_image_t *image, nmo_checkpoint_buffer_t *full,
+                   nmo_checkpoint_buffer_t *lines, const struct nmo_ivp_workspace *source) {
+    const nmo_ivp_image_t *root = image->root;
+    if (nmo_region_patch_prepare(&image->patch, root->size, image->size, lines) != NMO_OK)
+        return false;
+    if (full->capacity < image->size) {
+        unsigned char *next = realloc(full->data, image->size);
+        if (!next)
+            return false;
+        full->data = next;
+        full->capacity = image->size;
+    }
+    /* prepare verified coverage of every byte above the root's watermark. */
+    if (source) {
+        nmo_region_patch_undo(&source->directory, source->cached_size, &image->patch, root->bytes,
+                              root->size, full->data, image->size);
+    } else {
+        size_t shared = root->size < image->size ? root->size : image->size;
+        memcpy(full->data, root->bytes, shared);
+    }
+    nmo_region_patch_apply(&image->patch, lines, full->data, image->size);
+    return true;
+}
+
+static const unsigned char *prepare(nmo_physics_ivp_t *p, const nmo_ivp_image_t *image) {
+    if (!p || !p->region || !image)
+        return NULL;
+    if (!image->root)
+        return valid_full_image(p, image) ? image->bytes : NULL;
+    if (image->root->info.region_id != image->info.region_id ||
+        image->info.size != image->size || !valid_full_image(p, image->root))
+        return NULL;
+    struct nmo_ivp_workspace *workspace = p->workspace;
+    if (workspace->cached_serial == image->serial)
+        return workspace->decoded.data;
+    bool same_root =
+        workspace->cached_serial && workspace->cached_root_serial == image->root->serial;
+    workspace->cached_serial = 0;
+    if (!decode(image, &workspace->decoded, &workspace->lines, same_root ? workspace : NULL))
+        return NULL;
+    if (ivp_memory_region_validate_image(p->region, image->info, workspace->decoded.data,
+                                         image->size) != IVP_OK)
+        return NULL;
+    remember_image(workspace, image);
+    return workspace->decoded.data;
+}
+
+/* Import overwrites the live shape tables. Keep the references they currently own
+ * outside the region until the checked import has committed. */
+static bool stage_outgoing(nmo_physics_ivp_t *p, size_t *count) {
+    struct nmo_ivp_workspace *workspace = p->workspace;
+    size_t limit = SIZE_MAX / sizeof(*workspace->outgoing);
+    if (p->shape_count > limit || p->body_count > limit - p->shape_count)
+        return false;
+    size_t needed = p->shape_count + p->body_count;
+    if (needed > workspace->outgoing_capacity) {
+        ivp_shape_t **table = realloc(workspace->outgoing, needed * sizeof(*table));
+        if (!table)
+            return false;
+        workspace->outgoing = table;
+        workspace->outgoing_capacity = needed;
+    }
+    *count = 0;
+    for (size_t i = 0; i < p->shape_count; ++i) {
+        if (p->shapes[i])
+            workspace->outgoing[(*count)++] = p->shapes[i];
+    }
+    for (size_t i = 0; i < p->body_count; ++i) {
+        if (p->bodies[i]->shape)
+            workspace->outgoing[(*count)++] = p->bodies[i]->shape;
+    }
+    return true;
+}
+
+bool nmo_ivp_restore(nmo_physics_ivp_t *p, const nmo_ivp_image_t *image) {
+    const unsigned char *bytes = prepare(p, image);
+    size_t outgoing_count;
+    if (!bytes || !stage_outgoing(p, &outgoing_count))
+        return false;
+    size_t pinned = 0;
+    while (pinned < image->shape_count && image->shapes[pinned]->references < SIZE_MAX) {
+        ++image->shapes[pinned++]->references;
+    }
+    if (pinned != image->shape_count ||
+        ivp_memory_region_import(p->region, image->info, bytes, image->size) != IVP_OK) {
+        while (pinned)
+            nmo_ivp_release_shape(image->shapes[--pinned]);
+        return false;
+    }
+    for (size_t i = 0; i < outgoing_count; ++i)
+        nmo_ivp_release_shape(p->workspace->outgoing[i]);
+    return true;
+}
+
+void nmo_ivp_image_destroy(nmo_ivp_image_t *image) {
+    if (!image)
+        return;
+    for (size_t i = 0; i < image->shape_count; ++i)
+        nmo_ivp_release_shape(image->shapes[i]);
+    nmo_region_patch_free(&image->patch);
+    free(image->bytes);
+    free(image);
+}
+
+static void *capture_provider(void *provider, const void *root) {
+    return capture(provider, root);
+}
+
+static bool belongs_provider(const void *provider, const void *root) {
+    return valid_full_image(provider, root);
+}
+
+static bool contains_shape(const nmo_ivp_image_t *image, size_t count, const ivp_shape_t *shape) {
+    for (size_t i = 0; i < count; ++i)
+        if (image->shapes[i] == shape)
+            return true;
+    return false;
+}
+
+static size_t image_bytes(const void *handle, nmo_engine_checkpoint_stats_t *stats) {
+    const nmo_ivp_image_t *image = handle;
+    stats->physics_raw_bytes = image->size;
+    for (size_t i = 0; i < image->shape_count; ++i) {
+        const ivp_shape_t *shape = image->shapes[i];
+        if ((image->root && contains_shape(image->root, image->root->shape_count, shape)) ||
+            contains_shape(image, i, shape))
+            continue;
+        stats->geometry_bytes +=
+            nmo_platform_aligned_heap_bytes(shape, sizeof(*shape), IVP_STORAGE_ALIGNMENT) +
+            shape->surface_bytes;
+        if (shape->name)
+            stats->geometry_bytes +=
+                nmo_platform_aligned_heap_bytes(shape->name, strlen(shape->name) + 1, 1);
+    }
+    return nmo_platform_heap_bytes(image, sizeof(*image) +
+                                              image->shape_capacity * sizeof(*image->shapes)) +
+           nmo_platform_heap_bytes(image->bytes, image->size) +
+           nmo_region_patch_bytes(&image->patch);
+}
+
+static bool matches_provider(const void *provider, const void *handle) {
+    const nmo_physics_ivp_t *p = provider;
+    const nmo_ivp_image_t *image = handle;
+    if (ivp_memory_region_used(p->region) != image->size)
+        return false;
+    nmo_checkpoint_buffer_t check = {0}, lines = {0};
+    const unsigned char *decoded = image->bytes;
+    if (image->root) {
+        bool valid = decode(image, &check, &lines, NULL);
+        free(lines.data);
+        if (!valid) {
+            free(check.data);
+            return false;
+        }
+        decoded = check.data;
+    }
+    unsigned char *live = malloc(image->size);
+    ivp_memory_image_info_t info;
+    bool equal =
+        live &&
+        ivp_memory_region_validate_image(p->region, image->info, decoded, image->size) == IVP_OK &&
+        ivp_memory_region_export(p->region, live, image->size, &info) == IVP_OK &&
+        !memcmp(live, decoded, image->size);
+    free(check.data);
+    free(live);
+    return equal;
+}
+
+static bool restore_provider(void *provider, const void *image) {
+    return nmo_ivp_restore(provider, image);
+}
+
+static void destroy_provider_image(void *image) {
+    nmo_ivp_image_destroy(image);
+}
+
+static size_t workspace_bytes(const void *provider) {
+    const nmo_physics_ivp_t *p = provider;
+    const struct nmo_ivp_workspace *workspace = p->workspace;
+    return nmo_platform_heap_bytes(workspace, sizeof(*workspace)) +
+           nmo_platform_heap_bytes(workspace->decoded.data, workspace->decoded.capacity) +
+           nmo_platform_heap_bytes(workspace->lines.data, workspace->lines.capacity) +
+           nmo_platform_heap_bytes(workspace->directory.tiles,
+                                   workspace->directory_capacity * sizeof(nmo_region_tile_t)) +
+           nmo_platform_heap_bytes(workspace->outgoing,
+                                   workspace->outgoing_capacity * sizeof(*workspace->outgoing));
+}
+
+const eng_checkpoint_provider_t nmo_ivp_checkpoint_ops = {
+    .capture = capture_provider,
+    .belongs = belongs_provider,
+    .matches = matches_provider,
+    .bytes = image_bytes,
+    .workspace_bytes = workspace_bytes,
+    .restore = restore_provider,
+    .destroy = destroy_provider_image,
+};

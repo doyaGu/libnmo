@@ -17,6 +17,7 @@
 
 #include "../bb_sdk.h"
 #include "physics_rt.h"
+#include "../physics_checkpoint_sdk.h"
 #include "../../core/allocator_util.h"
 
 #include "format/nmo_object.h"
@@ -45,6 +46,9 @@ static const char *get_in_string(blk_t *b, int pos)
  * ============================================================================ */
 
 /* CKIpionManager: its state is the manager's */
+#ifdef NMO_HAS_CHECKPOINTS
+static bool physics_at_checkpoint_boundary(const nmo_engine_t *engine, const void *provider);
+#endif
 static void physics_manager_destroy(nmo_engine_t *engine, void *state);
 static void physics_manager_end(nmo_engine_t *engine, void *state);
 static void physics_manager_post_process(nmo_engine_t *engine, void *state);
@@ -126,7 +130,7 @@ static void physics_free_object(eng_physics_t *physics, eng_physics_object_t *ob
 static void eng_physics_init(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
-    physics->allocator = nmo_engine_get_allocator(engine);
+    physics->allocator = engine->runtime_allocator;
     physics->gravity[0] = 0.0f;
     physics->gravity[1] = -9.81f;
     physics->gravity[2] = 0.0f;
@@ -228,16 +232,21 @@ nmo_status_t nmo_engine_replace_physics_provider(
     return nmo_engine_replace_physics_provider_ex(engine, provider, lifecycle, NULL);
 }
 
-nmo_status_t nmo_engine_replace_physics_provider_ex(
+static nmo_status_t replace_provider(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle,
-    const nmo_engine_physics_provider_extensions_t *extensions)
+    const nmo_engine_physics_provider_extensions_t *extensions,
+    const eng_checkpoint_provider_t *checkpoints)
 {
+#ifndef NMO_HAS_CHECKPOINTS
+    (void)checkpoints;
+#endif
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     eng_physics_t *physics = physics_of(engine);
     if (physics == NULL) return NMO_ERR_NOT_SUPPORTED;
-    if (engine->ending || engine->shutdown_requested || engine->stepping || engine->resetting ||
+    if (engine->callback_depth || engine->ending || engine->shutdown_requested ||
+        engine->stepping || engine->resetting ||
         engine->owner_change_depth != 0 ||
         engine->dynamic.preparing_delete || physics->resetting || physics->changing_provider ||
         physics_busy(physics)) return NMO_ERR_INVALID_STATE;
@@ -288,6 +297,11 @@ nmo_status_t nmo_engine_replace_physics_provider_ex(
     physics->changing_provider = true;
     if (was_open) reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
     if (!engine->shutdown_requested) {
+#ifdef NMO_HAS_CHECKPOINTS
+        engine->checkpoint_ops = checkpoints;
+        engine->checkpoint_provider = checkpoints ? next.user_data : NULL;
+        engine->checkpoint_ready = physics_at_checkpoint_boundary;
+#endif
         physics->has_provider = provider != NULL;
         physics->provider = next;
         physics->extensions = next_extensions;
@@ -299,6 +313,23 @@ nmo_status_t nmo_engine_replace_physics_provider_ex(
     eng_leave_callback_scope(engine);
     return engine->shutdown_requested ? NMO_ERR_INVALID_STATE : NMO_OK;
 }
+
+nmo_status_t nmo_engine_replace_physics_provider_ex(
+    nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+    const nmo_engine_physics_world_lifecycle_t *lifecycle,
+    const nmo_engine_physics_provider_extensions_t *extensions) {
+    return replace_provider(engine, provider, lifecycle, extensions, NULL);
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+nmo_status_t eng_physics_replace_checkpoint_provider(
+    nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
+    const nmo_engine_physics_world_lifecycle_t *lifecycle,
+    const nmo_engine_physics_provider_extensions_t *extensions,
+    const eng_checkpoint_provider_t *checkpoints) {
+    return replace_provider(engine, provider, lifecycle, extensions, checkpoints);
+}
+#endif
 
 nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const void *user_data)
 {
@@ -429,6 +460,16 @@ static bool physics_busy(const eng_physics_t *physics)
     return physics->active_call != NULL || physics->simulating || physics->releasing ||
            physics->inspecting_calls != 0 || physics->provider_callbacks != 0;
 }
+
+#ifdef NMO_HAS_CHECKPOINTS
+static bool physics_at_checkpoint_boundary(const nmo_engine_t *engine, const void *provider)
+{
+    if (!eng_at_checkpoint_boundary(engine)) return false;
+    const eng_physics_t *physics = physics_of(engine);
+    return physics && physics->has_provider && physics->provider.user_data == provider &&
+           !physics->changing_provider && !physics->resetting && !physics_busy(physics);
+}
+#endif
 
 static void release_constraint(eng_physics_constraint_t *record,
                                const nmo_engine_physics_provider_t *provider)
