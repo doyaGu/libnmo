@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
+#include "engine/nmo_engine_curve.h"
 #include "object/builtin/nmo_curve_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"
@@ -50,19 +51,23 @@ static void commit(curve_fixture_t *g)
 
 static void properties(nmo_engine_t *engine, nmo_object_id_t curve, int32_t opened, int32_t steps, float fitting)
 {
-    eng_curve_properties_t actual; ASSERT_TRUE(eng_curve_get_properties(engine,curve,&actual));
+    nmo_engine_curve_properties_t actual;
+    ASSERT_EQ(NMO_OK,nmo_engine_curve_get_properties(engine,curve,&actual));
     ASSERT_EQ(opened,actual.opened); ASSERT_EQ(steps,actual.step_count);
     ASSERT_TRUE(isfinite(actual.fitting_coeff)); ASSERT_FLOAT_EQ(fitting,actual.fitting_coeff,0);
 }
 
 static void set(nmo_engine_t *engine, nmo_object_id_t curve, int32_t opened, int32_t steps, float fitting)
 {
-    eng_curve_properties_t value = {opened,steps,fitting}; ASSERT_TRUE(eng_curve_set_properties(engine,curve,&value));
+    nmo_engine_curve_properties_t value = {opened,steps,fitting};
+    ASSERT_EQ(NMO_OK,nmo_engine_curve_set_properties(engine,curve,&value));
 }
 
 static void length(nmo_engine_t *engine, nmo_object_id_t curve, float expected)
 {
-    float actual = NAN; ASSERT_TRUE(eng_curve_length(engine,curve,&actual)); ASSERT_TRUE(isfinite(actual)); ASSERT_FLOAT_EQ(expected,actual,1e-4f);
+    float actual = NAN;
+    ASSERT_EQ(NMO_OK,nmo_engine_curve_length(engine,curve,&actual));
+    ASSERT_TRUE(isfinite(actual)); ASSERT_FLOAT_EQ(expected,actual,1e-4f);
 }
 
 static void vector(eng_vector_t actual, eng_vector_t expected)

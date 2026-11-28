@@ -144,6 +144,7 @@ endif()
 set(migrated_block_sources
     "src/bb/virtools/controllers.c"
     "src/bb/virtools/curve_follow.c"
+    "src/bb/virtools/curve_properties.c"
     "src/bb/virtools/effects.c"
     "src/bb/virtools/logics/interpolator.c"
     "src/bb/virtools/logics/loops.c"
