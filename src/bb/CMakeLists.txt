@@ -46,7 +46,9 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/lights/sprite.c
     virtools/materials.c
     virtools/mesh_modifiers.c
-    virtools/narratives.c
+    virtools/narratives/narratives.c
+    virtools/narratives/media_load.c
+    virtools/narratives/script_activity.c
     virtools/sounds/sounds.c
     virtools/sounds/playback.c
     virtools/sounds/placement.c

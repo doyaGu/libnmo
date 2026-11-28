@@ -17,7 +17,7 @@ static nmo_status_t (*const virtools_sets[])(nmo_engine_t *engine) = {
     eng_register_logics_groups,
     eng_register_logics_strings,
     eng_register_logics_attribute,
-    eng_register_narratives,
+    bb_virtools_register_narratives,
     bb_virtools_register_effects,
     bb_virtools_register_cameras,
     bb_virtools_register_characters,

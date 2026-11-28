@@ -5,6 +5,8 @@
 
 #include "engine/nmo_engine_block.h"
 
+#include <string.h>
+
 static inline bool bb_input_active(const nmo_engine_block_t *block, int pos)
 {
     return nmo_engine_block_is_input_active(block, pos);
@@ -25,6 +27,14 @@ static inline int32_t bb_input_int(nmo_engine_block_t *block, int pos, int32_t f
     int32_t value = fallback;
     nmo_engine_block_get_input_value(block, pos, &value, sizeof(value));
     return value;
+}
+
+/** Read a terminated string from a parameter, including an empty string. */
+static inline const char *bb_input_c_string(nmo_engine_block_t *block, int pos)
+{
+    size_t size = 0;
+    const char *text = nmo_engine_block_input_data(block, pos, &size);
+    return text != NULL && memchr(text, '\0', size) != NULL ? text : NULL;
 }
 
 static inline bool bb_keep_children(nmo_engine_block_t *block, int pos)
