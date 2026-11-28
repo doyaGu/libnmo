@@ -38,7 +38,7 @@ KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "do", "else"}
 
 def read_layers(source_dir: Path) -> list[str]:
     text = (source_dir / "tests" / "layering_audit.cmake").read_text(encoding="utf-8")
-    match = re.search(r"^set\(layers ([a-z ]+)\)", text, re.M)
+    match = re.search(r"^set\(layers ([a-z_ ]+)\)", text, re.M)
     if not match:
         raise SystemExit("layering_calls_audit: layer list not found in layering_audit.cmake")
     return match.group(1).split()

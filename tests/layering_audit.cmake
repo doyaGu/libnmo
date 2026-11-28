@@ -15,7 +15,7 @@ if(NOT SOURCE_DIR)
 endif()
 
 # Lowest layer first. Must match the README layer table.
-set(layers platform core io format type extension object export session runtime document chunk behavior engine bb render view edit lua project)
+set(layers platform core io format type extension object export session runtime document chunk behavior engine bb physics_ivp render view edit lua project)
 
 file(STRINGS "${SOURCE_DIR}/tests/layering_allowlist.txt" allowlist_lines)
 set(allowlist "")
@@ -33,7 +33,7 @@ set(violations "")
 set(seen "")
 foreach(source_file IN LISTS source_files)
     file(RELATIVE_PATH relative_path "${SOURCE_DIR}" "${source_file}")
-    if(NOT relative_path MATCHES "^src/([a-z]+)/")
+    if(NOT relative_path MATCHES "^src/([a-z_]+)/")
         continue()
     endif()
     set(file_layer "${CMAKE_MATCH_1}")
@@ -45,16 +45,13 @@ foreach(source_file IN LISTS source_files)
     # A relative include of another layer's private header ("../runtime/x.h")
     # is a dependency on that layer too.
     file(STRINGS "${source_file}" include_lines
-        REGEX "^[ \t]*#[ \t]*include[ \t]*\"(\\.\\./)?[a-z]+/")
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"(\\.\\./)*[a-z_]+/")
     foreach(include_line IN LISTS include_lines)
-        if(NOT include_line MATCHES "\"(\\.\\./)?([a-z]+)/([^\"]+)\"")
+        if(NOT include_line MATCHES "\"((\\.\\./)*)([a-z_]+)/([^\"]+)\"")
             continue()
         endif()
-        set(include_prefix "${CMAKE_MATCH_1}")
-        set(CMAKE_MATCH_1 "${CMAKE_MATCH_2}")
-        set(CMAKE_MATCH_2 "${CMAKE_MATCH_3}")
-        set(include_layer "${CMAKE_MATCH_1}")
-        set(include_path "${include_prefix}${CMAKE_MATCH_1}/${CMAKE_MATCH_2}")
+        set(include_layer "${CMAKE_MATCH_3}")
+        set(include_path "${CMAKE_MATCH_1}${include_layer}/${CMAKE_MATCH_4}")
         list(FIND layers "${include_layer}" include_rank)
         if(include_rank EQUAL -1 OR NOT include_rank GREATER file_rank)
             continue()
@@ -141,6 +138,21 @@ if(pack_violations)
         "${pack_violations}"
         "Keep the engine free of packs; share what packs need through the engine (src/engine).\n")
 endif()
+
+# The CLI and optional IVP adapter consume the engine and block packs through
+# their supported interfaces. Check relative paths of any depth.
+file(GLOB_RECURSE consumers "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
+                            "${SOURCE_DIR}/src/physics_ivp/*.c" "${SOURCE_DIR}/src/physics_ivp/*.h")
+foreach(consumer IN LISTS consumers)
+    file(STRINGS "${consumer}" private_includes
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"(\\.\\./)+(src/)?(engine|bb)/")
+    if(consumer MATCHES "/src/physics_ivp/")
+        list(FILTER private_includes EXCLUDE REGEX "\"\\.\\./bb/physics_checkpoint_sdk\\.h\"$")
+    endif()
+    if(private_includes)
+        message(FATAL_ERROR "Private engine or block-pack include in ${consumer}: ${private_includes}")
+    endif()
+endforeach()
 
 # Graphics APIs and window systems stay at the edges, so that a backend or a
 # host can be replaced alone: a graphics API's headers (OpenGL, OpenGL ES,
