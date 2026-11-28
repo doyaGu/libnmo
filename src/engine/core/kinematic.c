@@ -1,5 +1,6 @@
 /* CKKinematicChain's constrained Jacobian solver and native SVD cutoff. */
 #include "../engine_internal.h"
+#include "engine/nmo_engine_kinematic.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_kinematicchain_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -551,4 +552,34 @@ static bool ik_decompose(float **a, int m, int n, float *w, float **v, float *rv
     }
 
     return true;
+}
+
+nmo_object_id_t nmo_engine_kinematic_create(nmo_engine_t *engine, nmo_object_id_t owner,
+    const char *name)
+{
+    nmo_object_id_t chain = engine != NULL
+        ? eng_create_related_object(engine, owner, NMO_CID_KINEMATICCHAIN) : 0;
+    if (chain == 0) return 0;
+    if (nmo_object_set_name(eng_find_object(engine, chain), name) != NMO_OK) {
+        nmo_engine_destroy_object(engine, chain);
+        return 0;
+    }
+    return chain;
+}
+
+bool nmo_engine_kinematic_exists(const nmo_engine_t *engine, nmo_object_id_t chain)
+{
+    return engine != NULL && eng_kinematic_effectors(engine, chain, NULL, NULL);
+}
+
+bool nmo_engine_kinematic_set_effectors(nmo_engine_t *engine, nmo_object_id_t chain,
+    nmo_object_id_t start, nmo_object_id_t end)
+{
+    return engine != NULL && eng_kinematic_set_effectors(engine, chain, start, end);
+}
+
+bool nmo_engine_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
+    nmo_object_id_t end, const nmo_vector_t *position)
+{
+    return engine != NULL && position != NULL && eng_kinematic_set_position(engine, start, end, position);
 }

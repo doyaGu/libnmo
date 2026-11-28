@@ -237,6 +237,15 @@ bool nmo_engine_render_has_camera_attachment(const nmo_engine_t *engine)
     return engine != NULL && engine->render.camera != 0;
 }
 
+bool nmo_engine_entity_position_in_camera_space(nmo_engine_t *engine, nmo_object_id_t entity,
+    nmo_vector_t *position)
+{
+    const int32_t index = engine != NULL ? eng_entity_index(engine, entity) : -1;
+    if (index < 0 || position == NULL) return false;
+    *position = eng_entity_position(engine, index, eng_entity_index(engine, engine->render.camera));
+    return true;
+}
+
 bool nmo_engine_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera)
 {
     if (engine == NULL || (camera != 0 && !nmo_engine_is_camera(engine, camera))) return false;

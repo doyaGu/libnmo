@@ -1,6 +1,15 @@
-/* Live animation ownership and channel targets use engine IDs across modules. */
+/**
+ * @file animation_binding.c
+ * @brief Live animation ownership and channel targets across runtime modules.
+ */
+
 #include "../engine_internal.h"
+#include "engine/nmo_engine_character.h"
+
 #include "object/nmo_class_ids.h"
+
+#include <stdlib.h>
+#include <string.h>
 
 static const nmo_objectanimation_state_t *binding_part(const nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -80,4 +89,55 @@ void eng_copy_animation_bindings(nmo_engine_t *engine, nmo_object_id_t source, n
         binding_copy_ref(eng_animation_character(engine,source),originals,copies,count));
     if (snapshot.has_entity) eng_object_animation_set_entity(engine,target,
         binding_copy_ref(eng_object_animation_entity(engine,source),originals,copies,count));
+}
+
+nmo_status_t nmo_engine_character_bind_animation(nmo_engine_t *engine, nmo_object_id_t character,
+    nmo_object_id_t animation)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_status_t status = eng_character_add_animation(engine, character, animation);
+    if (status != NMO_OK) return status;
+    if (nmo_engine_object_class(engine, animation) != NMO_CID_KEYEDANIMATION) return NMO_OK;
+    const nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine, animation));
+    if (state->animation_ids == NULL) return NMO_OK;
+    const size_t parts = eng_character_bodypart_count(engine, character);
+    size_t attributed = 0;
+    eng_map_t exact = {0};
+    nmo_status_t result = NMO_OK;
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool match_suffix = pass != 0;
+        if (match_suffix && attributed == state->animation_count) break;
+        for (uint32_t i = 0; i < state->animation_count; ++i) {
+            nmo_object_id_t channel = eng_object_ref(engine, animation, &state->animation_ids[i]);
+            if (nmo_engine_object_class(engine, channel) != NMO_CID_OBJECTANIMATION ||
+                (match_suffix && eng_map_get(&exact, channel) >= 0)) continue;
+            const char *name = nmo_engine_object_name(engine, channel);
+            if (name == NULL) continue;
+            size_t length = strlen(name);
+            nmo_object_id_t previous = eng_object_animation_entity(engine, channel);
+            for (size_t k = 0; k < parts; ++k) {
+                nmo_object_id_t part = eng_character_bodypart(engine, character, k);
+                const char *part_name = nmo_engine_object_name(engine, part);
+                if (part == 0 || part == previous || part_name == NULL) continue;
+                /* The historical suffix test checks its first two characters;
+                 * the third character is intentionally unconstrained. */
+                size_t part_length = strlen(part_name);
+                bool match = match_suffix
+                    ? part_length >= 3 && part_length - 3 == length && strncmp(part_name, name, length) == 0 &&
+                          part_name[length] >= '0' && part_name[length] <= '9' &&
+                          part_name[length + 1] >= '0' && part_name[length + 1] <= '9'
+                    : part_length == length && strcmp(part_name, name) == 0;
+                if (!match) continue;
+                if ((!match_suffix && !eng_map_put(&exact, channel, 1)) ||
+                    !eng_object_animation_set_entity(engine, channel, part)) {
+                    result = NMO_ERR_INVALID_STATE;
+                    goto done;
+                }
+                if (!match_suffix) ++attributed;
+            }
+        }
+    }
+done:
+    free(exact.slots);
+    return result;
 }

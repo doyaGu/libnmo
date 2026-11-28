@@ -2324,3 +2324,25 @@ nmo_object_id_t nmo_engine_group_object(const nmo_engine_t *engine, nmo_object_i
     const eng_group_t *group = eng_find_group(engine, group_id);
     return group != NULL && index >= 0 && (size_t)index < group->count ? group->objects[index] : 0;
 }
+
+nmo_object_id_t nmo_engine_group_nearest_entity(nmo_engine_t *engine, nmo_object_id_t group_id,
+    const float origin[3], float max_distance)
+{
+    if (engine == NULL || origin == NULL || eng_map_get(&engine->destroyed, group_id) >= 0) return 0;
+    const eng_group_t *group = eng_find_group(engine, group_id);
+    if (group == NULL) return 0;
+    nmo_object_id_t nearest = 0;
+    for (size_t i = 0; i < group->count; ++i) {
+        nmo_object_id_t id = group->objects[i];
+        int32_t entity = eng_entity_index(engine, id);
+        if (entity < 0) continue;
+        const eng_vector_t position = eng_entity_position(engine, entity, -1);
+        const eng_vector_t delta = {position.x - origin[0], position.y - origin[1], position.z - origin[2]};
+        const float distance = eng_vector_magnitude(&delta);
+        if (distance < max_distance) {
+            max_distance = distance;
+            nearest = id;
+        }
+    }
+    return nearest;
+}

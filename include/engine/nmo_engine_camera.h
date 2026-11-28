@@ -3,6 +3,7 @@
 #ifndef NMO_ENGINE_CAMERA_H
 #define NMO_ENGINE_CAMERA_H
 
+#include "core/nmo_math.h"
 #include "engine/nmo_engine.h"
 
 #define NMO_ENGINE_CAMERA_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
@@ -20,6 +21,9 @@ NMO_API bool nmo_engine_is_target_camera(const nmo_engine_t *engine, nmo_object_
 NMO_API nmo_object_id_t nmo_engine_render_camera(const nmo_engine_t *engine);
 /** Check whether the context has a camera attachment, without resolving the object. */
 NMO_API bool nmo_engine_render_has_camera_attachment(const nmo_engine_t *engine);
+/** Read an entity's position relative to the attached entity, or in world space when absent. */
+NMO_API bool nmo_engine_entity_position_in_camera_space(nmo_engine_t *engine, nmo_object_id_t entity,
+    nmo_vector_t *position);
 /** Attach a camera to the render context. Pass 0 to detach the current camera. */
 NMO_API bool nmo_engine_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera);
 

@@ -983,6 +983,12 @@ NMO_API bool nmo_engine_group_is_derived_from(nmo_engine_t *engine, nmo_object_i
 NMO_API nmo_object_id_t nmo_engine_group_object(const nmo_engine_t *engine,
                                                 nmo_object_id_t group_id,
                                                 int32_t index);
+/** Find the nearest live entity to a world-space point within `max_distance`.
+ * The limit is exclusive and equal distances keep the first entity in group order. */
+NMO_API nmo_object_id_t nmo_engine_group_nearest_entity(nmo_engine_t *engine,
+                                                        nmo_object_id_t group_id,
+                                                        const float origin[3],
+                                                        float max_distance);
 
 /* ---- Input ----
  *
