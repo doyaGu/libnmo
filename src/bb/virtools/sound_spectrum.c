@@ -5,7 +5,7 @@
  *        plugin's fixed-point FFT of the samples at the play position.
  */
 
-#include "virtools.h"
+#include "../block_util.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -363,48 +363,48 @@ enum { SPECTRUM_BAND_COUNT = 0, SPECTRUM_TICK = 1, SPECTRUM_BANDS = 2 };
  * band being half the sample rate over Band Count. Nothing without a
  * target, or when Start is not below End.
  */
-static int bb_get_sound_spectrum(blk_t *b)
+static int bb_get_sound_spectrum(nmo_engine_block_t *b)
 {
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     nmo_object_id_t target = nmo_engine_block_target(b);
-    eng_sound_t *sound = target != 0 ? eng_sound(b->engine, target) : NULL;
-    if (sound == NULL) {
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_engine_sound_pcm_view_t pcm;
+    if (target == 0 || !nmo_engine_sound_pcm(engine, target, &pcm)) {
         return NMO_ENGINE_BR_OK;
     }
     int32_t bands = 128;
     nmo_engine_block_get_local_value(b, SPECTRUM_BAND_COUNT, &bands, sizeof(bands));
-    const int32_t start = get_in_int(b, 0, 0), end = get_in_int(b, 1, 44100);
+    const int32_t start = bb_input_int(b, 0, 0), end = bb_input_int(b, 1, 44100);
     if (start >= end) {
         return NMO_ENGINE_BR_OK;
     }
     if (bands < 0) {
         bands = 0;
     }
-    const eng_wave_t *wave = eng_wave(b->engine, sound->file);
     uint32_t tick = 0;
     nmo_engine_block_get_local_value(b, SPECTRUM_TICK, &tick, sizeof(tick));
     /* CKTimeManager::GetMainTickCount: PreProcess counts the frame before the behaviors run */
-    const uint32_t now = (uint32_t)(b->engine->frame + (b->engine->stepping ? 1u : 0u));
+    const uint32_t now = (uint32_t)(nmo_engine_frame(engine) + 1u);
     if (now != tick) {
         nmo_engine_block_set_local_value(b, SPECTRUM_TICK, &now, sizeof(now));
-        const uint16_t channels = wave != NULL ? wave->channels : 0;
-        const uint32_t sample_bytes = wave != NULL ? wave->bits_per_sample / 8u : 0;
-        if ((channels == 1 || channels == 2) && sample_bytes > 0 && wave->size > 0 && bands > 0) {
+        const uint16_t channels = pcm.channels;
+        const uint32_t sample_bytes = pcm.bits_per_sample / 8u;
+        if ((channels == 1 || channels == 2) && sample_bytes > 0 && pcm.size > 0 && bands > 0) {
             /* CKWaveSound::Lock at the play position, the rest from the buffer's start */
             const size_t lock = (size_t)bands * channels * sample_bytes;
-            const size_t align = wave->block_align > 0 ? wave->block_align : sample_bytes * channels;
-            size_t cursor = (size_t)((double)sound->position * wave->bytes_per_second / 1000.0);
-            cursor = (cursor - cursor % align) % wave->size;
-            const size_t taken = lock < wave->size ? lock : wave->size;
+            const size_t align = pcm.block_align > 0 ? pcm.block_align : sample_bytes * channels;
+            size_t cursor = (size_t)((double)pcm.position_ms * pcm.bytes_per_second / 1000.0);
+            cursor = (cursor - cursor % align) % pcm.size;
+            const size_t taken = lock < pcm.size ? lock : pcm.size;
             const uint32_t samples = (uint32_t)(taken / sample_bytes);
             const uint32_t frames = channels == 2 ? samples / 2u : samples;
             int8_t *split = (int8_t *)calloc((size_t)samples + 1u, 1u);
             uint8_t *levels = (uint8_t *)calloc((size_t)bands, 1u);
             if (split != NULL && levels != NULL) {
                 for (uint32_t i = 0; i < samples; i++) {
-                    const size_t at = (cursor + (size_t)i * sample_bytes) % wave->size;
-                    const int8_t value = spectrum_sample(wave->data + at, wave->bits_per_sample);
+                    const size_t at = (cursor + (size_t)i * sample_bytes) % pcm.size;
+                    const int8_t value = spectrum_sample(pcm.data + at, pcm.bits_per_sample);
                     /* Two channels apart: the left ones, then the right ones */
                     split[channels == 2 ? (i & 1u) * frames + i / 2u : i] = value;
                 }
@@ -430,8 +430,8 @@ static int bb_get_sound_spectrum(blk_t *b)
     }
     /* A blank WaveSound still observes the frame tick. No spectrum is
      * available, so avoid converting an undefined frequency-bin range. */
-    if (wave == NULL || !wave->sample_rate) {
-        set_out_float(b, 0, 0.0f);
+    if (pcm.data == NULL || pcm.sample_rate == 0) {
+        bb_set_output_float(b, 0, 0.0f);
         return NMO_ENGINE_BR_OK;
     }
     uint8_t *levels = (uint8_t *)calloc((size_t)bands + 1u, 1u);
@@ -441,7 +441,7 @@ static int bb_get_sound_spectrum(blk_t *b)
     if (bands > 0) {
         nmo_engine_block_get_local_value(b, SPECTRUM_BANDS, levels, (size_t)bands);
     }
-    const double band = wave != NULL ? (double)wave->sample_rate * 0.5 : 0.0;
+    const double band = (double)pcm.sample_rate * 0.5;
     const int32_t first = (int32_t)(int64_t)((double)start * bands / band);
     int32_t last = (int32_t)(int64_t)((double)end * bands / band);
     if (first == last) {
@@ -460,11 +460,12 @@ static int bb_get_sound_spectrum(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-static const nmo_engine_block_desc_t eng_sound_spectrum_blocks[] = {
+static const nmo_engine_block_desc_t sound_spectrum_blocks[] = {
     {NMO_GUID_INIT(0x47082a75, 0x112b7c1b), "Get Sound Spectrum", bb_get_sound_spectrum, NULL, NULL},
 };
 
-nmo_status_t eng_register_sound_spectrum(nmo_engine_t *engine)
+nmo_status_t bb_virtools_register_sound_spectrum(nmo_engine_t *engine)
 {
-    return ENG_REGISTER_BLOCKS(engine, eng_sound_spectrum_blocks);
+    return bb_register_blocks(engine, sound_spectrum_blocks,
+                              sizeof(sound_spectrum_blocks) / sizeof(sound_spectrum_blocks[0]));
 }

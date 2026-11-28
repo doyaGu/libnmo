@@ -595,6 +595,31 @@ bool nmo_engine_sound_is_playing(const nmo_engine_t *engine, nmo_object_id_t sou
     return false;
 }
 
+bool nmo_engine_sound_pcm(nmo_engine_t *engine, nmo_object_id_t sound_id,
+                          nmo_engine_sound_pcm_view_t *out_view)
+{
+    if (engine == NULL || out_view == NULL) {
+        return false;
+    }
+    eng_sound_t *sound = eng_sound(engine, sound_id);
+    if (sound == NULL) {
+        return false;
+    }
+    nmo_engine_sound_pcm_view_t view = {.position_ms = sound->position};
+    const eng_wave_t *wave = eng_wave(engine, sound->file);
+    if (wave != NULL) {
+        view.data = wave->data;
+        view.size = wave->size;
+        view.sample_rate = wave->sample_rate;
+        view.bytes_per_second = wave->bytes_per_second;
+        view.channels = wave->channels;
+        view.bits_per_sample = wave->bits_per_sample;
+        view.block_align = wave->block_align;
+    }
+    *out_view = view;
+    return true;
+}
+
 /* CKWaveSound::Play: from the start, its gain rising from 0 over `fade_in` ms. */
 void eng_sound_play(blk_t *b, eng_sound_t *sound, bool loop, float fade_in)
 {

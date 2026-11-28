@@ -1166,6 +1166,27 @@ NMO_API bool nmo_engine_object_remove_attribute(nmo_engine_t *engine,
  */
 NMO_API bool nmo_engine_sound_is_playing(const nmo_engine_t *engine, nmo_object_id_t sound_id);
 
+/** Decoded PCM and current position of one wave sound. */
+typedef struct nmo_engine_sound_pcm_view {
+    const uint8_t *data;
+    size_t size;
+    uint32_t sample_rate;
+    uint32_t bytes_per_second;
+    uint16_t channels;
+    uint16_t bits_per_sample;
+    uint16_t block_align;
+    float position_ms;
+} nmo_engine_sound_pcm_view_t;
+
+/**
+ * Read a wave sound's current PCM view. A live sound with no decodable wave
+ * returns true with an empty view; false means `sound_id` is not a wave sound.
+ * The borrowed data remains valid until another sound query, a step, or a
+ * checkpoint restore.
+ */
+NMO_API bool nmo_engine_sound_pcm(nmo_engine_t *engine, nmo_object_id_t sound_id,
+                                  nmo_engine_sound_pcm_view_t *out_view);
+
 /**
  * A sound to hear now: a wave sound that plays, or one of its instances
  * (Play Sound Instance). The engine plays no audio; a host mixes these.
