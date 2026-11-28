@@ -260,10 +260,8 @@ static bool run_balls(bool second_below, float out[2][16])
     pool_order[0] = 0;
     pool_order[1] = second_below ? 2 : 1;
     pool_order[2] = second_below ? 1 : 2;
-    nmo_allocator_t system = nmo_allocator_default();
-    const nmo_allocator_t allocator = {order_allocate, order_free, &system};
     engine_fixture_t f;
-    fixture_begin_document_with_allocator(&f, &allocator);
+    fixture_begin_document(&f);
     nmo_object_id_t floor_mesh = 0;
     nmo_object_id_t floor = entity(&f, "Floor", 0.0f, 0.0f, 0.0f, 10.0f, 0.5f, 10.0f, &floor_mesh);
     nmo_object_id_t resting = entity(&f, "Resting", 0.0f, 1.0f, 0.0f, 0.5f, 0.5f, 0.5f, NULL);
@@ -274,9 +272,13 @@ static bool run_balls(bool second_below, float out[2][16])
     nmo_physics_ivp_t *p = NULL;
     bool ok = floor != 0 && resting != 0 && rolling != 0 && f.engine != NULL &&
               nmo_physics_ivp_attach(f.engine, &p) == NMO_OK;
+    nmo_allocator_t allocator = nmo_allocator_custom(
+        order_allocate, order_free, nmo_engine_get_allocator(f.engine));
     void *handles[3] = {NULL, NULL, NULL};
     use_body_pool = true;
     if (ok) {
+        /* Give the adapter's body records the pool without intercepting IVP allocations. */
+        p->allocator = &allocator;
         nmo_engine_physics_object_t desc = physical(floor);
         desc.shape = NMO_ENGINE_PHYSICS_POLYGON;
         desc.collision_surface = "Floor";
@@ -288,7 +290,8 @@ static bool run_balls(bool second_below, float out[2][16])
         ok = ok && create_object(p, &desc, &handles[1]) == NMO_OK;
         desc = physical(rolling);
         ok = ok && create_object(p, &desc, &handles[2]) == NMO_OK;
-        ok = ok && pool_used == 3 && (((char *)handles[2] < (char *)handles[1]) == second_below);
+        ok = ok && pool_used == 3 &&
+             (((ivp_body_t *)handles[2] < (ivp_body_t *)handles[1]) == second_below);
     }
     use_body_pool = false;
     if (ok) {
