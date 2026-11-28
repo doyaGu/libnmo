@@ -1,0 +1,276 @@
+/**
+ * @file camera.c
+ * @brief Live camera settings, target attachments and render selection.
+ */
+
+#include "../engine_internal.h"
+#include "engine/nmo_engine_camera.h"
+
+#include "object/builtin/nmo_camera_schemas.h"
+#include "object/builtin/nmo_targetcamera_schemas.h"
+#include "object/nmo_object_enum_defs.h"
+#include "type/nmo_object_guids.h"
+
+static const nmo_targetcamera_state_t *eng_target_camera(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return eng_entity_index(engine, id) >= 0
+        ? eng_object_typed_state(engine, id, CKPGUID_TARGETCAMERA) : NULL;
+}
+
+static eng_camera_target_t *eng_camera_target_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
+{
+    for (size_t i = 0; i < engine->render.camera_targets.count; ++i) {
+        eng_camera_target_t *entry = &engine->render.camera_targets.data[i];
+        if (entry->id == id) return entry;
+    }
+    eng_camera_target_t *entry = NULL;
+    if (!create || !ENG_RUNTIME_PUSH(engine, engine->render.camera_targets, entry)) return NULL;
+    entry->id = id;
+    return entry;
+}
+
+nmo_object_id_t eng_camera_target(nmo_engine_t *engine, nmo_object_id_t camera)
+{
+    const nmo_targetcamera_state_t *source = eng_target_camera(engine, camera);
+    if (source == NULL) return 0;
+    const eng_camera_target_t *entry = eng_camera_target_override(engine, camera, false);
+    nmo_object_id_t target = 0;
+    if (entry != NULL) {
+        target = entry->target;
+    } else if (source->has_target) {
+        target = eng_object_ref(engine, camera, &source->target);
+    }
+    return eng_entity_index(engine, target) >= 0 ? target : 0;
+}
+
+bool eng_restore_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target)
+{
+    if (eng_target_camera(engine, camera) == NULL) return false;
+    eng_camera_target_t *entry = eng_camera_target_override(engine, camera, true);
+    if (entry == NULL) return false;
+    entry->target = target;
+    return true;
+}
+
+static void eng_camera_target_flags(nmo_engine_t *engine, nmo_object_id_t target, bool attached)
+{
+    int32_t index = eng_entity_index(engine, target);
+    if (index < 0) return;
+    uint32_t *flags = &engine->entities.data[index].entity_flags;
+    if (attached) {
+        *flags = (*flags | CK_3DENTITY_TARGETCAMERA) & ~(uint32_t)CK_3DENTITY_FRAME;
+    } else {
+        *flags = (*flags & ~(uint32_t)CK_3DENTITY_TARGETCAMERA) | CK_3DENTITY_FRAME;
+    }
+}
+
+bool eng_set_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target)
+{
+    if (eng_target_camera(engine, camera) == NULL) return false;
+    if (target == camera) return true; /* SetTarget ignores self attachments. */
+    if (target != 0 && eng_entity_index(engine, target) < 0) return false;
+    nmo_object_id_t old = eng_camera_target(engine, camera);
+    if (!eng_restore_camera_target(engine, camera, target)) return false;
+    if (old != target) {
+        eng_camera_target_flags(engine, old, false);
+        eng_camera_target_flags(engine, target, true);
+    }
+    return true;
+}
+
+void eng_copy_camera_target(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
+    const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
+{
+    if (eng_target_camera(engine, source) == NULL) return;
+    nmo_object_id_t attached = eng_camera_target(engine, source);
+    if (attached == 0 && eng_camera_target_override(engine, source, false) == NULL) return;
+    /* Copy starts from no attachment; remapping then calls SetTarget again. */
+    if (!eng_restore_camera_target(engine, target, 0) || !eng_set_camera_target(engine, target, attached)) return;
+    for (size_t i = 0; i < count; ++i) {
+        if (originals[i] == attached) {
+            eng_set_camera_target(engine, target, copies[i]);
+            break;
+        }
+    }
+}
+
+void eng_camera_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (eng_entity_index(engine, id) < 0) return;
+    for (size_t i = 0; i < engine->entities.count; ++i) {
+        nmo_object_id_t camera = engine->entities.data[i].id;
+        if (camera == id || eng_camera_target(engine, camera) == id) {
+            eng_set_camera_target(engine, camera, 0);
+        }
+    }
+}
+
+static const nmo_camera_state_t *camera_source(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return eng_entity_index(engine, id) >= 0
+        ? eng_object_typed_state(engine, id, CKPGUID_CAMERA) : NULL;
+}
+
+static eng_camera_state_t *eng_camera_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
+{
+    const nmo_camera_state_t *source = NULL;
+    if (create) {
+        source = camera_source(engine, id);
+        if (source == NULL) return NULL;
+    }
+    for (size_t i = 0; i < engine->render.camera_states.count; ++i) {
+        eng_camera_state_t *state = &engine->render.camera_states.data[i];
+        if (state->id == id) return state;
+    }
+    if (!create) return NULL;
+    eng_camera_state_t *state = NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.camera_states, state)) return NULL;
+    *state = (eng_camera_state_t){id, source->fov, source->orthographic_zoom,
+        source->near_plane, source->far_plane, source->projection_type};
+    return state;
+}
+
+bool eng_camera_projection_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *projection)
+{
+    const nmo_camera_state_t *source = camera_source(engine, id);
+    if (source == NULL) return false;
+    const eng_camera_state_t *state = eng_camera_override(engine, id, false);
+    *projection = state != NULL ? state->projection_type : source->projection_type;
+    return true;
+}
+
+bool eng_set_camera_projection_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t projection)
+{
+    eng_camera_state_t *state = eng_camera_override(engine, id, true);
+    if (state == NULL) return false;
+    state->projection_type = projection;
+    return true;
+}
+
+bool eng_camera_fov(nmo_engine_t *engine, nmo_object_id_t id, float *fov)
+{
+    const nmo_camera_state_t *source = camera_source(engine, id);
+    if (source == NULL) return false;
+    const eng_camera_state_t *state = eng_camera_override(engine, id, false);
+    *fov = state != NULL ? state->fov : source->fov;
+    return true;
+}
+
+bool eng_set_camera_fov(nmo_engine_t *engine, nmo_object_id_t id, float fov)
+{
+    eng_camera_state_t *state = eng_camera_override(engine, id, true);
+    if (state == NULL) return false;
+    state->fov = fov;
+    return true;
+}
+
+bool eng_camera_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t id, float *zoom)
+{
+    const nmo_camera_state_t *source = camera_source(engine, id);
+    if (source == NULL) return false;
+    const eng_camera_state_t *state = eng_camera_override(engine, id, false);
+    *zoom = state != NULL ? state->orthographic_zoom : source->orthographic_zoom;
+    return true;
+}
+
+bool eng_set_camera_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t id, float zoom)
+{
+    eng_camera_state_t *state = eng_camera_override(engine, id, true);
+    if (state == NULL) return false;
+    state->orthographic_zoom = zoom;
+    return true;
+}
+
+void eng_copy_camera_state(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target)
+{
+    const eng_camera_state_t *original = eng_camera_override(engine, source, false);
+    if (original == NULL) return;
+    /* Creating the target can reallocate the table containing the source. */
+    eng_camera_state_t saved = *original;
+    eng_camera_state_t *copy = eng_camera_override(engine, target, true);
+    if (copy != NULL) {
+        *copy = saved;
+        copy->id = target;
+    }
+}
+
+bool eng_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float *near_plane,
+                       float *far_plane)
+{
+    const nmo_camera_state_t *source = camera_source(engine, id);
+    if (source == NULL) return false;
+    const eng_camera_state_t *state = eng_camera_override(engine, id, false);
+    *near_plane = state != NULL ? state->near_plane : source->near_plane;
+    *far_plane = state != NULL ? state->far_plane : source->far_plane;
+    return true;
+}
+
+void eng_set_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float near_plane,
+                           float far_plane)
+{
+    eng_camera_state_t *state = eng_camera_override(engine, id, true);
+    if (state != NULL) {
+        state->near_plane = near_plane;
+        state->far_plane = far_plane;
+    }
+}
+
+bool nmo_engine_is_camera(const nmo_engine_t *engine, nmo_object_id_t camera)
+{
+    return engine != NULL && eng_object_typed_state(engine, camera, CKPGUID_CAMERA) != NULL;
+}
+
+bool nmo_engine_is_target_camera(const nmo_engine_t *engine, nmo_object_id_t camera)
+{
+    return engine != NULL && eng_target_camera(engine, camera) != NULL;
+}
+
+nmo_object_id_t nmo_engine_render_camera(const nmo_engine_t *engine)
+{
+    if (engine == NULL) return 0;
+    nmo_object_id_t camera = engine->render.camera;
+    return eng_entity_index(engine, camera) >= 0 && nmo_engine_is_camera(engine, camera) ? camera : 0;
+}
+
+bool nmo_engine_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera)
+{
+    if (engine == NULL || (camera != 0 && !nmo_engine_is_camera(engine, camera))) return false;
+    engine->render.camera = camera;
+    return true;
+}
+
+nmo_object_id_t nmo_engine_camera_target(nmo_engine_t *engine, nmo_object_id_t camera)
+{
+    return engine != NULL ? eng_camera_target(engine, camera) : 0;
+}
+
+bool nmo_engine_camera_set_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target)
+{
+    return engine != NULL && eng_set_camera_target(engine, camera, target);
+}
+
+bool nmo_engine_camera_fov(nmo_engine_t *engine, nmo_object_id_t camera, float *fov)
+{
+    return engine != NULL && fov != NULL && eng_camera_fov(engine, camera, fov);
+}
+
+bool nmo_engine_camera_set_fov(nmo_engine_t *engine, nmo_object_id_t camera, float fov)
+{
+    return engine != NULL && eng_set_camera_fov(engine, camera, fov);
+}
+
+bool nmo_engine_camera_set_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t camera, float zoom)
+{
+    return engine != NULL && eng_set_camera_orthographic_zoom(engine, camera, zoom);
+}
+
+bool nmo_engine_camera_set_projection(nmo_engine_t *engine, nmo_object_id_t camera, uint32_t projection)
+{
+    return engine != NULL && eng_set_camera_projection_type(engine, camera, projection);
+}
+
+void nmo_engine_camera_set_clipping(nmo_engine_t *engine, nmo_object_id_t camera,
+    float near_plane, float far_plane)
+{
+    if (engine != NULL) eng_set_camera_planes(engine, camera, near_plane, far_plane);
+}

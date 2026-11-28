@@ -28,7 +28,6 @@
 #include "object/builtin/nmo_object_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
-#include "object/builtin/nmo_targetcamera_schemas.h"
 #include "object/builtin/nmo_targetlight_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -229,15 +228,6 @@ nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner
     return eng_find_object(engine, id) != NULL && eng_map_get(&engine->destroyed, id) < 0 ? id : 0;
 }
 
-/* The state of the object's class or the one it derives from, as the file has it */
-static const void *eng_typed_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t guid)
-{
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    return object != NULL
-               ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, guid)
-               : NULL;
-}
-
 void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
     const nmo_sprite3d_state_t *state, eng_sprite3d_t *out)
 {
@@ -250,7 +240,7 @@ void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
 eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (eng_map_get(&engine->destroyed,id) >= 0) return NULL;
-    const nmo_sprite3d_state_t *state = eng_typed_state(engine,id,CKPGUID_SPRITE3D);
+    const nmo_sprite3d_state_t *state = eng_object_typed_state(engine,id,CKPGUID_SPRITE3D);
     if (state == NULL) return NULL;
     int32_t index = eng_map_get(&engine->render.sprite_3d_map,id);
     if (index >= 0) return &engine->render.sprites_3d.data[index];
@@ -278,7 +268,7 @@ bool eng_sprite3d_set_size(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2
 nmo_object_id_t nmo_engine_entity_mesh_id(const nmo_engine_t *engine, nmo_object_id_t entity)
 {
     const nmo_3dentity_state_t *state =
-        engine != NULL ? eng_typed_state(engine, entity, CKPGUID_3DENTITY) : NULL;
+        engine != NULL ? eng_object_typed_state(engine, entity, CKPGUID_3DENTITY) : NULL;
     return state != NULL ? eng_object_ref(engine, entity, &state->current_mesh) : 0;
 }
 
@@ -287,7 +277,7 @@ nmo_object_id_t nmo_engine_material_texture(nmo_engine_t *engine, nmo_object_id_
     if (engine == NULL || eng_map_get(&engine->destroyed, material) >= 0) return 0;
     const eng_material_t *state = eng_material(engine, material);
     nmo_object_id_t texture = state != NULL ? state->desc.texture : 0;
-    return eng_typed_state(engine, texture, CKPGUID_TEXTURE) != NULL ? texture : 0;
+    return eng_object_typed_state(engine, texture, CKPGUID_TEXTURE) != NULL ? texture : 0;
 }
 
 bool nmo_engine_sprite3d_get(nmo_engine_t *engine, nmo_object_id_t id,
@@ -318,7 +308,7 @@ bool nmo_engine_texture_dimensions(nmo_engine_t *engine, nmo_object_id_t id,
         if (out_height != NULL) *out_height = image.height;
         return true;
     }
-    const nmo_texture_state_t *texture = eng_typed_state(engine, id, CKPGUID_TEXTURE);
+    const nmo_texture_state_t *texture = eng_object_typed_state(engine, id, CKPGUID_TEXTURE);
     eng_texture_t *runtime = eng_texture(engine, id);
     if (texture == NULL) return false;
     int32_t width = texture->reader_width, height = texture->reader_height;
@@ -747,7 +737,7 @@ bool nmo_engine_material(const nmo_engine_t *engine, nmo_object_id_t material,
 
 static const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    return (const nmo_mesh_state_t *)eng_typed_state(engine, mesh, CKPGUID_MESH);
+    return (const nmo_mesh_state_t *)eng_object_typed_state(engine, mesh, CKPGUID_MESH);
 }
 
 eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t mesh)
@@ -1771,180 +1761,6 @@ static bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, 
  * Lights
  * ============================================================================ */
 
-static const nmo_targetcamera_state_t *eng_target_camera(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    return eng_entity_index(engine,id) >= 0 ? eng_typed_state(engine,id,CKPGUID_TARGETCAMERA) : NULL;
-}
-
-static eng_camera_target_t *eng_camera_target_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
-{
-    for (size_t i = 0; i < engine->render.camera_targets.count; i++)
-        if (engine->render.camera_targets.data[i].id == id) return &engine->render.camera_targets.data[i];
-    eng_camera_target_t *entry = NULL;
-    if (!create || !ENG_RUNTIME_PUSH(engine, engine->render.camera_targets,entry)) return NULL;
-    entry->id = id;
-    return entry;
-}
-
-nmo_object_id_t eng_camera_target(nmo_engine_t *engine, nmo_object_id_t camera)
-{
-    const nmo_targetcamera_state_t *source = eng_target_camera(engine,camera);
-    if (source == NULL) return 0;
-    const eng_camera_target_t *entry = eng_camera_target_override(engine,camera,false);
-    nmo_object_id_t target = entry != NULL ? entry->target : source->has_target ? eng_object_ref(engine,camera,&source->target) : 0;
-    return eng_entity_index(engine,target) >= 0 ? target : 0;
-}
-
-bool eng_restore_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target)
-{
-    if (eng_target_camera(engine,camera) == NULL) return false;
-    eng_camera_target_t *entry = eng_camera_target_override(engine,camera,true);
-    if (entry == NULL) return false;
-    entry->target = target;
-    return true;
-}
-
-static void eng_camera_target_flags(nmo_engine_t *engine, nmo_object_id_t target, bool attached)
-{
-    int32_t index = eng_entity_index(engine,target);
-    if (index < 0) return;
-    uint32_t *flags = &engine->entities.data[index].entity_flags;
-    if (attached) *flags = (*flags | CK_3DENTITY_TARGETCAMERA) & ~(uint32_t)CK_3DENTITY_FRAME;
-    else *flags = (*flags & ~(uint32_t)CK_3DENTITY_TARGETCAMERA) | CK_3DENTITY_FRAME;
-}
-
-bool eng_set_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target)
-{
-    if (eng_target_camera(engine,camera) == NULL) return false;
-    if (target == camera) return true; /* SetTarget ignores self attachments. */
-    if (target != 0 && eng_entity_index(engine,target) < 0) return false;
-    nmo_object_id_t old = eng_camera_target(engine,camera);
-    if (!eng_restore_camera_target(engine,camera,target)) return false;
-    if (old != target) {
-        eng_camera_target_flags(engine,old,false);
-        eng_camera_target_flags(engine,target,true);
-    }
-    return true;
-}
-
-void eng_copy_camera_target(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-    const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
-{
-    if (eng_target_camera(engine,source) == NULL) return;
-    nmo_object_id_t attached = eng_camera_target(engine,source);
-    if (attached == 0 && eng_camera_target_override(engine,source,false) == NULL) return;
-    /* Copy starts from no attachment; remapping then calls SetTarget again. */
-    if (!eng_restore_camera_target(engine,target,0) || !eng_set_camera_target(engine,target,attached)) return;
-    for (size_t i = 0; i < count; i++) if (originals[i] == attached) {
-        eng_set_camera_target(engine,target,copies[i]);
-        break;
-    }
-}
-
-void eng_camera_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    if (eng_entity_index(engine,id) < 0) return;
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        nmo_object_id_t camera = engine->entities.data[i].id;
-        if (camera == id || eng_camera_target(engine,camera) == id) eng_set_camera_target(engine,camera,0);
-    }
-}
-
-static eng_camera_state_t *eng_camera_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
-{
-    const nmo_camera_state_t *source = NULL;
-    if (create) {
-        source = eng_entity_index(engine,id) >= 0 ? eng_typed_state(engine,id,CKPGUID_CAMERA) : NULL;
-        if (source == NULL) return NULL;
-    }
-    for (size_t i = 0; i < engine->render.camera_states.count; i++)
-        if (engine->render.camera_states.data[i].id == id) return &engine->render.camera_states.data[i];
-    if (!create) return NULL;
-    eng_camera_state_t *state = NULL;
-    if (source == NULL || !ENG_RUNTIME_PUSH(engine, engine->render.camera_states,state)) return NULL;
-    *state = (eng_camera_state_t){id,source->fov,source->orthographic_zoom,source->near_plane,source->far_plane,source->projection_type};
-    return state;
-}
-
-bool eng_camera_projection_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *projection)
-{
-    const nmo_camera_state_t *source = eng_entity_index(engine,id) >= 0 ? eng_typed_state(engine,id,CKPGUID_CAMERA) : NULL;
-    if (source == NULL) return false;
-    const eng_camera_state_t *state = eng_camera_override(engine,id,false);
-    *projection = state != NULL ? state->projection_type : source->projection_type;
-    return true;
-}
-
-bool eng_set_camera_projection_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t projection)
-{
-    eng_camera_state_t *state = eng_camera_override(engine,id,true);
-    if (state == NULL) return false;
-    state->projection_type = projection;
-    return true;
-}
-
-bool eng_camera_fov(nmo_engine_t *engine, nmo_object_id_t id, float *fov)
-{
-    const nmo_camera_state_t *source = eng_entity_index(engine,id) >= 0 ? eng_typed_state(engine,id,CKPGUID_CAMERA) : NULL;
-    if (source == NULL) return false;
-    const eng_camera_state_t *state = eng_camera_override(engine,id,false);
-    *fov = state != NULL ? state->fov : source->fov;
-    return true;
-}
-
-bool eng_set_camera_fov(nmo_engine_t *engine, nmo_object_id_t id, float fov)
-{
-    eng_camera_state_t *state = eng_camera_override(engine,id,true);
-    if (state == NULL) return false;
-    state->fov = fov;
-    return true;
-}
-
-bool eng_camera_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t id, float *zoom)
-{
-    const nmo_camera_state_t *source = eng_entity_index(engine,id) >= 0 ? eng_typed_state(engine,id,CKPGUID_CAMERA) : NULL;
-    if (source == NULL) return false;
-    const eng_camera_state_t *state = eng_camera_override(engine,id,false);
-    *zoom = state != NULL ? state->orthographic_zoom : source->orthographic_zoom;
-    return true;
-}
-
-bool eng_set_camera_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t id, float zoom)
-{
-    eng_camera_state_t *state = eng_camera_override(engine,id,true);
-    if (state == NULL) return false;
-    state->orthographic_zoom = zoom;
-    return true;
-}
-
-void eng_copy_camera_state(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target)
-{
-    const eng_camera_state_t *original = eng_camera_override(engine,source,false);
-    if (original == NULL) return;
-    /* Creating the target can reallocate the table containing the source. */
-    eng_camera_state_t saved = *original;
-    eng_camera_state_t *copy = eng_camera_override(engine,target,true);
-    if (copy != NULL) { *copy = saved; copy->id = target; }
-}
-
-bool eng_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float *near_plane,
-                       float *far_plane)
-{
-    const nmo_camera_state_t *source = eng_entity_index(engine,id) >= 0 ? eng_typed_state(engine,id,CKPGUID_CAMERA) : NULL;
-    if (source == NULL) return false;
-    const eng_camera_state_t *state = eng_camera_override(engine,id,false);
-    *near_plane = state != NULL ? state->near_plane : source->near_plane;
-    *far_plane = state != NULL ? state->far_plane : source->far_plane;
-    return true;
-}
-
-void eng_set_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float near_plane,
-                           float far_plane)
-{
-    eng_camera_state_t *state = eng_camera_override(engine,id,true);
-    if (state != NULL) { state->near_plane = near_plane; state->far_plane = far_plane; }
-}
-
 eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
 {
     int32_t at = eng_map_get(&engine->render.light_map, id);
@@ -1952,7 +1768,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
         return &engine->render.lights.data[at];
     }
     const nmo_light_state_t *state =
-        (const nmo_light_state_t *)eng_typed_state(engine, id, CKPGUID_LIGHT);
+        (const nmo_light_state_t *)eng_object_typed_state(engine, id, CKPGUID_LIGHT);
     if (state == NULL) {
         return NULL;
     }
@@ -1977,7 +1793,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
     light->fall_off_shape = state->light_data.falloff;
     light->specular = (state->flags & NMO_LIGHT_FLAG_SPECULAR) != 0;
     const nmo_targetlight_state_t *target =
-        (const nmo_targetlight_state_t *)eng_typed_state(engine, id, CKPGUID_TARGETLIGHT);
+        (const nmo_targetlight_state_t *)eng_object_typed_state(engine, id, CKPGUID_TARGETLIGHT);
     if (target != NULL && target->has_target) {
         light->target = eng_object_ref(engine, id, &target->target);
     }
@@ -1990,7 +1806,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
 
 bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t target)
 {
-    if (eng_typed_state(engine, id, CKPGUID_TARGETLIGHT) == NULL) {
+    if (eng_object_typed_state(engine, id, CKPGUID_TARGETLIGHT) == NULL) {
         return false; /* CKLight::SetTarget does nothing */
     }
     eng_light_t *light = eng_light(engine, id);
@@ -2027,7 +1843,7 @@ eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id)
         return &engine->render.entities_2d.data[at];
     }
     const nmo_2dentity_state_t *state =
-        (const nmo_2dentity_state_t *)eng_typed_state(engine, id, CKPGUID_2DENTITY);
+        (const nmo_2dentity_state_t *)eng_object_typed_state(engine, id, CKPGUID_2DENTITY);
     if (state == NULL) {
         return NULL;
     }
@@ -3081,7 +2897,7 @@ static void eng_frame_lights(nmo_engine_t *engine)
             continue;
         }
         const nmo_light_state_t *state =
-            (const nmo_light_state_t *)eng_typed_state(engine, entity->id, CKPGUID_LIGHT);
+            (const nmo_light_state_t *)eng_object_typed_state(engine, entity->id, CKPGUID_LIGHT);
         eng_light_t *light = state != NULL ? eng_light(engine, entity->id) : NULL;
         nmo_engine_light_t *out = NULL;
         if (light == NULL || !light->active || !ENG_RUNTIME_PUSH(engine, engine->render.frame_lights, out)) {
@@ -3139,7 +2955,7 @@ static void eng_frame_camera(nmo_engine_t *engine, nmo_object_id_t id, nmo_engin
     out->orthographic = false;
     int32_t camera = id != 0 ? eng_entity_index(engine, id) : -1;
     const nmo_camera_state_t *camera_state =
-        camera >= 0 ? (const nmo_camera_state_t *)eng_typed_state(engine, id, CKPGUID_CAMERA) : NULL;
+        camera >= 0 ? (const nmo_camera_state_t *)eng_object_typed_state(engine, id, CKPGUID_CAMERA) : NULL;
     if (camera_state != NULL) {
         memcpy(out->view, engine->entities.data[camera].world.m, sizeof(out->view));
         uint32_t projection = camera_state->projection_type;
@@ -3302,7 +3118,7 @@ static nmo_status_t eng_render_entity(nmo_engine_t *engine, int32_t index, const
 {
     eng_render_t *render = &engine->render;
     nmo_object_id_t id = engine->entities.data[index].id;
-    if (eng_typed_state(engine, id, CKPGUID_SPRITE3D) != NULL) {
+    if (eng_object_typed_state(engine, id, CKPGUID_SPRITE3D) != NULL) {
         return eng_draw_sprite3d(engine, &engine->entities.data[index], frame->camera != 0 ? frame->view : NULL)
                    ? NMO_OK
                    : NMO_ERR_NOMEM;
@@ -3824,7 +3640,7 @@ nmo_status_t eng_render_scene_pass(nmo_engine_t *engine, nmo_object_id_t texture
     /* CKRenderedScene::UpdateViewportSize: the camera's ratio, centered */
     if (view->render_options & CK_RENDER_USECAMERARATIO) {
         const nmo_camera_state_t *camera = view->camera != 0
-            ? (const nmo_camera_state_t *)eng_typed_state(engine, view->camera, CKPGUID_CAMERA) : NULL;
+            ? (const nmo_camera_state_t *)eng_object_typed_state(engine, view->camera, CKPGUID_CAMERA) : NULL;
         int32_t aw = camera != NULL && camera->aspect_width > 0 ? camera->aspect_width : 4;
         int32_t ah = camera != NULL && camera->aspect_height > 0 ? camera->aspect_height : 3;
         if (view->has_fov) {
@@ -3867,7 +3683,7 @@ static void eng_render_camera_ratio(nmo_engine_t *engine)
     eng_render_t *render = &engine->render;
     const eng_render_size_t size = eng_render_frame_size(engine);
     const nmo_camera_state_t *camera = render->camera != 0
-        ? (const nmo_camera_state_t *)eng_typed_state(engine, render->camera, CKPGUID_CAMERA) : NULL;
+        ? (const nmo_camera_state_t *)eng_object_typed_state(engine, render->camera, CKPGUID_CAMERA) : NULL;
     /* a camera without its ratio (made, not loaded) has CKCamera's 4:3 */
     int32_t aw = camera != NULL && camera->aspect_width > 0 ? camera->aspect_width : 4;
     int32_t ah = camera != NULL && camera->aspect_height > 0 ? camera->aspect_height : 3;

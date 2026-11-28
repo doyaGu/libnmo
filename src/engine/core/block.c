@@ -876,6 +876,30 @@ nmo_status_t nmo_engine_block_set_entity_orientation(nmo_engine_block_t *block,
     return NMO_OK;
 }
 
+nmo_status_t nmo_engine_block_set_entity_direction_up(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t *direction,
+    const nmo_vector_t *up, bool keep_children)
+{
+    if (direction == NULL || up == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_block_entity(block, entity);
+    if (index < 0) return NMO_ERR_NOT_FOUND;
+    eng_entity_set_orientation(block->engine, index, direction, up, NULL,
+                               eng_block_reference(block, reference), keep_children);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_look_at(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t *point,
+    bool keep_children)
+{
+    if (point == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_block_entity(block, entity);
+    if (index < 0) return NMO_ERR_NOT_FOUND;
+    eng_entity_look_at(block->engine, index, point, eng_block_reference(block, reference),
+                       keep_children);
+    return NMO_OK;
+}
+
 nmo_status_t nmo_engine_block_set_entity_quaternion_unchecked(nmo_engine_block_t *block,
     nmo_object_id_t entity, nmo_object_id_t reference, const nmo_quaternion_t *quaternion,
     bool keep_children, bool keep_scale)

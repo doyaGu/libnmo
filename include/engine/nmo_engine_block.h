@@ -201,6 +201,12 @@ NMO_API bool nmo_engine_block_replace_ports(nmo_engine_block_t *block,
     const char *const *outputs, uint32_t new_outputs, uint32_t old_outputs,
     const nmo_engine_block_output_parameter_t *parameters, uint32_t new_parameters,
     uint32_t old_parameters);
+/** Append an input and output together. Discard the new input if the output cannot be appended. */
+NMO_API bool nmo_engine_block_append_io_pair(nmo_engine_block_t *block, const char *input,
+    const char *output);
+/** Remove and destroy the ports at the given input and output positions, when present. */
+NMO_API void nmo_engine_block_remove_io_pair(nmo_engine_block_t *block, uint32_t input,
+    uint32_t output);
 /** Bytes output parameter `pos` holds now (CKParameter::GetDataSize); 0 when there is none. */
 NMO_API size_t nmo_engine_block_output_parameter_size(const nmo_engine_block_t *block, int pos);
 
@@ -359,6 +365,14 @@ NMO_API nmo_status_t nmo_engine_block_entity_orientation(nmo_engine_block_t *blo
 /** Set the axes in reference space, in right, up, direction order, preserving world scale. */
 NMO_API nmo_status_t nmo_engine_block_set_entity_orientation(nmo_engine_block_t *block,
     nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t axes[3],
+    bool keep_children);
+/** Set direction and up in reference space. Derive the right axis in world space. */
+NMO_API nmo_status_t nmo_engine_block_set_entity_direction_up(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t *direction,
+    const nmo_vector_t *up, bool keep_children);
+/** Point the entity's forward axis toward a point in reference space. */
+NMO_API nmo_status_t nmo_engine_block_look_at(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t *point,
     bool keep_children);
 /** Apply a quaternion using native conversion, including zero and nonfinite inputs. */
 NMO_API nmo_status_t nmo_engine_block_set_entity_quaternion_unchecked(nmo_engine_block_t *block,

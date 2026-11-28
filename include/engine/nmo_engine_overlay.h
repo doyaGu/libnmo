@@ -85,6 +85,23 @@ typedef enum nmo_engine_overlay_lane {
 NMO_API bool nmo_engine_block_set_overlay(nmo_engine_block_t *block, nmo_engine_overlay_lane_t lane,
     nmo_engine_overlay_draw_fn draw);
 
+typedef struct nmo_engine_view_tint {
+    uint32_t argb;
+    bool additive;
+} nmo_engine_view_tint_t;
+
+typedef nmo_engine_view_tint_t (*nmo_engine_view_tint_fn)(nmo_engine_block_t *block);
+
+/** Install the camera tint queue in post-render order. */
+NMO_API nmo_status_t nmo_engine_view_tints_register(nmo_engine_t *engine);
+/**
+ * Queue a full-view tint for the next post-render phase, in submission order.
+ * Read the tint only when the pass uses the block's target camera. Each request
+ * expires after that phase. Keep the callback loaded while the engine or any
+ * of its checkpoints can use the request.
+ */
+NMO_API bool nmo_engine_block_queue_view_tint(nmo_engine_block_t *block, nmo_engine_view_tint_fn tint);
+
 #ifdef __cplusplus
 }
 #endif

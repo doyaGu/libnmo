@@ -78,6 +78,8 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
 /* The objects of class `class_id` (exactly), not deleted, by engine ID (their creation order) */
 size_t eng_objects_of_class(nmo_engine_t *engine, uint32_t class_id, nmo_object_id_t **out_ids);
 nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id);
+/* Read the authored state for an object's type or one of its ancestors. */
+const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type);
 /* The first object named `name` (of class `class_id` or one derived, unless 0), in document order */
 nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, uint32_t class_id);
 nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const char *name);

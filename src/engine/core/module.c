@@ -455,6 +455,13 @@ nmo_object_t *eng_find_object(const nmo_engine_t *engine, nmo_object_id_t id)
     return module != NULL ? nmo_object_repository_find_by_id(module->repo, local) : NULL;
 }
 
+const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t id, nmo_guid_t type)
+{
+    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
+    return object != NULL
+        ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, type) : NULL;
+}
+
 static const char *runtime_object_name(const nmo_engine_t *engine, nmo_object_id_t id,
                                        const nmo_object_t *object)
 {

@@ -203,3 +203,70 @@ void nmo_engine_render_screen_quad(nmo_engine_t *engine, const nmo_rect_t *rect,
         draw->dest_blend = blend ? VXBLEND_INVSRCALPHA : VXBLEND_ZERO;
     }
 }
+
+typedef struct view_tint_request {
+    int32_t node;
+    nmo_engine_view_tint_fn tint;
+} view_tint_request_t;
+
+typedef struct view_tints {
+    ENG_VEC(view_tint_request_t) requests;
+} view_tints_t;
+
+static void render_view_tints(nmo_engine_t *engine, void *state, eng_render_stage_t stage,
+                             const eng_render_args_t *args)
+{
+    if (stage != ENG_RENDER_OVERLAY) return;
+    view_tints_t *tints = state;
+    for (size_t i = 0; i < tints->requests.count; ++i) {
+        const view_tint_request_t request = tints->requests.data[i];
+        nmo_engine_block_t block = {engine, request.node};
+        if (engine->render.camera == 0 || nmo_engine_block_target(&block) != engine->render.camera) {
+            continue;
+        }
+        const nmo_engine_view_tint_t tint = request.tint(&block);
+        nmo_engine_draw_t *draw;
+        if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) break;
+
+        /* The tint covers the whole pass and bypasses depth and stencil tests. */
+        *draw = (nmo_engine_draw_t){
+            .kind = NMO_ENGINE_DRAW_QUAD,
+            .rect = {0.0f, 0.0f, args->width, args->height},
+            .color = tint.argb,
+            .color2 = tint.argb,
+            .blend = true,
+            .source_blend = tint.additive ? VXBLEND_ONE : VXBLEND_SRCALPHA,
+            .dest_blend = tint.additive ? VXBLEND_ONE : VXBLEND_INVSRCALPHA,
+        };
+    }
+    tints->requests.count = 0;
+}
+
+static void destroy_view_tints(nmo_engine_t *engine, void *state)
+{
+    view_tints_t *tints = state;
+    eng_storage_free(engine->region_storage, tints->requests.data);
+}
+
+static const eng_manager_desc_t view_tint_manager = {
+    .name = "Camera Color Filter",
+    .state_size = sizeof(view_tints_t),
+    .destroy = destroy_view_tints,
+    .render = render_view_tints,
+};
+
+nmo_status_t nmo_engine_view_tints_register(nmo_engine_t *engine)
+{
+    return eng_add_manager(engine, &view_tint_manager, NULL);
+}
+
+bool nmo_engine_block_queue_view_tint(nmo_engine_block_t *block, nmo_engine_view_tint_fn tint)
+{
+    if (block == NULL || tint == NULL) return false;
+    nmo_engine_t *engine = block->engine;
+    view_tints_t *tints = eng_manager_state(engine, &view_tint_manager);
+    view_tint_request_t *request;
+    if (tints == NULL || !ENG_RUNTIME_PUSH(engine, tints->requests, request)) return false;
+    *request = (view_tint_request_t){.node = block->node, .tint = tint};
+    return true;
+}
