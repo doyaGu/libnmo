@@ -363,6 +363,13 @@ double nmo_engine_block_random(nmo_engine_block_t *block)
     return eng_random_u15(block->engine) / 32768.0;
 }
 
+void nmo_engine_block_emit_event(nmo_engine_block_t *block, nmo_engine_event_kind_t kind,
+                                 nmo_object_id_t object_id, int32_t result)
+{
+    if (block == NULL) return;
+    eng_emit(block->engine, kind, block->node, object_id, result);
+}
+
 /* ---- IOs ---- */
 
 int nmo_engine_block_input_count(const nmo_engine_block_t *block)

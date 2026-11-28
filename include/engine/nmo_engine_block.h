@@ -152,6 +152,12 @@ NMO_API nmo_status_t nmo_engine_block_call_transform(nmo_engine_block_t *block, 
 NMO_API uint64_t nmo_engine_block_reset_generation(const nmo_engine_block_t *block);
 /** A random number in [0, 1), from the engine's seeded generator. */
 NMO_API double nmo_engine_block_random(nmo_engine_block_t *block);
+/** Add a trace event for this block. The engine supplies its behavior, frame,
+ * time and execution depth. */
+NMO_API void nmo_engine_block_emit_event(nmo_engine_block_t *block,
+                                         nmo_engine_event_kind_t kind,
+                                         nmo_object_id_t object_id,
+                                         int32_t result);
 
 /* ---- IOs ---- */
 

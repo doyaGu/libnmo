@@ -10,22 +10,23 @@
  * flow, as the block would.
  */
 
-#include "virtools.h"
+#include "../block_util.h"
 
 static int bb_effect(nmo_engine_block_t *block)
 {
-    nmo_engine_block_activate_input(block, 0, false);
-    nmo_engine_block_activate_output(block, 0, true);
-    eng_emit(block->engine, NMO_ENGINE_EVENT_EFFECT, block->node, nmo_engine_block_target(block),
-             0);
+    bb_deactivate_input(block, 0);
+    bb_activate_output(block, 0);
+    nmo_engine_block_emit_event(block, NMO_ENGINE_EVENT_EFFECT,
+                                nmo_engine_block_target(block), 0);
     return NMO_ENGINE_BR_OK;
 }
 
-static const nmo_engine_block_desc_t eng_effect_blocks[] = {
+static const nmo_engine_block_desc_t effect_blocks[] = {
     {NMO_GUID_INIT(0x734f73b4, 0x01fc79ac), "TT_FlushTextures", bb_effect, NULL, NULL}, /* TT Toolbox/Narratives */
 };
 
-nmo_status_t eng_register_effects(nmo_engine_t *engine)
+nmo_status_t bb_virtools_register_effects(nmo_engine_t *engine)
 {
-    return ENG_REGISTER_BLOCKS(engine, eng_effect_blocks);
+    return bb_register_blocks(engine, effect_blocks,
+                              sizeof(effect_blocks) / sizeof(effect_blocks[0]));
 }
