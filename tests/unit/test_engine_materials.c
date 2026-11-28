@@ -13,8 +13,11 @@
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
 #include "object/nmo_ref.h"
+#include "type/nmo_operations.h"
+#include "type/nmo_param_guids.h"
 
 #include <math.h>
 
@@ -49,6 +52,7 @@
 #define GUID_ENVIRONMENT_MAPPING NMO_GUID(0x10d1c997, 0x99dabef4)
 #define GUID_SCREEN_MAPPING NMO_GUID(0x58ef12ca, 0x26805940)
 #define GUID_SET_PRELIT_COLOR NMO_GUID(0x60415d44, 0x0d0174ea)
+#define GUID_SET_MATERIAL_Z_BUFFER NMO_GUID(0x1144022f, 0x68fd055c)
 
 #define STEP_MS 10.0f
 
@@ -158,6 +162,62 @@ static nmo_vector2_t uv_of(engine_fixture_t *f, nmo_object_id_t mesh, int v)
         return (nmo_vector2_t){-100.0f, -100.0f};
     }
     return desc.vertices[v].uv;
+}
+
+typedef struct material_read_observation {
+    nmo_engine_t *engine;
+    nmo_object_id_t material;
+    nmo_object_id_t operation;
+    unsigned reads;
+    bool depth_write;
+} material_read_observation_t;
+
+static void observe_material_input(const nmo_engine_event_t *event, void *data)
+{
+    material_read_observation_t *observation = data;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION && event->object_id == observation->operation) {
+        nmo_engine_material_t material;
+        if (nmo_engine_material(observation->engine, observation->material, &material)) {
+            ++observation->reads;
+            observation->depth_write = material.z_write;
+        }
+    }
+}
+
+TEST(engine_materials, depth_comparison_input_observes_the_preceding_depth_write_update)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Material");
+    nmo_object_id_t block = block_on(&f, GUID_SET_MATERIAL_Z_BUFFER, "Set Material Z Buffer", material, 0, 0);
+    ASSERT_TRUE(material != 0 && block != 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, block, 0), 0);
+    nmo_object_id_t function_pin = BLOCK_PIN(&f, block, 1);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_type(f.tx, function_pin, CKPGUID_BOOL));
+
+    nmo_object_id_t input = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+        CKPGUID_BOOL, "Comparison source", &input));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, input, "FALSE"));
+    material_read_observation_t observation = {.material = material};
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(f.tx, f.script_id, NMO_OP_GUID_NOT,
+        CKPGUID_BOOL, CKPGUID_BOOL, CKPGUID_NONE, input, 0, 0, &observation.operation));
+    const nmo_parameteroperation_state_t *op = fixture_state(&f, observation.operation);
+    ASSERT_NOT_NULL(op);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(op), function_pin));
+
+    start(&f);
+    ASSERT_TRUE(nmo_engine_material_set_blending(f.engine, material, false, VXBLEND_ONE, VXBLEND_ZERO, true));
+    observation.engine = f.engine;
+    nmo_engine_set_trace(f.engine, observe_material_input, &observation);
+    step(&f, 1);
+    ASSERT_EQ(1u, observation.reads);
+    ASSERT_FALSE(observation.depth_write);
+    nmo_engine_material_t desc;
+    ASSERT_TRUE(nmo_engine_material(f.engine, material, &desc));
+    ASSERT_FALSE(desc.z_write);
+    ASSERT_EQ(1, desc.z_func);
+    fixture_end(&f);
 }
 
 TEST(engine_materials, setters_change_the_material_the_engine_keeps)
@@ -572,6 +632,9 @@ TEST(engine_materials, screen_mapping_without_perspective_draws_at_the_screen)
 {
     engine_fixture_t f;
     fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
     nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Screen");
     nmo_object_id_t mesh = 0;
     nmo_object_id_t quad = quad_object(&f, material, &mesh);
@@ -633,6 +696,10 @@ TEST(engine_materials, screen_mapping_without_perspective_draws_at_the_screen)
         (const nmo_parameterlocal_state_t *)fixture_state(&f, local_of(&f, screen, 1));
     ASSERT_NOT_NULL(forcing);
     ASSERT_EQ(0, forcing->is_setting); /* "Is forcing", after the setting */
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *active = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(active);
+#endif
     for (size_t i = 0; i < f.engine->nodes.count; i++) { /* CKM_BEHAVIORRESET */
         if (f.engine->nodes.data[i].id == screen) {
             eng_block_callback(f.engine, (int32_t)i, NMO_ENGINE_MSG_RESET);
@@ -644,6 +711,21 @@ TEST(engine_materials, screen_mapping_without_perspective_draws_at_the_screen)
         mesh_drawn = mesh_drawn || (frame.draws[i].kind == NMO_ENGINE_DRAW_MESH && frame.draws[i].object == quad);
     }
     ASSERT_TRUE(mesh_drawn); /* the reset took the callback off */
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, active));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    draw = NULL;
+    for (int32_t i = 0; i < frame.draw_count; ++i) {
+        if (frame.draws[i].kind == NMO_ENGINE_DRAW_PRIMITIVE && frame.draws[i].object == quad) {
+            draw = &frame.draws[i];
+        }
+    }
+    ASSERT_NOT_NULL(draw);
+    ASSERT_TRUE(draw->screen);
+    ASSERT_EQ(material, draw->material);
+    ASSERT_EQ(6, draw->vertex_count);
+    nmo_region_image_destroy(active);
+#endif
     fixture_end(&f);
 }
 
@@ -692,6 +774,7 @@ TEST(engine_materials, set_prelit_color_sets_colors_and_speculars)
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_materials, setters_change_the_material_the_engine_keeps);
+    REGISTER_TEST(engine_materials, depth_comparison_input_observes_the_preceding_depth_write_update);
     REGISTER_TEST(engine_materials, set_material_replaces_then_applies_and_mesh_flags_follow);
     REGISTER_TEST(engine_materials, channel_blocks_add_change_and_remove_a_channel);
     REGISTER_TEST(engine_materials, set_color_key_keys_the_texture);
