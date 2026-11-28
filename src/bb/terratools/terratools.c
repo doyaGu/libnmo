@@ -4,6 +4,7 @@
  */
 
 #include "terratools.h"
+#include "database/database.h"
 #include "gravity/gravity.h"
 #include "particles/particles.h"
 
@@ -50,7 +51,7 @@ nmo_status_t eng_tt_add(nmo_engine_t *engine)
 
 /* The DLLs' blocks, in the order they are registered */
 static nmo_status_t (*const terratools_sets[])(nmo_engine_t *engine) = {
-    eng_register_tt_database,
+    bb_tt_register_database,
     eng_register_tt_interface_manager,
     eng_register_tt_toolbox,
     bb_tt_register_gravity,

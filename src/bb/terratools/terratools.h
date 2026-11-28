@@ -80,7 +80,6 @@ eng_tt_t *eng_tt(const nmo_engine_t *engine);
 void eng_free_tt_interface(nmo_engine_t *engine);
 
 /* Each file registers the blocks of one TT DLL */
-nmo_status_t eng_register_tt_database(nmo_engine_t *engine);
 nmo_status_t eng_register_tt_interface_manager(nmo_engine_t *engine);
 nmo_status_t eng_register_tt_toolbox(nmo_engine_t *engine);
 
