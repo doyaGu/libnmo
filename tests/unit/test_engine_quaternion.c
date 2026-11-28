@@ -80,6 +80,33 @@ TEST(engine_quaternion, close_slerp_keeps_the_unnormalized_linear_result)
         (nmo_quaternion_t){1,0,0,1.5f});
 }
 
+TEST(engine_quaternion, public_math_preserves_the_engine_quaternion_results)
+{
+    const nmo_quaternion_t inputs[] = {
+        {0.0f, 0.0f, 0.0f, 1.0f},
+        {0.25f, -0.5f, 0.75f, 1.0f},
+        {0.0f, 0.0f, 0.0f, 0.0f},
+    };
+    for (size_t i = 0; i < COUNT(inputs); ++i) {
+        nmo_matrix_t public_matrix;
+        eng_matrix_t engine_matrix;
+        nmo_matrix_from_quaternion(&public_matrix, &inputs[i]);
+        eng_matrix_from_quaternion_unchecked(&engine_matrix, &inputs[i]);
+        ASSERT_EQ(0, memcmp(&public_matrix, &engine_matrix, sizeof(public_matrix)));
+    }
+
+    const nmo_quaternion_t first = {0.0f, 0.0f, sinf(0.2f), cosf(0.2f)};
+    const nmo_quaternion_t second = {0.0f, 0.0f, sinf(0.8f), cosf(0.8f)};
+    const float steps[] = {-0.5f, 0.0f, 0.25f, 0.5f, 1.0f, 1.5f};
+    for (size_t i = 0; i < COUNT(steps); ++i) {
+        const nmo_quaternion_t public_result =
+            nmo_quaternion_slerp(steps[i], first, second);
+        const nmo_quaternion_t engine_result =
+            eng_quaternion_slerp(steps[i], first, second);
+        ASSERT_EQ(0, memcmp(&public_result, &engine_result, sizeof(public_result)));
+    }
+}
+
 TEST(engine_quaternion, invalid_conversions_preserve_existing_outputs)
 {
     eng_matrix_t matrix, before; eng_matrix_identity(&matrix); before = matrix; before.m[3][0] = 99;
@@ -179,6 +206,7 @@ REGISTER_TEST(engine_quaternion, nonorthogonal_rows_and_reflections_follow_nativ
 REGISTER_TEST(engine_quaternion, quaternion_matrix_conversion_is_invariant_under_finite_nonzero_scale);
 REGISTER_TEST(engine_quaternion, slerp_uses_shortest_arcs_and_allows_extrapolation);
 REGISTER_TEST(engine_quaternion, close_slerp_keeps_the_unnormalized_linear_result);
+REGISTER_TEST(engine_quaternion, public_math_preserves_the_engine_quaternion_results);
 REGISTER_TEST(engine_quaternion, invalid_conversions_preserve_existing_outputs);
 REGISTER_TEST(engine_quaternion, local_scale_restoration_follows_children_after_keep_children_rotation);
 REGISTER_TEST(engine_quaternion, reference_access_and_nonuniform_parents_preserve_world_pivots_and_local_scales);

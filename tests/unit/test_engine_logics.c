@@ -392,6 +392,22 @@ TEST(engine_logics, interpolators_blend_matrices_orientations_and_integers)
     fixture_end(&f);
 }
 
+TEST(engine_logics, parameter_type_queries_follow_registered_derivation)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    start(&f);
+    ASSERT_TRUE(nmo_engine_parameter_type_is_derived_from(f.engine, CKPGUID_ANGLE,
+                                                          CKPGUID_FLOAT));
+    ASSERT_TRUE(nmo_engine_parameter_type_is_derived_from(f.engine, CKPGUID_FLOAT,
+                                                          CKPGUID_FLOAT));
+    ASSERT_FALSE(nmo_engine_parameter_type_is_derived_from(f.engine, CKPGUID_FLOAT,
+                                                           CKPGUID_ANGLE));
+    ASSERT_FALSE(nmo_engine_parameter_type_is_derived_from(
+        f.engine, NMO_GUID(0xfeedfaceu, 0x01234567u), CKPGUID_FLOAT));
+    fixture_end(&f);
+}
+
 TEST(engine_logics, message_data_carries_the_senders_parameters)
 {
     engine_fixture_t f;
@@ -852,6 +868,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_logics, trigger_event_stop_and_go_and_chrono_follow_activity);
     REGISTER_TEST(engine_logics, hierarchy_parser_walks_the_target_depth_first);
     REGISTER_TEST(engine_logics, interpolators_blend_matrices_orientations_and_integers);
+    REGISTER_TEST(engine_logics, parameter_type_queries_follow_registered_derivation);
     REGISTER_TEST(engine_logics, message_data_carries_the_senders_parameters);
     REGISTER_TEST(engine_logics, received_message_resolves_live_objects_and_keeps_its_type_id);
     REGISTER_TEST(engine_logics, group_blocks_add_remove_combine_and_clear);
