@@ -30,6 +30,10 @@ set(NMO_ENGINE_SOURCES
     core/engine.c
     core/host.c
     core/input.c
+    core/interface/manager.c
+    core/interface/game_info.c
+    core/interface/arrays.c
+    core/interface/display.c
     core/manager.c
     core/animation.c
     core/animation_keys.c
