@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "engine/nmo_engine_midi.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/engine_transform.h"
 #include "../../src/bb/terratools/terratools.h"
@@ -47,6 +48,8 @@
 #define GUID_READ_MIDI NMO_GUID(0x408c50ed, 0x68ba5988)
 #define GUID_MIDI_EVENT NMO_GUID(0x7c652f90, 0x64404377)
 #define GUID_MIDI_PLAYER NMO_GUID(0x843cb43a, 0xa12dac48)
+#define GUID_SWITCH_ON_MIDI NMO_GUID(0x624b1bec, 0x509400a8)
+#define GUID_SET_MIDI_INPUT_PORT NMO_GUID(0x42d96c11, 0x64242546)
 
 static void input_float(engine_fixture_t *f, nmo_object_id_t pin, float value)
 {
@@ -830,6 +833,79 @@ TEST(engine_media, midi_blocks_read_the_input_port)
     fixture_end(&f);
 }
 
+typedef struct midi_port_observation {
+    const nmo_engine_t *engine;
+    nmo_object_id_t request;
+    int32_t port_during_request;
+} midi_port_observation_t;
+
+static void observe_midi_port_request(const nmo_engine_event_t *event, void *data)
+{
+    midi_port_observation_t *observation = data;
+    if (event->kind == NMO_ENGINE_EVENT_EXECUTE && event->behavior_id == observation->request) {
+        observation->port_during_request = nmo_engine_midi_input_port(observation->engine);
+    }
+}
+
+TEST(engine_media, midi_switch_uses_ordered_messages_before_the_requested_port_opens)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 1024u * 1024u;
+#endif
+    nmo_object_id_t read = fixture_block(&f, GUID_READ_MIDI, "Read");
+    nmo_object_id_t select = fixture_block(&f, GUID_SWITCH_ON_MIDI, "Switch");
+    nmo_object_id_t request = fixture_block(&f, GUID_SET_MIDI_INPUT_PORT, "Set Port");
+    ASSERT_TRUE(read != 0 && select != 0 && request != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, read, 0), 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, select, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, select, 0), BLOCK_IN(&f, request, 0), 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, read, 0), 2);
+    fixture_input_int(&f, BLOCK_PIN(&f, select, 0), 2);
+    fixture_input_int(&f, BLOCK_PIN(&f, select, 1), 60);
+    fixture_input_int(&f, BLOCK_PIN(&f, request, 0), 1);
+    fixture_commit(&f, NULL);
+
+    midi_port_observation_t observation = {.engine = f.engine, .request = request};
+    nmo_engine_set_trace(f.engine, observe_midi_port_request, &observation);
+    nmo_engine_set_midi_input_devices(f.engine, 2);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(0, nmo_engine_midi_input_port(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_midi_input(f.engine, 0x00213c92u, 100));
+    ASSERT_EQ(NMO_OK, nmo_engine_midi_input(f.engine, 0x005b3c92u, 101));
+    ASSERT_EQ(NMO_OK, nmo_engine_midi_input(f.engine, 0x007f3c93u, 102));
+
+    unsigned passes = 1;
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *pending = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(pending);
+    passes = 2;
+#endif
+    for (unsigned pass = 0; pass < passes; ++pass) {
+#ifdef NMO_HAS_CHECKPOINTS
+        if (pass != 0) ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, pending));
+#endif
+        observation.port_during_request = -1;
+        ASSERT_EQ(0, nmo_engine_midi_input_port(f.engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(0, observation.port_during_request);
+        ASSERT_EQ(1, nmo_engine_midi_input_port(f.engine));
+        ASSERT_EQ(1u, runs(&f, request));
+        int32_t velocity = 0;
+        read_value(&f, BLOCK_POUT(&f, read, 1), &velocity, sizeof(velocity));
+        ASSERT_EQ(33, velocity);
+        read_value(&f, BLOCK_POUT(&f, select, 1), &velocity, sizeof(velocity));
+        ASSERT_EQ(91, velocity);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, request));
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(pending);
+#endif
+    fixture_end(&f);
+}
+
 #ifdef NMO_HAS_CHECKPOINTS
 TEST(engine_media, rewinding_restores_midi_queues_notes_and_playback)
 {
@@ -908,6 +984,9 @@ TEST(engine_media, midi_player_follows_midisound_states)
     ASSERT_TRUE(player != 0 && fixture_target(&f, player) != 0);
     fixture_input_int(&f, fixture_target(&f, player), (int32_t)sound);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, player, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, player, 0), BLOCK_IN(&f, player, 2), 2);
+    fixture_link(&f, BLOCK_OUT(&f, player, 0), BLOCK_IN(&f, player, 2), 4);
+    fixture_link(&f, BLOCK_OUT(&f, player, 0), BLOCK_IN(&f, player, 1), 5);
     fixture_commit(&f, NULL);
     nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
 
@@ -921,17 +1000,86 @@ TEST(engine_media, midi_player_follows_midisound_states)
     ASSERT_STR_EQ("song.mid", voices[0].file);
     ASSERT_FLOAT_EQ(20.0f, voices[0].position, 0.0f);
     ASSERT_FALSE(voices[0].paused);
-    /* Pause, then Stop: no voice */
-    eng_midi_sound_t *made = eng_midi_sound(f.engine, sound);
-    ASSERT_NOT_NULL(made);
-    eng_midi_sound_pause(made);
+    const uint32_t start = voices[0].start;
+    ASSERT_EQ(NMO_OK, nmo_engine_pause(f.engine));
     voices = nmo_engine_midi_voices(f.engine, &count);
     ASSERT_EQ(1u, count);
     ASSERT_TRUE(voices[0].paused);
-    eng_midi_sound_stop(made);
+    ASSERT_EQ(NMO_OK, nmo_engine_play(f.engine));
+    voices = nmo_engine_midi_voices(f.engine, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_FALSE(voices[0].paused);
+    ASSERT_EQ(start, voices[0].start);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    voices = nmo_engine_midi_voices(f.engine, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_TRUE(voices[0].paused);
+    ASSERT_FLOAT_EQ(40.0f, voices[0].position, 0.0f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    voices = nmo_engine_midi_voices(f.engine, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_FALSE(voices[0].paused);
+    ASSERT_FLOAT_EQ(40.0f, voices[0].position, 0.0f);
+    ASSERT_EQ(start, voices[0].start);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     nmo_engine_midi_voices(f.engine, &count);
     ASSERT_EQ(0u, count);
     fixture_end(&f);
+}
+
+typedef struct midi_resolver_observation {
+    nmo_engine_t *engine;
+    nmo_object_id_t other_sounds[32];
+    size_t prepared;
+} midi_resolver_observation_t;
+
+static const char *resolve_midi_with_other_sounds(void *data, const char *name)
+{
+    midi_resolver_observation_t *observation = data;
+    observation->prepared = 0;
+    for (size_t i = 0; i < sizeof(observation->other_sounds) / sizeof(observation->other_sounds[0]); ++i) {
+        if (nmo_engine_midi_sound_control(observation->engine, observation->other_sounds[i],
+                                          NMO_ENGINE_MIDI_PREPARE)) {
+            ++observation->prepared;
+        }
+    }
+    return resolve_scratch(NULL, name);
+}
+
+TEST(engine_media, midi_file_resolver_can_prepare_other_sounds)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("resolver_song.mid");
+    FILE *file = fopen(path, "wb");
+    ASSERT_NOT_NULL(file);
+    ASSERT_TRUE(fputs("MThd", file) >= 0);
+    ASSERT_EQ(0, fclose(file));
+
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t sound = fixture_create(&f, NMO_CID_MIDISOUND, "Song");
+    nmo_midisound_state_t *state = fixture_state(&f, sound);
+    ASSERT_NOT_NULL(state);
+    state->base.file_name = (char *)"resolver_song.mid";
+    midi_resolver_observation_t observation = {0};
+    const size_t count = sizeof(observation.other_sounds) / sizeof(observation.other_sounds[0]);
+    for (size_t i = 0; i < count; ++i) {
+        observation.other_sounds[i] = fixture_create(&f, NMO_CID_MIDISOUND, "Other Sound");
+        ASSERT_TRUE(observation.other_sounds[i] != 0);
+    }
+    fixture_commit(&f, NULL);
+    observation.engine = f.engine;
+    nmo_engine_set_file_resolver(f.engine, resolve_midi_with_other_sounds, &observation);
+    ASSERT_TRUE(nmo_engine_midi_sound_control(f.engine, sound, NMO_ENGINE_MIDI_PLAY));
+    ASSERT_EQ(count, observation.prepared);
+    size_t voices_count = 0;
+    const nmo_engine_midi_voice_t *voices = nmo_engine_midi_voices(f.engine, &voices_count);
+    ASSERT_EQ(1u, voices_count);
+    ASSERT_EQ(sound, voices[0].sound);
+    ASSERT_STR_EQ("resolver_song.mid", voices[0].file);
+    fixture_end(&f);
+    ASSERT_EQ(0, remove(path));
 }
 
 static void write_movie(const char *name, uint32_t frames)
@@ -2707,7 +2855,9 @@ REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);
     REGISTER_TEST(engine_media, playing_sounds_get_a_velocity_from_their_moves);
     REGISTER_TEST(engine_media, get_sound_spectrum_finds_the_tone_band);
     REGISTER_TEST(engine_media, midi_blocks_read_the_input_port);
+    REGISTER_TEST(engine_media, midi_switch_uses_ordered_messages_before_the_requested_port_opens);
     REGISTER_TEST(engine_media, midi_player_follows_midisound_states);
+    REGISTER_TEST(engine_media, midi_file_resolver_can_prepare_other_sounds);
 #ifdef NMO_HAS_CHECKPOINTS
     REGISTER_TEST(engine_media, rewinding_restores_midi_queues_notes_and_playback);
 #endif
