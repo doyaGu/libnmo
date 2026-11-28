@@ -97,7 +97,7 @@ endif()
 
 # The engine knows no block pack: its public headers include no bb/ header
 # (the src/ check above covers its sources). Each pack builds on the engine
-# through src/bb/bb_sdk.h and knows no other pack: a file of src/bb/<pack>/
+# through public headers and knows no other pack: a file of src/bb/<pack>/
 # includes neither another pack's files nor its public header.
 set(pack_violations "")
 file(GLOB engine_headers "${SOURCE_DIR}/include/engine/*.h" "${SOURCE_DIR}/include/nmo_engine.h")
@@ -139,46 +139,12 @@ if(pack_violations)
         "Keep the engine free of packs; share what packs need through the engine (src/engine).\n")
 endif()
 
-# Migrated pack modules use the narrow engine/block interface. Keep closed
-# seams closed while the remaining packs are converted incrementally.
-set(migrated_block_sources
-    "src/bb/virtools/3dtransfo.c"
-    "src/bb/virtools/3dtransfo.h"
-    "src/bb/virtools/billboard.c"
-    "src/bb/virtools/controllers.c"
-    "src/bb/virtools/curve_follow.c"
-    "src/bb/virtools/curve_properties.c"
-    "src/bb/virtools/interface.c"
-    "src/bb/virtools/interface.h"
-    "src/bb/virtools/interface_layouts.c"
-    "src/bb/virtools/matrix.c"
-    "src/bb/virtools/mimic.c"
-    "src/bb/virtools/move_to.c"
-    "src/bb/virtools/portal_management.c"
-    "src/bb/virtools/portals.c"
-    "src/bb/virtools/position.c"
-    "src/bb/virtools/sound_spectrum.c"
-    "src/bb/virtools/slot_playback.c"
-    "src/bb/virtools/slot_playback.h"
-    "src/bb/terratools/terratools.c")
-foreach(suite IN ITEMS cameras characters collisions grids lights logics materials mesh_modifiers midi narratives sounds visuals world_environments)
-    file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
-        "${SOURCE_DIR}/src/bb/virtools/${suite}/*.c"
-        "${SOURCE_DIR}/src/bb/virtools/${suite}/*.h")
-    list(APPEND migrated_block_sources ${suite_sources})
-endforeach()
-foreach(suite IN ITEMS database gravity interface_manager particles toolbox)
-    file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
-        "${SOURCE_DIR}/src/bb/terratools/${suite}/*.c"
-        "${SOURCE_DIR}/src/bb/terratools/${suite}/*.h")
-    list(APPEND migrated_block_sources ${suite_sources})
-endforeach()
-file(GLOB_RECURSE physics_sources RELATIVE "${SOURCE_DIR}"
-    "${SOURCE_DIR}/src/bb/physics/*.c" "${SOURCE_DIR}/src/bb/physics/*.h")
-list(APPEND migrated_block_sources ${physics_sources})
-foreach(source IN LISTS migrated_block_sources)
+# Block packs and their shared helpers use the public engine interfaces.
+file(GLOB_RECURSE block_sources RELATIVE "${SOURCE_DIR}"
+    "${SOURCE_DIR}/src/bb/*.c" "${SOURCE_DIR}/src/bb/*.h")
+foreach(source IN LISTS block_sources)
     file(STRINGS "${SOURCE_DIR}/${source}" block_boundary_violations
-        REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|(b|block)->(engine|node)|[.][.]/engine/|engine_internal|engine_block_util|bb_sdk[.]h|virtools[.]h")
+        REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|->[ \t]*(engine|node)([^A-Za-z0-9_]|$)|[.][.]/engine/|engine_internal|engine_block_util|bb_sdk[.]h")
     if(block_boundary_violations)
         message(FATAL_ERROR
             "Engine/BB boundary regression in ${source}:\n"
@@ -186,14 +152,6 @@ foreach(source IN LISTS migrated_block_sources)
             "Use the public nmo_engine_* block API instead of engine representation details.\n")
     endif()
 endforeach()
-
-file(STRINGS "${SOURCE_DIR}/src/bb/block_util.h" block_util_violations
-    REGEX "[.][.]/engine/|engine_internal|engine_block_util")
-if(block_util_violations)
-    message(FATAL_ERROR
-        "Private engine dependency in src/bb/block_util.h:\n"
-        "${block_util_violations}\n")
-endif()
 
 # The CLI and optional IVP adapter consume the engine and block packs through
 # their supported interfaces. Check relative paths of any depth.

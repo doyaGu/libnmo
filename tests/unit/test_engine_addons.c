@@ -7,6 +7,9 @@
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/engine_media.h"
 #include "engine/nmo_engine_render.h"
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+#include "engine/nmo_physics_ivp.h"
+#endif
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_animation_schemas.h"
@@ -30,6 +33,7 @@
 
 #define GUID_FILTER_TEXTURE NMO_GUID(0x52df323c, 0x39dc1211)
 #define GUID_BLEND_TEXTURES NMO_GUID(0x53ee4292, 0x7d932bb1)
+#define GUID_COMBINE_TEXTURE NMO_GUID(0x84be2329, 0xaed66ce1)
 #define GUID_WATER_TEXTURE NMO_GUID(0x3df93ddc, 0x9c89c141)
 #define GUID_PIXEL_VALUE NMO_GUID(0x473167b6, 0x48f75a1d)
 #define GUID_READ_CONFIG NMO_GUID(0x4a888d94, 0x21ccccfa)
@@ -125,6 +129,41 @@ TEST(engine_addons, filter_and_blend_textures_use_the_dll_integer_arithmetic)
     eng_surface_t *mix = eng_texture_surface(f.engine, eng_texture(f.engine, blended), 0);
     ASSERT_EQ(175, channel(mix, 1, 0, 0));
     ASSERT_EQ(175, channel(mix, 0, 1, 3));
+    fixture_end(&f);
+}
+
+TEST(engine_addons, combine_texture_reads_the_updated_blue_channel_when_alpha_aliases_target)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t target = fixture_create(&f, NMO_CID_TEXTURE, "Combined");
+    nmo_object_id_t color = fixture_create(&f, NMO_CID_TEXTURE, "Color");
+    ASSERT_TRUE(target != 0 && color != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t combine = fixture_block(&f, GUID_COMBINE_TEXTURE, "Combine");
+    ASSERT_TRUE(combine != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, combine, 0), 0);
+    fixture_input_int(&f, fixture_target(&f, combine), (int32_t)target);
+    fixture_input_int(&f, BLOCK_PIN(&f, combine, 0), (int32_t)color);
+    const float filter[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    fixture_input_value(&f, BLOCK_PIN(&f, combine, 1), filter, sizeof(filter));
+    fixture_input_int(&f, BLOCK_PIN(&f, combine, 2), (int32_t)target);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_NOT_NULL(filled(&f, target, 0, 1, 1, 11));
+    eng_surface_t *color_pixels = filled(&f, color, 0, 1, 1, 0);
+    ASSERT_NOT_NULL(color_pixels);
+    const uint8_t source[] = {40, 80, 160, 200};
+    memcpy(color_pixels->rgba, source, sizeof(source));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    nmo_engine_image_t combined;
+    ASSERT_TRUE(nmo_engine_texture_image(f.engine, target, &combined));
+    ASSERT_EQ(1, combined.width);
+    ASSERT_EQ(1, combined.height);
+    const uint8_t expected[] = {40, 80, 160, 160};
+    ASSERT_MEM_EQ(expected, combined.rgba, sizeof(expected));
     fixture_end(&f);
 }
 
@@ -541,6 +580,9 @@ TEST(engine_addons, lens_flare_fades_its_flares_in)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    f.region_capacity = 1024u * 1024u;
+#endif
     const float at[3] = {0, 0, 50}, origin[3] = {0, 0, 0};
     nmo_object_id_t light = placed_entity(&f, NMO_CID_LIGHT, "Sun", X_AXIS, Y_AXIS, Z_AXIS, at, 0);
     nmo_object_id_t camera = a_camera(&f, X_AXIS, Y_AXIS, Z_AXIS, origin, 1.0f);
@@ -561,26 +603,47 @@ TEST(engine_addons, lens_flare_fades_its_flares_in)
     const float one = 1.0f;
     memcpy(&at_light.value, &one, sizeof(one));
     ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f.engine, array, 0, 1, &at_light));
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+#endif
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     f.engine->render.camera = camera;
 
     /* Seen ahead (no picker): it fades in over its 100 ms, 20 ms a frame */
-    nmo_engine_frame_t frame;
-    uint32_t alpha = 0;
-    for (int i = 0; i < 2; i++) {
-        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-        ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
-        alpha = 0;
-        for (int32_t d = 0; d < frame.draw_count; d++) {
-            const nmo_engine_draw_t *draw = &frame.draws[d];
-            if (draw->kind == NMO_ENGINE_DRAW_TRIANGLES && draw->object == light && draw->vertex_count == 6) {
-                alpha = frame.vertices[draw->first_vertex].color >> 24;
-                ASSERT_EQ(VXBLEND_SRCALPHA, draw->source_blend);
-                ASSERT_EQ(VXBLEND_ONE, draw->dest_blend);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    int passes = 1;
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    /* Capture a queued draw before the renderer consumes it and advances the fade. */
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+    passes = 2;
+#endif
+    for (int pass = 0; pass < passes; ++pass) {
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+        if (pass != 0) ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+#endif
+        for (int i = 0; i < 2; ++i) {
+            if (i != 0) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+            nmo_engine_frame_t frame;
+            ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+            int draws = 0;
+            for (int32_t d = 0; d < frame.draw_count; ++d) {
+                const nmo_engine_draw_t *draw = &frame.draws[d];
+                if (draw->kind == NMO_ENGINE_DRAW_TRIANGLES && draw->object == light && draw->vertex_count == 6) {
+                    ++draws;
+                    ASSERT_EQ((uint32_t)(i == 0 ? 51 : 102), frame.vertices[draw->first_vertex].color >> 24);
+                    ASSERT_EQ(VXBLEND_SRCALPHA, draw->source_blend);
+                    ASSERT_EQ(VXBLEND_ONE, draw->dest_blend);
+                }
             }
+            ASSERT_EQ(1, draws);
         }
-        ASSERT_EQ((uint32_t)(i == 0 ? 51 : 102), alpha); /* turned on and 20 of its 100 ms in, then 40 */
     }
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    nmo_engine_checkpoint_destroy(root);
+    nmo_physics_ivp_detach(physics);
+#endif
     fixture_end(&f);
 }
 
@@ -812,6 +875,9 @@ TEST(engine_addons, lightmap_lights_the_ground_and_draws_over_it)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    f.region_capacity = 1024u * 1024u;
+#endif
     lightmap_scene_t s;
     lightmap_scene(&f, &s);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
@@ -820,9 +886,17 @@ TEST(engine_addons, lightmap_lights_the_ground_and_draws_over_it)
     ASSERT_TRUE(lightmap != 0);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, lightmap, 2), 0);
     lightmap_inputs(&f, &s, lightmap);
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    nmo_object_id_t resolution = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, lightmap, 3), &resolution));
+#endif
     const float opacity[4] = {1.0f, 1.0f, 1.0f, 0.5f};
     fixture_input_value(&f, BLOCK_PIN(&f, lightmap, 7), opacity, sizeof(opacity));
     fixture_commit(&f, NULL);
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+#endif
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     f.engine->render.camera = s.camera;
     eng_show(f.engine, s.ground, 1);
@@ -848,6 +922,39 @@ TEST(engine_addons, lightmap_lights_the_ground_and_draws_over_it)
         ASSERT_EQ(0x7FFFFFFFu, frame.vertices[draw->first_vertex].color);
     }
     ASSERT_EQ(1, found);
+
+#if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+    const float finer = 2.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, resolution, &finer, sizeof(finer)));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    nmo_object_id_t replaced = nmo_engine_object_named(f.engine, "Ground - face 0", NMO_CID_TEXTURE);
+    ASSERT_TRUE(replaced != 0 && replaced != texture);
+    int32_t width = 0, height = 0;
+    ASSERT_TRUE(nmo_engine_texture_dimensions(f.engine, replaced, &width, &height));
+    ASSERT_EQ(16, width);
+    ASSERT_EQ(16, height);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+    ASSERT_EQ(texture, nmo_engine_object_named(f.engine, "Ground - face 0", NMO_CID_TEXTURE));
+    ASSERT_EQ(0, nmo_engine_object_class(f.engine, replaced));
+    assert_ground_lightmap(&f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    found = 0;
+    for (int32_t d = 0; d < frame.draw_count; ++d) {
+        const nmo_engine_draw_t *draw = &frame.draws[d];
+        if (draw->kind != NMO_ENGINE_DRAW_PRIMITIVE || draw->object != s.ground) continue;
+        ++found;
+        ASSERT_EQ(texture, draw->texture);
+        ASSERT_EQ(0x7FFFFFFFu, frame.vertices[draw->first_vertex].color);
+    }
+    ASSERT_EQ(1, found);
+    nmo_engine_checkpoint_destroy(root);
+    nmo_physics_ivp_detach(physics);
+#endif
     fixture_end(&f);
 }
 
@@ -1001,6 +1108,7 @@ TEST(engine_addons, copy_buffer_to_texture_asks_the_frame_for_a_copy)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_addons, filter_and_blend_textures_use_the_dll_integer_arithmetic);
+REGISTER_TEST(engine_addons, combine_texture_reads_the_updated_blue_channel_when_alpha_aliases_target);
 REGISTER_TEST(engine_addons, water_texture_steps_the_older_slot_and_swaps);
 REGISTER_TEST(engine_addons, pixel_value_reads_a_texel);
 REGISTER_TEST(engine_addons, config_blocks_and_the_console);
