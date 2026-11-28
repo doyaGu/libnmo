@@ -1,27 +1,9 @@
-/**
- * @file physics.c
- * @brief The physics blocks of physics_RT and what CKIpionManager keeps for
- *        them, without a simulation.
- *
- * Each block does what physics_RT.dll's does (the reference is the DLL):
- * Physicalize records a physical object with its parameters and shape,
- * the Set Physics blocks a constraint between two of them, Set Physics
- * Globals the gravity and time factor. A constraint block's call, and
- * Physics WakeUp's, runs at once when its objects are physical and is
- * tried again before each step until they are (PhysicsCallManager). After
- * the behaviors each frame the manager steps (CKIpionManager::PostProcess)
- * by the frame time smoothed over the last frames, times the time factor.
- * The simulation is the host's provider (nmo_engine_set_physics_provider());
- * without one, nothing moves.
- */
+/** @file runtime.c Physics world lifecycle, provider dispatch and deferred bindings. */
 
-#include "../bb_sdk.h"
-#include "physics_rt.h"
-#include "../physics_checkpoint_sdk.h"
-#include "../../core/allocator_util.h"
+#include "runtime.h"
+#include "../../engine_block_util.h"
 
 #include "format/nmo_object.h"
-#include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
@@ -29,21 +11,8 @@
 #include "type/nmo_type_query.h"
 
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-/* An input string, "" for none */
-static const char *get_in_string(blk_t *b, int pos)
-{
-    size_t size = 0;
-    const char *text = (const char *)nmo_engine_block_input_data(b, pos, &size);
-    return text != NULL && size > 0 && memchr(text, '\0', size) != NULL ? text : "";
-}
-
-/* ============================================================================
- * The manager
- * ============================================================================ */
 
 /* CKIpionManager: its state is the manager's */
 #ifdef NMO_HAS_CHECKPOINTS
@@ -56,7 +25,6 @@ static void physics_manager_post_reset(nmo_engine_t *engine, void *state);
 static void physics_manager_play(nmo_engine_t *engine, void *state);
 static void physics_manager_sequence_to_be_deleted(nmo_engine_t *engine, void *state,
                                                    const nmo_object_id_t *ids, size_t count);
-static int cb_physics_buoyancy(blk_t *b, uint32_t message);
 static bool physics_busy(const eng_physics_t *physics);
 static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode);
 
@@ -130,7 +98,7 @@ static void physics_free_object(eng_physics_t *physics, eng_physics_object_t *ob
     nmo_free(physics->allocator, object->group);
 }
 
-static void eng_physics_init(nmo_engine_t *engine)
+static void physics_init(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
     physics->allocator = engine->runtime_allocator;
@@ -140,7 +108,7 @@ static void eng_physics_init(nmo_engine_t *engine)
     physics->time_factor = 0.001f; /* ms to s */
 }
 
-static void eng_free_physics(nmo_engine_t *engine)
+static void physics_destroy(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
     for (size_t i = 0; i < physics->objects.count; i++) {
@@ -412,17 +380,11 @@ void nmo_engine_physics_gravity(const nmo_engine_t *engine, float out[3])
  * ============================================================================ */
 
 /* A call's kind: a constraint kind, or one of these */
-#define CALL_WAKE_UP (-1)
-#define CALL_COLL_DETECTION (-2)
-#define CALL_CONTINUOUS_CONTACT (-3)
-#define CALL_DELETE_SURFACES (-4)
-#define CALL_BUOYANCY (-5)
-
 static void cancel_waiting_calls_on(nmo_engine_t *engine, eng_physics_call_t *call,
                                     nmo_object_id_t entity)
 {
     for (; call != NULL; call = call->next) {
-        if (call->cancelled || call->kind == CALL_WAKE_UP || call->kind == CALL_DELETE_SURFACES ||
+        if (call->cancelled || call->kind == NMO_ENGINE_PHYSICS_REQUEST_WAKE_UP || call->kind == NMO_ENGINE_PHYSICS_REQUEST_DELETE_SURFACES ||
             eng_find_object(engine, call->behavior) == NULL) continue;
         blk_t block = {engine, call->node};
         if (nmo_engine_block_target(&block) == entity ||
@@ -532,15 +494,9 @@ static void set3(float out[3], eng_vector_t v)
     out[2] = v.z;
 }
 
-typedef struct physics_push_inputs {
-    eng_vector_t position, direction;
-    nmo_object_id_t referential, direction_ref;
-    float magnitude;
-} physics_push_inputs_t;
-
-static physics_push_inputs_t read_push_inputs(blk_t *b)
+static nmo_engine_physics_push_t read_push_inputs(blk_t *b)
 {
-    physics_push_inputs_t inputs;
+    nmo_engine_physics_push_t inputs;
     inputs.position = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f);
     inputs.referential = nmo_engine_block_get_input_object(b, 1);
     inputs.direction = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
@@ -592,7 +548,7 @@ static bool call_constraint(nmo_engine_t *engine, eng_physics_call_t *call,
         }
     }
     /* Force evaluates its pins even while the body is still unavailable. */
-    physics_push_inputs_t inputs = {0};
+    nmo_engine_physics_push_t inputs = {0};
     if (force) inputs = read_push_inputs(b);
     if (call->cancelled) return true;
     int32_t first = profiled_physics_object(b, target);
@@ -1170,9 +1126,11 @@ static void set_buoyancy_installation(blk_t *b, nmo_object_id_t *body, nmo_objec
 
 static void clear_buoyancy_installations(nmo_engine_t *engine, nmo_object_id_t entity)
 {
+    const nmo_engine_block_callback_fn callback = physics_of(engine)->callbacks.buoyancy;
+    if (callback == NULL) return;
     for (size_t i = 0; i < engine->nodes.count; i++) {
         const eng_node_t *node = &engine->nodes.data[i];
-        if (node->block == NULL || node->block->desc.callback != cb_physics_buoyancy ||
+        if (node->block == NULL || node->block->desc.callback != callback ||
             eng_map_get(&engine->destroyed, node->id) >= 0) continue;
         blk_t block = {engine, (int32_t)i};
         nmo_object_id_t *body = nmo_engine_block_state(&block, 0);
@@ -1428,7 +1386,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
     }
     physics->objects.count = 0;
     clear_collision_surfaces(physics, provider);
-    eng_physics_init(engine);
+    physics_init(engine);
     physics->time = 0.0;
     if (reopen && !engine->shutdown_requested) {
         physics->delta = 0.0f;
@@ -1451,11 +1409,11 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
 static bool call_run(nmo_engine_t *engine, eng_physics_call_t *call)
 {
     switch (call->kind) {
-    case CALL_BUOYANCY: return call_buoyancy(engine, call);
-    case CALL_WAKE_UP: return call_wake_up(engine, call->node);
-    case CALL_COLL_DETECTION: return call_coll_detection(engine, call);
-    case CALL_CONTINUOUS_CONTACT: return call_continuous_contact(engine, call->node);
-    case CALL_DELETE_SURFACES: return call_delete_surfaces(engine);
+    case NMO_ENGINE_PHYSICS_REQUEST_BUOYANCY: return call_buoyancy(engine, call);
+    case NMO_ENGINE_PHYSICS_REQUEST_WAKE_UP: return call_wake_up(engine, call->node);
+    case NMO_ENGINE_PHYSICS_REQUEST_COLL_DETECTION: return call_coll_detection(engine, call);
+    case NMO_ENGINE_PHYSICS_REQUEST_CONTINUOUS_CONTACT: return call_continuous_contact(engine, call->node);
+    case NMO_ENGINE_PHYSICS_REQUEST_DELETE_SURFACES: return call_delete_surfaces(engine);
     default:
         return call_constraint(engine, call, (nmo_engine_physics_constraint_kind_t)call->kind);
     }
@@ -1573,7 +1531,7 @@ static void remember_simulated_pose(void *user, nmo_object_id_t entity, const en
  * CKIpionManager::PostProcess: the frame time smoothed (a quarter of the
  * new one, three of the last), the kept calls tried again, then a step.
  */
-static void eng_physics_post_process(nmo_engine_t *engine)
+static void physics_step(nmo_engine_t *engine)
 {
     eng_physics_t *physics = physics_of(engine);
     if (physics_busy(physics)) return;
@@ -1616,10 +1574,6 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     }
 }
 
-/* ============================================================================
- * Blocks
- * ============================================================================ */
-
 static const nmo_mesh_state_t *mesh_state(nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
@@ -1628,114 +1582,44 @@ static const nmo_mesh_state_t *mesh_state(nmo_engine_t *engine, nmo_object_id_t 
                           : NULL;
 }
 
-/*
- * Physicalize: the target physical (Physicalize), or not any more
- * (Unphysicalize, when Physicalize is not active). A ball without a
- * collision surface name or with ball shapes, else the convex and concave
- * meshes as a polygon shape kept by that name; nothing for meshes that
- * make none ("Error: incorrect mesh"). Of the balls, the last radius
- * counts. Out1 or Out2 either way.
- */
-#define PHYSICALIZE_SURFACE_PIN 10
-#define PHYSICALIZE_SHAPE_PIN 11
 #define PHYSICS_COLLISION_GROUP_CAPACITY 8 /* Including the string terminator in IVP. */
 
-static nmo_guid_t physicalize_shape_pin(uint32_t pos, char *name, size_t size, const void *data)
+bool nmo_engine_physics_can_physicalize(nmo_engine_t *engine, nmo_object_id_t entity)
 {
-    const uint32_t *counts = data;
-    if (pos < counts[0]) {
-        snprintf(name, size, "convex %u", (unsigned)(pos + 1u));
-        return CKPGUID_MESH;
-    }
-    pos -= counts[0];
-    if (pos / 2u < counts[1]) {
-        bool radius = (pos % 2u) != 0;
-        snprintf(name, size, "ball %s %u", radius ? "radius" : "position", (unsigned)(pos / 2u + 1u));
-        return radius ? CKPGUID_FLOAT : CKPGUID_VECTOR;
-    }
-    snprintf(name, size, "concave %u", (unsigned)(pos - 2u * counts[1] + 1u));
-    return CKPGUID_MESH;
+    return engine != NULL && entity_of(engine, entity) >= 0;
 }
 
-static int cb_physicalize(blk_t *b, uint32_t message)
+bool nmo_engine_physics_profile_body_change(nmo_engine_block_t *block, nmo_object_id_t entity, bool creating)
 {
-    if (message == NMO_ENGINE_MSG_ATTACH) {
-        nmo_object_id_t owner = nmo_engine_block_owner(b);
-        if (owner == 0) return NMO_ENGINE_BR_OWNERERROR;
-        if (nmo_engine_object_class(b->engine, owner) != NMO_CID_3DOBJECT) return NMO_ENGINE_BR_OK;
-        eng_param_t *convex = input_source(b, PHYSICALIZE_SHAPE_PIN, false);
-        if (convex == NULL) return NMO_ENGINE_BR_OK;
-        const nmo_3dentity_state_t *entity = nmo_type_query_object_get_ancestor_state_by_guid(
-            b->engine->types, eng_find_object(b->engine, owner), CKPGUID_3DENTITY);
-        nmo_object_id_t mesh = entity != NULL ? eng_object_ref(b->engine, owner, &entity->current_mesh) : 0;
-        const char *name = mesh != 0 ? nmo_engine_object_name(b->engine, mesh) : NULL;
-        if (name == NULL) return NMO_ENGINE_BR_OK;
-        eng_param_write(b->engine, convex, &mesh, sizeof(mesh));
-        eng_param_t *surface = input_source(b, PHYSICALIZE_SURFACE_PIN, false);
-        if (surface != NULL) eng_param_write(b->engine, surface, name, strlen(name) + 1u);
-    } else if (message == NMO_ENGINE_MSG_SETTINGSEDITED) {
-        uint32_t counts[3];
-        for (int i = 0; i < 3; i++) {
-            int32_t value = get_local_int(b, i, i == 0 ? 1 : 0);
-            counts[i] = value > 0 ? (uint32_t)value : 0u;
-        }
-        uint64_t count = counts[0] + 2ull * counts[1] + counts[2];
-        if (count > INT32_MAX - PHYSICALIZE_SHAPE_PIN ||
-            !nmo_engine_block_replace_input_tail(b, PHYSICALIZE_SHAPE_PIN, (uint32_t)count,
-                                          physicalize_shape_pin, counts)) {
-            return NMO_ENGINE_BR_GENERICERROR;
-        }
-    }
-    return NMO_ENGINE_BR_OK;
+    eng_physics_t *physics = physics_of(block->engine);
+    if (creating) physics->physicalize_calls++;
+    else physics->dephysicalize_calls++;
+    return profiled_physics_object(block, entity) >= 0;
 }
 
-static int bb_physicalize(blk_t *b)
+void nmo_engine_physics_remove_body(nmo_engine_t *engine, nmo_object_id_t entity)
 {
-    nmo_engine_t *engine = b->engine;
-    eng_physics_t *physics = physics_of(engine);
-    nmo_object_id_t target = nmo_engine_block_target(b);
-    int32_t entity = entity_of(engine, target);
-    if (entity < 0) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    const nmo_engine_physics_provider_t *provider = provider_of(engine);
-    if (!IN_ACTIVE(b, 0)) {
-        physics_of(engine)->dephysicalize_calls++;
-        (void)profiled_physics_object(b, target);
-        IN_OFF(b, 1);
-        retire_physical_object(engine, physics_of(engine), target);
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OK;
-    }
-    physics_of(engine)->physicalize_calls++;
-    int32_t existing = profiled_physics_object(b, target);
-    IN_OFF(b, 0);
-    if (existing >= 0) {
-        OUT_ON(b, 0);
-        return NMO_ENGINE_BR_OK;
-    }
-    nmo_engine_physics_object_t desc;
-    memset(&desc, 0, sizeof(desc));
-    desc.entity = target;
-    desc.fixed = get_in_int(b, 0, 0) != 0;
-    desc.friction = get_in_float(b, 1, 0.4f);
-    desc.elasticity = get_in_float(b, 2, 0.5f);
-    desc.mass = get_in_float(b, 3, 1.0f);
-    const char *group = get_in_string(b, 4);
-    desc.start_frozen = get_in_int(b, 5, 0) != 0;
-    desc.enable_collision = get_in_int(b, 6, 1) != 0;
-    desc.automatic_mass_center = get_in_int(b, 7, 1) != 0;
-    desc.linear_damping = get_in_float(b, 8, 0.1f);
-    desc.rotation_damping = get_in_float(b, 9, 0.1f);
-    const char *surface = get_in_string(b, PHYSICALIZE_SURFACE_PIN);
-    int32_t convex = get_local_int(b, 0, 1), balls = get_local_int(b, 1, 0),
-            concave = get_local_int(b, 2, 0);
-    convex = convex > 0 ? convex : 0;
-    balls = balls > 0 ? balls : 0;
-    concave = concave > 0 ? concave : 0;
-    if (PHYSICALIZE_SHAPE_PIN + (int64_t)convex + 2 * (int64_t)balls + concave > INT32_MAX) {
+    retire_physical_object(engine, physics_of(engine), entity);
+}
+
+int nmo_engine_physics_create_body(nmo_engine_block_t *b, nmo_engine_physics_object_t desc,
+    const nmo_engine_physics_shape_inputs_t *shapes)
+{
+    if (shapes == NULL || shapes->first_input < 0 || shapes->convex < 0 ||
+        shapes->balls < 0 || shapes->concave < 0 ||
+        shapes->first_input + (int64_t)shapes->convex + 2 * (int64_t)shapes->balls + shapes->concave > INT32_MAX) {
         return NMO_ENGINE_BR_GENERICERROR;
     }
+    nmo_engine_t *engine = b->engine;
+    eng_physics_t *physics = physics_of(engine);
+    const nmo_engine_physics_provider_t *provider = provider_of(engine);
+    /* The block checked liveness before reading its inputs. Keep using the
+     * entity's transform slot if active evaluation removed it in the meantime. */
+    const int32_t entity = eng_map_get(&engine->entity_map, desc.entity);
+    if (entity < 0) return NMO_ENGINE_BR_OWNERERROR;
+    const int32_t convex = shapes->convex, balls = shapes->balls, concave = shapes->concave;
+    const char *group = desc.collision_group != NULL ? desc.collision_group : "";
+    const char *surface = desc.collision_surface != NULL ? desc.collision_surface : "";
     nmo_object_id_t *meshes =
         nmo_alloc_zeroed_array(physics->allocator, (size_t)convex + (size_t)concave + 1u,
                                sizeof(*meshes), 0);
@@ -1744,10 +1628,9 @@ static int bb_physicalize(blk_t *b)
     if (meshes == NULL || (balls > 0 && spheres == NULL)) {
         nmo_free(physics->allocator, meshes);
         nmo_free(physics->allocator, spheres);
-        OUT_ON(b, 0);
         return NMO_ENGINE_BR_GENERICERROR;
     }
-    int pin = PHYSICALIZE_SHAPE_PIN;
+    int pin = shapes->first_input;
     for (int32_t i = 0; i < convex; i++) {
         meshes[i] = nmo_engine_block_get_input_object(b, pin++);
     }
@@ -1760,7 +1643,7 @@ static int bb_physicalize(blk_t *b)
         meshes[convex + i] = nmo_engine_block_get_input_object(b, pin++);
     }
     eng_vector_t shift = {0.0f, 0.0f, 0.0f};
-    nmo_engine_block_get_local_value(b, 3, &shift, sizeof(shift));
+    nmo_engine_block_get_local_value(b, shapes->center_local, &shift, sizeof(shift));
     if (!desc.automatic_mass_center) {
         set3(desc.shift_mass_center, shift);
     }
@@ -1770,7 +1653,6 @@ static int bb_physicalize(blk_t *b)
     if (strlen(group) >= PHYSICS_COLLISION_GROUP_CAPACITY) {
         nmo_free(physics->allocator, meshes);
         nmo_free(physics->allocator, spheres);
-        OUT_ON(b, 0);
         return -1; /* CKERR_INVALIDPARAMETER */
     }
     bool valid_shape = true;
@@ -1786,15 +1668,15 @@ static int bb_physicalize(blk_t *b)
     } else {
         desc.shape = NMO_ENGINE_PHYSICS_POLYGON;
         if (!physics_has_surface(engine, surface)) {
-            int32_t shapes = 0;
+            int32_t valid_meshes = 0;
             for (int32_t i = 0; i < convex; i++) {
                 const nmo_mesh_state_t *mesh = mesh_state(engine, meshes[i]);
-                shapes += mesh != NULL && mesh->vertex_count > 0 ? 1 : 0;
+                valid_meshes += mesh != NULL && mesh->vertex_count > 0 ? 1 : 0;
             }
             for (int32_t i = 0; i < concave; i++) {
-                shapes += meshes[convex + i] != 0 ? 1 : 0;
+                valid_meshes += meshes[convex + i] != 0 ? 1 : 0;
             }
-            valid_shape = shapes > 0;
+            valid_shape = valid_meshes > 0;
             remember_surface = valid_shape;
         }
     }
@@ -1802,7 +1684,6 @@ static int bb_physicalize(blk_t *b)
     if (!valid_shape || !PHYSICS_PUSH(physics, physics->objects, object)) {
         nmo_free(physics->allocator, meshes);
         nmo_free(physics->allocator, spheres);
-        OUT_ON(b, 0);
         return valid_shape ? NMO_ENGINE_BR_GENERICERROR : -1; /* CKERR_INVALIDPARAMETER */
     }
     memset(object, 0, sizeof(*object));
@@ -1825,7 +1706,6 @@ static int bb_physicalize(blk_t *b)
         nmo_free(physics->allocator, cache_name);
         physics_free_object(physics, object);
         physics_of(engine)->objects.count--;
-        OUT_ON(b, 0);
         return NMO_ENGINE_BR_GENERICERROR;
     }
     desc.convex = meshes;
@@ -1851,251 +1731,10 @@ static int bb_physicalize(blk_t *b)
             nmo_free(physics->allocator, cache_name);
             physics_free_object(physics, object);
             physics_of(engine)->objects.count--;
-            OUT_ON(b, 0);
             return -1; /* CKERR_INVALIDPARAMETER */
         }
     }
     if (cache_name != NULL) physics->surfaces.data[physics->surfaces.count++] = cache_name;
-    OUT_ON(b, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
-/*
- * The constraint blocks (Set Physics Hinge, Slider, Spring, Ball Joint,
- * and SetPhysicsForce, whose force is kept the same way):
- * Create makes the constraint now or once both objects are physical (Out1).
- * Hinge replaces an existing constraint on Create. Shutdown removes it (Out2).
- */
-static int physics_constraint_block(blk_t *b, nmo_engine_physics_constraint_kind_t kind)
-{
-    int32_t *slot = block_constraint(b);
-    if (slot == NULL) {
-        return NMO_ENGINE_BR_GENERICERROR;
-    }
-    if (IN_ACTIVE(b, 0)) {
-        if (kind == NMO_ENGINE_PHYSICS_HINGE) clear_block_constraint(b, slot);
-        if (*slot == 0) {
-            if (nmo_engine_block_target(b) == 0) {
-                clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-                return NMO_ENGINE_BR_OWNERERROR;
-            }
-            physics_call(b, (int)kind);
-        }
-        IN_OFF(b, 0);
-        OUT_ON(b, 0);
-        return NMO_ENGINE_BR_OK;
-    }
-    if (IN_ACTIVE(b, 1)) clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-    clear_block_constraint(b, slot);
-    IN_OFF(b, 1);
-    OUT_ON(b, 1);
-    return NMO_ENGINE_BR_OK;
-}
-
-static int bb_physics_hinge(blk_t *b)
-{
-    return physics_constraint_block(b, NMO_ENGINE_PHYSICS_HINGE);
-}
-
-static int bb_physics_slider(blk_t *b)
-{
-    return physics_constraint_block(b, NMO_ENGINE_PHYSICS_SLIDER);
-}
-
-static int bb_physics_spring(blk_t *b)
-{
-    return physics_constraint_block(b, NMO_ENGINE_PHYSICS_SPRING);
-}
-
-static int bb_physics_ball_joint(blk_t *b)
-{
-    return physics_constraint_block(b, NMO_ENGINE_PHYSICS_BALL_JOINT);
-}
-
-static int bb_physics_force(blk_t *b)
-{
-    return physics_constraint_block(b, NMO_ENGINE_PHYSICS_FORCE);
-}
-
-static bool retire_physics_instance(blk_t *b, uint32_t message)
-{
-    if (message != NMO_ENGINE_MSG_RESET && message != NMO_ENGINE_MSG_DETACH &&
-        message != NMO_ENGINE_MSG_DELETE) return false;
-    eng_physics_t *physics = physics_of(b->engine);
-    if (physics->resetting) return false;
-    /* A Context reset during simulation cleans up at the deferred PostReset. */
-    if (message == NMO_ENGINE_MSG_RESET && b->engine->resetting && physics_busy(physics)) return false;
-    clear_physics_calls(physics, nmo_engine_block_id(b));
-    return true;
-}
-
-static int cb_physics_constraint(blk_t *b, uint32_t message)
-{
-    if (retire_physics_instance(b, message)) {
-        int32_t *slot = nmo_engine_block_state(b, 0);
-        if (slot != NULL) clear_block_constraint(b, slot);
-    }
-    return NMO_ENGINE_BR_OK;
-}
-
-static int cb_physics_coll_detection(blk_t *b, uint32_t message)
-{
-    if (retire_physics_instance(b, message)) {
-        int32_t *slot = nmo_engine_block_state(b, 0);
-        if (slot != NULL && *slot != 0) release_collision_listener(b->engine, (size_t)*slot - 1u);
-    }
-    return NMO_ENGINE_BR_OK;
-}
-
-static void contact_output_name(uint32_t pos, char *name, size_t size)
-{
-    snprintf(name, size, "contact %s %u", pos % 2 == 0 ? "on" : "off", (unsigned)(pos / 2u + 1u));
-}
-
-static int cb_physics_continuous_contact(blk_t *b, uint32_t message)
-{
-    const bool edited = message == NMO_ENGINE_MSG_SETTINGSEDITED;
-    if (edited) {
-        int32_t groups = get_local_int(b, 0, 0);
-        uint32_t count = groups > 0 ? (uint32_t)groups * 2u : 0u;
-        if (groups > INT32_MAX / 2 || !nmo_engine_block_replace_outputs(b, count, contact_output_name)) {
-            return NMO_ENGINE_BR_GENERICERROR;
-        }
-        clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-    } else if (!retire_physics_instance(b, message)) {
-        return NMO_ENGINE_BR_OK;
-    }
-
-    /* A successful edit retired the old links. Old contacts cannot pulse the new ports. */
-    int32_t *slot = nmo_engine_block_state(b, 0);
-    if (slot != NULL && *slot != 0) {
-        nmo_object_id_t target = nmo_engine_block_target(b);
-        if (target != 0) (void)profiled_physics_object(b, target);
-        release_contacts(b->engine, (size_t)*slot - 1u, !edited);
-    }
-    return NMO_ENGINE_BR_OK;
-}
-
-static int cb_physics_ball_joint(blk_t *b, uint32_t message)
-{
-    if (message != NMO_ENGINE_MSG_SETTINGSEDITED) return cb_physics_constraint(b, message);
-
-    bool two_anchors = get_local_int(b, 1, 0) != 0;
-    for (int pos = nmo_engine_block_input_parameter_count(b) - 1; pos >= 3; pos--) {
-        eng_block_remove_parameter(b, ENG_PARAM_INPUT, (uint32_t)pos);
-    }
-    if (!two_anchors) return NMO_ENGINE_BR_OK;
-    if (!eng_block_append_parameter(b, ENG_PARAM_INPUT, CKPGUID_VECTOR, "Position 2")) {
-        return NMO_ENGINE_BR_GENERICERROR;
-    }
-    if (!eng_block_append_parameter(b, ENG_PARAM_INPUT, CKPGUID_3DENTITY, "Referential 2")) {
-        eng_block_remove_parameter(b, ENG_PARAM_INPUT, 3);
-        return NMO_ENGINE_BR_GENERICERROR;
-    }
-    return NMO_ENGINE_BR_OK;
-}
-
-/* Physics WakeUp: the target woken, now or once it is physical. */
-static int bb_physics_wake_up(blk_t *b)
-{
-    if (nmo_engine_block_target(b) == 0) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    physics_call(b, CALL_WAKE_UP);
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
-/* PhysicsBuoyancy installs once while its instance is marked installed. */
-static int bb_physics_buoyancy(blk_t *b)
-{
-    if (nmo_engine_block_target(b) == 0) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    if (!buoyancy_installed(b)) physics_call(b, CALL_BUOYANCY);
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
-static int cb_physics_buoyancy(blk_t *b, uint32_t message)
-{
-    if (retire_physics_instance(b, message)) {
-        set_buoyancy_installation(b, nmo_engine_block_state(b, 0), 0);
-    }
-    return NMO_ENGINE_BR_OK;
-}
-
-/* Physics Reset: the physics made again, every object no longer physical. */
-static int bb_physics_reset(blk_t *b)
-{
-    reset_world(b->engine, ENG_PHYSICS_WORLD_RESET_REOPEN);
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
-/* DeleteCollisionSurfaces: the kept collision surfaces deleted, now or once nothing is physical. */
-static int bb_delete_collision_surfaces(blk_t *b)
-{
-    physics_call(b, CALL_DELETE_SURFACES);
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
-/* Get Profiler Values: the explicit physics lookups, Physicalize and
- * Unphysicalize calls, and the last/maximum lookup time in milliseconds. */
-static int bb_get_profiler_values(blk_t *b)
-{
-    eng_physics_t *physics = physics_of(b->engine);
-    if (IN_ACTIVE(b, 1)) {
-        reset_physics_profiler(physics);
-        IN_OFF(b, 1);
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OK;
-    }
-    nmo_engine_block_set_output_value(b, 0, &physics->has_physics_calls,
-                                      sizeof(physics->has_physics_calls));
-    nmo_engine_block_set_output_value(b, 1, &physics->physicalize_calls,
-                                      sizeof(physics->physicalize_calls));
-    nmo_engine_block_set_output_value(b, 2, &physics->dephysicalize_calls,
-                                      sizeof(physics->dephysicalize_calls));
-    nmo_engine_block_set_output_value(b, 3, &physics->has_physics_time,
-                                      sizeof(physics->has_physics_time));
-    nmo_engine_block_set_output_value(b, 4, &physics->dephysicalize_time,
-                                      sizeof(physics->dephysicalize_time));
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
-/*
- * Set Physics Globals: Set Values sets the gravity and the time factor;
- * Clean Physics World performs the same reset as Physics Reset. Out either way.
- */
-static int bb_set_physics_globals(blk_t *b)
-{
-    eng_physics_t *physics = physics_of(b->engine);
-    eng_vector_t gravity = {0.0f, -9.81f, 0.0f};
-    nmo_engine_block_get_input_value(b, 0, &gravity, sizeof(gravity));
-    float factor = get_in_float(b, 1, 1.0f);
-    const nmo_engine_physics_provider_t *provider = provider_of(b->engine);
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        if (factor < 0.0f) factor = 0.0f;
-        physics->time_factor = factor * 0.001f;
-        set3(physics->gravity, gravity);
-        if (provider != NULL && provider->set_gravity != NULL) {
-            provider->set_gravity(provider->user_data, physics->gravity);
-        }
-    }
-    if (nmo_engine_block_input_count(b) > 1 && IN_ACTIVE(b, 1)) {
-        IN_OFF(b, 1);
-        reset_world(b->engine, ENG_PHYSICS_WORLD_RESET_REOPEN);
-    }
-    OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -2187,7 +1826,7 @@ static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_pr
 }
 
 static void dispatch_impulse(nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
-                              const eng_physics_object_t *object, const physics_push_inputs_t *inputs,
+                              const eng_physics_object_t *object, const nmo_engine_physics_push_t *inputs,
                               bool two_points, float magnitude)
 {
     const nmo_object_id_t target = object->desc.entity;
@@ -2255,22 +1894,14 @@ static void dispatch_impulse(nmo_engine_t *engine, const nmo_engine_physics_prov
     push_world_impulse(engine, provider, object->handle, self ? &inputs->position : NULL, at, push);
 }
 
-/*
- * Physics Impulse reads its pins before looking up the target body and
- * wakes it before sampling either referential's transform.
- */
-static int bb_physics_impulse(blk_t *b)
+bool nmo_engine_physics_apply_impulse(nmo_engine_block_t *b, nmo_object_id_t target,
+    const nmo_engine_physics_push_t *inputs, bool two_points, bool constant)
 {
     nmo_engine_t *engine = b->engine;
-    const nmo_object_id_t target = nmo_engine_block_target(b);
-    if (target == 0) return NMO_ENGINE_BR_OWNERERROR;
     eng_physics_t *physics = physics_of(engine);
-    const bool two_points = get_local_int(b, 0, 0) != 0;
-    const bool constant = get_local_int(b, 1, 0) != 0;
-    const physics_push_inputs_t inputs = read_push_inputs(b);
-    const float magnitude = constant ? inputs.magnitude * physics->physics_delta : inputs.magnitude;
+    const float magnitude = constant ? inputs->magnitude * physics->physics_delta : inputs->magnitude;
     int32_t index = profiled_physics_object(b, target);
-    if (index < 0 || physics->objects.data[index].desc.fixed) return NMO_ENGINE_BR_OK;
+    if (index < 0 || physics->objects.data[index].desc.fixed) return false;
 
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
     if (provider != NULL) {
@@ -2281,132 +1912,126 @@ static int bb_physics_impulse(blk_t *b)
             index = live_physics_object(engine, target);
         }
         if (impulse_world_active(engine) && index >= 0 && physics->objects.data[index].handle == handle) {
-            dispatch_impulse(engine, provider, &physics->objects.data[index], &inputs, two_points, magnitude);
+            dispatch_impulse(engine, provider, &physics->objects.data[index], inputs, two_points, magnitude);
         }
         physics->provider_callbacks--;
-        if (engine->shutdown_requested) return NMO_ENGINE_BR_OK;
+        if (engine->shutdown_requested) return false;
     }
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    return NMO_ENGINE_BR_OK;
+    return true;
 }
 
-static int cb_physics_impulse(blk_t *b, uint32_t message)
+bool nmo_engine_physics_prepare_binding(nmo_engine_block_t *block)
 {
-    if (eng_find_object(b->engine, nmo_engine_block_owner(b)) == NULL) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    if (message != NMO_ENGINE_MSG_SETTINGSEDITED) return NMO_ENGINE_BR_OK;
-
-    const eng_node_t *node = &b->engine->nodes.data[b->node];
-    const eng_param_t *direction = eng_node_param(b->engine, node->first_pin, node->pin_count, 2);
-    if (direction == NULL) return NMO_ENGINE_BR_GENERICERROR;
-    const char *name = nmo_engine_object_name(b->engine, direction->id);
-    const bool named_direction = name != NULL && strcmp(name, "Direction") == 0;
-    const bool two_points = get_local_int(b, 0, 0) != 0;
-    if (two_points != named_direction) return NMO_ENGINE_BR_OK;
-
-    static const char *const names[2][4] = {
-        {"Position", "Referential", "Direction", "Direction Ref"},
-        {"Position 1", "Referential 1", "Position 2", "Referential 2"},
-    };
-    return nmo_engine_block_rename_input_sources(b, 4, names[two_points])
-        ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
+    return block_constraint(block) != NULL;
 }
 
-/*
- * PhysicsCollDetection: Create listens to the target's collisions (once
- * it is physical) and stays active, Collision for each one heard; Stop
- * ends it.
- */
-static int bb_physics_coll_detection(blk_t *b)
+bool nmo_engine_physics_binding_active(nmo_engine_block_t *block)
 {
-    int32_t *slot = (int32_t *)nmo_engine_block_state(b, sizeof(int32_t));
-    if (slot == NULL) {
-        return NMO_ENGINE_BR_GENERICERROR;
-    }
-    if (IN_ACTIVE(b, 0)) {
-        if (*slot == 0) {
-            nmo_object_id_t target = nmo_engine_block_target(b);
-            if (target == 0) {
-                return NMO_ENGINE_BR_OWNERERROR;
-            }
-            (void)profiled_physics_object(b, target);
-            physics_call(b, CALL_COLL_DETECTION);
-        }
-        IN_OFF(b, 0);
-    } else if (IN_ACTIVE(b, 1)) {
-        clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-        IN_OFF(b, 1);
-        if (*slot != 0) release_collision_listener(b->engine, (size_t)*slot - 1u);
-        return NMO_ENGINE_BR_OK;
-    }
-    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    const int32_t *slot = nmo_engine_block_state(block, 0);
+    return slot != NULL && *slot != 0;
 }
 
-/*
- * PhysicsContinuousContact: Create counts the target's contacts by the
- * other objects' "Continuous Contact ID" (contact on N / contact off N)
- * and stays active; Stop ends it.
- */
-static int bb_physics_continuous_contact(blk_t *b)
+void nmo_engine_physics_cancel_request(nmo_engine_block_t *block)
 {
-    int32_t *slot = (int32_t *)nmo_engine_block_state(b, sizeof(int32_t));
-    if (slot == NULL) {
-        return NMO_ENGINE_BR_GENERICERROR;
-    }
-    if (IN_ACTIVE(b, 0)) {
-        if (*slot == 0) {
-            if (nmo_engine_block_target(b) == 0) {
-                return NMO_ENGINE_BR_OWNERERROR;
-            }
-            physics_call(b, CALL_CONTINUOUS_CONTACT);
-        }
-        IN_OFF(b, 0);
-    } else if (IN_ACTIVE(b, 1)) {
-        clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
-        if (*slot != 0) {
-            nmo_object_id_t target = nmo_engine_block_target(b);
-            if (target != 0) (void)profiled_physics_object(b, target);
-            release_contacts(b->engine, (size_t)*slot - 1u, true);
-        }
-        IN_OFF(b, 1);
-        return NMO_ENGINE_BR_OK;
-    }
-    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    clear_physics_calls(physics_of(block->engine), nmo_engine_block_id(block));
 }
 
-static const nmo_engine_block_desc_t eng_physics_blocks[] = {
-    {NMO_GUID_INIT(0x7522370e, 0x37ec15ec), "Physicalize", bb_physicalize, cb_physicalize, NULL},
-    {NMO_GUID_INIT(0x0c7e39bb, 0x16db20d5), "Physics Impulse", bb_physics_impulse,
-     cb_physics_impulse, NULL},
-    {NMO_GUID_INIT(0x38b851b5, 0x72ca74ac), "Physics WakeUp", bb_physics_wake_up, NULL, NULL},
-    {NMO_GUID_INIT(0x72af347c, 0x03da71e1), "Set Physics Globals", bb_set_physics_globals, NULL, NULL},
-    {NMO_GUID_INIT(0x41cd3653, 0x0de60c1d), "Set Physics Hinge", bb_physics_hinge,
-     cb_physics_constraint, NULL},
-    {NMO_GUID_INIT(0x2973360e, 0x23d31aa7), "Set Physics Slider", bb_physics_slider,
-     cb_physics_constraint, NULL},
-    {NMO_GUID_INIT(0x24a06a3a, 0x07100fce), "Set Physics Spring", bb_physics_spring,
-     cb_physics_constraint, NULL},
-    {NMO_GUID_INIT(0x5e624f0a, 0x35160450), "Set Physics Ball Joint", bb_physics_ball_joint,
-     cb_physics_ball_joint, NULL},
-    {NMO_GUID_INIT(0x56e20c57, 0x0b926068), "SetPhysicsForce", bb_physics_force, cb_physics_constraint,
-     NULL},
-    {NMO_GUID_INIT(0x7435488d, 0x201d1188), "PhysicsCollDetection", bb_physics_coll_detection,
-     cb_physics_coll_detection, NULL},
-    {NMO_GUID_INIT(0x199e4cf1, 0x545a78fe), "PhysicsContinuousContact", bb_physics_continuous_contact,
-     cb_physics_continuous_contact, NULL},
-    {NMO_GUID_INIT(0x53bf75aa, 0x770c7021), "DeleteCollisionSurfaces", bb_delete_collision_surfaces,
-     NULL, NULL},
-    {NMO_GUID_INIT(0x1c8e61d1, 0x32723c6f), "Get Profiler Values", bb_get_profiler_values, NULL, NULL},
-    {NMO_GUID_INIT(0x2c015f2b, 0x5b147512), "PhysicsBuoyancy", bb_physics_buoyancy, cb_physics_buoyancy, NULL},
-    {NMO_GUID_INIT(0x5714345e, 0x792262ae), "Physics Reset", bb_physics_reset, NULL, NULL},
-};
+void nmo_engine_physics_request(nmo_engine_block_t *block, nmo_engine_physics_request_t request)
+{
+    if (request != NMO_ENGINE_PHYSICS_REQUEST_BUOYANCY || !buoyancy_installed(block)) {
+        physics_call(block, request);
+    }
+}
+
+void nmo_engine_physics_request_constraint(nmo_engine_block_t *block, nmo_engine_physics_constraint_kind_t kind)
+{
+    physics_call(block, kind);
+}
+
+void nmo_engine_physics_stop_constraint(nmo_engine_block_t *block)
+{
+    int32_t *slot = nmo_engine_block_state(block, 0);
+    if (slot != NULL) clear_block_constraint(block, slot);
+}
+
+void nmo_engine_physics_stop_listener(nmo_engine_block_t *block)
+{
+    const int32_t *slot = nmo_engine_block_state(block, 0);
+    if (slot != NULL && *slot != 0) release_collision_listener(block->engine, (size_t)*slot - 1u);
+}
+
+void nmo_engine_physics_stop_contact(nmo_engine_block_t *block, bool pulse_off)
+{
+    const int32_t *slot = nmo_engine_block_state(block, 0);
+    if (slot == NULL || *slot == 0) return;
+    nmo_object_id_t target = nmo_engine_block_target(block);
+    if (target != 0) (void)profiled_physics_object(block, target);
+    release_contacts(block->engine, (size_t)*slot - 1u, pulse_off);
+}
+
+void nmo_engine_physics_stop_buoyancy(nmo_engine_block_t *block)
+{
+    set_buoyancy_installation(block, nmo_engine_block_state(block, 0), 0);
+}
+
+void nmo_engine_physics_profile_lookup(nmo_engine_block_t *block, nmo_object_id_t entity)
+{
+    (void)profiled_physics_object(block, entity);
+}
+
+bool nmo_engine_physics_retire_binding(nmo_engine_block_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_RESET && message != NMO_ENGINE_MSG_DETACH &&
+        message != NMO_ENGINE_MSG_DELETE) return false;
+    eng_physics_t *physics = physics_of(b->engine);
+    if (physics->resetting) return false;
+    /* A Context reset during simulation cleans up at the deferred PostReset. */
+    if (message == NMO_ENGINE_MSG_RESET && b->engine->resetting && physics_busy(physics)) return false;
+    clear_physics_calls(physics, nmo_engine_block_id(b));
+    return true;
+}
+
+void nmo_engine_physics_reset(nmo_engine_t *engine)
+{
+    reset_world(engine, ENG_PHYSICS_WORLD_RESET_REOPEN);
+}
+
+void nmo_engine_physics_set_globals(nmo_engine_t *engine, const nmo_vector_t *gravity, float factor)
+{
+    eng_physics_t *physics = physics_of(engine);
+    const nmo_engine_physics_provider_t *provider = provider_of(engine);
+    if (factor < 0.0f) factor = 0.0f;
+    physics->time_factor = factor * 0.001f;
+    set3(physics->gravity, *gravity);
+    if (provider != NULL && provider->set_gravity != NULL) {
+        provider->set_gravity(provider->user_data, physics->gravity);
+    }
+}
+
+void nmo_engine_physics_reset_profiler(nmo_engine_t *engine)
+{
+    reset_physics_profiler(physics_of(engine));
+}
+
+void nmo_engine_physics_publish_profiler(nmo_engine_block_t *b)
+{
+    const eng_physics_t *physics = physics_of(b->engine);
+    nmo_engine_block_set_output_value(b, 0, &physics->has_physics_calls,
+                                      sizeof(physics->has_physics_calls));
+    nmo_engine_block_set_output_value(b, 1, &physics->physicalize_calls,
+                                      sizeof(physics->physicalize_calls));
+    nmo_engine_block_set_output_value(b, 2, &physics->dephysicalize_calls,
+                                      sizeof(physics->dephysicalize_calls));
+    nmo_engine_block_set_output_value(b, 3, &physics->has_physics_time,
+                                      sizeof(physics->has_physics_time));
+    nmo_engine_block_set_output_value(b, 4, &physics->dephysicalize_time,
+                                      sizeof(physics->dephysicalize_time));
+}
 
 static void physics_manager_destroy(nmo_engine_t *engine, void *state)
 {
     (void)state;
-    eng_free_physics(engine);
+    physics_destroy(engine);
 }
 
 static void physics_manager_end(nmo_engine_t *engine, void *state)
@@ -2419,7 +2044,7 @@ static void physics_manager_end(nmo_engine_t *engine, void *state)
 static void physics_manager_post_process(nmo_engine_t *engine, void *state)
 {
     (void)state;
-    eng_physics_post_process(engine);
+    physics_step(engine);
 }
 
 static void physics_manager_post_reset(nmo_engine_t *engine, void *state)
@@ -2459,24 +2084,26 @@ static void physics_manager_sequence_to_be_deleted(nmo_engine_t *engine, void *s
         const eng_node_t *behavior = &engine->nodes.data[node];
         if (behavior->block == NULL) continue;
         nmo_engine_block_callback_fn callback = behavior->block->desc.callback;
-        if (callback == cb_physics_constraint || callback == cb_physics_ball_joint ||
-            callback == cb_physics_coll_detection || callback == cb_physics_continuous_contact ||
-            callback == cb_physics_buoyancy) {
+        const nmo_engine_physics_block_callbacks_t *callbacks = &physics->callbacks;
+        if (callback != NULL && (callback == callbacks->constraint || callback == callbacks->ball_joint ||
+            callback == callbacks->collision || callback == callbacks->contact || callback == callbacks->buoyancy)) {
             eng_block_callback(engine, node, NMO_ENGINE_MSG_RESET);
         }
     }
 }
 
-nmo_status_t nmo_bb_physics_register(nmo_engine_t *engine)
+nmo_status_t nmo_engine_physics_add_manager(nmo_engine_t *engine,
+    const nmo_engine_physics_block_callbacks_t *callbacks)
 {
-    if (engine == NULL) {
+    if (engine == NULL || callbacks == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     bool added = physics_of(engine) != NULL;
     nmo_status_t status = eng_add_manager(engine, &physics_manager, NULL);
     if (status == NMO_OK && !added) {
-        eng_physics_init(engine);
+        physics_init(engine);
+        physics_of(engine)->callbacks = *callbacks;
     }
-    return status == NMO_OK ? ENG_REGISTER_BLOCKS(engine, eng_physics_blocks) : status;
+    return status;
 }

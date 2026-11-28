@@ -1,7 +1,12 @@
+/** @file nmo_engine_checkpoint_provider.h Native provider callbacks for same-world checkpoint images. */
+
 #ifndef NMO_ENGINE_CHECKPOINT_PROVIDER_H
 #define NMO_ENGINE_CHECKPOINT_PROVIDER_H
 
 #include "engine/nmo_engine.h"
+
+#define NMO_ENGINE_CHECKPOINT_PROVIDER_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_ENGINE_CHECKPOINT_PROVIDER_API_TIER NMO_API_TIER_ADVANCED_C
 
 #ifdef NMO_HAS_CHECKPOINTS
 /** @brief Provider side of the same-world checkpoint transaction.

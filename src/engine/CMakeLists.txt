@@ -98,6 +98,7 @@ set(NMO_ENGINE_SOURCES
     core/param.c
     core/param_text.c
     core/parameter_sources.c
+    core/physics/runtime.c
     core/portal.c
     core/portal_visibility.c
     core/place_fit.c

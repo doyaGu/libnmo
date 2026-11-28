@@ -60,7 +60,9 @@ if(NMO_ENABLE_CHECKPOINTS)
     target_sources(nmo_physics_ivp PRIVATE checkpoint.c geometry_cache.c ../platform/threads.c)
 endif()
 target_compile_options(nmo_physics_ivp PRIVATE ${_nmo_ivp_options})
-target_link_libraries(nmo_physics_ivp PUBLIC nmo_bb_physics PRIVATE ivp)
+# The adapter uses Engine directly. Keep the pack on the consumer link
+# interface for callers that register the physics blocks through this target.
+target_link_libraries(nmo_physics_ivp PUBLIC nmo_engine PRIVATE ivp INTERFACE nmo_bb_physics)
 target_compile_definitions(nmo_physics_ivp PUBLIC NMO_HAS_PHYSICS_IVP=1)
 if(NMO_IVP_HAS_PHANTOM_ROLLBACK)
     target_compile_definitions(nmo_physics_ivp PRIVATE NMO_IVP_HAS_PHANTOM_ROLLBACK=1)

@@ -2,7 +2,7 @@
 #define NMO_PHYSICS_IVP_INTERNAL_H
 
 #include "engine/nmo_physics_ivp.h"
-#include "bb/nmo_bb_physics.h"
+#include "engine/nmo_engine_physics.h"
 
 #ifdef NMO_HAS_CHECKPOINTS
 #include <ivp/base/ivp_memory_region.h>

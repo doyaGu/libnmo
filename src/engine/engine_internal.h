@@ -16,7 +16,6 @@
 #include "engine_attributes.h"
 #include "engine_base.h"
 #include "engine_character.h"
-#include "engine_checkpoint_provider.h"
 #include "engine_curve.h"
 #include "engine_floor.h"
 #include "engine_grid.h"
@@ -36,6 +35,7 @@
 #include "engine_transform.h"
 
 #include "core/nmo_memory_region.h"
+#include "engine/nmo_engine_checkpoint_provider.h"
 #include "../core/allocator_util.h"
 
 struct nmo_engine {

@@ -3,7 +3,7 @@
 #include "geometry_cache.h"
 
 #include "../core/region_patch.h"
-#include "../engine/engine_checkpoint_provider.h"
+#include "engine/nmo_engine_checkpoint_provider.h"
 #include "../platform/platform.h"
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +31,7 @@ struct nmo_ivp_image {
     ivp_shape_t *shapes[];
 };
 
-/* The BB provider allocator accepts unsized frees. Keep IVP's exact allocation
+/* The physics provider allocator accepts unsized frees. Keep IVP's exact allocation
  * size in its own image; adding a full header preserves native alignment. */
 typedef union ivp_adapter_header {
     size_t size;

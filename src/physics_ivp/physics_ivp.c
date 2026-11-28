@@ -23,7 +23,6 @@
 #include "checkpoint.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "geometry_cache.h"
-#include "../bb/physics_checkpoint_sdk.h"
 #include "../platform/platform.h"
 #endif
 #include "../core/rotation.h"

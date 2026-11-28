@@ -1,14 +1,10 @@
-/**
- * @file physics_rt.h
- * @brief The physics manager (CKIpionManager) the physics blocks keep; the
- *        host's provider simulates.
- */
+/** @file runtime.h Private state of the Engine physics manager. */
 
-#ifndef NMO_BB_PHYSICS_RT_H
-#define NMO_BB_PHYSICS_RT_H
+#ifndef NMO_ENGINE_PHYSICS_RUNTIME_H
+#define NMO_ENGINE_PHYSICS_RUNTIME_H
 
-#include "../bb_sdk.h"
-#include "bb/nmo_bb_physics.h"
+#include "../../engine_internal.h"
+#include "engine/nmo_engine_physics_blocks.h"
 
 /* A physical object (Physicalize): its parameters and the provider's handle */
 typedef struct eng_physics_object {
@@ -127,6 +123,7 @@ typedef struct eng_physics {
     int32_t dephysicalize_calls;
     float has_physics_time;
     float dephysicalize_time;
+    nmo_engine_physics_block_callbacks_t callbacks;
 } eng_physics_t;
 
-#endif /* NMO_BB_PHYSICS_RT_H */
+#endif /* NMO_ENGINE_PHYSICS_RUNTIME_H */
