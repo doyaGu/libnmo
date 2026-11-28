@@ -25,22 +25,21 @@ typedef struct nmo_color {
     float a;
 } nmo_color_t;
 
-/**
- * @brief Convert packed ARGB (0xAARRGGBB) into a float color.
- */
+/** Convert packed ARGB (0xAARRGGBB) into a float color. */
 NMO_API void nmo_color_from_argb32(uint32_t argb, nmo_color_t *out_color);
 
-/**
- * @brief Convert float color into packed ARGB (0xAARRGGBB).
- *
- * Values are clamped to [0, 1] and rounded to nearest byte.
- */
+/** Clamp and round each channel to the nearest byte, then pack ARGB. */
 NMO_API uint32_t nmo_color_to_argb32(const nmo_color_t *color);
 
-/**
- * @brief Convert float color into packed ARGB (0xFFRRGGBB), forcing alpha to 0xFF.
- */
+/** Clamp and round the RGB channels, with alpha set to 0xFF. */
 NMO_API uint32_t nmo_color_to_argb32_opaque(const nmo_color_t *color);
+
+/** Truncate scaled channels as in Virtools' VxColor overload. Integer overflow gives zero. */
+NMO_API uint32_t nmo_color_to_argb32_truncated(const nmo_color_t *color);
+/** Virtools' scalar overload. Round fixed-point channels before masking. */
+NMO_API uint32_t nmo_color_to_argb32_fixed(const nmo_color_t *color);
+/** Clamp and truncate the RGB channels, with alpha set to 0xFF. */
+NMO_API uint32_t nmo_color_to_argb32_opaque_truncated(const nmo_color_t *color);
 
 #ifdef __cplusplus
 }
