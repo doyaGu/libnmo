@@ -40,6 +40,7 @@ set(NMO_ENGINE_SOURCES
     core/floor.c
     core/floor_shadow.c
     core/grid/layers.c
+    core/grid/path.c
     core/grid/slide.c
     core/grid/storage.c
     core/kinematic.c

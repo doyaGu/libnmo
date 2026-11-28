@@ -1,29 +1,14 @@
 /**
- * @file grid_path.c
- * @brief Ports of the Grids path finding blocks and the grid path manager
- *        they share (GridPathManager of Grids.dll).
+ * @file path.c Route graph, path searches and character followers.
  *
- * Ballance ships no Grids.dll, so the reference is the Ballanced source of
- * the DLL. Grid Path Init builds the graph: the linkers (the squares of the
- * layers whose type's parameter is the linker graph enum: teleporters 1-3
- * and doors 4) and, for each layer to search on, the cost between the
- * linkers of a grid. Grid Path Solver registers a problem that the manager
- * solves before the behaviors of each frame: A* over the squares of a grid
- * (the obstacle layer's values over the threshold are walls, the others slow
- * the way by their value), and over the linkers between grids. Character
- * Grid Path Follow then steers a character along a found path with the
- * Joy_Up, Joy_Left and Joy_Right messages, keeping it off the walls and the
- * other followers.
- *
- * What it asks the machine for comes from a fixed machine that is never out
- * of time: a search ends in the frame that starts it (Ms/Frame is not a
- * limit), and the follower's timers count the engine's time. An object
- * destroyed ends the problems it is in at the next frame (the DLL's
- * SequenceToBeDeleted). The curve path is not coloured.
+ * The manager searches before behavior execution. It uses A* across grid
+ * cells and between linkers such as doors and teleporters. A search runs to
+ * completion in that manager pass and follower timers use engine time.
  */
 
-#include "virtools.h"
-#include "../../core/allocator_util.h"
+#include "../../engine_internal.h"
+#include "../../../core/allocator_util.h"
+#include "engine/nmo_engine_grid_path.h"
 
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -147,7 +132,7 @@ typedef int (*state_fn)(gp_t *, path_problem_t *, int32_t);
 
 struct path_problem {
     gp_t *gp;
-    int32_t state; /* 1 searching, 2 found, 3 not found */
+    nmo_engine_grid_path_status_t state;
     state_fn function;
     nmo_object_id_t target;
     eng_vector_t target_pos, goal_pos;
@@ -195,7 +180,7 @@ struct follow_problem {
     float radius_collision, radius_avoid;
     float enter_tele_time, travel_tele_time, exit_tele_time;
     int32_t node; /* the behavior's */
-    bool manage_teleporter;
+    nmo_engine_grid_follow_ports_t ports;
     follow_state_t state;
     follow_fn function, align, move;
     bool invisible, linker_obs;
@@ -1085,7 +1070,7 @@ static path_problem_t *problem_new(gp_t *gp, int32_t context)
     problem->path.storage = gp->storage;
     problem->open_grid.storage = gp->storage;
     problem->open_linkers.storage = gp->storage;
-    problem->state = 1;
+    problem->state = NMO_ENGINE_GRID_PATH_SEARCHING;
     problem->obstacle_layer = -1;
     problem->hyp_start_to_end_cost = FLT_MAX;
     problem->follow_path_id = -1;
@@ -1202,25 +1187,14 @@ static path_problem_t *problem_of(gp_t *gp, nmo_object_id_t target)
 }
 
 /* GetTargetStatus: 0 none, 1 searching, 2 found, 3 not found */
-static int32_t target_status(gp_t *gp, nmo_object_id_t target)
+static nmo_engine_grid_path_status_t target_status(gp_t *gp, nmo_object_id_t target)
 {
     path_problem_t *problem = problem_of(gp, target);
-    return problem != NULL ? problem->state : 0;
+    return problem != NULL ? problem->state : NMO_ENGINE_GRID_PATH_NONE;
 }
 
-typedef struct problem_settings {
-    eng_vector_t target_pos, goal_pos;
-    nmo_object_id_t goal_ref;
-    int32_t obstacle_layer, obstacle_threshold;
-    float slowing_factor;
-    bool linker, linker_obs;
-    float heuristic_coef;
-    int32_t heuristic;
-    bool diagonal, optimize;
-} problem_settings_t;
-
 /* RegisterPathProblem, with PathProblem::Set */
-static bool register_problem(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t target, const problem_settings_t *s)
+static bool register_problem(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t target, const nmo_engine_grid_path_request_t *s)
 {
     if (!gp->graph_done && !construct_graph(gp, engine, NULL, 0)) {
         return false;
@@ -1237,22 +1211,22 @@ static bool register_problem(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t tar
     path_problem_t *p = gp->problems.data[context];
     p->target = target;
     int32_t target_entity = entity_of(engine, target);
-    p->target_pos = s->target_pos;
+    p->target_pos = s->start;
     if (target_entity >= 0) {
-        eng_entity_transform(engine, target_entity, &p->target_pos, &s->target_pos, -1);
+        eng_entity_transform(engine, target_entity, &p->target_pos, &s->start, -1);
     }
-    int32_t goal_entity = s->goal_ref != 0 ? entity_of(engine, s->goal_ref) : -1;
-    p->goal_pos = s->goal_pos;
+    int32_t goal_entity = s->goal_reference != 0 ? entity_of(engine, s->goal_reference) : -1;
+    p->goal_pos = s->goal;
     if (goal_entity >= 0) {
-        eng_entity_transform(engine, goal_entity, &p->goal_pos, &s->goal_pos, -1);
+        eng_entity_transform(engine, goal_entity, &p->goal_pos, &s->goal, -1);
     }
     p->obstacle_layer = s->obstacle_layer;
     p->obstacle_threshold = s->obstacle_threshold > 255 ? 255 : s->obstacle_threshold < 0 ? 0 : s->obstacle_threshold;
     p->slowing_factor = fabsf(s->slowing_factor);
     p->slowing_div_threshold = p->slowing_factor / (float)(p->obstacle_threshold + 1);
-    p->linker = s->linker;
-    p->linker_obs = s->linker_obs;
-    p->heuristic_coef = s->heuristic_coef < 0.0f ? 0.0f : s->heuristic_coef;
+    p->linker = s->use_linkers;
+    p->linker_obs = s->avoid_linker_obstacles;
+    p->heuristic_coef = s->heuristic_weight < 0.0f ? 0.0f : s->heuristic_weight;
     p->heuristic = s->heuristic;
     p->diagonal = s->diagonal;
     p->optimize = s->optimize;
@@ -1264,7 +1238,7 @@ static bool register_problem(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t tar
 /* PathProblem::Reset */
 static void problem_reset(path_problem_t *p)
 {
-    p->state = 1;
+    p->state = NMO_ENGINE_GRID_PATH_SEARCHING;
     p->grid_start = 0;
     p->grid_end = 0;
     p->open_grid.items.count = 0;
@@ -2239,7 +2213,7 @@ static int st_path_found(gp_t *gp, path_problem_t *p, int32_t context)
     if (p->optimize) {
         optimize_path(gp, p);
     }
-    p->state = 2;
+    p->state = NMO_ENGINE_GRID_PATH_FOUND;
     p->function = st_finish;
     return 2;
 }
@@ -2248,7 +2222,7 @@ static int st_path_not_found(gp_t *gp, path_problem_t *p, int32_t context)
 {
     (void)gp;
     (void)context;
-    p->state = 3;
+    p->state = NMO_ENGINE_GRID_PATH_NOT_FOUND;
     p->function = st_finish;
     return 0;
 }
@@ -2274,7 +2248,7 @@ static void manage_path_finding(gp_t *gp)
             --left;
             do {
                 p->function(gp, p, i);
-            } while (p->state == 1 && p->function != st_finish);
+            } while (p->state == NMO_ENGINE_GRID_PATH_SEARCHING && p->function != st_finish);
         }
     }
 }
@@ -2396,7 +2370,7 @@ static void send_joy(nmo_engine_t *engine, follow_problem_t *f, int which)
 static void follow_output(nmo_engine_t *engine, follow_problem_t *f, int pos)
 {
     nmo_engine_block_t handle = {engine, f->node};
-    if (pos < nmo_engine_block_output_count(&handle)) {
+    if (pos >= 0 && pos < nmo_engine_block_output_count(&handle)) {
         nmo_engine_block_activate_output(&handle, pos, true);
     }
 }
@@ -2404,7 +2378,9 @@ static void follow_output(nmo_engine_t *engine, follow_problem_t *f, int pos)
 static void follow_output_object(nmo_engine_t *engine, follow_problem_t *f, int pos, nmo_object_id_t object)
 {
     nmo_engine_block_t handle = {engine, f->node};
-    nmo_engine_block_set_output_value(&handle, pos, &object, sizeof(object));
+    if (pos >= 0) {
+        nmo_engine_block_set_output_value(&handle, pos, &object, sizeof(object));
+    }
 }
 
 static float follow_time(nmo_engine_t *engine, double since)
@@ -2519,9 +2495,7 @@ static void fs_enter_tele(gp_t *gp, follow_problem_t *f)
     eng_show(engine, f->target, 2); /* CKHIERARCHICALHIDE */
     f->invisible = true;
     f->time_tele = engine->time;
-    if (f->manage_teleporter) {
-        follow_output(engine, f, 5);
-    }
+    follow_output(engine, f, f->ports.traveling_teleporter);
     f->next_sub->linker_start->occupy = true;
 }
 
@@ -2542,9 +2516,7 @@ static void fs_travel_tele(gp_t *gp, follow_problem_t *f)
     eng_show(engine, f->target, 1);
     f->invisible = false;
     f->time_tele = engine->time;
-    if (f->manage_teleporter) {
-        follow_output(engine, f, 6);
-    }
+    follow_output(engine, f, f->ports.exiting_teleporter);
 }
 
 static void fs_exit_tele(gp_t *gp, follow_problem_t *f)
@@ -2601,9 +2573,7 @@ static void fs_compute_dir(gp_t *gp, follow_problem_t *f)
                 f->time_tele = engine->time;
                 f->state = FS_ENTERTELE;
                 f->function = fs_enter_tele;
-                if (f->manage_teleporter) {
-                    follow_output(engine, f, 4);
-                }
+                follow_output(engine, f, f->ports.entering_teleporter);
                 fs_enter_tele(gp, f);
                 return;
             }
@@ -2871,14 +2841,14 @@ static void correct_direction(gp_t *gp, follow_problem_t *f, int32_t obstacle_at
     }
     if (fp_collision != NULL) {
         reject_by(engine, f, fp_collision->position, fp_collision->radius_collision);
-        follow_output(engine, f, 2);
-        follow_output_object(engine, f, 0, fp_collision->target);
+        follow_output(engine, f, f->ports.collision);
+        follow_output_object(engine, f, f->ports.collision_entity, fp_collision->target);
     } else if (ent_collision != 0) {
         eng_vector_t pos = world_position(engine, ent_collision);
         pos.y = 0.0f;
         reject_by(engine, f, pos, ent_radius);
-        follow_output(engine, f, 2);
-        follow_output_object(engine, f, 0, ent_collision);
+        follow_output(engine, f, f->ports.collision);
+        follow_output_object(engine, f, f->ports.collision_entity, ent_collision);
     }
     if (fp_avoid != NULL) {
         int32_t pos, dir, speed;
@@ -2888,8 +2858,8 @@ static void correct_direction(gp_t *gp, follow_problem_t *f, int32_t obstacle_at
             f->test_turn_angle_count = 10;
             f->move = fs_turn_and_up2;
         }
-        follow_output(engine, f, 3);
-        follow_output_object(engine, f, 1, fp_avoid->target);
+        follow_output(engine, f, f->ports.avoidance);
+        follow_output_object(engine, f, f->ports.avoidance_entity, fp_avoid->target);
     } else if (ent_avoid != 0) {
         eng_vector_t pos = world_position(engine, ent_avoid);
         pos.y = 0.0f;
@@ -2899,8 +2869,8 @@ static void correct_direction(gp_t *gp, follow_problem_t *f, int32_t obstacle_at
             f->test_turn_angle_count = 100;
             f->move = fs_turn_and_up2;
         }
-        follow_output(engine, f, 3);
-        follow_output_object(engine, f, 1, ent_avoid);
+        follow_output(engine, f, f->ports.avoidance);
+        follow_output_object(engine, f, f->ports.avoidance_entity, ent_avoid);
     }
     reject_by_obstacle(gp, f);
     detect_blocked(engine, f);
@@ -2991,39 +2961,28 @@ static void fs_turn_and_up2(gp_t *gp, follow_problem_t *f)
     send_joy(engine, f, 0);
 }
 
-typedef struct follow_settings {
-    nmo_object_id_t target;
-    int32_t node;
-    int32_t path_id;
-    int32_t direction;
-    float min_distance_factor, limit_angle, fuzzyness;
-    bool pingpong;
-    float max_blocked_time, distance_blocked;
-    float enter_tele, travel_tele, exit_tele;
-} follow_settings_t;
-
 /* FollowProblem::Set */
-static void follow_set(nmo_engine_t *engine, follow_problem_t *f, const follow_settings_t *s, gp_path_t *path,
-                       int32_t attribute)
+static void follow_set(nmo_engine_t *engine, follow_problem_t *f, int32_t node,
+    nmo_object_id_t target, int32_t path_id, const nmo_engine_grid_follow_settings_t *s,
+    const nmo_engine_grid_follow_ports_t *ports, gp_path_t *path, int32_t attribute)
 {
-    nmo_engine_block_t handle = {engine, s->node};
-    f->manage_teleporter = nmo_engine_block_output_count(&handle) == 7;
-    f->node = s->node;
-    f->target = s->target;
+    f->node = node;
+    f->ports = *ports;
+    f->target = target;
     path_copy_and_erase(&f->path, path);
-    f->path_id = s->path_id;
+    f->path_id = path_id;
     f->min_distance_factor = s->min_distance_factor > 1.0f   ? 1.0f
                              : s->min_distance_factor < 0.0f ? 0.0001f
                                                              : s->min_distance_factor;
     f->limit_angle_cos = fabsf(cosf(s->limit_angle));
-    f->fuzzyness = fabsf(s->fuzzyness);
+    f->fuzzyness = fabsf(s->fuzziness);
     if (f->fuzzyness > 1.0f) {
         f->fuzzyness = 1.0f;
     }
     f->fuzzyness2 = 0.5f * f->fuzzyness;
     f->fuzzyness /= RAND_MAX_MSVC;
     f->pingpong = s->pingpong;
-    f->max_blocked_time = s->max_blocked_time >= 0.0f ? s->max_blocked_time : 0.0f;
+    f->max_blocked_time = s->max_blocked_ms >= 0.0f ? s->max_blocked_ms : 0.0f;
     f->distance_blocked = fabsf(s->distance_blocked);
     int32_t filter = 0, radius = 0, avoid = 0;
     if (attribute >= 0 && eng_attribute_find(engine, f->target, attribute) != NULL) {
@@ -3038,9 +2997,9 @@ static void follow_set(nmo_engine_t *engine, follow_problem_t *f, const follow_s
         f->radius_collision = 1.0f;
         f->radius_avoid = 1.0f;
     }
-    f->enter_tele_time = s->enter_tele >= 0.0f ? s->enter_tele : 0.0f;
-    f->travel_tele_time = s->travel_tele != 0.0f ? s->travel_tele : 0.0f;
-    f->exit_tele_time = s->exit_tele != 0.0f ? s->exit_tele : 0.0f;
+    f->enter_tele_time = s->teleporter_enter_ms >= 0.0f ? s->teleporter_enter_ms : 0.0f;
+    f->travel_tele_time = s->teleporter_travel_ms != 0.0f ? s->teleporter_travel_ms : 0.0f;
+    f->exit_tele_time = s->teleporter_exit_ms != 0.0f ? s->teleporter_exit_ms : 0.0f;
     f->state = FS_ON;
     f->function = fs_compute_dir;
     f->test_turn_angle_count = 0;
@@ -3071,10 +3030,11 @@ static follow_problem_t *follow_of(gp_t *gp, int32_t path_id)
 }
 
 /* RegisterFollowProblem: the path kept under its ID, followed */
-static bool register_follow(gp_t *gp, nmo_engine_t *engine, const follow_settings_t *s, int32_t attribute)
+static bool register_follow(gp_t *gp, nmo_engine_t *engine, int32_t node, nmo_object_id_t target, int32_t path_id,
+    const nmo_engine_grid_follow_settings_t *s, const nmo_engine_grid_follow_ports_t *ports, int32_t attribute)
 {
     size_t at = 0;
-    while (at < gp->paths.count && gp->paths.data[at].id != s->path_id) {
+    while (at < gp->paths.count && gp->paths.data[at].id != path_id) {
         at++;
     }
     if (at == gp->paths.count) {
@@ -3084,7 +3044,7 @@ static bool register_follow(gp_t *gp, nmo_engine_t *engine, const follow_setting
     bool has_route = path->subs.count != 0;
     int32_t context = 0;
     if (has_route) {
-        if (index_of(gp->follow_contexts.data, gp->follow_contexts.count, s->path_id) != NULL ||
+        if (index_of(gp->follow_contexts.data, gp->follow_contexts.count, path_id) != NULL ||
             !ENG_RUNTIME_RESERVE(engine, gp->follow_contexts, gp->follow_contexts.count + 1u)) return false;
         if (gp->free_follows.count > 0) {
             context = queue_pop_front(gp->free_follows.data, &gp->free_follows.count);
@@ -3107,10 +3067,10 @@ static bool register_follow(gp_t *gp, nmo_engine_t *engine, const follow_setting
     }
     ++gp->num_follow;
     follow_problem_t *f = gp->follows.data[context];
-    follow_set(engine, f, s, path, attribute);
+    follow_set(engine, f, node, target, path_id, s, ports, path, attribute);
     path_free(path);
     first_orient(engine, f, 0);
-    gp->follow_contexts.data[gp->follow_contexts.count++] = (id_index_t){s->path_id, context};
+    gp->follow_contexts.data[gp->follow_contexts.count++] = (id_index_t){path_id, context};
     return true;
 }
 
@@ -3185,7 +3145,7 @@ static void forget_destroyed(gp_t *gp, nmo_engine_t *engine)
 }
 
 /* ============================================================================
- * The manager hooks and the blocks
+ * Manager lifecycle and operations
  * ============================================================================ */
 
 static void gp_pre_process(nmo_engine_t *engine, void *state)
@@ -3226,7 +3186,7 @@ static const eng_manager_desc_t grid_path_manager = {
 
 static gp_t *gp_of(nmo_engine_t *engine)
 {
-    gp_t *gp = (gp_t *)eng_manager_state(engine, &grid_path_manager);
+    gp_t *gp = engine != NULL ? eng_manager_state(engine, &grid_path_manager) : NULL;
     if (gp != NULL) {
         gp->allocator = engine->runtime_allocator;
         gp->storage = engine->region_storage;
@@ -3235,225 +3195,139 @@ static gp_t *gp_of(nmo_engine_t *engine)
     return gp;
 }
 
-/* Grid Path Init: the graph for the Layer inputs (Out), or Error when there is no grid */
-static int bb_grid_path_init(blk_t *b)
+nmo_status_t nmo_engine_grid_path_register(nmo_engine_t *engine)
 {
-    gp_t *gp = gp_of(b->engine);
-    IN_OFF(b, 0);
-    int count = nmo_engine_block_input_parameter_count(b);
-    int32_t *layers = (int32_t *)malloc((size_t)(count > 0 ? count : 1) * sizeof(int32_t));
-    if (gp == NULL || layers == NULL) {
-        free(layers);
-        return NMO_ENGINE_BR_GENERICERROR;
-    }
-    for (int i = 0; i < count; i++) {
-        layers[i] = get_in_int(b, i, 0);
-    }
-    OUT_ON(b, construct_graph(gp, b->engine, layers, count) ? 0 : 1);
-    free(layers);
-    return NMO_ENGINE_BR_OK;
+    return engine != NULL ? eng_add_manager(engine, &grid_path_manager, NULL) : NMO_ERR_INVALID_ARGUMENT;
 }
 
-#define SOLVER_PATH_TYPE 0
-#define SOLVER_OPTIMIZE 1
-
-/*
- * Grid Path Solver: On registers the target's problem (from Position In
- * Owner Ref to the Goal Position in its ref), which the manager solves
- * before the next frame's behaviors; then Found, with the path (an ID for
- * Character Grid Path Follow, a data array of positions, or a curve) and its
- * length, or Not Found. Reset gives the problem up.
- */
-static int bb_grid_path_solver(blk_t *b)
+bool nmo_engine_grid_path_available(nmo_engine_t *engine)
 {
-    nmo_engine_t *engine = b->engine;
+    return gp_of(engine) != NULL;
+}
+
+bool nmo_engine_grid_path_build(nmo_engine_t *engine, const int32_t *layers, int32_t count)
+{
     gp_t *gp = gp_of(engine);
-    nmo_object_id_t target = nmo_engine_block_target(b);
-    if (target == 0 || gp == NULL) {
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        if (target_status(gp, target) == 0) {
-            problem_settings_t s;
-            memset(&s, 0, sizeof(s));
-            s.target_pos = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f);
-            if (nmo_engine_block_version(b) == 0x00020000u) {
-                s.goal_ref = nmo_engine_block_get_input_object(b, 2);
-                s.goal_pos = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f);
-            } else {
-                s.goal_ref = nmo_engine_block_get_input_object(b, 1);
-                s.goal_pos = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
-            }
-            s.heuristic = get_in_int(b, 3, 1);
-            s.diagonal = get_in_int(b, 5, 0) != 0;
-            s.obstacle_layer = get_in_int(b, 6, 0);
-            s.obstacle_threshold = get_in_int(b, 7, 0);
-            s.slowing_factor = get_in_float(b, 8, 1.0f);
-            s.linker = get_in_int(b, 9, 1) != 0;
-            s.linker_obs = get_in_int(b, 10, 0) != 0;
-            s.heuristic_coef = get_in_float(b, 4, 2.0f);
-            s.optimize = get_local_int(b, SOLVER_OPTIMIZE, 1) != 0;
-            if (s.obstacle_layer == 0 || !register_problem(gp, engine, target, &s)) {
-                OUT_ON(b, 1);
-                return NMO_ENGINE_BR_OWNERERROR;
-            }
-        }
-        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
-    }
-    if (IN_ACTIVE(b, 1)) {
-        IN_OFF(b, 1);
-        OUT_ON(b, 1);
+    return gp != NULL && count >= 0 && (count == 0 || layers != NULL) &&
+           construct_graph(gp, engine, layers, count);
+}
+
+bool nmo_engine_grid_path_start(nmo_engine_t *engine, nmo_object_id_t target,
+                                const nmo_engine_grid_path_request_t *request)
+{
+    gp_t *gp = gp_of(engine);
+    return gp != NULL && target != 0 && request != NULL && request->obstacle_layer != 0 &&
+           target_status(gp, target) == NMO_ENGINE_GRID_PATH_NONE &&
+           register_problem(gp, engine, target, request);
+}
+
+nmo_engine_grid_path_status_t nmo_engine_grid_path_status(nmo_engine_t *engine, nmo_object_id_t target)
+{
+    gp_t *gp = gp_of(engine);
+    return gp != NULL ? target_status(gp, target) : NMO_ENGINE_GRID_PATH_NONE;
+}
+
+void nmo_engine_grid_path_cancel(nmo_engine_t *engine, nmo_object_id_t target)
+{
+    gp_t *gp = gp_of(engine);
+    if (gp != NULL) {
         unregister_problem(gp, target, false);
-        return NMO_ENGINE_BR_OK;
     }
-    int32_t state = target_status(gp, target);
-    if (state == 0) {
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OK;
+}
+
+bool nmo_engine_grid_path_take(nmo_engine_t *engine, nmo_object_id_t target, nmo_engine_grid_path_form_t form,
+                               uint32_t *value, float *cost)
+{
+    gp_t *gp = gp_of(engine);
+    path_problem_t *problem = gp != NULL ? problem_of(gp, target) : NULL;
+    if (problem == NULL || problem->state != NMO_ENGINE_GRID_PATH_FOUND || value == NULL || cost == NULL) {
+        return false;
     }
-    if (state == 2) {
-        path_problem_t *p = problem_of(gp, target);
-        int32_t type = get_local_int(b, SOLVER_PATH_TYPE, 1);
-        float cost = 0.0f;
-        if (type == 1) {
-            p->follow_path_id = gp->follow_path_id;
-            int32_t id = gp->follow_path_id++;
-            cost = p->path.cost;
-            unregister_problem(gp, target, true);
-            set_out(b, 0, &id, sizeof(id));
-        } else if (type == 2) {
-            nmo_object_id_t array = 0;
-            nmo_engine_block_get_output_value(b, 0, &array, sizeof(array));
-            if (array == 0 || eng_find_array(engine, array) == NULL) {
-                array = eng_create_object(engine, NMO_CID_DATAARRAY, "PathArray");
-                if (array != 0) {
-                    nmo_engine_array_insert_column(engine, array, -1, CKARRAYTYPE_PARAMETER, CKPGUID_VECTOR);
-                    nmo_engine_array_set_column_name(engine, array, 0, "path node");
-                    eng_add_to_level_scene(engine, array);
-                }
-            }
+    switch (form) {
+    case NMO_ENGINE_GRID_PATH_FOLLOW_ID:
+        problem->follow_path_id = gp->follow_path_id;
+        *value = (uint32_t)gp->follow_path_id++;
+        break;
+    case NMO_ENGINE_GRID_PATH_ARRAY: {
+        nmo_object_id_t array = *value;
+        if (array == 0 || eng_find_array(engine, array) == NULL) {
+            array = eng_create_object(engine, NMO_CID_DATAARRAY, "PathArray");
             if (array != 0) {
-                path_to_array(engine, &p->path, array);
+                nmo_engine_array_insert_column(engine, array, -1, CKARRAYTYPE_PARAMETER, CKPGUID_VECTOR);
+                nmo_engine_array_set_column_name(engine, array, 0, "path node");
+                eng_add_to_level_scene(engine, array);
             }
-            cost = p->path.cost;
-            unregister_problem(gp, target, false);
-            set_out(b, 0, &array, sizeof(array));
-        } else if (type == 3) {
-            nmo_object_id_t curve = 0;
-            nmo_engine_block_get_output_value(b, 0, &curve, sizeof(curve));
-            if (curve == 0 || eng_find_object(engine, curve) == NULL) {
-                curve = eng_create_object(engine, NMO_CID_CURVE, "Result Path");
-                if (curve != 0) {
-                    eng_add_to_level_scene(engine, curve);
-                }
-            }
+        }
+        if (array != 0) {
+            path_to_array(engine, &problem->path, array);
+        }
+        *value = array;
+        break;
+    }
+    case NMO_ENGINE_GRID_PATH_CURVE: {
+        nmo_object_id_t curve = *value;
+        if (curve == 0 || eng_find_object(engine, curve) == NULL) {
+            curve = eng_create_object(engine, NMO_CID_CURVE, "Result Path");
             if (curve != 0) {
-                path_to_curve(engine, &p->path, curve);
+                eng_add_to_level_scene(engine, curve);
             }
-            cost = p->path.cost;
-            unregister_problem(gp, target, false);
-            set_out(b, 0, &curve, sizeof(curve));
         }
-        cost -= 1.0f;
-        set_out(b, 1, &cost, sizeof(cost));
-        OUT_ON(b, 0);
-        return NMO_ENGINE_BR_OK;
+        if (curve != 0) {
+            path_to_curve(engine, &problem->path, curve);
+        }
+        *value = curve;
+        break;
     }
-    if (state == 3) {
-        unregister_problem(gp, target, false);
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OK;
+    default:
+        return false;
     }
-    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    *cost = problem->path.cost - 1.0f;
+    unregister_problem(gp, target, form == NMO_ENGINE_GRID_PATH_FOLLOW_ID);
+    return true;
 }
 
-#define FOLLOW_MANAGE_TELEPORTERS 0
-
-/*
- * Character Grid Path Follow: On follows the path of Path ID (one the
- * solver gave), or turns a follow that Off stopped back on; Out at its end,
- * Can't Follow Path when it cannot (or stays blocked), Collision and Avoid
- * on meeting others; with Manage Teleporters, the teleporter outputs.
- * Reset gives the follow up.
- */
-static int bb_character_grid_path_follow(blk_t *b)
+bool nmo_engine_grid_follow_start(nmo_engine_block_t *block, nmo_object_id_t target, int32_t path_id,
+                                  const nmo_engine_grid_follow_settings_t *settings,
+                                  const nmo_engine_grid_follow_ports_t *ports)
 {
-    nmo_engine_t *engine = b->engine;
-    nmo_object_id_t target = nmo_engine_block_target(b);
-    int32_t path_id = get_in_int(b, 0, 0);
+    if (block == NULL) {
+        return false;
+    }
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
     gp_t *gp = gp_of(engine);
-    if (target == 0 || path_id < 0 || gp == NULL) {
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        follow_problem_t *existing = follow_of(gp, path_id);
-        if (existing != NULL && existing->state == FS_OFF) {
-            existing->state = FS_ON;
-            return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
-        }
-        follow_settings_t s;
-        memset(&s, 0, sizeof(s));
-        s.target = target;
-        s.node = b->node;
-        s.path_id = path_id;
-        if (get_local_int(b, FOLLOW_MANAGE_TELEPORTERS, 0) != 0) {
-            s.enter_tele = get_in_float(b, 8, 0.0f);
-            s.travel_tele = get_in_float(b, 9, 0.0f);
-            s.exit_tele = get_in_float(b, 10, 0.0f);
-        }
-        s.direction = get_in_int(b, 1, 1);
-        s.min_distance_factor = get_in_float(b, 2, 0.2f);
-        s.limit_angle = get_in_float(b, 3, 1.2217305f);
-        s.fuzzyness = get_in_float(b, 4, 0.0f);
-        s.pingpong = get_in_int(b, 5, 0) != 0;
-        s.max_blocked_time = get_in_float(b, 6, 10000.0f);
-        s.distance_blocked = get_in_float(b, 7, 0.0f);
-        if (!register_follow(gp, engine, &s, attribute_type_named(engine, "Path Finding Obstacle"))) {
-            OUT_ON(b, 1);
-            return NMO_ENGINE_BR_OK;
-        }
-        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
-    }
-    if (IN_ACTIVE(b, 1)) {
-        IN_OFF(b, 1);
-        follow_problem_t *f = follow_of(gp, path_id);
-        if (f != NULL) {
-            f->state = FS_OFF;
-        }
-    }
-    if (IN_ACTIVE(b, 2)) {
-        IN_OFF(b, 2);
-        unregister_follow(gp, engine, path_id);
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OK;
-    }
-    follow_problem_t *f = follow_of(gp, path_id);
-    follow_state_t state = f != NULL ? f->state : FS_DONTEXIST;
-    if (state == FS_FINISH) {
-        unregister_follow(gp, engine, path_id);
-        OUT_ON(b, 0);
-        return NMO_ENGINE_BR_OK;
-    }
-    if (state == FS_TIMEOUT) {
-        unregister_follow(gp, engine, path_id);
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OK;
-    }
-    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    return gp != NULL && target != 0 && path_id >= 0 && settings != NULL && ports != NULL &&
+           register_follow(gp, engine, block->node, target, path_id, settings, ports,
+                           attribute_type_named(engine, "Path Finding Obstacle"));
 }
 
-static const nmo_engine_block_desc_t eng_grid_path_blocks[] = {
-    {NMO_GUID_INIT(0x74d12456, 0x6f481719), "Grid Path Init", bb_grid_path_init, NULL, NULL},
-    {NMO_GUID_INIT(0x17e75566, 0x0c5625a6), "Grid Path Solver", bb_grid_path_solver, NULL, NULL},
-    {NMO_GUID_INIT(0x6d0a6dd3, 0x43765df4), "Character Grid Path Follow", bb_character_grid_path_follow, NULL, NULL},
-};
-
-nmo_status_t eng_register_grid_path(nmo_engine_t *engine)
+bool nmo_engine_grid_follow_set_paused(nmo_engine_t *engine, int32_t path_id, bool paused)
 {
-    nmo_status_t status = eng_add_manager(engine, &grid_path_manager, NULL);
-    return status == NMO_OK ? ENG_REGISTER_BLOCKS(engine, eng_grid_path_blocks) : status;
+    gp_t *gp = gp_of(engine);
+    follow_problem_t *follow = gp != NULL ? follow_of(gp, path_id) : NULL;
+    if (follow == NULL || (!paused && follow->state != FS_OFF)) {
+        return false;
+    }
+    follow->state = paused ? FS_OFF : FS_ON;
+    return true;
+}
+
+void nmo_engine_grid_follow_cancel(nmo_engine_t *engine, int32_t path_id)
+{
+    gp_t *gp = gp_of(engine);
+    if (gp != NULL) {
+        unregister_follow(gp, engine, path_id);
+    }
+}
+
+nmo_engine_grid_follow_status_t nmo_engine_grid_follow_status(nmo_engine_t *engine, int32_t path_id)
+{
+    gp_t *gp = gp_of(engine);
+    const follow_problem_t *follow = gp != NULL ? follow_of(gp, path_id) : NULL;
+    if (follow != NULL && follow->state == FS_FINISH) {
+        return NMO_ENGINE_GRID_FOLLOW_FINISHED;
+    }
+    if (follow != NULL && follow->state == FS_TIMEOUT) {
+        return NMO_ENGINE_GRID_FOLLOW_TIMED_OUT;
+    }
+    return NMO_ENGINE_GRID_FOLLOW_WAITING;
 }

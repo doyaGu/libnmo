@@ -36,8 +36,8 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/collisions.c
     virtools/controllers.c
     virtools/effects.c
-    virtools/grid_path.c
-    virtools/grids.c
+    virtools/grids/grids.c
+    virtools/grids/path.c
     virtools/interface.c
     virtools/interface_layouts.c
     virtools/lights/lights.c
