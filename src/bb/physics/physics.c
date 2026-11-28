@@ -47,7 +47,7 @@ static const char *get_in_string(blk_t *b, int pos)
 
 /* CKIpionManager: its state is the manager's */
 #ifdef NMO_HAS_CHECKPOINTS
-static bool physics_at_checkpoint_boundary(const nmo_engine_t *engine, const void *provider);
+static eng_checkpoint_binding_t physics_checkpoint_binding(const void *state);
 #endif
 static void physics_manager_destroy(nmo_engine_t *engine, void *state);
 static void physics_manager_end(nmo_engine_t *engine, void *state);
@@ -69,6 +69,9 @@ static const eng_manager_desc_t physics_manager = {
     .post_reset = physics_manager_post_reset,
     .play = physics_manager_play,
     .sequence_to_be_deleted = physics_manager_sequence_to_be_deleted,
+#ifdef NMO_HAS_CHECKPOINTS
+    .checkpoint_binding = physics_checkpoint_binding,
+#endif
 };
 
 static eng_physics_t *physics_of(const nmo_engine_t *engine)
@@ -238,9 +241,6 @@ static nmo_status_t replace_provider(
     const nmo_engine_physics_provider_extensions_t *extensions,
     const eng_checkpoint_provider_t *checkpoints)
 {
-#ifndef NMO_HAS_CHECKPOINTS
-    (void)checkpoints;
-#endif
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     eng_physics_t *physics = physics_of(engine);
@@ -250,7 +250,7 @@ static nmo_status_t replace_provider(
         engine->owner_change_depth != 0 ||
         engine->dynamic.preparing_delete || physics->resetting || physics->changing_provider ||
         physics_busy(physics)) return NMO_ERR_INVALID_STATE;
-    if (provider == NULL && !physics->has_provider) return NMO_OK;
+    if (provider == NULL && !physics->provider.installed) return NMO_OK;
 
     const nmo_engine_physics_provider_t next = provider != NULL ? *provider : (nmo_engine_physics_provider_t){0};
     nmo_engine_physics_provider_extensions_t next_extensions = {0};
@@ -297,15 +297,13 @@ static nmo_status_t replace_provider(
     physics->changing_provider = true;
     if (was_open) reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
     if (!engine->shutdown_requested) {
-#ifdef NMO_HAS_CHECKPOINTS
-        engine->checkpoint_ops = checkpoints;
-        engine->checkpoint_provider = checkpoints ? next.user_data : NULL;
-        engine->checkpoint_ready = physics_at_checkpoint_boundary;
-#endif
-        physics->has_provider = provider != NULL;
-        physics->provider = next;
-        physics->extensions = next_extensions;
-        physics->lifecycle = hooks;
+        physics->provider = (eng_physics_provider_registration_t){
+            .installed = provider != NULL,
+            .callbacks = next,
+            .extensions = next_extensions,
+            .lifecycle = hooks,
+            .checkpoints = checkpoints,
+        };
         physics->legacy_reset_on_play = false;
         if (was_open) physics_manager_play(engine, physics);
     }
@@ -336,7 +334,7 @@ nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const voi
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
     const eng_physics_t *physics = physics_of(engine);
-    if (physics == NULL || !physics->has_provider || physics->provider.user_data != user_data) {
+    if (physics == NULL || !physics->provider.installed || physics->provider.callbacks.user_data != user_data) {
         return NMO_ERR_NOT_FOUND;
     }
     return nmo_engine_replace_physics_provider(engine, NULL, NULL);
@@ -344,7 +342,8 @@ nmo_status_t nmo_engine_release_physics_provider(nmo_engine_t *engine, const voi
 
 static const nmo_engine_physics_provider_t *provider_of(const nmo_engine_t *engine)
 {
-    return physics_of(engine) != NULL && physics_of(engine)->has_provider ? &physics_of(engine)->provider : NULL;
+    const eng_physics_t *physics = physics_of(engine);
+    return physics && physics->provider.installed ? &physics->provider.callbacks : NULL;
 }
 
 bool nmo_engine_physics_object(const nmo_engine_t *engine, nmo_object_id_t entity,
@@ -462,12 +461,18 @@ static bool physics_busy(const eng_physics_t *physics)
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
-static bool physics_at_checkpoint_boundary(const nmo_engine_t *engine, const void *provider)
+static eng_checkpoint_binding_t physics_checkpoint_binding(const void *state)
 {
-    if (!eng_at_checkpoint_boundary(engine)) return false;
-    const eng_physics_t *physics = physics_of(engine);
-    return physics && physics->has_provider && physics->provider.user_data == provider &&
-           !physics->changing_provider && !physics->resetting && !physics_busy(physics);
+    const eng_physics_t *physics = state;
+    const eng_physics_provider_registration_t *provider = &physics->provider;
+    const bool quiescent = !physics->changing_provider && !physics->resetting && !physics_busy(physics);
+    return (eng_checkpoint_binding_t){
+        .ops = provider->checkpoints,
+        .provider = provider->callbacks.user_data,
+        .quiescent = quiescent,
+        .ready = provider->checkpoints && quiescent &&
+                 (!physics->world_open || provider->checkpoints->ready(provider->callbacks.user_data)),
+    };
 }
 #endif
 
@@ -1371,7 +1376,7 @@ static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode)
     physics->releases_pending = false;
     physics->world_open = false;
     const nmo_engine_physics_provider_t *provider = provider_of(engine);
-    const nmo_engine_physics_world_lifecycle_t lifecycle = physics->lifecycle;
+    const nmo_engine_physics_world_lifecycle_t lifecycle = physics->provider.lifecycle;
     clear_physics_calls(physics, 0);
     clear_buoyancy_installations(engine, 0);
     for (size_t i = 0; i < physics->constraints.count; i++) {
@@ -1584,10 +1589,10 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     const eng_host_world_write_observer_t previous = engine->host_world_write_observer;
     eng_host_world_write_observer_t observer = previous;
     const bool separate_publication = provider != NULL && provider->simulate != NULL &&
-                                      physics->extensions.publish_poses != NULL;
+                                      physics->provider.extensions.publish_poses != NULL;
     if (provider != NULL && provider->simulate != NULL) {
-        if ((provider->push != NULL || physics->extensions.push_world_f64 != NULL) &&
-            physics->extensions.push_core == NULL && physics->extensions.apply_impulse == NULL) {
+        if ((provider->push != NULL || physics->provider.extensions.push_world_f64 != NULL) &&
+            physics->provider.extensions.push_core == NULL && physics->provider.extensions.apply_impulse == NULL) {
             observer = (eng_host_world_write_observer_t){
                 .write = remember_simulated_pose, .user = engine,
             };
@@ -1604,7 +1609,7 @@ static void eng_physics_post_process(nmo_engine_t *engine)
     if (separate_publication && !finish_physics_mutations(engine, physics)) {
         engine->host_world_write_observer = observer;
         physics->simulating = true;
-        physics->extensions.publish_poses(provider->user_data, engine);
+        physics->provider.extensions.publish_poses(provider->user_data, engine);
         physics->simulating = false;
         engine->host_world_write_observer = previous;
         (void)finish_physics_mutations(engine, physics);
@@ -1831,7 +1836,7 @@ static int bb_physicalize(blk_t *b)
     desc.collision_group = object->group;
     object->desc = desc;
     if (provider != NULL && provider->create_object != NULL) {
-        const nmo_engine_physics_provider_extensions_t *ext = &physics_of(engine)->extensions;
+        const nmo_engine_physics_provider_extensions_t *ext = &physics_of(engine)->provider.extensions;
         if (desc.start_frozen && ext->push_world_f64 != NULL && ext->push_core == NULL &&
             ext->apply_impulse == NULL && known_core_center(object)) {
             /* Physicalize samples the entity before any subsequent scene edits.
@@ -2143,7 +2148,7 @@ static void push_world_impulse(nmo_engine_t *engine, const nmo_engine_physics_pr
                                const float impulse[3])
 {
     eng_physics_t *physics = physics_of(engine);
-    const nmo_engine_physics_provider_extensions_t *ext = &physics->extensions;
+    const nmo_engine_physics_provider_extensions_t *ext = &physics->provider.extensions;
     const bool wide = ext->push_world_f64 != NULL;
     if (!wide && provider->push == NULL) return;
 
@@ -2187,7 +2192,7 @@ static void dispatch_impulse(nmo_engine_t *engine, const nmo_engine_physics_prov
 {
     const nmo_object_id_t target = object->desc.entity;
     const bool self = inputs->referential == target;
-    const nmo_engine_physics_provider_extensions_t *ext = &physics_of(engine)->extensions;
+    const nmo_engine_physics_provider_extensions_t *ext = &physics_of(engine)->provider.extensions;
     const eng_vector_t pos = to_world(engine, inputs->referential, inputs->position);
     nmo_engine_physics_impulse_t request = {.magnitude = magnitude, .point_in_core = self};
     set3(request.point, self ? inputs->position : pos);
@@ -2408,10 +2413,7 @@ static void physics_manager_end(nmo_engine_t *engine, void *state)
 {
     reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
     eng_physics_t *physics = state;
-    physics->has_provider = false;
-    physics->provider = (nmo_engine_physics_provider_t){0};
-    physics->extensions = (nmo_engine_physics_provider_extensions_t){0};
-    physics->lifecycle = (nmo_engine_physics_world_lifecycle_t){0};
+    physics->provider = (eng_physics_provider_registration_t){0};
 }
 
 static void physics_manager_post_process(nmo_engine_t *engine, void *state)
@@ -2433,10 +2435,11 @@ static void physics_manager_play(nmo_engine_t *engine, void *state)
     if (physics->world_open || physics->resetting) return;
     physics->world_open = true;
     physics->provider_callbacks++;
-    if (physics->lifecycle.open_world != NULL) {
-        physics->lifecycle.open_world(physics->provider.user_data);
-    } else if (physics->legacy_reset_on_play && physics->provider.reset != NULL) {
-        physics->provider.reset(physics->provider.user_data);
+    const eng_physics_provider_registration_t *provider = &physics->provider;
+    if (provider->lifecycle.open_world != NULL) {
+        provider->lifecycle.open_world(provider->callbacks.user_data);
+    } else if (physics->legacy_reset_on_play && provider->callbacks.reset != NULL) {
+        provider->callbacks.reset(provider->callbacks.user_data);
     }
     physics->provider_callbacks--;
     physics->legacy_reset_on_play = false;

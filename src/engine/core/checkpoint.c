@@ -34,18 +34,37 @@ static bool has_external_state(const nmo_engine_t *engine) {
     return false;
 }
 
-nmo_status_t nmo_engine_checkpoint_status(const nmo_engine_t *engine, uint32_t flags) {
+static eng_checkpoint_binding_t checkpoint_binding(const nmo_engine_t *engine) {
+    for (size_t i = 0; i < engine->managers.count; ++i) {
+        const eng_manager_t *manager = &engine->managers.data[i];
+        if (manager->active && manager->desc->checkpoint_binding)
+            return manager->desc->checkpoint_binding(manager->state);
+    }
+    return (eng_checkpoint_binding_t){0};
+}
+
+static nmo_status_t checkpoint_status(const nmo_engine_t *engine, uint32_t flags,
+                                      bool capturing, eng_checkpoint_binding_t *binding) {
     if (!engine || (flags & ~NMO_ENGINE_CHECKPOINT_HOST_MANAGED))
         return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine))
         return NMO_ERR_INVALID_STATE;
-    if (!engine->runtime_region || !engine->checkpoint_ops)
+    if (!engine->runtime_region)
         return NMO_ERR_NOT_SUPPORTED;
-    if (!engine->started || !engine->checkpoint_ready(engine, engine->checkpoint_provider))
+    *binding = checkpoint_binding(engine);
+    if (!binding->ops)
+        return NMO_ERR_NOT_SUPPORTED;
+    if (!engine->started || !eng_at_checkpoint_boundary(engine) || !binding->quiescent ||
+        (capturing && !binding->ready))
         return NMO_ERR_INVALID_STATE;
     if (!(flags & NMO_ENGINE_CHECKPOINT_HOST_MANAGED) && has_external_state(engine))
         return NMO_ERR_NOT_SUPPORTED;
     return NMO_OK;
+}
+
+nmo_status_t nmo_engine_checkpoint_status(const nmo_engine_t *engine, uint32_t flags) {
+    eng_checkpoint_binding_t binding;
+    return checkpoint_status(engine, flags, true, &binding);
 }
 
 static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_checkpoint_t *root,
@@ -53,14 +72,15 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     if (!out)
         return NMO_ERR_INVALID_ARGUMENT;
     *out = NULL;
-    nmo_status_t status = nmo_engine_checkpoint_status(engine, flags);
+    eng_checkpoint_binding_t binding;
+    nmo_status_t status = checkpoint_status(engine, flags, true, &binding);
     if (status != NMO_OK)
         return status;
-    if (root && (root->root || root->refs == SIZE_MAX || root->ops != engine->checkpoint_ops ||
+    if (root && (root->root || root->refs == SIZE_MAX || root->ops != binding.ops ||
                  root->type_version != engine->types->registry_version ||
                  root->operation_version != engine->operations_registry->registry_version ||
                  !nmo_region_image_belongs(root->engine, engine->runtime_region) ||
-                 !root->ops->belongs(engine->checkpoint_provider, root->physics)))
+                 !root->ops->belongs(binding.provider, root->physics)))
         return NMO_ERR_INVALID_STATE;
     nmo_engine_checkpoint_t *image = calloc(1, sizeof(*image));
     if (!image)
@@ -72,12 +92,12 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     image->flags = flags;
     image->type_version = engine->types->registry_version;
     image->operation_version = engine->operations_registry->registry_version;
-    image->ops = engine->checkpoint_ops;
+    image->ops = binding.ops;
     image->engine =
         nmo_memory_region_capture_relative(engine->runtime_region, root ? root->engine : NULL);
     if (image->engine)
         image->physics =
-            image->ops->capture(engine->checkpoint_provider, root ? root->physics : NULL);
+            image->ops->capture(binding.provider, root ? root->physics : NULL);
     if (!image->physics || !eng_wave_cache_retain(engine->media.waves)) {
         nmo_engine_checkpoint_destroy(image);
         return NMO_ERR_NOMEM;
@@ -142,16 +162,18 @@ size_t nmo_engine_checkpoint_workspace_bytes(const nmo_engine_t *engine) {
     if (!engine || !engine->runtime_region)
         return 0;
     size_t bytes = nmo_memory_region_buffer_bytes(engine->runtime_region);
-    if (engine->checkpoint_ops)
-        bytes += engine->checkpoint_ops->workspace_bytes(engine->checkpoint_provider);
+    eng_checkpoint_binding_t binding = checkpoint_binding(engine);
+    if (binding.ops)
+        bytes += binding.ops->workspace_bytes(binding.provider);
     return bytes;
 }
 
 bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkpoint_t *image) {
-    return image && nmo_engine_checkpoint_status(engine, image->flags) == NMO_OK &&
-           engine->checkpoint_ops == image->ops &&
+    eng_checkpoint_binding_t binding;
+    return image && checkpoint_status(engine, image->flags, false, &binding) == NMO_OK &&
+           binding.ops == image->ops &&
            nmo_region_image_matches(engine->runtime_region, image->engine) &&
-           image->ops->matches(engine->checkpoint_provider, image->physics);
+           image->ops->matches(binding.provider, image->physics);
 }
 
 nmo_status_t nmo_engine_checkpoint_restore(nmo_engine_t *engine,
@@ -169,11 +191,13 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         *timings = (nmo_engine_checkpoint_timings_t){0};
     if (!image)
         return NMO_ERR_INVALID_ARGUMENT;
-    nmo_status_t status = nmo_engine_checkpoint_status(engine, image->flags);
+    eng_checkpoint_binding_t binding;
+    /* A valid image can repair a world whose latest open attempt failed. */
+    nmo_status_t status = checkpoint_status(engine, image->flags, false, &binding);
     if (status != NMO_OK)
         return status;
     nmo_memory_region_t *region = engine->runtime_region;
-    if (engine->checkpoint_ops != image->ops ||
+    if (binding.ops != image->ops ||
         image->type_version != engine->types->registry_version ||
         image->operation_version != engine->operations_registry->registry_version)
         return NMO_ERR_INVALID_STATE;
@@ -186,7 +210,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         return NMO_ERR_NOMEM;
     eng_wave_cache_t *previous = engine->media.waves;
     measured = measured && nmo_platform_monotonic_ns(&prepared);
-    if (!image->ops->restore(engine->checkpoint_provider, image->physics)) {
+    if (!image->ops->restore(binding.provider, image->physics)) {
         eng_wave_cache_release(image->waves);
         return NMO_ERR_INVALID_STATE;
     }

@@ -28,9 +28,7 @@ typedef struct ivp_body {
     struct ivp_body *previous_awake, *next_awake;
     ivp_surman_ball_t ball;
     struct ivp_shape *shape;
-#ifdef NMO_HAS_CHECKPOINTS
-    char *owned_name;
-#endif
+    char *name; /* IVP borrows this from the body, independently of scene renames. */
     ivp_collision_listener_t listener;
     bool listening;
 } ivp_body_t;

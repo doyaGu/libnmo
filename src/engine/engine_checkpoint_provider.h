@@ -11,6 +11,8 @@
  * image destruction. Images and their destructors can outlive the provider.
  */
 typedef struct eng_checkpoint_provider {
+    /** Check initialization after the manager requests an open world. */
+    bool (*ready)(const void *provider);
     /** Create an owned image, or return NULL on capture failure. */
     void *(*capture)(void *provider, const void *root);
     /** Check the full root's ownership and watermark before encoding a child. */
@@ -26,6 +28,13 @@ typedef struct eng_checkpoint_provider {
     /** Dispose an owned image on the owner thread. Accepts NULL after a partial capture. */
     void (*destroy)(void *image);
 } eng_checkpoint_provider_t;
+
+typedef struct eng_checkpoint_binding {
+    const eng_checkpoint_provider_t *ops;
+    void *provider;
+    bool quiescent;
+    bool ready;
+} eng_checkpoint_binding_t;
 
 #else
 typedef struct eng_checkpoint_provider eng_checkpoint_provider_t;

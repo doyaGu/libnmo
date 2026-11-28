@@ -41,9 +41,6 @@
 struct nmo_engine {
 #ifdef NMO_HAS_CHECKPOINTS
     nmo_memory_region_t *runtime_region;
-    const eng_checkpoint_provider_t *checkpoint_ops;
-    bool (*checkpoint_ready)(const nmo_engine_t *, const void *);
-    void *checkpoint_provider;
 #endif
     nmo_context_t *context;
     uintptr_t owner_thread; /* immutable during the engine's lifetime */

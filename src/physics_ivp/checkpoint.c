@@ -288,6 +288,11 @@ static void *capture_provider(void *provider, const void *root) {
     return capture(provider, root);
 }
 
+static bool provider_ready(const void *provider) {
+    const nmo_physics_ivp_t *p = provider;
+    return p->env != NULL;
+}
+
 static bool belongs_provider(const void *provider, const void *root) {
     return valid_full_image(provider, root);
 }
@@ -369,6 +374,7 @@ static size_t workspace_bytes(const void *provider) {
 }
 
 const eng_checkpoint_provider_t nmo_ivp_checkpoint_ops = {
+    .ready = provider_ready,
     .capture = capture_provider,
     .belongs = belongs_provider,
     .matches = matches_provider,

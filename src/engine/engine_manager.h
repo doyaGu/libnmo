@@ -11,6 +11,7 @@
 #define NMO_ENGINE_MANAGER_H
 
 #include "engine_base.h"
+#include "engine_checkpoint_provider.h"
 
 /* Where in nmo_engine_render_frame() a render hook runs */
 typedef enum eng_render_stage {
@@ -91,6 +92,10 @@ typedef struct eng_manager_desc {
        made. Only the font manager has it. */
     bool (*font_coordinates)(nmo_engine_t *engine, void *state, int32_t font, float out[256][6]);
     const eng_manager_interface_t *service;
+#ifdef NMO_HAS_CHECKPOINTS
+    /* Read the active checkpoint provider from this manager's registration. */
+    eng_checkpoint_binding_t (*checkpoint_binding)(const void *state);
+#endif
 } eng_manager_desc_t;
 
 typedef struct eng_manager {

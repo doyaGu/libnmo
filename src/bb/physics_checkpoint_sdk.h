@@ -4,8 +4,8 @@
 #include "bb/nmo_bb_physics.h"
 #include "../engine/engine_checkpoint_provider.h"
 
-/* Native adapter interface. All engine state and the BB's quiescence checks
- * stay inside the provider replacement transaction. Installed providers use
+/* Native adapter interface. The physics manager owns the provider registration
+ * and its checkpoint hooks in one replacement transaction. Installed providers use
  * the public nmo_engine_replace_physics_provider_ex() entry point. */
 #ifdef NMO_HAS_CHECKPOINTS
 NMO_API nmo_status_t eng_physics_replace_checkpoint_provider(

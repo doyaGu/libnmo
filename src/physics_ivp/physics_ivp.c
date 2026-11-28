@@ -222,31 +222,46 @@ static void object_left_simulation(ivp_listener_object_t *listener, ivp_event_ob
     if (body != NULL) remove_awake_body(body);
 }
 
+static size_t environment_failures(const nmo_physics_ivp_t *p)
+{
+#ifdef NMO_HAS_CHECKPOINTS
+    if (p->region) return ivp_memory_region_failures(p->region);
+#endif
+    return p->allocation_failures;
+}
+
 /* CKIpionManager::CreateEnvironment */
 static ivp_environment_t *environment(nmo_physics_ivp_t *p)
 {
-    if (p->env == NULL) {
-        ivp_environment_config_t config;
-        ivp_environment_config_init(&config);
-        config.gravity = p->gravity;
-        config.allocator = &p->ivp_allocator;
+    if (p->env != NULL) return p->env;
+
+    ivp_environment_config_t config;
+    ivp_environment_config_init(&config);
+    config.gravity = p->gravity;
+    config.allocator = &p->ivp_allocator;
 #ifdef NMO_HAS_CHECKPOINTS
-        /* IVP recognizes its native vtable; random state stays environment-local. */
-        if (p->region) config.allocator = (ivp_allocator_t *)ivp_memory_region_allocator(p->region);
+    /* IVP recognizes its native vtable; random state stays environment-local. */
+    if (p->region) config.allocator = (ivp_allocator_t *)ivp_memory_region_allocator(p->region);
 #endif
-        p->env = ivp_environment_create(&config);
-        if (p->env != NULL) {
-            ivp_environment_set_client_data_compare(p->env, body_order_less);
-            ivp_environment_set_gravity(p->env, &p->gravity);
-            p->object_listener = (ivp_listener_object_t){
-                .event_object_revived = object_revived,
-                .event_object_frozen = object_left_simulation,
-                .event_object_deleted = object_left_simulation,
-            };
-            ivp_environment_add_listener_object_global(p->env, &p->object_listener);
-        }
+    ivp_environment_t *env = ivp_environment_create(&config);
+    if (env == NULL) return NULL;
+
+    ivp_environment_set_client_data_compare(env, body_order_less);
+    ivp_environment_set_gravity(env, &p->gravity);
+    p->object_listener = (ivp_listener_object_t){
+        .event_object_revived = object_revived,
+        .event_object_frozen = object_left_simulation,
+        .event_object_deleted = object_left_simulation,
+    };
+    /* The IVP listener API returns void. Its failed allocation leaves no listener. */
+    const size_t failures = environment_failures(p);
+    ivp_environment_add_listener_object_global(env, &p->object_listener);
+    if (environment_failures(p) != failures) {
+        ivp_environment_destroy(env);
+        return NULL;
     }
-    return p->env;
+    p->env = env;
+    return env;
 }
 
 /* The entity's world pose as IVP takes it: its position, and its rotation
@@ -432,9 +447,7 @@ static ivp_compact_surface_t *compound_ball_surface(nmo_physics_ivp_t *p,
 static void free_body(ivp_body_t *body)
 {
     nmo_ivp_release_shape(body->shape);
-#ifdef NMO_HAS_CHECKPOINTS
-    nmo_free(body->owner->allocator, body->owned_name);
-#endif
+    nmo_free(body->owner->allocator, body->name);
     nmo_free(body->owner->allocator, body);
 }
 
@@ -445,11 +458,9 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
     *out_handle = NULL;
     ivp_environment_t *env = environment(p);
+    if (env == NULL) return NMO_ERR_NOMEM;
     ivp_body_t *body = nmo_alloc_zeroed_array(p->allocator, 1, sizeof(*body), IVP_STORAGE_ALIGNMENT);
-    if (env == NULL || body == NULL) {
-        nmo_free(p->allocator, body);
-        return NMO_ERR_NOMEM;
-    }
+    if (body == NULL) return NMO_ERR_NOMEM;
     if (!nmo_reserve_items(p->allocator, (void **)&p->bodies, p->body_count, &p->body_capacity,
                            p->body_count + 1u, sizeof(*p->bodies))) {
         nmo_free(p->allocator, body);
@@ -460,19 +471,15 @@ static nmo_status_t create_object(void *user_data, const nmo_engine_physics_obje
     const ivp_surman_t *surman = NULL;
     ivp_object_template_t t;
     ivp_object_template_init(&t);
-#ifdef NMO_HAS_CHECKPOINTS
     const char *name = nmo_engine_object_name(p->engine, desc->entity);
-    if (p->region && name) {
-        body->owned_name = nmo_strdup(p->allocator, name);
-        if (!body->owned_name) {
+    if (name) {
+        body->name = nmo_strdup(p->allocator, name);
+        if (!body->name) {
             free_body(body);
             return NMO_ERR_NOMEM;
         }
     }
-    t.name = p->region ? body->owned_name : name;
-#else
-    t.name = nmo_engine_object_name(p->engine, desc->entity);
-#endif
+    t.name = body->name;
     const size_t previous_shapes = p->shape_count;
     if (desc->shape == NMO_ENGINE_PHYSICS_BALL) {
         t.type = IVP_OBJECT_BALL;
@@ -885,14 +892,6 @@ static void attacher_deleted(void *ctx, ivp_buoyancy_attacher_t *attacher)
  * side), and a buoyancy attached to those cores with the block's factors
  * and IVP_Template_Buoyancy's other values as the DLL sets them.
  */
-static size_t environment_failures(const nmo_physics_ivp_t *p)
-{
-#ifdef NMO_HAS_CHECKPOINTS
-    if (p->region) return ivp_memory_region_failures(p->region);
-#endif
-    return p->allocation_failures;
-}
-
 static nmo_status_t add_buoyancy(void *user_data, void *object, const nmo_engine_physics_buoyancy_t *b)
 {
     nmo_physics_ivp_t *p = (nmo_physics_ivp_t *)user_data;
@@ -1050,8 +1049,8 @@ static void delete_surfaces(void *user_data)
 static void advance_world(void *user_data, nmo_engine_t *engine, float seconds)
 {
     (void)engine;
-    nmo_physics_ivp_t *p = user_data;
-    if (p->env != NULL) ivp_environment_simulate_dtime(p->env, seconds);
+    ivp_environment_t *env = environment(user_data);
+    if (env != NULL) ivp_environment_simulate_dtime(env, seconds);
 }
 
 /* The manager processes contact delays before publishing in reverse revival order. */
