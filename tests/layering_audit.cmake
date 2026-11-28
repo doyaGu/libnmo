@@ -169,10 +169,12 @@ foreach(suite IN ITEMS cameras characters collisions grids lights materials mesh
         "${SOURCE_DIR}/src/bb/virtools/${suite}/*.h")
     list(APPEND migrated_block_sources ${suite_sources})
 endforeach()
-file(GLOB_RECURSE gravity_sources RELATIVE "${SOURCE_DIR}"
-    "${SOURCE_DIR}/src/bb/terratools/gravity/*.c"
-    "${SOURCE_DIR}/src/bb/terratools/gravity/*.h")
-list(APPEND migrated_block_sources ${gravity_sources})
+foreach(suite IN ITEMS gravity particles)
+    file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
+        "${SOURCE_DIR}/src/bb/terratools/${suite}/*.c"
+        "${SOURCE_DIR}/src/bb/terratools/${suite}/*.h")
+    list(APPEND migrated_block_sources ${suite_sources})
+endforeach()
 foreach(source IN LISTS migrated_block_sources)
     file(STRINGS "${SOURCE_DIR}/${source}" block_boundary_violations
         REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|(b|block)->(engine|node)|[.][.]/engine/|engine_internal|engine_block_util|bb_sdk[.]h|virtools[.]h")

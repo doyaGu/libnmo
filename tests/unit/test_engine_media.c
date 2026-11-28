@@ -25,6 +25,7 @@
 #define GUID_DELAYER NMO_GUID(0x15d472a5, 0x3bea409f)
 #define GUID_WAVE_PLAYER NMO_GUID(0x5bde0e45, 0x2e2107d5)
 #define GUID_POINT_PARTICLES NMO_GUID(0x506b40f7, 0x30852e46)
+#define GUID_TIME_POINT_PARTICLES NMO_GUID(0x569d2cc2, 0x3bcb01b9)
 #define GUID_WAVE_PARTICLES NMO_GUID(0x02da5a18, 0x52227285)
 #define GUID_MOVIE_LOAD NMO_GUID(0x798e26a9, 0x34e4169e)
 #define GUID_MOVIE_PLAYER NMO_GUID(0x778d16d4, 0x1dd60060)
@@ -579,6 +580,158 @@ TEST(engine_media, line_cubic_disc_and_cylinder_emitters_place_their_particles)
         }
         fixture_end(&f);
     }
+}
+
+static void connect_impact_loop(engine_fixture_t *f, nmo_object_id_t block, nmo_object_id_t outputs[4])
+{
+    nmo_object_id_t input = 0, output = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f->tx, block, NMO_SCRIPT_EDIT_IO_INPUT, "Impacts Loop In", &input));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f->tx, block, NMO_SCRIPT_EDIT_IO_OUTPUT, "Impacts Loop Out", &output));
+    fixture_link(f, output, input, 0);
+    const nmo_guid_t types[] = {CKPGUID_VECTOR, CKPGUID_VECTOR, CKPGUID_3DENTITY, CKPGUID_2DVECTOR};
+    const char *const names[] = {"Position", "Normal", "Object", "UV"};
+    for (size_t i = 0; i < 4; i++) {
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f->tx, block, NMO_SCRIPT_EDIT_PARAM_OUT,
+            types[i], names[i], &outputs[i]));
+    }
+}
+
+static uint64_t hash_particle_bytes(uint64_t hash, const void *data, size_t size)
+{
+    const uint8_t *bytes = data;
+    for (size_t i = 0; i < size; i++) {
+        hash = (hash ^ bytes[i]) * UINT64_C(1099511628211);
+    }
+    return hash;
+}
+
+static void observe_particle_frame(engine_fixture_t *f, nmo_object_id_t source, nmo_object_id_t trail,
+                                   const nmo_object_id_t outputs[4], uint64_t *fingerprint)
+{
+    const eng_particles_t *state = eng_particles_state(f->engine);
+    ASSERT_NOT_NULL(state);
+    ASSERT_EQ(2u, state->emitters.count);
+    const eng_emitter_t *shot = &state->emitters.data[0];
+    const eng_emitter_t *time_point = &state->emitters.data[1];
+    ASSERT_EQ(source, shot->entity);
+    ASSERT_EQ(trail, time_point->entity);
+    ASSERT_TRUE(shot->impacts.count > 0);
+    ASSERT_EQ(shot->impacts.count, shot->current_impact);
+    ASSERT_TRUE(time_point->trail_started && time_point->particles.count > 0);
+
+    /* The zero-delay loop publishes all impacts and ends with the last record. */
+    const nmo_engine_particle_impact_t *last = &shot->impacts.data[shot->impacts.count - 1];
+    nmo_engine_particle_impact_t published = {0};
+    read_value(f, outputs[0], published.position, sizeof(published.position));
+    read_value(f, outputs[1], published.direction, sizeof(published.direction));
+    read_value(f, outputs[2], &published.object, sizeof(published.object));
+    read_value(f, outputs[3], published.uv, sizeof(published.uv));
+    ASSERT_MEM_EQ(last->position, published.position, sizeof(published.position));
+    ASSERT_MEM_EQ(last->direction, published.direction, sizeof(published.direction));
+    ASSERT_EQ(last->object, published.object);
+    ASSERT_MEM_EQ(last->uv, published.uv, sizeof(published.uv));
+
+    nmo_engine_frame_t frame;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f->engine, &frame));
+    int far_draw = particle_draw(&frame, trail), near_draw = particle_draw(&frame, source);
+    ASSERT_TRUE(far_draw >= 0 && near_draw > far_draw);
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (size_t i = 0; i < state->emitters.count; i++) {
+        const eng_emitter_t *e = &state->emitters.data[i];
+        hash = hash_particle_bytes(hash, &e->random, sizeof(e->random));
+        hash = hash_particle_bytes(hash, &e->trail_time, sizeof(e->trail_time));
+        hash = hash_particle_bytes(hash, e->trail_pos, sizeof(e->trail_pos));
+        hash = hash_particle_bytes(hash, e->particles.data, e->particles.count * sizeof(*e->particles.data));
+        hash = hash_particle_bytes(hash, e->impacts.data, e->impacts.count * sizeof(*e->impacts.data));
+    }
+    const int draws[] = {far_draw, near_draw};
+    for (size_t i = 0; i < sizeof(draws) / sizeof(draws[0]); i++) {
+        const nmo_engine_draw_t *draw = &frame.draws[draws[i]];
+        hash = hash_particle_bytes(hash, &draw->object, sizeof(draw->object));
+        hash = hash_particle_bytes(hash, &draw->vertex_count, sizeof(draw->vertex_count));
+        hash = hash_particle_bytes(hash, &frame.vertices[draw->first_vertex],
+            (size_t)draw->vertex_count * sizeof(frame.vertices[0]));
+    }
+    *fingerprint = hash;
+}
+
+static void replay_particle_step(engine_fixture_t *f, nmo_object_id_t source, nmo_object_id_t trail,
+    const nmo_object_id_t outputs[4], float x, float delta, uint64_t *fingerprint)
+{
+    const float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 30, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f->engine, trail, world, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f->engine, delta));
+    observe_particle_frame(f, source, trail, outputs, fingerprint);
+}
+
+TEST(engine_media, particle_checkpoint_replays_random_impacts_and_timed_trails)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 8u * 1024u * 1024u;
+#endif
+    nmo_object_id_t source = plain_entity(&f, "Nozzle");
+    nmo_object_id_t trail = plain_entity(&f, "Trail");
+    nmo_object_id_t floor = plain_entity(&f, "Floor");
+    ASSERT_TRUE(source != 0 && trail != 0 && floor != 0);
+    const float down[16] = {1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0.5f, 10, 1};
+    nmo_3dentity_state_t *source_state = fixture_state(&f, source);
+    memcpy(source_state->world_matrix, down, sizeof(down));
+    nmo_3dentity_state_t *trail_state = fixture_state(&f, trail);
+    trail_state->world_matrix[14] = 30.0f;
+    nmo_object_id_t source_in = 0, trail_in = 0;
+    f.owner_id = source;
+    nmo_object_id_t source_script = fixture_add_script(&f, "Shot Script", &source_in);
+    f.owner_id = trail;
+    nmo_object_id_t trail_script = fixture_add_script(&f, "Trail Script", &trail_in);
+    ASSERT_TRUE(source_script != 0 && trail_script != 0);
+    fixture_begin_edit(&f);
+    deflector_attribute(&f, floor, "Particle Infinite Plane Deflector", 1.0f, 1.0f, 1.0f);
+    f.script_id = source_script;
+    f.script_in = source_in;
+    nmo_object_id_t shot = shot_particles(&f, 0x02 | 0x40);
+    ASSERT_TRUE(shot != 0);
+    fixture_input_int(&f, BLOCK_PIN(&f, shot, 11), 3);
+    input_float(&f, BLOCK_PIN(&f, shot, 5), 0.01f);
+    nmo_object_id_t variances = local_of(&f, shot, 9);
+    nmo_object_id_t outputs[4] = {0};
+    connect_impact_loop(&f, shot, outputs);
+    f.script_id = trail_script;
+    f.script_in = trail_in;
+    nmo_object_id_t time_point = shaped_particles(&f, GUID_TIME_POINT_PARTICLES);
+    ASSERT_TRUE(time_point != 0);
+    input_float(&f, BLOCK_PIN(&f, time_point, 0), 40.0f);
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.random_seed = 73;
+    fixture_commit(&f, &options);
+    const int32_t vary_speed = 1;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, variances, &vary_speed, sizeof(vary_speed)));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 25.0f));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *image = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(image);
+#endif
+    uint64_t first = 0, second = 0;
+    replay_particle_step(&f, source, trail, outputs, 1.0f, 25.0f, &first);
+    replay_particle_step(&f, source, trail, outputs, 2.0f, 35.0f, &second);
+    ASSERT_TRUE(first != 0 && second != 0 && first != second);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, image));
+    uint64_t other = 0;
+    replay_particle_step(&f, source, trail, outputs, -2.0f, 65.0f, &other);
+    ASSERT_TRUE(other != 0 && other != first);
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, image));
+    uint64_t replayed = 0;
+    replay_particle_step(&f, source, trail, outputs, 1.0f, 25.0f, &replayed);
+    ASSERT_EQ(first, replayed);
+    replay_particle_step(&f, source, trail, outputs, 2.0f, 35.0f, &replayed);
+    ASSERT_EQ(second, replayed);
+    nmo_region_image_destroy(image);
+#endif
+    fixture_end(&f);
 }
 
 bool abi3_reads_wave_and_instance(nmo_engine_t *engine, nmo_object_id_t sound);
@@ -2869,6 +3022,7 @@ REGISTER_TEST(engine_media, an_infinite_plane_deflector_sends_the_particles_back
 REGISTER_TEST(engine_media, a_sphere_deflector_kills_the_particles_that_hit_it);
 REGISTER_TEST(engine_media, particles_draw_where_their_render_last_emitter_sorts);
 REGISTER_TEST(engine_media, line_cubic_disc_and_cylinder_emitters_place_their_particles);
+REGISTER_TEST(engine_media, particle_checkpoint_replays_random_impacts_and_timed_trails);
 REGISTER_TEST(engine_media, movie_player_shows_the_movie_frames_over_its_duration);
 REGISTER_TEST(engine_media, movie_texture_shows_the_decoded_frame_of_its_slot);
 REGISTER_TEST(engine_media, transparent_texture_clears_black_without_a_saved_color);
