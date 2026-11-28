@@ -2961,6 +2961,107 @@ TEST(engine_tt, motor_sound_plays_the_bands_of_the_loaded_settings)
     fixture_end(&f);
 }
 
+TEST(engine_tt, toolbox_checkpoint_replays_time_texture_residency_and_motor_sound)
+{
+    FILE *settings = fopen(NMO_TEST_SCRATCH_FILE("toolbox-checkpoint-motor.txt"), "wb");
+    ASSERT_NOT_NULL(settings);
+    ASSERT_TRUE(fputs("Volume:0.25\n", settings) >= 0);
+    ASSERT_EQ(0, fclose(settings));
+
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    ASSERT_TRUE(fixture_create(&f, NMO_CID_TEXTURE, "First texture") != 0);
+    ASSERT_TRUE(fixture_create(&f, NMO_CID_TEXTURE, "Second texture") != 0);
+    const nmo_object_id_t sounds[] = {motor_sound(&f, "Low"), motor_sound(&f, "Middle"), motor_sound(&f, "High")};
+    ASSERT_TRUE(sounds[0] && sounds[1] && sounds[2]);
+    nmo_object_id_t run_in, preload_in, settings_in;
+    nmo_object_id_t run = fixture_add_script(&f, "Run timer and motor", &run_in);
+    nmo_object_id_t preload_script = fixture_add_script(&f, "Preload textures", &preload_in);
+    nmo_object_id_t settings_script = fixture_add_script(&f, "Change motor settings", &settings_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t timer = fixture_block_in(&f, run, GUID_TT_TIMER, "Timer");
+    nmo_object_id_t motor = fixture_block_in(&f, run, GUID_MOTOR_SOUND, "Motor");
+    nmo_object_id_t preload = fixture_block_in(&f, preload_script, GUID_PRELOAD_TEXTURES, "Preload");
+    nmo_object_id_t load = fixture_block_in(&f, settings_script, GUID_LOAD_MOTOR_SETTINGS, "Load");
+    nmo_object_id_t loaded = fixture_block_in(&f, settings_script, GUID_NOP, "Loaded");
+    ASSERT_TRUE(timer && motor && preload && load && loaded);
+    fixture_link_in(&f, run, run_in, BLOCK_IN(&f, timer, 0), 0);
+    fixture_link_in(&f, run, run_in, BLOCK_IN(&f, motor, 0), 0);
+    fixture_link_in(&f, preload_script, preload_in, BLOCK_IN(&f, preload, 0), 0);
+    fixture_link_in(&f, settings_script, settings_in, BLOCK_IN(&f, load, 0), 0);
+    fixture_link_in(&f, settings_script, BLOCK_OUT(&f, load, 0), BLOCK_IN(&f, loaded, 0), 0);
+    nmo_object_id_t settings_source = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, load, 0), &settings_source));
+    const float initial_speed = 1.0f, gain = 0.8f;
+    fixture_input_value(&f, BLOCK_PIN(&f, motor, 0), &initial_speed, sizeof(initial_speed));
+    fixture_input_value(&f, BLOCK_PIN(&f, motor, 4), &gain, sizeof(gain));
+    for (size_t band = 0; band < 3; band++) {
+        fixture_input_int(&f, BLOCK_PIN(&f, motor, band + 1), (int32_t)sounds[band]);
+    }
+    nmo_object_id_t speed_source =
+        nmo_parameterin_source_id((const nmo_parameterin_state_t *)fixture_state(&f, BLOCK_PIN(&f, motor, 0)));
+    fixture_commit(&f, NULL);
+    nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, run, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_FLOAT_EQ(20.0f, out_float(&f, timer, 0), 0.0f);
+    ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, sounds[0]));
+
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
+    nmo_region_image_t *image = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(image);
+    const bool branches[] = {false, true, false};
+#else
+    const bool branches[] = {true};
+#endif
+    for (size_t pass = 0; pass < sizeof(branches) / sizeof(branches[0]); pass++) {
+#ifdef NMO_HAS_CHECKPOINTS
+        if (pass != 0) {
+            ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, image));
+            ASSERT_FLOAT_EQ(20.0f, out_float(&f, timer, 0), 0.0f);
+            ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, sounds[0]));
+            ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sounds[2]));
+        }
+#endif
+        bool alternate = branches[pass];
+        if (alternate) {
+            const float speed = 15.0f;
+            const char name[] = "toolbox-checkpoint-motor.txt";
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, speed_source, &speed, sizeof(speed)));
+            ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, settings_script, true, true));
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, settings_source, name, sizeof(name)));
+        }
+        for (int frame = 0; frame < 2; frame++) {
+            ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, preload_script, true, true));
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, alternate ? 17.0f : 13.0f));
+            int32_t moved = -1;
+            read_value(&f, BLOCK_POUT(&f, preload, 0), &moved, sizeof(moved));
+            ASSERT_EQ(frame == 0 ? 2 : 0, moved);
+            ASSERT_EQ(alternate ? 1u : 0u, runs(&f, load));
+            ASSERT_EQ(alternate ? 1u : 0u, runs(&f, loaded));
+        }
+        ASSERT_FLOAT_EQ(alternate ? 54.0f : 46.0f, out_float(&f, timer, 0), 0.0f);
+        size_t band = alternate ? 2u : 0u;
+        const eng_sound_t *sound = eng_sound(f.engine, sounds[band]);
+        ASSERT_TRUE(sound->playing && sound->loop);
+        ASSERT_FALSE(nmo_engine_sound_is_playing(f.engine, sounds[alternate ? 0 : 2]));
+        ASSERT_FLOAT_EQ(alternate ? 1.25f : 0.8f, out_float(&f, motor, 2 * band), 1e-6f);
+        ASSERT_FLOAT_EQ(alternate ? 0.25f : 0.8f, out_float(&f, motor, 2 * band + 1), 1e-6f);
+        ASSERT_FLOAT_EQ(alternate ? 0.05f : 0.64f, sound->gain, 1e-6f);
+        ASSERT_EQ(alternate ? 2u : 1u, sound->starts);
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(image);
+#endif
+    fixture_end(&f);
+}
+
 TEST(engine_tt, font_coordinates_fill_a_new_array)
 {
     engine_fixture_t f;
@@ -3126,6 +3227,60 @@ TEST(engine_tt, file_blocks_go_through_the_host_file_system)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1, record.copies);
     ASSERT_EQ(2, nmo_engine_array_row_count(f.engine, levels));
+    fixture_end(&f);
+}
+
+typedef struct file_system_change {
+    nmo_engine_t *engine;
+    nmo_object_id_t filename;
+    unsigned reads;
+} file_system_change_t;
+
+static void clear_file_system_on_parameter_read(const nmo_engine_event_t *event, void *user_data)
+{
+    file_system_change_t *change = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION && event->object_id == change->filename) {
+        change->reads++;
+        nmo_engine_set_file_system(change->engine, NULL);
+    }
+}
+
+TEST(engine_tt, delete_file_selects_the_host_callback_before_reading_the_name)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t remove = started_block(&f, GUID_DELETE_FILE, "Delete");
+    ASSERT_TRUE(remove != 0);
+    nmo_object_id_t prefix = 0, suffix = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+        CKPGUID_STRING, "Prefix", &prefix));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+        CKPGUID_STRING, "Suffix", &suffix));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, prefix, "Data/"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, suffix, "here.txt"));
+    file_system_change_t change = {0};
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD,
+        prefix, suffix, 0, &change.filename));
+    const nmo_parameteroperation_state_t *operation = fixture_state(&f, change.filename);
+    ASSERT_NOT_NULL(operation);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(operation),
+        BLOCK_PIN(&f, remove, 0)));
+    fixture_commit(&f, NULL);
+
+    fake_files_t record = {0};
+    const nmo_engine_file_system_t files = {.user_data = &record, .remove_file = fake_remove};
+    nmo_engine_set_file_system(f.engine, &files);
+    change.engine = f.engine;
+    nmo_engine_set_trace(f.engine, clear_file_system_on_parameter_read, &change);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, change.reads);
+    ASSERT_EQ(1, record.removes);
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, runs(&f, remove));
+    ASSERT_EQ(1u, change.reads);
+    ASSERT_EQ(1, record.removes);
     fixture_end(&f);
 }
 
@@ -3868,8 +4023,10 @@ REGISTER_TEST(engine_tt, scene_stencil_shadow_extrudes_the_silhouette_and_masks_
 REGISTER_TEST(engine_tt, sprite_blocks_place_the_sprites_and_read_the_uvs);
 REGISTER_TEST(engine_tt, push_button_swaps_materials_and_starts_with_the_button_down);
 REGISTER_TEST(engine_tt, motor_sound_plays_the_bands_of_the_loaded_settings);
+REGISTER_TEST(engine_tt, toolbox_checkpoint_replays_time_texture_residency_and_motor_sound);
 REGISTER_TEST(engine_tt, font_coordinates_fill_a_new_array);
 REGISTER_TEST(engine_tt, file_blocks_go_through_the_host_file_system);
+REGISTER_TEST(engine_tt, delete_file_selects_the_host_callback_before_reading_the_name);
 REGISTER_TEST(engine_tt, game_info_blocks_keep_the_game_and_level_fields);
 REGISTER_TEST(engine_tt, registry_blocks_write_and_read_the_game_key);
 REGISTER_TEST(engine_tt, registry_blocks_separate_local_machine_reads_from_current_user_writes);
