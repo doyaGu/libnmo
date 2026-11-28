@@ -150,6 +150,7 @@ set(migrated_block_sources
     "src/bb/virtools/logics/loops.c"
     "src/bb/virtools/mimic.c"
     "src/bb/virtools/move_to.c"
+    "src/bb/virtools/position.c"
     "src/bb/virtools/sound_spectrum.c")
 foreach(source IN LISTS migrated_block_sources)
     file(STRINGS "${SOURCE_DIR}/${source}" block_boundary_violations

@@ -108,6 +108,23 @@ TEST(engine_keep_distance, transforms_points_with_the_reference_world_matrix_and
     set_position(&g,g.reference,(eng_vector_t){18,6,0}); trigger(&g,10); position(&g,g.target,(eng_vector_t){16,6,0}); fixture_end(&g.f);
 }
 
+TEST(engine_keep_distance, zero_point_uses_reference_origin_with_a_nonfinite_basis)
+{
+    distance_fixture_t g;
+    begin(&g, false, false);
+    const float point[3] = {-0.0f, 0.0f, -0.0f};
+    fixture_input_value(&g.f, BLOCK_PIN(&g.f, g.block, 0), point, sizeof(point));
+    commit(&g);
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(g.f.engine, g.reference, matrix));
+    matrix[0] = INFINITY;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(g.f.engine, g.reference, matrix, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(g.f.engine, 10.0f));
+    position(&g, g.target, (eng_vector_t){6.0f, 0.0f, 0.0f});
+    ASSERT_EQ(1u, runs(&g.f, g.out));
+    fixture_end(&g.f);
+}
+
 TEST(engine_keep_distance, absent_deleted_and_nonentity_references_use_world_points)
 {
     for (int legacy = 0; legacy < 2; legacy++) for (int kind = 0; kind < 3; kind++) {
@@ -331,6 +348,7 @@ TEST(engine_keep_distance, curve_follow_outputs_drive_the_constraint_in_the_same
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_keep_distance, adjusts_toward_or_away_from_the_anchor_with_signed_distances);
 REGISTER_TEST(engine_keep_distance, transforms_points_with_the_reference_world_matrix_and_reads_live_inputs);
+REGISTER_TEST(engine_keep_distance, zero_point_uses_reference_origin_with_a_nonfinite_basis);
 REGISTER_TEST(engine_keep_distance, absent_deleted_and_nonentity_references_use_world_points);
 REGISTER_TEST(engine_keep_distance, attenuation_uses_frame_or_time_scaling_and_clamps_negative_values);
 REGISTER_TEST(engine_keep_distance, repeated_attenuated_triggers_use_the_current_distance_without_internal_scheduling);

@@ -442,6 +442,36 @@ TEST(engine_transform, set_position_and_set_parent)
     fixture_end(&f);
 }
 
+TEST(engine_transform, set_position_sets_io_before_reporting_an_invalid_target)
+{
+    for (int deleted = 0; deleted < 2; ++deleted) {
+        engine_fixture_t f;
+        fixture_begin_document(&f);
+        nmo_object_id_t target = fixture_create(&f, NMO_CID_3DENTITY, "Target");
+        ASSERT_TRUE(target != 0);
+        f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+        fixture_begin_edit(&f);
+        nmo_object_id_t block = target_block(&f, GUID_SET_POSITION, "Set Position",
+                                             deleted ? target : 0, f.script_in);
+        ASSERT_TRUE(block != 0);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.fail_on = NMO_ENGINE_FAIL_ALL;
+        fixture_commit(&f, &options);
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        if (deleted) {
+            nmo_engine_destroy_object(f.engine, target);
+        }
+
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 0.0f));
+        nmo_engine_event_t failure;
+        ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));
+        ASSERT_EQ(NMO_ENGINE_BR_OWNERERROR, failure.result);
+        ASSERT_FALSE(nmo_engine_io_is_active(f.engine, BLOCK_IN(&f, block, 0)));
+        ASSERT_TRUE(nmo_engine_io_is_active(f.engine, BLOCK_OUT(&f, block, 0)));
+        fixture_end(&f);
+    }
+}
+
 TEST(engine_transform, rotate_scale_and_orientation)
 {
     engine_fixture_t f;
@@ -1783,6 +1813,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_transform, entity_slots_remain_stable_after_deletion);
 REGISTER_TEST(engine_transform, loaded_children_keep_their_place_under_the_parent);
 REGISTER_TEST(engine_transform, set_position_and_set_parent);
+REGISTER_TEST(engine_transform, set_position_sets_io_before_reporting_an_invalid_target);
 REGISTER_TEST(engine_transform, rotate_scale_and_orientation);
 REGISTER_TEST(engine_transform, nearest_in_group_and_proximity);
 REGISTER_TEST(engine_transform, character_nearest_uses_world_distance_group_order_and_live_members);
