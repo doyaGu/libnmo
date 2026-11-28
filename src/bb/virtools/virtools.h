@@ -13,7 +13,7 @@
 nmo_status_t eng_register_logics_streaming(nmo_engine_t *engine);
 nmo_status_t eng_register_logics_test(nmo_engine_t *engine);
 nmo_status_t eng_register_logics_calculator(nmo_engine_t *engine);
-nmo_status_t eng_register_logics_interpolator(nmo_engine_t *engine);
+nmo_status_t bb_virtools_register_logics_interpolator(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_logics_loops(nmo_engine_t *engine);
 nmo_status_t eng_register_logics_message(nmo_engine_t *engine);
 nmo_status_t eng_register_logics_array(nmo_engine_t *engine);
@@ -64,6 +64,7 @@ nmo_status_t eng_register_grid_path(nmo_engine_t *engine);
 int virtools_movie_player(nmo_engine_block_t *b);
 /* Vx3DInterpolateMatrix (Interpolator Matrix, Collision Detection): rotation slerped, position and scale
    linear */
-void vx_interpolate_matrix(float step, const float a[4][4], const float c[4][4], float r[4][4]);
+void bb_virtools_interpolate_matrix(float step, const float a[4][4],
+                                    const float c[4][4], float out[4][4]);
 
 #endif /* NMO_BB_VIRTOOLS_INTERNAL_H */

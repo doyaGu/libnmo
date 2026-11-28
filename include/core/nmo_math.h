@@ -1,6 +1,8 @@
 #ifndef NMO_MATH_H
 #define NMO_MATH_H
 
+#include "nmo_types.h"
+
 /**
  * @file nmo_math.h
  * @brief VxMath-compatible mathematical types
@@ -97,6 +99,15 @@ typedef struct nmo_box {
 typedef struct nmo_rect {
     float left, top, right, bottom;
 } nmo_rect_t;
+
+/** Convert a quaternion to a VxMath row-major rotation matrix. */
+NMO_API void nmo_matrix_from_quaternion(nmo_matrix_t *matrix,
+                                        const nmo_quaternion_t *quaternion);
+
+/** Shortest-arc interpolation; close inputs use the native unnormalized blend. */
+NMO_API nmo_quaternion_t nmo_quaternion_slerp(float step,
+                                              nmo_quaternion_t first,
+                                              nmo_quaternion_t second);
 
 #ifdef __cplusplus
 }

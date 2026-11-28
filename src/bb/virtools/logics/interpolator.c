@@ -7,8 +7,9 @@
  * differ).
  */
 
-#include "../virtools.h"
+#include "../../block_util.h"
 
+#include "core/nmo_math.h"
 #include "type/nmo_type_guids.h"
 
 #include <math.h>
@@ -72,38 +73,38 @@ static void hsv_to_rgb(float h, float s, float v, float *r, float *g, float *bl)
 }
 
 /* A and B as `count` floats, and the value; out = A + (B - A) * value per float. */
-static int interpolate_floats(blk_t *b, size_t count)
+static int interpolate_floats(nmo_engine_block_t *b, size_t count)
 {
     float a[4] = {0}, c[4] = {0}, r[4];
     nmo_engine_block_get_input_value(b, 0, a, count * sizeof(float));
     nmo_engine_block_get_input_value(b, 1, c, count * sizeof(float));
-    float value = get_in_float(b, 2, 0.0f);
+    float value = bb_input_float(b, 2, 0.0f);
     for (size_t i = 0; i < count; i++) {
         r[i] = a[i] + (c[i] - a[i]) * value;
     }
     nmo_engine_block_set_output_value(b, 0, r, count * sizeof(float));
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
-static int bb_interpolator_float(blk_t *b) { return interpolate_floats(b, 1); }
+static int bb_interpolator_float(nmo_engine_block_t *b) { return interpolate_floats(b, 1); }
 
-static int bb_interpolator_2d(blk_t *b) { return interpolate_floats(b, 2); }
+static int bb_interpolator_2d(nmo_engine_block_t *b) { return interpolate_floats(b, 2); }
 
-static int bb_interpolator_vector(blk_t *b) { return interpolate_floats(b, 3); }
+static int bb_interpolator_vector(nmo_engine_block_t *b) { return interpolate_floats(b, 3); }
 
 /* InterpolatorColor and InterpolatorRectangle (VxRect::Interpolate) are per float too */
-static int bb_interpolator_four(blk_t *b) { return interpolate_floats(b, 4); }
+static int bb_interpolator_four(nmo_engine_block_t *b) { return interpolate_floats(b, 4); }
 
-static int bb_interpolator_int(blk_t *b)
+static int bb_interpolator_int(nmo_engine_block_t *b)
 {
-    int32_t a = get_in_int(b, 0, 0);
-    int32_t c = get_in_int(b, 1, 0);
-    float value = get_in_float(b, 2, 0.0f);
-    set_out_int(b, 0, (int32_t)(a + (c - a) * value));
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    int32_t a = bb_input_int(b, 0, 0);
+    int32_t c = bb_input_int(b, 1, 0);
+    float value = bb_input_float(b, 2, 0.0f);
+    bb_set_output_int(b, 0, (int32_t)(a + (c - a) * value));
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -112,30 +113,30 @@ static void quaternion_slerp(double t, const float a[4], const float c[4], float
 {
     const nmo_quaternion_t first = {a[0], a[1], a[2], a[3]};
     const nmo_quaternion_t second = {c[0], c[1], c[2], c[3]};
-    const nmo_quaternion_t result = eng_quaternion_slerp((float)t, first, second);
+    const nmo_quaternion_t result = nmo_quaternion_slerp((float)t, first, second);
     memcpy(r, &result, sizeof(result));
 }
 
-static int bb_interpolator_quaternion(blk_t *b)
+static int bb_interpolator_quaternion(nmo_engine_block_t *b)
 {
     float a[4] = {0, 0, 0, 1}, c[4] = {0, 0, 0, 1}, r[4];
     nmo_engine_block_get_input_value(b, 0, a, sizeof(a));
     nmo_engine_block_get_input_value(b, 1, c, sizeof(c));
-    double t = get_in_float(b, 2, 0.0f);
+    double t = bb_input_float(b, 2, 0.0f);
     quaternion_slerp(t, a, c, r);
     nmo_engine_block_set_output_value(b, 0, r, sizeof(r));
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
 /* ColorHSVInterpolator, with the original's green-for-blue slip on black colors */
-static int bb_interpolator_color_hsv(blk_t *b)
+static int bb_interpolator_color_hsv(nmo_engine_block_t *b)
 {
     float c1[4] = {0}, c2[4] = {0}, res[4] = {0};
     nmo_engine_block_get_input_value(b, 0, c1, sizeof(c1));
     nmo_engine_block_get_input_value(b, 1, c2, sizeof(c2));
-    float mix = get_in_float(b, 2, 0.0f);
+    float mix = bb_input_float(b, 2, 0.0f);
     if (!(c1[0] || c1[1] || c1[2]) || !(c2[0] || c2[1] || c2[2])) {
         res[0] = (1.0f - mix) * c1[0] + mix * c2[0];
         res[1] = (1.0f - mix) * c1[1] + mix * c2[1];
@@ -167,8 +168,8 @@ static int bb_interpolator_color_hsv(blk_t *b)
     }
     res[3] = (1.0f - mix) * c1[3] + mix * c2[3];
     nmo_engine_block_set_output_value(b, 0, res, sizeof(res));
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -234,9 +235,9 @@ static void quaternion_from_matrix(const float m[4][4], bool unit, float q[4])
 /* VxQuaternion::ToMatrix: the rotation, no translation */
 static void quaternion_to_matrix(const float q[4], float m[4][4])
 {
-    eng_matrix_t matrix;
+    nmo_matrix_t matrix;
     const nmo_quaternion_t quaternion = {q[0], q[1], q[2], q[3]};
-    eng_matrix_from_quaternion_unchecked(&matrix, &quaternion);
+    nmo_matrix_from_quaternion(&matrix, &quaternion);
     memcpy(m, matrix.m, sizeof(matrix.m));
 }
 
@@ -245,7 +246,8 @@ static void quaternion_to_matrix(const float q[4], float m[4][4])
  * scale too): each matrix as a rotation, a position and a scale by rows, the
  * rotation slerped and the others linear, the ends kept as they are.
  */
-void vx_interpolate_matrix(float step, const float a[4][4], const float c[4][4], float r[4][4])
+void bb_virtools_interpolate_matrix(float step, const float a[4][4],
+                                    const float c[4][4], float r[4][4])
 {
     if (step == 0.0f) {
         memcpy(r, a, 16 * sizeof(float));
@@ -309,15 +311,16 @@ void vx_interpolate_matrix(float step, const float a[4][4], const float c[4][4],
 }
 
 /* InterpolatorMatrix */
-static int bb_interpolator_matrix(blk_t *b)
+static int bb_interpolator_matrix(nmo_engine_block_t *b)
 {
     float a[4][4] = {{0}}, c[4][4] = {{0}}, r[4][4];
     nmo_engine_block_get_input_value(b, 0, a, sizeof(a));
     nmo_engine_block_get_input_value(b, 1, c, sizeof(c));
-    vx_interpolate_matrix(get_in_float(b, 2, 0.0f), (const float (*)[4])a, (const float (*)[4])c, r);
+    bb_virtools_interpolate_matrix(bb_input_float(b, 2, 0.0f),
+                                   (const float (*)[4])a, (const float (*)[4])c, r);
     nmo_engine_block_set_output_value(b, 0, r, sizeof(r));
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -328,44 +331,48 @@ static int bb_interpolator_matrix(blk_t *b)
  * as they are. The original reads a missing entity; here that is a parameter
  * error.
  */
-static int bb_interpolator_orientation(blk_t *b)
+static int bb_interpolator_orientation(nmo_engine_block_t *b)
 {
-    bool unit = get_local_int(b, 0, 0) != 0;
-    float qa[4], qc[4], q[4], m[4][4];
-    int32_t ea = input_entity(b, 0);
-    if (ea < 0) return NMO_ENGINE_BR_PARAMETERERROR;
-    quaternion_from_matrix((const float (*)[4])b->engine->entities.data[ea].world.m, unit, qa);
-    int32_t ec = input_entity(b, 1);
-    if (ec < 0) return NMO_ENGINE_BR_PARAMETERERROR;
-    quaternion_from_matrix((const float (*)[4])b->engine->entities.data[ec].world.m, unit, qc);
-    quaternion_slerp(get_in_float(b, 2, 0.0f), qa, qc, q);
+    bool unit = bb_local_int(b, 0, 0) != 0;
+    float qa[4], qc[4], q[4], m[4][4], world[4][4];
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    nmo_object_id_t ea = nmo_engine_block_get_input_object(b, 0);
+    if (!nmo_engine_entity_world_matrix(engine, ea, &world[0][0]))
+        return NMO_ENGINE_BR_PARAMETERERROR;
+    quaternion_from_matrix((const float (*)[4])world, unit, qa);
+    nmo_object_id_t ec = nmo_engine_block_get_input_object(b, 1);
+    if (!nmo_engine_entity_world_matrix(engine, ec, &world[0][0]))
+        return NMO_ENGINE_BR_PARAMETERERROR;
+    quaternion_from_matrix((const float (*)[4])world, unit, qc);
+    quaternion_slerp(bb_input_float(b, 2, 0.0f), qa, qc, q);
     quaternion_to_matrix(q, m);
     if (!unit) {
-        eng_vector_t scale = get_in_vector(b, 3, 1.0f, 1.0f, 1.0f);
-        if (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f) {
-            const float s[3] = {scale.x, scale.y, scale.z};
+        float scale[3];
+        bb_input_vector(b, 3, 1.0f, 1.0f, 1.0f, scale);
+        if (scale[0] != 1.0f || scale[1] != 1.0f || scale[2] != 1.0f) {
             for (int i = 0; i < 3; i++) {
                 for (int j = 0; j < 3; j++) {
-                    m[i][j] *= s[i];
+                    m[i][j] *= scale[i];
                 }
             }
         }
     }
     nmo_engine_block_set_output_value(b, 0, m, sizeof(m));
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
 /* The function goes by the output's type, as the load callback picks it. */
-static int cb_interpolator(blk_t *b, uint32_t message)
+static int cb_interpolator(nmo_engine_block_t *b, uint32_t message)
 {
     if (message != NMO_ENGINE_MSG_LOAD) {
         return NMO_ENGINE_BR_OK;
     }
     nmo_guid_t out = nmo_engine_block_output_parameter_type(b, 0);
     nmo_engine_block_fn fn = NULL;
-    if (type_derives(b, out, CKPGUID_FLOAT)) {
+    if (nmo_engine_parameter_type_is_derived_from(nmo_engine_block_engine(b), out,
+                                                  CKPGUID_FLOAT)) {
         fn = bb_interpolator_float;
     } else if (nmo_guid_equals(out, CKPGUID_VECTOR) || nmo_guid_equals(out, CKPGUID_EULERANGLES)) {
         fn = bb_interpolator_vector;
@@ -374,7 +381,7 @@ static int cb_interpolator(blk_t *b, uint32_t message)
     } else if (nmo_guid_equals(out, CKPGUID_INT)) {
         fn = bb_interpolator_int;
     } else if (nmo_guid_equals(out, CKPGUID_COLOR)) {
-        fn = get_local_int(b, 0, 0) ? bb_interpolator_color_hsv : bb_interpolator_four;
+        fn = bb_local_int(b, 0, 0) ? bb_interpolator_color_hsv : bb_interpolator_four;
     } else if (nmo_guid_equals(out, CKPGUID_QUATERNION)) {
         fn = bb_interpolator_quaternion;
     } else if (nmo_guid_equals(out, CKPGUID_RECT)) {
@@ -388,7 +395,7 @@ static int cb_interpolator(blk_t *b, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
-static const nmo_engine_block_desc_t eng_logics_interpolator_blocks[] = {
+static const nmo_engine_block_desc_t interpolator_blocks[] = {
     {NMO_GUID_INIT(0x35503950, 0x2dde7a65), "Interpolator", bb_interpolator_float, cb_interpolator,
      NULL},
     {NMO_GUID_INIT(0x17171700, 0x17171700), "Interpolator Float", bb_interpolator_float, NULL, NULL},
@@ -404,7 +411,8 @@ static const nmo_engine_block_desc_t eng_logics_interpolator_blocks[] = {
      NULL, NULL},
 };
 
-nmo_status_t eng_register_logics_interpolator(nmo_engine_t *engine)
+nmo_status_t bb_virtools_register_logics_interpolator(nmo_engine_t *engine)
 {
-    return ENG_REGISTER_BLOCKS(engine, eng_logics_interpolator_blocks);
+    return bb_register_blocks(engine, interpolator_blocks,
+                              sizeof(interpolator_blocks) / sizeof(interpolator_blocks[0]));
 }

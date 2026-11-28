@@ -34,6 +34,15 @@ static inline float bb_input_float(nmo_engine_block_t *block, int pos, float fal
     return value;
 }
 
+static inline void bb_input_vector(nmo_engine_block_t *block, int pos,
+                                   float x, float y, float z, float out[3])
+{
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
+    nmo_engine_block_get_input_value(block, pos, out, 3u * sizeof(float));
+}
+
 static inline int32_t bb_local_int(const nmo_engine_block_t *block, int pos, int32_t fallback)
 {
     int32_t value = fallback;

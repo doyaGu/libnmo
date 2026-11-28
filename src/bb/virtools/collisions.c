@@ -2812,7 +2812,7 @@ static void set_world(nmo_engine_t *engine, int32_t index, const eng_matrix_t *m
 
 static void interpolate(float step, const eng_matrix_t *a, const eng_matrix_t *c, eng_matrix_t *out)
 {
-    vx_interpolate_matrix(step, a->m, c->m, out->m);
+    bb_virtools_interpolate_matrix(step, a->m, c->m, out->m);
 }
 
 /* A character's active animation set back one frame, as when it touched an obstacle */

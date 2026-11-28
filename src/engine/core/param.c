@@ -484,6 +484,23 @@ static const nmo_type_descriptor_t *eng_type_parent(const nmo_engine_t *engine,
                : NULL;
 }
 
+bool nmo_engine_parameter_type_is_derived_from(const nmo_engine_t *engine,
+                                               nmo_guid_t type, nmo_guid_t base)
+{
+    if (engine == NULL) {
+        return false;
+    }
+    if (nmo_guid_equals(type, base)) {
+        return true;
+    }
+    const nmo_type_descriptor_t *derived =
+        nmo_type_registry_find_by_guid(engine->types, type);
+    const nmo_type_descriptor_t *parent =
+        nmo_type_registry_find_by_guid(engine->types, base);
+    return derived != NULL && parent != NULL &&
+           nmo_type_get_derivation_depth(engine->types, derived->id, parent->id) > 0;
+}
+
 static nmo_guid_t eng_type_guid(const nmo_type_descriptor_t *type)
 {
     return type != NULL ? type->guid : NMO_GUID(0u, 0u);

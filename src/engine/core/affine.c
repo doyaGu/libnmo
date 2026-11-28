@@ -338,8 +338,9 @@ void eng_quaternion_from_unit_matrix(const eng_matrix_t *matrix, nmo_quaternion_
 
 void eng_matrix_from_quaternion_unchecked(eng_matrix_t *matrix, const nmo_quaternion_t *quaternion)
 {
-    const float q[] = {quaternion->x,quaternion->y,quaternion->z,quaternion->w};
-    affine_rotation(q,matrix);
+    nmo_matrix_t converted;
+    nmo_matrix_from_quaternion(&converted, quaternion);
+    memcpy(matrix->m, converted.m, sizeof(matrix->m));
 }
 
 bool eng_matrix_from_quaternion(eng_matrix_t *matrix, const nmo_quaternion_t *quaternion)
@@ -356,27 +357,9 @@ bool eng_matrix_from_quaternion(eng_matrix_t *matrix, const nmo_quaternion_t *qu
     return true;
 }
 
-static float weighted_component(float a, double left, float b, double right)
-{
-    volatile double first = a * left;
-    volatile double second = b * right;
-    return (float)(first + second);
-}
-
 nmo_quaternion_t eng_quaternion_slerp(float step, nmo_quaternion_t a, nmo_quaternion_t b)
 {
-    double t = step;
-    double dot = (((double)a.z*b.z+(double)a.y*b.y)+(double)a.x*b.x)+(double)a.w*b.w;
-    double sign = dot < 0 ? -1.0 : 1.0, cosine = dot < 0 ? -dot : dot;
-    double left = 1-t, right = sign*t;
-    if (cosine < .99) {
-        double angle = acos(cosine), inverse = 1/sin(angle);
-        left = sin((1-t)*angle)*inverse; right = sign*sin(t*angle)*inverse;
-    }
-    return (nmo_quaternion_t){
-        weighted_component(a.x, left, b.x, right), weighted_component(a.y, left, b.y, right),
-        weighted_component(a.z, left, b.z, right), weighted_component(a.w, left, b.w, right),
-    };
+    return nmo_quaternion_slerp(step, a, b);
 }
 
 /* Vx3DQuaternionSnuggle's scale permutation. Its returned quaternion is not

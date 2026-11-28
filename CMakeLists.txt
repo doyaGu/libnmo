@@ -168,6 +168,7 @@ set(NMO_CORE_SOURCES
     src/core/color.c
     src/core/error.c
     src/core/logger.c
+    src/core/math.c
     src/core/version.c
     src/core/guid.c
     src/core/array.c

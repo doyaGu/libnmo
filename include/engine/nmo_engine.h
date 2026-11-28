@@ -501,6 +501,10 @@ NMO_API int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_i
 NMO_API bool nmo_engine_object_is_derived_from(const nmo_engine_t *engine,
                                                nmo_object_id_t id,
                                                nmo_class_id_t base);
+/** True when `type` is `base` or derives from it in this engine's type registry. */
+NMO_API bool nmo_engine_parameter_type_is_derived_from(const nmo_engine_t *engine,
+                                                       nmo_guid_t type,
+                                                       nmo_guid_t base);
 /**
  * CKContext::DestroyObjects for the engine: a destroyed behavioral object
  * leaves the behavior manager for good and its scripts stop; a destroyed
