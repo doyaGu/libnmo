@@ -12,6 +12,7 @@
 set(NMO_BB_VIRTOOLS_SOURCES
     virtools/virtools.c
     virtools/3dtransfo.c
+    virtools/position.c
     virtools/billboard.c
     virtools/portals.c
     virtools/portal_management.c

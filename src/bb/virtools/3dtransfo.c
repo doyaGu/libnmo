@@ -217,65 +217,6 @@ static int bb_play_global_animation(blk_t *b)
     return result;
 }
 
-/* Set Position: the target's position, in the referential's space given one. */
-static int bb_set_position(blk_t *b)
-{
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    int32_t entity = target_entity(b);
-    if (entity < 0) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    eng_vector_t position = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f);
-    eng_entity_set_position(b->engine, entity, &position, input_entity(b, 1), keep_children(b, 2));
-    return NMO_ENGINE_BR_OK;
-}
-
-/* Translate expresses the displacement in Ref's axes, including their scale. */
-static int bb_translate(blk_t *b)
-{
-    int32_t entity = target_entity(b);
-    if (entity < 0) return NMO_ENGINE_BR_OWNERERROR;
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    eng_vector_t move = get_in_vector(b,0,0,0,0);
-    int32_t reference = input_entity(b,1);
-    bool keep = keep_children(b,2);
-    eng_entity_translate(b->engine,entity,&move,reference,keep);
-    return NMO_ENGINE_BR_OK;
-}
-
-/* Keep At Constant Distance also accepts the old layout without Position. */
-static int bb_keep_at_constant_distance(blk_t *b)
-{
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    int32_t entity = target_entity(b);
-    if (entity < 0) return NMO_ENGINE_BR_OWNERERROR;
-    int offset = nmo_guid_equals(nmo_engine_block_input_parameter_type(b,0),CKPGUID_VECTOR) ? 1 : 0;
-    eng_vector_t point = offset ? get_in_vector(b,0,0,0,0) : (eng_vector_t){0,0,0};
-    int32_t reference = input_entity(b,offset);
-    if (reference >= 0) {
-        if (point.x == 0 && point.y == 0 && point.z == 0) point = eng_entity_position(b->engine,reference,-1);
-        else eng_entity_transform(b->engine,reference,&point,&point,-1);
-    }
-    eng_vector_t here = eng_entity_position(b->engine,entity,-1);
-    float distance = get_in_float(b,1+offset,1);
-    eng_vector_t travel = {point.x-here.x,point.y-here.y,point.z-here.z};
-    float current = eng_vector_magnitude(&travel);
-    if (current < .001f) { current = .001f; travel = (eng_vector_t){0,0,.001f}; }
-    float attenuation = get_in_float(b,2+offset,0);
-    if (attenuation < 0) attenuation = 0;
-    if (get_local_int(b,0,0)) attenuation /= nmo_engine_block_delta_time(b)*.1f;
-    float denominator = current*(attenuation+1);
-    if (denominator != 0) {
-        float factor = (current-distance)/denominator;
-        travel.x *= factor; travel.y *= factor; travel.z *= factor;
-    }
-    eng_entity_translate(b->engine,entity,&travel,-1,keep_children(b,3+offset));
-    return NMO_ENGINE_BR_OK;
-}
-
 /* Set World Matrix */
 static int bb_set_world_matrix(blk_t *b)
 {
@@ -794,16 +735,16 @@ static int bb_position_on_curve(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-static const nmo_engine_block_desc_t eng_3dtransfo_blocks[] = {
+static const nmo_engine_block_desc_t curve_and_animation_blocks[] = {
     {NMO_GUID_INIT(0x676776d0, 0x20d457bd), "Position On Curve", bb_position_on_curve, position_on_curve_callback, NULL},
     {NMO_GUID_INIT(0x64221225, 0x769a143f), "Play Animation 3D Entity", bb_play_animation, NULL, NULL},
     {NMO_GUID_INIT(0x14782b1d, 0x52692e21), "Set Animation Step Entity", bb_set_animation_step_entity, NULL, NULL},
     {NMO_GUID_INIT(0x7ba27c0a, 0x7bd21db6), "Set Global Animation Step", bb_set_global_animation_step, NULL, NULL},
     {NMO_GUID_INIT(0x1c9236e1, 0x42f40996), "Play Global Animation", bb_play_global_animation, NULL,
      NULL},
-    {NMO_GUID_INIT(0xe456e78a, 0x456789aa), "Set Position", bb_set_position, NULL, NULL},
-    {NMO_GUID_INIT(0x000d000d, 0x000d000d), "Translate", bb_translate, NULL, NULL},
-    {NMO_GUID_INIT(0xb7e6398a, 0x113c66dd), "Keep At Constant Distance", bb_keep_at_constant_distance, NULL, NULL},
+};
+
+static const nmo_engine_block_desc_t transform_blocks[] = {
     {NMO_GUID_INIT(0xaa4aa6f0, 0xddefdef4), "Set World Matrix", bb_set_world_matrix, NULL, NULL},
     {NMO_GUID_INIT(0x21f5f30d, 0x08d5a1db), "Set Local Matrix", bb_set_local_matrix, NULL, NULL},
     {NMO_GUID_INIT(0x41236987, 0xa54a87a6), "Scale", bb_scale, NULL, NULL},
@@ -822,9 +763,11 @@ static const nmo_engine_block_desc_t eng_3dtransfo_blocks[] = {
     {NMO_GUID_INIT(0x3d4861f8, 0x2861703d), "TT LookAt", bb_tt_look_at, NULL, NULL},
 };
 
-nmo_status_t eng_register_3dtransfo(nmo_engine_t *engine)
+nmo_status_t bb_virtools_register_3dtransfo(nmo_engine_t *engine)
 {
-    nmo_status_t status = ENG_REGISTER_BLOCKS(engine, eng_3dtransfo_blocks);
+    nmo_status_t status = ENG_REGISTER_BLOCKS(engine, curve_and_animation_blocks);
+    if (status == NMO_OK) status = bb_virtools_register_position(engine);
+    if (status == NMO_OK) status = ENG_REGISTER_BLOCKS(engine, transform_blocks);
     if (status == NMO_OK) status = bb_virtools_register_mimic(engine);
     if (status == NMO_OK) status = bb_virtools_register_move_to(engine);
     if (status == NMO_OK) status = bb_virtools_register_curve_follow(engine);
