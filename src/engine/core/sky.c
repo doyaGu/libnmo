@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_sky.h"
 #include "engine/nmo_engine_sky.h"
 
 #include "object/nmo_class_ids.h"
@@ -28,6 +29,41 @@ typedef struct sky_render {
     ENG_VEC(sky_cube_t) cubes;
 } sky_render_t;
 
+eng_mesh_t *eng_sky_mesh_create(nmo_engine_t *engine, const char *name, int32_t vertices,
+                               int32_t faces, int32_t materials)
+{
+    nmo_object_id_t id = eng_create_object(engine, NMO_CID_MESH, name);
+    eng_mesh_t *mesh = NULL;
+    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->render.meshes, mesh)) {
+        return NULL;
+    }
+    mesh->id = id;
+    mesh->vertex_count = vertices;
+    mesh->face_count = faces;
+    mesh->material_count = materials;
+    mesh->vertices = eng_storage_calloc(engine->region_storage, (size_t)vertices, sizeof(nmo_vertex_t));
+    mesh->colors = eng_storage_calloc(engine->region_storage, (size_t)vertices, sizeof(uint32_t));
+    mesh->indices = eng_storage_calloc(engine->region_storage, (size_t)faces * 3u, sizeof(uint16_t));
+    mesh->faces = eng_storage_calloc(engine->region_storage, (size_t)faces, sizeof(nmo_face_t));
+    mesh->materials = eng_storage_calloc(engine->region_storage, (size_t)materials, sizeof(nmo_object_id_t));
+    mesh->prelit = true;
+    return mesh;
+}
+
+nmo_engine_draw_t *eng_sky_push(nmo_engine_t *engine, nmo_object_id_t mesh, float fov)
+{
+    nmo_engine_draw_t *draw = eng_render_push(engine);
+    if (draw != NULL) {
+        draw->kind = NMO_ENGINE_DRAW_MESH;
+        draw->mesh = mesh;
+        draw->no_z_test = draw->no_z_write = true;
+        draw->fov = fov;
+        draw->near_plane = 1.0f;
+        draw->far_plane = 200.0f;
+    }
+    return draw;
+}
+
 /* Draw the sky at the camera with a separate projection and no depth test. */
 static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t stage,
                        const eng_render_args_t *args)
@@ -45,12 +81,10 @@ static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t sta
         if (!cube.shown || cube.mesh == 0 || last != (stage == ENG_RENDER_SCENE)) {
             continue;
         }
-        nmo_engine_draw_t *draw = eng_render_push(engine);
+        nmo_engine_draw_t *draw = eng_sky_push(engine, cube.mesh, fov + (pi - fov) * cube.distortion);
         if (draw == NULL) {
             return;
         }
-        draw->kind = NMO_ENGINE_DRAW_MESH;
-        draw->mesh = cube.mesh;
         int32_t orientation = cube.orientation != 0 ? eng_entity_index(engine, cube.orientation) : -1;
         if (orientation >= 0) {
             /* Use the orientation entity's axes without its scale. */
@@ -69,11 +103,7 @@ static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t sta
         draw->world[12] = args->view[12];
         draw->world[13] = args->view[13];
         draw->world[14] = args->view[14];
-        draw->no_z_test = draw->no_z_write = true;
         draw->transparent = last;
-        draw->fov = fov + (pi - fov) * cube.distortion;
-        draw->near_plane = 1.0f;
-        draw->far_plane = 200.0f;
         /* Apply sky mapping to this draw without changing the material. */
         draw->texgen = cube.sky_map ? 32 : 0;
     }
@@ -118,21 +148,10 @@ static eng_mesh_t *sky_make_mesh(nmo_engine_t *engine, bool cubemap, const char 
     static const uint16_t faces8[12][3] = {{2, 1, 0}, {2, 0, 3}, {6, 2, 3}, {6, 3, 7}, {4, 6, 7}, {4, 7, 5},
                                            {1, 4, 5}, {1, 5, 0}, {1, 2, 6}, {1, 6, 4}, {5, 7, 3}, {5, 3, 0}};
     static const float uvs[4][2] = {{1, 1}, {1, 0}, {0, 0}, {0, 1}};
-    nmo_object_id_t id = eng_create_object(engine, NMO_CID_MESH, name);
-    eng_mesh_t *mesh = NULL;
-    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->render.meshes, mesh)) {
+    eng_mesh_t *mesh = eng_sky_mesh_create(engine, name, cubemap ? 8 : 24, 12, cubemap ? 1 : 6);
+    if (mesh == NULL) {
         return NULL;
     }
-    mesh->id = id;
-    mesh->vertex_count = cubemap ? 8 : 24;
-    mesh->face_count = 12;
-    mesh->material_count = cubemap ? 1 : 6;
-    mesh->vertices = eng_storage_calloc(engine->region_storage, (size_t)mesh->vertex_count, sizeof(nmo_vertex_t));
-    mesh->colors = eng_storage_calloc(engine->region_storage, (size_t)mesh->vertex_count, sizeof(uint32_t));
-    mesh->indices = eng_storage_calloc(engine->region_storage, 36u, sizeof(uint16_t));
-    mesh->faces = eng_storage_calloc(engine->region_storage, 12u, sizeof(nmo_face_t));
-    mesh->materials = eng_storage_calloc(engine->region_storage, (size_t)mesh->material_count, sizeof(nmo_object_id_t));
-    mesh->prelit = true;
     if (mesh->vertices == NULL || mesh->colors == NULL || mesh->indices == NULL || mesh->faces == NULL ||
         mesh->materials == NULL) {
         return mesh;

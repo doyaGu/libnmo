@@ -59,6 +59,24 @@ NMO_API void nmo_engine_block_show_sky(nmo_engine_block_t *block, bool shown);
 /** Show the sky again if it remains enabled. */
 NMO_API void nmo_engine_block_refresh_sky_visibility(nmo_engine_block_t *block);
 
+typedef struct nmo_engine_sky_prism_geometry {
+    int32_t sides;
+    bool top, bottom, square_sides;
+    float radius, side_height, y;
+} nmo_engine_sky_prism_geometry_t;
+
+/** Reserve the prism before reading its active geometry inputs. */
+NMO_API bool nmo_engine_block_reserve_sky_prism(nmo_engine_block_t *block);
+NMO_API void nmo_engine_block_set_sky_prism_distortion(nmo_engine_block_t *block, float distortion);
+NMO_API void nmo_engine_block_set_sky_prism_orientation(nmo_engine_block_t *block, nmo_object_id_t orientation);
+NMO_API void nmo_engine_block_build_sky_prism(nmo_engine_block_t *block, const char *name,
+    const nmo_engine_sky_prism_geometry_t *geometry);
+/** Read materials in face order. False when the prism cannot be drawn. */
+NMO_API bool nmo_engine_block_update_sky_prism_materials(nmo_engine_block_t *block, int first_input);
+NMO_API void nmo_engine_block_color_sky_prism(nmo_engine_block_t *block, uint32_t color);
+NMO_API void nmo_engine_block_show_sky_prism(nmo_engine_block_t *block, bool shown);
+NMO_API void nmo_engine_block_forget_sky_prism(nmo_engine_block_t *block);
+
 #ifdef __cplusplus
 }
 #endif

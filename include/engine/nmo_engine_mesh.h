@@ -4,6 +4,7 @@
 #define NMO_ENGINE_MESH_H
 
 #include "engine/nmo_engine_render.h"
+#include "engine/nmo_engine_block.h"
 
 #define NMO_ENGINE_MESH_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_ENGINE_MESH_API_TIER NMO_API_TIER_ADVANCED_C
@@ -52,6 +53,18 @@ NMO_API void nmo_engine_mesh_copy_uv(nmo_engine_t *engine, nmo_object_id_t mesh,
 NMO_API void nmo_engine_mesh_sway_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel,
                                      const void *base_uv, size_t size, const nmo_vector2_t *amplitude,
                                      float time, float velocity);
+
+/** Return the number of channels in the mesh object, or -1 when it is absent. */
+NMO_API int32_t nmo_engine_mesh_authored_channel_count(const nmo_engine_t *engine, nmo_object_id_t mesh);
+
+typedef nmo_vector2_t (*nmo_engine_uv_amplitude_fn)(nmo_engine_block_t *block);
+
+/**
+ * Sway the available UVs saved in a block local, using double-precision phase
+ * and trigonometry. Read amplitudes once the destination UV stream is prepared.
+ */
+NMO_API void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t mesh,
+    int32_t channel, int base_local, float time, float velocity, nmo_engine_uv_amplitude_fn amplitudes);
 
 typedef enum nmo_engine_uv_mapping {
     NMO_ENGINE_UV_CYLINDRICAL,

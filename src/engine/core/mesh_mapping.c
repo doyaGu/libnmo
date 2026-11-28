@@ -3,6 +3,9 @@
 #include "../engine_internal.h"
 
 #include "engine/nmo_engine_mesh.h"
+#include "engine/nmo_engine_block.h"
+#include "object/builtin/nmo_mesh_schemas.h"
+#include "type/nmo_object_guids.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -99,6 +102,60 @@ void nmo_engine_mesh_sway_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t
         }
     }
     copy->version = ++engine->render.mesh_version;
+}
+
+int32_t nmo_engine_mesh_authored_channel_count(const nmo_engine_t *engine, nmo_object_id_t mesh)
+{
+    const nmo_mesh_state_t *state = engine != NULL ? eng_object_typed_state(engine, mesh, CKPGUID_MESH) : NULL;
+    return state != NULL ? (int32_t)state->material_channel_count : -1;
+}
+
+void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t mesh,
+    int32_t channel, int base_local, float time, float velocity, nmo_engine_uv_amplitude_fn amplitudes)
+{
+    if (block == NULL || amplitudes == NULL) {
+        return;
+    }
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    size_t size = 0;
+    const uint8_t *saved = nmo_engine_block_local_data(block, base_local, &size, NULL);
+    eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
+    nmo_engine_mesh_t desc;
+    if (saved == NULL || copy == NULL || !nmo_engine_mesh(engine, mesh, &desc)) {
+        return;
+    }
+    int32_t count = desc.vertex_count;
+    if ((size_t)count > size / (2u * sizeof(float))) {
+        count = (int32_t)(size / (2u * sizeof(float)));
+    }
+    /* A channel uses its own coordinates even if it previously borrowed the base UVs. */
+    if (channel >= 0 && (size_t)channel < copy->channels.count) {
+        nmo_engine_channel_t *destination = &copy->channels.data[channel];
+        if (destination->uvs == NULL) {
+            destination->uvs = eng_mesh_alloc_uvs(copy, (size_t)desc.vertex_count);
+        }
+    }
+    const uv_stream_t stream = mesh_uvs(engine, copy, channel);
+    const nmo_vector2_t amplitude = amplitudes(block);
+    /* Active reads can publish back into the local, including replacing its buffer. */
+    saved = nmo_engine_block_local_data(block, base_local, &size, NULL);
+    if ((size_t)count > size / (2u * sizeof(float))) {
+        count = (int32_t)(size / (2u * sizeof(float)));
+    }
+    const bool can_write = channel < 0 || stream.stride == 2u * sizeof(float);
+    for (int32_t v = 0; can_write && saved != NULL && stream.data != NULL && v < count; v++) {
+        float u, w;
+        memcpy(&u, saved + (size_t)v * 8u, sizeof(u));
+        memcpy(&w, saved + (size_t)v * 8u + 4u, sizeof(w));
+        double angle = ((double)v / (double)desc.vertex_count - 0.5) * 4.0 + time * velocity;
+        float *uv = uv_at(&stream, v);
+        uv[0] = (float)(cos(angle) * (0.5 - u) * amplitude.x + u);
+        uv[1] = (float)(sin(angle) * (0.5 - w) * amplitude.y + w);
+    }
+    copy = eng_mesh_copy_find(engine, mesh);
+    if (copy != NULL) {
+        copy->version = ++engine->render.mesh_version;
+    }
 }
 
 static eng_matrix_t mapping_matrix(nmo_engine_t *engine, int32_t entity, int32_t referential)

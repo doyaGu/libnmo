@@ -16,6 +16,9 @@ set(NMO_ENGINE_SOURCES
     core/light.c
     core/environment.c
     core/sky.c
+    core/scene_effects/manager.c
+    core/scene_effects/sky_prism.c
+    core/scene_effects/floor_projection.c
     core/build.c
     core/copy.c
     core/curve.c

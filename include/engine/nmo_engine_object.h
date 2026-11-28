@@ -18,6 +18,9 @@ NMO_API bool nmo_engine_class_is_derived_from(const nmo_engine_t *engine, nmo_cl
 /** Create an object in the level. Return 0 on failure. */
 NMO_API nmo_object_id_t nmo_engine_object_create(nmo_engine_t *engine, nmo_class_id_t type, const char *name,
                                                  bool dynamic);
+/** Find an object's script by its attachment order. Return 0 for a missing slot. */
+NMO_API nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_id_t object,
+    uint32_t index);
 /** Set the live object's name. */
 NMO_API nmo_status_t nmo_engine_object_rename(nmo_engine_t *engine, nmo_object_id_t object, const char *name);
 /** Load a file's objects into the level with optional scene placement and dynamic tracking. */

@@ -57,6 +57,22 @@ bool nmo_engine_sound_resume(nmo_engine_t *engine, nmo_object_id_t id)
     return true;
 }
 
+bool nmo_engine_sound_read_control(nmo_engine_t *engine, nmo_object_id_t id,
+    nmo_engine_sound_control_t control, float *value)
+{
+    const eng_sound_t *sound = engine != NULL ? eng_sound(engine, id) : NULL;
+    if (sound == NULL || value == NULL) {
+        return false;
+    }
+    switch (control) {
+    case NMO_ENGINE_SOUND_GAIN: *value = sound->gain; return true;
+    case NMO_ENGINE_SOUND_PITCH: *value = sound->pitch; return true;
+    case NMO_ENGINE_SOUND_PAN: *value = sound->pan; return true;
+    case NMO_ENGINE_SOUND_PRIORITY: *value = sound->priority; return true;
+    default: return false;
+    }
+}
+
 void nmo_engine_sound_set_control(nmo_engine_t *engine, nmo_object_id_t id,
     nmo_engine_sound_control_t control, float value)
 {

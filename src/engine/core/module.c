@@ -587,6 +587,16 @@ nmo_object_id_t nmo_engine_object_create(nmo_engine_t *engine, nmo_class_id_t ty
     return id;
 }
 
+nmo_object_id_t nmo_engine_object_script(const nmo_engine_t *engine, nmo_object_id_t id, uint32_t index)
+{
+    int32_t at = engine != NULL && id != 0 ? eng_map_get(&engine->object_map, id) : -1;
+    if (at < 0 || index >= engine->objects.data[at].script_count) {
+        return 0;
+    }
+    uint32_t script = engine->objects.data[at].first_script + index;
+    return engine->nodes.data[engine->indexes.data[script]].id;
+}
+
 nmo_status_t nmo_engine_object_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
 {
     nmo_object_t *object = engine != NULL && id != 0 ? eng_find_object(engine, id) : NULL;

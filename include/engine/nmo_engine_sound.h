@@ -40,6 +40,9 @@ typedef enum nmo_engine_sound_control {
     NMO_ENGINE_SOUND_PRIORITY
 } nmo_engine_sound_control_t;
 
+/** Read one wave sound control without altering playback. */
+NMO_API bool nmo_engine_sound_read_control(nmo_engine_t *engine, nmo_object_id_t sound,
+    nmo_engine_sound_control_t control, float *value);
 /** Set a playback control on a wave sound, including when it is stopped. */
 NMO_API void nmo_engine_sound_set_control(nmo_engine_t *engine, nmo_object_id_t sound,
     nmo_engine_sound_control_t control, float value);
