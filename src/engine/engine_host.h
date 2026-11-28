@@ -52,20 +52,9 @@ unsigned char *eng_read_file(nmo_engine_t *engine, const char *name, size_t *out
 /* The file a name resolves to through the path manager's paths of `category` (0 bitmaps) */
 unsigned char *eng_read_path_file(nmo_engine_t *engine, const char *name, int32_t category,
                                   size_t *out_size);
-/* A registry value as text; NULL when the host set none */
-/* VxConfig reads a DWORD value; false when the value is not a number. */
-bool eng_registry_int(nmo_engine_t *engine, nmo_engine_registry_root_t root,
-                      const char *section, const char *name, int32_t *out);
-bool eng_registry_float(nmo_engine_t *engine, nmo_engine_registry_root_t root,
-                        const char *section, const char *name, float *out);
-bool eng_registry_dword(nmo_engine_t *engine, nmo_engine_registry_root_t root,
-                        const char *section, const char *name, uint32_t *out);
 nmo_status_t eng_registry_set(nmo_engine_t *engine, nmo_engine_registry_root_t root,
                              const char *section, const char *name,
                              const char *value, bool float_entry);
-/* PostMessage to the player's window; `text` is copied */
-void eng_post_player_message(nmo_engine_t *engine, uint32_t message, int32_t param, int32_t param2,
-                             const char *text);
 /* The messages and console lines of the frame before go */
 void eng_clear_player_messages(nmo_engine_t *engine);
 void eng_clear_console(nmo_engine_t *engine);

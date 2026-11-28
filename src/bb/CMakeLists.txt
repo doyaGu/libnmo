@@ -102,7 +102,11 @@ set(NMO_BB_TERRATOOLS_SOURCES
     terratools/gravity/sound.c
     terratools/gravity/speedometer.c
     terratools/gravity/texture_sine.c
-    terratools/interface_manager.c
+    terratools/interface_manager/register.c
+    terratools/interface_manager/game_info.c
+    terratools/interface_manager/player.c
+    terratools/interface_manager/arrays.c
+    terratools/interface_manager/registry.c
     terratools/particles/particles.c
     terratools/particles/system.c
     terratools/toolbox.c

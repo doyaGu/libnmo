@@ -10,7 +10,8 @@
  */
 
 #include "../bb_sdk.h"
-#include "terratools.h"
+#include "toolbox.h"
+#include "toolbox_internal.h"
 #include "type/nmo_type_query.h"
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -30,8 +31,64 @@
 #include <string.h>
 #include "../../platform/platform.h"
 
+/* A band of TT_MotorSound's sounds, as a line of TT_LoadMotorSettings' file has it: the speeds
+   it plays at and the pitch over them, and where its volume fades */
+typedef struct eng_motor_band {
+    float pitch_max, pitch_min;
+    float speed_max, speed_min;
+    float fade_in, fade_out;
+} eng_motor_band_t;
+
+typedef struct toolbox_state {
+    bool debug_mode; /* CTTDebugManager::m_DebugMode, which TT_DebugON sets */
+    bool chrono_on;  /* TT_Chrono's chronoOn, one for every chronometer */
+    eng_map_t video_textures; /* the textures TT_PreloadTextures put in video memory */
+    /* TT_Toolbox_RT's motor settings, which every TT_MotorSound shares: the file's Volume, the
+       last GlobalVolume a motor sound read, and each sound's band */
+    float motor_volume, motor_global_volume;
+    eng_motor_band_t motor_bands[3];
+} toolbox_state_t;
+
+static void toolbox_manager_destroy(nmo_engine_t *engine, void *state)
+{
+    (void)engine;
+    toolbox_state_t *tt = state;
+    eng_map_release(&tt->video_textures);
+}
+
+/* Debug, texture and motor state shared by the toolbox blocks. */
+static const eng_manager_desc_t toolbox_manager = {
+    .name = "TT Toolbox",
+    .state_size = sizeof(toolbox_state_t),
+    .destroy = toolbox_manager_destroy,
+};
+
+static toolbox_state_t *toolbox_state(const nmo_engine_t *engine)
+{
+    return (toolbox_state_t *)eng_manager_state(engine, &toolbox_manager);
+}
+
+static nmo_status_t register_toolbox_state(nmo_engine_t *engine)
+{
+    if (toolbox_state(engine) != NULL) {
+        return NMO_OK;
+    }
+    toolbox_state_t *tt = NULL;
+    nmo_status_t status = eng_add_manager(engine, &toolbox_manager, (void **)&tt);
+    if (status == NMO_OK) {
+        tt->video_textures.allocator = engine->region_storage;
+        /* Initialize the DLL's motor settings. */
+        tt->motor_volume = 1.0f;
+        tt->motor_global_volume = 1.0f;
+        tt->motor_bands[0] = (eng_motor_band_t){2.0f, 0.5f, 5.0f, 0.0f, 0.0f, 0.0f};
+        tt->motor_bands[1] = (eng_motor_band_t){2.0f, 0.5f, 10.0f, 5.0f, 0.0f, 0.0f};
+        tt->motor_bands[2] = (eng_motor_band_t){2.0f, 0.5f, 20.0f, 10.0f, 0.0f, 0.0f};
+    }
+    return status;
+}
+
 /* ============================================================================
- * TT Toolbox and TT Interface Manager
+ * TT Toolbox
  * ============================================================================ */
 
 /*
@@ -41,7 +98,7 @@
  */
 static int bb_tt_debug(blk_t *b)
 {
-    if (get_in_int(b, 3, 0) != 0 && eng_tt(b->engine)->debug_mode) {
+    if (get_in_int(b, 3, 0) != 0 && toolbox_state(b->engine)->debug_mode) {
         IN_OFF(b, 0);
         eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, 0, 0);
     }
@@ -52,7 +109,7 @@ static int bb_tt_debug(blk_t *b)
 /* TT_DebugON: turns the debug manager's debug mode on. */
 static int bb_debug_on(blk_t *b)
 {
-    eng_tt(b->engine)->debug_mode = true;
+    toolbox_state(b->engine)->debug_mode = true;
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -160,7 +217,7 @@ static int bb_texture_info(blk_t *b)
     size_t count = eng_objects_of_class(b->engine, NMO_CID_TEXTURE, &ids);
     int32_t in_video = 0;
     for (size_t i = 0; i < count; i++) {
-        if (eng_map_get(&eng_tt(b->engine)->video_textures, ids[i]) >= 0) {
+        if (eng_map_get(&toolbox_state(b->engine)->video_textures, ids[i]) >= 0) {
             in_video++;
         }
     }
@@ -259,8 +316,8 @@ static int bb_preload_textures(blk_t *b)
     size_t count = eng_objects_of_class(b->engine, NMO_CID_TEXTURE, &ids);
     int32_t moved = 0;
     for (size_t i = 0; i < count; i++) {
-        if (eng_map_get(&eng_tt(b->engine)->video_textures, ids[i]) < 0 &&
-            eng_map_put(&eng_tt(b->engine)->video_textures, ids[i], 1)) {
+        if (eng_map_get(&toolbox_state(b->engine)->video_textures, ids[i]) < 0 &&
+            eng_map_put(&toolbox_state(b->engine)->video_textures, ids[i], 1)) {
             moved++;
         }
     }
@@ -1015,7 +1072,7 @@ static int bb_get_z_order(blk_t *b)
  */
 static int bb_chrono(blk_t *b)
 {
-    eng_tt_t *tt = eng_tt(b->engine);
+    toolbox_state_t *tt = toolbox_state(b->engine);
     float elapsed = 0.0f;
     if (IN_ACTIVE(b, 0)) {
         IN_OFF(b, 0);
@@ -1220,7 +1277,7 @@ static int bb_get_time(blk_t *b)
 /* TT_DebugOFF: out of debug mode */
 static int bb_debug_off(blk_t *b)
 {
-    eng_tt(b->engine)->debug_mode = false;
+    toolbox_state(b->engine)->debug_mode = false;
     IN_OFF(b, 0);
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -4850,7 +4907,7 @@ static int bb_load_motor_settings(blk_t *b)
     char *text = data != NULL ? (char *)malloc(size + 1u) : NULL;
     if (text == NULL) {
         free(data);
-        if (eng_tt(engine)->debug_mode) {
+        if (toolbox_state(engine)->debug_mode) {
             eng_emit(engine, NMO_ENGINE_EVENT_EFFECT, b->node, 0, 0); /* "File motor.txt ..." */
         }
         OUT_ON(b, 1);
@@ -4859,7 +4916,7 @@ static int bb_load_motor_settings(blk_t *b)
     memcpy(text, data, size);
     text[size] = '\0';
     free(data);
-    eng_tt_t *tt = eng_tt(engine);
+    toolbox_state_t *tt = toolbox_state(engine);
     const char *p = text;
     float *volume[1] = {&tt->motor_volume};
     motor_scan(&p, "Volume:%f\n", volume);
@@ -4889,7 +4946,7 @@ static bool motor_sound_playing(const eng_sound_t *sound)
 static void motor_sound_band(blk_t *b, eng_sound_t *sound, const eng_motor_band_t *band,
                              float speed, float *pitch, float *volume)
 {
-    eng_tt_t *tt = eng_tt(b->engine);
+    toolbox_state_t *tt = toolbox_state(b->engine);
     if (speed < band->speed_min || speed >= band->speed_max) {
         if (motor_sound_playing(sound)) {
             eng_sound_stop(sound, 0.0f);
@@ -4939,7 +4996,7 @@ static int bb_motor_sound(blk_t *b)
         return NMO_ENGINE_BR_OK;
     }
     IN_OFF(b, 0);
-    eng_tt_t *tt = eng_tt(engine);
+    toolbox_state_t *tt = toolbox_state(engine);
     bool first = get_local_int(b, 0, 0) != 0;
     float speed = get_in_float(b, 0, 0.0f);
     nmo_engine_block_get_input_value(b, 4, &tt->motor_global_volume, sizeof(float));
@@ -5236,7 +5293,7 @@ static int bb_list_dir(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-static const nmo_engine_block_desc_t eng_tt_toolbox_blocks[] = {
+static const nmo_engine_block_desc_t toolbox_state_toolbox_blocks[] = {
     {NMO_GUID_INIT(0x594a136e,0x58135ef9),"TT Joystick Waiter",bb_tt_joystick_waiter,NULL,NULL},
     {NMO_GUID_INIT(0x229865eb,0x577619e4),"TT_TestForJoystick",bb_test_for_joystick,NULL,NULL},
     {NMO_GUID_INIT(0x04f80efd,0x76b47b33),"TT_JoystickVectorMapper",bb_joystick_vector_mapper,NULL,NULL},
@@ -5334,9 +5391,9 @@ static const nmo_engine_block_desc_t eng_tt_toolbox_blocks[] = {
      NULL},
 };
 
-nmo_status_t eng_register_tt_toolbox(nmo_engine_t *engine)
+nmo_status_t bb_tt_register_toolbox(nmo_engine_t *engine)
 {
-    nmo_status_t status = eng_tt_add(engine);
+    nmo_status_t status = register_toolbox_state(engine);
     if (status != NMO_OK) {
         return status;
     }
@@ -5353,5 +5410,5 @@ nmo_status_t eng_register_tt_toolbox(nmo_engine_t *engine)
     if (status != NMO_OK) {
         return status;
     }
-    return ENG_REGISTER_BLOCKS(engine, eng_tt_toolbox_blocks);
+    return ENG_REGISTER_BLOCKS(engine, toolbox_state_toolbox_blocks);
 }

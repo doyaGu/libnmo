@@ -46,7 +46,7 @@ nmo_status_t nmo_engine_interface_load_cmo(nmo_engine_t *engine, const char *nam
     }
     strncpy(state->cmo_name, name != NULL ? name : "", sizeof(state->cmo_name) - 1u);
     state->cmo_name[sizeof(state->cmo_name) - 1u] = '\0';
-    eng_post_player_message(engine, NMO_ENGINE_PLAYER_CMO_LOAD, 0, 0, state->cmo_name);
+    nmo_engine_post_player_message(engine, NMO_ENGINE_PLAYER_CMO_LOAD, 0, 0, state->cmo_name);
     return NMO_OK;
 }
 

@@ -610,6 +610,9 @@ NMO_API bool nmo_engine_player_message(const nmo_engine_t *engine, int32_t index
                                        nmo_engine_player_message_t *out);
 /** Dequeue the oldest message. Text remains valid until the next successful poll or destruction. */
 NMO_API bool nmo_engine_poll_player_message(nmo_engine_t *engine, nmo_engine_player_message_t *out);
+/** Append a player message, copying any text into the queue. A full queue keeps its older messages. */
+NMO_API void nmo_engine_post_player_message(nmo_engine_t *engine, uint32_t message,
+                                            int32_t param, int32_t param2, const char *text);
 /** Return true to accept a synchronous player command. The host owns the resulting state change. */
 typedef bool (*nmo_engine_player_command_fn)(void *user_data, const nmo_engine_player_message_t *command);
 NMO_API void nmo_engine_set_player_command_handler(nmo_engine_t *engine,
@@ -635,9 +638,12 @@ NMO_API bool nmo_engine_console_line(const nmo_engine_t *engine, int32_t index,
  * Activate? reports it once.
  */
 NMO_API void nmo_engine_set_window_activated(nmo_engine_t *engine);
+/** Return and clear the pending window activation. */
+NMO_API bool nmo_engine_take_window_activation(nmo_engine_t *engine);
 
 /** Set the context's interface mode, as read by TT Player Active. Defaults to false. */
 NMO_API void nmo_engine_set_interface_mode(nmo_engine_t *engine, bool enabled);
+NMO_API bool nmo_engine_in_interface_mode(const nmo_engine_t *engine);
 
 /**
  * Run one frame of finite, nonnegative `delta_ms` milliseconds. A failure

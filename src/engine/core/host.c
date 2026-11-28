@@ -9,6 +9,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_registry.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -290,24 +291,25 @@ static bool registry_parse_int(const char *text, int32_t *out)
     return true;
 }
 
-bool eng_registry_int(nmo_engine_t *engine, nmo_engine_registry_root_t root,
-                      const char *section, const char *name, int32_t *out)
+bool nmo_engine_registry_read_int(const nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                                 const char *section, const char *name, int32_t *out)
 {
-    return registry_parse_int(nmo_engine_registry_root_value(engine, root, section, name), out);
+    return out != NULL && registry_parse_int(nmo_engine_registry_root_value(engine, root, section, name), out);
 }
 
-bool eng_registry_float(nmo_engine_t *engine, nmo_engine_registry_root_t root,
-                        const char *section, const char *name, float *out)
+bool nmo_engine_registry_read_float(const nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                                   const char *section, const char *name, float *out)
 {
     const char *text = nmo_engine_registry_root_value(engine, root, section, name);
-    return text != NULL && sscanf(text, "%f", out) == 1;
+    return text != NULL && out != NULL && sscanf(text, "%f", out) == 1;
 }
 
-bool eng_registry_dword(nmo_engine_t *engine, nmo_engine_registry_root_t root,
-                        const char *section, const char *name, uint32_t *out)
+bool nmo_engine_registry_read_word(const nmo_engine_t *engine, nmo_engine_registry_root_t root,
+                                  const char *section, const char *name, uint32_t *out)
 {
-    const eng_registry_value_t *entry = registry_visible(engine, root, section, name);
-    if (entry == NULL) {
+    const eng_registry_value_t *entry =
+        registry_root_valid(root) ? registry_visible(engine, root, section, name) : NULL;
+    if (entry == NULL || out == NULL) {
         return false;
     }
     if (entry->float_entry) {
@@ -410,9 +412,12 @@ const char *nmo_engine_path(const nmo_engine_t *engine, int32_t category, int32_
  * The player's window
  * ============================================================================ */
 
-void eng_post_player_message(nmo_engine_t *engine, uint32_t message, int32_t param, int32_t param2,
-                             const char *text)
+void nmo_engine_post_player_message(nmo_engine_t *engine, uint32_t message, int32_t param, int32_t param2,
+                                    const char *text)
 {
+    if (engine == NULL) {
+        return;
+    }
     eng_host_t *host = &engine->host;
     if (host->message_count == ENG_PLAYER_QUEUE_CAPACITY) {
         return;
@@ -520,7 +525,13 @@ void nmo_engine_set_player_command_handler(nmo_engine_t *engine,
 bool eng_send_player_command(nmo_engine_t *engine, const nmo_engine_player_message_t *command)
 {
     const eng_host_t *host = &engine->host;
-    return host->player_command != NULL && host->player_command(host->player_command_user_data, command);
+    if (host->player_command == NULL) {
+        return false;
+    }
+    eng_enter_callback_scope(engine);
+    bool accepted = host->player_command(host->player_command_user_data, command);
+    eng_leave_callback_scope(engine);
+    return accepted;
 }
 
 void nmo_engine_set_window_activated(nmo_engine_t *engine)
@@ -530,9 +541,24 @@ void nmo_engine_set_window_activated(nmo_engine_t *engine)
     }
 }
 
+bool nmo_engine_take_window_activation(nmo_engine_t *engine)
+{
+    if (engine == NULL) {
+        return false;
+    }
+    bool activated = engine->host.window_activated;
+    engine->host.window_activated = false;
+    return activated;
+}
+
 void nmo_engine_set_interface_mode(nmo_engine_t *engine, bool enabled)
 {
     if (engine != NULL) {
         engine->host.interface_mode = enabled;
     }
+}
+
+bool nmo_engine_in_interface_mode(const nmo_engine_t *engine)
+{
+    return engine != NULL && engine->host.interface_mode;
 }

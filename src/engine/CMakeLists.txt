@@ -95,6 +95,7 @@ set(NMO_ENGINE_SOURCES
     core/particles/deflectors.c
     core/particles/render.c
     core/projection.c
+    core/registry.c
     core/render.c
     core/render_overlay.c
     core/render_effects/manager.c

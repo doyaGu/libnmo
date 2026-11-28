@@ -22,7 +22,7 @@
 #include "object/nmo_ref.h"
 #include "type/nmo_operations.h"
 #include "../../src/engine/engine_internal.h"
-#include "../../src/bb/terratools/terratools.h"
+#include "../../src/bb/terratools/toolbox_internal.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -3227,7 +3227,7 @@ TEST(engine_tt, player_commands_keep_the_oldest_thirty_one_until_polled)
     fixture_link(&f, f.script_in, BLOCK_IN(&f, exit, 0), 0);
     fixture_commit(&f, NULL);
     for (int i = 0; i < 33; ++i) {
-        eng_post_player_message(f.engine, NMO_ENGINE_PLAYER_LIMIT_FPS, i, 0, NULL);
+        nmo_engine_post_player_message(f.engine, NMO_ENGINE_PLAYER_LIMIT_FPS, i, 0, NULL);
     }
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
@@ -3402,6 +3402,8 @@ TEST(engine_tt, game_info_uses_the_host_default_only_when_the_path_is_unconnecte
         engine_fixture_t f;
         fixture_begin(&f);
         nmo_object_id_t create = fixture_block(&f, GUID_CREATE_GAME_INFO, "Create");
+        nmo_object_id_t read = fixture_block(&f, GUID_GET_INT_REGISTRY, "Read key");
+        nmo_object_id_t done = fixture_block(&f, GUID_NOP, "Read succeeded");
         nmo_object_id_t path = BLOCK_PIN(&f, create, 0);
         if (connected) {
             input_text(&f, path, "");
@@ -3409,16 +3411,26 @@ TEST(engine_tt, game_info_uses_the_host_default_only_when_the_path_is_unconnecte
             ASSERT_EQ(NMO_OK, nmo_script_edit_disconnect_parameter(f.tx, path));
         }
         fixture_link(&f, f.script_in, BLOCK_IN(&f, create, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, create, 0), BLOCK_IN(&f, read, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, read, 0), BLOCK_IN(&f, done, 0), 0);
+        input_text(&f, BLOCK_PIN(&f, read, 0), "");
+        input_text(&f, BLOCK_PIN(&f, read, 1), "Key");
         fixture_commit(&f, NULL);
         char host_path[620];
         memset(host_path, 'p', sizeof(host_path) - 1);
         host_path[sizeof(host_path) - 1] = '\0';
         nmo_engine_set_default_registry_path(f.engine, host_path);
+        host_path[511] = '\0';
+        ASSERT_EQ(NMO_OK, nmo_engine_set_registry_root_value(f.engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
+            host_path, "Key", "511"));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_registry_root_value(f.engine, NMO_ENGINE_REGISTRY_CURRENT_USER,
+            "", "Key", "0"));
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 1));
-        const eng_game_info_t *info = eng_tt(f.engine)->game_info;
-        ASSERT_NOT_NULL(info);
-        ASSERT_EQ(connected ? 0u : 511u, strlen(info->reg_subkey));
+        ASSERT_EQ(1u, runs(&f, done));
+        int32_t value = -1;
+        read_value(&f, BLOCK_POUT(&f, read, 0), &value, sizeof(value));
+        ASSERT_EQ(connected ? 0 : 511, value);
         fixture_end(&f);
     }
 }
@@ -3595,8 +3607,6 @@ TEST(engine_tt, player_blocks_post_messages_and_keep_flags)
     ASSERT_TRUE(line.beep);
     ASSERT_STR_EQ("LoadCMO: gameInfo == NULL, exit CMO", line.text);
     name[511] = '\0';
-    ASSERT_EQ(511u, strlen(eng_tt(f.engine)->cmo_name));
-    ASSERT_MEM_EQ(name, eng_tt(f.engine)->cmo_name, 512);
     const uint32_t expected[] = {NMO_ENGINE_PLAYER_LIMIT_FPS, NMO_ENGINE_PLAYER_CMO_LOAD,
                                  NMO_ENGINE_PLAYER_CMO_RESTART};
     ASSERT_EQ(3, nmo_engine_player_message_count(f.engine));
