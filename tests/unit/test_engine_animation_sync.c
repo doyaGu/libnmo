@@ -1,6 +1,9 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_animation.h"
 #include "../../src/engine/engine_character.h"
+#ifdef NMO_HAS_CHECKPOINTS
+#include "../../src/engine/engine_internal.h"
+#endif
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "core/nmo_utils.h"
@@ -448,6 +451,9 @@ TEST(engine_animation_sync, synchronized_messages_drive_unlimited_controller_in_
 {
     engine_fixture_t f;
     begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
     const char *const names[] = {"OnClick","Switch"}; fixture_install_messages(&f,names,COUNT(names));
     nmo_object_id_t clips[] = {animation(&f,"Idle",10),animation(&f,"Run",10)};
     sync_config_t config; config_begin(&config); config_animation(&config,0);
@@ -480,10 +486,35 @@ TEST(engine_animation_sync, synchronized_messages_drive_unlimited_controller_in_
     ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,1)); ASSERT_EQ(0u,log.count);
     ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,1));
     ASSERT_EQ(1u,log.count); ASSERT_EQ(sync,log.block); ASSERT_EQ(f.owner_id,log.recipient);
-    ASSERT_EQ(clips[0],eng_character_active_animation(f.engine,f.owner_id)); ASSERT_EQ(0u,runs(&f,after));
-    ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,0));
-    ASSERT_EQ(clips[1],eng_character_active_animation(f.engine,f.owner_id)); ASSERT_EQ(1u,runs(&f,after));
-    nmo_object_id_t current = 0; read_value(&f,BLOCK_POUT(&f,control,0),&current,4); ASSERT_EQ(clips[1],current);
+    const int32_t switch_message = log.types[0];
+    unsigned passes = 1;
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *pending = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(pending);
+    passes = 2;
+#endif
+    for (unsigned pass = 0; pass < passes; ++pass) {
+#ifdef NMO_HAS_CHECKPOINTS
+        if (pass != 0) ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, pending));
+#endif
+        ASSERT_EQ(clips[0], eng_character_active_animation(f.engine, f.owner_id));
+        ASSERT_EQ(0u, runs(&f, after));
+        log = (message_log_t){0};
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 0));
+        ASSERT_EQ(clips[1], eng_character_active_animation(f.engine, f.owner_id));
+        ASSERT_EQ(1u, runs(&f, after));
+        /* A zero-duration step revisits the inclusive marker at the current frame. */
+        ASSERT_EQ(1u, log.count);
+        ASSERT_EQ(switch_message, log.types[0]);
+        ASSERT_EQ(sync, log.block);
+        ASSERT_EQ(f.owner_id, log.recipient);
+        nmo_object_id_t current = 0;
+        read_value(&f, BLOCK_POUT(&f, control, 0), &current, sizeof(current));
+        ASSERT_EQ(clips[1], current);
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(pending);
+#endif
     fixture_end(&f);
 }
 
