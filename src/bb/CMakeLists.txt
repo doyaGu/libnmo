@@ -47,7 +47,11 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/materials/materials.c
     virtools/materials/bitmaps.c
     virtools/materials/mapping.c
-    virtools/mesh_modifiers.c
+    virtools/mesh_modifiers/mesh_modifiers.c
+    virtools/mesh_modifiers/deform.c
+    virtools/mesh_modifiers/morph.c
+    virtools/mesh_modifiers/geometry.c
+    virtools/mesh_modifiers/lod.c
     virtools/narratives/narratives.c
     virtools/narratives/media_load.c
     virtools/narratives/script_activity.c

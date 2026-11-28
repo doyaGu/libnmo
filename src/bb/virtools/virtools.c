@@ -35,7 +35,7 @@ static nmo_status_t (*const virtools_sets[])(nmo_engine_t *engine) = {
     bb_virtools_register_3dtransfo,
     eng_register_collisions,
     eng_register_grids,
-    eng_register_mesh_modifiers,
+    bb_virtools_register_mesh_modifiers,
 };
 
 /* Explicit non-default CKBehaviorPrototype masks from the matching NeMo2
