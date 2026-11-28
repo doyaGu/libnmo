@@ -11,6 +11,7 @@
  * source of the generator, or the DLL where they differ.
  */
 
+#include "../bb_sdk.h"
 #include "virtools.h"
 #include "core/nmo_arena.h"
 #include "format/nmo_chunk_api.h"

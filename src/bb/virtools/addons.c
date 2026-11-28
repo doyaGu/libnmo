@@ -7,6 +7,7 @@
  * they differ).
  */
 
+#include "../bb_sdk.h"
 #include "virtools.h"
 #include "../../engine/engine_animation.h"
 #include "core/nmo_arena.h"

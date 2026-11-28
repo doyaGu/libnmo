@@ -151,8 +151,6 @@ set(migrated_block_sources
     "src/bb/virtools/interface.c"
     "src/bb/virtools/interface.h"
     "src/bb/virtools/interface_layouts.c"
-    "src/bb/virtools/logics/interpolator.c"
-    "src/bb/virtools/logics/loops.c"
     "src/bb/virtools/matrix.c"
     "src/bb/virtools/mimic.c"
     "src/bb/virtools/move_to.c"
@@ -163,7 +161,7 @@ set(migrated_block_sources
     "src/bb/virtools/slot_playback.c"
     "src/bb/virtools/slot_playback.h"
     "src/bb/terratools/terratools.c")
-foreach(suite IN ITEMS cameras characters collisions grids lights materials mesh_modifiers midi narratives sounds visuals world_environments)
+foreach(suite IN ITEMS cameras characters collisions grids lights logics materials mesh_modifiers midi narratives sounds visuals world_environments)
     file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
         "${SOURCE_DIR}/src/bb/virtools/${suite}/*.c"
         "${SOURCE_DIR}/src/bb/virtools/${suite}/*.h")

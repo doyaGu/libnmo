@@ -322,8 +322,5 @@ void eng_graph_callback(nmo_engine_t *engine, int32_t node, uint32_t message);
 /* core/block.c */
 /* Find the function of every building block from node `first_node` on */
 void eng_bind_blocks(nmo_engine_t *engine, size_t first_node);
-nmo_guid_t eng_block_operation_guid(const nmo_engine_block_t *block);
-/* Run `guid` over the block's first two inputs into its first output (the Op block). */
-nmo_status_t eng_block_run_operation(nmo_engine_block_t *block, nmo_guid_t guid);
 
 #endif /* NMO_ENGINE_GRAPH_H */

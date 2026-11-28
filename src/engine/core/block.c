@@ -1034,20 +1034,6 @@ int32_t nmo_engine_block_last_frame_message_type(const nmo_engine_block_t *block
     return -1;
 }
 
-/* ---- Engine-internal helpers for the built-in blocks ---- */
-
-nmo_guid_t eng_block_operation_guid(const nmo_engine_block_t *block)
-{
-    return eng_block_node(block)->op_guid;
-}
-
-nmo_status_t eng_block_run_operation(nmo_engine_block_t *block, nmo_guid_t guid)
-{
-    /* The Op block calls the function as it is, with no check of the inputs' sources */
-    return eng_operation_execute(block->engine, guid, eng_block_pin(block, 0),
-                                 eng_block_pin(block, 1), eng_block_pout(block, 0), false);
-}
-
 nmo_status_t nmo_engine_block_execute_operation(nmo_engine_block_t *block)
 {
     if (block == NULL) return NMO_ERR_INVALID_ARGUMENT;

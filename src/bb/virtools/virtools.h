@@ -6,8 +6,8 @@
 #ifndef NMO_BB_VIRTOOLS_INTERNAL_H
 #define NMO_BB_VIRTOOLS_INTERNAL_H
 
-#include "../bb_sdk.h"
 #include "3dtransfo.h"
+#include "logics/logics.h"
 #include "cameras/cameras.h"
 #include "interface.h"
 #include "lights/lights.h"
@@ -16,16 +16,6 @@
 #include "world_environments/world_environments.h"
 #include "bb/nmo_bb_virtools.h"
 
-nmo_status_t eng_register_logics_streaming(nmo_engine_t *engine);
-nmo_status_t eng_register_logics_test(nmo_engine_t *engine);
-nmo_status_t eng_register_logics_calculator(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_logics_interpolator(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_logics_loops(nmo_engine_t *engine);
-nmo_status_t eng_register_logics_message(nmo_engine_t *engine);
-nmo_status_t eng_register_logics_array(nmo_engine_t *engine);
-nmo_status_t eng_register_logics_groups(nmo_engine_t *engine);
-nmo_status_t eng_register_logics_strings(nmo_engine_t *engine);
-nmo_status_t eng_register_logics_attribute(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_narratives(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_characters(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_controllers(nmo_engine_t *engine);
