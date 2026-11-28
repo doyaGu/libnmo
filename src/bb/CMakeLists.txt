@@ -51,7 +51,9 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/sound_spectrum.c
     virtools/midi.c
     virtools/visuals.c
-    virtools/world_environments.c
+    virtools/world_environments/world_environments.c
+    virtools/world_environments/settings.c
+    virtools/world_environments/sky.c
     virtools/logics/array.c
     virtools/logics/attribute.c
     virtools/logics/calculator.c
