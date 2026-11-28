@@ -141,6 +141,29 @@ int32_t nmo_engine_system_cursor(const nmo_engine_t *engine)
     return engine != NULL ? engine->input.system_cursor : 0;
 }
 
+void nmo_engine_set_system_cursor(nmo_engine_t *engine, int32_t cursor)
+{
+    if (engine != NULL) engine->input.system_cursor = cursor;
+}
+
+void nmo_engine_set_cursor_hidden(nmo_engine_t *engine, bool hidden)
+{
+    if (engine != NULL) engine->input.cursor_hidden = hidden;
+}
+
+bool nmo_engine_mouse_clicked(const nmo_engine_t *engine, int32_t button)
+{
+    return engine != NULL && eng_mouse_clicked(engine, button);
+}
+
+bool nmo_engine_pick(nmo_engine_t *engine, int32_t x, int32_t y, nmo_engine_pick_t *out)
+{
+    if (engine == NULL || out == NULL) return false;
+    memset(out, 0, sizeof(*out));
+    return engine->input.pick != NULL &&
+        engine->input.pick(engine->input.pick_user_data, x, y, out);
+}
+
 void nmo_engine_set_entity_under_mouse(nmo_engine_t *engine, nmo_object_id_t entity)
 {
     if (engine != NULL) {

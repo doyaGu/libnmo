@@ -12,6 +12,10 @@
 extern "C" {
 #endif
 
+/** Sample a world position and tangent along a live 3D curve. */
+NMO_API bool nmo_engine_curve_position_tangent(nmo_engine_t *engine, nmo_object_id_t curve,
+    float step, nmo_vector_t *position, nmo_vector_t *tangent);
+
 typedef struct nmo_engine_curve_properties {
     int32_t opened;
     int32_t step_count;

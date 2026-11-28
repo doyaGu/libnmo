@@ -1768,6 +1768,12 @@ bool eng_curve_local_position(nmo_engine_t *engine, nmo_object_id_t curve, float
     return out != NULL && eng_curve_sample(engine,curve,step,out,NULL,0,NULL,NULL,true,NULL,NULL,0,NULL, NULL);
 }
 
+bool nmo_engine_curve_position_tangent(nmo_engine_t *engine, nmo_object_id_t curve,
+    float step, nmo_vector_t *position, nmo_vector_t *tangent)
+{
+    return engine != NULL && eng_curve_position_dir(engine, curve, step, position, tangent);
+}
+
 bool eng_curve_length(nmo_engine_t *engine, nmo_object_id_t curve, float *out)
 {
     return out != NULL && eng_curve_sample(engine,curve,0,NULL,out,0,NULL,NULL,false,NULL,NULL,0,NULL, NULL);

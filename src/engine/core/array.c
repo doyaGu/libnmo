@@ -482,6 +482,37 @@ int32_t nmo_engine_array_column_type(const nmo_engine_t *engine, nmo_object_id_t
     return array->columns[column].type;
 }
 
+nmo_guid_t nmo_engine_array_column_parameter_type(const nmo_engine_t *engine,
+    nmo_object_id_t array_id, int32_t column)
+{
+    const eng_array_t *array = engine != NULL ? eng_find_array(engine, array_id) : NULL;
+    return array != NULL && column >= 0 && (uint32_t)column < array->column_count &&
+        array->columns[column].type == CKARRAYTYPE_PARAMETER
+        ? array->columns[column].param_type : NMO_GUID_NULL;
+}
+
+bool nmo_engine_array_exists(const nmo_engine_t *engine, nmo_object_id_t array)
+{
+    return engine != NULL && eng_find_array(engine, array) != NULL;
+}
+
+bool nmo_engine_group_is_derived_from(nmo_engine_t *engine, nmo_object_id_t group,
+                                      nmo_class_id_t base)
+{
+    if (engine == NULL) return false;
+    int32_t count = nmo_engine_group_count(engine, group);
+    nmo_object_id_t first = count > 0 ? nmo_engine_group_object(engine, group, 0) : 0;
+    uint32_t common = first != 0 ? (uint32_t)nmo_engine_object_class(engine, first) : NMO_CID_BEOBJECT;
+    for (int32_t i = 1; i < count; i++) {
+        nmo_object_id_t object = nmo_engine_group_object(engine, group, i);
+        if (object == 0) continue;
+        uint32_t member_class = (uint32_t)nmo_engine_object_class(engine, object);
+        common = nmo_type_registry_get_common_class_ancestor(engine->types, common, member_class);
+        if (common == 0) common = NMO_CID_OBJECT;
+    }
+    return nmo_type_registry_is_class_derived_from(engine->types, common, base);
+}
+
 static eng_cell_t *eng_lookup_cell(const nmo_engine_t *engine, nmo_object_id_t array_id,
                                    int32_t row, int32_t column, const eng_array_t **out_array)
 {

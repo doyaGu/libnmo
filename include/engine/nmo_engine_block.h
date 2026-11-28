@@ -184,6 +184,23 @@ NMO_API nmo_guid_t nmo_engine_block_output_parameter_type(const nmo_engine_block
 /** Retype one input while keeping its source connection. */
 NMO_API nmo_status_t nmo_engine_block_set_input_parameter_type(nmo_engine_block_t *block,
                                                                int pos, nmo_guid_t type);
+/** Enable or disable an input parameter without changing its connection. */
+NMO_API void nmo_engine_block_enable_input_parameter(nmo_engine_block_t *block, int pos, bool enabled);
+
+typedef struct nmo_engine_block_output_parameter {
+    nmo_guid_t type;
+    const char *name;
+} nmo_engine_block_output_parameter_t;
+
+/**
+ * Append the new ports before removing the requested leading ports.
+ * If an append fails, discard the new ports and keep the old links.
+ */
+NMO_API bool nmo_engine_block_replace_ports(nmo_engine_block_t *block,
+    const char *const *inputs, uint32_t new_inputs, uint32_t old_inputs,
+    const char *const *outputs, uint32_t new_outputs, uint32_t old_outputs,
+    const nmo_engine_block_output_parameter_t *parameters, uint32_t new_parameters,
+    uint32_t old_parameters);
 /** Bytes output parameter `pos` holds now (CKParameter::GetDataSize); 0 when there is none. */
 NMO_API size_t nmo_engine_block_output_parameter_size(const nmo_engine_block_t *block, int pos);
 
@@ -221,6 +238,9 @@ NMO_API size_t nmo_engine_block_input_text(nmo_engine_block_t *block,
                                            int pos,
                                            char *buffer,
                                            size_t size);
+/** Evaluate an input once and format its value. Free the result with the same allocator. */
+NMO_API char *nmo_engine_block_format_input(nmo_engine_block_t *block, int pos,
+    nmo_allocator_t *allocator);
 /** SetStringValue of output `pos`: its value read from text, as CK2 reads it. */
 NMO_API nmo_status_t nmo_engine_block_set_output_text(nmo_engine_block_t *block,
                                                       int pos,

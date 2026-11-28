@@ -1,0 +1,82 @@
+/** @file nmo_engine_font.h Runtime fonts and text drawing. */
+
+#ifndef NMO_ENGINE_FONT_H
+#define NMO_ENGINE_FONT_H
+
+#include "engine/nmo_engine_block.h"
+
+#define NMO_ENGINE_FONT_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_ENGINE_FONT_API_TIER NMO_API_TIER_ADVANCED_C
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** Install the font manager before the engine starts. */
+NMO_API nmo_status_t nmo_engine_font_manager_register(nmo_engine_t *engine);
+/** Count the manager's fonts, numbered from 1. */
+NMO_API int32_t nmo_engine_font_count(const nmo_engine_t *engine);
+/** Return the font's name, or NULL if the font number is absent. */
+NMO_API const char *nmo_engine_font_name(const nmo_engine_t *engine, int32_t font);
+
+typedef struct nmo_engine_texture_font {
+    nmo_object_id_t texture;
+    nmo_rect_t zone;
+    float grid[2];
+    bool fixed;
+    int32_t first_character;
+    float space_percentage;
+} nmo_engine_texture_font_t;
+
+/** Create or replace a font by name. A null texture description reserves a system font. */
+NMO_API int32_t nmo_engine_font_create(nmo_engine_t *engine, const char *name,
+    const nmo_engine_texture_font_t *description);
+/** Delete a font and shift down the numbers of subsequent fonts. */
+NMO_API void nmo_engine_font_delete(nmo_engine_t *engine, int32_t font);
+NMO_API bool nmo_engine_font_is_drawable(nmo_engine_t *engine, int32_t font);
+/** Replace glyph coordinates from the first six columns of an array. */
+NMO_API void nmo_engine_font_set_glyph_coordinates(nmo_engine_t *engine, int32_t font,
+    nmo_object_id_t array);
+
+typedef struct nmo_engine_font_property_ports {
+    int leading, scale, italic, start_color, end_color, shadow_color;
+    int shadow_angle, shadow_distance, shadow_scale, material, flags_local;
+} nmo_engine_font_property_ports_t;
+/** Apply connected values in property order, leaving missing optional values as they were. */
+NMO_API void nmo_engine_block_set_font_properties(nmo_engine_block_t *block, int32_t font,
+    const nmo_engine_font_property_ports_t *ports);
+
+typedef struct nmo_engine_text_ports {
+    int font, string, alignment, margins, offset, indent, material, flags_local;
+    int extents_output, lines_output;
+    uint32_t modern_alignment_version;
+} nmo_engine_text_ports_t;
+
+/**
+ * Queue this frame's text. A snapshot captures the font, string, alignment
+ * and zone now. Other parameters are read during rendering. Live entries
+ * run once per rendered entity.
+ */
+NMO_API void nmo_engine_block_queue_text(nmo_engine_block_t *block, nmo_object_id_t entity,
+    const nmo_engine_text_ports_t *ports, bool snapshot);
+
+typedef struct nmo_engine_sprite_text_style {
+    float width, height;
+    const char *font;
+    int32_t weight, flags;
+} nmo_engine_sprite_text_style_t;
+/** Read the block's rendered text state. The returned text is borrowed. */
+NMO_API bool nmo_engine_block_sprite_text(nmo_engine_block_t *block, nmo_object_id_t *object,
+    const char **text);
+NMO_API bool nmo_engine_block_prepare_sprite_text(nmo_engine_block_t *block,
+    const nmo_engine_sprite_text_style_t *style);
+NMO_API nmo_object_id_t nmo_engine_block_create_sprite_text(nmo_engine_block_t *block, const char *name);
+NMO_API void nmo_engine_block_show_sprite_text(nmo_engine_block_t *block, bool shown);
+NMO_API void nmo_engine_block_position_sprite_text(nmo_engine_block_t *block, float x, float y);
+NMO_API bool nmo_engine_block_set_sprite_text(nmo_engine_block_t *block, const char *text,
+    uint32_t color, int32_t align, int32_t size);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

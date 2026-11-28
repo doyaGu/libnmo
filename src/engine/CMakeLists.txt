@@ -53,6 +53,8 @@ set(NMO_ENGINE_SOURCES
     core/place_fit.c
     core/projection.c
     core/render.c
+    core/render_overlay.c
+    core/font.c
     core/run.c
     core/scene.c
     core/scene_membership.c

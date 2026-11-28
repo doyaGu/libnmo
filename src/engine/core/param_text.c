@@ -433,6 +433,22 @@ nmo_status_t eng_param_set_text(nmo_engine_t *engine, eng_param_t *param, const 
  * Block API
  * ============================================================================ */
 
+char *nmo_engine_block_format_input(nmo_engine_block_t *block, int pos,
+    nmo_allocator_t *allocator)
+{
+    eng_param_t *source = block != NULL ? input_source(block, pos, true) : NULL;
+    if (source == NULL) return NULL;
+    if (nmo_guid_equals(source->type, CKPGUID_STRING)) {
+        const char *text = source->data != NULL && source->size > 0 &&
+            memchr(source->data, '\0', source->size) != NULL ? (const char *)source->data : "";
+        return nmo_strdup(allocator, text);
+    }
+    char *formatted = eng_param_text(block->engine, source);
+    char *copy = formatted != NULL ? nmo_strdup(allocator, formatted) : NULL;
+    free(formatted);
+    return copy;
+}
+
 size_t nmo_engine_block_input_text(nmo_engine_block_t *block, int pos, char *buffer, size_t size)
 {
     char *text = eng_param_text(block->engine, input_source(block, pos, false));

@@ -1,15 +1,17 @@
 /**
  * @file interface_layouts.c
- * @brief Ports of the Interface layout blocks (Interface/Layouts).
+ * @brief Layout building blocks from Interface.dll.
  *
- * Each function does what the block's function in Ballance's Interface.dll
- * does (read from the DLL's disassembly). The 2D layouts place 2D entities in
- * render context pixels; the 3D ones place 3D entities by world positions
- * and the model's world scale, its orientation copied, as the DLL does
- * (the offsets are along the world axes whatever the model's orientation).
+ * The 2D layouts use render context pixels. The 3D layouts copy the model's
+ * world scale and orientation, with offsets along the world axes.
  */
 
-#include "virtools.h"
+#include "../block_util.h"
+#include "3dtransfo.h"
+#include "interface.h"
+
+#include "engine/nmo_engine_curve.h"
+#include "engine/nmo_engine_overlay.h"
 
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -24,38 +26,45 @@
 #define LAYOUT_TOP 4
 #define LAYOUT_BOTTOM 8
 
-static bool is_of_class(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id)
+static nmo_object_id_t live_entity(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    return id != 0 && eng_find_object(engine, id) != NULL &&
-           nmo_type_registry_is_class_derived_from(engine->types, (uint32_t)nmo_engine_object_class(engine, id),
-                                                   class_id);
+    nmo_engine_entity_handle_t handle;
+    return nmo_engine_entity_handle(engine, id, &handle) ? id : 0;
 }
 
-/* CKGroup::GetCommonClassID: the closest class every object of the group is of */
-static uint32_t group_common_class(nmo_engine_t *engine, nmo_object_id_t group)
+static nmo_vector_t entity_position(nmo_engine_block_t *block, nmo_object_id_t id)
 {
-    int32_t count = nmo_engine_group_count(engine, group);
-    nmo_object_id_t first = count > 0 ? nmo_engine_group_object(engine, group, 0) : 0;
-    uint32_t common = first != 0 ? (uint32_t)nmo_engine_object_class(engine, first) : NMO_CID_BEOBJECT;
-    for (int32_t i = 1; i < count; i++) {
-        nmo_object_id_t object = nmo_engine_group_object(engine, group, i);
-        if (object == 0 || is_of_class(engine, object, common)) {
-            continue;
-        }
-        uint32_t parent = common;
-        while (parent != 0 && !is_of_class(engine, object, parent)) {
-            parent = nmo_type_registry_get_class_parent(engine->types, parent);
-        }
-        common = parent != 0 ? parent : NMO_CID_OBJECT;
-    }
-    return common;
+    float xyz[3] = {0};
+    nmo_engine_block_entity_position(block, id, 0, xyz);
+    return (nmo_vector_t){xyz[0], xyz[1], xyz[2]};
+}
+
+static nmo_vector_t entity_scale(nmo_engine_block_t *block, nmo_object_id_t id)
+{
+    float xyz[3] = {0};
+    nmo_engine_block_entity_scale(block, id, false, xyz);
+    return (nmo_vector_t){xyz[0], xyz[1], xyz[2]};
+}
+
+static void place_entity(nmo_engine_block_t *block, nmo_object_id_t id,
+                         nmo_vector_t point, bool keep_children)
+{
+    const float xyz[3] = {point.x, point.y, point.z};
+    nmo_engine_block_set_entity_position(block, id, 0, xyz, keep_children);
+}
+
+/* The native layout pairs the normalized model axes and rebuilds the right axis. */
+static void layout_axes(nmo_engine_block_t *block, nmo_object_id_t model, nmo_vector_t axes[3])
+{
+    nmo_engine_block_entity_orientation(block, model, axes);
+    axes[0] = nmo_vector_cross(&axes[1], &axes[2]);
 }
 
 /* CK2dEntity::GetPosition and GetSize, in render context pixels */
 static void entity_2d_place(nmo_engine_t *engine, nmo_object_id_t id, float position[2], float size[2])
 {
-    const eng_2d_t *entity = eng_2d_entity(engine, id);
-    nmo_rect_t rect = entity != NULL ? entity->rect : (nmo_rect_t){0.0f, 0.0f, 0.0f, 0.0f};
+    nmo_rect_t rect = {0};
+    nmo_engine_entity2d_rect(engine, id, &rect);
     if (position != NULL) {
         position[0] = rect.left;
         position[1] = rect.top;
@@ -77,32 +86,32 @@ static nmo_object_id_t array_object(nmo_engine_t *engine, nmo_object_id_t array,
  * of the Model's rect (the render context's without one), less the
  * margins, and to its top, bottom or middle.
  */
-static int bb_align_2d(blk_t *b)
+static int bb_align_2d(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     nmo_object_id_t frame = nmo_engine_block_target(b);
-    if (eng_2d_entity(engine, frame) == NULL) {
+    if (!nmo_engine_entity2d_rect(engine, frame, NULL)) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
     nmo_object_id_t model = nmo_engine_block_get_input_object(b, 0);
     nmo_rect_t model_rect = {0.0f, 0.0f, 0.0f, 0.0f};
-    if (model != 0 && eng_2d_entity(engine, model) != NULL) {
-        model_rect = eng_2d_entity(engine, model)->rect;
-    } else if (model == 0) {
-        const eng_screen_mode_t *mode = &eng_screen_modes[engine->render.screen_mode];
-        model_rect = (nmo_rect_t){0.0f, 0.0f, (float)mode->width, (float)mode->height};
+    if (model != 0) {
+        nmo_engine_entity2d_rect(engine, model, &model_rect);
+    } else {
+        model_rect = nmo_engine_screen_rect(engine);
     }
-    int32_t alignment = get_in_int(b, 1, 0);
-    bool center = get_in_int(b, 2, 0) != 0;
+    int32_t alignment = bb_input_int(b, 1, 0);
+    bool center = bb_input_int(b, 2, 0) != 0;
     nmo_rect_t margin = {0.0f, 0.0f, 0.0f, 0.0f};
     nmo_engine_block_get_input_value(b, 3, &margin, sizeof(margin));
     model_rect.left += margin.left;
     model_rect.top += margin.top;
     model_rect.bottom -= margin.bottom;
     model_rect.right -= margin.right;
-    nmo_rect_t rect = eng_2d_entity(engine, frame)->rect;
+    nmo_rect_t rect = {0};
+    nmo_engine_entity2d_rect(engine, frame, &rect);
     float to;
     if (alignment & LAYOUT_LEFT) {
         rect.right = model_rect.left - rect.left + rect.right;
@@ -126,7 +135,7 @@ static int bb_align_2d(blk_t *b)
         rect.bottom = to - rect.top + rect.bottom;
         rect.top = to;
     }
-    eng_2d_set_rect(engine, frame, rect, false);
+    nmo_engine_entity2d_set_rect(engine, frame, rect);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -136,33 +145,33 @@ static int bb_align_2d(blk_t *b)
  * margins: left or right, top or bottom, front or back (Support), or onto
  * the model's centre on an axis with Center.
  */
-static int bb_align_3d(blk_t *b)
+static int bb_align_3d(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    int32_t frame = target_entity(b);
-    if (frame < 0) {
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
+    nmo_object_id_t frame = live_entity(engine, nmo_engine_block_target(b));
+    if (frame == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    int32_t model = input_entity(b, 0);
-    if (model < 0) {
+    nmo_object_id_t model = live_entity(engine, nmo_engine_block_get_input_object(b, 0));
+    if (model == 0) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
-    int32_t alignment = get_in_int(b, 1, 5);
-    int32_t support = get_in_int(b, 2, 1);
-    bool center = get_in_int(b, 3, 0) != 0;
+    int32_t alignment = bb_input_int(b, 1, 5);
+    int32_t support = bb_input_int(b, 2, 1);
+    bool center = bb_input_int(b, 3, 0) != 0;
     nmo_rect_t margin = {0.0f, 0.0f, 0.0f, 0.0f};
     nmo_engine_block_get_input_value(b, 4, &margin, sizeof(margin));
     float depth[2] = {0.0f, 0.0f};
     nmo_engine_block_get_input_value(b, 5, depth, sizeof(depth));
-    eng_vector_t model_position = eng_entity_position(engine, model, -1);
-    eng_vector_t frame_position = eng_entity_position(engine, frame, -1);
-    eng_vector_t model_scale = eng_entity_scale(engine, model, false);
-    eng_vector_t frame_scale = eng_entity_scale(engine, frame, false);
-    eng_vector_t dir, up;
-    eng_entity_orientation(engine, model, &dir, &up, NULL, -1);
-    eng_entity_set_orientation(engine, frame, &dir, &up, NULL, -1, false);
+    nmo_vector_t model_position = entity_position(b, model);
+    nmo_vector_t frame_position = entity_position(b, frame);
+    nmo_vector_t model_scale = entity_scale(b, model);
+    nmo_vector_t frame_scale = entity_scale(b, frame);
+    nmo_vector_t axes[3] = {0};
+    layout_axes(b, model, axes);
+    nmo_engine_block_set_entity_orientation(b, frame, 0, axes, false);
     if (alignment & LAYOUT_LEFT) {
         frame_position.x = model_position.x - model_scale.x + margin.left + frame_scale.x;
     } else if (alignment & LAYOUT_RIGHT) {
@@ -184,7 +193,7 @@ static int bb_align_3d(blk_t *b)
     } else if (center) {
         frame_position.z = model_position.z;
     }
-    eng_entity_set_position(engine, frame, &frame_position, -1, false);
+    place_entity(b, frame, frame_position, false);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -195,17 +204,17 @@ static int bb_align_3d(blk_t *b)
  * Z order, the second column's size when there is one, and is centred on
  * the point with Center.
  */
-static int bb_curve_layout_2d(blk_t *b)
+static int bb_curve_layout_2d(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    IN_OFF(b, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    bb_deactivate_input(b, 0);
     nmo_object_id_t curve = nmo_engine_block_target(b);
-    int32_t curve_entity = eng_entity_index(engine, curve);
-    if (curve_entity < 0 || !is_of_class(engine, curve, NMO_CID_CURVE)) {
+    nmo_object_id_t curve_entity = live_entity(engine, curve);
+    if (curve_entity == 0 || !nmo_engine_object_is_derived_from(engine, curve, NMO_CID_CURVE)) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
-    if (array == 0 || eng_find_array(engine, array) == NULL) {
+    if (array == 0 || !nmo_engine_array_exists(engine, array)) {
         return NMO_ENGINE_BR_OK;
     }
     int32_t rows = nmo_engine_array_row_count(engine, array);
@@ -217,22 +226,20 @@ static int bb_curve_layout_2d(blk_t *b)
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
     if (columns > 1 && (nmo_engine_array_column_type(engine, array, 1) != CKARRAYTYPE_PARAMETER ||
-                        !nmo_guid_equals(eng_find_array(engine, array)->columns[1].param_type, CKPGUID_2DVECTOR))) {
+                        !nmo_guid_equals(nmo_engine_array_column_parameter_type(engine, array, 1), CKPGUID_2DVECTOR))) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
-    bool center = get_in_int(b, 1, 0) != 0;
-    int32_t camera = engine->render.camera != 0 ? eng_entity_index(engine, engine->render.camera) : -1;
+    bool center = bb_input_int(b, 1, 0) != 0;
     for (int32_t i = 0; i < rows; i++) {
         nmo_object_id_t entity = array_object(engine, array, i, 0);
-        if (eng_2d_entity(engine, entity) == NULL) {
+        if (!nmo_engine_entity2d_rect(engine, entity, NULL)) {
             continue;
         }
-        eng_vector_t local = {0.0f, 0.0f, 0.0f}, world, screen, in_camera;
-        eng_curve_local_position(engine, curve, (float)((double)i / (double)(rows - 1)), &local);
-        eng_entity_transform(engine, curve_entity, &world, &local, -1);
-        eng_render_project(engine, &world, &screen);
-        eng_entity_transform(engine, curve_entity, &in_camera, &local, camera);
-        eng_2d_entity(engine, entity)->z_order = (int32_t)in_camera.z;
+        nmo_vector_t screen;
+        float depth;
+        if (!nmo_engine_curve_project(engine, curve, (float)((double)i / (double)(rows - 1)),
+                                      &screen, &depth)) continue;
+        nmo_engine_entity2d_set_z_order(engine, entity, (int32_t)depth);
         float position[2] = {screen.x, screen.y};
         float size[2] = {0.0f, 0.0f};
         if (columns > 1) {
@@ -241,16 +248,16 @@ static int bb_curve_layout_2d(blk_t *b)
                 cell.size >= sizeof(size)) {
                 memcpy(size, cell.data, sizeof(size));
             }
-            eng_2d_set_size(engine, entity, size[0], size[1], false, false);
+            nmo_engine_entity2d_set_size(engine, entity, size[0], size[1]);
         }
         if (center) {
             entity_2d_place(engine, entity, NULL, size);
             position[0] -= size[0] * 0.5f;
             position[1] -= size[1] * 0.5f;
         }
-        eng_2d_set_position(engine, entity, position[0], position[1], false, false, 0);
+        nmo_engine_entity2d_set_position(engine, entity, position[0], position[1]);
     }
-    OUT_ON(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -259,11 +266,11 @@ static int bb_curve_layout_2d(blk_t *b)
  * curve from A to B; with Follow each turns its Direction axis along the
  * curve there (BB_Orientate), rolled by Roll.
  */
-static int bb_curve_layout_3d(blk_t *b)
+static int bb_curve_layout_3d(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     nmo_object_id_t curve = nmo_engine_block_get_input_object(b, 0);
     if (curve == 0) {
         return NMO_ENGINE_BR_PARAMETERERROR;
@@ -271,27 +278,27 @@ static int bb_curve_layout_3d(blk_t *b)
     nmo_object_id_t group = nmo_engine_block_target(b);
     int32_t count = group != 0 ? nmo_engine_group_count(engine, group) : 0;
     if (count <= 0 ||
-        !nmo_type_registry_is_class_derived_from(engine->types, group_common_class(engine, group), NMO_CID_3DENTITY)) {
+        !nmo_engine_group_is_derived_from(engine, group, NMO_CID_3DENTITY)) {
         return NMO_ENGINE_BR_OK;
     }
-    float a = get_in_float(b, 1, 0.0f), end = get_in_float(b, 2, 1.0f);
-    bool follow = get_in_int(b, 3, 1) != 0;
-    float roll = get_in_float(b, 4, 0.0f);
-    int32_t direction = get_in_int(b, 5, 5);
-    bool hierarchy = get_in_int(b, 6, 1) != 0;
+    float a = bb_input_float(b, 1, 0.0f), end = bb_input_float(b, 2, 1.0f);
+    bool follow = bb_input_int(b, 3, 1) != 0;
+    float roll = bb_input_float(b, 4, 0.0f);
+    int32_t direction = bb_input_int(b, 5, 5);
+    bool hierarchy = bb_input_int(b, 6, 1) != 0;
     float step = (float)((double)(end - a) / (double)(count == 1 ? 1 : count - 1));
     float t = a;
     for (int32_t i = 0; i < count; i++, t += step) {
         nmo_object_id_t id = nmo_engine_group_object(engine, group, i);
-        int32_t entity = eng_entity_index(engine, id);
-        eng_vector_t position = {0.0f, 0.0f, 0.0f}, dir = {0.0f, 0.0f, 0.0f};
-        eng_curve_position_dir(engine, curve, t, &position, &dir);
-        if (entity < 0) {
+        nmo_object_id_t entity = live_entity(engine, id);
+        nmo_vector_t position = {0.0f, 0.0f, 0.0f}, dir = {0.0f, 0.0f, 0.0f};
+        nmo_engine_curve_position_tangent(engine, curve, t, &position, &dir);
+        if (entity == 0) {
             continue;
         }
-        eng_entity_set_position(engine, entity, &position, -1, !hierarchy);
+        place_entity(b, entity, position, !hierarchy);
         if (follow) {
-            const eng_vector_t up = {0.0f, 1.0f, 0.0f};
+            const nmo_vector_t up = {0.0f, 1.0f, 0.0f};
             bb_virtools_orientate(b, id, dir, direction, roll, up, 1.0f, !hierarchy);
         }
     }
@@ -308,22 +315,22 @@ static int bb_curve_layout_3d(blk_t *b)
  * centre (Side Margin), Gap Size apart, in a row (Horizontal Flow) or a
  * column; with Set Parent each becomes the target's child.
  */
-static int bb_flow_layout_2d(blk_t *b)
+static int bb_flow_layout_2d(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    IN_OFF(b, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    bb_deactivate_input(b, 0);
     nmo_object_id_t frame = nmo_engine_block_target(b);
-    if (eng_2d_entity(engine, frame) == NULL) {
+    if (!nmo_engine_entity2d_rect(engine, frame, NULL)) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
     nmo_object_id_t group = nmo_engine_block_get_input_object(b, 0);
     if (group == 0) {
         return NMO_ENGINE_BR_OK;
     }
-    int32_t alignment = get_in_int(b, 1, 1);
-    int32_t top = get_in_int(b, 2, 10), side = get_in_int(b, 3, 10), gap = get_in_int(b, 4, 10);
-    bool horizontal = get_in_int(b, 5, 1) != 0;
-    bool set_parent = get_in_int(b, 6, 0) != 0;
+    int32_t alignment = bb_input_int(b, 1, 1);
+    int32_t top = bb_input_int(b, 2, 10), side = bb_input_int(b, 3, 10), gap = bb_input_int(b, 4, 10);
+    bool horizontal = bb_input_int(b, 5, 1) != 0;
+    bool set_parent = bb_input_int(b, 6, 0) != 0;
     float place[2], size[2];
     entity_2d_place(engine, frame, place, size);
     int32_t count = nmo_engine_group_count(engine, group);
@@ -338,7 +345,7 @@ static int bb_flow_layout_2d(blk_t *b)
             float total = 0.0f;
             for (int32_t i = 0; i < count; i++) {
                 nmo_object_id_t entity = nmo_engine_group_object(engine, group, i);
-                if (eng_2d_entity(engine, entity) != NULL) {
+                if (nmo_engine_entity2d_rect(engine, entity, NULL)) {
                     float s[2];
                     entity_2d_place(engine, entity, NULL, s);
                     n++;
@@ -351,7 +358,7 @@ static int bb_flow_layout_2d(blk_t *b)
     place[1] = (float)((double)top + place[1]);
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t entity = nmo_engine_group_object(engine, group, i);
-        if (eng_2d_entity(engine, entity) == NULL) {
+        if (!nmo_engine_entity2d_rect(engine, entity, NULL)) {
             continue;
         }
         entity_2d_place(engine, entity, NULL, size);
@@ -361,9 +368,9 @@ static int bb_flow_layout_2d(blk_t *b)
         } else if (alignment & FLOW_RIGHT) {
             at[0] = place[0] - size[0];
         }
-        eng_2d_set_position(engine, entity, at[0], at[1], false, false, 0);
+        nmo_engine_entity2d_set_position(engine, entity, at[0], at[1]);
         if (set_parent) {
-            eng_2d_set_parent(engine, entity, frame);
+            nmo_engine_entity2d_set_parent(engine, entity, frame);
         }
         if (horizontal) {
             double advance = (double)gap + size[0];
@@ -372,7 +379,7 @@ static int bb_flow_layout_2d(blk_t *b)
             place[1] = (float)((double)gap + size[1] + place[1]);
         }
     }
-    OUT_ON(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -382,34 +389,34 @@ static int bb_flow_layout_2d(blk_t *b)
  * left, right or centre, Gap Size apart, along Flow Direction (left-right,
  * top-bottom or front-back), each becoming the model's child.
  */
-static int bb_flow_layout_3d(blk_t *b)
+static int bb_flow_layout_3d(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     nmo_object_id_t group = nmo_engine_block_target(b);
     if (group == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    if (!nmo_type_registry_is_class_derived_from(engine->types, group_common_class(engine, group), NMO_CID_3DENTITY)) {
+    if (!nmo_engine_group_is_derived_from(engine, group, NMO_CID_3DENTITY)) {
         return NMO_ENGINE_BR_OK;
     }
     int32_t count = nmo_engine_group_count(engine, group);
     if (count == 0) {
         return NMO_ENGINE_BR_OK;
     }
-    int32_t model = input_entity(b, 0);
-    if (model < 0) {
+    nmo_object_id_t model = live_entity(engine, nmo_engine_block_get_input_object(b, 0));
+    if (model == 0) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
-    int32_t flow = get_in_int(b, 1, 1), alignment = get_in_int(b, 2, 1), support = get_in_int(b, 3, 1);
-    float top = get_in_float(b, 4, 0.5f), side = get_in_float(b, 5, 0.5f), offset = get_in_float(b, 6, 0.0f);
-    float gap = get_in_float(b, 7, 0.5f);
-    bool keep = get_in_int(b, 8, 0) != 0;
-    eng_vector_t place = eng_entity_position(engine, model, -1);
-    eng_vector_t dir, up;
-    eng_entity_orientation(engine, model, &dir, &up, NULL, -1);
-    eng_vector_t scale = eng_entity_scale(engine, model, false);
+    int32_t flow = bb_input_int(b, 1, 1), alignment = bb_input_int(b, 2, 1), support = bb_input_int(b, 3, 1);
+    float top = bb_input_float(b, 4, 0.5f), side = bb_input_float(b, 5, 0.5f), offset = bb_input_float(b, 6, 0.0f);
+    float gap = bb_input_float(b, 7, 0.5f);
+    bool keep = bb_input_int(b, 8, 0) != 0;
+    nmo_vector_t place = entity_position(b, model);
+    nmo_vector_t axes[3] = {0};
+    layout_axes(b, model, axes);
+    nmo_vector_t scale = entity_scale(b, model);
     place.y = scale.y - top + place.y;
     if (support & 1) {
         place.z = place.z - (scale.z + offset);
@@ -426,10 +433,10 @@ static int bb_flow_layout_3d(blk_t *b)
         int32_t n = 0;
         float total = 0.0f;
         for (int32_t i = 0; i < count; i++) {
-            int32_t entity = eng_entity_index(engine, nmo_engine_group_object(engine, group, i));
-            if (entity >= 0) {
+            nmo_object_id_t entity = live_entity(engine, nmo_engine_group_object(engine, group, i));
+            if (entity != 0) {
                 n++;
-                float width = eng_entity_scale(engine, entity, false).x; /* |world matrix row 0| */
+                float width = entity_scale(b, entity).x; /* |world matrix row 0| */
                 total = width + width + total;
             }
         }
@@ -440,21 +447,21 @@ static int bb_flow_layout_3d(blk_t *b)
     }
     nmo_object_id_t model_id = nmo_engine_block_get_input_object(b, 0);
     for (int32_t i = 0; i < count; i++) {
-        int32_t entity = eng_entity_index(engine, nmo_engine_group_object(engine, group, i));
-        if (entity < 0) {
+        nmo_object_id_t entity = live_entity(engine, nmo_engine_group_object(engine, group, i));
+        if (entity == 0) {
             continue;
         }
-        scale = eng_entity_scale(engine, entity, false);
-        eng_vector_t at = place;
+        scale = entity_scale(b, entity);
+        nmo_vector_t at = place;
         if ((flow & 1) && (alignment & (FLOW_LEFT | FLOW_CENTER))) {
             at.x = place.x + scale.x;
         } else if (alignment & FLOW_RIGHT) {
             at.x = place.x - scale.x;
         }
         at.y = at.y - scale.y;
-        eng_entity_set_position(engine, entity, &at, -1, keep);
-        eng_entity_set_orientation(engine, entity, &dir, &up, NULL, -1, keep);
-        eng_entity_set_parent(engine, entity, eng_entity_index(engine, model_id), true);
+        place_entity(b, entity, at, keep);
+        nmo_engine_block_set_entity_orientation(b, entity, 0, axes, keep);
+        nmo_engine_block_set_entity_parent(b, entity, model_id);
         if (flow & 1) {
             if (alignment & (FLOW_LEFT | FLOW_CENTER)) {
                 place.x = scale.x + scale.x + gap + place.x;
@@ -478,16 +485,16 @@ static int bb_flow_layout_3d(blk_t *b)
  * the highest of each row (in whole pixels). Set Parent makes each the
  * target's child.
  */
-static int bb_grid_layout_2d(blk_t *b)
+static int bb_grid_layout_2d(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    IN_OFF(b, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    bb_deactivate_input(b, 0);
     nmo_object_id_t frame = nmo_engine_block_target(b);
-    if (eng_2d_entity(engine, frame) == NULL) {
+    if (!nmo_engine_entity2d_rect(engine, frame, NULL)) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
-    if (array == 0 || eng_find_array(engine, array) == NULL) {
+    if (array == 0 || !nmo_engine_array_exists(engine, array)) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
     int32_t rows = nmo_engine_array_row_count(engine, array);
@@ -502,9 +509,9 @@ static int bb_grid_layout_2d(blk_t *b)
     }
     nmo_rect_t margins = {10.0f, 10.0f, 10.0f, 10.0f};
     nmo_engine_block_get_input_value(b, 1, &margins, sizeof(margins));
-    int32_t hgap = get_in_int(b, 2, 10), vgap = get_in_int(b, 3, 10);
-    bool resize = get_in_int(b, 4, 1) != 0;
-    bool set_parent = get_in_int(b, 5, 0) != 0;
+    int32_t hgap = bb_input_int(b, 2, 10), vgap = bb_input_int(b, 3, 10);
+    bool resize = bb_input_int(b, 4, 1) != 0;
+    bool set_parent = bb_input_int(b, 5, 0) != 0;
     float place[2], size[2];
     entity_2d_place(engine, frame, place, size);
     place[0] += margins.left;
@@ -528,7 +535,7 @@ static int bb_grid_layout_2d(blk_t *b)
         for (int32_t r = 0; r < rows; r++) {
             for (int32_t c = 0; c < columns; c++) {
                 nmo_object_id_t entity = array_object(engine, array, r, c);
-                if (eng_2d_entity(engine, entity) == NULL) {
+                if (!nmo_engine_entity2d_rect(engine, entity, NULL)) {
                     continue;
                 }
                 float s[2];
@@ -545,13 +552,13 @@ static int bb_grid_layout_2d(blk_t *b)
     for (int32_t r = 0; r < rows; r++) {
         for (int32_t c = 0; c < columns; c++) {
             nmo_object_id_t entity = array_object(engine, array, r, c);
-            if (eng_2d_entity(engine, entity) != NULL) {
+            if (nmo_engine_entity2d_rect(engine, entity, NULL)) {
                 if (resize) {
-                    eng_2d_set_size(engine, entity, cell[0], cell[1], false, false);
+                    nmo_engine_entity2d_set_size(engine, entity, cell[0], cell[1]);
                 }
-                eng_2d_set_position(engine, entity, place[0], place[1], false, false, 0);
+                nmo_engine_entity2d_set_position(engine, entity, place[0], place[1]);
                 if (set_parent) {
-                    eng_2d_set_parent(engine, entity, frame);
+                    nmo_engine_entity2d_set_parent(engine, entity, frame);
                 }
             }
             place[0] = (float)((double)hgap + (resize ? cell[0] : (float)widths[c]) + place[0]);
@@ -561,7 +568,7 @@ static int bb_grid_layout_2d(blk_t *b)
     }
     free(widths);
     free(heights);
-    OUT_ON(b, 0);
+    bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -571,16 +578,16 @@ static int bb_grid_layout_2d(blk_t *b)
  * entity of an array is placed at the centre of its cell, takes the model's
  * orientation and becomes its child.
  */
-static int bb_grid_layout_3d(blk_t *b)
+static int bb_grid_layout_3d(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
     nmo_object_id_t group = nmo_engine_block_target(b);
     if (group == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    if (!nmo_type_registry_is_class_derived_from(engine->types, group_common_class(engine, group), NMO_CID_DATAARRAY)) {
+    if (!nmo_engine_group_is_derived_from(engine, group, NMO_CID_DATAARRAY)) {
         return NMO_ENGINE_BR_OK;
     }
     int32_t count = nmo_engine_group_count(engine, group);
@@ -588,19 +595,19 @@ static int bb_grid_layout_3d(blk_t *b)
         return NMO_ENGINE_BR_OK;
     }
     nmo_object_id_t model_id = nmo_engine_block_get_input_object(b, 0);
-    int32_t model = eng_entity_index(engine, model_id);
-    if (model < 0) {
+    nmo_object_id_t model = live_entity(engine, model_id);
+    if (model == 0) {
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
     nmo_rect_t margins = {1.0f, 1.0f, 1.0f, 1.0f};
     nmo_engine_block_get_input_value(b, 1, &margins, sizeof(margins));
-    float front = get_in_float(b, 2, 0.5f), rear = get_in_float(b, 3, 0.5f);
-    int32_t support = get_in_int(b, 4, 1);
-    float hgap = get_in_float(b, 5, 0.5f), vgap = get_in_float(b, 6, 0.5f), dgap = get_in_float(b, 7, 0.5f);
-    eng_vector_t place = eng_entity_position(engine, model, -1);
-    eng_vector_t dir, up;
-    eng_entity_orientation(engine, model, &dir, &up, NULL, -1);
-    eng_vector_t scale = eng_entity_scale(engine, model, false);
+    float front = bb_input_float(b, 2, 0.5f), rear = bb_input_float(b, 3, 0.5f);
+    int32_t support = bb_input_int(b, 4, 1);
+    float hgap = bb_input_float(b, 5, 0.5f), vgap = bb_input_float(b, 6, 0.5f), dgap = bb_input_float(b, 7, 0.5f);
+    nmo_vector_t place = entity_position(b, model);
+    nmo_vector_t axes[3] = {0};
+    layout_axes(b, model, axes);
+    nmo_vector_t scale = entity_scale(b, model);
     place.x = margins.left - scale.x + place.x;
     place.y = scale.y - margins.top + place.y;
     if (support & 1) {
@@ -610,10 +617,10 @@ static int bb_grid_layout_3d(blk_t *b)
     } else {
         place.z = place.z + front;
     }
-    eng_vector_t start = place;
+    nmo_vector_t start = place;
     for (int32_t g = 0; g < count; g++) {
         nmo_object_id_t array = nmo_engine_group_object(engine, group, g);
-        if (!is_of_class(engine, array, NMO_CID_DATAARRAY) || eng_find_array(engine, array) == NULL) {
+        if (!nmo_engine_object_is_derived_from(engine, array, NMO_CID_DATAARRAY) || !nmo_engine_array_exists(engine, array)) {
             continue;
         }
         int32_t rows = nmo_engine_array_row_count(engine, array);
@@ -625,12 +632,12 @@ static int bb_grid_layout_3d(blk_t *b)
         float cell_z = (float)(((double)scale.z - ((double)(count - 1) * dgap + rear + front) * 0.5) / (double)count);
         for (int32_t r = 0; r < rows; r++) {
             for (int32_t c = 0; c < columns; c++) {
-                int32_t entity = eng_entity_index(engine, array_object(engine, array, r, c));
-                if (entity >= 0) {
-                    eng_entity_set_parent(engine, entity, model, true);
-                    eng_vector_t at = {cell_x + place.x, place.y - cell_y, place.z + cell_z};
-                    eng_entity_set_position(engine, entity, &at, -1, false);
-                    eng_entity_set_orientation(engine, entity, &dir, &up, NULL, -1, false);
+                nmo_object_id_t entity = live_entity(engine, array_object(engine, array, r, c));
+                if (entity != 0) {
+                    nmo_engine_block_set_entity_parent(b, entity, model);
+                    nmo_vector_t at = {cell_x + place.x, place.y - cell_y, place.z + cell_z};
+                    place_entity(b, entity, at, false);
+                    nmo_engine_block_set_entity_orientation(b, entity, 0, axes, false);
                 }
                 place.x = cell_x + cell_x + place.x + hgap;
             }
@@ -644,7 +651,7 @@ static int bb_grid_layout_3d(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-static const nmo_engine_block_desc_t eng_interface_layout_blocks[] = {
+static const nmo_engine_block_desc_t layout_blocks[] = {
     {NMO_GUID_INIT(0x03385bc3, 0x1034102f), "Align 2D", bb_align_2d, NULL, NULL},
     {NMO_GUID_INIT(0x0f384bc3, 0x1b34102f), "Align 3D", bb_align_3d, NULL, NULL},
     {NMO_GUID_INIT(0x2956342c, 0x95246746), "2D Curve Layout", bb_curve_layout_2d, NULL, NULL},
@@ -655,7 +662,7 @@ static const nmo_engine_block_desc_t eng_interface_layout_blocks[] = {
     {NMO_GUID_INIT(0x665f342c, 0x9e1366e6), "3D Grid Layout", bb_grid_layout_3d, NULL, NULL},
 };
 
-nmo_status_t eng_register_interface_layouts(nmo_engine_t *engine)
+nmo_status_t bb_virtools_register_interface_layouts(nmo_engine_t *engine)
 {
-    return ENG_REGISTER_BLOCKS(engine, eng_interface_layout_blocks);
+    return bb_register_blocks(engine, layout_blocks, sizeof(layout_blocks) / sizeof(layout_blocks[0]));
 }

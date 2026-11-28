@@ -481,7 +481,13 @@ nmo_status_t nmo_engine_block_set_input_parameter_type(nmo_engine_block_t *block
                : NMO_ERR_NOT_FOUND;
 }
 
-/* The parameter input `pos` reads, its operation run (GetRealSource + GetValue). */
+void nmo_engine_block_enable_input_parameter(nmo_engine_block_t *block, int pos, bool enabled)
+{
+    eng_param_t *pin = block != NULL ? eng_block_pin(block, pos) : NULL;
+    if (pin != NULL) pin->disabled = !enabled;
+}
+
+/* Resolve the source and run its operation, as in GetRealSource followed by GetValue. */
 static eng_param_t *eng_block_read_source(nmo_engine_block_t *block, int pos)
 {
     eng_param_t *source = eng_param_real_source(block->engine, eng_block_pin(block, pos));

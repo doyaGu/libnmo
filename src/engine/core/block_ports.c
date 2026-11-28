@@ -110,6 +110,49 @@ void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, b
     eng_destroy_object_now(engine, engine->ios.data[index].id);
 }
 
+bool nmo_engine_block_replace_ports(nmo_engine_block_t *block,
+    const char *const *inputs, uint32_t new_inputs, uint32_t old_inputs,
+    const char *const *outputs, uint32_t new_outputs, uint32_t old_outputs,
+    const nmo_engine_block_output_parameter_t *parameters, uint32_t new_parameters,
+    uint32_t old_parameters)
+{
+    if (block == NULL || (new_inputs && inputs == NULL) || (new_outputs && outputs == NULL) ||
+        (new_parameters && parameters == NULL)) return false;
+    int input_count = nmo_engine_block_input_count(block);
+    int output_count = nmo_engine_block_output_count(block);
+    int param_count = nmo_engine_block_output_parameter_count(block);
+    for (uint32_t i = 0; i < new_inputs; ++i) {
+        if (!eng_block_append_io(block, false, inputs[i])) goto rollback;
+    }
+    for (uint32_t i = 0; i < new_outputs; ++i) {
+        if (!eng_block_append_io(block, true, outputs[i])) goto rollback;
+    }
+    for (uint32_t i = 0; i < new_parameters; ++i) {
+        if (!eng_block_append_parameter(block, ENG_PARAM_OUTPUT, parameters[i].type,
+                                        parameters[i].name)) goto rollback;
+    }
+    for (uint32_t i = 0; i < old_inputs || i < old_outputs; ++i) {
+        if (i < old_inputs) eng_block_remove_io(block, false, 0, true);
+        if (i < old_outputs) eng_block_remove_io(block, true, 0, true);
+    }
+    while (old_parameters != 0) {
+        eng_block_remove_parameter(block, ENG_PARAM_OUTPUT, --old_parameters);
+    }
+    return true;
+
+rollback:
+    while (nmo_engine_block_input_count(block) > input_count) {
+        eng_block_remove_io(block, false, (uint32_t)input_count, true);
+    }
+    while (nmo_engine_block_output_count(block) > output_count) {
+        eng_block_remove_io(block, true, (uint32_t)output_count, true);
+    }
+    while (nmo_engine_block_output_parameter_count(block) > param_count) {
+        eng_block_remove_parameter(block, ENG_PARAM_OUTPUT, (uint32_t)param_count);
+    }
+    return false;
+}
+
 static void retire_link(eng_link_t *link)
 {
     link->source = link->target = -1;

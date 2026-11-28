@@ -25,7 +25,7 @@ static nmo_status_t (*const virtools_sets[])(nmo_engine_t *engine) = {
     eng_register_lights,
     eng_register_world_environments,
     bb_virtools_register_controllers,
-    eng_register_interface,
+    bb_virtools_register_interface,
     eng_register_sounds,
     bb_virtools_register_sound_spectrum,
     eng_register_midi,

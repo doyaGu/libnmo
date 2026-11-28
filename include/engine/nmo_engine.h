@@ -846,6 +846,11 @@ NMO_API nmo_status_t nmo_engine_array_set_column_name(nmo_engine_t *engine,
 NMO_API int32_t nmo_engine_array_column_type(const nmo_engine_t *engine,
                                              nmo_object_id_t array_id,
                                              int32_t column);
+/** Return the column's parameter type, or the null GUID for other columns. */
+NMO_API nmo_guid_t nmo_engine_array_column_parameter_type(const nmo_engine_t *engine,
+    nmo_object_id_t array, int32_t column);
+/** Check whether the ID resolves to a runtime data array. */
+NMO_API bool nmo_engine_array_exists(const nmo_engine_t *engine, nmo_object_id_t array);
 /** Convert the existing cells in place using CKDataArray::SetColumnType. */
 NMO_API nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_id_t array,
     int32_t column, int32_t type, nmo_guid_t parameter_type);
@@ -971,6 +976,9 @@ NMO_API nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine,
 
 /** Objects in group `group_id`; -1 when it is not a group. */
 NMO_API int32_t nmo_engine_group_count(const nmo_engine_t *engine, nmo_object_id_t group_id);
+/** Whether the closest common class of a group's members derives from `base`. */
+NMO_API bool nmo_engine_group_is_derived_from(nmo_engine_t *engine, nmo_object_id_t group,
+    nmo_class_id_t base);
 /** The object at `index` in the group; 0 when there is none. */
 NMO_API nmo_object_id_t nmo_engine_group_object(const nmo_engine_t *engine,
                                                 nmo_object_id_t group_id,
@@ -1060,6 +1068,14 @@ NMO_API nmo_object_id_t nmo_engine_entity_under_mouse(const nmo_engine_t *engine
 /** CKInputManager::GetSystemCursor as the blocks set it (VXCURSOR_POINTER: 1 normal select,
  * 2 busy, 3 move, 4 link select); 0 until Mouse Cursor System sets one. */
 NMO_API int32_t nmo_engine_system_cursor(const nmo_engine_t *engine);
+/** Select the system cursor shape. */
+NMO_API void nmo_engine_set_system_cursor(nmo_engine_t *engine, int32_t cursor);
+/** Set whether the host should hide the cursor. */
+NMO_API void nmo_engine_set_cursor_hidden(nmo_engine_t *engine, bool hidden);
+/** Read the button's click state for the current frame. */
+NMO_API bool nmo_engine_mouse_clicked(const nmo_engine_t *engine, int32_t button);
+/** Invoke the configured picker. Read the result only if the call returns true. */
+NMO_API bool nmo_engine_pick(nmo_engine_t *engine, int32_t x, int32_t y, nmo_engine_pick_t *out);
 /** CKInputManager::GetCursorVisibility: shown until Show Mouse Cursor hides it. */
 NMO_API bool nmo_engine_cursor_is_visible(const nmo_engine_t *engine);
 
