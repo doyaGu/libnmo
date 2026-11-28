@@ -158,6 +158,10 @@ NMO_API nmo_status_t nmo_engine_block_call_transform(nmo_engine_block_t *block, 
 NMO_API uint64_t nmo_engine_block_reset_generation(const nmo_engine_block_t *block);
 /** A random number in [0, 1), from the engine's seeded generator. */
 NMO_API double nmo_engine_block_random(nmo_engine_block_t *block);
+/** Execute the block's bound operation with its authored input and output slots. */
+NMO_API nmo_status_t nmo_engine_block_execute_operation(nmo_engine_block_t *block);
+/** Evaluate the Calculator expression in input 0 and publish output 0 on successful parsing. */
+NMO_API nmo_status_t nmo_engine_block_evaluate_expression(nmo_engine_block_t *block);
 /** Add a trace event for this block. The engine supplies its behavior, frame,
  * time and execution depth. */
 NMO_API void nmo_engine_block_emit_event(nmo_engine_block_t *block,
@@ -189,6 +193,9 @@ NMO_API void nmo_engine_block_activate_output(nmo_engine_block_t *block, int pos
 
 /** Append an input IO to the block. */
 NMO_API bool nmo_engine_block_append_input(nmo_engine_block_t *block, const char *name);
+NMO_API bool nmo_engine_block_append_output(nmo_engine_block_t *block, const char *name);
+/** Remove an output and destroy its IO and associated links. */
+NMO_API void nmo_engine_block_remove_output(nmo_engine_block_t *block, uint32_t pos);
 /** Detach an input from the block while leaving the IO object alive. */
 NMO_API void nmo_engine_block_detach_input(nmo_engine_block_t *block, uint32_t pos);
 
@@ -198,8 +205,30 @@ NMO_API int nmo_engine_block_input_parameter_count(const nmo_engine_block_t *blo
 NMO_API int nmo_engine_block_output_parameter_count(const nmo_engine_block_t *block);
 NMO_API int nmo_engine_block_local_parameter_count(const nmo_engine_block_t *block);
 
+typedef enum nmo_engine_block_parameter_role {
+    NMO_ENGINE_PARAMETER_INPUT,
+    NMO_ENGINE_PARAMETER_OUTPUT,
+    NMO_ENGINE_PARAMETER_LOCAL,
+} nmo_engine_block_parameter_role_t;
+
+NMO_API bool nmo_engine_block_has_parameter(const nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position);
+/** Borrow the parameter's name, including names edited at runtime. */
+NMO_API const char *nmo_engine_block_parameter_name(const nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position);
+/** Insert a runtime parameter, preserving the identities of the other parameters. */
+NMO_API bool nmo_engine_block_insert_parameter(nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position, nmo_guid_t type, const char *name, bool setting);
+NMO_API void nmo_engine_block_remove_parameter(nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position);
+/** Retype an existing parameter and optionally rename it, retaining its connections. */
+NMO_API bool nmo_engine_block_retype_parameter(nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position, nmo_guid_t type, const char *name);
+
 /** Type GUID of a parameter; the null GUID when there is none at `pos`. */
 NMO_API nmo_guid_t nmo_engine_block_input_parameter_type(const nmo_engine_block_t *block, int pos);
+/** Read a Registered Parameter input as a type GUID, or return the ordinary input's declared type. */
+NMO_API nmo_guid_t nmo_engine_block_read_parameter_type(nmo_engine_block_t *block, int pos);
 NMO_API nmo_guid_t nmo_engine_block_output_parameter_type(const nmo_engine_block_t *block,
                                                           int pos);
 /** Retype one input while keeping its source connection. */
@@ -281,6 +310,13 @@ NMO_API size_t nmo_engine_block_input_text(nmo_engine_block_t *block,
 /** Evaluate an input once and format its value. Free the result with the same allocator. */
 NMO_API char *nmo_engine_block_format_input(nmo_engine_block_t *block, int pos,
     nmo_allocator_t *allocator);
+/** Demand the input, then format it using the given local. Free the result with free(). */
+NMO_API char *nmo_engine_block_format_input_local(nmo_engine_block_t *block, int pos, int format_local);
+/** Replace the prefix of an output's string storage and publish it without shrinking the buffer. */
+NMO_API nmo_status_t nmo_engine_block_write_string_slice(nmo_engine_block_t *block, int output,
+    const char *text, size_t length);
+/** Reverse the input's real string source in place after updating it, without publication. */
+NMO_API void nmo_engine_block_reverse_input_string(nmo_engine_block_t *block, int input);
 /** SetStringValue of output `pos`: its value read from text, as CK2 reads it. */
 NMO_API nmo_status_t nmo_engine_block_set_output_text(nmo_engine_block_t *block,
                                                       int pos,
@@ -306,6 +342,7 @@ NMO_API nmo_status_t nmo_engine_block_copy_input_to_output(nmo_engine_block_t *b
 
 /** Whether a local is exposed as a behavior setting (CK_PARAMETEROUT_SETTINGS). */
 NMO_API bool nmo_engine_block_local_is_setting(const nmo_engine_block_t *block, int pos);
+NMO_API void nmo_engine_block_set_local_setting(nmo_engine_block_t *block, int pos, bool setting);
 NMO_API nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *block,
                                                       int pos,
                                                       void *buffer,
@@ -320,7 +357,7 @@ NMO_API void nmo_engine_block_read_input_fields(nmo_engine_block_t *block, int p
  * The returned bytes are borrowed until the block next writes that Local. */
 NMO_API const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos,
                                                size_t *size, nmo_guid_t *type);
-/** Replace bytes in the stored Local without source evaluation or publication.
+/** Replace bytes in the stored Local without source evaluation or publication. The source may overlap it.
  * This is for a block's opaque cached state, not observable output data. */
 NMO_API nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos,
                                                       size_t offset, const void *data,
@@ -459,6 +496,14 @@ NMO_API nmo_status_t nmo_engine_block_broadcast_message(nmo_engine_block_t *bloc
                                                         int32_t type,
                                                         nmo_class_id_t class_id,
                                                         nmo_object_id_t sender);
+/** Send a message and attach the real source of each input without evaluating it. */
+NMO_API nmo_status_t nmo_engine_block_send_message_inputs(nmo_engine_block_t *block, int32_t type,
+    nmo_engine_message_route_t route, uint32_t recipient, nmo_object_id_t sender, int first_input);
+/** Retain a matching received message across output writes. The caller releases it. */
+NMO_API nmo_engine_message_t *nmo_engine_block_retain_received_message(const nmo_engine_block_t *block,
+    nmo_object_id_t receiver, int position, int32_t type, nmo_object_id_t *sender);
+NMO_API void nmo_engine_block_copy_message_parameter(nmo_engine_block_t *block, int output,
+    nmo_engine_message_t *message, size_t position);
 /** Count `object` as waiting for messages, or stop (CKBeObject::SetAsWaitingForMessages). */
 NMO_API void nmo_engine_block_set_waiting_for_messages(nmo_engine_block_t *block,
                                                        nmo_object_id_t object,
@@ -470,6 +515,10 @@ NMO_API int nmo_engine_block_last_frame_message_count(const nmo_engine_block_t *
 NMO_API int32_t nmo_engine_block_last_frame_message_type(const nmo_engine_block_t *block,
                                                          nmo_object_id_t object,
                                                          int pos);
+
+/** Publish the arrival count, then check in the target at the rendezvous. */
+NMO_API nmo_status_t nmo_engine_block_rendezvous(nmo_engine_block_t *block, nmo_object_id_t rendezvous,
+    nmo_object_id_t target, int count_output, bool *passed);
 
 /** Copy an input's real source to another input's direct source of the same compatible type. */
 NMO_API void nmo_engine_block_write_back(nmo_engine_block_t *block, int destination, int source);

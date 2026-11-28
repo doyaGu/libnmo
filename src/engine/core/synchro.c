@@ -198,3 +198,26 @@ void eng_free_synchros(nmo_engine_t *engine)
     eng_storage_free(engine->region_storage, engine->synchros.entries.data);
     eng_map_release(&engine->synchros.map);
 }
+
+nmo_status_t nmo_engine_block_rendezvous(nmo_engine_block_t *block, nmo_object_id_t id,
+    nmo_object_id_t target, int count_output, bool *passed)
+{
+    if (block == NULL || passed == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    eng_synchro_t *rendezvous = eng_synchro(block->engine, id);
+    if (rendezvous == NULL) return NMO_ERR_NOT_FOUND;
+    int32_t arrived = (int32_t)rendezvous->arrived.count;
+    nmo_engine_block_set_output_value(block, count_output, &arrived, sizeof(arrived));
+    rendezvous = eng_synchro(block->engine, id);
+    *passed = eng_rendezvous_pass(block->engine, rendezvous, target);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_critical_section(nmo_engine_t *engine, nmo_object_id_t id,
+    nmo_object_id_t target, bool enter, bool *passed)
+{
+    if (engine == NULL || passed == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    eng_synchro_t *section = eng_synchro(engine, id);
+    if (section == NULL) return NMO_ERR_NOT_FOUND;
+    *passed = enter ? eng_critical_enter(section, target) : eng_critical_leave(section, target);
+    return NMO_OK;
+}

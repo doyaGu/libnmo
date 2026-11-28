@@ -38,6 +38,27 @@ NMO_API bool nmo_engine_collision_box_faces(nmo_engine_t *engine, nmo_object_id_
                                             nmo_object_id_t second, bool hierarchy);
 NMO_API bool nmo_engine_collision_faces(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_id_t second);
 
+typedef struct nmo_engine_ray_point {
+    nmo_object_id_t object;
+    int32_t face, vertex;
+    nmo_vector_t point, normal;
+    float distance;
+    bool inside;
+} nmo_engine_ray_point_t;
+
+/** Transform the optional point and direction from the reference's space to world space. */
+NMO_API void nmo_engine_transform_ray(nmo_engine_t *engine, nmo_object_id_t reference,
+    nmo_vector_t *point, nmo_vector_t *direction);
+/** Find the nearest mesh hit, returning the hit point and normal in the object's space. */
+NMO_API bool nmo_engine_mesh_raycast(nmo_engine_t *engine, nmo_vector_t origin, nmo_vector_t direction,
+    float depth, nmo_object_id_t filter, nmo_object_id_t excluded, nmo_engine_ray_point_t *out);
+/** Find a group box hit, with a world point and entity-local normal. Zero object denotes a miss. */
+NMO_API nmo_status_t nmo_engine_box_raycast(nmo_engine_t *engine, nmo_vector_t origin, nmo_vector_t direction,
+    float depth, nmo_object_id_t group, nmo_object_id_t excluded, nmo_engine_ray_point_t *out);
+/** Select the first eligible entity intersecting the segment between the objects. */
+NMO_API nmo_object_id_t nmo_engine_object_between(nmo_engine_t *engine, nmo_object_id_t first,
+    nmo_object_id_t second, int32_t precision, bool only_obstacles);
+
 typedef struct nmo_engine_collision_impact {
     nmo_object_id_t owner, obstacle, sub_obstacle, entity;
     int32_t touched_vertex, touching_vertex, touched_face, touching_face;

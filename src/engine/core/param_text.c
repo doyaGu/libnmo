@@ -474,3 +474,109 @@ nmo_status_t nmo_engine_block_set_output_text(nmo_engine_block_t *block, int pos
     eng_param_t *param = block_output(block, pos);
     return param != NULL ? eng_param_set_text(block->engine, param, text) : NMO_ERR_NOT_FOUND;
 }
+
+/*
+ * The single conversion of a Create String format, when it fits the value:
+ * an integer one for an Integer, a floating one for a Float, %s for text.
+ * CK2 hands any format to sprintf; one that does not fit is not used here.
+ */
+static char format_conversion(const char *format)
+{
+    char conversion = 0;
+    for (const char *p = format; *p != '\0'; p++) {
+        if (*p != '%') {
+            continue;
+        }
+        if (p[1] == '%') {
+            p++;
+            continue;
+        }
+        if (conversion != 0) {
+            return 0;
+        }
+        p++;
+        while (*p != '\0' && strchr("-+ #0123456789.", *p) != NULL) {
+            p++;
+        }
+        while (*p == 'l' || *p == 'h') {
+            p++;
+        }
+        if (*p == '\0' || strchr("diouxXcfeEgGs", *p) == NULL) {
+            return 0;
+        }
+        conversion = *p;
+    }
+    return conversion;
+}
+
+/*
+ * An element of Create String: input `pos` with its format (the local before
+ * it), its source's operation run first, whatever its type (GetValue).
+ */
+char *nmo_engine_block_format_input_local(nmo_engine_block_t *b, int pos, int format_local)
+{
+    if (b == NULL) return NULL;
+    eng_param_t *source = input_source(b, pos, true);
+    if (source == NULL) {
+        return NULL;
+    }
+    const eng_node_t *node = block_node(b);
+    eng_param_t *local = eng_node_param(b->engine, node->first_local, node->local_count, format_local);
+    const char *format = local != NULL && local->data != NULL && local->size > 0 &&
+                                 memchr(local->data, '\0', local->size) != NULL
+                             ? (const char *)local->data
+                             : NULL;
+    if (format == NULL || format[0] == '\0') {
+        return eng_param_text(b->engine, source);
+    }
+    char conversion = format_conversion(format);
+    if (nmo_guid_equals(source->type, CKPGUID_INT)) {
+        if (conversion != 0 && strchr("diouxXc", conversion) != NULL) {
+            return eng_text_printf(format, eng_param_read_int(source));
+        }
+        return eng_param_text(b->engine, source);
+    }
+    if (nmo_guid_equals(source->type, CKPGUID_FLOAT)) {
+        float value = 0.0f;
+        eng_param_read_floats(source, &value, 1);
+        if (conversion != 0 && strchr("feEgG", conversion) != NULL) {
+            return eng_text_printf(format, (double)value);
+        }
+        return eng_param_text(b->engine, source);
+    }
+    char *text = eng_param_text(b->engine, source);
+    if (text == NULL || format[strlen(format) - 1] != 's' || conversion != 's') {
+        return text;
+    }
+    char *formatted = eng_text_printf(format, text);
+    free(text);
+    return formatted;
+}
+
+
+nmo_status_t nmo_engine_block_write_string_slice(nmo_engine_block_t *block, int output,
+    const char *text, size_t length)
+{
+    if (block == NULL || text == NULL || length == SIZE_MAX) return NMO_ERR_INVALID_ARGUMENT;
+    eng_param_t *dest = block_output(block, output);
+    if (dest == NULL) return NMO_ERR_NOT_FOUND;
+    /* The source may alias the output. In that case the slice fits the existing buffer. */
+    if (length >= dest->size && !eng_param_resize(dest, length + 1u)) return NMO_ERR_NOMEM;
+    if (length != 0) memmove(dest->data, text, length);
+    dest->data[length] = '\0';
+    return eng_param_write(block->engine, dest, NULL, 0);
+}
+
+void nmo_engine_block_reverse_input_string(nmo_engine_block_t *block, int input)
+{
+    if (block == NULL) return;
+    eng_param_t *source = input_source(block, input, true);
+    if (source == NULL || source->data == NULL || memchr(source->data, '\0', source->size) == NULL) return;
+    char *text = (char *)source->data;
+    size_t length = strlen(text);
+    for (size_t i = 0; i < length / 2u; i++) {
+        char value = text[i];
+        text[i] = text[length - 1u - i];
+        text[length - 1u - i] = value;
+    }
+}

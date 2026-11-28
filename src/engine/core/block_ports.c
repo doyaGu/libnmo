@@ -499,3 +499,83 @@ bool eng_block_retype_input_chain(nmo_engine_block_t *block, uint32_t pos, nmo_g
     }
     return true;
 }
+
+bool nmo_engine_block_append_output(nmo_engine_block_t *block, const char *name)
+{
+    return block != NULL && name != NULL && eng_block_append_io(block, true, name);
+}
+
+void nmo_engine_block_remove_output(nmo_engine_block_t *block, uint32_t pos)
+{
+    if (block != NULL) eng_block_remove_io(block, true, pos, true);
+}
+
+static eng_param_kind_t parameter_role(nmo_engine_block_parameter_role_t role)
+{
+    switch (role) {
+    case NMO_ENGINE_PARAMETER_INPUT: return ENG_PARAM_INPUT;
+    case NMO_ENGINE_PARAMETER_OUTPUT: return ENG_PARAM_OUTPUT;
+    case NMO_ENGINE_PARAMETER_LOCAL: return ENG_PARAM_LOCAL;
+    }
+    return ENG_PARAM_PLAIN;
+}
+
+static const eng_param_t *block_parameter(const nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position)
+{
+    if (block == NULL) return NULL;
+    nmo_engine_t *engine = block->engine;
+    eng_node_t *node = &engine->nodes.data[block->node];
+    uint32_t *first = NULL, *count = NULL;
+    if (parameter_range(node, parameter_role(role), &first, &count) == 0 || position >= *count) return NULL;
+    return eng_node_param(engine, *first, *count, (int)position);
+}
+
+bool nmo_engine_block_has_parameter(const nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position)
+{
+    return block_parameter(block, role, position) != NULL;
+}
+
+const char *nmo_engine_block_parameter_name(const nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position)
+{
+    const eng_param_t *value = block_parameter(block, role, position);
+    return value != NULL ? nmo_engine_object_name(block->engine, value->id) : NULL;
+}
+
+bool nmo_engine_block_insert_parameter(nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position, nmo_guid_t type, const char *name, bool setting)
+{
+    if (block == NULL || (setting && role != NMO_ENGINE_PARAMETER_LOCAL)) return false;
+    eng_param_kind_t kind = parameter_role(role);
+    if (!eng_block_insert_parameter(block, kind, position, type, name)) return false;
+    if (setting) {
+        nmo_engine_t *engine = block->engine;
+        eng_node_t *node = &engine->nodes.data[block->node];
+        uint32_t pos = position < node->local_count ? position : node->local_count - 1u;
+        eng_node_param(engine, node->first_local, node->local_count, (int)pos)->setting = true;
+    }
+    return true;
+}
+
+void nmo_engine_block_remove_parameter(nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position)
+{
+    if (block != NULL) eng_block_remove_parameter(block, parameter_role(role), position);
+}
+
+bool nmo_engine_block_retype_parameter(nmo_engine_block_t *block,
+    nmo_engine_block_parameter_role_t role, uint32_t position, nmo_guid_t type, const char *name)
+{
+    return block != NULL && eng_block_retype_parameter(block, parameter_role(role), position, type, name);
+}
+
+void nmo_engine_block_set_local_setting(nmo_engine_block_t *block, int position, bool setting)
+{
+    if (block == NULL) return;
+    nmo_engine_t *engine = block->engine;
+    const eng_node_t *node = &engine->nodes.data[block->node];
+    eng_param_t *param = eng_node_param(engine, node->first_local, node->local_count, position);
+    if (param != NULL) param->setting = setting;
+}

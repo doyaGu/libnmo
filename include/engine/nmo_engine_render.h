@@ -295,6 +295,10 @@ NMO_API bool nmo_engine_render_project(nmo_engine_t *engine, const nmo_vector_t 
 NMO_API bool nmo_engine_entity_billboard_matrix(nmo_engine_t *engine, nmo_object_id_t entity,
     const nmo_vector_t *normal, const nmo_vector_t *up, nmo_matrix_t *out);
 
+/** Test the current view and read the cached extents of a 2D or 3D entity. */
+NMO_API bool nmo_engine_render_test_view(nmo_engine_t *engine, nmo_object_id_t object, bool hierarchy,
+    bool *inside, bool *all_inside, nmo_rect_t *out);
+
 /** CKObject::IsVisible as the blocks left it. */
 NMO_API bool nmo_engine_object_is_visible(const nmo_engine_t *engine, nmo_object_id_t id);
 

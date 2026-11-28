@@ -8,6 +8,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_array.h"
 
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
@@ -2345,4 +2346,99 @@ nmo_object_id_t nmo_engine_group_nearest_entity(nmo_engine_t *engine, nmo_object
         }
     }
     return nearest;
+}
+
+bool nmo_engine_array_save_file(nmo_engine_t *engine, nmo_object_id_t array, const char *name,
+    int32_t column, int32_t number, bool append)
+{
+    if (engine == NULL) return false;
+    size_t size = 0;
+    char *rows = eng_array_write_elements(engine, array, column, number, &size);
+    size_t old_size = 0;
+    unsigned char *old = append && name != NULL ? eng_read_file(engine, name, &old_size) : NULL;
+    size_t lines = 0;
+    for (size_t i = 0; rows != NULL && i < size; i++) {
+        lines += rows[i] == '\n';
+    }
+    char *file = rows != NULL ? (char *)malloc(old_size + size + lines + 1u) : NULL;
+    bool written = false;
+    if (file != NULL && name != NULL && engine->host.write_file != NULL) {
+        if (old_size > 0) {
+            memcpy(file, old, old_size);
+        }
+        size_t at = old_size;
+        for (size_t i = 0; i < size; i++) {
+            if (rows[i] == '\n') {
+                file[at++] = '\r';
+            }
+            file[at++] = rows[i];
+        }
+        written = engine->host.write_file(engine->host.write_file_user_data, name, file, at) == NMO_OK;
+    }
+    free(file);
+    free(old);
+    free(rows);
+    return written;
+}
+
+int32_t nmo_engine_array_lowest_row(const nmo_engine_t *engine, nmo_object_id_t array_id, int32_t column)
+{
+    return engine != NULL ? eng_array_lowest_row(engine, array_id, column) : -1;
+}
+
+int32_t nmo_engine_array_nearest_row(const nmo_engine_t *engine, nmo_object_id_t array_id,
+                              int32_t column, const nmo_engine_cell_t *key)
+{
+    return engine != NULL ? eng_array_nearest_row(engine, array_id, column, key) : -1;
+}
+
+void nmo_engine_array_columns_operate(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t c1,
+                               int32_t op, int32_t c2, int32_t cr)
+{
+    if (engine != NULL) eng_array_columns_operate(engine, array_id, c1, op, c2, cr);
+}
+
+void nmo_engine_array_column_transform(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t column,
+                                int32_t op, uint32_t value)
+{
+    if (engine != NULL) eng_array_column_transform(engine, array_id, column, op, value);
+}
+
+uint32_t nmo_engine_array_product(const nmo_engine_t *engine, nmo_object_id_t array_id, int32_t column)
+{
+    return engine != NULL ? eng_array_product(engine, array_id, column) : 0;
+}
+
+void nmo_engine_array_unique(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t column)
+{
+    if (engine != NULL) eng_array_unique(engine, array_id, column);
+}
+
+void nmo_engine_array_move_row(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t from, int32_t to)
+{
+    if (engine != NULL) eng_array_move_row(engine, array_id, from, to);
+}
+
+void nmo_engine_array_move_column(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t from,
+                           int32_t to)
+{
+    if (engine != NULL) eng_array_move_column(engine, array_id, from, to);
+}
+
+void nmo_engine_array_reverse(nmo_engine_t *engine, nmo_object_id_t array_id)
+{
+    if (engine != NULL) eng_array_reverse(engine, array_id);
+}
+
+void nmo_engine_array_load_elements(nmo_engine_t *engine, nmo_object_id_t array_id, const char *text,
+                             size_t size, bool append, int32_t column)
+{
+    if (engine != NULL) eng_array_load_elements(engine, array_id, text, size, append, column);
+}
+
+void nmo_engine_array_create_group(nmo_engine_t *engine, nmo_object_id_t array_id, int32_t mc,
+                            int32_t op, const nmo_engine_cell_t *key, nmo_object_id_t group_id,
+                            int32_t ec)
+{
+    if (engine != NULL) eng_array_create_group(engine, array_id, mc, op, key, group_id, ec);
 }

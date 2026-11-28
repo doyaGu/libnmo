@@ -8,6 +8,7 @@
 
 #include "format/nmo_object.h"
 #include "type/nmo_object_guids.h"
+#include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 
 #include <math.h>
@@ -657,7 +658,7 @@ nmo_status_t nmo_engine_block_set_local_bytes(nmo_engine_block_t *block, int pos
         return NMO_ERR_NOT_FOUND;
     if ((data == NULL && size != 0) || offset > param->size || size > param->size - offset)
         return NMO_ERR_INVALID_ARGUMENT;
-    if (size != 0) memcpy(param->data + offset, data, size);
+    if (size != 0) memmove(param->data + offset, data, size);
     return NMO_OK;
 }
 
@@ -1045,4 +1046,34 @@ nmo_status_t eng_block_run_operation(nmo_engine_block_t *block, nmo_guid_t guid)
     /* The Op block calls the function as it is, with no check of the inputs' sources */
     return eng_operation_execute(block->engine, guid, eng_block_pin(block, 0),
                                  eng_block_pin(block, 1), eng_block_pout(block, 0), false);
+}
+
+nmo_status_t nmo_engine_block_execute_operation(nmo_engine_block_t *block)
+{
+    if (block == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_guid_t operation = eng_block_node(block)->op_guid;
+    if (nmo_guid_is_null(operation)) return NMO_ERR_NOT_FOUND;
+    /* A block invokes the bound function without prechecking operand sources. */
+    return eng_operation_execute(block->engine, operation, eng_block_pin(block, 0),
+        eng_block_pin(block, 1), eng_block_pout(block, 0), false);
+}
+
+nmo_guid_t nmo_engine_block_read_parameter_type(nmo_engine_block_t *block, int pos)
+{
+    if (block == NULL) return NMO_GUID_NULL;
+    nmo_guid_t type = nmo_engine_block_input_parameter_type(block, pos);
+    if (!nmo_guid_equals(type, CKPGUID_PARAMETERTYPE)) return type;
+    size_t size = 0;
+    const void *data = nmo_engine_block_input_data(block, pos, &size);
+    type = NMO_GUID_NULL;
+    if (data != NULL && size == sizeof(nmo_type_id_t)) {
+        nmo_type_id_t id;
+        memcpy(&id, data, sizeof(id));
+        const nmo_type_descriptor_t *descriptor = nmo_type_registry_get_by_id(block->engine->types, id);
+        if (descriptor != NULL) type = descriptor->guid;
+    } else if (data != NULL && size == sizeof(type)) {
+        /* Hosts may set a stable GUID directly. */
+        memcpy(&type, data, sizeof(type));
+    }
+    return type;
 }

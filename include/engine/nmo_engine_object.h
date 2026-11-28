@@ -15,6 +15,19 @@ extern "C" {
 /** Test a class ID against a base class in the engine's type registry. */
 NMO_API bool nmo_engine_class_is_derived_from(const nmo_engine_t *engine, nmo_class_id_t type,
                                               nmo_class_id_t base);
+NMO_API bool nmo_engine_group_add(nmo_engine_t *engine, nmo_object_id_t group, nmo_object_id_t object);
+NMO_API bool nmo_engine_group_remove(nmo_engine_t *engine, nmo_object_id_t group, nmo_object_id_t object);
+NMO_API void nmo_engine_group_clear(nmo_engine_t *engine, nmo_object_id_t group);
+NMO_API void nmo_engine_group_fill_by_class(nmo_engine_t *engine, nmo_object_id_t group, int32_t class_id,
+    bool derived, bool in_scene);
+/** Search the first count group entries and exclude the reference object. */
+NMO_API nmo_object_id_t nmo_engine_group_nearest_except(nmo_engine_t *engine, nmo_object_id_t group,
+    int32_t count, nmo_vector_t point, nmo_object_id_t except, float *distance);
+/** Apply one CK group operator, taking members from a group or the given attribute. */
+NMO_API void nmo_engine_group_combine(nmo_engine_t *engine, nmo_object_id_t group, int32_t op,
+    bool by_group, nmo_object_id_t other, int32_t attribute);
+NMO_API nmo_status_t nmo_engine_critical_section(nmo_engine_t *engine, nmo_object_id_t section,
+    nmo_object_id_t target, bool enter, bool *passed);
 /** Create an object in the level. Return 0 on failure. */
 NMO_API nmo_object_id_t nmo_engine_object_create(nmo_engine_t *engine, nmo_class_id_t type, const char *name,
                                                  bool dynamic);

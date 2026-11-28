@@ -9,7 +9,8 @@
  * RemoveAttribute do; the document does not change.
  */
 
-#include "../engine_internal.h"
+#include "../engine_block_util.h"
+#include "engine/nmo_engine_attribute.h"
 
 #include "format/nmo_chunk_api.h"
 #include "object/builtin/nmo_beobject_schemas.h"
@@ -523,4 +524,37 @@ void eng_retire_object_attributes(nmo_engine_t *engine, nmo_object_id_t object)
         eng_attribute_t *attr = &engine->attributes.values.data[i - 1];
         if (attr->object == object) remove_attribute(engine, attr, false);
     }
+}
+
+nmo_object_id_t nmo_engine_attribute_holder(const nmo_engine_t *engine, int32_t type, int32_t index)
+{
+    for (size_t i = 0; engine != NULL && index >= 0 && i < engine->attributes.values.count; i++) {
+        const eng_attribute_t *attribute = &engine->attributes.values.data[i];
+        if (attribute->type == type && eng_in_scene(engine, attribute->object) && index-- == 0) {
+            return attribute->object;
+        }
+    }
+    return 0;
+}
+
+void nmo_engine_block_read_attribute(nmo_engine_block_t *block, nmo_object_id_t object,
+    int32_t type, int output)
+{
+    if (block == NULL) return;
+    nmo_engine_t *engine = block->engine;
+    eng_param_t *value = eng_attribute_parameter(engine, eng_attribute_find(engine, object, type));
+    eng_param_t *destination = block_output(block, output);
+    if (destination != NULL && value != NULL) eng_param_copy(engine, destination, value, false);
+}
+
+void nmo_engine_block_write_attribute(nmo_engine_block_t *block, nmo_object_id_t object,
+    int32_t type, int input)
+{
+    if (block == NULL) return;
+    nmo_engine_t *engine = block->engine;
+    nmo_engine_object_set_attribute(engine, object, type);
+    eng_param_t *value = eng_attribute_parameter(engine, eng_attribute_find(engine, object, type));
+    if (value == NULL) return;
+    eng_param_t *source = input_source(block, input, false);
+    if (source != NULL) eng_param_copy(engine, value, source, true);
 }

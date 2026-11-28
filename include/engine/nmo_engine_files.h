@@ -29,6 +29,10 @@ NMO_API const char *nmo_engine_environment_variable(nmo_engine_t *engine, const 
 NMO_API const char *nmo_engine_current_directory(const nmo_engine_t *engine);
 NMO_API nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, const char *directory,
                                             const char *old_path, const char *new_path);
+/** Read bytes through the resolver and data paths. Free the result with free(). */
+NMO_API unsigned char *nmo_engine_read_data_file(nmo_engine_t *engine, const char *name, size_t *size);
+/** Return whether the file opened. A non-null result is owned and has CRLF converted to LF. */
+NMO_API bool nmo_engine_load_text_file(nmo_engine_t *engine, const char *name, char **out);
 
 #ifdef __cplusplus
 }

@@ -1,8 +1,9 @@
-/** @file entity_queries.c Entity and polyline geometry used by toolbox blocks. */
+/** @file entity_queries.c Entity and polyline geometry queries. */
 
 #include "../engine_block_util.h"
 #include "engine/nmo_engine_entity_queries.h"
 #include "../engine_curve.h"
+#include "object/nmo_class_ids.h"
 #include <stdlib.h>
 
 /* The position Scaleable Proximity measures from: the barycenter, or the position. */
@@ -301,4 +302,34 @@ bool nmo_engine_curve_group_intersects(nmo_engine_t *engine, nmo_object_id_t id,
     }
     if (out_min_distance != NULL) *out_min_distance = min_distance;
     return hit;
+}
+
+static eng_vector_t proximity_point(nmo_engine_t *engine, int32_t entity, nmo_object_id_t id, bool barycenter)
+{
+    eng_vector_t point;
+    if (!barycenter) {
+        return eng_entity_position(engine, entity, -1);
+    }
+    if (nmo_engine_object_class(engine, id) == NMO_CID_CHARACTER) {
+        eng_vector_t min = {0, 0, 0}, max = {0, 0, 0};
+        eng_entity_world_box(engine, entity, &min, &max);
+        return (eng_vector_t){(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f, (min.z + max.z) * 0.5f};
+    }
+    eng_entity_bary_center(engine, entity, &point);
+    return point;
+}
+
+bool nmo_engine_entity_distance(nmo_engine_t *engine, nmo_object_id_t first,
+    nmo_object_id_t second, bool barycenter, float *distance)
+{
+    if (engine == NULL || distance == NULL) return false;
+    int32_t first_entity = eng_entity_index(engine, first);
+    int32_t second_entity = eng_entity_index(engine, second);
+    if (first_entity < 0 || second_entity < 0) return false;
+
+    eng_vector_t a = proximity_point(engine, first_entity, first, barycenter);
+    eng_vector_t b = proximity_point(engine, second_entity, second, barycenter);
+    eng_vector_t delta = {a.x - b.x, a.y - b.y, a.z - b.z};
+    *distance = eng_vector_magnitude(&delta);
+    return true;
 }

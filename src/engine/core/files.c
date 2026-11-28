@@ -160,3 +160,34 @@ nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, con
     }
     return NMO_ERR_NOT_FOUND;
 }
+
+unsigned char *nmo_engine_read_data_file(nmo_engine_t *engine, const char *name, size_t *size)
+{
+    return engine != NULL && name != NULL && size != NULL
+        ? eng_read_path_file(engine, name, 1, size) : NULL;
+}
+
+bool nmo_engine_load_text_file(nmo_engine_t *engine, const char *name, char **out)
+{
+    if (out == NULL) return false;
+    *out = NULL;
+    const char *path = engine != NULL ? eng_resolve_file(engine, name) : NULL;
+    FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
+    if (file == NULL) return false;
+
+    long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : 0;
+    char *text = size >= 0 && fseek(file, 0, SEEK_SET) == 0 ? malloc((size_t)size + 1u) : NULL;
+    if (text != NULL) {
+        size_t read = fread(text, 1, (size_t)size, file);
+        size_t length = 0;
+        for (size_t i = 0; i < read; i++) {
+            if (!(text[i] == '\r' && i + 1 < read && text[i + 1] == '\n')) {
+                text[length++] = text[i];
+            }
+        }
+        text[length] = '\0';
+        *out = text;
+    }
+    fclose(file);
+    return true;
+}

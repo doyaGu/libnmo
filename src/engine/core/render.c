@@ -4780,3 +4780,47 @@ void nmo_engine_material_assign_texture(nmo_engine_t *engine, nmo_object_id_t id
         material->desc.texture = texture;
     }
 }
+
+bool nmo_engine_render_test_view(nmo_engine_t *engine, nmo_object_id_t object, bool hierarchy,
+    bool *inside, bool *all_inside, nmo_rect_t *out)
+{
+    if (engine == NULL || inside == NULL || all_inside == NULL || out == NULL) return false;
+    const eng_screen_mode_t *mode =
+        &eng_screen_modes[engine->render.screen_mode >= 0 && engine->render.screen_mode < ENG_SCREEN_MODE_COUNT
+                              ? engine->render.screen_mode
+                              : 0];
+    *inside = false;
+    *all_inside = false;
+    nmo_rect_t extents = {0, 0, 0, 0};
+    int32_t entity = object != 0 ? eng_entity_index(engine, object) : -1;
+    nmo_class_id_t class_id = object != 0 ? eng_object_class(engine, object) : 0;
+    if (entity >= 0 && eng_is_child_class(engine, class_id, NMO_CID_3DENTITY)) {
+        eng_matrix_t view;
+        if (eng_camera_view_projection(engine, engine->render.camera, &view, NULL)) {
+            int32_t viewport[4];
+            eng_render_viewport(engine, viewport);
+            *inside = hierarchy ? eng_entity_in_view_frustum_hierarchic(engine, entity, &view)
+                               : eng_entity_in_view_frustum(engine, entity, &view, viewport, false);
+            *all_inside = eng_entity_all_inside_frustum(engine, entity);
+        }
+        extents = engine->entities.data[entity].render_extents; /* GetRenderExtents */
+    } else if (object != 0 && eng_is_child_class(engine, class_id, NMO_CID_2DENTITY)) {
+        const eng_2d_t *flat = eng_2d_entity(engine, object);
+        if (flat == NULL) {
+            return false;
+        }
+        extents = flat->rect;
+        const nmo_rect_t view = {0.0f, 0.0f, (float)mode->width, (float)mode->height};
+        bool outside = extents.right < view.left || extents.left > view.right ||
+                       extents.bottom < view.top || extents.top > view.bottom;
+        if (!outside) {
+            *inside = true;
+            *all_inside = extents.left >= view.left && extents.right <= view.right &&
+                         extents.top >= view.top && extents.bottom <= view.bottom;
+        }
+    } else {
+        return false;
+    }
+    *out = extents;
+    return true;
+}

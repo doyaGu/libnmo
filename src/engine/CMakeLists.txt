@@ -7,8 +7,11 @@
 set(NMO_ENGINE_SOURCES
     core/affine.c
     core/array.c
+    core/array_ports.c
+    core/group_queries.c
     core/attributes.c
     core/block.c
+    core/expression.c
     core/block_ports.c
     core/behavior_lifetime.c
     core/billboard.c
@@ -53,6 +56,7 @@ set(NMO_ENGINE_SOURCES
     core/floor.c
     core/floor_shadow.c
     core/collision/geometry.c
+    core/collision/ray_query.c
     core/collision/floor_motion.c
     core/collision/manager.c
     core/collision/motion.c

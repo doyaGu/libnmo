@@ -13,6 +13,9 @@ extern "C" {
 #endif
 
 NMO_API nmo_vector_t nmo_engine_entity_proximity_point(nmo_engine_t *engine, nmo_object_id_t entity, bool barycenter);
+/** Measure between entity origins, or between barycenters with the character-box rule. */
+NMO_API bool nmo_engine_entity_distance(nmo_engine_t *engine, nmo_object_id_t first,
+    nmo_object_id_t second, bool barycenter, float *distance);
 NMO_API void nmo_engine_group_bounds(nmo_engine_t *engine, nmo_object_id_t group, nmo_box_t *box);
 NMO_API void nmo_engine_curve_set_endpoints(nmo_engine_t *engine, nmo_object_id_t curve, const nmo_vector_t ends[2]);
 NMO_API bool nmo_engine_curve_has_points(nmo_engine_t *engine, nmo_object_id_t curve);

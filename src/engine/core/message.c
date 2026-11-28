@@ -7,7 +7,7 @@
  * delivers the frame's messages after the behaviors ran.
  */
 
-#include "../engine_internal.h"
+#include "../engine_block_util.h"
 
 #include "format/nmo_object.h"
 #include "object/nmo_class_ids.h"
@@ -711,4 +711,48 @@ void eng_dispatch_messages(nmo_engine_t *engine)
     }
     release_pending(engine);
     engine->messages.dispatching = false;
+}
+
+nmo_status_t nmo_engine_block_send_message_inputs(nmo_engine_block_t *block, int32_t type,
+    nmo_engine_message_route_t route, uint32_t recipient, nmo_object_id_t sender, int first_input)
+{
+    if (block == NULL || first_input < 0) return NMO_ERR_INVALID_ARGUMENT;
+    eng_message_t header = {.type = type, .sender = sender, .sent_by = block->node};
+    switch (route) {
+    case NMO_ENGINE_MESSAGE_SINGLE: header.sending = ENG_MESSAGE_SINGLE; header.recipient = recipient; break;
+    case NMO_ENGINE_MESSAGE_GROUP: header.sending = ENG_MESSAGE_GROUP; header.recipient = recipient; break;
+    case NMO_ENGINE_MESSAGE_BROADCAST: header.sending = ENG_MESSAGE_BROADCAST; header.broadcast_cid = recipient; break;
+    default: return NMO_ERR_INVALID_ARGUMENT;
+    }
+
+    nmo_engine_message_t *message = NULL;
+    nmo_status_t status = eng_send_retained(block->engine, &header, &message);
+    if (status == NMO_OK) {
+        for (int i = first_input; i < nmo_engine_block_input_parameter_count(block); i++) {
+            nmo_object_id_t source = nmo_engine_block_input_source(block, i);
+            if (source != 0) nmo_engine_message_add_parameter(message, source, false);
+        }
+        nmo_engine_message_release(message);
+    }
+    return status;
+}
+
+nmo_engine_message_t *nmo_engine_block_retain_received_message(const nmo_engine_block_t *block,
+    nmo_object_id_t receiver, int position, int32_t type, nmo_object_id_t *sender)
+{
+    if (block == NULL) return NULL;
+    const eng_received_t *entry = eng_last_frame_message(block->engine, receiver, position);
+    if (entry == NULL || entry->type != type) return NULL;
+    nmo_engine_message_retain(entry->message);
+    if (sender != NULL) *sender = eng_find_object(block->engine, entry->sender) != NULL ? entry->sender : 0;
+    return entry->message;
+}
+
+void nmo_engine_block_copy_message_parameter(nmo_engine_block_t *block, int output,
+    nmo_engine_message_t *message, size_t position)
+{
+    if (block == NULL || message == NULL || message->engine != block->engine) return;
+    eng_param_t *destination = block_output(block, output);
+    nmo_object_id_t id = nmo_engine_message_parameter(message, position);
+    eng_param_copy(block->engine, destination, eng_live_value_parameter(block->engine, id), true);
 }
