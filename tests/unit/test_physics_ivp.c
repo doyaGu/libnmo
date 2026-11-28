@@ -1122,6 +1122,34 @@ TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame)
     nmo_engine_checkpoint_destroy(root);
 }
 
+static void stop_during_frame_begin(const nmo_engine_event_t *event, void *user)
+{
+    if (event->kind == NMO_ENGINE_EVENT_FRAME_BEGIN)
+        nmo_engine_destroy(user);
+}
+
+TEST(physics_ivp, deferred_shutdown_retires_checkpoint_access_before_detach)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    size_t engine_bytes = nmo_engine_checkpoint_workspace_bytes(f.engine);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_TRUE(nmo_engine_checkpoint_workspace_bytes(f.engine) > engine_bytes);
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_status(f.engine, 0));
+
+    nmo_engine_set_trace(f.engine, stop_during_frame_begin, f.engine);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_EQ(engine_bytes, nmo_engine_checkpoint_workspace_bytes(f.engine));
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_try_detach(physics));
+    ASSERT_EQ(engine_bytes, nmo_engine_checkpoint_workspace_bytes(f.engine));
+    ASSERT_EQ(NMO_ERR_NOT_SUPPORTED, nmo_engine_checkpoint_status(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED));
+    fixture_end(&f);
+}
+
 TEST(physics_ivp, a_checkpoint_pins_compound_geometry_across_world_teardown)
 {
     assert_offset_ball_collisions(2, true);
@@ -1469,9 +1497,9 @@ TEST(physics_ivp, context_allocator_owns_the_adapter_world_and_cached_mesh)
     before = stats.total_allocations;
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_TRUE(stats.total_allocations > before);
-    /* Six behavior-layer allocations, then the wrapper and body list,
+    /* Six behavior-layer allocations, then the wrapper, body list and name,
      * then the first mesh buffer allocated by the IVP adapter. */
-    heap.before_failure = 8;
+    heap.before_failure = 9;
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(2, heap.failures);
     ASSERT_FALSE(nmo_engine_physics_object(f.engine, body, NULL));
@@ -1539,6 +1567,7 @@ REGISTER_TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact);
     REGISTER_TEST(physics_ivp, frame_images_own_their_positive_and_negative_pcm_lookups);
     REGISTER_TEST(physics_ivp, decoded_siblings_survive_release_and_switch_roots);
     REGISTER_TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame);
+    REGISTER_TEST(physics_ivp, deferred_shutdown_retires_checkpoint_access_before_detach);
 #endif
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);

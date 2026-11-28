@@ -26,6 +26,7 @@
 #define GUID_DELETE_SURFACES NMO_GUID(0x53bf75aa, 0x770c7021)
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define GUID_SET_POSITION NMO_GUID(0xe456e78a, 0x456789aa)
+#define GUID_OBJECT_RENAME NMO_GUID(0x4cae18cc, 0x03520c5a)
 
 #include "../../src/physics_ivp/physics_ivp.c"
 #include "../../src/physics_ivp/checkpoint.h"
@@ -105,6 +106,149 @@ static nmo_engine_physics_object_t physical(nmo_object_id_t id)
     desc.linear_damping = 0.1f;
     desc.rotation_damping = 0.1f;
     return desc;
+}
+
+typedef struct environment_test_heap {
+    nmo_allocator_t base;
+    size_t attempts, reject_at;
+    unsigned rejected;
+    bool measuring;
+} environment_test_heap_t;
+
+static void *allocate_environment_test_memory(void *user, size_t size, size_t alignment)
+{
+    environment_test_heap_t *heap = user;
+    if (heap->measuring && ++heap->attempts == heap->reject_at) {
+        ++heap->rejected;
+        return NULL;
+    }
+    return nmo_alloc(&heap->base, size, alignment);
+}
+
+static void free_environment_test_memory(void *user, void *ptr)
+{
+    environment_test_heap_t *heap = user;
+    nmo_free(&heap->base, ptr);
+}
+
+TEST(physics_ivp_order, a_failed_revival_listener_discards_the_world_and_allows_retry)
+{
+    nmo_allocator_tracking_t tracking;
+    nmo_allocator_stats_t stats = {0};
+    environment_test_heap_t heap = {
+        .base = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats),
+    };
+    const nmo_allocator_t allocator = {allocate_environment_test_memory, free_environment_test_memory, &heap};
+    engine_fixture_t f;
+    fixture_begin_document_with_allocator(&f, &allocator);
+    nmo_object_id_t id = entity(&f, "Ball", 0, 3, 0, 1, 1, 1, NULL);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+
+    heap.measuring = true;
+    ASSERT_NOT_NULL(environment(physics));
+    heap.measuring = false;
+    close_world(physics);
+    size_t closed_bytes = stats.current_bytes;
+    /* Registering the global revival listener is the last allocation in open. */
+    ASSERT_TRUE(heap.attempts > 0);
+    heap.reject_at = heap.attempts;
+    heap.attempts = 0;
+    heap.measuring = true;
+    nmo_engine_physics_object_t desc = physical(id);
+    void *handle = NULL;
+    ASSERT_EQ(NMO_ERR_NOMEM, create_object(physics, &desc, &handle));
+    heap.measuring = false;
+    ASSERT_EQ(1u, heap.rejected);
+    ASSERT_NULL(handle);
+    ASSERT_NULL(physics->env);
+    ASSERT_EQ(0u, nmo_physics_ivp_body_count(physics));
+    ASSERT_EQ(closed_bytes, stats.current_bytes);
+
+    ASSERT_EQ(NMO_OK, create_object(physics, &desc, &handle));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    for (int frame = 0; frame < 12; ++frame)
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    nmo_physics_ivp_body_state_t body;
+    ASSERT_TRUE(nmo_physics_ivp_body_state_at(physics, 0, &body));
+    ASSERT_TRUE(body.present && body.position[1] < 3.0);
+    float world[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, id, world));
+    ASSERT_TRUE(world[13] < 3.0f);
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_try_detach(physics));
+    fixture_end(&f);
+    ASSERT_EQ(0u, stats.current_bytes);
+}
+
+static void check_name_lifetime(bool region)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (region) f.region_capacity = 1024u * 1024u;
+#else
+    (void)region;
+#endif
+    nmo_object_id_t id = entity(&f, "Original", 0, 3, 0, 1, 1, 1, NULL);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t rename = fixture_block(&f, GUID_OBJECT_RENAME, "Rename");
+    ASSERT_TRUE(rename != 0);
+    fixture_input_int(&f, fixture_target(&f, rename), (int32_t)id);
+    fixture_input_value(&f, BLOCK_PIN(&f, rename, 0), "Renamed", sizeof("Renamed"));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, rename, 0), 0);
+    fixture_commit(&f, NULL);
+
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_physics_object_t desc = physical(id);
+    void *handle = NULL;
+    ASSERT_EQ(NMO_OK, create_object(physics, &desc, &handle));
+    ivp_body_t *body = handle;
+    ASSERT_NE(nmo_engine_object_name(f.engine, id), body->object->name);
+    ASSERT_STR_EQ("Original", body->object->name);
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_engine_checkpoint_t *root = NULL;
+    if (region) {
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, 0, &root));
+    }
+#endif
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+    ASSERT_STR_EQ("Renamed", nmo_engine_object_name(f.engine, id));
+    ASSERT_STR_EQ("Original", body->object->name);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (root) {
+        float expected[16], actual[16];
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, id, expected));
+        /* Simulate a failed reopen while the physics manager expects a world. */
+        close_world(physics);
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_checkpoint_status(f.engine, 0));
+        ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+        ASSERT_TRUE(nmo_engine_checkpoint_matches(f.engine, root));
+        ASSERT_STR_EQ("Original", nmo_engine_object_name(f.engine, id));
+        ASSERT_STR_EQ("Original", physics->bodies[0]->object->name);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+        ASSERT_STR_EQ("Renamed", nmo_engine_object_name(f.engine, id));
+        ASSERT_STR_EQ("Original", physics->bodies[0]->object->name);
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, id, actual));
+        ASSERT_MEM_EQ(expected, actual, sizeof(actual));
+        nmo_engine_checkpoint_destroy(root);
+    }
+#endif
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_try_detach(physics));
+    fixture_end(&f);
+}
+
+TEST(physics_ivp_order, body_names_survive_scene_rename_and_checkpoint_restore)
+{
+    check_name_lifetime(false);
+#ifdef NMO_HAS_CHECKPOINTS
+    check_name_lifetime(true);
+#endif
 }
 
 /* A ball resting on a floor, a second one rolled into it off its center: both balls'
@@ -1209,6 +1353,8 @@ TEST(physics_ivp_order, siblings_keep_geometry_and_replay_the_independent_contac
 #endif
 
 TEST_MAIN_BEGIN()
+REGISTER_TEST(physics_ivp_order, a_failed_revival_listener_discards_the_world_and_allows_retry);
+REGISTER_TEST(physics_ivp_order, body_names_survive_scene_rename_and_checkpoint_restore);
 #ifdef NMO_HAS_CHECKPOINTS
 REGISTER_TEST(physics_ivp_order, siblings_keep_geometry_and_replay_the_independent_contact_trajectory);
 #endif
