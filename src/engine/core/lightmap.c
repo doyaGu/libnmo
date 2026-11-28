@@ -1,6 +1,6 @@
 /**
  * @file lightmap.c
- * @brief Lightmap and Static Lightmap (BuildingBlocksAddons1).
+ * @brief Bake, restore and render lightmaps for the runtime scene.
  *
  * The LightmapGenerator of BuildingBlocksAddons1.dll: the faces of each
  * receiving object grouped into polygons of about the same normal (its
@@ -11,8 +11,8 @@
  * source of the generator, or the DLL where they differ.
  */
 
-#include "../bb_sdk.h"
-#include "virtools.h"
+#include "../engine_block_util.h"
+#include "engine/nmo_engine_lightmap.h"
 #include "core/nmo_arena.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_chunk.h"
@@ -1879,79 +1879,6 @@ static void lm_attach(nmo_engine_t *engine, lightmap_t *lm)
     }
 }
 
-/* ============================================================================
- * The blocks
- * ============================================================================ */
-
-/* LightMapsCreation's parameters, then Generate */
-static void lm_creation(blk_t *b, lightmap_t *lm, int32_t time_setting)
-{
-    nmo_engine_t *engine = b->engine;
-    float units = get_in_float(b, 3, 4.0f);
-    int32_t supersample = get_in_int(b, 4, 1);
-    supersample = supersample < 1 ? 1 : supersample;
-    int32_t blur = get_in_int(b, 5, 0);
-    float threshold = cosf(get_in_float(b, 6, 0.5f));
-    lm_set_objects(engine, &lm->receivers, nmo_engine_block_get_input_object(b, 0));
-    lm_set_objects(engine, &lm->occluders, nmo_engine_block_get_input_object(b, 1));
-    lm_set_lights(engine, lm, nmo_engine_block_get_input_object(b, 2));
-    lm_generate(engine, lm, units, threshold, supersample, blur);
-    if (get_local_int(b, time_setting, 1) != 0) {
-        /* TimeManager::GetTime is the frame's: the same before and after */
-        eng_console(engine, "Time : 0.000000", false);
-    }
-}
-
-/*
- * Lightmap: Generate computes the lightmaps of the receiving objects (all the
- * 3D objects without a group) lit by the lights with the occluders' shadows;
- * while On (and after Generate) each frame they are drawn over the objects.
- * Off stops.
- */
-static int bb_lightmap(blk_t *b)
-{
-    nmo_engine_t *engine = b->engine;
-    lightmap_t *lm = lm_of(engine, b->node, true);
-    if (IN_ACTIVE(b, 2)) {
-        IN_OFF(b, 2);
-        OUT_ON(b, 2);
-        if (lm != NULL) {
-            lm_creation(b, lm, 4);
-        }
-    }
-    if (IN_ACTIVE(b, 1)) {
-        IN_OFF(b, 1);
-        OUT_ON(b, 1);
-        return NMO_ENGINE_BR_OK;
-    }
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        OUT_ON(b, 0);
-    }
-    if (lm == NULL) {
-        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
-    }
-    lm->show_polygons = get_local_int(b, 3, 0) != 0;
-    float opacity[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    nmo_engine_block_get_input_value(b, 7, opacity, sizeof(opacity));
-    lm->opacity = vxcolor_to_color(opacity);
-    lm_attach(engine, lm);
-    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
-}
-
-/* CKM_BEHAVIORLOAD: a new generator with the lightmaps of the state chunk */
-static int cb_lightmap(blk_t *b, uint32_t message)
-{
-    if (message == NMO_ENGINE_MSG_LOAD) {
-        lightmap_t *lm = lm_of(b->engine, b->node, true);
-        eng_param_t *chunk = block_local(b, 1);
-        if (lm != NULL && chunk != NULL) {
-            lm_load(b->engine, lm, chunk->id);
-        }
-    }
-    return NMO_ENGINE_BR_OK;
-}
-
 /* LightmapGenerator::GenerateObjects: a prelit-or-not copy of each lightmapped object ("LM name"),
    its faces in their materials with the lightmap a channel (ZERO, SRCCOLOR, unlit) */
 static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
@@ -2069,26 +1996,51 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
 
 /* Static Lightmap: the lightmaps of the receiving objects made objects of their own (the
    generator then forgets them, keeping the textures) */
-static int bb_static_lightmap(blk_t *b)
+nmo_status_t nmo_engine_register_lightmap_manager(nmo_engine_t *engine)
 {
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    lightmap_t *lm = lm_of(b->engine, b->node, true);
-    if (lm != NULL) {
-        lm_creation(b, lm, 1);
-        lm_generate_objects(b->engine, lm);
-        lm_clean(b->engine, lm, false);
-    }
-    return NMO_ENGINE_BR_OK;
+    return eng_add_manager(engine, &lightmap_manager, NULL);
 }
 
-static const nmo_engine_block_desc_t eng_lightmap_blocks[] = {
-    {NMO_GUID_INIT(0x4a797d21, 0x214d37f9), "Lightmap", bb_lightmap, cb_lightmap, NULL},
-    {NMO_GUID_INIT(0x4a797d21, 0x214d37fa), "Static Lightmap", bb_static_lightmap, NULL, NULL},
-};
-
-nmo_status_t eng_register_lightmap(nmo_engine_t *engine)
+bool nmo_engine_block_prepare_lightmap(nmo_engine_block_t *block)
 {
-    nmo_status_t status = eng_add_manager(engine, &lightmap_manager, NULL);
-    return status == NMO_OK ? ENG_REGISTER_BLOCKS(engine, eng_lightmap_blocks) : status;
+    return lm_of(block->engine, block->node, true) != NULL;
+}
+
+void nmo_engine_block_bake_lightmap(nmo_engine_block_t *block,
+    float density, float threshold, int32_t samples, int32_t blur)
+{
+    nmo_engine_t *engine = block->engine;
+    lightmap_t *lm = lm_of(engine, block->node, false);
+    if (lm == NULL) return;
+
+    lm_set_objects(engine, &lm->receivers, nmo_engine_block_get_input_object(block, 0));
+    lm_set_objects(engine, &lm->occluders, nmo_engine_block_get_input_object(block, 1));
+    lm_set_lights(engine, lm, nmo_engine_block_get_input_object(block, 2));
+    lm_generate(engine, lm, density, threshold, samples < 1 ? 1 : samples, blur);
+}
+
+void nmo_engine_block_load_lightmap(nmo_engine_block_t *block, int chunk_local)
+{
+    lightmap_t *lm = lm_of(block->engine, block->node, true);
+    nmo_object_id_t chunk = nmo_engine_block_local_parameter_id(block, chunk_local);
+    if (lm != NULL && chunk != 0) lm_load(block->engine, lm, chunk);
+}
+
+void nmo_engine_block_draw_lightmap(nmo_engine_block_t *block, bool show_polygons, int opacity_input)
+{
+    lightmap_t *lm = lm_of(block->engine, block->node, false);
+    if (lm == NULL) return;
+    lm->show_polygons = show_polygons;
+    float opacity[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    nmo_engine_block_get_input_value(block, opacity_input, opacity, sizeof(opacity));
+    lm->opacity = vxcolor_to_color(opacity);
+    lm_attach(block->engine, lm);
+}
+
+void nmo_engine_block_materialize_lightmap(nmo_engine_block_t *block)
+{
+    lightmap_t *lm = lm_of(block->engine, block->node, false);
+    if (lm == NULL) return;
+    lm_generate_objects(block->engine, lm);
+    lm_clean(block->engine, lm, false);
 }

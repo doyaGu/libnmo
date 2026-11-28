@@ -20,7 +20,7 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/curve_properties.c
     virtools/mimic.c
     virtools/addons.c
-    virtools/lightmap.c
+    virtools/addons/lightmap.c
     virtools/cameras/cameras.c
     virtools/cameras/orbit.c
     virtools/cameras/settings.c

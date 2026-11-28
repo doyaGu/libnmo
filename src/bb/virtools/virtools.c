@@ -31,7 +31,7 @@ static nmo_status_t (*const virtools_sets[])(nmo_engine_t *engine) = {
     bb_virtools_register_materials,
     bb_virtools_register_visuals,
     eng_register_addons,
-    eng_register_lightmap,
+    bb_virtools_register_lightmap,
     bb_virtools_register_3dtransfo,
     bb_virtools_register_collisions,
     bb_virtools_register_grids,

@@ -17,6 +17,7 @@ set(NMO_ENGINE_SOURCES
     core/billboard.c
     core/camera.c
     core/light.c
+    core/lightmap.c
     core/environment.c
     core/sky.c
     core/scene_effects/manager.c
