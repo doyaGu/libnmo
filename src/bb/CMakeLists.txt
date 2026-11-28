@@ -40,7 +40,10 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/grids.c
     virtools/interface.c
     virtools/interface_layouts.c
-    virtools/lights.c
+    virtools/lights/lights.c
+    virtools/lights/settings.c
+    virtools/lights/progression.c
+    virtools/lights/sprite.c
     virtools/materials.c
     virtools/mesh_modifiers.c
     virtools/narratives.c
