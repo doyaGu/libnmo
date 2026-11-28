@@ -99,6 +99,13 @@ typedef float (*nmo_engine_sound_gain_fn)(nmo_engine_block_t *block, void *data)
 NMO_API bool nmo_engine_block_update_sound_gain(nmo_engine_block_t *block,
     nmo_engine_sound_gain_fn gain, void *data);
 
+NMO_API float nmo_engine_linear_volume(float value);
+NMO_API bool nmo_engine_load_motor_settings(nmo_engine_t *engine, const char *name);
+NMO_API void nmo_engine_block_read_motor_gain(nmo_engine_block_t *block, int input);
+NMO_API void nmo_engine_block_start_motor_sounds(nmo_engine_block_t *block, const nmo_object_id_t sounds[3]);
+NMO_API void nmo_engine_block_update_motor_sounds(nmo_engine_block_t *block, const nmo_object_id_t sounds[3],
+    float speed, float pitch[3], float volume[3]);
+
 #ifdef __cplusplus
 }
 #endif

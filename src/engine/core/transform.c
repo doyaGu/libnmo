@@ -1831,3 +1831,23 @@ bool eng_curve_point_length(nmo_engine_t *engine, nmo_object_id_t point, float *
     return out != NULL && curve != 0 &&
            eng_curve_sample(engine, curve, 0, NULL, NULL, 0, NULL, NULL, false, NULL, NULL, point, out, NULL);
 }
+
+void nmo_engine_entity_transform_point(nmo_engine_t *engine, nmo_object_id_t entity,
+    const nmo_vector_t *point, bool inverse, nmo_vector_t *out)
+{
+    if (point == NULL || out == NULL) return;
+    int32_t index = engine != NULL ? eng_entity_index(engine, entity) : -1;
+    if (index < 0) {
+        *out = *point;
+    } else if (inverse) {
+        eng_entity_inverse_transform(engine, index, out, point, -1);
+    } else {
+        eng_entity_transform(engine, index, out, point, -1);
+    }
+}
+
+float nmo_engine_entity_radius(nmo_engine_t *engine, nmo_object_id_t entity)
+{
+    int32_t index = engine != NULL ? eng_entity_index(engine, entity) : -1;
+    return index >= 0 ? eng_entity_radius(engine, index) : 0.0f;
+}

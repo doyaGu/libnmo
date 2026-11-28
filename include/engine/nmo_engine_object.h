@@ -48,6 +48,12 @@ NMO_API bool nmo_engine_global_state(nmo_engine_t *engine, nmo_object_id_t objec
 /** Set a global state object's active flag. Return false if the object cannot be changed. */
 NMO_API bool nmo_engine_set_global_state(nmo_engine_t *engine, nmo_object_id_t object, bool active);
 
+NMO_API int32_t nmo_engine_entity_hierarchy_z_order(const nmo_engine_t *engine, nmo_object_id_t entity);
+NMO_API int32_t nmo_engine_entity_immediate_child_count(const nmo_engine_t *engine, nmo_object_id_t entity);
+NMO_API nmo_object_id_t nmo_engine_entity_immediate_child(const nmo_engine_t *engine, nmo_object_id_t entity, int32_t index);
+NMO_API bool nmo_engine_restore_dynamic_condition(nmo_engine_t *engine, nmo_object_id_t object);
+NMO_API void nmo_engine_restore_first_child_conditions(nmo_engine_t *engine, nmo_object_id_t entity);
+
 #ifdef __cplusplus
 }
 #endif

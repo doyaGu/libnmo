@@ -94,6 +94,23 @@ NMO_API bool nmo_engine_mesh_has_single_material(nmo_engine_t *engine, nmo_objec
 NMO_API void nmo_engine_draw_screen_mapped_mesh(nmo_engine_t *engine, nmo_object_id_t entity,
                                                 const nmo_rect_t *rect, float rotation);
 
+NMO_API bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *block, nmo_object_id_t entity, int camera_input);
+NMO_API void nmo_engine_block_map_mesh_uvs(nmo_engine_block_t *block, int32_t channel, bool planar,
+    float angle, const float offset[2], const float tile[2]);
+NMO_API bool nmo_engine_block_refract_mesh_uvs(nmo_engine_block_t *block, nmo_object_id_t entity,
+    nmo_object_id_t camera, int32_t channel, float depth, float factor);
+NMO_API void nmo_engine_block_bump_mesh_uvs(nmo_engine_block_t *block, int32_t channel, nmo_vector_t light_position,
+    float emboss, bool capture, int base_local);
+NMO_API int32_t nmo_engine_block_prepare_cel_shading(nmo_engine_block_t *block, const float color[4],
+    int outline_input, int normals_local);
+NMO_API void nmo_engine_block_map_cel_shading(nmo_engine_block_t *block, int32_t channel,
+    nmo_vector_t light_position, int normals_local);
+NMO_API nmo_status_t nmo_engine_block_prepare_anisotropic_mapping(nmo_engine_block_t *block,
+    int32_t size, const float color[4], bool metal, int32_t mapping, float scale, int base_local);
+NMO_API void nmo_engine_block_map_anisotropic_shading(nmo_engine_block_t *block, nmo_object_id_t camera,
+    nmo_object_id_t light, int base_local);
+NMO_API void nmo_engine_remove_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t entity);
+
 #ifdef __cplusplus
 }
 #endif

@@ -113,6 +113,12 @@ NMO_API void nmo_engine_entity2d_set_source_rect(nmo_engine_t *engine, nmo_objec
 NMO_API void nmo_engine_entity2d_set_background(nmo_engine_t *engine, nmo_object_id_t id, bool background);
 NMO_API void nmo_engine_entity2d_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint32_t flag, bool on);
 
+NMO_API bool nmo_engine_entity2d_source_rect(nmo_engine_t *engine, nmo_object_id_t entity, nmo_rect_t *out);
+NMO_API bool nmo_engine_block_apply_sprite_rect(nmo_engine_block_t *block, nmo_object_id_t entity,
+    int32_t inputs, bool uv_pairs);
+NMO_API void nmo_engine_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t sprite, nmo_vector2_t offset);
+NMO_API void nmo_engine_sprite3d_set_uv_rect(nmo_engine_t *engine, nmo_object_id_t sprite, nmo_rect_t rect);
+
 #ifdef __cplusplus
 }
 #endif

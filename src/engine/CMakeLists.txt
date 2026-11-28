@@ -19,6 +19,7 @@ set(NMO_ENGINE_SOURCES
     core/scene_effects/manager.c
     core/scene_effects/sky_prism.c
     core/scene_effects/floor_projection.c
+    core/scene_effects/toolbox_scene.c
     core/build.c
     core/copy.c
     core/curve.c
@@ -28,6 +29,8 @@ set(NMO_ENGINE_SOURCES
     core/database/manager.c
     core/database/tables.c
     core/engine.c
+    core/entity_queries.c
+    core/files.c
     core/host.c
     core/input.c
     core/interface/manager.c
@@ -70,14 +73,18 @@ set(NMO_ENGINE_SOURCES
     core/lod.c
     core/mesh_material.c
     core/mesh_mapping.c
+    core/mesh_shading.c
+    core/mesh_waves.c
     core/screen_mapping.c
     core/bitmap_edit.c
     core/media.c
     core/sound.c
     core/sound_control.c
+    core/motor_sound.c
     core/movie.c
     core/message.c
     core/module.c
+    core/object_hierarchy.c
     core/operations.c
     core/operations_query.c
     core/operations_values.c
@@ -85,6 +92,7 @@ set(NMO_ENGINE_SOURCES
     core/midi.c
     core/param.c
     core/param_text.c
+    core/parameter_sources.c
     core/portal.c
     core/portal_visibility.c
     core/place_fit.c
@@ -98,6 +106,8 @@ set(NMO_ENGINE_SOURCES
     core/registry.c
     core/render.c
     core/render_overlay.c
+    core/sprite_coordinates.c
+    core/texture_files.c
     core/render_effects/manager.c
     core/render_effects/entities.c
     core/render_effects/overlays.c
@@ -106,12 +116,16 @@ set(NMO_ENGINE_SOURCES
     core/render_effects/mesh_effects.c
     core/render_effects/planes.c
     core/render_effects/passes.c
+    core/render_effects/projected_shadows.c
+    core/render_effects/stencil_shadows.c
     core/font.c
     core/run.c
     core/scene.c
     core/scene_membership.c
     core/schedule.c
     core/synchro.c
+    core/time.c
+    core/toolbox_state.c
     core/transform.c
     core/transition.c
 )

@@ -126,6 +126,33 @@ NMO_API void nmo_engine_mesh_follow_vertices(nmo_engine_t *engine, nmo_object_id
 NMO_API void nmo_engine_entity_follow_visible_bounds(nmo_engine_t *engine, nmo_object_id_t owner,
                                                      const void *objects, size_t size);
 
+NMO_API void nmo_engine_generate_plane(nmo_engine_t *engine, nmo_vector_t position, nmo_vector_t scale,
+    int32_t size_x, int32_t size_y);
+NMO_API bool nmo_engine_deformation_mesh_count(nmo_engine_t *engine, nmo_object_id_t entity, uint32_t *count);
+NMO_API void nmo_engine_block_save_mesh_positions(nmo_engine_block_t *block, int local);
+NMO_API void nmo_engine_block_restore_mesh_positions(nmo_engine_block_t *block, int local);
+NMO_API bool nmo_engine_block_displace_alpha(nmo_engine_block_t *block, int32_t material_channel, int height_input);
+NMO_API void nmo_engine_block_deform_magnet(nmo_engine_block_t *block, int rest_local, nmo_vector_t centre,
+    float radius, float max_distance, float min_distance, float strength, bool sinus, float time);
+
+NMO_API void nmo_engine_block_prepare_circular_waves(nmo_engine_block_t *block, int count,
+    int first_input, int waves_local);
+NMO_API bool nmo_engine_block_step_circular_waves(nmo_engine_block_t *block, int count, int waves_local);
+
+typedef struct nmo_engine_mesh_wave_slots {
+    int x_waves, y_waves, wind, time;
+} nmo_engine_mesh_wave_slots_t;
+
+NMO_API void nmo_engine_block_prepare_spectral_waves(nmo_engine_block_t *block, int count, int first_input,
+    float wind, float max_amplitude, const nmo_engine_mesh_wave_slots_t *slots);
+NMO_API bool nmo_engine_block_step_spectral_waves(nmo_engine_block_t *block, int count,
+    float time_scale, float wave_scale, const nmo_engine_mesh_wave_slots_t *slots);
+
+NMO_API void nmo_engine_block_prepare_ripple(nmo_engine_block_t *block, uint32_t count, int grid_local, int rest_local);
+NMO_API bool nmo_engine_block_ripple_is_ready(nmo_engine_block_t *block, uint32_t count, int grid_local, int rest_local);
+NMO_API void nmo_engine_block_step_ripple(nmo_engine_block_t *block, uint32_t count, int32_t side,
+    int grid_local, int rest_local, bool dropping, float drop, float viscosity, float speed);
+
 #ifdef __cplusplus
 }
 #endif

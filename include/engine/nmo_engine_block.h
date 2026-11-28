@@ -467,6 +467,16 @@ NMO_API int32_t nmo_engine_block_last_frame_message_type(const nmo_engine_block_
                                                          nmo_object_id_t object,
                                                          int pos);
 
+/** Copy an input's real source to another input's direct source of the same compatible type. */
+NMO_API void nmo_engine_block_write_back(nmo_engine_block_t *block, int destination, int source);
+NMO_API bool nmo_engine_replace_named_input_sources(nmo_engine_t *engine, nmo_object_id_t from_graph,
+    const char *from_name, nmo_object_id_t to_graph, const char *to_name);
+
+/** Transform a point from an entity's space to world space, or the inverse. */
+NMO_API void nmo_engine_entity_transform_point(nmo_engine_t *engine, nmo_object_id_t entity,
+    const nmo_vector_t *point, bool inverse, nmo_vector_t *out);
+NMO_API float nmo_engine_entity_radius(nmo_engine_t *engine, nmo_object_id_t entity);
+
 #ifdef __cplusplus
 }
 #endif

@@ -49,6 +49,11 @@ NMO_API void nmo_engine_material_set_color(nmo_engine_t *engine, nmo_object_id_t
 /** Set the material's specular power. */
 NMO_API void nmo_engine_material_set_power(nmo_engine_t *engine, nmo_object_id_t material, float power);
 
+NMO_API bool nmo_engine_material_copy_values(nmo_engine_t *engine, nmo_object_id_t target, nmo_object_id_t source);
+/** Read mip count, then min and mag filters, when the material has a texture. */
+NMO_API void nmo_engine_block_set_mip_filters(nmo_engine_block_t *block, nmo_object_id_t material,
+    int mip_count, int min_filter, int mag_filter);
+
 #ifdef __cplusplus
 }
 #endif
