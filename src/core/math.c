@@ -226,3 +226,138 @@ nmo_quaternion_t nmo_quaternion_slerp(float step, nmo_quaternion_t first,
         weighted_component(first.w, first_weight, second.w, second_weight),
     };
 }
+
+/* Vx3DNormalizeRotationRows: rows 0 and 1 to unit length (wide), row 2 their cross product */
+static void normalize_rotation_rows(const float m[4][4], float out[3][3])
+{
+    for (int r = 0; r < 2; r++) {
+        const double inverse = 1.0 / sqrt(((double)m[r][0] * m[r][0] + (double)m[r][1] * m[r][1]) +
+                                          (double)m[r][2] * m[r][2]);
+        for (int c = 0; c < 3; c++) {
+            out[r][c] = (float)(m[r][c] * inverse);
+        }
+    }
+    out[2][0] = (float)((double)out[1][2] * out[0][1] - (double)out[0][2] * out[1][1]);
+    out[2][1] = (float)((double)out[0][2] * out[1][0] - (double)out[0][0] * out[1][2]);
+    out[2][2] = (float)((double)out[0][0] * out[1][1] - (double)out[1][0] * out[0][1]);
+}
+
+/* VxQuaternion::FromMatrix of a unit rotation, with wide intermediates */
+static void quaternion_from_rows(const float m[3][3], float q[4])
+{
+    const double trace = (double)m[1][1] + m[2][2] + m[0][0];
+    if (trace >= 0.0) {
+        const double root = sqrt(trace + 1.0), s = 0.5 / root;
+        q[3] = (float)(root * 0.5);
+        q[0] = (float)(((double)m[2][1] - m[1][2]) * s);
+        q[1] = (float)(((double)m[0][2] - m[2][0]) * s);
+        q[2] = (float)(((double)m[1][0] - m[0][1]) * s);
+        return;
+    }
+    int i = 0;
+    if (m[1][1] > m[0][0]) {
+        i = 1;
+    }
+    if (m[2][2] > m[i][i]) {
+        i = 2;
+    }
+    static const int next[3] = {1, 2, 0};
+    const int j = next[i], k = next[j];
+    const double root = sqrt((m[i][i] - ((double)m[k][k] + m[j][j])) + 1.0), s = 0.5 / root;
+    q[i] = (float)(root * 0.5);
+    q[j] = (float)(((double)m[j][i] + m[i][j]) * s);
+    q[k] = (float)(((double)m[k][i] + m[i][k]) * s);
+    q[3] = (float)(((double)m[k][j] - m[j][k]) * s);
+}
+
+/* VxQuaternion::FromMatrix(Mat, MatIsUnit, TRUE) */
+nmo_quaternion_t nmo_matrix_rotation_quaternion(const nmo_matrix_t *matrix, bool unit)
+{
+    float rows[3][3], q[4];
+    const float (*m)[4] = matrix->m;
+    if (unit) {
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) {
+                rows[r][c] = m[r][c];
+            }
+        }
+    } else {
+        normalize_rotation_rows(m, rows);
+    }
+    quaternion_from_rows((const float (*)[3])rows, q);
+    return (nmo_quaternion_t){q[0], q[1], q[2], q[3]};
+}
+
+/*
+ * Vx3DInterpolateMatrix (Vx3DInterpolateMatrixNoScale, which interpolates the
+ * scale too): each matrix as a rotation, a position and a scale by rows, the
+ * rotation slerped and the others linear, the ends kept as they are.
+ */
+void nmo_matrix_interpolate(nmo_matrix_t *result, const nmo_matrix_t *first, const nmo_matrix_t *second, float step)
+{
+    const float (*a)[4] = first->m;
+    const float (*c)[4] = second->m;
+    float (*r)[4] = result->m;
+    if (step == 0.0f) {
+        memcpy(r, a, 16 * sizeof(float));
+        return;
+    }
+    if (step == 1.0f) {
+        memcpy(r, c, 16 * sizeof(float));
+        return;
+    }
+    const float(*ends[2])[4] = {a, c};
+    float q[2][4], position[2][3], scale[2][3];
+    for (int e = 0; e < 2; e++) {
+        float rows[3][3];
+        normalize_rotation_rows(ends[e], rows);
+        quaternion_from_rows((const float (*)[3])rows, q[e]);
+        for (int i = 0; i < 3; i++) {
+            position[e][i] = ends[e][3][i];
+            scale[e][i] = (float)(((double)rows[i][0] * ends[e][i][0] +
+                                   (double)rows[i][1] * ends[e][i][1]) +
+                                  (double)rows[i][2] * ends[e][i][2]);
+        }
+    }
+    float rotation[4];
+    const nmo_quaternion_t p0 = {q[0][0], q[0][1], q[0][2], q[0][3]};
+    const nmo_quaternion_t p1 = {q[1][0], q[1][1], q[1][2], q[1][3]};
+    const nmo_quaternion_t interpolated = nmo_quaternion_slerp(step, p0, p1);
+    memcpy(rotation, &interpolated, sizeof(rotation));
+    float p[3], sc[3];
+    for (int i = 0; i < 3; i++) {
+        p[i] = (float)((double)position[0][i] + ((double)position[1][i] - position[0][i]) * step);
+        sc[i] = (float)((double)scale[0][i] + ((double)scale[1][i] - scale[0][i]) * step);
+    }
+    const double length = sqrt((((double)rotation[0] * rotation[0] + (double)rotation[1] * rotation[1]) +
+                                (double)rotation[2] * rotation[2]) +
+                               (double)rotation[3] * rotation[3]);
+    if (length == 0.0) {
+        rotation[0] = rotation[1] = rotation[2] = 0.0f;
+        rotation[3] = 1.0f;
+    } else {
+        for (int i = 0; i < 4; i++) {
+            rotation[i] = (float)(rotation[i] / length);
+        }
+    }
+    const double x = rotation[0], y = rotation[1], z = rotation[2], w = rotation[3];
+    const double xx = x * x, yy = y * y, zz = z * z, ww = w * w, xy = y * x, wz = w * z;
+    const float xz = (float)(z * x), wx = (float)(w * x), yz = (float)(z * y), wy = (float)(w * y);
+    memset(r, 0, 16 * sizeof(float));
+    r[3][3] = 1.0f;
+    r[0][0] = (float)(ww + xx - yy - zz);
+    r[0][1] = (float)(2 * xy - 2 * wz);
+    r[0][2] = 2 * wy + 2 * xz;
+    r[1][0] = (float)(2 * wz + 2 * xy);
+    r[1][1] = (float)(ww - xx + yy - zz);
+    r[1][2] = 2 * yz - 2 * wx;
+    r[2][0] = 2 * xz - 2 * wy;
+    r[2][1] = 2 * yz + 2 * wx;
+    r[2][2] = (float)(ww - xx - yy + zz);
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            r[i][j] *= sc[i];
+        }
+        r[3][i] = p[i];
+    }
+}

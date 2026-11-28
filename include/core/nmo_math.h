@@ -104,6 +104,11 @@ typedef struct nmo_rect {
 NMO_API void nmo_matrix_identity(nmo_matrix_t *matrix);
 /** Invert an affine matrix. A singular matrix leaves the result unchanged. */
 NMO_API void nmo_matrix_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *matrix);
+/** Extract the rotation quaternion, normalizing the axes unless they are unit scaled. */
+NMO_API nmo_quaternion_t nmo_matrix_rotation_quaternion(const nmo_matrix_t *matrix, bool unit);
+/** Interpolate position and scale linearly and rotation by slerp, preserving both endpoints. */
+NMO_API void nmo_matrix_interpolate(nmo_matrix_t *result, const nmo_matrix_t *first,
+                                    const nmo_matrix_t *second, float step);
 /** Transform a point or a direction. A direction does not include translation. */
 NMO_API void nmo_vector_transform_point(nmo_vector_t *result, const nmo_matrix_t *matrix,
                                         const nmo_vector_t *point);
