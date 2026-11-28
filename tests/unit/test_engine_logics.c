@@ -93,6 +93,49 @@ static void step(engine_fixture_t *f, int frames)
     }
 }
 
+typedef struct logics_inventory {
+    nmo_engine_t *engine;
+    size_t prototypes;
+    size_t registered;
+} logics_inventory_t;
+
+static int count_logics(const nmo_behavior_proto_t *prototype, void *user_data)
+{
+    logics_inventory_t *inventory = user_data;
+    if (prototype->dll != NULL && strcmp(prototype->dll, "Logics.dll") == 0) {
+        ++inventory->prototypes;
+        inventory->registered += nmo_engine_has_block(inventory->engine, prototype->guid);
+    }
+    return 0;
+}
+
+TEST(engine_logics, the_virtools_pack_registers_the_entire_dll)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    fixture_commit_bare(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f.engine));
+    logics_inventory_t inventory = {.engine = f.engine};
+    nmo_behavior_registry_foreach(nmo_context_get_bb_registry(f.ctx), count_logics, &inventory);
+    ASSERT_EQ(128u, inventory.prototypes);
+    ASSERT_EQ(inventory.prototypes, inventory.registered);
+    fixture_end(&f);
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+static nmo_region_image_t *capture_logics(engine_fixture_t *fixture)
+{
+    if (!nmo_engine_at_checkpoint_boundary(fixture->engine)) return NULL;
+    return nmo_region_image_create(fixture->engine->runtime_region);
+}
+
+static void restore_logics(engine_fixture_t *fixture, const nmo_region_image_t *image)
+{
+    ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(fixture->engine));
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(fixture->engine->runtime_region, image));
+}
+#endif
+
 TEST(engine_logics, per_second_scales_all_components_of_wide_parameters)
 {
     engine_fixture_t f;
@@ -163,6 +206,9 @@ TEST(engine_logics, fifo_and_lifo_release_their_inputs_in_order)
 {
     engine_fixture_t f;
     fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
     nmo_object_id_t queues[2] = {block(&f, GUID_FIFO, "FIFO"), block(&f, GUID_LIFO, "LIFO")};
     nmo_object_id_t first[2], second[2], unstacked[2];
     /* In 1 and In 2 on the first frame, Unstack on the third and the fifth */
@@ -183,18 +229,33 @@ TEST(engine_logics, fifo_and_lifo_release_their_inputs_in_order)
     for (int q = 0; q < 2; q++) {
         ASSERT_EQ(0u, runs(&f, first[q]) + runs(&f, second[q]));
     }
-    step(&f, 2);
-    ASSERT_EQ(1u, runs(&f, unstacked[0]));
-    ASSERT_EQ(1u, runs(&f, first[0]));  /* FIFO: In 1 came first */
-    ASSERT_EQ(0u, runs(&f, second[0]));
-    ASSERT_EQ(0u, runs(&f, first[1]));
-    ASSERT_EQ(1u, runs(&f, second[1])); /* LIFO: In 2 came last */
-    step(&f, 3);
-    for (int q = 0; q < 2; q++) {
-        ASSERT_EQ(2u, runs(&f, unstacked[q]));
-        ASSERT_EQ(1u, runs(&f, first[q]));
-        ASSERT_EQ(1u, runs(&f, second[q]));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *image = capture_logics(&f);
+    ASSERT_NOT_NULL(image);
+    const int passes = 2;
+#else
+    const int passes = 1;
+#endif
+    for (int pass = 0; pass < passes; pass++) {
+#ifdef NMO_HAS_CHECKPOINTS
+        if (pass != 0) restore_logics(&f, image);
+#endif
+        step(&f, 2);
+        ASSERT_EQ(1u, runs(&f, unstacked[0]));
+        ASSERT_EQ(1u, runs(&f, first[0]));  /* FIFO: In 1 came first */
+        ASSERT_EQ(0u, runs(&f, second[0]));
+        ASSERT_EQ(0u, runs(&f, first[1]));
+        ASSERT_EQ(1u, runs(&f, second[1])); /* LIFO: In 2 came last */
+        step(&f, 3);
+        for (int q = 0; q < 2; q++) {
+            ASSERT_EQ(2u, runs(&f, unstacked[q]));
+            ASSERT_EQ(1u, runs(&f, first[q]));
+            ASSERT_EQ(1u, runs(&f, second[q]));
+        }
     }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(image);
+#endif
     fixture_end(&f);
 }
 
@@ -412,6 +473,9 @@ TEST(engine_logics, message_data_carries_the_senders_parameters)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
     const char *const names[] = {"OnClick"};
     fixture_install_messages(&f, names, 1);
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
@@ -428,6 +492,8 @@ TEST(engine_logics, message_data_carries_the_senders_parameters)
     ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, send, NMO_SCRIPT_EDIT_PARAM_IN,
                                                     CKPGUID_INT, "Data", &data_in));
     fixture_input_int(&f, data_in, 42);
+    nmo_object_id_t source = nmo_parameterin_source_id(fixture_state(&f, data_in));
+    ASSERT_TRUE(source != 0);
     fixture_link(&f, f.script_in, BLOCK_IN(&f, send, 0), 0);
     nmo_object_id_t data = block(&f, GUID_GET_MESSAGE_DATA, "Get Message Data");
     target_owner(&f, data);
@@ -442,17 +508,39 @@ TEST(engine_logics, message_data_carries_the_senders_parameters)
     nmo_object_id_t arrived = nop_after(&f, BLOCK_OUT(&f, check, 1), 0);
     start(&f);
 
-    step(&f, 3);
-    ASSERT_EQ(1u, runs(&f, data));
-    uint32_t sender = 0;
-    int32_t value = 0, count = 0;
-    read_value(&f, BLOCK_POUT(&f, data, 0), &sender, sizeof(sender));
-    read_value(&f, data_out, &value, sizeof(value));
-    ASSERT_EQ((uint32_t)f.owner_id, sender);
-    ASSERT_EQ(42, value);
-    ASSERT_EQ(1u, runs(&f, arrived));
-    read_value(&f, BLOCK_POUT(&f, check, 0), &count, sizeof(count));
-    ASSERT_EQ(1, count);
+    step(&f, 1);
+    ASSERT_EQ(0u, runs(&f, data));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *image = capture_logics(&f);
+    ASSERT_NOT_NULL(image);
+    const int32_t values[] = {19, 42, 19};
+#else
+    const int32_t values[] = {19};
+#endif
+    for (size_t pass = 0; pass < sizeof(values) / sizeof(values[0]); pass++) {
+#ifdef NMO_HAS_CHECKPOINTS
+        if (pass != 0) restore_logics(&f, image);
+#endif
+        ASSERT_EQ(0u, runs(&f, data));
+        int32_t expected = values[pass];
+        if (expected != 42) {
+            ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, source, &expected, sizeof(expected)));
+        }
+        step(&f, 2);
+        ASSERT_EQ(1u, runs(&f, data));
+        uint32_t sender = 0;
+        int32_t value = 0, count = 0;
+        read_value(&f, BLOCK_POUT(&f, data, 0), &sender, sizeof(sender));
+        read_value(&f, data_out, &value, sizeof(value));
+        ASSERT_EQ((uint32_t)f.owner_id, sender);
+        ASSERT_EQ(expected, value);
+        ASSERT_EQ(1u, runs(&f, arrived));
+        read_value(&f, BLOCK_POUT(&f, check, 0), &count, sizeof(count));
+        ASSERT_EQ(1, count);
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(image);
+#endif
     fixture_end(&f);
 }
 
@@ -599,6 +687,9 @@ TEST(engine_logics, rendezvous_and_critical_sections_hold_objects_back)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
     nmo_object_id_t other = fixture_create(&f, NMO_CID_3DENTITY, "Other");
     nmo_object_id_t meeting = fixture_create(&f, NMO_CID_SYNCHRO, "Meeting");
     nmo_object_id_t alone = fixture_create(&f, NMO_CID_SYNCHRO, "Alone");
@@ -648,10 +739,27 @@ TEST(engine_logics, rendezvous_and_critical_sections_hold_objects_back)
     ASSERT_EQ(0u, runs(&f, first_out));
     ASSERT_EQ(1u, runs(&f, entered));
     ASSERT_EQ(0u, runs(&f, waited));
-    step(&f, 3);
-    ASSERT_EQ(1u, runs(&f, first_out));
-    ASSERT_EQ(1u, runs(&f, second_out));
-    ASSERT_EQ(1u, runs(&f, waited));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *image = capture_logics(&f);
+    ASSERT_NOT_NULL(image);
+    const int passes = 2;
+#else
+    const int passes = 1;
+#endif
+    for (int pass = 0; pass < passes; pass++) {
+#ifdef NMO_HAS_CHECKPOINTS
+        if (pass != 0) restore_logics(&f, image);
+#endif
+        ASSERT_EQ(0u, runs(&f, first_out));
+        ASSERT_EQ(0u, runs(&f, waited));
+        step(&f, 3);
+        ASSERT_EQ(1u, runs(&f, first_out));
+        ASSERT_EQ(1u, runs(&f, second_out));
+        ASSERT_EQ(1u, runs(&f, waited));
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(image);
+#endif
     fixture_end(&f);
 }
 
@@ -860,6 +968,7 @@ TEST(engine_logics, timer_demands_duration_after_reset_and_before_publishing_the
 }
 
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_logics, the_virtools_pack_registers_the_entire_dll);
     REGISTER_TEST(engine_logics, per_second_scales_all_components_of_wide_parameters);
     REGISTER_TEST(engine_logics, timer_demands_duration_after_reset_and_before_publishing_the_new_elapsed_time);
     REGISTER_TEST(engine_logics, while_and_bool_events_follow_their_conditions);
