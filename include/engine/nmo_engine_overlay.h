@@ -119,6 +119,12 @@ NMO_API bool nmo_engine_block_apply_sprite_rect(nmo_engine_block_t *block, nmo_o
 NMO_API void nmo_engine_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t sprite, nmo_vector2_t offset);
 NMO_API void nmo_engine_sprite3d_set_uv_rect(nmo_engine_t *engine, nmo_object_id_t sprite, nmo_rect_t rect);
 
+/** Read the rectangle in the entity's current coordinate mode. */
+NMO_API bool nmo_engine_entity2d_layout_rect(nmo_engine_t *engine, nmo_object_id_t target, nmo_rect_t *out);
+/** Set the fill rectangle and source crop from the original layout rectangle. */
+NMO_API void nmo_engine_entity2d_fill_rect(nmo_engine_t *engine, nmo_object_id_t target, nmo_rect_t rect,
+    float progress, int32_t orientation, bool stretch);
+
 #ifdef __cplusplus
 }
 #endif

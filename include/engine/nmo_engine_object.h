@@ -67,6 +67,9 @@ NMO_API nmo_object_id_t nmo_engine_entity_immediate_child(const nmo_engine_t *en
 NMO_API bool nmo_engine_restore_dynamic_condition(nmo_engine_t *engine, nmo_object_id_t object);
 NMO_API void nmo_engine_restore_first_child_conditions(nmo_engine_t *engine, nmo_object_id_t entity);
 
+/** Read the current behavior priority, including the authored fallback. */
+NMO_API int32_t nmo_engine_object_priority(const nmo_engine_t *engine, nmo_object_id_t id);
+
 #ifdef __cplusplus
 }
 #endif

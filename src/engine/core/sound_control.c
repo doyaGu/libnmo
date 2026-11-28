@@ -206,3 +206,25 @@ bool nmo_engine_block_update_sound_gain(nmo_engine_block_t *block, nmo_engine_so
     manager.service->update_listener(manager.state, ENG_LISTENER_GAIN, &values);
     return true;
 }
+
+bool nmo_engine_block_update_listener(nmo_engine_block_t *b, int gain, int rolloff, int doppler, int distance)
+{
+    eng_sound_manager_ref_t manager = eng_sound_manager(b->engine);
+    if (manager.service == NULL) return false;
+    eng_listener_settings_t values = {0};
+    unsigned mask = 0;
+    if (read_factor(b, gain, &values.global_gain)) {
+        mask |= ENG_LISTENER_GAIN;
+    }
+    if (read_factor(b, rolloff, &values.rolloff_factor)) {
+        mask |= ENG_LISTENER_ROLLOFF;
+    }
+    if (read_factor(b, doppler, &values.doppler_factor)) {
+        mask |= ENG_LISTENER_DOPPLER;
+    }
+    if (read_factor(b, distance, &values.distance_factor)) {
+        mask |= ENG_LISTENER_DISTANCE;
+    }
+    if (mask != 0) manager.service->update_listener(manager.state, mask, &values);
+    return true;
+}

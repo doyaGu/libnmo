@@ -54,6 +54,12 @@ NMO_API bool nmo_engine_material_copy_values(nmo_engine_t *engine, nmo_object_id
 NMO_API void nmo_engine_block_set_mip_filters(nmo_engine_block_t *block, nmo_object_id_t material,
     int mip_count, int min_filter, int mag_filter);
 
+/** Add, remove or retype an effect parameter, retaining the reachable shared inputs. */
+NMO_API int nmo_engine_block_edit_material_effect(nmo_engine_block_t *block, int32_t effect, uint32_t position);
+/** Reset texture generation and apply the selected effect's parameters. */
+NMO_API void nmo_engine_block_apply_material_effect(nmo_engine_block_t *block, nmo_object_id_t target,
+    int effect_input, int effect_parameter);
+
 #ifdef __cplusplus
 }
 #endif

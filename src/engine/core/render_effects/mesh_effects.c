@@ -436,3 +436,75 @@ void nmo_engine_block_sample_motion_trail(nmo_engine_block_t *block, nmo_object_
     }
     blur->tab[0] = engine->entities.data[index].world;
 }
+
+int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *b, nmo_object_id_t target)
+{
+    nmo_engine_t *engine = b->engine;
+    int32_t fog = eng_entity_index(engine, target);
+    if (fog < 0) {
+        return NMO_ENGINE_BR_OWNERERROR;
+    }
+    nmo_object_id_t material = nmo_engine_block_get_input_object(b, 0);
+    float density = get_in_float(b, 1, 0.0099999998f);
+    nmo_object_id_t group = nmo_engine_block_get_input_object(b, 2);
+    int32_t count = group != 0 ? nmo_engine_group_count(engine, group) : 0;
+    if (group == 0) {
+        return NMO_ENGINE_BR_OK;
+    }
+    int32_t camera = eng_entity_index(engine, engine->render.camera);
+    for (int32_t g = 0; g < count; g++) {
+        nmo_object_id_t id = nmo_engine_group_object(engine, group, g);
+        int32_t index = eng_entity_index(engine, id);
+        nmo_object_t *object = index >= 0 ? eng_find_object(engine, id) : NULL;
+        const nmo_3dentity_state_t *state = object != NULL
+            ? (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
+                                                                                              CKPGUID_3DENTITY)
+            : NULL;
+        nmo_object_id_t mesh = state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
+        eng_mesh_copy_t *copy = mesh != 0 ? eng_mesh_copy(engine, mesh) : NULL;
+        if (copy == NULL || camera < 0 || !(eng_object_visibility(engine, id) & CK_OBJECT_VISIBLE) ||
+            eng_entity_all_outside_frustum(engine, index)) {
+            continue;
+        }
+        int32_t channel = eng_mesh_channel(copy, material);
+        if (channel < 0) {
+            channel = eng_mesh_add_channel(copy, material);
+            if (channel < 0) {
+                continue;
+            }
+            copy->channels.data[channel].source_blend = VXBLEND_ONE;
+            copy->channels.data[channel].dest_blend = VXBLEND_INVSRCCOLOR;
+        }
+        size_t stride = 0;
+        int32_t vertices = 0;
+        float *uvs = eng_mesh_uvs(engine, copy, channel, &stride, &vertices);
+        if (uvs == NULL) {
+            continue;
+        }
+        const eng_vector_t axis_y = {0.0f, 1.0f, 0.0f}, axis_z = {0.0f, 0.0f, 1.0f};
+        eng_vector_t up, eye_z;
+        eng_entity_transform_vector(engine, index, &up, &axis_y, fog, true);
+        eng_vector_t eye = eng_entity_position(engine, camera, index), base = eng_entity_position(engine, fog, index);
+        float height = (eye.x - base.x) * up.x + (eye.y - base.y) * up.y + (eye.z - base.z) * up.z;
+        float height_density = height * density;
+        eng_entity_transform_vector(engine, index, &eye_z, &axis_z, camera, true);
+        eng_vector_t scale = eng_entity_scale(engine, index, true);
+        eye_z = (eng_vector_t){-eye_z.x * scale.x * scale.x, -eye_z.y * scale.y * scale.y, -eye_z.z * scale.z * scale.z};
+        for (int32_t v = 0; v < vertices; v++) {
+            const nmo_vector_t *p = &copy->vertices[v].position;
+            eng_vector_t apart = {eye.x - p->x, eye.y - p->y, eye.z - p->z};
+            float depth = apart.x * up.x + apart.y * up.y + apart.z * up.z;
+            float along = apart.x * eye_z.x + apart.y * eye_z.y + apart.z * eye_z.z;
+            float *uv = (float *)((uint8_t *)uvs + (size_t)v * stride);
+            if (!(depth + 0.001f > height)) {
+                uv[1] = 0.0f;
+            } else if (height < 0.0f) {
+                uv[1] = along * density;
+            } else {
+                uv[1] = along * (density - height_density / depth);
+            }
+        }
+        copy->version = ++engine->render.mesh_version;
+    }
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}

@@ -106,6 +106,10 @@ NMO_API void nmo_engine_block_start_motor_sounds(nmo_engine_block_t *block, cons
 NMO_API void nmo_engine_block_update_motor_sounds(nmo_engine_block_t *block, const nmo_object_id_t sounds[3],
     float speed, float pitch[3], float volume[3]);
 
+/** Update the selected listener in gain, rolloff, Doppler and distance order. */
+NMO_API bool nmo_engine_block_update_listener(nmo_engine_block_t *block, int gain, int rolloff,
+    int doppler, int distance);
+
 #ifdef __cplusplus
 }
 #endif

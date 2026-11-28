@@ -1379,6 +1379,11 @@ nmo_object_id_t nmo_engine_entity_resolve(const nmo_engine_t *engine,
     return current >= 0 && (size_t)current + 1 == handle.instance ? handle.id : 0;
 }
 
+bool nmo_engine_entity_exists(const nmo_engine_t *engine, nmo_object_id_t entity_id)
+{
+    return engine != NULL && eng_entity_index(engine, entity_id) >= 0;
+}
+
 bool nmo_engine_entity_world_matrix(const nmo_engine_t *engine, nmo_object_id_t entity_id,
                                     float out_matrix[16])
 {

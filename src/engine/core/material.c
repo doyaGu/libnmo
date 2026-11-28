@@ -99,3 +99,34 @@ void nmo_engine_material_set_power(nmo_engine_t *engine, nmo_object_id_t id, flo
     eng_material_t *material = engine != NULL ? eng_material(engine, id) : NULL;
     if (material != NULL) material->desc.power = power;
 }
+
+int nmo_engine_block_edit_material_effect(nmo_engine_block_t *b, int32_t effect, uint32_t position)
+{
+    const eng_effect_port_t *port = eng_material_effect_port(b->engine, effect);
+    if (port == NULL) return NMO_ENGINE_BR_PARAMETERERROR;
+    if (nmo_guid_is_null(port->type)) {
+        eng_block_remove_parameter(b, ENG_PARAM_INPUT, position);
+        return NMO_ENGINE_BR_OK;
+    }
+    bool ok = nmo_engine_block_input_parameter_count(b) > (int)position
+        ? eng_block_retype_input_chain(b, position, port->type, port->name)
+        : eng_block_append_parameter(b, ENG_PARAM_INPUT, port->type, port->name);
+    return ok ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
+}
+
+void nmo_engine_block_apply_material_effect(nmo_engine_block_t *b, nmo_object_id_t target, int effect_input, int effect_parameter)
+{
+    eng_material_t *material = eng_material(b->engine, target);
+    if (material == NULL) {
+        return;
+    }
+    int32_t effect = 0;
+    nmo_engine_block_get_input_value(b, effect_input, &effect, sizeof(effect));
+    material->desc.texgen = 0;
+    material->desc.texgen_referential = 0;
+    if (effect == 1 /* VXEFFECT_TEXGEN */ && nmo_engine_block_input_parameter_count(b) > effect_parameter) {
+        int32_t generation = 0;
+        nmo_engine_block_get_input_value(b, effect_parameter, &generation, sizeof(generation));
+        material->desc.texgen = generation;
+    }
+}

@@ -187,6 +187,18 @@ NMO_API bool nmo_engine_texture_exists(nmo_engine_t *engine, nmo_object_id_t tar
 NMO_API nmo_object_id_t nmo_engine_texture_view_camera(const nmo_engine_t *engine, nmo_object_id_t requested);
 NMO_API uint32_t nmo_engine_texture_view_options(const nmo_engine_t *engine);
 
+/** Install the main-scene queue for material replacements, flares and stencil volumes. */
+NMO_API nmo_status_t nmo_engine_register_scene_draw_queue(nmo_engine_t *engine);
+/** Queue a replacement for the selected entity or its mesh. False if the entity is absent. */
+NMO_API bool nmo_engine_block_queue_material_replacement(nmo_engine_block_t *block, nmo_object_id_t entity);
+NMO_API void nmo_engine_block_queue_lens_flare(nmo_engine_block_t *block);
+NMO_API void nmo_engine_block_load_lens_flare(nmo_engine_block_t *block, nmo_object_id_t array);
+NMO_API void nmo_engine_block_queue_stencil_volume(nmo_engine_block_t *block);
+/** Bake the target fog plane into the group's mesh channels. Returns the behavior result. */
+NMO_API int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *block, nmo_object_id_t target);
+/** Clip the target mesh to the input camera and publish the projected decal. */
+NMO_API void nmo_engine_block_create_projected_decal(nmo_engine_block_t *block);
+
 #ifdef __cplusplus
 }
 #endif

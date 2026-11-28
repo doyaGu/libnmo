@@ -45,6 +45,7 @@ set(NMO_ENGINE_SOURCES
     core/manager.c
     core/animation.c
     core/animation_keys.c
+    core/animation_recording.c
     core/animation_clock.c
     core/animation_binding.c
     core/animation_share.c
@@ -83,6 +84,7 @@ set(NMO_ENGINE_SOURCES
     core/mesh_waves.c
     core/screen_mapping.c
     core/bitmap_edit.c
+    core/bitmap_effects.c
     core/media.c
     core/sound.c
     core/sound_control.c
@@ -123,7 +125,9 @@ set(NMO_ENGINE_SOURCES
     core/render_effects/mesh_effects.c
     core/render_effects/planes.c
     core/render_effects/passes.c
+    core/render_effects/projected_decal.c
     core/render_effects/projected_shadows.c
+    core/render_effects/scene_draw_queue.c
     core/render_effects/stencil_shadows.c
     core/font.c
     core/run.c

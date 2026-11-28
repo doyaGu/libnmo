@@ -1,7 +1,7 @@
 # Block packs contain the building blocks and managers for a set of DLLs.
 # Sources are organized by DLL and by category within Logics.dll.
-# Migrated blocks use the public engine interfaces. Legacy sources still
-# include bb_sdk.h. Applications select packs through nmo_bb_<pack>_register().
+# Blocks use public engine interfaces. Applications select packs through
+# nmo_bb_<pack>_register().
 #
 #   nmo_bb_virtools    the stock building block DLLs (bb/nmo_bb_virtools.h)
 #   nmo_bb_physics     Physics_RT (bb/nmo_bb_physics.h)
@@ -19,7 +19,12 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/curve_follow.c
     virtools/curve_properties.c
     virtools/mimic.c
-    virtools/addons.c
+    virtools/addons/addons.c
+    virtools/addons/animation.c
+    virtools/addons/bitmaps.c
+    virtools/addons/rendering.c
+    virtools/addons/runtime.c
+    virtools/addons/synchro.c
     virtools/addons/lightmap.c
     virtools/cameras/cameras.c
     virtools/cameras/orbit.c

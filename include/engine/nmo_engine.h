@@ -1146,6 +1146,9 @@ NMO_API bool nmo_engine_entity_handle(const nmo_engine_t *engine, nmo_object_id_
 NMO_API nmo_object_id_t nmo_engine_entity_resolve(const nmo_engine_t *engine,
                                                 nmo_engine_entity_handle_t handle);
 
+/** Check whether a live entity has a 3D transform. */
+NMO_API bool nmo_engine_entity_exists(const nmo_engine_t *engine, nmo_object_id_t entity_id);
+
 /** The entity's world matrix; false when `entity_id` is no 3D entity. */
 NMO_API bool nmo_engine_entity_world_matrix(const nmo_engine_t *engine,
                                             nmo_object_id_t entity_id,

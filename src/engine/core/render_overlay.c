@@ -6,7 +6,10 @@
 #include "../engine_internal.h"
 #include "engine/nmo_engine_overlay.h"
 
+#include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
+
+#include <math.h>
 
 bool nmo_engine_entity2d_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t *out)
 {
@@ -352,5 +355,88 @@ void nmo_engine_entity2d_set_flag(nmo_engine_t *engine, nmo_object_id_t id, uint
     eng_2d_t *entity = eng_2d_entity(engine, id);
     if (entity != NULL) {
         entity->flags = on ? entity->flags | flag : entity->flags & ~flag;
+    }
+}
+
+bool nmo_engine_entity2d_layout_rect(nmo_engine_t *engine, nmo_object_id_t target, nmo_rect_t *out)
+{
+    const eng_2d_t *entity = engine != NULL && target != 0 ? eng_2d_entity(engine, target) : NULL;
+    if (entity == NULL) return false;
+    if (out != NULL) *out = (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) ? entity->homogeneous : entity->rect;
+    return true;
+}
+
+void nmo_engine_entity2d_fill_rect(nmo_engine_t *engine, nmo_object_id_t target, nmo_rect_t rect,
+    float p, int32_t orientation, bool stretch)
+{
+    eng_2d_t *entity = engine != NULL && target != 0 ? eng_2d_entity(engine, target) : NULL;
+    if (entity == NULL) return;
+    float w = rect.right - rect.left, h = rect.bottom - rect.top, x = 1.0f, y = 1.0f;
+    nmo_rect_t dest = rect;
+    switch (orientation) {
+    case 1: /* center */
+        x = y = p;
+        dest.left = (1.0f - p) * w * 0.5f + rect.left;
+        dest.top = (1.0f - p) * h * 0.5f + rect.top;
+        break;
+    case 2: x = -p; break; /* left */
+    case 4: x = p; break;  /* right */
+    case 8: y = -p; break; /* top */
+    case 16: y = p; break; /* bottom */
+    case 32: /* vertical center */
+        y = p;
+        dest.top = (1.0f - p) * h * 0.5f + rect.top;
+        break;
+    case 64: /* horizontal center */
+        x = p;
+        dest.left = (1.0f - p) * w * 0.5f + rect.left;
+        break;
+    default:
+        break;
+    }
+    dest.right = x * w + dest.left;
+    dest.bottom = y * h + dest.top;
+    if (dest.right < dest.left) {
+        float t = dest.right;
+        dest.right = dest.left;
+        dest.left = t;
+    }
+    if (dest.bottom < dest.top) {
+        float t = dest.top;
+        dest.top = dest.bottom;
+        dest.bottom = t;
+    }
+    if (stretch) {
+        entity->flags &= ~(uint32_t)CK_2DENTITY_USESRCRECT;
+    } else {
+        float image_w = 1.0f, image_h = 1.0f;
+        nmo_object_t *object = eng_find_object(engine, target);
+        eng_texture_t *bitmap = object != NULL && nmo_object_get_class_id(object) == NMO_CID_SPRITE
+                                    ? eng_texture(engine, target) : NULL;
+        int32_t bw = 0, bh = 0;
+        if (bitmap != NULL) {
+            eng_bitmap_size(engine, bitmap, &bw, &bh);
+            image_w = (float)bw, image_h = (float)bh;
+        }
+        nmo_rect_t source = {0.0f, 0.0f, 0.0f, 0.0f};
+        if (orientation & 32) {
+            source.top = (1.0f - y) * image_h * 0.5f;
+        }
+        if (orientation & 64) {
+            source.left = (1.0f - x) * image_w * 0.5f;
+        }
+        if (orientation & 1) {
+            source.left += (1.0f - x) * image_w * 0.5f;
+            source.top += (1.0f - y) * image_h * 0.5f;
+        }
+        source.right = fabsf(x) * image_w + source.left;
+        source.bottom = fabsf(y) * image_h + source.top;
+        entity->flags |= CK_2DENTITY_USESRCRECT;
+        entity->source = source;
+    }
+    if (entity->flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
+        eng_2d_set_homogeneous_rect(engine, target, dest, false);
+    } else {
+        eng_2d_set_rect(engine, target, dest, false);
     }
 }

@@ -3,7 +3,7 @@
 #ifndef NMO_ENGINE_ANIMATION_PUBLIC_H
 #define NMO_ENGINE_ANIMATION_PUBLIC_H
 
-#include "engine/nmo_engine.h"
+#include "engine/nmo_engine_block.h"
 
 #define NMO_ENGINE_ANIMATION_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_ENGINE_ANIMATION_API_TIER NMO_API_TIER_ADVANCED_C
@@ -58,6 +58,16 @@ NMO_API bool nmo_engine_object_animation_set_step(nmo_engine_t *engine,
 /** Reset the characters linked to a keyed animation's body parts. */
 NMO_API void nmo_engine_animation_reset_characters(nmo_engine_t *engine,
     nmo_object_id_t animation, bool stop_automatic);
+
+/** Start a transform recording. The name is read after preparing local state. */
+NMO_API bool nmo_engine_block_begin_animation_recording(nmo_engine_block_t *block, nmo_object_id_t input,
+    bool grouped, int name_input);
+NMO_API bool nmo_engine_block_has_animation_recording(nmo_engine_block_t *block);
+/** Publish the recorded animation and close the recording. */
+NMO_API bool nmo_engine_block_finish_animation_recording(nmo_engine_block_t *block, bool grouped, int result_output);
+/** Advance the key interval and, when due, sample the entities' local transforms. */
+NMO_API void nmo_engine_block_sample_animation_recording(nmo_engine_block_t *block, nmo_object_id_t input,
+    bool grouped, int step_input);
 
 #ifdef __cplusplus
 }

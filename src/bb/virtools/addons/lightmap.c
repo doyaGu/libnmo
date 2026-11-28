@@ -1,6 +1,7 @@
 /** @file lightmap.c Lightmap and Static Lightmap building blocks. */
 
 #include "../../block_util.h"
+#include "addons.h"
 #include "engine/nmo_engine_lightmap.h"
 
 #include <math.h>
@@ -62,7 +63,7 @@ static const nmo_engine_block_desc_t lightmap_blocks[] = {
     {NMO_GUID_INIT(0x4a797d21, 0x214d37fa), "Static Lightmap", bb_static_lightmap, NULL, NULL},
 };
 
-nmo_status_t bb_virtools_register_lightmap(nmo_engine_t *engine)
+nmo_status_t bb_addons_register_lightmap(nmo_engine_t *engine)
 {
     nmo_status_t status = nmo_engine_register_lightmap_manager(engine);
     if (status != NMO_OK) return status;

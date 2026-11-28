@@ -1,0 +1,135 @@
+/** @file runtime.c Core runtime adapters for BuildingBlocksAddons1. */
+
+#include "../../block_util.h"
+#include "addons.h"
+#include "engine/nmo_engine_material.h"
+#include "engine/nmo_engine_object.h"
+#include "engine/nmo_engine_sound.h"
+#include "engine/nmo_engine_time.h"
+#include "object/nmo_class_ids.h"
+#include "object/nmo_object_enum_defs.h"
+
+#include <stdlib.h>
+
+int bb_addons_time_settings(nmo_engine_block_t *b)
+{
+    nmo_engine_block_apply_time_settings(b);
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
+    nmo_engine_block_emit_event(b, NMO_ENGINE_EVENT_EFFECT, 0, 0);
+    return NMO_ENGINE_BR_OK;
+}
+
+/* VxConfig's key: HKEY_CURRENT_USER\Software\Virtools\UserConfig\<section> */
+static char *config_key(nmo_engine_block_t *b)
+{
+    const char *section = bb_input_c_string(b, 0);
+    section = section != NULL ? section : "";
+    size_t length = strlen(section);
+    static const char base[] = "Software\\Virtools\\UserConfig\\";
+    char *key = (char *)malloc(sizeof(base) + length);
+    if (key != NULL) {
+        memcpy(key, base, sizeof(base) - 1u);
+        memcpy(key + sizeof(base) - 1u, section, length + 1u);
+    }
+    return key;
+}
+
+/* Read Config: entry Entry of Section into Data (its string value); Entry Not Present (and an
+   empty Data) when it is missing or longer than 255 characters. */
+int bb_addons_read_config(nmo_engine_block_t *b)
+{
+    bb_deactivate_input(b, 0);
+    char *key = config_key(b);
+    const char *entry = bb_input_c_string(b, 1);
+    const char *value = key != NULL ? nmo_engine_registry_root_value(
+        nmo_engine_block_engine(b), NMO_ENGINE_REGISTRY_CURRENT_USER, key, entry != NULL ? entry : "") : NULL;
+    bool ok = value != NULL && strlen(value) < 256u;
+    bb_activate_output(b, ok ? 0 : 1);
+    if (nmo_engine_block_output_parameter_count(b) > 0) {
+        nmo_engine_block_set_output_text(b, 0, ok ? value : "");
+    }
+    free(key);
+    return NMO_ENGINE_BR_OK;
+}
+
+/* Write Config: Data as text into entry Entry of Section. */
+int bb_addons_write_config(nmo_engine_block_t *b)
+{
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
+    char *key = config_key(b);
+    const char *entry = bb_input_c_string(b, 1);
+    size_t size = nmo_engine_block_input_text(b, 2, NULL, 0);
+    char *text = (char *)malloc(size > 0 ? size : 1u);
+    if (key != NULL && text != NULL) {
+        text[0] = '\0';
+        if (size > 0) {
+            nmo_engine_block_input_text(b, 2, text, size);
+        }
+        nmo_engine_set_registry_root_value(nmo_engine_block_engine(b), NMO_ENGINE_REGISTRY_CURRENT_USER,
+                                           key, entry != NULL ? entry : "", text);
+    }
+    free(text);
+    free(key);
+    return NMO_ENGINE_BR_OK;
+}
+
+/* Output To Console: the string, after "<target name> : " with Output Target? (a beep with
+   Beep?). */
+int bb_addons_output_to_console(nmo_engine_block_t *b)
+{
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
+    const char *text = bb_input_c_string(b, 0);
+    text = text != NULL ? text : "";
+    bool with_target = bb_input_int(b, 1, 0) != 0, beep = bb_input_int(b, 2, 0) != 0;
+    if (!with_target) {
+        nmo_engine_console_write(nmo_engine_block_engine(b), text, beep);
+        return NMO_ENGINE_BR_OK;
+    }
+    nmo_object_id_t target = nmo_engine_block_target(b);
+    const char *name = target != 0 ? nmo_engine_object_name(nmo_engine_block_engine(b), target) : NULL;
+    name = name != NULL ? name : "No Target";
+    size_t a = strlen(name), c = strlen(text);
+    char *line = (char *)malloc(a + c + 4u);
+    if (line != NULL) {
+        memcpy(line, name, a);
+        memcpy(line + a, " : ", 3);
+        memcpy(line + a + 3, text, c + 1u);
+        nmo_engine_console_write(nmo_engine_block_engine(b), line, beep);
+    }
+    free(line);
+    return NMO_ENGINE_BR_OK;
+}
+
+/* Hardware Level: TL and Hardware: the host renders with hardware transform and lighting. */
+int bb_addons_hardware_level(nmo_engine_block_t *b)
+{
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
+    bb_activate_output(b, 1);
+    return NMO_ENGINE_BR_OK;
+}
+
+int bb_addons_set_listener_properties(nmo_engine_block_t *b)
+{
+    if (!nmo_engine_block_update_listener(b, 0, 1, 2, 3)) return NMO_ENGINE_BR_OK;
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
+    return NMO_ENGINE_BR_OK;
+}
+
+int bb_addons_set_material_effect_callback(nmo_engine_block_t *b, uint32_t message)
+{
+    if (message != NMO_ENGINE_MSG_EDITED) return NMO_ENGINE_BR_OK;
+    return nmo_engine_block_edit_material_effect(b, bb_input_int(b, 0, 0), 4);
+}
+
+int bb_addons_set_material_effect(nmo_engine_block_t *b)
+{
+    bb_deactivate_input(b, 0);
+    bb_activate_output(b, 0);
+    nmo_engine_block_apply_material_effect(b, nmo_engine_block_target(b), 0, 4);
+    return NMO_ENGINE_BR_OK;
+}

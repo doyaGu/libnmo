@@ -22,6 +22,7 @@
 #include "object/nmo_manager_guids.h"
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_beobject_schemas.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
@@ -863,6 +864,18 @@ int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_t *object = eng_find_object(engine, id);
     return object != NULL ? (int32_t)nmo_object_get_class_id(object) : 0;
+}
+
+int32_t nmo_engine_object_priority(const nmo_engine_t *engine, nmo_object_id_t target)
+{
+    if (engine == NULL) return 0;
+    nmo_object_t *object = eng_find_object(engine, target);
+    const nmo_beobject_state_t *state = object != NULL
+        ? (const nmo_beobject_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
+                                                                                          CKPGUID_BEOBJECT)
+        : NULL;
+    int32_t at = eng_map_get(&engine->object_map, target);
+    return at >= 0 ? engine->objects.data[at].priority : state != NULL ? state->priority : 0;
 }
 
 bool nmo_engine_class_is_derived_from(const nmo_engine_t *engine, nmo_class_id_t type,

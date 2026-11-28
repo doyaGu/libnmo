@@ -24,6 +24,9 @@ NMO_API bool nmo_engine_chronometer_resume(nmo_engine_t *engine);
 NMO_API void nmo_engine_chronometer_pause(nmo_engine_t *engine);
 NMO_API void nmo_engine_format_elapsed_time(float milliseconds, char text[9]);
 
+/** Apply rate, scale and delta inputs in the time manager's update order. */
+NMO_API void nmo_engine_block_apply_time_settings(nmo_engine_block_t *block);
+
 #ifdef __cplusplus
 }
 #endif

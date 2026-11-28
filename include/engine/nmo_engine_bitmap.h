@@ -5,7 +5,7 @@
 
 #include "core/nmo_color.h"
 #include "core/nmo_math.h"
-#include "engine/nmo_engine.h"
+#include "engine/nmo_engine_block.h"
 
 #define NMO_ENGINE_BITMAP_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_ENGINE_BITMAP_API_TIER NMO_API_TIER_ADVANCED_C
@@ -58,6 +58,30 @@ NMO_API void nmo_engine_flush_textures(nmo_engine_t *engine);
 NMO_API void nmo_engine_list_texture_files(nmo_engine_t *engine, nmo_object_id_t array);
 NMO_API bool nmo_engine_texture_extract_alpha(nmo_engine_t *engine, nmo_object_id_t texture);
 NMO_API bool nmo_engine_texture_write_first_slot(nmo_engine_t *engine, nmo_object_id_t texture, const char *name);
+
+/** Convolve the current slot with a 3 by 3 kernel using CK's fixed-point weights. */
+NMO_API void nmo_engine_bitmap_filter(nmo_engine_t *engine, nmo_object_id_t target,
+    const int32_t matrix[9], int32_t scale);
+/** Blend current slots of equally sized bitmaps using CK's fixed-point weights. */
+NMO_API void nmo_engine_bitmap_blend(nmo_engine_t *engine, nmo_object_id_t target,
+    nmo_object_id_t first, nmo_object_id_t second, float factor);
+/** Read filter and color inputs, combine color, then evaluate and apply the alpha input. */
+NMO_API void nmo_engine_block_combine_bitmap(nmo_engine_block_t *block, nmo_object_id_t target,
+    int color_input, int filter_input, int alpha_input);
+/** Advance the ripple simulation in the bitmap's two slots and swap them. */
+NMO_API void nmo_engine_bitmap_ripple(nmo_engine_t *engine, nmo_object_id_t target,
+    int32_t damping, const float border_color[4]);
+/** Sample a slot using the requested address mode. Return true for coordinates outside the range. */
+NMO_API bool nmo_engine_bitmap_sample(nmo_engine_t *engine, nmo_object_id_t target, int32_t slot,
+    const float uv[2], bool homogeneous, int32_t mode, float color[4]);
+/** Return the file basename, borrowed until the bitmap changes, or an empty string. */
+NMO_API const char *nmo_engine_bitmap_file_name(nmo_engine_t *engine, nmo_object_id_t target);
+/** Return the first available slot's dimensions. */
+NMO_API bool nmo_engine_bitmap_dimensions(nmo_engine_t *engine, nmo_object_id_t target, int32_t *width, int32_t *height);
+NMO_API bool nmo_engine_bitmap_open_movie(nmo_engine_t *engine, nmo_object_id_t target, const char *path);
+/** Schedule a face-zero framebuffer copy when the rectangles have identical dimensions. */
+NMO_API bool nmo_engine_queue_bitmap_buffer_copy(nmo_engine_t *engine, nmo_object_id_t target,
+    const float source[4], const float destination[4]);
 
 #ifdef __cplusplus
 }
