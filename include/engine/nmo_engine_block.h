@@ -307,6 +307,17 @@ NMO_API nmo_status_t nmo_engine_block_set_entity_scale(nmo_engine_block_t *block
                                                        const float scale[3],
                                                        bool keep_children,
                                                        bool local_space);
+/**
+ * Set a live entity's matrix from a block. When `local_space` is true the
+ * matrix is relative to its parent. When `keep_children` is true the
+ * descendants keep their world poses. This write does not notify the
+ * observer for direct host writes.
+ */
+NMO_API nmo_status_t nmo_engine_block_set_entity_matrix(nmo_engine_block_t *block,
+                                                        nmo_object_id_t entity_id,
+                                                        const float matrix[16],
+                                                        bool keep_children,
+                                                        bool local_space);
 
 /* ---- Messages ---- */
 

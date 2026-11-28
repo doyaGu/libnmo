@@ -46,6 +46,7 @@ nmo_status_t eng_register_addons(nmo_engine_t *engine);
 nmo_status_t eng_register_lightmap(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_3dtransfo(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_position(nmo_engine_t *engine);
+nmo_status_t bb_virtools_register_matrix(nmo_engine_t *engine);
 nmo_status_t eng_register_billboard(nmo_engine_t *engine);
 nmo_status_t eng_register_portals(nmo_engine_t *engine);
 nmo_status_t eng_register_portal_management(nmo_engine_t *engine);

@@ -217,35 +217,6 @@ static int bb_play_global_animation(blk_t *b)
     return result;
 }
 
-/* Set World Matrix */
-static int bb_set_world_matrix(blk_t *b)
-{
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    int32_t entity = target_entity(b);
-    if (entity < 0) {
-        return NMO_ENGINE_BR_OWNERERROR;
-    }
-    eng_matrix_t m;
-    eng_matrix_identity(&m);
-    nmo_engine_block_get_input_value(b, 0, m.m, sizeof(m.m));
-    eng_entity_set_world_matrix(b->engine, entity, &m, keep_children(b, 1));
-    return NMO_ENGINE_BR_OK;
-}
-
-/* Set Local Matrix replaces the pose relative to the current parent. */
-static int bb_set_local_matrix(blk_t *b)
-{
-    int32_t entity = target_entity(b);
-    if (entity < 0) return NMO_ENGINE_BR_OWNERERROR;
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    eng_matrix_t matrix = {0}; /* VxMatrix's default constructor clears all elements. */
-    nmo_engine_block_get_input_value(b,0,matrix.m,sizeof(matrix.m));
-    eng_entity_set_local_matrix(b->engine,entity,&matrix,keep_children(b,1));
-    return NMO_ENGINE_BR_OK;
-}
-
 static void apply_scale(blk_t *b, nmo_object_id_t target, int32_t entity,
     eng_vector_t scale, bool keep, bool absolute)
 {
@@ -745,8 +716,6 @@ static const nmo_engine_block_desc_t curve_and_animation_blocks[] = {
 };
 
 static const nmo_engine_block_desc_t transform_blocks[] = {
-    {NMO_GUID_INIT(0xaa4aa6f0, 0xddefdef4), "Set World Matrix", bb_set_world_matrix, NULL, NULL},
-    {NMO_GUID_INIT(0x21f5f30d, 0x08d5a1db), "Set Local Matrix", bb_set_local_matrix, NULL, NULL},
     {NMO_GUID_INIT(0x41236987, 0xa54a87a6), "Scale", bb_scale, NULL, NULL},
     {NMO_GUID_INIT(0x7a7a7a7a, 0x7a7a7a7a), "Set Scale", bb_set_scale, NULL, NULL},
     {NMO_GUID_INIT(0x9d9d9d98, 0x7e7a7f75), "Set Parent", bb_set_parent, NULL, NULL},
@@ -767,6 +736,7 @@ nmo_status_t bb_virtools_register_3dtransfo(nmo_engine_t *engine)
 {
     nmo_status_t status = ENG_REGISTER_BLOCKS(engine, curve_and_animation_blocks);
     if (status == NMO_OK) status = bb_virtools_register_position(engine);
+    if (status == NMO_OK) status = bb_virtools_register_matrix(engine);
     if (status == NMO_OK) status = ENG_REGISTER_BLOCKS(engine, transform_blocks);
     if (status == NMO_OK) status = bb_virtools_register_mimic(engine);
     if (status == NMO_OK) status = bb_virtools_register_move_to(engine);

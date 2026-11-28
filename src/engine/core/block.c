@@ -784,6 +784,29 @@ nmo_status_t nmo_engine_block_set_entity_scale(nmo_engine_block_t *block,
     return NMO_OK;
 }
 
+nmo_status_t nmo_engine_block_set_entity_matrix(nmo_engine_block_t *block,
+                                                nmo_object_id_t entity_id,
+                                                const float matrix[16],
+                                                bool keep_children,
+                                                bool local_space)
+{
+    if (block == NULL || matrix == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_block_entity(block, entity_id);
+    if (entity < 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    eng_matrix_t value;
+    memcpy(value.m, matrix, sizeof(value.m));
+    if (local_space) {
+        eng_entity_set_local_matrix(block->engine, entity, &value, keep_children);
+    } else {
+        eng_entity_set_world_matrix(block->engine, entity, &value, keep_children);
+    }
+    return NMO_OK;
+}
+
 /* ---- Messages ---- */
 
 nmo_status_t nmo_engine_block_register_wait(nmo_engine_block_t *block, int32_t type,
