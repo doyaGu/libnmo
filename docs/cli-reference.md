@@ -124,6 +124,13 @@ printf 'step 1 0\nstep 60 1\nstep 0 0\nquit\n' | \
   --path "$BALLANCE" --write out/probe out/probe/probe_base.cmo
 ```
 
+A desktop build with `NMO_ENABLE_CHECKPOINTS=ON` and native libivp accepts
+`--physics ivp-region`. In this mode, `probe 4 0 4,8,4 0,0` tries four
+frames each of Left, Right and Left from the same frame. It emits one result
+per candidate and returns the parent to its original frame. Candidate file
+writes are private. Use a control session with rendering disabled and fixed frame input
+for checkpoint probes. The initial snapshot reports `"probe_backend":"checkpoint"`.
+
 Read the initial JSON line before issuing interactive commands. `step COUNT MASK`
 accepts 0–10000 frames and an arrow-key bitmask from 0 to 15: Up=1, Down=2,
 Left=4, Right=8. The mask sets the held keys for that request. `step 0 0`
@@ -136,10 +143,113 @@ can hide the terminal event. The caller decides whether to resume or recreate th
 process. `quit` or EOF releases it and emits the normal final CLI result,
 which is separate from the per-pause snapshots. Invalid commands fail the run.
 
+An `ivp-region` control session with rendering disabled can retain nodes in one sector. The first
+`node save ID` captures the full root. Subsequent saves use that root as their
+encoding base and remember the last loaded or saved node as their search parent.
+IDs are unique unsigned integers within the session. Each save returns a metrics
+line followed by the usual snapshot. `node load ID` restores the engine, IVP,
+controls, camera reply and file view, then returns the usual snapshot. Subsequent
+writes are private to the active branch. Session exit releases all nodes.
+Omit `--window`, `--headless`, `--shots`, Lua callbacks, file logs and the use recorder
+when retaining nodes. The `--headless` option enables the offscreen renderer. A session with retained nodes branches through `node load`.
+
+For validation, `node verify` compares both decoded regions with live bytes at
+the saved boundary. `node bench ID ...` times a sequence of local restores, and
+`node profile ID` measures the phases of one restore. Each timing command returns
+one metrics line before the regular snapshot. The fixed-corpus driver checks the
+recorded search edges and exercises these commands. [Benchmark driver](../apps/ballance/scripts/ballance_benchmark_nodes.py)
+
 In controlled runs, `--observe` accepts comma-separated exact names and trailing
 `*` prefixes. Without `--control`, it accepts exact names and adds their final
 world matrices to the normal result. It observes entities, including nonphysical
 objects; `--physics-log` remains the trace of movable physical bodies.
+
+### Single-worker control pool
+
+Start a checkpoint-enabled CLI with `behavior run --control --pool 1 --observe NAME FILE`.
+The client writes one JSON object per line. Each reply echoes the unsigned integer
+`id` and includes `ok`. Request IDs belong to the client. Node handles belong to
+one session and the worker issues them in successful publication order. Send
+`setup` for the initial observation or to run one `step`, `steer`, `bodies`, or `ivp-state` command before
+publishing the sector root. For example, these requests advance a branch and
+inspect a different outcome from its parent.
+
+```jsonl
+{"id":1,"op":"setup","command":"bodies 2"}
+{"id":2,"op":"root"}
+{"id":3,"op":"advance","node":1,"commands":["step 10 4"]}
+{"id":4,"op":"probe","node":1,"commands":["step 10 8"]}
+{"id":5,"op":"release","node":1}
+{"id":6,"op":"restore","node":2}
+{"id":7,"op":"close"}
+```
+
+| Operation | Reply and lifetime |
+| --- | --- |
+| `root` | Captures the current world and returns the first handle. The sector retains the encoding root through shutdown. |
+| `fork`, `clone` | Returns a new handle to the same immutable node. Each handle can be released independently. |
+| `advance` | Restores the specified node, runs a nonempty array of `step` or `steer` commands, and returns a new child handle. Each command uses the control stream's usual early-stop conditions. |
+| `probe` | Runs the same command sequence, returns its final observation, then restores the source before replying. |
+| `restore` | Returns the specified node's observation and native restore time in nanoseconds. |
+| `release` | Invalidates one handle. Its siblings and descendants remain usable. Subsequent requests for the released handle return `stale_node`. |
+| `close` | Finishes requests preceding it in the input stream, acknowledges, and exits. EOF also releases the session. |
+
+Successful replies carry the ordinary control snapshot in `state` when the operation
+produces an observation. Pass `"observe":false` to omit it. On `root` and `advance`,
+`bytes` counts the node's exclusive resident allocations, including its handle. The
+`geometry_bytes` and `wave_bytes` fields break out the shared resources charged to this
+node. They are included in `bytes`. The separate `workspace` field counts reusable
+per-worker restore storage. `capture_ns` measures native capture. On `advance`, `probe`
+and `restore`, `restore_ns` measures the initial restore to the requested node.
+A successful `probe` also reports `rollback_ns` for the final restore after its commands.
+
+An error reply carries `id`, `ok:false` and `error`. After a rejected batch successfully
+rolls back, the source handle is available for retry. If rollback or cleanup of a
+committed file-view switch fails, the worker retires. Clients may pipeline requests.
+The single worker executes them in input order and processes a release after preceding
+jobs finish. A release sent later in the stream takes effect when the worker reads it.
+
+The Python route refiner sends one speculative lookahead per key mask. A probe whose
+sole command is `lookahead HOLD AFTER MASK POINTS` returns a compact `sample` with
+the same frame, death and checkpoint counts, finish flag, position, velocity and speed
+as the line-oriented control probe. It holds the keys for up to `HOLD` frames and
+steers for up to `AFTER` more frames if the ball survived and the level is still
+running. The pool restores the source before reporting success. A lookahead can also
+be submitted as a parallel probe job. Published nodes accept the ordinary step and
+steer command sequences.
+
+### Parallel checkpoint pool
+
+Use `--control --pool 4` or `--control --pool 8` for an in-process pool with a
+dedicated thread and private world per worker. The default child-cache capacity
+is 64 per worker. Set `--pool-cache N` to a positive number to change it.
+Each worker keeps its sector root until shutdown. The pool broadcasts setup and
+verifies that the workers agree on the root before issuing its handle.
+
+The pool accepts the operations above. On `advance`, `probe` and `restore`, an
+optional zero-based `worker` selects the destination. By default the scheduler
+chooses an available worker with the smallest assigned load and favors the
+source worker on ties. A cache miss replays recorded commands from the nearest
+verified local ancestor. Each replayed edge must reproduce its saved observation.
+
+| Operation | Reply and lifetime |
+| --- | --- |
+| `submit` | Accepts `action` of `advance` or `probe`, a source `node` and a nonempty `commands` array. Returns `job` and `worker`. The job retains its source and ancestors. |
+| `start` | Allows a job submitted with `"held":true` to run. |
+| `wait` | Consumes a job and returns the action result and executing worker. Start a held job before waiting. |
+| `cancel` | Invalidates the job ID. Discards the result of an already running job when it finishes. |
+| `stats` | Reports handle and logical-node counts, pending reclamation, job states and cancellations. Per-worker and aggregate counters cover local hits, ancestor hits, replayed edges and frames, queue wait, evictions, resident children and root/cache bytes. `shared_geometry_bytes` counts shared compiled surfaces and their index once per pool. |
+| `close` | Cancels held jobs, drains runnable jobs and joins all threads before acknowledging. |
+
+For a parallel `advance`, `bytes` includes the new handle, the logical node's
+command and observation records, and the publishing worker's local checkpoint.
+Additional copies on other workers are charged to their respective caches.
+Use process peak RSS or working set to measure the whole pool.
+
+Client code can release its source handle immediately after `submit`. Each child
+returned by `wait` has its own lifetime. Submit a search round's candidates in
+logical order and merge the results in that same order to keep pruning reproducible.
+The single-worker benchmark continues to use the synchronous operations described above.
 
 ### Checking a Run
 

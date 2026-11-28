@@ -292,7 +292,7 @@ and from layers below it. From lowest to highest:
 
 ```
 platform -> core -> io -> format -> type -> extension -> object -> export -> session -> runtime
-         -> document -> chunk -> behavior -> engine -> bb -> render -> view -> edit -> lua -> project
+         -> document -> chunk -> behavior -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
 ```
 
 `tests/layering_audit.cmake` (run as `test_layering_audit`) enforces this order, for direct
@@ -330,6 +330,7 @@ It also keeps the system and the graphics APIs at the edges:
 | Behavior  | `src/behavior/`  | `include/behavior/`   | Behavior graph traversal, behavior acceleration and interface views, parameter chains, script walker, script edit graph |
 | Engine    | `src/engine/`    | `include/engine/`     | Behavior engine: the CK2 runtime the graphs run in (behavior, message, render context, scenes, attributes, arrays) and the manager hooks block packs add theirs through; it registers no blocks (library `nmo_engine`) |
 | Block packs | `src/bb/`      | `include/bb/`         | Building block ports, a pack per set of DLLs with the managers they keep: `virtools` (the stock DLLs, font manager), `physics` (physics_RT, the physics manager and the provider API), `terratools` (the TT_* DLLs); each reaches the engine only through `src/bb/bb_sdk.h` (libraries `nmo_bb_virtools`, `nmo_bb_physics`, `nmo_bb_terratools`) |
+| IVP adapter | `src/physics_ivp/` | `include/engine/nmo_physics_ivp.h` | Implements the physics provider and manages IVP checkpoint images and per-world decode buffers. |
 | Render    | `src/render/`    | `include/render/`     | The engine's frames drawn as Direct3D 7 draws them: the front end, the backend interface (`src/render/render_backend.h`) and the software, OpenGL and SDL_GPU backends (libraries `nmo_render`, `nmo_render_soft`, `nmo_render_gl`, `nmo_render_gpu`) |
 | View      | `src/view/`      | `include/engine/nmo_view.h` | An SDL3 window showing the frames with OpenGL or SDL_GPU, its input and the engine's sounds (library `nmo_view`, `NMO_VIEWER`) |
 | Edit      | `src/edit/`      | `include/edit/`       | Edit plans and their JSON form, script edits, behavior rewrites (replace, fold), semantic validator, probe analyzer, behavior execute (library `nmo_edit`) |
@@ -373,6 +374,12 @@ and the viewer and are not installed:
 | `nmo_render_gl`  | `NMO_RENDER_GL`  | OpenGL       | The OpenGL 2.1 backend, in the context current in the host; the functions past 1.1 come from the host's loader (`nmo_render_create_gl(engine, loader, &render)`, where SDL's is `SDL_GL_GetProcAddress`) |
 | `nmo_render_gpu` | `NMO_RENDER_GPU` | SDL3         | The SDL_GPU backend: a device on Metal, Vulkan or Direct3D 12, in a window or offscreen |
 | `nmo_view`       | `NMO_VIEWER`     | SDL3, OpenGL | The SDL3 window, drawing with either GPU backend (implies both)  |
+
+The native checkpoint prototype changed before release. Rebuild clients of its region API.
+Use `nmo_memory_region_get_allocator()` for a borrowed allocator, `nmo_region_image_create()`
+for an owned capture and `nmo_memory_region_prepare()` for validation and scratch preparation.
+Region prepare and restore return `nmo_status_t`. Test success with `status == NMO_OK`.
+[Region API and ownership](include/core/nmo_memory_region.h)
 
 The IVP provider uses libivp's build options directly. A fresh build with a
 current libivp defaults to reference-compatible internal state:
@@ -505,6 +512,7 @@ every Windows, whatever the program's code page.
 | `NMO_RENDER_GL`            | OFF     | The OpenGL backend (needs OpenGL)            |
 | `NMO_RENDER_GPU`           | OFF     | The SDL_GPU backend (needs SDL3)             |
 | `NMO_VIEWER`               | OFF     | The SDL3 viewer; implies both GPU backends   |
+| `NMO_ENABLE_CHECKPOINTS`   | OFF | Enable native runtime regions and same-world checkpoints. The IVP adapter requires libivp with checked region image APIs. |
 | `NMO_IVP_SOURCE_DIR`       | (empty) | A libivp source tree: builds the physics provider `nmo_physics_ivp` |
 
 ### API Reference

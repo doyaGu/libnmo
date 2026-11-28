@@ -237,7 +237,7 @@ The layer stack, lowest to highest:
 
 ```
 platform -> core -> io -> format -> type -> extension -> object -> export -> session -> runtime
-         -> document -> chunk -> behavior -> engine -> bb -> render -> view -> edit -> lua -> project
+         -> document -> chunk -> behavior -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
 ```
 
 A source file may include headers from its own layer and from layers below it, never from a
@@ -287,11 +287,12 @@ with a lower rank.
 | 13   | `src/behavior/`  | Behavior    |
 | 14   | `src/engine/`    | Engine      |
 | 15   | `src/bb/`        | Block packs |
-| 16   | `src/render/`    | Render      |
-| 17   | `src/view/`      | View        |
-| 18   | `src/edit/`      | Edit        |
-| 19   | `src/lua/`       | Lua         |
-| 20   | `src/project/`   | Project     |
+| 16   | `src/physics_ivp/` | IVP adapter |
+| 17   | `src/render/`    | Render      |
+| 18   | `src/view/`      | View        |
+| 19   | `src/edit/`      | Edit        |
+| 20   | `src/lua/`       | Lua         |
+| 21   | `src/project/`   | Project     |
 
 The Edit, Lua and Project layers build into their own libraries (`nmo_edit`, `nmo_lua`,
 `nmo_project`) on top of the core library `nmo`, and Lua and Project build on Edit. The Engine
