@@ -17,6 +17,7 @@
 #define GUID_TIME_SETTINGS NMO_GUID(0x060a0f8c, 0x09203b5f)
 #define GUID_IDENTITY NMO_GUID(0x15151652, 0xaeefffd5)
 #define GUID_SHOW NMO_GUID(0xa85a213a, 0xef78d52a)
+#define GUID_FLUSH_TEXTURES NMO_GUID(0x734f73b4, 0x01fc79ac)
 #define GUID_PER_SECOND NMO_GUID(0x448e54ce, 0x75a655c5)
 #define GUID_THRESHOLD NMO_GUID(0x655e6af4, 0x08c0596f)
 #define GUID_INTERPOLATOR NMO_GUID(0x35503950, 0x2dde7a65)
@@ -522,28 +523,31 @@ TEST(engine, unknown_block_stops_or_passes_the_flow)
 
 TEST(engine, effect_block_reports_its_target_and_continues)
 {
-    engine_fixture_t f;
-    fixture_begin(&f);
-    nmo_object_id_t show = fixture_block(&f, GUID_SHOW, "Show");
-    nmo_object_id_t after = fixture_block(&f, GUID_NOP, "After");
-    ASSERT_TRUE(show != 0);
-    fixture_link(&f, f.script_in, BLOCK_IN(&f, show, 0), 0);
-    fixture_link(&f, BLOCK_OUT(&f, show, 0), BLOCK_IN(&f, after, 0), 0);
-    if (fixture_target(&f, show) != 0) {
-        fixture_input_int(&f, fixture_target(&f, show), (int32_t)f.owner_id);
-    }
-    fixture_commit(&f, NULL);
+    const nmo_guid_t guids[] = {GUID_SHOW, GUID_FLUSH_TEXTURES};
+    const char *names[] = {"Show", "TT_FlushTextures"};
+    for (size_t i = 0; i < sizeof(guids) / sizeof(guids[0]); ++i) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t effect = fixture_block(&f, guids[i], names[i]);
+        nmo_object_id_t after = fixture_block(&f, GUID_NOP, "After");
+        ASSERT_TRUE(effect != 0);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, effect, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, effect, 0), BLOCK_IN(&f, after, 0), 0);
+        if (fixture_target(&f, effect) != 0)
+            fixture_input_int(&f, fixture_target(&f, effect), (int32_t)f.owner_id);
+        fixture_commit(&f, NULL);
 
-    event_log_t log = {0};
-    nmo_engine_set_trace(f.engine, log_event, &log);
-    ASSERT_TRUE(nmo_engine_has_block(f.engine, GUID_SHOW));
-    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
-    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
-    ASSERT_EQ(1u, log.effects);
-    ASSERT_EQ(f.owner_id, log.effect_target);
-    ASSERT_EQ(0u, log.unknown_blocks);
-    ASSERT_EQ(1u, runs(&f, after));
-    fixture_end(&f);
+        event_log_t log = {0};
+        nmo_engine_set_trace(f.engine, log_event, &log);
+        ASSERT_TRUE(nmo_engine_has_block(f.engine, guids[i]));
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+        ASSERT_EQ(1u, log.effects);
+        ASSERT_EQ(f.owner_id, log.effect_target);
+        ASSERT_EQ(0u, log.unknown_blocks);
+        ASSERT_EQ(1u, runs(&f, after));
+        fixture_end(&f);
+    }
 }
 
 TEST(engine, calculator_blocks_compute_their_outputs)

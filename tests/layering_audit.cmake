@@ -139,17 +139,21 @@ if(pack_violations)
         "Keep the engine free of packs; share what packs need through the engine (src/engine).\n")
 endif()
 
-# Migrated pack modules use the narrow engine/block interface.  Keep closed
+# Migrated pack modules use the narrow engine/block interface. Keep closed
 # seams closed while the remaining packs are converted incrementally.
-set(controller_source "${SOURCE_DIR}/src/bb/virtools/controllers.c")
-file(STRINGS "${controller_source}" controller_boundary_violations
-    REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|b->(engine|node)|engine_internal|bb_sdk[.]h|virtools[.]h")
-if(controller_boundary_violations)
-    message(FATAL_ERROR
-        "Engine/BB boundary regression in src/bb/virtools/controllers.c:\n"
-        "${controller_boundary_violations}\n"
-        "Use the public nmo_engine_* block API instead of engine representation details.\n")
-endif()
+set(migrated_block_sources
+    "src/bb/virtools/controllers.c"
+    "src/bb/virtools/effects.c")
+foreach(source IN LISTS migrated_block_sources)
+    file(STRINGS "${SOURCE_DIR}/${source}" block_boundary_violations
+        REGEX "(^|[^A-Za-z0-9_])eng_[A-Za-z0-9_]+|(b|block)->(engine|node)|engine_internal|bb_sdk[.]h|virtools[.]h")
+    if(block_boundary_violations)
+        message(FATAL_ERROR
+            "Engine/BB boundary regression in ${source}:\n"
+            "${block_boundary_violations}\n"
+            "Use the public nmo_engine_* block API instead of engine representation details.\n")
+    endif()
+endforeach()
 
 file(STRINGS "${SOURCE_DIR}/src/bb/block_util.h" block_util_violations
     REGEX "[.][.]/engine/|engine_internal|engine_block_util")
