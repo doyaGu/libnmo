@@ -42,6 +42,8 @@ set(NMO_ENGINE_SOURCES
     core/lifecycle.c
     core/morph.c
     core/media.c
+    core/sound.c
+    core/sound_control.c
     core/movie.c
     core/message.c
     core/module.c

@@ -10,6 +10,7 @@
 #include "engine_base.h"
 #include "engine_manager.h"
 #include "engine_transform.h"
+#include "engine/nmo_engine_sound.h"
 
 struct nmo_bitmap_slots;
 struct eng_range;
@@ -49,11 +50,7 @@ typedef struct eng_sound {
     float velocity[3];  /* what the sound manager set as the source's velocity */
 } eng_sound_t;
 
-typedef struct eng_sound_placement {
-    bool background;
-    nmo_object_id_t attached;
-    eng_vector_t position, direction;
-} eng_sound_placement_t;
+typedef nmo_engine_sound_placement_t eng_sound_placement_t;
 
 /* An instance of a sound (CKWaveSound::PlayMinion): it plays once, then goes */
 typedef struct eng_sound_instance {
@@ -156,7 +153,7 @@ typedef struct eng_media {
     ENG_VEC(eng_texture_t) textures;
 } eng_media_t;
 
-/* core/media.c */
+/* core/sound.c */
 /* The sounds move on by the frame time (the sound manager's frame). */
 void eng_sounds_begin_frame(nmo_engine_t *engine);
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine);
