@@ -606,6 +606,27 @@ nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *block, i
     return eng_copy_out(eng_block_local(block, pos), buffer, size);
 }
 
+nmo_object_id_t nmo_engine_block_local_parameter_id(const nmo_engine_block_t *block, int pos)
+{
+    const eng_param_t *local = block != NULL ? eng_block_local(block, pos) : NULL;
+    return local != NULL ? local->id : 0;
+}
+
+void nmo_engine_block_read_input_fields(nmo_engine_block_t *block, int pos, nmo_guid_t type,
+                                       int32_t *fields, uint32_t count)
+{
+    if (block == NULL || fields == NULL) {
+        return;
+    }
+    eng_param_t *source = eng_block_read_source(block, pos);
+    if (source != NULL && source->data != NULL &&
+        (nmo_guid_is_null(type) || nmo_guid_equals(type, source->type))) {
+        for (uint32_t i = 0; i < count; i++) {
+            eng_struct_field(block->engine, source->id, source->data, source->size, i, &fields[i]);
+        }
+    }
+}
+
 const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos, size_t *size,
                                        nmo_guid_t *type)
 {

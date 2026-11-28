@@ -39,6 +39,11 @@ set(NMO_ENGINE_SOURCES
     core/character_floor.c
     core/floor.c
     core/floor_shadow.c
+    core/collision/geometry.c
+    core/collision/floor_motion.c
+    core/collision/manager.c
+    core/collision/motion.c
+    core/collision/nodal_path.c
     core/grid/layers.c
     core/grid/path.c
     core/grid/slide.c

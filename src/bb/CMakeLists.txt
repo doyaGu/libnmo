@@ -33,7 +33,12 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/characters/enhanced_character_curve.c
     virtools/characters/animation_sync.c
     virtools/characters/unlimited_controller.c
-    virtools/collisions.c
+    virtools/collisions/collisions.c
+    virtools/collisions/intersections.c
+    virtools/collisions/floors.c
+    virtools/collisions/obstacles.c
+    virtools/collisions/motion.c
+    virtools/collisions/paths.c
     virtools/controllers.c
     virtools/effects.c
     virtools/grids/grids.c

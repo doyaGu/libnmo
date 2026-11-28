@@ -302,6 +302,12 @@ NMO_API nmo_status_t nmo_engine_block_get_local_value(const nmo_engine_block_t *
                                                       int pos,
                                                       void *buffer,
                                                       size_t size);
+/** The object ID of a local parameter, or zero if it does not exist. */
+NMO_API nmo_object_id_t nmo_engine_block_local_parameter_id(const nmo_engine_block_t *block, int pos);
+/** Evaluate the source once, then read its structure fields in index order.
+ * A null type accepts any source type. Missing fields leave their output words unchanged. */
+NMO_API void nmo_engine_block_read_input_fields(nmo_engine_block_t *block, int pos, nmo_guid_t type,
+                                              int32_t *fields, uint32_t count);
 /** Read the stored Local without triggering a source operation or publication.
  * The returned bytes are borrowed until the block next writes that Local. */
 NMO_API const void *nmo_engine_block_local_data(const nmo_engine_block_t *block, int pos,

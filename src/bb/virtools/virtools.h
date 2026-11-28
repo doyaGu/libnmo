@@ -35,15 +35,11 @@ nmo_status_t bb_virtools_register_materials(nmo_engine_t *engine);
 nmo_status_t eng_register_visuals(nmo_engine_t *engine);
 nmo_status_t eng_register_addons(nmo_engine_t *engine);
 nmo_status_t eng_register_lightmap(nmo_engine_t *engine);
-nmo_status_t eng_register_collisions(nmo_engine_t *engine);
+nmo_status_t bb_virtools_register_collisions(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_grids(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_mesh_modifiers(nmo_engine_t *engine);
 
 /* Movie Player (Materials) and Sprite Movie Player (Visuals): the target's slots over time */
 int virtools_movie_player(nmo_engine_block_t *b);
-/* Vx3DInterpolateMatrix (Interpolator Matrix, Collision Detection): rotation slerped, position and scale
-   linear */
-void bb_virtools_interpolate_matrix(float step, const float a[4][4],
-                                    const float c[4][4], float out[4][4]);
 
 #endif /* NMO_BB_VIRTOOLS_INTERNAL_H */

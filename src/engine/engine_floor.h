@@ -9,6 +9,7 @@
 
 #include "engine_base.h"
 #include "engine_transform.h"
+#include "engine/nmo_engine_floor.h"
 
 /* A floor's border edges in the world's XZ plane (FloorManager::GeomEdge) */
 typedef struct eng_floor_edge {
@@ -34,18 +35,8 @@ typedef struct eng_floors {
 } eng_floors_t;
 
 /* CKFloorPoint: the nearest floors above and below a point */
-typedef struct eng_floor_point {
-    nmo_object_id_t up_floor, down_floor;
-    int32_t up_face, down_face;
-    eng_vector_t up_normal, down_normal;
-    float up_distance, down_distance; /* up's positive, down's negative or 0 */
-} eng_floor_point_t;
-
-/* The Floor attribute's fields (CKPGUID_FLOOR) */
-typedef struct eng_floor_settings {
-    int32_t geometry; /* CK_FLOORGEOMETRY */
-    int32_t moving, type, hierarchy, first;
-} eng_floor_settings_t;
+typedef nmo_engine_floor_contact_t eng_floor_point_t;
+typedef nmo_engine_floor_settings_t eng_floor_settings_t;
 
 void eng_floors_init(nmo_engine_t *engine);
 void eng_free_floors(nmo_engine_t *engine);
