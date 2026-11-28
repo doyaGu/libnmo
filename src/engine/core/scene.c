@@ -5,6 +5,8 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_object.h"
+#include "engine/nmo_engine_scene.h"
 #include "format/nmo_chunk.h"
 
 #include "object/builtin/nmo_targetlight_schemas.h"
@@ -919,4 +921,42 @@ void eng_free_saved_states(nmo_engine_t *engine)
         eng_release_ic(engine->region_storage, &engine->saved_states.data[i]);
     }
     eng_storage_free(engine->region_storage, engine->saved_states.data);
+}
+
+void nmo_engine_save_initial_condition(nmo_engine_t *engine, nmo_object_id_t object)
+{
+    if (engine != NULL && eng_in_scene(engine, object)) eng_save_ic(engine, object);
+}
+
+void nmo_engine_restore_initial_condition(nmo_engine_t *engine, nmo_object_id_t object)
+{
+    if (engine != NULL) eng_restore_ic(engine, object);
+}
+
+/* Walk the hierarchy in depth-first order, without including the root. */
+static void apply_descendant_ics(nmo_engine_t *engine, int32_t entity, bool save)
+{
+    for (int32_t child = engine->entities.data[entity].first_child; child >= 0;
+         child = engine->entities.data[child].next_sibling) {
+        nmo_object_id_t id = engine->entities.data[child].id;
+        if (save) nmo_engine_save_initial_condition(engine, id);
+        else nmo_engine_restore_initial_condition(engine, id);
+        apply_descendant_ics(engine, child, save);
+    }
+}
+
+void nmo_engine_apply_descendant_initial_conditions(nmo_engine_t *engine, nmo_object_id_t root, bool save)
+{
+    int32_t entity = engine != NULL ? eng_entity_index(engine, root) : -1;
+    if (entity >= 0) apply_descendant_ics(engine, entity, save);
+}
+
+uint32_t nmo_engine_object_save_state(nmo_engine_t *engine, nmo_object_id_t object, uint32_t handle)
+{
+    return engine != NULL ? eng_save_state(engine, object, handle) : 0;
+}
+
+bool nmo_engine_object_read_state(nmo_engine_t *engine, nmo_object_id_t object, uint32_t handle)
+{
+    return engine != NULL && eng_read_state(engine, object, handle);
 }

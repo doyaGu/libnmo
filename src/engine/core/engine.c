@@ -564,6 +564,17 @@ static const eng_node_t *eng_find_node(const nmo_engine_t *engine, nmo_object_id
     return index >= 0 ? &engine->nodes.data[index] : NULL;
 }
 
+bool nmo_engine_behavior_exists(const nmo_engine_t *engine, nmo_object_id_t behavior)
+{
+    return eng_find_node(engine, behavior) != NULL;
+}
+
+nmo_object_id_t nmo_engine_behavior_owner(const nmo_engine_t *engine, nmo_object_id_t behavior)
+{
+    const eng_node_t *node = eng_find_node(engine, behavior);
+    return node != NULL ? node->owner : 0;
+}
+
 uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     const eng_node_t *node = eng_find_node(engine, behavior_id);

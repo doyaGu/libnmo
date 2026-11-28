@@ -317,3 +317,8 @@ void eng_attach_copied_script(nmo_engine_t *engine, nmo_object_id_t script_id, n
 {
     migrate_script(engine, script_id, owner_id, true);
 }
+
+void nmo_engine_attach_copied_script(nmo_engine_t *engine, nmo_object_id_t copy, nmo_object_id_t owner)
+{
+    if (engine != NULL) eng_attach_copied_script(engine, copy, owner);
+}

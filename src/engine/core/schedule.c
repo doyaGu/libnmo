@@ -409,6 +409,33 @@ int eng_execute_behavior(nmo_engine_t *engine, int32_t node)
     return eng_execute(engine, node);
 }
 
+void nmo_engine_reset_behavior_for_call(nmo_engine_t *engine, nmo_object_id_t behavior)
+{
+    int32_t index = engine != NULL ? eng_map_get(&engine->node_map, behavior) : -1;
+    if (index >= 0) eng_behavior_activate(engine, index, false, true);
+}
+
+void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bool wait)
+{
+    int32_t index = engine != NULL ? eng_map_get(&engine->node_map, behavior) : -1;
+    if (index < 0) return;
+    if (!wait) {
+        eng_execute_behavior(engine, index);
+        eng_behavior_activate(engine, index, false, false);
+        return;
+    }
+    for (int32_t loop = 0;; ++loop) {
+        if (loop > engine->options.max_iterations) {
+            eng_emit(engine, NMO_ENGINE_EVENT_INFINITE_LOOP, index, 0, loop);
+            break;
+        }
+        int result = eng_execute_behavior(engine, index);
+        if (engine->failed || result == NMO_ENGINE_BR_INFINITELOOP) break;
+        if ((engine->nodes.data[index].flags & CKBEHAVIOR_ACTIVE) == 0) return;
+    }
+    eng_behavior_activate(engine, index, false, false);
+}
+
 /* ============================================================================
  * Behavior manager
  * ============================================================================ */

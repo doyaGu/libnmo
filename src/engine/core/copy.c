@@ -20,6 +20,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_object.h"
 #include "../../behavior/behavior_internal.h"
 
 #include "format/nmo_chunk_api.h"
@@ -1439,10 +1440,29 @@ void eng_free_deferred_deletions(nmo_engine_t *engine)
 nmo_status_t nmo_engine_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids,
                                      int32_t count, bool activate, nmo_object_id_t *out_copies)
 {
-    if (engine == NULL || (count > 0 && (ids == NULL || out_copies == NULL)) || count < 0) {
+    return nmo_engine_copy_objects_with_options(engine, ids, count, 0, activate, false, out_copies);
+}
+
+nmo_status_t nmo_engine_copy_objects_with_options(nmo_engine_t *engine, const nmo_object_id_t *objects,
+    int32_t count, nmo_object_id_t options, bool awake, bool dynamic, nmo_object_id_t *copies)
+{
+    if (engine == NULL || count < 0 || (count > 0 && (objects == NULL || copies == NULL)))
         return NMO_ERR_INVALID_ARGUMENT;
-    }
     eng_dependencies_t deps;
-    eng_default_copy_dependencies(&deps);
-    return eng_copy_objects(engine, ids, count, &deps, activate, false, out_copies);
+    eng_dependencies_from_param(engine, options, false, &deps);
+    return eng_copy_objects(engine, objects, count, &deps, awake, dynamic, copies);
+}
+
+nmo_status_t nmo_engine_destroy_object_with_options(nmo_engine_t *engine, nmo_object_id_t object,
+    nmo_object_id_t options)
+{
+    if (engine == NULL || object == 0) return NMO_ERR_INVALID_ARGUMENT;
+    eng_dependencies_t deps;
+    eng_dependencies_from_param(engine, options, true, &deps);
+    return eng_destroy_objects(engine, &object, 1, &deps);
+}
+
+void nmo_engine_destroy_dynamic_objects(nmo_engine_t *engine)
+{
+    if (engine != NULL) engine->dynamic.delete_all = true;
 }

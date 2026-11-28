@@ -13,15 +13,19 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_object.h"
 
 #include "core/nmo_arena.h"
 #include "format/nmo_object.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
 #include "object/nmo_manager_guids.h"
+#include "object/builtin/nmo_2dentity_schemas.h"
+#include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"
+#include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
 #include "../../behavior/behavior_internal.h"
 
@@ -574,6 +578,30 @@ nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const
     return id;
 }
 
+nmo_object_id_t nmo_engine_object_create(nmo_engine_t *engine, nmo_class_id_t type, const char *name,
+    bool dynamic)
+{
+    if (engine == NULL) return 0;
+    nmo_object_id_t id = eng_create_object(engine, type, name);
+    if (dynamic) eng_mark_dynamic(engine, id);
+    return id;
+}
+
+nmo_status_t nmo_engine_object_rename(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
+{
+    nmo_object_t *object = engine != NULL && id != 0 ? eng_find_object(engine, id) : NULL;
+    return object != NULL ? nmo_object_set_name(object, name) : NMO_ERR_NOT_FOUND;
+}
+
+bool nmo_engine_object_has_root_placement(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (engine == NULL) return false;
+    const nmo_3dentity_state_t *entity = eng_object_typed_state(engine, id, CKPGUID_3DENTITY);
+    if (entity != NULL) return nmo_ref_runtime_id(&entity->parent) == 0;
+    const nmo_2dentity_state_t *overlay = eng_object_typed_state(engine, id, CKPGUID_2DENTITY);
+    return overlay != NULL && (!overlay->has_parent || nmo_ref_runtime_id(&overlay->parent) == 0);
+}
+
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_id_t *slot = NULL;
@@ -764,6 +792,12 @@ nmo_status_t eng_load_object_file(nmo_engine_t *engine, const char *name, bool d
     return load_file(engine, name, FILE_PLACE_OBJECT_LOAD, dynamic, add_to_scene, out_file);
 }
 
+nmo_status_t nmo_engine_load_objects(nmo_engine_t *engine, const char *name, bool dynamic,
+    bool add_to_scene, int32_t *file)
+{
+    return eng_load_object_file(engine, name, dynamic, add_to_scene, file);
+}
+
 /* The module's objects in repository order, made again when the repository or window changed */
 static const eng_module_t *module_loaded(const nmo_engine_t *engine, int32_t file)
 {
@@ -819,6 +853,12 @@ int32_t nmo_engine_object_class(const nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_t *object = eng_find_object(engine, id);
     return object != NULL ? (int32_t)nmo_object_get_class_id(object) : 0;
+}
+
+bool nmo_engine_class_is_derived_from(const nmo_engine_t *engine, nmo_class_id_t type,
+    nmo_class_id_t base)
+{
+    return engine != NULL && nmo_type_registry_is_class_derived_from(engine->types, type, base);
 }
 
 bool nmo_engine_object_is_derived_from(const nmo_engine_t *engine, nmo_object_id_t id,

@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_bitmap.h"
 
 #include "object/builtin/nmo_sprite_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
@@ -203,6 +204,34 @@ bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *
         texture->slot_count = slot + 1;
     }
     eng_texture_changed(engine, texture->id);
+    return true;
+}
+
+bool nmo_engine_bitmap_exists(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return engine != NULL && eng_texture(engine, id) != NULL;
+}
+
+bool nmo_engine_bitmap_load(nmo_engine_t *engine, nmo_object_id_t id, const char *name, int32_t slot)
+{
+    eng_texture_t *bitmap = engine != NULL ? eng_texture(engine, id) : NULL;
+    return bitmap != NULL && name != NULL && name[0] != '\0' && slot >= 0 && !bitmap->movie &&
+           eng_texture_load(engine, bitmap, name, slot);
+}
+
+bool nmo_engine_sprite_load_image(nmo_engine_t *engine, nmo_object_id_t sprite,
+    const char *name, int32_t slot)
+{
+    if (engine == NULL || nmo_engine_object_class(engine, sprite) != NMO_CID_SPRITE ||
+        !nmo_engine_bitmap_load(engine, sprite, name, slot)) return false;
+    eng_texture_t *bitmap = eng_texture(engine, sprite);
+    if (bitmap == NULL) return false;
+    const eng_surface_t *image = eng_texture_surface(engine, bitmap, slot);
+    if (image == NULL) return false;
+    float width = (float)image->width, height = (float)image->height;
+    eng_2d_set_size(engine, sprite, width, height, false, false);
+    eng_2d_t *entity = eng_2d_entity(engine, sprite);
+    if (slot == 0 && entity != NULL) entity->source = (nmo_rect_t){0.0f, 0.0f, width, height};
     return true;
 }
 

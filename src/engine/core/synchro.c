@@ -5,6 +5,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_object.h"
 
 #include "object/builtin/nmo_synchro_schemas.h"
 #include "object/nmo_ref.h"
@@ -15,6 +16,23 @@
 #include <string.h>
 
 /* The saved references of `refs` (nmo_ref_t) as engine IDs, in the owner's module */
+bool nmo_engine_global_state(nmo_engine_t *engine, nmo_object_id_t id, bool *active)
+{
+    if (engine == NULL || active == NULL) return false;
+    const eng_synchro_t *state = eng_synchro(engine, id);
+    if (state == NULL || !state->is_state) return false;
+    *active = state->state_active;
+    return true;
+}
+
+bool nmo_engine_set_global_state(nmo_engine_t *engine, nmo_object_id_t id, bool active)
+{
+    eng_synchro_t *state = engine != NULL ? eng_synchro(engine, id) : NULL;
+    if (state == NULL || !state->is_state) return false;
+    state->state_active = active;
+    return true;
+}
+
 static bool synchro_load_refs(const nmo_engine_t *engine, nmo_object_id_t owner,
                               const nmo_array_t *refs, nmo_object_id_t **out, size_t *count,
                               size_t *capacity)

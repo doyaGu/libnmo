@@ -377,6 +377,11 @@ NMO_API nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine,
                                                 nmo_object_id_t script_id,
                                                 bool active,
                                                 bool reset);
+/** Activate all of the object's scripts in their current order. */
+NMO_API void nmo_engine_activate_object_scripts(nmo_engine_t *engine, nmo_object_id_t object, bool reset);
+/** Attach a copied script to an owner, including scene and callback updates. */
+NMO_API void nmo_engine_attach_copied_script(nmo_engine_t *engine, nmo_object_id_t copy,
+                                            nmo_object_id_t owner);
 
 /**
  * Activate or deactivate a behavioral object in the scene, as
@@ -671,6 +676,14 @@ NMO_API double nmo_engine_time(const nmo_engine_t *engine);
 
 /** CKBEHAVIOR_* flags of a behavior now; 0 when the engine does not hold it. */
 NMO_API uint32_t nmo_engine_behavior_flags(const nmo_engine_t *engine, nmo_object_id_t behavior_id);
+/** Check whether the behavior has a runtime node. */
+NMO_API bool nmo_engine_behavior_exists(const nmo_engine_t *engine, nmo_object_id_t behavior);
+/** Return the runtime owner of a behavior, or 0 when absent. */
+NMO_API nmo_object_id_t nmo_engine_behavior_owner(const nmo_engine_t *engine, nmo_object_id_t behavior);
+/** Reset a behavior for immediate execution, leaving it inactive. */
+NMO_API void nmo_engine_reset_behavior_for_call(nmo_engine_t *engine, nmo_object_id_t behavior);
+/** Execute a behavior once or until inactive, bounded by the engine's iteration limit. */
+NMO_API void nmo_engine_call_behavior(nmo_engine_t *engine, nmo_object_id_t behavior, bool wait);
 /**
  * The behavior's path of names from its script: "Script/Graph/Block", a name
  * earlier siblings have too followed by its place among them ("Get Cell(2)").

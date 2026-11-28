@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_scene.h"
 
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
@@ -261,6 +262,11 @@ void eng_request_scene(nmo_engine_t *engine, nmo_object_id_t id, int32_t activit
     }
 }
 
+void nmo_engine_request_scene(nmo_engine_t *engine, nmo_object_id_t scene, int32_t activity, int32_t reset)
+{
+    if (engine != NULL) eng_request_scene(engine, scene, activity, reset);
+}
+
 /* CKContext::Reset calls Scene::Launch, which updates descriptors and
  * restores initial values, without structurally activating the scripts. */
 void eng_reset_current_scene(nmo_engine_t *engine)
@@ -460,6 +466,16 @@ nmo_status_t nmo_engine_activate_script(nmo_engine_t *engine, nmo_object_id_t sc
                            active ? NMO_ENGINE_MSG_ACTIVATESCRIPT : NMO_ENGINE_MSG_DEACTIVATESCRIPT);
     }
     return NMO_OK;
+}
+
+void nmo_engine_activate_object_scripts(nmo_engine_t *engine, nmo_object_id_t id, bool reset)
+{
+    int32_t object = engine != NULL ? eng_map_get(&engine->object_map, id) : -1;
+    if (object < 0) return;
+    for (uint32_t i = 0; i < engine->objects.data[object].script_count; ++i) {
+        int32_t script = *eng_index(engine, engine->objects.data[object].first_script + i);
+        nmo_engine_activate_script(engine, engine->nodes.data[script].id, true, reset);
+    }
 }
 
 nmo_status_t nmo_engine_activate_object_ex(nmo_engine_t *engine, nmo_object_id_t object_id,

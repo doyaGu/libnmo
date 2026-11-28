@@ -522,6 +522,13 @@ const void *nmo_engine_block_input_data(nmo_engine_block_t *block, int pos, size
     return source != NULL ? source->data : NULL;
 }
 
+nmo_object_id_t nmo_engine_block_input_source(nmo_engine_block_t *block, int pos)
+{
+    if (block == NULL) return 0;
+    const eng_param_t *source = eng_param_real_source(block->engine, eng_block_pin(block, pos));
+    return source != NULL ? source->id : 0;
+}
+
 nmo_object_id_t nmo_engine_block_read_input_source(nmo_engine_block_t *block, int pos)
 {
     if (block == NULL) return 0;
@@ -536,6 +543,31 @@ nmo_status_t nmo_engine_block_get_output_value(const nmo_engine_block_t *block, 
                                                void *buffer, size_t size)
 {
     return eng_copy_out(eng_block_pout(block, pos), buffer, size);
+}
+
+const void *nmo_engine_block_output_data(const nmo_engine_block_t *block, int pos, size_t *size)
+{
+    const eng_param_t *param = block != NULL ? eng_block_pout(block, pos) : NULL;
+    if (size != NULL) *size = param != NULL ? param->size : 0;
+    return param != NULL ? param->data : NULL;
+}
+
+nmo_status_t nmo_engine_block_clear_output(nmo_engine_block_t *block, int pos)
+{
+    if (block == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    return eng_param_clear(block->engine, eng_block_pout(block, pos));
+}
+
+bool nmo_engine_block_match_output_parameter(nmo_engine_block_t *block, int output, int input)
+{
+    if (block == NULL || output < 0) return false;
+    const eng_param_t *pin = eng_block_pin(block, input);
+    if (pin == NULL) return true;
+    const eng_param_t *out = eng_block_pout(block, output);
+    if (out != NULL && nmo_guid_equals(out->type, pin->type)) return true;
+    const char *name = nmo_engine_object_name(block->engine, pin->id);
+    return out != NULL ? eng_block_retype_parameter(block, ENG_PARAM_OUTPUT, (uint32_t)output, pin->type, name)
+                       : eng_block_append_parameter(block, ENG_PARAM_OUTPUT, pin->type, name);
 }
 
 nmo_status_t nmo_engine_block_set_output_value(nmo_engine_block_t *block, int pos,

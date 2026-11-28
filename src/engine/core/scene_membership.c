@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_scene.h"
 
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
@@ -596,4 +597,64 @@ void eng_free_scene_memberships(nmo_engine_t *engine)
         eng_free_scene(&engine->additional_scenes.data[i]);
     }
     eng_storage_free(engine->region_storage, engine->additional_scenes.data);
+}
+
+nmo_object_id_t nmo_engine_current_scene(const nmo_engine_t *engine)
+{
+    return engine != NULL ? eng_current_scene_id(engine) : 0;
+}
+
+bool nmo_engine_scene_exists(const nmo_engine_t *engine, nmo_object_id_t scene)
+{
+    return engine != NULL && find_scene(engine, scene != 0 ? scene : engine->current_scene) != NULL;
+}
+
+static void set_scene_member(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id,
+    bool add, bool copy_activity)
+{
+    if (add) {
+        uint32_t flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
+        if (eng_scene_insert(scene, id, flags) && copy_activity) {
+            const eng_scene_member_t *current = eng_find_scene_member(eng_current_scene(engine), id);
+            eng_find_scene_member(scene, id)->flags = current != NULL ? current->flags : 0;
+        }
+    } else {
+        eng_scene_remove(scene, id);
+        if (scene == eng_current_scene(engine)) {
+            int32_t node = eng_map_get(&engine->node_map, id);
+            if (node >= 0) engine->nodes.data[node].scene_active = false;
+        }
+    }
+}
+
+void nmo_engine_scene_set_membership(nmo_engine_t *engine, nmo_object_id_t scene_id,
+    nmo_object_id_t id, bool add, bool copy_activity)
+{
+    if (engine == NULL || id == 0) return;
+    eng_scene_t *scene = eng_scene_by_id(engine, scene_id != 0 ? scene_id : engine->current_scene);
+    if (scene == NULL) return;
+    if (add) set_scene_member(engine, scene, id, true, copy_activity);
+    int32_t object = eng_map_get(&engine->object_map, id);
+    for (uint32_t s = 0; object >= 0 && s < engine->objects.data[object].script_count; ++s) {
+        int32_t node = *eng_index(engine, engine->objects.data[object].first_script + s);
+        if ((engine->nodes.data[node].flags & CKBEHAVIOR_SCRIPT) != 0) {
+            set_scene_member(engine, scene, engine->nodes.data[node].id, add, copy_activity);
+        }
+    }
+    if (!add) set_scene_member(engine, scene, id, false, false);
+}
+
+void nmo_engine_scene_set_start_activity(nmo_engine_t *engine, nmo_object_id_t scene_id,
+    nmo_object_id_t id, int32_t activity)
+{
+    if (engine == NULL) return;
+    eng_scene_t *scene = eng_scene_by_id(engine, scene_id != 0 ? scene_id : engine->current_scene);
+    if (scene == NULL) return;
+    eng_scene_member_t *member = eng_find_scene_member(scene, id);
+    uint32_t flag = activity == CK_SCENEOBJECTACTIVITY_ACTIVATE ? CK_SCENEOBJECT_START_ACTIVATE :
+                    activity == CK_SCENEOBJECTACTIVITY_DEACTIVATE ? CK_SCENEOBJECT_START_DEACTIVATE :
+                    activity == CK_SCENEOBJECTACTIVITY_DONOTHING ? CK_SCENEOBJECT_START_LEAVE : 0;
+    const uint32_t mask = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_DEACTIVATE |
+                          CK_SCENEOBJECT_START_LEAVE;
+    if (flag != 0 && member != NULL) member->flags = (member->flags & ~mask) | flag;
 }

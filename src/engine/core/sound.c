@@ -108,6 +108,19 @@ void eng_sound_set_file(nmo_engine_t *engine, eng_sound_t *sound, const char *na
     }
 }
 
+bool nmo_engine_sound_load(nmo_engine_t *engine, nmo_object_id_t id, const char *name)
+{
+    if (engine == NULL || eng_sound(engine, id) == NULL) return false;
+    float length = name != NULL ? eng_wave_length(engine, name) : -1.0f;
+    eng_sound_t *sound = eng_sound(engine, id);
+    if (sound == NULL) return false;
+    eng_sound_stop(sound, 0.0f);
+    if (!(length >= 0.0f)) return false;
+    sound->length = length;
+    eng_sound_set_file(engine, sound, name);
+    return true;
+}
+
 static void free_sound_instances(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->media.instances.count; ++i) {

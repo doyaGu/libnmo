@@ -110,6 +110,16 @@ void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, b
     eng_destroy_object_now(engine, engine->ios.data[index].id);
 }
 
+bool nmo_engine_block_append_input(nmo_engine_block_t *block, const char *name)
+{
+    return block != NULL && name != NULL && eng_block_append_io(block, false, name);
+}
+
+void nmo_engine_block_detach_input(nmo_engine_block_t *block, uint32_t pos)
+{
+    if (block != NULL) eng_block_remove_io(block, false, pos, false);
+}
+
 bool nmo_engine_block_append_io_pair(nmo_engine_block_t *block, const char *input, const char *output)
 {
     if (block == NULL || input == NULL || output == NULL) return false;

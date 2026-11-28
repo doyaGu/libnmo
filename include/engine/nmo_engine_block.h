@@ -144,6 +144,7 @@ NMO_API void nmo_engine_block_set_function(nmo_engine_block_t *block, nmo_engine
  * `size` bytes of state the block keeps between executions, zeroed when
  * first asked for and kept for the engine's lifetime. A block asks with the
  * same size each time; NULL when out of memory or a larger size is asked.
+ * A size of 0 borrows existing state without allocating it.
  */
 NMO_API void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size);
 /** Invoke an isolated native Translate or Set Position with world-space Vector and catalog defaults. */
@@ -170,6 +171,11 @@ NMO_API bool nmo_engine_block_is_input_active(const nmo_engine_block_t *block, i
 NMO_API bool nmo_engine_block_is_output_active(const nmo_engine_block_t *block, int pos);
 NMO_API void nmo_engine_block_activate_input(nmo_engine_block_t *block, int pos, bool active);
 NMO_API void nmo_engine_block_activate_output(nmo_engine_block_t *block, int pos, bool active);
+
+/** Append an input IO to the block. */
+NMO_API bool nmo_engine_block_append_input(nmo_engine_block_t *block, const char *name);
+/** Detach an input from the block while leaving the IO object alive. */
+NMO_API void nmo_engine_block_detach_input(nmo_engine_block_t *block, uint32_t pos);
 
 /* ---- Parameters ---- */
 
@@ -207,6 +213,9 @@ NMO_API bool nmo_engine_block_append_io_pair(nmo_engine_block_t *block, const ch
 /** Remove and destroy the ports at the given input and output positions, when present. */
 NMO_API void nmo_engine_block_remove_io_pair(nmo_engine_block_t *block, uint32_t input,
     uint32_t output);
+/** If the input exists, adapt the output's type and name when its type differs.
+ * Append a matching output when the slot is absent. */
+NMO_API bool nmo_engine_block_match_output_parameter(nmo_engine_block_t *block, int output, int input);
 /** Bytes output parameter `pos` holds now (CKParameter::GetDataSize); 0 when there is none. */
 NMO_API size_t nmo_engine_block_output_parameter_size(const nmo_engine_block_t *block, int pos);
 
@@ -223,6 +232,8 @@ NMO_API nmo_status_t nmo_engine_block_get_input_value(nmo_engine_block_t *block,
 NMO_API const void *nmo_engine_block_input_data(nmo_engine_block_t *block,
                                                 int pos,
                                                 size_t *out_size);
+/** Resolve an input's real source without running its operation. */
+NMO_API nmo_object_id_t nmo_engine_block_input_source(nmo_engine_block_t *block, int pos);
 /** Evaluate an input and return the ID of its real source, or 0 if unconnected. */
 NMO_API nmo_object_id_t nmo_engine_block_read_input_source(nmo_engine_block_t *block, int pos);
 /**
@@ -256,6 +267,10 @@ NMO_API nmo_status_t nmo_engine_block_get_output_value(const nmo_engine_block_t 
                                                        int pos,
                                                        void *buffer,
                                                        size_t size);
+/** Borrow the bytes currently stored in an output, up to its next write. */
+NMO_API const void *nmo_engine_block_output_data(const nmo_engine_block_t *block, int pos, size_t *size);
+/** Clear an output's stored data and notify its destinations. */
+NMO_API nmo_status_t nmo_engine_block_clear_output(nmo_engine_block_t *block, int pos);
 /** Write output `pos`; the parameters it is connected to receive the value. */
 NMO_API nmo_status_t nmo_engine_block_set_output_value(nmo_engine_block_t *block,
                                                        int pos,

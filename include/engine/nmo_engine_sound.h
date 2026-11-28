@@ -21,6 +21,8 @@ typedef struct nmo_engine_sound_settings {
 /** Read wave sound settings. A null output checks whether the sound is available. */
 NMO_API bool nmo_engine_sound_get_settings(nmo_engine_t *engine, nmo_object_id_t sound,
     nmo_engine_sound_settings_t *out);
+/** Stop the wave sound and replace its file if the named wave can be opened. */
+NMO_API bool nmo_engine_sound_load(nmo_engine_t *engine, nmo_object_id_t sound, const char *name);
 /** Start a wave sound from the beginning and report a block effect if it starts. */
 NMO_API void nmo_engine_block_play_sound(nmo_engine_block_t *block, nmo_object_id_t sound,
     bool loop, float fade_in);
