@@ -1830,6 +1830,73 @@ static const eng_manager_desc_t replacement_sound_manager = {
     .init = recording_sound_init, .end = recording_sound_end, .service = &recording_sound_interface.base,
 };
 
+typedef struct sound_manager_switch {
+    nmo_engine_t *engine;
+    nmo_object_id_t operation;
+    nmo_status_t result;
+    unsigned count;
+} sound_manager_switch_t;
+
+static void switch_sound_manager_on_read(const nmo_engine_event_t *event, void *data)
+{
+    sound_manager_switch_t *change = data;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION && event->object_id == change->operation) {
+        change->count++;
+        change->result = eng_set_manager_active(change->engine, &replacement_sound_manager, true);
+    }
+}
+
+TEST(engine_media, sound_manager_setup_keeps_the_provider_selected_before_input_evaluation)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t previous = 0;
+    nmo_object_id_t setup = chain_block(&f, GUID_SOUND_MANAGER_SETUP, "Setup", 0, &previous);
+    nmo_object_id_t done = chain_block(&f, GUID_NOP, "Done", 0, &previous);
+    ASSERT_TRUE(setup != 0 && done != 0);
+
+    nmo_object_id_t operand = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+        CKPGUID_FLOAT, "Gain half", &operand));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, operand, "0.25"));
+    sound_manager_switch_t change = {0};
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD,
+        operand, operand, 0, &change.operation));
+    const nmo_parameteroperation_state_t *operation = fixture_state(&f, change.operation);
+    ASSERT_NOT_NULL(operation);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(operation),
+        BLOCK_PIN(&f, setup, 3)));
+
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    const eng_sound_manager_ref_t original = eng_sound_manager(f.engine);
+    ASSERT_NOT_NULL(original.service);
+    void *state = NULL;
+    ASSERT_EQ(NMO_ERR_ALREADY_EXISTS, eng_add_manager(f.engine, &replacement_sound_manager, &state));
+    sound_recorder_t *recorder = state;
+    ASSERT_NOT_NULL(recorder);
+    recorder->listener.global_gain = 0.75f;
+
+    change.engine = f.engine;
+    nmo_engine_set_trace(f.engine, switch_sound_manager_on_read, &change);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 5.0f));
+    nmo_engine_set_trace(f.engine, NULL, NULL);
+    ASSERT_EQ(1u, change.count);
+    ASSERT_EQ(NMO_OK, change.result);
+    ASSERT_TRUE(eng_sound_manager(f.engine).state == recorder);
+    ASSERT_FLOAT_EQ(0.5f, original.service->settings(original.state)->global_gain, 0.0f);
+    ASSERT_FLOAT_EQ(0.75f, recorder->listener.global_gain, 0.0f);
+    ASSERT_EQ(0u, recorder->updates);
+    ASSERT_EQ(1u, runs(&f, done));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 5.0f));
+    ASSERT_FLOAT_EQ(0.5f, recorder->listener.global_gain, 0.0f);
+    ASSERT_EQ(1u, recorder->updates);
+    ASSERT_EQ(2u, runs(&f, done));
+    fixture_end(&f);
+}
+
 TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script)
 {
     engine_fixture_t f;
@@ -2617,6 +2684,7 @@ TEST(engine_media, switching_device_providers_clears_published_input_and_audio)
 
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_values);
+REGISTER_TEST(engine_media, sound_manager_setup_keeps_the_provider_selected_before_input_evaluation);
 REGISTER_TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script);
 REGISTER_TEST(engine_media, wave_sound_queries_the_manager_it_was_created_with);
 REGISTER_TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_manager);
