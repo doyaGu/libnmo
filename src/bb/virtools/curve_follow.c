@@ -32,7 +32,7 @@ static bool curve_position(nmo_engine_block_t *b, nmo_object_id_t entity,
 {
     float position[3];
     return nmo_engine_curve_position(nmo_engine_block_engine(b), path, value, position) &&
-           nmo_engine_block_set_entity_position(b, entity, position, bb_keep_children(b, 3)) ==
+           nmo_engine_block_set_entity_position(b, entity, 0, position, bb_keep_children(b, 3)) ==
                NMO_OK;
 }
 

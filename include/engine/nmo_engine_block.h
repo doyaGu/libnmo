@@ -261,11 +261,28 @@ NMO_API nmo_object_id_t nmo_engine_block_get_input_object(nmo_engine_block_t *bl
  * parameter holds, or the owner when it has none.
  */
 NMO_API nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block);
-/** Move a live entity in world space as part of this block's execution. */
+/** Read a live entity's position; `reference_id` 0 means world space. */
+NMO_API nmo_status_t nmo_engine_block_entity_position(nmo_engine_block_t *block,
+                                                      nmo_object_id_t entity_id,
+                                                      nmo_object_id_t reference_id,
+                                                      float out_position[3]);
+/** Convert a point from a live entity's space to world space. */
+NMO_API nmo_status_t nmo_engine_block_entity_point_to_world(nmo_engine_block_t *block,
+                                                            nmo_object_id_t entity_id,
+                                                            const float point[3],
+                                                            float out_position[3]);
+/** Move a live entity in `reference_id` space; 0 means world space. */
 NMO_API nmo_status_t nmo_engine_block_set_entity_position(nmo_engine_block_t *block,
                                                           nmo_object_id_t entity_id,
+                                                          nmo_object_id_t reference_id,
                                                           const float position[3],
                                                           bool keep_children);
+/** Translate a live entity by a vector in `reference_id` space; 0 means world space. */
+NMO_API nmo_status_t nmo_engine_block_translate_entity(nmo_engine_block_t *block,
+                                                       nmo_object_id_t entity_id,
+                                                       nmo_object_id_t reference_id,
+                                                       const float vector[3],
+                                                       bool keep_children);
 
 /* ---- Messages ---- */
 

@@ -617,20 +617,94 @@ nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block)
     return (nmo_object_id_t)id;
 }
 
+static int32_t eng_block_entity(const nmo_engine_block_t *block, nmo_object_id_t entity_id)
+{
+    return block != NULL ? eng_entity_index(block->engine, entity_id) : -1;
+}
+
+static int32_t eng_block_reference(const nmo_engine_block_t *block,
+                                   nmo_object_id_t reference_id)
+{
+    return reference_id != 0 ? eng_block_entity(block, reference_id) : -1;
+}
+
+nmo_status_t nmo_engine_block_entity_position(nmo_engine_block_t *block,
+                                              nmo_object_id_t entity_id,
+                                              nmo_object_id_t reference_id,
+                                              float out_position[3])
+{
+    if (block == NULL || out_position == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_block_entity(block, entity_id);
+    if (entity < 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    eng_vector_t position = eng_entity_position(block->engine, entity,
+                                                eng_block_reference(block, reference_id));
+    out_position[0] = position.x;
+    out_position[1] = position.y;
+    out_position[2] = position.z;
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_entity_point_to_world(nmo_engine_block_t *block,
+                                                    nmo_object_id_t entity_id,
+                                                    const float point[3],
+                                                    float out_position[3])
+{
+    if (block == NULL || point == NULL || out_position == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_block_entity(block, entity_id);
+    if (entity < 0) {
+        memcpy(out_position, point, 3u * sizeof(float));
+        return NMO_OK;
+    }
+    const eng_vector_t source = {point[0], point[1], point[2]};
+    eng_vector_t position;
+    eng_entity_transform(block->engine, entity, &position, &source, -1);
+    out_position[0] = position.x;
+    out_position[1] = position.y;
+    out_position[2] = position.z;
+    return NMO_OK;
+}
+
 nmo_status_t nmo_engine_block_set_entity_position(nmo_engine_block_t *block,
                                                   nmo_object_id_t entity_id,
+                                                  nmo_object_id_t reference_id,
                                                   const float position[3],
                                                   bool keep_children)
 {
     if (block == NULL || position == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    int32_t entity = eng_entity_index(block->engine, entity_id);
+    int32_t entity = eng_block_entity(block, entity_id);
     if (entity < 0) {
         return NMO_ERR_NOT_FOUND;
     }
     const eng_vector_t value = {position[0], position[1], position[2]};
-    eng_entity_set_position(block->engine, entity, &value, -1, keep_children);
+    eng_entity_set_position(block->engine, entity, &value,
+                            eng_block_reference(block, reference_id), keep_children);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_translate_entity(nmo_engine_block_t *block,
+                                               nmo_object_id_t entity_id,
+                                               nmo_object_id_t reference_id,
+                                               const float vector[3],
+                                               bool keep_children)
+{
+    if (block == NULL || vector == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_block_entity(block, entity_id);
+    if (entity < 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    const eng_vector_t value = {vector[0], vector[1], vector[2]};
+    eng_entity_translate(block->engine, entity, &value,
+                         eng_block_reference(block, reference_id), keep_children);
     return NMO_OK;
 }
 
