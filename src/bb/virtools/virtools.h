@@ -11,6 +11,7 @@
 #include "cameras/cameras.h"
 #include "interface.h"
 #include "lights/lights.h"
+#include "sounds/sounds.h"
 #include "world_environments/world_environments.h"
 #include "bb/nmo_bb_virtools.h"
 
@@ -36,7 +37,6 @@ nmo_status_t eng_register_enhanced_character_curve(nmo_engine_t *engine);
 nmo_status_t eng_register_animation_sync(nmo_engine_t *engine);
 nmo_status_t eng_register_unlimited_controller(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_controllers(nmo_engine_t *engine);
-nmo_status_t eng_register_sounds(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_sound_spectrum(nmo_engine_t *engine);
 nmo_status_t eng_register_midi(nmo_engine_t *engine);
 nmo_status_t eng_register_materials(nmo_engine_t *engine);

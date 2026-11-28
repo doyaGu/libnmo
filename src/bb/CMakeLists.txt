@@ -47,7 +47,10 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/materials.c
     virtools/mesh_modifiers.c
     virtools/narratives.c
-    virtools/sounds.c
+    virtools/sounds/sounds.c
+    virtools/sounds/playback.c
+    virtools/sounds/placement.c
+    virtools/sounds/manager.c
     virtools/sound_spectrum.c
     virtools/midi.c
     virtools/visuals.c
