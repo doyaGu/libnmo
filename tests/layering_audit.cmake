@@ -143,6 +143,7 @@ endif()
 # seams closed while the remaining packs are converted incrementally.
 set(migrated_block_sources
     "src/bb/virtools/controllers.c"
+    "src/bb/virtools/curve_follow.c"
     "src/bb/virtools/effects.c"
     "src/bb/virtools/logics/interpolator.c"
     "src/bb/virtools/logics/loops.c"

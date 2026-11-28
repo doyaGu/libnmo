@@ -187,9 +187,14 @@ TEST(engine_curve_follow, path_transforms_and_hierarchy_are_resampled_without_ch
         for (int j = 0; j < 3; j++) path.m[2][j] *= 2;
         path.m[3][0] = 100; path.m[3][1] = 50; path.m[3][2] = 10;
         eng_entity_set_world_matrix(g.f.engine,eng_entity_index(g.f.engine,g.path),&path,false);
+        float sampled[3];
+        ASSERT_TRUE(nmo_engine_curve_position(g.f.engine,g.path,.5f,sampled));
+        ASSERT_FLOAT_EQ(120,sampled[0],1e-5f); ASSERT_FLOAT_EQ(50,sampled[1],1e-5f); ASSERT_FLOAT_EQ(10,sampled[2],1e-5f);
         ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,25)); position(&g,g.f.owner_id,frames ? 100.0f : 110.0f,50,10);
         position(&g,g.child,hierarchy ? (frames ? 102.0f : 112.0f) : 5,hierarchy ? 53.0f : 7.0f,hierarchy ? 14.0f : 9.0f);
         path.m[3][0] = 200; eng_entity_set_world_matrix(g.f.engine,eng_entity_index(g.f.engine,g.path),&path,false);
+        ASSERT_TRUE(nmo_engine_curve_position(g.f.engine,g.path,.5f,sampled));
+        ASSERT_FLOAT_EQ(220,sampled[0],1e-5f); ASSERT_FLOAT_EQ(50,sampled[1],1e-5f); ASSERT_FLOAT_EQ(10,sampled[2],1e-5f);
         ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,25)); position(&g,g.f.owner_id,220,50,10);
         position(&g,g.child,hierarchy ? 222.0f : 5.0f,hierarchy ? 53.0f : 7.0f,hierarchy ? 14.0f : 9.0f);
         float matrix[16]; ASSERT_TRUE(nmo_engine_entity_world_matrix(g.f.engine,g.f.owner_id,matrix));
