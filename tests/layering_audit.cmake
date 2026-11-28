@@ -169,7 +169,7 @@ foreach(suite IN ITEMS cameras characters collisions grids lights materials mesh
         "${SOURCE_DIR}/src/bb/virtools/${suite}/*.h")
     list(APPEND migrated_block_sources ${suite_sources})
 endforeach()
-foreach(suite IN ITEMS gravity particles)
+foreach(suite IN ITEMS database gravity particles)
     file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
         "${SOURCE_DIR}/src/bb/terratools/${suite}/*.c"
         "${SOURCE_DIR}/src/bb/terratools/${suite}/*.h")
