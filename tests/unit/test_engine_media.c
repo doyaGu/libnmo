@@ -726,7 +726,8 @@ TEST(engine_media, get_sound_spectrum_finds_the_tone_band)
     engine_fixture_t f;
     fixture_begin_document(&f);
     nmo_object_id_t sound = create_sound(&f, 1000);
-    ASSERT_TRUE(sound != 0);
+    nmo_object_id_t empty_sound = create_sound(&f, 1000);
+    ASSERT_TRUE(sound != 0 && empty_sound != 0);
     nmo_wavesound_state_t *state = (nmo_wavesound_state_t *)fixture_state(&f, sound);
     ASSERT_NOT_NULL(state);
     state->base.file_name = (char *)"tone.wav";
@@ -746,6 +747,21 @@ TEST(engine_media, get_sound_spectrum_finds_the_tone_band)
     fixture_link(&f, BLOCK_OUT(&f, tone_block, 0), BLOCK_IN(&f, other_block, 0), 0);
     fixture_commit(&f, NULL);
     nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+    nmo_engine_sound_pcm_view_t pcm = {0};
+    ASSERT_TRUE(nmo_engine_sound_pcm(f.engine, sound, &pcm));
+    ASSERT_NOT_NULL(pcm.data);
+    ASSERT_EQ(8000u, pcm.size);
+    ASSERT_EQ(8000u, pcm.sample_rate);
+    ASSERT_EQ(8000u, pcm.bytes_per_second);
+    ASSERT_EQ(1u, pcm.channels);
+    ASSERT_EQ(8u, pcm.bits_per_sample);
+    ASSERT_EQ(1u, pcm.block_align);
+    ASSERT_FLOAT_EQ(0.0f, pcm.position_ms, 0.0f);
+    pcm = (nmo_engine_sound_pcm_view_t){.data = (const uint8_t *)1, .size = 1u};
+    ASSERT_TRUE(nmo_engine_sound_pcm(f.engine, empty_sound, &pcm));
+    ASSERT_NULL(pcm.data);
+    ASSERT_EQ(0u, pcm.size);
+    ASSERT_FALSE(nmo_engine_sound_pcm(f.engine, f.owner_id, &pcm));
     /* The Band Count setting's 128 */
     const int32_t band_count = 128;
     for (int i = 0; i < 2; i++) {
