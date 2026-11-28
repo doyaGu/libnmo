@@ -24,15 +24,15 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/cameras/cameras.c
     virtools/cameras/orbit.c
     virtools/cameras/settings.c
-    virtools/characters.c
-    virtools/share_animation.c
-    virtools/character_controller.c
-    virtools/ik_position.c
-    virtools/character_goto.c
-    virtools/character_curve.c
-    virtools/enhanced_character_curve.c
-    virtools/animation_sync.c
-    virtools/unlimited_controller.c
+    virtools/characters/characters.c
+    virtools/characters/share_animation.c
+    virtools/characters/character_controller.c
+    virtools/characters/ik_position.c
+    virtools/characters/character_goto.c
+    virtools/characters/character_curve.c
+    virtools/characters/enhanced_character_curve.c
+    virtools/characters/animation_sync.c
+    virtools/characters/unlimited_controller.c
     virtools/collisions.c
     virtools/controllers.c
     virtools/effects.c
