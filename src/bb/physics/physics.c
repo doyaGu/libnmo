@@ -1681,7 +1681,7 @@ static int cb_physicalize(blk_t *b, uint32_t message)
         }
         uint64_t count = counts[0] + 2ull * counts[1] + counts[2];
         if (count > INT32_MAX - PHYSICALIZE_SHAPE_PIN ||
-            !eng_block_replace_input_tail(b, PHYSICALIZE_SHAPE_PIN, (uint32_t)count,
+            !nmo_engine_block_replace_input_tail(b, PHYSICALIZE_SHAPE_PIN, (uint32_t)count,
                                           physicalize_shape_pin, counts)) {
             return NMO_ENGINE_BR_GENERICERROR;
         }
@@ -1958,7 +1958,7 @@ static int cb_physics_continuous_contact(blk_t *b, uint32_t message)
     if (edited) {
         int32_t groups = get_local_int(b, 0, 0);
         uint32_t count = groups > 0 ? (uint32_t)groups * 2u : 0u;
-        if (groups > INT32_MAX / 2 || !eng_block_replace_outputs(b, count, contact_output_name)) {
+        if (groups > INT32_MAX / 2 || !nmo_engine_block_replace_outputs(b, count, contact_output_name)) {
             return NMO_ENGINE_BR_GENERICERROR;
         }
         clear_physics_calls(physics_of(b->engine), nmo_engine_block_id(b));
@@ -2310,7 +2310,7 @@ static int cb_physics_impulse(blk_t *b, uint32_t message)
         {"Position", "Referential", "Direction", "Direction Ref"},
         {"Position 1", "Referential 1", "Position 2", "Referential 2"},
     };
-    return eng_block_rename_input_sources(b, 4, names[two_points])
+    return nmo_engine_block_rename_input_sources(b, 4, names[two_points])
         ? NMO_ENGINE_BR_OK : NMO_ENGINE_BR_GENERICERROR;
 }
 

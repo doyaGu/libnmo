@@ -198,6 +198,9 @@ NMO_API bool nmo_engine_block_append_output(nmo_engine_block_t *block, const cha
 NMO_API void nmo_engine_block_remove_output(nmo_engine_block_t *block, uint32_t pos);
 /** Detach an input from the block while leaving the IO object alive. */
 NMO_API void nmo_engine_block_detach_input(nmo_engine_block_t *block, uint32_t pos);
+/** Stage a new set of outputs before removing the old outputs and their links. */
+NMO_API bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
+    void (*name_at)(uint32_t position, char *name, size_t size));
 
 /* ---- Parameters ---- */
 
@@ -268,6 +271,12 @@ NMO_API void nmo_engine_block_remove_io_pair(nmo_engine_block_t *block, uint32_t
 /** If the input exists, adapt the output's type and name when its type differs.
  * Append a matching output when the slot is absent. */
 NMO_API bool nmo_engine_block_match_output_parameter(nmo_engine_block_t *block, int output, int input);
+/** Keep the leading inputs and stage a new unbound parameter tail before removing the old tail. */
+NMO_API bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, uint32_t count,
+    nmo_guid_t (*describe)(uint32_t position, char *name, size_t size, const void *data), const void *data);
+/** Rename leading inputs and their real sources together. Intermediate shared inputs keep their names. */
+NMO_API bool nmo_engine_block_rename_input_sources(nmo_engine_block_t *block, uint32_t count,
+    const char *const *names);
 /** Bytes output parameter `pos` holds now (CKParameter::GetDataSize); 0 when there is none. */
 NMO_API size_t nmo_engine_block_output_parameter_size(const nmo_engine_block_t *block, int pos);
 
@@ -286,6 +295,9 @@ NMO_API const void *nmo_engine_block_input_data(nmo_engine_block_t *block,
                                                 size_t *out_size);
 /** Resolve an input's real source without running its operation. */
 NMO_API nmo_object_id_t nmo_engine_block_input_source(nmo_engine_block_t *block, int pos);
+/** Write to an input's real source and publish its value without evaluating the source first. */
+NMO_API nmo_status_t nmo_engine_block_set_input_source_value(nmo_engine_block_t *block, int pos,
+    const void *value, size_t size);
 /** Evaluate an input and return the ID of its real source, or 0 if unconnected. */
 NMO_API nmo_object_id_t nmo_engine_block_read_input_source(nmo_engine_block_t *block, int pos);
 /**

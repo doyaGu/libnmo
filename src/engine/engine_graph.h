@@ -88,15 +88,10 @@ nmo_status_t eng_register_builtin_block(nmo_engine_t *engine,
                                         const nmo_engine_block_desc_t *desc);
 uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count);
 bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *name);
-bool eng_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
-                               void (*name_at)(uint32_t, char *, size_t));
 void eng_block_remove_io(nmo_engine_block_t *block, bool output, uint32_t pos, bool destroy);
 void eng_retire_graph_object(nmo_engine_t *engine, nmo_object_id_t id, uint32_t class_id);
 bool eng_block_append_parameter(nmo_engine_block_t *block, eng_param_kind_t kind,
                                 nmo_guid_t type, const char *name);
-bool eng_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, uint32_t count,
-                                 nmo_guid_t (*describe)(uint32_t, char *, size_t, const void *),
-                                 const void *data);
 bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos,
                                 nmo_guid_t type, const char *name);
 void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind, uint32_t pos);
@@ -104,8 +99,6 @@ bool eng_block_retype_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
                                 nmo_guid_t type, const char *name);
 bool eng_block_retype_input_chain(nmo_engine_block_t *block, uint32_t pos,
                                  nmo_guid_t type, const char *name);
-bool eng_block_rename_input_sources(nmo_engine_block_t *block, uint32_t count,
-                                    const char *const *names);
 
 typedef struct eng_node {
     nmo_object_id_t id;

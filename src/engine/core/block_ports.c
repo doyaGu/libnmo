@@ -64,9 +64,10 @@ static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
     }
 }
 
-bool eng_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
+bool nmo_engine_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
                                void (*name_at)(uint32_t, char *, size_t))
 {
+    if (block == NULL || (count != 0 && name_at == NULL)) return false;
     nmo_engine_t *engine = block->engine;
     eng_node_t *node = &engine->nodes.data[block->node];
     size_t base = engine->ios.count;
@@ -343,10 +344,11 @@ bool nmo_engine_block_replace_parameter_direction(nmo_engine_block_t *block, boo
     return true;
 }
 
-bool eng_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, uint32_t count,
+bool nmo_engine_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, uint32_t count,
                                  nmo_guid_t (*describe)(uint32_t, char *, size_t, const void *),
                                  const void *data)
 {
+    if (block == NULL || (count != 0 && describe == NULL)) return false;
     nmo_engine_t *engine = block->engine;
     eng_node_t *node = &engine->nodes.data[block->node];
     if (prefix > node->pin_count) prefix = node->pin_count;
@@ -421,9 +423,10 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
 /* Rename the input and the value holder at the end of its source chain.
  * Intermediate shared inputs keep their names. Stage the full edit so the
  * caller can retry if allocation fails. */
-bool eng_block_rename_input_sources(nmo_engine_block_t *block, uint32_t count,
+bool nmo_engine_block_rename_input_sources(nmo_engine_block_t *block, uint32_t count,
                                     const char *const *names)
 {
+    if (block == NULL || (count != 0 && names == NULL)) return false;
     nmo_engine_t *engine = block->engine;
     const eng_node_t *node = &engine->nodes.data[block->node];
     if (count == 0) return true;

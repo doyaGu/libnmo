@@ -547,6 +547,14 @@ nmo_object_id_t nmo_engine_block_input_source(nmo_engine_block_t *block, int pos
     return source != NULL ? source->id : 0;
 }
 
+nmo_status_t nmo_engine_block_set_input_source_value(nmo_engine_block_t *block, int pos,
+    const void *value, size_t size)
+{
+    if (block == NULL || (size != 0 && value == NULL)) return NMO_ERR_INVALID_ARGUMENT;
+    eng_param_t *source = eng_param_real_source(block->engine, eng_block_pin(block, pos));
+    return source != NULL ? eng_param_write(block->engine, source, value, size) : NMO_ERR_NOT_FOUND;
+}
+
 nmo_object_id_t nmo_engine_block_read_input_source(nmo_engine_block_t *block, int pos)
 {
     if (block == NULL) return 0;
