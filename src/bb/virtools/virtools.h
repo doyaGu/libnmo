@@ -1,7 +1,6 @@
 /**
  * @file virtools.h
- * @brief The Virtools pack's files, each registering the blocks of one DLL,
- *        or of one category of Logics.dll.
+ * @brief Registration for the Virtools block pack, by DLL or Logics category.
  */
 
 #ifndef NMO_BB_VIRTOOLS_INTERNAL_H
@@ -9,6 +8,7 @@
 
 #include "../bb_sdk.h"
 #include "3dtransfo.h"
+#include "cameras/cameras.h"
 #include "interface.h"
 #include "bb/nmo_bb_virtools.h"
 
@@ -24,7 +24,6 @@ nmo_status_t eng_register_logics_strings(nmo_engine_t *engine);
 nmo_status_t eng_register_logics_attribute(nmo_engine_t *engine);
 nmo_status_t eng_register_narratives(nmo_engine_t *engine);
 nmo_status_t bb_virtools_register_effects(nmo_engine_t *engine);
-nmo_status_t eng_register_cameras(nmo_engine_t *engine);
 nmo_status_t eng_register_characters(nmo_engine_t *engine);
 nmo_status_t eng_register_share_animation(nmo_engine_t *engine);
 nmo_status_t eng_register_ik_position(nmo_engine_t *engine);

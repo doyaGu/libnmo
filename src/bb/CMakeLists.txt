@@ -1,9 +1,7 @@
-# Block packs: the building block ports, each pack the blocks of a set of
-# DLLs with the managers they bring along, a file for each DLL (Logics.dll by
-# category). They use the public engine block API; sources still being moved
-# off engine representation details include bb_sdk.h. The engine does not
-# depend on the packs. An application registers the packs it wants through
-# nmo_bb_<pack>_register().
+# Block packs contain the building blocks and managers for a set of DLLs.
+# Sources are organized by DLL and by category within Logics.dll.
+# Migrated blocks use the public engine interfaces. Legacy sources still
+# include bb_sdk.h. Applications select packs through nmo_bb_<pack>_register().
 #
 #   nmo_bb_virtools    the stock building block DLLs (bb/nmo_bb_virtools.h)
 #   nmo_bb_physics     physics_RT and the physics manager (bb/nmo_bb_physics.h)
@@ -23,7 +21,9 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/mimic.c
     virtools/addons.c
     virtools/lightmap.c
-    virtools/cameras.c
+    virtools/cameras/cameras.c
+    virtools/cameras/orbit.c
+    virtools/cameras/settings.c
     virtools/characters.c
     virtools/share_animation.c
     virtools/character_controller.c
