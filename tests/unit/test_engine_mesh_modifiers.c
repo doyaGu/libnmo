@@ -502,6 +502,9 @@ TEST(engine_mesh_modifiers, skin_join_makes_the_owner_follow_the_joined_vertices
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
     nmo_object_id_t skin_mesh = grid_mesh(&f, "Skin", 2, 0.0f), bone_mesh = grid_mesh(&f, "Bone", 2, 0.0f);
     nmo_object_id_t skin = object_with(&f, "Skin", skin_mesh, 0.0f, 0.0f, 0.0f);
     nmo_object_id_t bone = object_with(&f, "Bone", bone_mesh, 0.0f, 0.0f, 0.0f);
@@ -517,6 +520,10 @@ TEST(engine_mesh_modifiers, skin_join_makes_the_owner_follow_the_joined_vertices
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *joining = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(joining);
+#endif
     const float moved[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 5, 0, 1};
     ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, bone, moved, false));
     nmo_engine_frame_t frame;
@@ -540,6 +547,22 @@ TEST(engine_mesh_modifiers, skin_join_makes_the_owner_follow_the_joined_vertices
     ASSERT_FLOAT_EQ(bone_high.x, high.x, 1e-5f);
     ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
     ASSERT_FALSE(f.engine->entities.data[skin_at].user_box);
+
+    int32_t join_at = eng_map_get(&f.engine->node_map, join);
+    ASSERT_TRUE(join_at >= 0);
+    eng_block_callback(f.engine, join_at, NMO_ENGINE_MSG_RESET);
+    const float moved_again[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 8, 0, 1};
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, bone, moved_again, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_FLOAT_EQ(5.0f, vertex_of(&f, skin_mesh, 0).y, 1e-6f);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, joining));
+    ASSERT_FLOAT_EQ(0.0f, vertex_of(&f, skin_mesh, 0).y, 1e-6f);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, bone, moved_again, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_FLOAT_EQ(8.0f, vertex_of(&f, skin_mesh, 0).y, 1e-6f);
+    nmo_region_image_destroy(joining);
+#endif
     fixture_end(&f);
 }
 
