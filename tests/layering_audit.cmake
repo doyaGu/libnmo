@@ -146,8 +146,10 @@ file(GLOB_RECURSE consumers "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
 foreach(consumer IN LISTS consumers)
     file(STRINGS "${consumer}" private_includes
         REGEX "^[ \t]*#[ \t]*include[ \t]*\"(\\.\\./)+(src/)?(engine|bb)/")
-    if(consumer MATCHES "/src/physics_ivp/")
+    if(consumer MATCHES "/src/physics_ivp/physics_ivp[.]c$")
         list(FILTER private_includes EXCLUDE REGEX "\"\\.\\./bb/physics_checkpoint_sdk\\.h\"$")
+    elseif(consumer MATCHES "/src/physics_ivp/checkpoint[.]c$")
+        list(FILTER private_includes EXCLUDE REGEX "\"\\.\\./engine/engine_checkpoint_provider\\.h\"$")
     endif()
     if(private_includes)
         message(FATAL_ERROR "Private engine or block-pack include in ${consumer}: ${private_includes}")

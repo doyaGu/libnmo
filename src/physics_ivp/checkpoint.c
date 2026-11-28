@@ -3,6 +3,7 @@
 #include "geometry_cache.h"
 
 #include "../core/region_patch.h"
+#include "../engine/engine_checkpoint_provider.h"
 #include "../platform/platform.h"
 #include <stdlib.h>
 #include <string.h>
@@ -373,7 +374,7 @@ static size_t workspace_bytes(const void *provider) {
                                    workspace->outgoing_capacity * sizeof(*workspace->outgoing));
 }
 
-const eng_checkpoint_provider_t nmo_ivp_checkpoint_ops = {
+const nmo_engine_checkpoint_provider_t nmo_ivp_checkpoint_ops = {
     .ready = provider_ready,
     .capture = capture_provider,
     .belongs = belongs_provider,

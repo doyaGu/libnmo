@@ -30,6 +30,9 @@
 
 #include "../../src/physics_ivp/physics_ivp.c"
 #include "../../src/physics_ivp/checkpoint.h"
+#ifdef NMO_HAS_CHECKPOINTS
+#include "../../src/engine/engine_checkpoint_provider.h"
+#endif
 
 /* The body records (the floor's, then the two balls'), handed out in `pool_order` */
 static ivp_body_t pool[3];

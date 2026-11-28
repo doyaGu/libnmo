@@ -194,7 +194,7 @@ static inline char *eng_storage_strdup(nmo_allocator_t *storage, const char *tex
 
 bool eng_engine_on_owner_thread(const nmo_engine_t *engine);
 #ifdef NMO_HAS_CHECKPOINTS
-bool eng_at_checkpoint_boundary(const nmo_engine_t *engine);
+bool nmo_engine_at_checkpoint_boundary(const nmo_engine_t *engine);
 #endif
 void eng_engine_finish_shutdown(nmo_engine_t *engine);
 

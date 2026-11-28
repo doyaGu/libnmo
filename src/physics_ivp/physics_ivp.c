@@ -23,8 +23,7 @@
 #include "checkpoint.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "geometry_cache.h"
-#endif
-#ifdef NMO_HAS_CHECKPOINTS
+#include "../bb/physics_checkpoint_sdk.h"
 #include "../platform/platform.h"
 #endif
 #include "../core/rotation.h"
@@ -1136,7 +1135,7 @@ nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **ou
         .publish_poses = publish_poses,
     };
 #ifdef NMO_HAS_CHECKPOINTS
-    nmo_status_t status = eng_physics_replace_checkpoint_provider(
+    nmo_status_t status = nmo_engine_replace_physics_checkpoint_provider(
         engine, &provider, &lifecycle, &extensions, p->region ? &nmo_ivp_checkpoint_ops : NULL);
 #else
     nmo_status_t status = nmo_engine_replace_physics_provider_ex(

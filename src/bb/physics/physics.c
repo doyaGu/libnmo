@@ -47,7 +47,7 @@ static const char *get_in_string(blk_t *b, int pos)
 
 /* CKIpionManager: its state is the manager's */
 #ifdef NMO_HAS_CHECKPOINTS
-static eng_checkpoint_binding_t physics_checkpoint_binding(const void *state);
+static nmo_engine_checkpoint_binding_t physics_checkpoint_binding(const void *state);
 #endif
 static void physics_manager_destroy(nmo_engine_t *engine, void *state);
 static void physics_manager_end(nmo_engine_t *engine, void *state);
@@ -239,7 +239,7 @@ static nmo_status_t replace_provider(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle,
     const nmo_engine_physics_provider_extensions_t *extensions,
-    const eng_checkpoint_provider_t *checkpoints)
+    const nmo_engine_checkpoint_provider_t *checkpoints)
 {
     if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine)) return NMO_ERR_INVALID_STATE;
@@ -297,7 +297,7 @@ static nmo_status_t replace_provider(
     physics->changing_provider = true;
     if (was_open) reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
     if (!engine->shutdown_requested) {
-        physics->provider = (eng_physics_provider_registration_t){
+        physics->provider = (nmo_engine_physics_provider_registration_t){
             .installed = provider != NULL,
             .callbacks = next,
             .extensions = next_extensions,
@@ -320,11 +320,11 @@ nmo_status_t nmo_engine_replace_physics_provider_ex(
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
-nmo_status_t eng_physics_replace_checkpoint_provider(
+nmo_status_t nmo_engine_replace_physics_checkpoint_provider(
     nmo_engine_t *engine, const nmo_engine_physics_provider_t *provider,
     const nmo_engine_physics_world_lifecycle_t *lifecycle,
     const nmo_engine_physics_provider_extensions_t *extensions,
-    const eng_checkpoint_provider_t *checkpoints) {
+    const nmo_engine_checkpoint_provider_t *checkpoints) {
     return replace_provider(engine, provider, lifecycle, extensions, checkpoints);
 }
 #endif
@@ -461,12 +461,12 @@ static bool physics_busy(const eng_physics_t *physics)
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
-static eng_checkpoint_binding_t physics_checkpoint_binding(const void *state)
+static nmo_engine_checkpoint_binding_t physics_checkpoint_binding(const void *state)
 {
     const eng_physics_t *physics = state;
-    const eng_physics_provider_registration_t *provider = &physics->provider;
+    const nmo_engine_physics_provider_registration_t *provider = &physics->provider;
     const bool quiescent = !physics->changing_provider && !physics->resetting && !physics_busy(physics);
-    return (eng_checkpoint_binding_t){
+    return (nmo_engine_checkpoint_binding_t){
         .ops = provider->checkpoints,
         .provider = provider->callbacks.user_data,
         .quiescent = quiescent,
@@ -2413,7 +2413,7 @@ static void physics_manager_end(nmo_engine_t *engine, void *state)
 {
     reset_world(engine, ENG_PHYSICS_WORLD_RESET_RETIRE);
     eng_physics_t *physics = state;
-    physics->provider = (eng_physics_provider_registration_t){0};
+    physics->provider = (nmo_engine_physics_provider_registration_t){0};
 }
 
 static void physics_manager_post_process(nmo_engine_t *engine, void *state)
@@ -2435,7 +2435,7 @@ static void physics_manager_play(nmo_engine_t *engine, void *state)
     if (physics->world_open || physics->resetting) return;
     physics->world_open = true;
     physics->provider_callbacks++;
-    const eng_physics_provider_registration_t *provider = &physics->provider;
+    const nmo_engine_physics_provider_registration_t *provider = &physics->provider;
     if (provider->lifecycle.open_world != NULL) {
         provider->lifecycle.open_world(provider->callbacks.user_data);
     } else if (physics->legacy_reset_on_play && provider->callbacks.reset != NULL) {

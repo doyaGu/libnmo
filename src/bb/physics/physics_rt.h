@@ -87,13 +87,13 @@ typedef enum eng_physics_world_reset {
     ENG_PHYSICS_WORLD_RESET_RETIRE
 } eng_physics_world_reset_t;
 
-typedef struct eng_physics_provider_registration {
+typedef struct nmo_engine_physics_provider_registration {
     bool installed;
     nmo_engine_physics_provider_t callbacks;
     nmo_engine_physics_provider_extensions_t extensions;
     nmo_engine_physics_world_lifecycle_t lifecycle;
-    const eng_checkpoint_provider_t *checkpoints;
-} eng_physics_provider_registration_t;
+    const nmo_engine_checkpoint_provider_t *checkpoints;
+} nmo_engine_physics_provider_registration_t;
 
 /* CKIpionManager */
 typedef struct eng_physics {
@@ -117,7 +117,7 @@ typedef struct eng_physics {
     ENG_VEC(eng_physics_contacts_t) contacts;
     ENG_VEC(eng_contact_record_t) records; /* PhysicsContactManager::m_Data */
     double time;                           /* the steps' total, for a provider without a clock */
-    eng_physics_provider_registration_t provider;
+    nmo_engine_physics_provider_registration_t provider;
     float gravity[3];
     float time_factor;   /* m_PhysicsTimeFactor: the step per ms of frame */
     float delta;         /* m_DeltaTime: the frame time, smoothed */

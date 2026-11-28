@@ -11,7 +11,6 @@
 #define NMO_ENGINE_MANAGER_H
 
 #include "engine_base.h"
-#include "engine_checkpoint_provider.h"
 
 /* Where in nmo_engine_render_frame() a render hook runs */
 typedef enum eng_render_stage {
@@ -56,6 +55,16 @@ typedef struct eng_manager_interface {
     nmo_guid_t guid;
 } eng_manager_interface_t;
 
+#ifdef NMO_HAS_CHECKPOINTS
+struct nmo_engine_checkpoint_provider;
+typedef struct nmo_engine_checkpoint_binding {
+    const struct nmo_engine_checkpoint_provider *ops;
+    void *provider;
+    bool quiescent;
+    bool ready;
+} nmo_engine_checkpoint_binding_t;
+#endif
+
 typedef struct eng_manager_desc {
     const char *name;
     nmo_guid_t guid; /* native CKBaseManager identity, if one is modeled */
@@ -94,7 +103,7 @@ typedef struct eng_manager_desc {
     const eng_manager_interface_t *service;
 #ifdef NMO_HAS_CHECKPOINTS
     /* Read the active checkpoint provider from this manager's registration. */
-    eng_checkpoint_binding_t (*checkpoint_binding)(const void *state);
+    nmo_engine_checkpoint_binding_t (*checkpoint_binding)(const void *state);
 #endif
 } eng_manager_desc_t;
 

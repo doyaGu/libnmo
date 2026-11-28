@@ -10,7 +10,7 @@
  * A full image has a NULL root. A relative image may borrow the supplied root through
  * image destruction. Images and their destructors can outlive the provider.
  */
-typedef struct eng_checkpoint_provider {
+typedef struct nmo_engine_checkpoint_provider {
     /** Check initialization after the manager requests an open world. */
     bool (*ready)(const void *provider);
     /** Create an owned image, or return NULL on capture failure. */
@@ -27,16 +27,9 @@ typedef struct eng_checkpoint_provider {
     bool (*restore)(void *provider, const void *image);
     /** Dispose an owned image on the owner thread. Accepts NULL after a partial capture. */
     void (*destroy)(void *image);
-} eng_checkpoint_provider_t;
-
-typedef struct eng_checkpoint_binding {
-    const eng_checkpoint_provider_t *ops;
-    void *provider;
-    bool quiescent;
-    bool ready;
-} eng_checkpoint_binding_t;
+} nmo_engine_checkpoint_provider_t;
 
 #else
-typedef struct eng_checkpoint_provider eng_checkpoint_provider_t;
+typedef struct nmo_engine_checkpoint_provider nmo_engine_checkpoint_provider_t;
 #endif
 #endif

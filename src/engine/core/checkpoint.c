@@ -10,7 +10,7 @@ struct nmo_engine_checkpoint {
     size_t refs;
     nmo_engine_checkpoint_t *root;
     uint32_t flags, type_version, operation_version;
-    const eng_checkpoint_provider_t *ops;
+    const nmo_engine_checkpoint_provider_t *ops;
     eng_wave_cache_t *waves;
     nmo_region_image_t *engine;
     void *physics;
@@ -34,17 +34,17 @@ static bool has_external_state(const nmo_engine_t *engine) {
     return false;
 }
 
-static eng_checkpoint_binding_t checkpoint_binding(const nmo_engine_t *engine) {
+static nmo_engine_checkpoint_binding_t checkpoint_binding(const nmo_engine_t *engine) {
     for (size_t i = 0; i < engine->managers.count; ++i) {
         const eng_manager_t *manager = &engine->managers.data[i];
         if (manager->active && manager->desc->checkpoint_binding)
             return manager->desc->checkpoint_binding(manager->state);
     }
-    return (eng_checkpoint_binding_t){0};
+    return (nmo_engine_checkpoint_binding_t){0};
 }
 
 static nmo_status_t checkpoint_status(const nmo_engine_t *engine, uint32_t flags,
-                                      bool capturing, eng_checkpoint_binding_t *binding) {
+                                      bool capturing, nmo_engine_checkpoint_binding_t *binding) {
     if (!engine || (flags & ~NMO_ENGINE_CHECKPOINT_HOST_MANAGED))
         return NMO_ERR_INVALID_ARGUMENT;
     if (!eng_engine_on_owner_thread(engine))
@@ -54,7 +54,7 @@ static nmo_status_t checkpoint_status(const nmo_engine_t *engine, uint32_t flags
     *binding = checkpoint_binding(engine);
     if (!binding->ops)
         return NMO_ERR_NOT_SUPPORTED;
-    if (!engine->started || !eng_at_checkpoint_boundary(engine) || !binding->quiescent ||
+    if (!engine->started || !nmo_engine_at_checkpoint_boundary(engine) || !binding->quiescent ||
         (capturing && !binding->ready))
         return NMO_ERR_INVALID_STATE;
     if (!(flags & NMO_ENGINE_CHECKPOINT_HOST_MANAGED) && has_external_state(engine))
@@ -63,7 +63,7 @@ static nmo_status_t checkpoint_status(const nmo_engine_t *engine, uint32_t flags
 }
 
 nmo_status_t nmo_engine_checkpoint_status(const nmo_engine_t *engine, uint32_t flags) {
-    eng_checkpoint_binding_t binding;
+    nmo_engine_checkpoint_binding_t binding;
     return checkpoint_status(engine, flags, true, &binding);
 }
 
@@ -72,7 +72,7 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     if (!out)
         return NMO_ERR_INVALID_ARGUMENT;
     *out = NULL;
-    eng_checkpoint_binding_t binding;
+    nmo_engine_checkpoint_binding_t binding;
     nmo_status_t status = checkpoint_status(engine, flags, true, &binding);
     if (status != NMO_OK)
         return status;
@@ -162,14 +162,14 @@ size_t nmo_engine_checkpoint_workspace_bytes(const nmo_engine_t *engine) {
     if (!engine || !engine->runtime_region)
         return 0;
     size_t bytes = nmo_memory_region_buffer_bytes(engine->runtime_region);
-    eng_checkpoint_binding_t binding = checkpoint_binding(engine);
+    nmo_engine_checkpoint_binding_t binding = checkpoint_binding(engine);
     if (binding.ops)
         bytes += binding.ops->workspace_bytes(binding.provider);
     return bytes;
 }
 
 bool nmo_engine_checkpoint_matches(nmo_engine_t *engine, const nmo_engine_checkpoint_t *image) {
-    eng_checkpoint_binding_t binding;
+    nmo_engine_checkpoint_binding_t binding;
     return image && checkpoint_status(engine, image->flags, false, &binding) == NMO_OK &&
            binding.ops == image->ops &&
            nmo_region_image_matches(engine->runtime_region, image->engine) &&
@@ -191,7 +191,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         *timings = (nmo_engine_checkpoint_timings_t){0};
     if (!image)
         return NMO_ERR_INVALID_ARGUMENT;
-    eng_checkpoint_binding_t binding;
+    nmo_engine_checkpoint_binding_t binding;
     /* A valid image can repair a world whose latest open attempt failed. */
     nmo_status_t status = checkpoint_status(engine, image->flags, false, &binding);
     if (status != NMO_OK)

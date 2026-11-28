@@ -394,7 +394,7 @@ static bool engine_in_use(const nmo_engine_t *engine)
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
-bool eng_at_checkpoint_boundary(const nmo_engine_t *engine)
+bool nmo_engine_at_checkpoint_boundary(const nmo_engine_t *engine)
 {
     return engine && eng_engine_on_owner_thread(engine) && engine->runtime_region &&
            !engine_in_use(engine) && !engine->saving && !engine->manager_changing &&
