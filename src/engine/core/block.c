@@ -296,6 +296,11 @@ nmo_object_id_t nmo_engine_block_id(const nmo_engine_block_t *block)
     return eng_block_node(block)->id;
 }
 
+nmo_guid_t nmo_engine_block_prototype(const nmo_engine_block_t *block)
+{
+    return block != NULL ? eng_block_node(block)->prototype : NMO_GUID_NULL;
+}
+
 nmo_object_id_t nmo_engine_block_owner(const nmo_engine_block_t *block)
 {
     return eng_block_node(block)->owner;

@@ -82,6 +82,12 @@ set(NMO_ENGINE_SOURCES
     core/portal.c
     core/portal_visibility.c
     core/place_fit.c
+    core/particles/manager.c
+    core/particles/emission.c
+    core/particles/evolution.c
+    core/particles/interactors.c
+    core/particles/deflectors.c
+    core/particles/render.c
     core/projection.c
     core/render.c
     core/render_overlay.c

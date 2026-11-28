@@ -122,6 +122,8 @@ NMO_API nmo_status_t nmo_engine_block_call_isolated(nmo_engine_block_t *block, c
 
 NMO_API nmo_engine_t *nmo_engine_block_engine(const nmo_engine_block_t *block);
 NMO_API nmo_object_id_t nmo_engine_block_id(const nmo_engine_block_t *block);
+/** The prototype GUID of this block instance. */
+NMO_API nmo_guid_t nmo_engine_block_prototype(const nmo_engine_block_t *block);
 /** The object whose script holds the block. */
 NMO_API nmo_object_id_t nmo_engine_block_owner(const nmo_engine_block_t *block);
 /** The building block version the file records (CKBehavior::GetVersion). */
