@@ -18,8 +18,6 @@
 struct nmo_material_state;
 struct nmo_sprite3d_state;
 struct nmo_mesh_state;
-struct eng_matrix;
-struct eng_vector;
 
 /* A mesh made at run time (TT Sky's), with what CKMesh would hold */
 typedef struct eng_mesh {
@@ -303,7 +301,7 @@ const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, in
    (CK_RENDER_DEFAULTSETTINGS, Gouraud shading, textures, no wireframe) */
 eng_render_t *eng_render_settings(nmo_engine_t *engine);
 /* The attached camera's world matrix, or the render context's default eye. */
-void eng_render_viewpoint(nmo_engine_t *engine, struct eng_matrix *out);
+void eng_render_viewpoint(nmo_engine_t *engine, nmo_matrix_t *out);
 eng_render_size_t eng_render_player_size(const nmo_engine_t *engine);
 
 /* CKRenderContext::GetViewRect: the viewport now (left, top, width, height) */
@@ -317,20 +315,20 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
 void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
                             const float dest[4]);
 /* CKRenderContext::Transform of a world point into render context pixels. */
-void eng_render_project(nmo_engine_t *engine, const struct eng_vector *world, struct eng_vector *screen);
+void eng_render_project(nmo_engine_t *engine, const nmo_vector_t *world, nmo_vector_t *screen);
 /* The selected camera's inverse-world times projection, and its near-plane origin. */
 bool eng_camera_view_projection(nmo_engine_t *engine, nmo_object_id_t camera,
-    struct eng_matrix *out, struct eng_vector *near_origin);
+    nmo_matrix_t *out, nmo_vector_t *near_origin);
 /* CKRasterizerContext::ComputeBoxVisibility through VxTransformBox2D: 0 when all of the box is
    out of one plane (or it is not a box), 2 when no corner is out of any, else 1; when not 0, its
    normalized screen bounds in `out` (may be NULL). */
-int eng_box_visibility(const struct eng_matrix *matrix, const struct eng_vector *min,
-    const struct eng_vector *max, nmo_rect_t *out);
+int eng_box_visibility(const nmo_matrix_t *matrix, const nmo_vector_t *min,
+    const nmo_vector_t *max, nmo_rect_t *out);
 /* The same for up to eight points (a box's corners, a sprite's quad) */
-int eng_points_visibility(const struct eng_matrix *matrix, const double (*points)[3], int count, nmo_rect_t *out);
+int eng_points_visibility(const nmo_matrix_t *matrix, const double (*points)[3], int count, nmo_rect_t *out);
 /* VxTransformBox2D: normalized screen bounds, including native near-plane expansion. */
-bool eng_project_box(const struct eng_matrix *matrix, const struct eng_vector *min,
-    const struct eng_vector *max, nmo_rect_t *out);
+bool eng_project_box(const nmo_matrix_t *matrix, const nmo_vector_t *min,
+    const nmo_vector_t *max, nmo_rect_t *out);
 /* The engine ID an object's reference names, in the object's document */
 nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,
                                const nmo_ref_t *ref);
@@ -539,7 +537,7 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
 void eng_floor_shadow_remove(nmo_engine_t *engine, eng_floor_shadow_t *shadow);
 /* Quads in world space (four corners, UVs each, a color each) as one transparent triangle
    draw of `object`: `texture`, blended source_blend/dest_blend, without the depth test or write */
-void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const struct eng_vector *corners,
+void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const nmo_vector_t *corners,
                            const float (*uvs)[2], const uint32_t *colors, int32_t quads,
                            nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend);
 /* Add a draw to the frame being made; NULL out of memory */
@@ -561,7 +559,7 @@ nmo_object_id_t eng_entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity,
 bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
 bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
 /* CKMesh::GetBaryCenter and GetRadius, in the mesh's space; false for no mesh */
-bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, struct eng_vector *center, float *radius);
+bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t *center, float *radius);
 /* Whether the scene traversal renders the 3D entity: in the scene, shown, and no parent hiding
    its children (its render callbacks run) */
 bool eng_render_entity_drawn(nmo_engine_t *engine, nmo_object_id_t id);

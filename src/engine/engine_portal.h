@@ -4,8 +4,6 @@
 #include "engine_base.h"
 #include "core/nmo_math.h"
 
-struct eng_matrix;
-
 typedef struct eng_portal_link {
     nmo_object_id_t place, portal; /* engine IDs; portal 0 means unrestricted visibility */
 } eng_portal_link_t;
@@ -33,7 +31,7 @@ void eng_copy_place_portals(nmo_engine_t *engine, nmo_object_id_t source, nmo_ob
     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count, bool include);
 void eng_portals_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_free_portals(nmo_engine_t *engine);
-bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_id_t second, struct eng_matrix *out);
+bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_id_t second, nmo_matrix_t *out);
 nmo_rect_t eng_place_viewport_clip(const nmo_engine_t *engine, nmo_object_id_t place);
 void eng_place_set_viewport_clip(nmo_engine_t *engine, nmo_object_id_t place, nmo_rect_t rect);
 

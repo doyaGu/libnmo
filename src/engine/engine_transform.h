@@ -13,9 +13,7 @@
 typedef struct eng_range eng_range_t;
 
 /* A VxMatrix: rows 0 to 2 the X, Y and Z axes, row 3 the position. */
-typedef struct eng_matrix {
-    float m[4][4];
-} eng_matrix_t;
+typedef nmo_matrix_t eng_matrix_t;
 
 /* A scoped observer of direct host writes to entity world matrices. */
 typedef struct eng_host_world_write_observer {
@@ -23,9 +21,7 @@ typedef struct eng_host_world_write_observer {
     void *user;
 } eng_host_world_write_observer_t;
 
-typedef struct eng_vector {
-    float x, y, z;
-} eng_vector_t;
+typedef nmo_vector_t eng_vector_t;
 
 /*
  * A CK3dEntity's matrices and place in the hierarchy: its parent and its

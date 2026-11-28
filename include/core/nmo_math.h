@@ -100,6 +100,27 @@ typedef struct nmo_rect {
     float left, top, right, bottom;
 } nmo_rect_t;
 
+/** Set an identity matrix. */
+NMO_API void nmo_matrix_identity(nmo_matrix_t *matrix);
+/** Invert an affine matrix. A singular matrix leaves the result unchanged. */
+NMO_API void nmo_matrix_inverse_affine(nmo_matrix_t *result, const nmo_matrix_t *matrix);
+/** Transform a point or a direction. A direction does not include translation. */
+NMO_API void nmo_vector_transform_point(nmo_vector_t *result, const nmo_matrix_t *matrix,
+                                        const nmo_vector_t *point);
+NMO_API void nmo_vector_transform_direction(nmo_vector_t *result, const nmo_matrix_t *matrix,
+                                            const nmo_vector_t *direction);
+NMO_API float nmo_vector_magnitude(const nmo_vector_t *vector);
+/** Normalize in place. A zero vector is left unchanged. */
+NMO_API void nmo_vector_normalize(nmo_vector_t *vector);
+/** Normalize in place, dividing by the length even when it is zero. */
+NMO_API void nmo_vector_normalize_unchecked(nmo_vector_t *vector);
+NMO_API nmo_vector_t nmo_vector_cross(const nmo_vector_t *a, const nmo_vector_t *b);
+/** Build a rotation matrix from an axis and an angle in radians. */
+NMO_API void nmo_matrix_from_rotation(nmo_matrix_t *result, const nmo_vector_t *axis, float angle);
+/** Convert between VxMath Euler angles in radians and a rotation matrix. */
+NMO_API void nmo_matrix_from_euler(nmo_matrix_t *result, float ax, float ay, float az);
+NMO_API void nmo_matrix_to_euler(const nmo_matrix_t *matrix, float *ax, float *ay, float *az);
+
 /** Convert a quaternion to a VxMath row-major rotation matrix. */
 NMO_API void nmo_matrix_from_quaternion(nmo_matrix_t *matrix,
                                         const nmo_quaternion_t *quaternion);
