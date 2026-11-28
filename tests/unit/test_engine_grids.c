@@ -5,8 +5,10 @@
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/nmo_ref.h"
 #include "object/nmo_object_edit.h"
+#include "type/nmo_operations.h"
 #include "type/nmo_type_guids.h"
 #include "../../src/engine/engine_internal.h"
 
@@ -257,6 +259,64 @@ TEST(engine_grids, layer_slider_keeps_the_entity_off_walls)
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, free_move)); /* touching is no contact */
     ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, slider));
+    fixture_end(&f);
+}
+
+typedef struct slider_layer_reads {
+    nmo_engine_t *engine;
+    nmo_object_id_t operation, mover;
+    float x[2];
+    size_t count;
+} slider_layer_reads_t;
+
+static void trace_slider_layer(const nmo_engine_event_t *event, void *user)
+{
+    slider_layer_reads_t *reads = user;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION && event->object_id == reads->operation) {
+        float world[16];
+        if (reads->count < 2 && nmo_engine_entity_world_matrix(reads->engine, reads->mover, world)) {
+            reads->x[reads->count] = world[12];
+        }
+        reads->count++;
+    }
+}
+
+TEST(engine_grids, layer_slider_reads_the_layer_again_after_correcting_position)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t walls = grid_at(&f, "Walls", 3, 3, 0, 0.0f, 0.0f);
+    nmo_object_id_t empty = grid_at(&f, "Empty", 3, 3, 0, 0.0f, 0.0f);
+    const int32_t blocked[9] = {0, 0, 1, 0, 0, 1, 0, 0, 1};
+    const int32_t clear[9] = {0};
+    nmo_object_id_t mover = entity_at(&f, NMO_CID_3DENTITY, "Mover", 1.8f, 1.0f, 1.4f);
+    ASSERT_TRUE(walls && empty && mover && layer_of(&f, walls, "Wall", blocked, 9) &&
+                layer_of(&f, empty, "Wall", clear, 9));
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t slider = started(&f, GUID_LAYER_SLIDER, "Slider");
+    ASSERT_TRUE(slider != 0);
+    fixture_input_int(&f, fixture_target(&f, slider), (int32_t)mover);
+    const float influence = 0.5f;
+    fixture_input_value(&f, BLOCK_PIN(&f, slider, 0), &influence, sizeof(influence));
+    nmo_object_id_t one = 0, operation = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+        CKPGUID_INT, "One", &one));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, one, "1"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(f.tx, f.script_id, NMO_OP_GUID_ADD, one, one, 0, &operation));
+    const nmo_parameteroperation_state_t *sum = fixture_state(&f, operation);
+    ASSERT_NOT_NULL(sum);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(f.tx, nmo_parameteroperation_out_id(sum),
+        BLOCK_PIN(&f, slider, 1)));
+    fixture_commit(&f, NULL);
+
+    slider_layer_reads_t reads = {.engine = f.engine, .operation = operation, .mover = mover};
+    nmo_engine_set_trace(f.engine, trace_slider_layer, &reads);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, reads.count);
+    ASSERT_FLOAT_EQ(1.8f, reads.x[0], 1e-6f);
+    ASSERT_FLOAT_EQ(1.5f, reads.x[1], 1e-5f);
     fixture_end(&f);
 }
 
@@ -706,6 +766,20 @@ static void on_sent(const nmo_engine_event_t *event, void *user_data)
     }
 }
 
+static void set_path_obstacle(nmo_engine_t *engine, nmo_object_id_t object, int32_t type)
+{
+    ASSERT_TRUE(nmo_engine_object_set_attribute(engine, object, type));
+    eng_attribute_t *attribute = eng_attribute_find(engine, object, type);
+    ASSERT_NOT_NULL(attribute);
+    attribute->fields = eng_storage_calloc(engine->region_storage, 3, sizeof(*attribute->fields));
+    ASSERT_NOT_NULL(attribute->fields);
+    attribute->field_count = 3;
+    attribute->fields[0] = 1;
+    const float radius = 0.25f;
+    memcpy(&attribute->fields[1], &radius, sizeof(radius));
+    memcpy(&attribute->fields[2], &radius, sizeof(radius));
+}
+
 static void exercise_grid_follower(bool rewind)
 {
     engine_fixture_t f;
@@ -716,6 +790,7 @@ static void exercise_grid_follower(bool rewind)
     nmo_object_id_t grid = grid_at(&f, "Grid", 5, 5, 0, 0.0f, 0.0f);
     const int32_t open[25] = {0};
     nmo_object_id_t walker = entity_at(&f, NMO_CID_CHARACTER, "Walker", 0.5f, 1.0f, 0.5f);
+    nmo_object_id_t obstacle = rewind ? entity_at(&f, NMO_CID_3DENTITY, "Obstacle", 0.5f, 1.0f, 4.5f) : 0;
     ASSERT_TRUE(grid && walker && layer_of(&f, grid, "Floor", open, 25));
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
@@ -738,7 +813,27 @@ static void exercise_grid_follower(bool rewind)
     fixture_input_value(&f, BLOCK_PIN(&f, follow, 6), &blocked_time, sizeof(blocked_time));
     fixture_input_value(&f, BLOCK_PIN(&f, follow, 7), &blocked_distance, sizeof(blocked_distance));
     fixture_link(&f, BLOCK_OUT(&f, follow, 0), BLOCK_IN(&f, done, 0), 0);
+    nmo_object_id_t collision = 0, avoidance = 0;
+    uint32_t obstacle_type = 0;
+    if (rewind) {
+        ASSERT_TRUE(obstacle != 0);
+        collision = fixture_block(&f, GUID_NOP, "Collision");
+        avoidance = fixture_block(&f, GUID_NOP, "Avoidance");
+        ASSERT_TRUE(collision && avoidance);
+        fixture_link(&f, BLOCK_OUT(&f, follow, 2), BLOCK_IN(&f, collision, 0), 0);
+        fixture_link(&f, BLOCK_OUT(&f, follow, 3), BLOCK_IN(&f, avoidance, 0), 0);
+        const nmo_manager_entry_create_options_t options = {
+            .enabled = true, .attribute_type_guid = CKPGUID_INT, .category = "Grid Path",
+            .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY, .has_flags = true,
+        };
+        ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
+            nmo_script_edit_workspace_edit(f.tx), "Path Finding Obstacle", &options, &obstacle_type));
+    }
     fixture_commit(&f, NULL);
+    if (rewind) {
+        set_path_obstacle(f.engine, walker, (int32_t)obstacle_type);
+        set_path_obstacle(f.engine, obstacle, (int32_t)obstacle_type);
+    }
 
     sent_log_t log = {walker, {0}};
     nmo_engine_set_trace(f.engine, on_sent, &log);
@@ -771,6 +866,15 @@ static void exercise_grid_follower(bool rewind)
         ASSERT_TRUE(up >= 0 && up < 8 && left >= 0 && left < 8 && right >= 0 && right < 8);
         ASSERT_EQ(1, log.counts[up]);
         ASSERT_EQ(0, log.counts[left] + log.counts[right]);
+        if (rewind) {
+            const float nearby[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.25f, 1, 0.5f, 1};
+            ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, obstacle, nearby, false));
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+            ASSERT_EQ(obstacle, (nmo_object_id_t)output_int(&f, follow, 0));
+            ASSERT_EQ(obstacle, (nmo_object_id_t)output_int(&f, follow, 1));
+            ASSERT_EQ(1u, runs(&f, collision));
+            ASSERT_EQ(1u, runs(&f, avoidance));
+        }
         int32_t index = eng_entity_index(f.engine, walker);
         eng_entity_set_position(f.engine, index, &(eng_vector_t){3.5f, 1.0f, 0.5f}, -1, false);
         ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* at the goal */
@@ -849,6 +953,7 @@ REGISTER_TEST(engine_grids, checkpoints_resume_grid_search_and_follower_across_h
 REGISTER_TEST(engine_grids, squares_come_from_the_preferred_grid);
 REGISTER_TEST(engine_grids, priority_and_positions_of_a_value);
 REGISTER_TEST(engine_grids, layer_slider_keeps_the_entity_off_walls);
+REGISTER_TEST(engine_grids, layer_slider_reads_the_layer_again_after_correcting_position);
 REGISTER_TEST(engine_grids, switch_on_layer_and_entity_fill);
 REGISTER_TEST(engine_grids, path_solver_goes_round_the_wall);
 REGISTER_TEST(engine_grids, follower_steers_along_the_path_to_its_end);
