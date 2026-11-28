@@ -49,6 +49,7 @@ set(NMO_ENGINE_SOURCES
     core/param.c
     core/param_text.c
     core/portal.c
+    core/portal_visibility.c
     core/place_fit.c
     core/projection.c
     core/render.c

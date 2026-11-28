@@ -285,6 +285,15 @@ NMO_API nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_fr
  */
 NMO_API nmo_status_t nmo_engine_camera_view(nmo_engine_t *engine, float out_view[16]);
 
+/** Read the viewpoint used for projection, including a render pass's viewpoint. */
+NMO_API bool nmo_engine_render_viewpoint(nmo_engine_t *engine, nmo_matrix_t *out);
+/** Project world points into the current render context's pixels and depth. */
+NMO_API bool nmo_engine_render_project(nmo_engine_t *engine, const nmo_vector_t *world,
+                                      nmo_vector_t *screen, size_t count);
+/** Calculate a camera-facing world matrix for the given local normal and up axes. */
+NMO_API bool nmo_engine_entity_billboard_matrix(nmo_engine_t *engine, nmo_object_id_t entity,
+    const nmo_vector_t *normal, const nmo_vector_t *up, nmo_matrix_t *out);
+
 /** CKObject::IsVisible as the blocks left it. */
 NMO_API bool nmo_engine_object_is_visible(const nmo_engine_t *engine, nmo_object_id_t id);
 
@@ -353,6 +362,17 @@ NMO_API bool nmo_engine_mesh(const nmo_engine_t *engine, nmo_object_id_t mesh,
 /** The material of a mesh's material group; 0 for none. */
 NMO_API nmo_object_id_t nmo_engine_mesh_material(const nmo_engine_t *engine,
                                                  nmo_object_id_t mesh, int32_t group);
+/** Read an entity's current mesh ID. */
+NMO_API nmo_object_id_t nmo_engine_entity_mesh_id(const nmo_engine_t *engine,
+                                                  nmo_object_id_t entity);
+/** Read a material's live texture ID. */
+NMO_API nmo_object_id_t nmo_engine_material_texture(nmo_engine_t *engine,
+                                                     nmo_object_id_t material);
+/** Read a 3D sprite's current size and material, either output may be NULL. */
+NMO_API bool nmo_engine_sprite3d_get(nmo_engine_t *engine, nmo_object_id_t sprite,
+                                   nmo_vector2_t *out_size, nmo_object_id_t *out_material);
+NMO_API bool nmo_engine_sprite3d_set_size(nmo_engine_t *engine, nmo_object_id_t sprite,
+                                        nmo_vector2_t size);
 
 /* A material as it is now (CKMaterial's members); enums are VX* values. */
 typedef struct nmo_engine_material {
@@ -397,6 +417,9 @@ typedef struct nmo_engine_image {
  */
 NMO_API bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
                                       nmo_engine_image_t *out);
+/** Read the current texture dimensions, falling back to stored bitmap metadata. */
+NMO_API bool nmo_engine_texture_dimensions(nmo_engine_t *engine, nmo_object_id_t texture,
+                                          int32_t *out_width, int32_t *out_height);
 /** True when the texture is a cube map: its slots 0 to 5 are the faces +X, -X, +Y, -Y, +Z, -Z. */
 NMO_API bool nmo_engine_texture_cube_map(const nmo_engine_t *engine, nmo_object_id_t texture);
 /** A cube map's face `face` (0 to 5) as nmo_engine_texture_image() gives the current slot. */

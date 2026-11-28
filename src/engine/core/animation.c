@@ -11,8 +11,12 @@
 
 #include "../engine_internal.h"
 #include "../engine_animation.h"
+#include "engine/nmo_engine_animation.h"
 
 #include "object/builtin/nmo_animation_schemas.h"
+#include "object/builtin/nmo_character_schemas.h"
+#include "type/nmo_object_guids.h"
+#include "type/nmo_type_query.h"
 #include "object/nmo_class_ids.h"
 #include "core/nmo_arena.h"
 
@@ -1171,4 +1175,69 @@ bool eng_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, flo
         return eng_object_animation_set_step(engine, animation, step);
     }
     return eng_keyed_animation_set_step(engine, animation, step);
+}
+
+bool nmo_engine_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step)
+{
+    return engine != NULL && eng_animation_set_step(engine, animation, step);
+}
+
+bool nmo_engine_object_animation_set_step(nmo_engine_t *engine,
+                                          nmo_object_id_t animation, float step)
+{
+    return engine != NULL && eng_object_animation_set_step(engine, animation, step);
+}
+
+/* An object a reference of `owner`'s state names, as an engine ID */
+static nmo_object_id_t referenced(const nmo_engine_t *engine, nmo_object_id_t owner,
+                                  const nmo_ref_t *ref)
+{
+    const eng_module_t *module = eng_module_of(engine, owner, NULL);
+    nmo_object_id_t local = nmo_ref_runtime_id(ref);
+    return module != NULL && local != 0 ? eng_module_id(module, local) : 0;
+}
+
+/*
+ * Both global animation controls reset the characters of animated body parts
+ * (each once in a row), with their children. Only Play's On stops automatic
+ * processing; setting a step leaves it enabled.
+ */
+void nmo_engine_animation_reset_characters(nmo_engine_t *engine, nmo_object_id_t animation,
+                                             bool stop_automatic)
+{
+    nmo_object_t *object = engine != NULL && animation != 0 ? eng_find_object(engine, animation) : NULL;
+    const nmo_keyedanimation_state_t *keyed =
+        object != NULL ? (const nmo_keyedanimation_state_t *)
+                             nmo_type_query_object_get_ancestor_state_by_guid(
+                                 engine->types, object, CKPGUID_KEYEDANIMATION)
+                       : NULL;
+    nmo_object_id_t last = 0;
+    for (uint32_t i = 0; keyed != NULL && i < keyed->animation_count; i++) {
+        nmo_object_id_t part_animation = referenced(engine, animation, &keyed->animation_ids[i]);
+        nmo_object_t *part_object = part_animation != 0 ? eng_find_object(engine, part_animation)
+                                                        : NULL;
+        const nmo_objectanimation_state_t *state =
+            part_object != NULL ? (const nmo_objectanimation_state_t *)
+                                      nmo_type_query_object_get_ancestor_state_by_guid(
+                                          engine->types, part_object, CKPGUID_OBJECTANIMATION)
+                                : NULL;
+        nmo_object_id_t entity = state != NULL ? eng_object_animation_entity(engine,part_animation) : 0;
+        nmo_object_t *entity_object = entity != 0 ? eng_find_object(engine, entity) : NULL;
+        const nmo_bodypart_state_t *part =
+            entity_object != NULL ? (const nmo_bodypart_state_t *)
+                                        nmo_type_query_object_get_ancestor_state_by_guid(
+                                            engine->types, entity_object, CKPGUID_BODYPART)
+                                  : NULL;
+        nmo_object_id_t character =
+            part != NULL && part->has_character ? referenced(engine, entity, &part->character) : 0;
+        int32_t index = character != 0 ? eng_entity_index(engine, character) : -1;
+        if (index < 0 || character == last) {
+            continue;
+        }
+        last = character;
+        if (stop_automatic) eng_character_stop_automatic(engine,character);
+        eng_matrix_t identity;
+        eng_matrix_identity(&identity);
+        eng_entity_set_world_matrix(engine, index, &identity, false);
+    }
 }

@@ -516,6 +516,16 @@ const void *nmo_engine_block_input_data(nmo_engine_block_t *block, int pos, size
     return source != NULL ? source->data : NULL;
 }
 
+nmo_object_id_t nmo_engine_block_read_input_source(nmo_engine_block_t *block, int pos)
+{
+    if (block == NULL) return 0;
+    eng_param_t *source = eng_param_real_source(block->engine, eng_block_pin(block, pos));
+    if (source == NULL) return 0;
+    nmo_object_id_t id = source->id;
+    eng_param_update(block->engine, source);
+    return id;
+}
+
 nmo_status_t nmo_engine_block_get_output_value(const nmo_engine_block_t *block, int pos,
                                                void *buffer, size_t size)
 {
@@ -804,6 +814,71 @@ nmo_status_t nmo_engine_block_set_entity_matrix(nmo_engine_block_t *block,
     } else {
         eng_entity_set_world_matrix(block->engine, entity, &value, keep_children);
     }
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_set_entity_parent(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t parent)
+{
+    int32_t index = eng_block_entity(block, entity);
+    if (index < 0) return NMO_ERR_NOT_FOUND;
+    return eng_entity_set_parent(block->engine, index, eng_block_reference(block, parent), true)
+        ? NMO_OK : NMO_ERR_INVALID_STATE;
+}
+
+nmo_status_t nmo_engine_block_scale_entity(nmo_engine_block_t *block,
+    nmo_object_id_t entity, const nmo_vector_t *factors, bool keep_children)
+{
+    if (factors == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_block_entity(block, entity);
+    if (index < 0) return NMO_ERR_NOT_FOUND;
+    eng_entity_add_scale(block->engine, index, factors, keep_children, true);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_rotate_entity(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t *axis,
+    float angle, bool keep_children)
+{
+    if (axis == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_block_entity(block, entity);
+    if (index < 0) return NMO_ERR_NOT_FOUND;
+    eng_entity_rotate(block->engine, index, axis, angle, eng_block_reference(block, reference),
+                      keep_children);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_entity_orientation(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_vector_t axes[3])
+{
+    if (axes == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_block_entity(block, entity);
+    if (index < 0) return NMO_ERR_NOT_FOUND;
+    eng_entity_orientation(block->engine, index, &axes[2], &axes[1], &axes[0], -1);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_set_entity_orientation(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t axes[3],
+    bool keep_children)
+{
+    if (axes == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_block_entity(block, entity);
+    if (index < 0) return NMO_ERR_NOT_FOUND;
+    eng_entity_set_orientation(block->engine, index, &axes[2], &axes[1], &axes[0],
+                               eng_block_reference(block, reference), keep_children);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_engine_block_set_entity_quaternion_unchecked(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_quaternion_t *quaternion,
+    bool keep_children, bool keep_scale)
+{
+    if (quaternion == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    int32_t index = eng_block_entity(block, entity);
+    if (index < 0) return NMO_ERR_NOT_FOUND;
+    eng_entity_set_quaternion_unchecked(block->engine, index, quaternion,
+        eng_block_reference(block, reference), keep_children, keep_scale);
     return NMO_OK;
 }
 

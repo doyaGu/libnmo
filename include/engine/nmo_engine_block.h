@@ -200,12 +200,17 @@ NMO_API nmo_status_t nmo_engine_block_get_input_value(nmo_engine_block_t *block,
 NMO_API const void *nmo_engine_block_input_data(nmo_engine_block_t *block,
                                                 int pos,
                                                 size_t *out_size);
+/** Evaluate an input and return the ID of its real source, or 0 if unconnected. */
+NMO_API nmo_object_id_t nmo_engine_block_read_input_source(nmo_engine_block_t *block, int pos);
 /**
  * CK2dCurve::GetY: the y of a 2D curve parameter value (the bytes
  * nmo_engine_block_input_data() gives for one) at `x`, both in [0, 1].
  * 0 when the bytes hold no curve.
  */
 NMO_API float nmo_engine_curve_y(const void *curve, size_t size, float x);
+/** Sample the stored curve without reevaluation. With no live value, return x. */
+NMO_API float nmo_engine_parameter_curve_y(const nmo_engine_t *engine,
+                                            nmo_object_id_t parameter, float x);
 /**
  * GetStringValue of the parameter input `pos` reads: its value as text, as
  * CK2's string function for its type writes it ("%d", "%g", "0:20" angles,
@@ -318,6 +323,27 @@ NMO_API nmo_status_t nmo_engine_block_set_entity_matrix(nmo_engine_block_t *bloc
                                                         const float matrix[16],
                                                         bool keep_children,
                                                         bool local_space);
+/** Reparent a live entity without moving it in world space. A missing parent detaches it. */
+NMO_API nmo_status_t nmo_engine_block_set_entity_parent(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t parent);
+/** Multiply an entity's local scale by the three factors. */
+NMO_API nmo_status_t nmo_engine_block_scale_entity(nmo_engine_block_t *block,
+    nmo_object_id_t entity, const nmo_vector_t *factors, bool keep_children);
+/** Rotate an entity about an axis in the reference entity's space. */
+NMO_API nmo_status_t nmo_engine_block_rotate_entity(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t *axis,
+    float angle, bool keep_children);
+/** Read the normalized world axes, in right, up, direction order. */
+NMO_API nmo_status_t nmo_engine_block_entity_orientation(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_vector_t axes[3]);
+/** Set the axes in reference space, in right, up, direction order, preserving world scale. */
+NMO_API nmo_status_t nmo_engine_block_set_entity_orientation(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_vector_t axes[3],
+    bool keep_children);
+/** Apply a quaternion using native conversion, including zero and nonfinite inputs. */
+NMO_API nmo_status_t nmo_engine_block_set_entity_quaternion_unchecked(nmo_engine_block_t *block,
+    nmo_object_id_t entity, nmo_object_id_t reference, const nmo_quaternion_t *quaternion,
+    bool keep_children, bool keep_scale);
 
 /* ---- Messages ---- */
 

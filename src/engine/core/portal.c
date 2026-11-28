@@ -1,4 +1,5 @@
 #include "../engine_internal.h"
+#include "engine/nmo_engine_portal.h"
 #include "object/builtin/nmo_place_schemas.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
@@ -8,6 +9,30 @@ static const nmo_place_state_t *place_state(const nmo_engine_t *engine, nmo_obje
 {
     nmo_object_t *object = eng_entity_index(engine,id) >= 0 ? eng_find_object(engine,id) : NULL;
     return object != NULL ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types,object,CKPGUID_PLACE) : NULL;
+}
+
+bool nmo_engine_portal_mark(nmo_engine_t *engine, nmo_object_id_t entity)
+{
+    int32_t index = engine != NULL ? eng_entity_index(engine, entity) : -1;
+    if (index < 0) return false;
+    engine->entities.data[index].entity_flags |= CK_3DENTITY_PORTAL;
+    return true;
+}
+
+bool nmo_engine_portal_link(nmo_engine_t *engine, nmo_object_id_t first,
+                            nmo_object_id_t second, nmo_object_id_t portal)
+{
+    return engine != NULL && eng_place_add_portal(engine, first, second, portal);
+}
+
+bool nmo_engine_portal_fit(nmo_engine_t *engine, nmo_object_id_t portal,
+                           nmo_object_id_t first, nmo_object_id_t second)
+{
+    int32_t index = engine != NULL ? eng_entity_index(engine, portal) : -1;
+    eng_matrix_t matrix;
+    if (index < 0 || !eng_place_best_fit(engine, first, second, &matrix)) return false;
+    eng_entity_set_world_matrix(engine, index, &matrix, false);
+    return true;
 }
 
 const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t place)

@@ -344,6 +344,14 @@ static const curve_point_t *curve_points(const void *curve, size_t size, uint32_
     return (const curve_point_t *)(const void *)((const uint8_t *)curve + sizeof(header));
 }
 
+float nmo_engine_parameter_curve_y(const nmo_engine_t *engine, nmo_object_id_t parameter,
+                                    float x)
+{
+    const eng_param_t *curve = engine != NULL ? eng_live_value_parameter(engine, parameter) : NULL;
+    return curve != NULL && curve->data != NULL
+        ? nmo_engine_curve_y(curve->data, curve->size, x) : x;
+}
+
 float nmo_engine_curve_y(const void *curve, size_t size, float x)
 {
     uint32_t count = 0;

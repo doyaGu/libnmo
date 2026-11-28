@@ -275,6 +275,63 @@ bool eng_sprite3d_set_size(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2
     return true;
 }
 
+nmo_object_id_t nmo_engine_entity_mesh_id(const nmo_engine_t *engine, nmo_object_id_t entity)
+{
+    const nmo_3dentity_state_t *state =
+        engine != NULL ? eng_typed_state(engine, entity, CKPGUID_3DENTITY) : NULL;
+    return state != NULL ? eng_object_ref(engine, entity, &state->current_mesh) : 0;
+}
+
+nmo_object_id_t nmo_engine_material_texture(nmo_engine_t *engine, nmo_object_id_t material)
+{
+    if (engine == NULL || eng_map_get(&engine->destroyed, material) >= 0) return 0;
+    const eng_material_t *state = eng_material(engine, material);
+    nmo_object_id_t texture = state != NULL ? state->desc.texture : 0;
+    return eng_typed_state(engine, texture, CKPGUID_TEXTURE) != NULL ? texture : 0;
+}
+
+bool nmo_engine_sprite3d_get(nmo_engine_t *engine, nmo_object_id_t id,
+                             nmo_vector2_t *out_size, nmo_object_id_t *out_material)
+{
+    const eng_sprite3d_t *sprite = engine != NULL ? eng_sprite3d(engine, id) : NULL;
+    if (sprite == NULL) return false;
+    if (out_size != NULL) {
+        *out_size = (nmo_vector2_t){sprite->max.x - sprite->min.x,
+                                    sprite->max.y - sprite->min.y};
+    }
+    if (out_material != NULL) *out_material = sprite->material;
+    return true;
+}
+
+bool nmo_engine_sprite3d_set_size(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2_t size)
+{
+    return engine != NULL && eng_sprite3d_set_size(engine, id, size);
+}
+
+bool nmo_engine_texture_dimensions(nmo_engine_t *engine, nmo_object_id_t id,
+                                    int32_t *out_width, int32_t *out_height)
+{
+    if (engine == NULL) return false;
+    nmo_engine_image_t image;
+    if (nmo_engine_texture_image(engine, id, &image)) {
+        if (out_width != NULL) *out_width = image.width;
+        if (out_height != NULL) *out_height = image.height;
+        return true;
+    }
+    const nmo_texture_state_t *texture = eng_typed_state(engine, id, CKPGUID_TEXTURE);
+    eng_texture_t *runtime = eng_texture(engine, id);
+    if (texture == NULL) return false;
+    int32_t width = texture->reader_width, height = texture->reader_height;
+    if (runtime != NULL && runtime->current_slot >= 0 &&
+        (uint32_t)runtime->current_slot < texture->slot_count && texture->raw_slots != NULL) {
+        width = texture->raw_slots[runtime->current_slot].width;
+        height = texture->raw_slots[runtime->current_slot].height;
+    }
+    if (out_width != NULL) *out_width = width;
+    if (out_height != NULL) *out_height = height;
+    return true;
+}
+
 /* CKSprite3D::SetOffset: the box keeps its size around the new offset. */
 bool eng_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2_t offset)
 {
@@ -3011,9 +3068,7 @@ static void eng_run_env_map(nmo_engine_t *engine, const eng_env_map_t *map, int3
 /* The current mesh of a 3D entity, when it and the mesh are shown */
 static nmo_object_id_t eng_entity_current_mesh(const nmo_engine_t *engine, nmo_object_id_t id)
 {
-    const nmo_3dentity_state_t *state =
-        (const nmo_3dentity_state_t *)eng_typed_state(engine, id, CKPGUID_3DENTITY);
-    nmo_object_id_t mesh = state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
+    nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, id);
     return mesh != 0 && (eng_object_flags(engine, mesh) & OBJECT_VISIBLE) ? mesh : 0;
 }
 

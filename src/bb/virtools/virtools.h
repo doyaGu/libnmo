@@ -8,6 +8,7 @@
 #define NMO_BB_VIRTOOLS_INTERNAL_H
 
 #include "../bb_sdk.h"
+#include "3dtransfo.h"
 #include "bb/nmo_bb_virtools.h"
 
 nmo_status_t eng_register_logics_streaming(nmo_engine_t *engine);
@@ -44,22 +45,9 @@ nmo_status_t eng_register_materials(nmo_engine_t *engine);
 nmo_status_t eng_register_visuals(nmo_engine_t *engine);
 nmo_status_t eng_register_addons(nmo_engine_t *engine);
 nmo_status_t eng_register_lightmap(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_3dtransfo(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_position(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_matrix(nmo_engine_t *engine);
-nmo_status_t eng_register_billboard(nmo_engine_t *engine);
-nmo_status_t eng_register_portals(nmo_engine_t *engine);
-nmo_status_t eng_register_portal_management(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_move_to(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_curve_follow(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_curve_properties(nmo_engine_t *engine);
-nmo_status_t bb_virtools_register_mimic(nmo_engine_t *engine);
 nmo_status_t eng_register_collisions(nmo_engine_t *engine);
 nmo_status_t eng_register_grids(nmo_engine_t *engine);
 nmo_status_t eng_register_mesh_modifiers(nmo_engine_t *engine);
-/* BB_Orientate (3dtransfo.c): the entity's `dir_mode` axis turned toward `dir`; the up used */
-eng_vector_t eng_bb_orientate(nmo_engine_t *engine, int32_t entity, eng_vector_t dir, int32_t dir_mode,
-                              float roll, eng_vector_t up, float speed, bool keep);
 nmo_status_t eng_register_grid_path(nmo_engine_t *engine);
 
 /* Movie Player (Materials) and Sprite Movie Player (Visuals): the target's slots over time */

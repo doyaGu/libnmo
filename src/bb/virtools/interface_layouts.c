@@ -282,7 +282,8 @@ static int bb_curve_layout_3d(blk_t *b)
     float step = (float)((double)(end - a) / (double)(count == 1 ? 1 : count - 1));
     float t = a;
     for (int32_t i = 0; i < count; i++, t += step) {
-        int32_t entity = eng_entity_index(engine, nmo_engine_group_object(engine, group, i));
+        nmo_object_id_t id = nmo_engine_group_object(engine, group, i);
+        int32_t entity = eng_entity_index(engine, id);
         eng_vector_t position = {0.0f, 0.0f, 0.0f}, dir = {0.0f, 0.0f, 0.0f};
         eng_curve_position_dir(engine, curve, t, &position, &dir);
         if (entity < 0) {
@@ -291,7 +292,7 @@ static int bb_curve_layout_3d(blk_t *b)
         eng_entity_set_position(engine, entity, &position, -1, !hierarchy);
         if (follow) {
             const eng_vector_t up = {0.0f, 1.0f, 0.0f};
-            eng_bb_orientate(engine, entity, dir, direction, roll, up, 1.0f, !hierarchy);
+            bb_virtools_orientate(b, id, dir, direction, roll, up, 1.0f, !hierarchy);
         }
     }
     return NMO_ENGINE_BR_OK;

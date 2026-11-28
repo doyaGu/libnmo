@@ -2,8 +2,6 @@
 
 #include "type/nmo_type_guids.h"
 
-#include <math.h>
-
 /* Set Position uses the point's coordinates in the reference entity's space. */
 static int bb_set_position(nmo_engine_block_t *block)
 {
@@ -75,8 +73,8 @@ static int bb_keep_at_constant_distance(nmo_engine_block_t *block)
     nmo_engine_block_entity_position(block, target, 0, position);
     float distance = bb_input_float(block, 1 + offset, 1.0f);
     float travel[3] = {anchor[0] - position[0], anchor[1] - position[1], anchor[2] - position[2]};
-    const double x = travel[0], y = travel[1], z = travel[2];
-    float current = (float)sqrt((x * x + y * y) + z * z);
+    const nmo_vector_t displacement = {travel[0], travel[1], travel[2]};
+    float current = nmo_vector_magnitude(&displacement);
     if (current < 0.001f) {
         current = 0.001f;
         travel[0] = 0.0f;

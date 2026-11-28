@@ -70,3 +70,28 @@ void eng_entity_billboard_matrix(nmo_engine_t *engine, int32_t entity,
     memcpy(out->m[3],engine->entities.data[entity].world.m[3],3*sizeof(float));
     /* Ballance's 3DTransfo.dll applies this matrix without restoring mesh scale. */
 }
+
+bool nmo_engine_render_viewpoint(nmo_engine_t *engine, nmo_matrix_t *out)
+{
+    if (engine == NULL || out == NULL) return false;
+    eng_render_viewpoint(engine, out);
+    return true;
+}
+
+bool nmo_engine_render_project(nmo_engine_t *engine, const nmo_vector_t *world,
+                                nmo_vector_t *screen, size_t count)
+{
+    if (engine == NULL || world == NULL || screen == NULL) return false;
+    for (size_t i = 0; i < count; ++i) eng_render_project(engine, &world[i], &screen[i]);
+    return true;
+}
+
+bool nmo_engine_entity_billboard_matrix(nmo_engine_t *engine, nmo_object_id_t entity,
+    const nmo_vector_t *normal, const nmo_vector_t *up, nmo_matrix_t *out)
+{
+    if (engine == NULL || normal == NULL || up == NULL || out == NULL) return false;
+    int32_t index = eng_entity_index(engine, entity);
+    if (index < 0) return false;
+    eng_entity_billboard_matrix(engine, index, normal, up, out);
+    return true;
+}
