@@ -13,6 +13,7 @@ set(NMO_ENGINE_SOURCES
     core/behavior_lifetime.c
     core/billboard.c
     core/camera.c
+    core/light.c
     core/build.c
     core/copy.c
     core/curve.c

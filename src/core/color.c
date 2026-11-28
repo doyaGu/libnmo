@@ -78,6 +78,16 @@ uint32_t nmo_color_to_argb32_truncated(const nmo_color_t *color) {
            (truncated_byte(color->g) << 8) | truncated_byte(color->b);
 }
 
+nmo_color_t nmo_color_quantize_truncated(nmo_color_t color) {
+    const double reciprocal = 0.0039215689;
+    return (nmo_color_t){
+        (float)(truncated_byte(color.r) * reciprocal),
+        (float)(truncated_byte(color.g) * reciprocal),
+        (float)(truncated_byte(color.b) * reciprocal),
+        (float)(truncated_byte(color.a) * reciprocal),
+    };
+}
+
 uint32_t nmo_color_to_argb32_fixed(const nmo_color_t *color) {
     if (color == NULL) return 0;
     uint32_t r = (uint32_t)(int64_t)rint((double)color->r * 16711680.0);

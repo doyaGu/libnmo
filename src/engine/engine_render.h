@@ -377,6 +377,7 @@ bool eng_2d_set_parent(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t
 eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKTargetLight::SetTarget: the light points at `target` (0 for none), its flags moved over; false for no target light */
 bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t light, nmo_object_id_t target);
+void eng_frame_lights(nmo_engine_t *engine);
 eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
     const struct nmo_sprite3d_state *state, eng_sprite3d_t *out);

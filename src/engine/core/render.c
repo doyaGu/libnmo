@@ -22,13 +22,11 @@
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_bitmap_slots.h"
 #include "object/builtin/nmo_camera_schemas.h"
-#include "object/builtin/nmo_light_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_object_schemas.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/builtin/nmo_sprite3d_schemas.h"
-#include "object/builtin/nmo_targetlight_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_spritetext_schemas.h"
@@ -296,6 +294,20 @@ bool nmo_engine_sprite3d_get(nmo_engine_t *engine, nmo_object_id_t id,
 bool nmo_engine_sprite3d_set_size(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2_t size)
 {
     return engine != NULL && eng_sprite3d_set_size(engine, id, size);
+}
+
+nmo_object_id_t nmo_engine_sprite3d_create(nmo_engine_t *engine, const char *name)
+{
+    return engine != NULL ? eng_create_object(engine, NMO_CID_SPRITE3D, name) : 0;
+}
+
+bool nmo_engine_sprite3d_set_material(nmo_engine_t *engine, nmo_object_id_t id,
+    nmo_object_id_t material)
+{
+    eng_sprite3d_t *sprite = engine != NULL ? eng_sprite3d(engine, id) : NULL;
+    if (sprite == NULL) return false;
+    sprite->material = material;
+    return true;
 }
 
 bool nmo_engine_texture_dimensions(nmo_engine_t *engine, nmo_object_id_t id,
@@ -728,6 +740,52 @@ bool nmo_engine_material(const nmo_engine_t *engine, nmo_object_id_t material,
     }
     eng_material_from_state(engine, material, state, out);
     eng_texture_alpha_test(engine, out);
+    return true;
+}
+
+nmo_object_id_t nmo_engine_material_create(nmo_engine_t *engine, const char *name)
+{
+    return engine != NULL ? eng_create_object(engine, NMO_CID_MATERIAL, name) : 0;
+}
+
+bool nmo_engine_material_set_colors(nmo_engine_t *engine, nmo_object_id_t id,
+    const nmo_color_t *diffuse, const nmo_color_t *specular)
+{
+    eng_material_t *material = engine != NULL ? eng_material(engine, id) : NULL;
+    if (material == NULL) return false;
+    if (diffuse != NULL) {
+        const float rgba[] = {diffuse->r, diffuse->g, diffuse->b, diffuse->a};
+        memcpy(material->desc.diffuse, rgba, sizeof(rgba));
+    }
+    if (specular != NULL) {
+        const float rgba[] = {specular->r, specular->g, specular->b, specular->a};
+        memcpy(material->desc.specular, rgba, sizeof(rgba));
+    }
+    return true;
+}
+
+bool nmo_engine_material_set_blending(nmo_engine_t *engine, nmo_object_id_t id,
+    bool enabled, int32_t source, int32_t destination, bool depth_write)
+{
+    eng_material_t *material = engine != NULL ? eng_material(engine, id) : NULL;
+    if (material == NULL) return false;
+    material->desc.alpha_blend = enabled;
+    material->desc.source_blend = source;
+    material->desc.dest_blend = destination;
+    material->desc.z_write = depth_write;
+    return true;
+}
+
+bool nmo_engine_block_set_material_texture(nmo_engine_block_t *block, nmo_object_id_t id, int input)
+{
+    if (block == NULL) return false;
+    nmo_engine_t *engine = nmo_engine_block_engine(block);
+    if (eng_material(engine, id) == NULL) return false;
+    nmo_object_id_t texture = nmo_engine_block_get_input_object(block, input);
+    /* Active evaluation may grow the material table. Resolve the destination again. */
+    eng_material_t *material = eng_material(engine, id);
+    if (material == NULL) return false;
+    material->desc.texture = texture;
     return true;
 }
 
@@ -1754,78 +1812,6 @@ static bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, 
     draw->transparent = material->desc.alpha_blend;
     draw->world[0] = draw->world[5] = draw->world[10] = draw->world[15] = 1.0f;
     memcpy(&draw->world[12], entity->world.m[3], 3u * sizeof(float));
-    return true;
-}
-
-/* ============================================================================
- * Lights
- * ============================================================================ */
-
-eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    int32_t at = eng_map_get(&engine->render.light_map, id);
-    if (at >= 0) {
-        return &engine->render.lights.data[at];
-    }
-    const nmo_light_state_t *state =
-        (const nmo_light_state_t *)eng_object_typed_state(engine, id, CKPGUID_LIGHT);
-    if (state == NULL) {
-        return NULL;
-    }
-    eng_light_t *light = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.lights, light)) {
-        return NULL;
-    }
-    memset(light, 0, sizeof(*light));
-    light->id = id;
-    light->color[0] = state->light_data.diffuse.r;
-    light->color[1] = state->light_data.diffuse.g;
-    light->color[2] = state->light_data.diffuse.b;
-    light->color[3] = state->light_data.diffuse.a;
-    light->active = (state->flags & NMO_LIGHT_FLAG_ACTIVE) != 0;
-    light->type = (int32_t)state->light_data.type;
-    light->range = state->light_data.range;
-    light->attenuation[0] = state->light_data.attenuation0;
-    light->attenuation[1] = state->light_data.attenuation1;
-    light->attenuation[2] = state->light_data.attenuation2;
-    light->hot_spot = state->light_data.inner_spot_cone;
-    light->fall_off = state->light_data.outer_spot_cone;
-    light->fall_off_shape = state->light_data.falloff;
-    light->specular = (state->flags & NMO_LIGHT_FLAG_SPECULAR) != 0;
-    const nmo_targetlight_state_t *target =
-        (const nmo_targetlight_state_t *)eng_object_typed_state(engine, id, CKPGUID_TARGETLIGHT);
-    if (target != NULL && target->has_target) {
-        light->target = eng_object_ref(engine, id, &target->target);
-    }
-    if (!eng_map_put(&engine->render.light_map, id, (int32_t)engine->render.lights.count - 1)) {
-        engine->render.lights.count--;
-        return NULL;
-    }
-    return light;
-}
-
-bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t target)
-{
-    if (eng_object_typed_state(engine, id, CKPGUID_TARGETLIGHT) == NULL) {
-        return false; /* CKLight::SetTarget does nothing */
-    }
-    eng_light_t *light = eng_light(engine, id);
-    if (light == NULL || target == id) {
-        return light != NULL;
-    }
-    int32_t old = light->target != 0 ? eng_entity_index(engine, light->target) : -1;
-    if (old >= 0) {
-        uint32_t *flags = &engine->entities.data[old].entity_flags;
-        *flags = (*flags & ~(uint32_t)CK_3DENTITY_TARGETLIGHT) | CK_3DENTITY_FRAME;
-    }
-    int32_t index = target != 0 ? eng_entity_index(engine, target) : -1;
-    if (index >= 0) {
-        uint32_t *flags = &engine->entities.data[index].entity_flags;
-        *flags = (*flags | CK_3DENTITY_TARGETLIGHT) & ~(uint32_t)CK_3DENTITY_FRAME;
-        light->target = target;
-    } else {
-        light->target = 0;
-    }
     return true;
 }
 
@@ -2886,42 +2872,6 @@ static nmo_object_id_t eng_entity_current_mesh(const nmo_engine_t *engine, nmo_o
 {
     nmo_object_id_t mesh = nmo_engine_entity_mesh_id(engine, id);
     return mesh != 0 && (eng_object_flags(engine, mesh) & OBJECT_VISIBLE) ? mesh : 0;
-}
-
-static void eng_frame_lights(nmo_engine_t *engine)
-{
-    engine->render.frame_lights.count = 0;
-    for (size_t i = 0; i < engine->entities.count; i++) {
-        const eng_entity_t *entity = &engine->entities.data[i];
-        if (entity->destroyed || !eng_in_scene(engine, entity->id)) {
-            continue;
-        }
-        const nmo_light_state_t *state =
-            (const nmo_light_state_t *)eng_object_typed_state(engine, entity->id, CKPGUID_LIGHT);
-        eng_light_t *light = state != NULL ? eng_light(engine, entity->id) : NULL;
-        nmo_engine_light_t *out = NULL;
-        if (light == NULL || !light->active || !ENG_RUNTIME_PUSH(engine, engine->render.frame_lights, out)) {
-            continue;
-        }
-        entity = &engine->entities.data[i];
-        out->id = entity->id;
-        out->type = light->type;
-        float power = state->has_light_power_chunk ? state->light_power : 1.0f;
-        for (int c = 0; c < 3; c++) {
-            out->color[c] = light->color[c] * power;
-        }
-        out->color[3] = light->color[3];
-        for (int c = 0; c < 3; c++) {
-            out->position[c] = entity->world.m[3][c];
-            out->direction[c] = entity->world.m[2][c];
-        }
-        out->range = light->range;
-        memcpy(out->attenuation, light->attenuation, sizeof(out->attenuation));
-        out->inner_cone = light->hot_spot;
-        out->outer_cone = light->fall_off;
-        out->falloff = light->fall_off_shape;
-        out->specular = light->specular;
-    }
 }
 
 /* The nearest Place that sets a nonempty, non-full viewport wins, as in

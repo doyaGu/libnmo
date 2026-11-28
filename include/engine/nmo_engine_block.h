@@ -288,6 +288,9 @@ NMO_API nmo_status_t nmo_engine_block_set_local_value(nmo_engine_block_t *block,
 
 /** The object input `pos` holds (GetInputParameterObject); 0 when none. */
 NMO_API nmo_object_id_t nmo_engine_block_get_input_object(nmo_engine_block_t *block, int pos);
+/** Set a material's texture from an active input. Evaluate only when the material is available. */
+NMO_API bool nmo_engine_block_set_material_texture(nmo_engine_block_t *block, nmo_object_id_t material,
+    int input);
 /**
  * The object the block acts on (CKBehavior::GetTarget): what its target
  * parameter holds, or the owner when it has none.

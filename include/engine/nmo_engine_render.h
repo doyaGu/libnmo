@@ -6,6 +6,7 @@
 #ifndef NMO_ENGINE_RENDER_H
 #define NMO_ENGINE_RENDER_H
 
+#include "core/nmo_color.h"
 #include "engine/nmo_engine.h"
 #include "object/nmo_object_struct_defs.h"
 
@@ -373,6 +374,11 @@ NMO_API bool nmo_engine_sprite3d_get(nmo_engine_t *engine, nmo_object_id_t sprit
                                    nmo_vector2_t *out_size, nmo_object_id_t *out_material);
 NMO_API bool nmo_engine_sprite3d_set_size(nmo_engine_t *engine, nmo_object_id_t sprite,
                                         nmo_vector2_t size);
+/** Create a 3D sprite in the active runtime scene. Return 0 on failure. */
+NMO_API nmo_object_id_t nmo_engine_sprite3d_create(nmo_engine_t *engine, const char *name);
+/** Bind a runtime material to a 3D sprite. Pass 0 to clear it. */
+NMO_API bool nmo_engine_sprite3d_set_material(nmo_engine_t *engine, nmo_object_id_t sprite,
+    nmo_object_id_t material);
 
 /* A material as it is now (CKMaterial's members); enums are VX* values. */
 typedef struct nmo_engine_material {
@@ -402,6 +408,14 @@ typedef struct nmo_engine_material {
 /** False when `material` is no CKMaterial. */
 NMO_API bool nmo_engine_material(const nmo_engine_t *engine, nmo_object_id_t material,
                                  nmo_engine_material_t *out);
+/** Create a runtime material with default settings. Return 0 on failure. */
+NMO_API nmo_object_id_t nmo_engine_material_create(nmo_engine_t *engine, const char *name);
+/** Set diffuse or specular color. A null color leaves that channel group unchanged. */
+NMO_API bool nmo_engine_material_set_colors(nmo_engine_t *engine, nmo_object_id_t material,
+    const nmo_color_t *diffuse, const nmo_color_t *specular);
+/** Set the blend factors, blending enable and depth-write flag together. */
+NMO_API bool nmo_engine_material_set_blending(nmo_engine_t *engine, nmo_object_id_t material,
+    bool enabled, int32_t source, int32_t destination, bool depth_write);
 
 typedef struct nmo_engine_image {
     int32_t width, height;

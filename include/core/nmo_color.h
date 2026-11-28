@@ -36,6 +36,8 @@ NMO_API uint32_t nmo_color_to_argb32_opaque(const nmo_color_t *color);
 
 /** Truncate scaled channels as in Virtools' VxColor overload. Integer overflow gives zero. */
 NMO_API uint32_t nmo_color_to_argb32_truncated(const nmo_color_t *color);
+/** Quantize each channel to a truncated byte and expand it with Virtools' reciprocal of 255. */
+NMO_API nmo_color_t nmo_color_quantize_truncated(nmo_color_t color);
 /** Virtools' scalar overload. Round fixed-point channels before masking. */
 NMO_API uint32_t nmo_color_to_argb32_fixed(const nmo_color_t *color);
 /** Clamp and truncate the RGB channels, with alpha set to 0xFF. */
