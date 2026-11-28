@@ -611,7 +611,7 @@ static bool box_face_intersection(nmo_engine_t *engine, int32_t first, bool hier
     eng_vector_t min, max;
     nmo_object_id_t id = engine->entities.data[first].id;
     if (nmo_engine_object_class(engine, id) == NMO_CID_CHARACTER) {
-        int32_t root = eng_entity_index(engine, eng_character_root(engine, id));
+        int32_t root = eng_entity_index(engine, nmo_engine_character_root(engine, id));
         if (root < 0) {
             return false;
         }
@@ -1894,7 +1894,7 @@ static int bb_enhanced_character_keep_on_floor(blk_t *b)
         bounding_box(engine, character, &min, &max); /* GetHierarchicalBox */
         basement = min.y;
     }
-    int32_t root = eng_entity_index(engine, eng_character_root(engine, owner));
+    int32_t root = eng_entity_index(engine, nmo_engine_character_root(engine, owner));
     if (root < 0) {
         return NMO_ENGINE_BR_GENERICERROR;
     }
@@ -2557,7 +2557,7 @@ static bool manager_box(nmo_engine_t *engine, int32_t *index, bool hierarchy, bo
 {
     nmo_object_id_t id = engine->entities.data[*index].id;
     if (nmo_engine_object_class(engine, id) == NMO_CID_CHARACTER) {
-        *index = eng_entity_index(engine, eng_character_root(engine, id));
+        *index = eng_entity_index(engine, nmo_engine_character_root(engine, id));
         if (*index < 0) {
             return false;
         }
@@ -2657,7 +2657,7 @@ static int32_t collision_root(nmo_engine_t *engine, int32_t index)
 {
     nmo_object_id_t id = engine->entities.data[index].id;
     return nmo_engine_object_class(engine, id) == NMO_CID_CHARACTER
-               ? eng_entity_index(engine, eng_character_root(engine, id))
+               ? eng_entity_index(engine, nmo_engine_character_root(engine, id))
                : index;
 }
 
@@ -3107,7 +3107,7 @@ static eng_vector_t estimated_velocity(nmo_engine_t *engine, nmo_object_id_t cha
     if (active == 0 || nmo_engine_object_class(engine, active) != NMO_CID_KEYEDANIMATION) {
         return v3(0.0f, 0.0f, 0.0f);
     }
-    nmo_object_id_t root = eng_keyed_animation_part(engine, active, eng_character_root(engine, character));
+    nmo_object_id_t root = eng_keyed_animation_part(engine, active, nmo_engine_character_root(engine, character));
     float frame = 0.0f, next = 0.0f;
     nmo_vector_t p1 = {0, 0, 0}, p2 = {0, 0, 0};
     if (root == 0 || !eng_animation_frame(engine, active, &frame) ||
@@ -4469,7 +4469,7 @@ static int bb_character_go_to_node(blk_t *b)
     bool occupation = get_in_int(b, 5, 0) != 0;
     int32_t carac = eng_entity_index(engine, eng_character_floor_reference(engine, self));
     if (carac < 0) {
-        carac = eng_entity_index(engine, eng_character_root(engine, self));
+        carac = eng_entity_index(engine, nmo_engine_character_root(engine, self));
         if (carac < 0) {
             return NMO_ENGINE_BR_OWNERERROR;
         }

@@ -1107,6 +1107,15 @@ NMO_API bool nmo_engine_entity_local_matrix(const nmo_engine_t *engine,
 /** The entity's parent; 0 for none. */
 NMO_API nmo_object_id_t nmo_engine_entity_parent(const nmo_engine_t *engine,
                                                  nmo_object_id_t entity_id);
+/** The entity's first child in CK3dEntity order; 0 for none. */
+NMO_API nmo_object_id_t nmo_engine_entity_first_child(const nmo_engine_t *engine,
+                                                      nmo_object_id_t entity_id);
+/** The entity's next sibling in CK3dEntity order; 0 for none. */
+NMO_API nmo_object_id_t nmo_engine_entity_next_sibling(const nmo_engine_t *engine,
+                                                       nmo_object_id_t entity_id);
+/** The character's live root body part; 0 for no character or no live root. */
+NMO_API nmo_object_id_t nmo_engine_character_root(nmo_engine_t *engine,
+                                                  nmo_object_id_t character_id);
 /**
  * CK3dEntity::SetWorldMatrix from the host: the children move along, or
  * keep their place with `keep_children`.

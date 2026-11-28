@@ -2367,7 +2367,7 @@ static nmo_object_id_t charac_of(nmo_engine_t *engine, nmo_object_id_t character
 {
     nmo_object_id_t floor = eng_character_floor_reference(engine, character);
     if (floor == 0) {
-        floor = eng_character_root(engine, character);
+        floor = nmo_engine_character_root(engine, character);
     }
     return floor != 0 ? floor : character;
 }

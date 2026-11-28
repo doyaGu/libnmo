@@ -11,7 +11,7 @@ static nmo_status_t (*const virtools_sets[])(nmo_engine_t *engine) = {
     eng_register_logics_test,
     eng_register_logics_calculator,
     eng_register_logics_interpolator,
-    eng_register_logics_loops,
+    bb_virtools_register_logics_loops,
     eng_register_logics_message,
     eng_register_logics_array,
     eng_register_logics_groups,

@@ -1263,7 +1263,7 @@ static nmo_status_t op_get_root(nmo_engine_t *engine, eng_param_t *src1, eng_par
 {
     (void)src2;
     nmo_object_id_t character = param_object_of_class(engine, src1, CKPGUID_CHARACTER);
-    return character != 0 ? write_u32(engine, out, (uint32_t)eng_character_root(engine, character))
+    return character != 0 ? write_u32(engine, out, (uint32_t)nmo_engine_character_root(engine, character))
                           : NMO_OK;
 }
 

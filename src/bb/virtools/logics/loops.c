@@ -8,7 +8,7 @@
  * several versions.
  */
 
-#include "../virtools.h"
+#include "../../block_util.h"
 
 #include "object/nmo_class_ids.h"
 #include "type/nmo_param_guids.h"
@@ -19,60 +19,60 @@
 /* ---- Logics/Loops ---- */
 
 /* Delayer (TimerMini) */
-static int bb_delayer(blk_t *b)
+static int bb_delayer(nmo_engine_block_t *b)
 {
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        set_out_float(b, 0, 0.0f);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
+        bb_set_output_float(b, 0, 0.0f);
     }
-    float wait = get_in_float(b, 0, 0.0f);
-    float elapsed = get_out_float(b, 0) + nmo_engine_block_delta_time(b);
-    set_out_float(b, 0, elapsed);
+    float wait = bb_input_float(b, 0, 0.0f);
+    float elapsed = bb_output_float(b, 0) + nmo_engine_block_delta_time(b);
+    bb_set_output_float(b, 0, elapsed);
     if (elapsed >= wait) {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
         return NMO_ENGINE_BR_OK;
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
 /* Timer (TimeTimer); TimeTimerOld counts integer milliseconds. */
-static int timer_step(blk_t *b, bool integer)
+static int timer_step(nmo_engine_block_t *b, bool integer)
 {
-    bool start = IN_ACTIVE(b, 0);
+    bool start = bb_input_active(b, 0);
     if (start) {
-        IN_OFF(b, 0);
+        bb_deactivate_input(b, 0);
     } else {
-        IN_OFF(b, 1);
+        bb_deactivate_input(b, 1);
     }
     float delta = nmo_engine_block_delta_time(b);
     bool done;
     if (integer) {
-        int32_t old_elapsed = start ? 0 : get_out_int(b, 0);
-        if (start) set_out_int(b, 0, old_elapsed);
-        int32_t duration = get_in_int(b, 0, 0);
+        int32_t old_elapsed = start ? 0 : bb_output_int(b, 0);
+        if (start) bb_set_output_int(b, 0, old_elapsed);
+        int32_t duration = bb_input_int(b, 0, 0);
         int32_t d = (int32_t)delta;
         int32_t elapsed = (int32_t)((uint32_t)old_elapsed + (uint32_t)d);
-        set_out_int(b, 0, elapsed);
-        set_out_int(b, 1, d);
+        bb_set_output_int(b, 0, elapsed);
+        bb_set_output_int(b, 1, d);
         done = elapsed >= duration;
     } else {
-        float old_elapsed = start ? 0.0f : get_out_float(b, 0);
-        if (start) set_out_float(b, 0, old_elapsed);
-        float duration = get_in_float(b, 0, 0.0f);
+        float old_elapsed = start ? 0.0f : bb_output_float(b, 0);
+        if (start) bb_set_output_float(b, 0, old_elapsed);
+        float duration = bb_input_float(b, 0, 0.0f);
         float elapsed = old_elapsed + delta;
-        set_out_float(b, 0, elapsed);
-        set_out_float(b, 1, delta);
+        bb_set_output_float(b, 0, elapsed);
+        bb_set_output_float(b, 1, delta);
         done = elapsed >= duration;
     }
-    OUT_ON(b, done ? 0 : 1);
+    bb_activate_output(b, done ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 
-static int bb_timer(blk_t *b) { return timer_step(b, false); }
+static int bb_timer(nmo_engine_block_t *b) { return timer_step(b, false); }
 
-static int bb_timer_old(blk_t *b) { return timer_step(b, true); }
+static int bb_timer_old(nmo_engine_block_t *b) { return timer_step(b, true); }
 
-static int cb_timer(blk_t *b, uint32_t message)
+static int cb_timer(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD) {
         bool old = nmo_engine_block_version(b) < 0x00010005u &&
@@ -83,53 +83,53 @@ static int cb_timer(blk_t *b, uint32_t message)
 }
 
 /* CounterV2 (version 2.0) */
-static int bb_counter(blk_t *b)
+static int bb_counter(nmo_engine_block_t *b)
 {
-    int32_t max_count = get_in_int(b, 0, 10);
-    int32_t start = get_in_int(b, 1, 1);
-    int32_t step = get_in_int(b, 2, 1);
+    int32_t max_count = bb_input_int(b, 0, 10);
+    int32_t start = bb_input_int(b, 1, 1);
+    int32_t step = bb_input_int(b, 2, 1);
     if (step == 0) {
         step = 1;
     }
-    int32_t current = get_out_int(b, 0);
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
+    int32_t current = bb_output_int(b, 0);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
         current = start - step;
     } else {
-        IN_OFF(b, 1);
+        bb_deactivate_input(b, 1);
     }
     current += step;
-    set_out_int(b, 0, current);
-    OUT_ON(b, (current - start) / step >= max_count ? 0 : 1);
+    bb_set_output_int(b, 0, current);
+    bb_activate_output(b, (current - start) / step >= max_count ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 
 /* Counter (older versions) */
-static int bb_counter_v1(blk_t *b)
+static int bb_counter_v1(nmo_engine_block_t *b)
 {
-    int32_t step = get_in_int(b, 2, 1);
-    int32_t start = get_in_int(b, 1, 1);
+    int32_t step = bb_input_int(b, 2, 1);
+    int32_t start = bb_input_int(b, 1, 1);
     int32_t current;
-    if (IN_ACTIVE(b, 0)) {
+    if (bb_input_active(b, 0)) {
         current = start;
-        IN_OFF(b, 0);
+        bb_deactivate_input(b, 0);
     } else {
-        IN_OFF(b, 1);
-        current = get_out_int(b, 0) + step;
+        bb_deactivate_input(b, 1);
+        current = bb_output_int(b, 0) + step;
     }
-    int32_t max_count = get_in_int(b, 0, 10);
+    int32_t max_count = bb_input_int(b, 0, 10);
     bool done = step > 0 ? current > max_count + (start - 1)
                          : (start - current) >= max_count * -step;
     if (done) {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
         return NMO_ENGINE_BR_OK;
     }
-    OUT_ON(b, 1);
-    set_out_int(b, 0, current);
+    bb_activate_output(b, 1);
+    bb_set_output_int(b, 0, current);
     return NMO_ENGINE_BR_OK;
 }
 
-static int cb_counter(blk_t *b, uint32_t message)
+static int cb_counter(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD) {
         nmo_engine_block_set_function(
@@ -145,56 +145,56 @@ static int cb_counter(blk_t *b, uint32_t message)
  */
 typedef enum progression_mode { PROGRESS_FRAMES, PROGRESS_TIME, PROGRESS_TIME_INT } progression_mode_t;
 
-static int linear_progression(blk_t *b, progression_mode_t mode)
+static int linear_progression(nmo_engine_block_t *b, progression_mode_t mode)
 {
-    float a = get_in_float(b, 1, 0.0f), c = get_in_float(b, 2, 1.0f);
+    float a = bb_input_float(b, 1, 0.0f), c = bb_input_float(b, 2, 1.0f);
     float current = 0.0f;
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        set_out_float(b, 1, a);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
+        bb_set_output_float(b, 1, a);
     } else {
-        IN_OFF(b, 1);
-        current = mode == PROGRESS_TIME ? get_out_float(b, 0) : (float)get_out_int(b, 0);
+        bb_deactivate_input(b, 1);
+        current = mode == PROGRESS_TIME ? bb_output_float(b, 0) : (float)bb_output_int(b, 0);
     }
     float max_count;
     if (mode == PROGRESS_TIME) {
         current += nmo_engine_block_delta_time(b);
-        set_out_float(b, 0, current);
-        max_count = get_in_float(b, 0, 0.0f);
+        bb_set_output_float(b, 0, current);
+        max_count = bb_input_float(b, 0, 0.0f);
     } else {
         int32_t step = mode == PROGRESS_FRAMES ? 1 : (int32_t)nmo_engine_block_delta_time(b);
         int32_t value = (int32_t)current + step;
-        set_out_int(b, 0, value);
+        bb_set_output_int(b, 0, value);
         current = (float)value;
-        max_count = (float)get_in_int(b, 0, 0);
+        max_count = (float)bb_input_int(b, 0, 0);
     }
     float pos = c;
     float progression = current / max_count;
     if (current > max_count) {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
     } else {
         pos = a + (c - a) * progression;
-        OUT_ON(b, 1);
+        bb_activate_output(b, 1);
     }
-    float delta = pos - get_out_float(b, 1);
-    set_out_float(b, 1, pos);
-    set_out_float(b, 2, delta);
-    set_out_float(b, 3, progression);
+    float delta = pos - bb_output_float(b, 1);
+    bb_set_output_float(b, 1, pos);
+    bb_set_output_float(b, 2, delta);
+    bb_set_output_float(b, 3, progression);
     return NMO_ENGINE_BR_OK;
 }
 
-static int bb_linear_progression(blk_t *b) { return linear_progression(b, PROGRESS_TIME); }
+static int bb_linear_progression(nmo_engine_block_t *b) { return linear_progression(b, PROGRESS_TIME); }
 
-static int bb_linear_progression_int(blk_t *b) { return linear_progression(b, PROGRESS_TIME_INT); }
+static int bb_linear_progression_int(nmo_engine_block_t *b) { return linear_progression(b, PROGRESS_TIME_INT); }
 
-static int bb_linear_progression_frames(blk_t *b) { return linear_progression(b, PROGRESS_FRAMES); }
+static int bb_linear_progression_frames(nmo_engine_block_t *b) { return linear_progression(b, PROGRESS_FRAMES); }
 
-static int cb_linear_progression(blk_t *b, uint32_t message)
+static int cb_linear_progression(nmo_engine_block_t *b, uint32_t message)
 {
     if (message != NMO_ENGINE_MSG_LOAD) {
         return NMO_ENGINE_BR_OK;
     }
-    if (get_local_int(b, 0, 0) == 0) {
+    if (bb_local_int(b, 0, 0) == 0) {
         nmo_engine_block_set_function(b, bb_linear_progression_frames);
     } else if (nmo_engine_block_version(b) < 0x00010005u &&
                !nmo_guid_equals(nmo_engine_block_input_parameter_type(b, 0), CKPGUID_TIME)) {
@@ -211,68 +211,68 @@ static int cb_linear_progression(blk_t *b, uint32_t message)
  * time version, and BezierProgression in frames). Nothing happens without a
  * curve.
  */
-static int bezier_progression(blk_t *b, progression_mode_t mode)
+static int bezier_progression(nmo_engine_block_t *b, progression_mode_t mode)
 {
     size_t curve_size = 0;
     const void *curve = nmo_engine_block_input_data(b, 3, &curve_size);
     if (curve == NULL) {
         return NMO_ENGINE_BR_OK;
     }
-    float a = get_in_float(b, 1, 0.0f), c = get_in_float(b, 2, 1.0f);
+    float a = bb_input_float(b, 1, 0.0f), c = bb_input_float(b, 2, 1.0f);
     float elapsed = 0.0f;
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
         if (mode == PROGRESS_TIME) {
-            set_out_float(b, 0, 0.0f);
+            bb_set_output_float(b, 0, 0.0f);
         } else {
-            set_out_int(b, 0, 0);
+            bb_set_output_int(b, 0, 0);
         }
-        set_out_float(b, 1, a + (c - a) * nmo_engine_curve_y(curve, curve_size, 0.0f));
-        set_out_float(b, 2, 0.0f);
+        bb_set_output_float(b, 1, a + (c - a) * nmo_engine_curve_y(curve, curve_size, 0.0f));
+        bb_set_output_float(b, 2, 0.0f);
         if (mode != PROGRESS_FRAMES) {
-            set_out_float(b, 3, 0.0f);
+            bb_set_output_float(b, 3, 0.0f);
         }
     } else {
-        IN_OFF(b, 1);
-        elapsed = mode == PROGRESS_TIME ? get_out_float(b, 0) : (float)get_out_int(b, 0);
+        bb_deactivate_input(b, 1);
+        elapsed = mode == PROGRESS_TIME ? bb_output_float(b, 0) : (float)bb_output_int(b, 0);
     }
     float duration;
     if (mode == PROGRESS_TIME) {
         elapsed += nmo_engine_block_delta_time(b);
-        set_out_float(b, 0, elapsed);
-        duration = get_in_float(b, 0, 0.0f);
+        bb_set_output_float(b, 0, elapsed);
+        duration = bb_input_float(b, 0, 0.0f);
     } else {
         int32_t step = mode == PROGRESS_FRAMES ? 1 : (int32_t)nmo_engine_block_delta_time(b);
         int32_t value = (int32_t)elapsed + step;
-        set_out_int(b, 0, value);
+        bb_set_output_int(b, 0, value);
         elapsed = (float)value;
-        duration = (float)get_in_int(b, 0, 0);
+        duration = (float)bb_input_int(b, 0, 0);
     }
     float progression = elapsed / duration;
     if (progression > 1.0f) {
         progression = 1.0f;
     }
     float value = a + (c - a) * nmo_engine_curve_y(curve, curve_size, progression);
-    float delta = value - get_out_float(b, 1);
-    set_out_float(b, 1, value);
-    set_out_float(b, 2, delta);
-    set_out_float(b, 3, progression);
-    OUT_ON(b, elapsed > duration ? 0 : 1);
+    float delta = value - bb_output_float(b, 1);
+    bb_set_output_float(b, 1, value);
+    bb_set_output_float(b, 2, delta);
+    bb_set_output_float(b, 3, progression);
+    bb_activate_output(b, elapsed > duration ? 0 : 1);
     return NMO_ENGINE_BR_OK;
 }
 
-static int bb_bezier_progression(blk_t *b) { return bezier_progression(b, PROGRESS_TIME); }
+static int bb_bezier_progression(nmo_engine_block_t *b) { return bezier_progression(b, PROGRESS_TIME); }
 
-static int bb_bezier_progression_int(blk_t *b) { return bezier_progression(b, PROGRESS_TIME_INT); }
+static int bb_bezier_progression_int(nmo_engine_block_t *b) { return bezier_progression(b, PROGRESS_TIME_INT); }
 
-static int bb_bezier_progression_frames(blk_t *b) { return bezier_progression(b, PROGRESS_FRAMES); }
+static int bb_bezier_progression_frames(nmo_engine_block_t *b) { return bezier_progression(b, PROGRESS_FRAMES); }
 
-static int cb_bezier_progression(blk_t *b, uint32_t message)
+static int cb_bezier_progression(nmo_engine_block_t *b, uint32_t message)
 {
     if (message != NMO_ENGINE_MSG_LOAD) {
         return NMO_ENGINE_BR_OK;
     }
-    if (get_local_int(b, 0, 0) == 0) {
+    if (bb_local_int(b, 0, 0) == 0) {
         nmo_engine_block_set_function(b, bb_bezier_progression_frames);
     } else if (nmo_engine_block_version(b) < 0x00010005u &&
                !nmo_guid_equals(nmo_engine_block_input_parameter_type(b, 0), CKPGUID_TIME)) {
@@ -288,12 +288,12 @@ static int cb_bezier_progression(blk_t *b, uint32_t message)
  * the object and its index, then Out. The index is the Index output's, or
  * the local's for a block without that output.
  */
-static int bb_collection_iterator(blk_t *b)
+static int bb_collection_iterator(nmo_engine_block_t *b)
 {
     size_t size = 0;
     const uint8_t *ids = (const uint8_t *)nmo_engine_block_input_data(b, 0, &size);
     if (ids == NULL) {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
         return NMO_ENGINE_BR_PARAMETERERROR;
     }
     bool index_output = nmo_engine_block_output_parameter_count(b) > 1;
@@ -301,78 +301,57 @@ static int bb_collection_iterator(blk_t *b)
     if (index_output) {
         nmo_engine_block_get_output_value(b, 1, &index, sizeof(index));
     } else {
-        index = get_local_int(b, 0, 0);
+        index = bb_local_int(b, 0, 0);
     }
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
         index = 0;
     } else {
-        IN_OFF(b, 1);
+        bb_deactivate_input(b, 1);
         index++;
     }
     if (index < 0 || (size_t)index >= size / sizeof(uint32_t)) {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
         return NMO_ENGINE_BR_OK;
     }
     uint32_t element = 0;
     memcpy(&element, ids + (size_t)index * sizeof(element), sizeof(element));
     nmo_engine_block_set_output_value(b, 0, &element, sizeof(element));
     if (index_output) {
-        set_out_int(b, 1, index);
+        bb_set_output_int(b, 1, index);
     } else {
-        set_local_int(b, 0, index);
+        bb_set_local_int(b, 0, index);
     }
-    OUT_ON(b, 1);
+    bb_activate_output(b, 1);
     return NMO_ENGINE_BR_OK;
 }
 
 /*
  * Chrono: Elapsed Time from On to Off, before the Time Manager's limits and scale.
  */
-static int bb_chrono(blk_t *b)
+static int bb_chrono(nmo_engine_block_t *b)
 {
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        OUT_ON(b, 0);
-        set_out_float(b, 0, 0.0f);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
+        bb_activate_output(b, 0);
+        bb_set_output_float(b, 0, 0.0f);
     }
-    set_out_float(b, 0, get_out_float(b, 0) + nmo_engine_block_raw_delta_time(b));
-    if (IN_ACTIVE(b, 1)) {
-        IN_OFF(b, 1);
-        OUT_ON(b, 1);
+    bb_set_output_float(b, 0, bb_output_float(b, 0) + nmo_engine_block_raw_delta_time(b));
+    if (bb_input_active(b, 1)) {
+        bb_deactivate_input(b, 1);
+        bb_activate_output(b, 1);
         return NMO_ENGINE_BR_OK;
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
-/* The entity's children in order (CK3dEntity::GetChildrenCount and GetChild) */
-static int32_t entity_child_count(const nmo_engine_t *engine, int32_t entity)
-{
-    int32_t count = 0;
-    for (int32_t c = engine->entities.data[entity].first_child; c >= 0;
-         c = engine->entities.data[c].next_sibling) {
-        count++;
-    }
-    return count;
-}
-
-static int32_t entity_child(const nmo_engine_t *engine, int32_t entity, int32_t index)
-{
-    for (int32_t c = engine->entities.data[entity].first_child; c >= 0;
-         c = engine->entities.data[c].next_sibling) {
-        if (index-- == 0) {
-            return c;
-        }
-    }
-    return -1;
-}
-
 /* The target, or a character target's root body part */
-static nmo_object_id_t hierarchy_root(blk_t *b)
+static nmo_object_id_t hierarchy_root(nmo_engine_block_t *b)
 {
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
     nmo_object_id_t target = nmo_engine_block_target(b);
-    if (target != 0 && nmo_engine_object_class(b->engine, target) == NMO_CID_CHARACTER) {
-        target = eng_character_root(b->engine, target);
+    if (target != 0 && nmo_engine_object_class(engine, target) == NMO_CID_CHARACTER) {
+        target = nmo_engine_character_root(engine, target);
     }
     return target;
 }
@@ -381,66 +360,59 @@ static nmo_object_id_t hierarchy_root(blk_t *b)
  * Hierarchy Parser: the target, then its descendants depth first, each with
  * its depth below the target; Max Depth (0 for none) stops the descent.
  */
-static int bb_hierarchy_parser(blk_t *b)
+static int bb_hierarchy_parser(nmo_engine_block_t *b)
 {
-    nmo_engine_t *engine = b->engine;
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
+    nmo_engine_t *engine = nmo_engine_block_engine(b);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
         nmo_object_id_t father = hierarchy_root(b);
         if (father != 0) {
-            set_out_int(b, 0, (int32_t)father);
-            set_out_int(b, 1, 0);
-            OUT_ON(b, 1);
+            bb_set_output_int(b, 0, (int32_t)father);
+            bb_set_output_int(b, 1, 0);
+            bb_activate_output(b, 1);
         } else {
-            OUT_ON(b, 0);
+            bb_activate_output(b, 0);
         }
         return NMO_ENGINE_BR_OK;
     }
-    IN_OFF(b, 1);
-    int32_t level = get_out_int(b, 1);
-    nmo_object_id_t current_id = (nmo_object_id_t)get_out_int(b, 0);
-    int32_t current = current_id != 0 ? eng_entity_index(engine, current_id) : -1;
-    if (current < 0) {
-        OUT_ON(b, 0); /* the original reads a missing entity */
+    bb_deactivate_input(b, 1);
+    int32_t level = bb_output_int(b, 1);
+    nmo_object_id_t current_id = (nmo_object_id_t)bb_output_int(b, 0);
+    nmo_engine_entity_handle_t current_handle;
+    if (!nmo_engine_entity_handle(engine, current_id, &current_handle)) {
+        bb_activate_output(b, 0); /* the original reads a missing entity */
         return NMO_ENGINE_BR_OK;
     }
-    int32_t next = -1;
-    int32_t max_depth = get_in_int(b, 0, 0);
-    if ((max_depth == 0 || level < max_depth - 1) && entity_child_count(engine, current) > 0) {
-        next = entity_child(engine, current, 0);
-        ++level;
-    } else {
+    nmo_object_id_t next = 0;
+    int32_t max_depth = bb_input_int(b, 0, 0);
+    if (max_depth == 0 || level < max_depth - 1) {
+        next = nmo_engine_entity_first_child(engine, current_id);
+        if (next != 0) ++level;
+    }
+    if (next == 0) {
         nmo_object_id_t target = hierarchy_root(b);
         if (current_id != target) { /* never above the entity it began with */
-            int32_t father;
-            while ((father = engine->entities.data[current].parent) >= 0) {
-                int32_t count = entity_child_count(engine, father), i = 0;
-                while (i < count && entity_child(engine, father, i++) != current) {
-                }
-                if (i == count) { /* no brother left on this level: the father's brother */
-                    if (--level == 0) {
-                        break;
-                    }
-                    current = father;
-                } else {
-                    next = entity_child(engine, father, i);
-                    break;
-                }
+            nmo_object_id_t father;
+            while ((father = nmo_engine_entity_parent(engine, current_id)) != 0) {
+                next = nmo_engine_entity_next_sibling(engine, current_id);
+                if (next != 0) break;
+                if (--level == 0) break;
+                current_id = father;
             }
         }
     }
-    if (next >= 0) {
-        set_out_int(b, 0, (int32_t)engine->entities.data[next].id);
-        set_out_int(b, 1, level);
-        OUT_ON(b, 1);
+    if (next != 0) {
+        bb_set_output_int(b, 0, (int32_t)next);
+        bb_set_output_int(b, 1, level);
+        bb_activate_output(b, 1);
     } else {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
     }
     return NMO_ENGINE_BR_OK;
 }
 
 /* A 2D Curve input's curve; NULL for none (the original reads a null curve) */
-static const void *input_curve(blk_t *b, int pos, size_t *size)
+static const void *input_curve(nmo_engine_block_t *b, int pos, size_t *size)
 {
     *size = 0;
     return nmo_engine_block_input_data(b, pos, size);
@@ -450,34 +422,34 @@ static const void *input_curve(blk_t *b, int pos, size_t *size)
  * IBCQ: the curve's value one Delta_In further at each loop, its change, and
  * the step reached, until the step passes 1.
  */
-static int bb_ibcq(blk_t *b)
+static int bb_ibcq(nmo_engine_block_t *b)
 {
     size_t curve_size;
     const void *curve = input_curve(b, 1, &curve_size);
     if (curve == NULL) {
         return NMO_ENGINE_BR_OK;
     }
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
         float start = 0.0f;
         nmo_engine_block_set_local_value(b, 0, &start, sizeof(start));
-        set_out_float(b, 1, nmo_engine_curve_y(curve, curve_size, start));
+        bb_set_output_float(b, 1, nmo_engine_curve_y(curve, curve_size, start));
     } else {
-        IN_OFF(b, 1);
+        bb_deactivate_input(b, 1);
     }
-    float previous_in = get_local_float(b, 0, 0.0f) + get_in_float(b, 0, 0.1f);
-    float previous_out = get_out_float(b, 1);
+    float previous_in = bb_local_float(b, 0, 0.0f) + bb_input_float(b, 0, 0.1f);
+    float previous_out = bb_output_float(b, 1);
     if (previous_in > 1.0f) {
-        set_out_float(b, 1, 1.0f);
-        OUT_ON(b, 0);
+        bb_set_output_float(b, 1, 1.0f);
+        bb_activate_output(b, 0);
         return NMO_ENGINE_BR_OK;
     }
     float value = nmo_engine_curve_y(curve, curve_size, previous_in);
     nmo_engine_block_set_local_value(b, 0, &previous_in, sizeof(previous_in));
-    set_out_float(b, 0, value - previous_out);
-    set_out_float(b, 1, value);
-    set_out_float(b, 2, previous_in);
-    OUT_ON(b, 1);
+    bb_set_output_float(b, 0, value - previous_out);
+    bb_set_output_float(b, 1, value);
+    bb_set_output_float(b, 2, previous_in);
+    bb_activate_output(b, 1);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -485,34 +457,34 @@ static int bb_ibcq(blk_t *b)
  * Bezier Interpolator: the curve over Number of steps steps, scaled to
  * [Min, Max], and the change since the last step.
  */
-static int bb_bezier_interpolator(blk_t *b)
+static int bb_bezier_interpolator(nmo_engine_block_t *b)
 {
-    int32_t frames = get_in_int(b, 0, 100);
+    int32_t frames = bb_input_int(b, 0, 100);
     size_t curve_size;
     const void *curve = input_curve(b, 1, &curve_size);
     if (curve == NULL) {
         return NMO_ENGINE_BR_OK;
     }
-    float low = get_in_float(b, 2, 0.0f), high = get_in_float(b, 3, 1.0f);
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        set_local_int(b, 0, 0);
-        set_out_float(b, 0, low + (high - low) * nmo_engine_curve_y(curve, curve_size, 0.0f));
+    float low = bb_input_float(b, 2, 0.0f), high = bb_input_float(b, 3, 1.0f);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
+        bb_set_local_int(b, 0, 0);
+        bb_set_output_float(b, 0, low + (high - low) * nmo_engine_curve_y(curve, curve_size, 0.0f));
     } else {
-        IN_OFF(b, 1);
+        bb_deactivate_input(b, 1);
     }
-    int32_t previous = get_local_int(b, 0, 0);
+    int32_t previous = bb_local_int(b, 0, 0);
     float value = low + (high - low) *
                             nmo_engine_curve_y(curve, curve_size, (float)previous / (float)(frames - 1));
-    float delta = value - get_out_float(b, 0);
-    set_out_float(b, 0, value);
-    set_out_float(b, 1, delta);
+    float delta = value - bb_output_float(b, 0);
+    bb_set_output_float(b, 0, value);
+    bb_set_output_float(b, 1, delta);
     previous++;
     if (previous >= frames) {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
     } else {
-        set_local_int(b, 0, previous);
-        OUT_ON(b, 1);
+        bb_set_local_int(b, 0, previous);
+        bb_activate_output(b, 1);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -522,34 +494,34 @@ static int bb_bezier_interpolator(blk_t *b)
  * engine's time, from the time In came (local 0, -1 once the time is over).
  * A Time input of another type than Integer is read as a float.
  */
-static int bb_time_bezier_interpolator(blk_t *b)
+static int bb_time_bezier_interpolator(nmo_engine_block_t *b)
 {
     int32_t time = 3000;
     if (!nmo_guid_equals(nmo_engine_block_input_parameter_type(b, 0), CKPGUID_INT) &&
         nmo_engine_block_input_parameter_count(b) > 0) {
-        time = (int32_t)get_in_float(b, 0, 3000.0f);
+        time = (int32_t)bb_input_float(b, 0, 3000.0f);
     } else {
-        time = get_in_int(b, 0, 3000);
+        time = bb_input_int(b, 0, 3000);
     }
     size_t curve_size;
     const void *curve = input_curve(b, 1, &curve_size);
     if (curve == NULL) {
         return NMO_ENGINE_BR_OK;
     }
-    float low = get_in_float(b, 2, 0.0f), high = get_in_float(b, 3, 1.0f);
-    int32_t now = (int32_t)nmo_engine_time(b->engine);
+    float low = bb_input_float(b, 2, 0.0f), high = bb_input_float(b, 3, 1.0f);
+    int32_t now = (int32_t)nmo_engine_time(nmo_engine_block_engine(b));
     int32_t start;
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
         start = now;
-        set_local_int(b, 0, start);
-        set_out_float(b, 0, low + (high - low) * nmo_engine_curve_y(curve, curve_size, 0.0f));
+        bb_set_local_int(b, 0, start);
+        bb_set_output_float(b, 0, low + (high - low) * nmo_engine_curve_y(curve, curve_size, 0.0f));
     } else {
-        IN_OFF(b, 1);
-        start = get_local_int(b, 0, 0);
+        bb_deactivate_input(b, 1);
+        start = bb_local_int(b, 0, 0);
     }
     if (start == -1) {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
         nmo_engine_block_activate_output(b, 1, false);
         return NMO_ENGINE_BR_OK;
     }
@@ -559,14 +531,14 @@ static int bb_time_bezier_interpolator(blk_t *b)
         y = nmo_engine_curve_y(curve, curve_size, (float)((double)elapsed / (double)time));
     } else {
         y = nmo_engine_curve_y(curve, curve_size, 1.0f);
-        set_local_int(b, 0, -1);
+        bb_set_local_int(b, 0, -1);
     }
     float value = low + (high - low) * y;
-    float delta = value - get_out_float(b, 0);
-    set_out_float(b, 0, value);
-    set_out_float(b, 1, delta);
+    float delta = value - bb_output_float(b, 0);
+    bb_set_output_float(b, 0, value);
+    bb_set_output_float(b, 1, delta);
     nmo_engine_block_activate_output(b, 0, false);
-    OUT_ON(b, 1);
+    bb_activate_output(b, 1);
     return NMO_ENGINE_BR_OK;
 }
 
@@ -642,7 +614,7 @@ static float perlin_noise_1d(const perlin_t *tab, float x, float alpha, float be
  * progression over Time (NoiseProgressionTimeBased) or over a number of
  * frames (NoiseProgression), until the progression passes the end.
  */
-static int noise_progression(blk_t *b, bool time_based)
+static int noise_progression(nmo_engine_block_t *b, bool time_based)
 {
     perlin_t *tab = (perlin_t *)nmo_engine_block_state(b, sizeof(perlin_t));
     if (tab == NULL) {
@@ -651,59 +623,59 @@ static int noise_progression(blk_t *b, bool time_based)
     if (!tab->ready) {
         perlin_init(tab);
     }
-    float a = get_in_float(b, 1, 0.0f), c = get_in_float(b, 2, 1.0f);
+    float a = bb_input_float(b, 1, 0.0f), c = bb_input_float(b, 2, 1.0f);
     float current = 0.0f;
-    if (IN_ACTIVE(b, 0)) {
-        IN_OFF(b, 0);
-        set_out_float(b, 1, a);
+    if (bb_input_active(b, 0)) {
+        bb_deactivate_input(b, 0);
+        bb_set_output_float(b, 1, a);
     } else {
-        IN_OFF(b, 1);
-        current = time_based ? get_out_float(b, 0) : (float)get_out_int(b, 0);
+        bb_deactivate_input(b, 1);
+        current = time_based ? bb_output_float(b, 0) : (float)bb_output_int(b, 0);
     }
-    float alpha = get_in_float(b, 3, 2.0f), beta = get_in_float(b, 4, 2.0f);
-    int32_t harmonics = get_in_int(b, 5, 4);
+    float alpha = bb_input_float(b, 3, 2.0f), beta = bb_input_float(b, 4, 2.0f);
+    int32_t harmonics = bb_input_int(b, 5, 4);
     float total;
     if (time_based) {
         current += nmo_engine_block_delta_time(b);
-        set_out_float(b, 0, current);
-        total = get_in_float(b, 0, 0.0f);
+        bb_set_output_float(b, 0, current);
+        total = bb_input_float(b, 0, 0.0f);
     } else {
         int32_t frame = (int32_t)current + 1;
-        set_out_int(b, 0, frame);
+        bb_set_output_int(b, 0, frame);
         current = (float)frame;
-        total = (float)get_in_int(b, 0, 0);
+        total = (float)bb_input_int(b, 0, 0);
     }
-    float old_position = get_out_float(b, 1);
+    float old_position = bb_output_float(b, 1);
     float position = old_position;
     float progression = current / total;
     if (current > total) {
-        OUT_ON(b, 0);
+        bb_activate_output(b, 0);
     } else {
         float value = 0.5f + 0.5f * perlin_noise_1d(tab, progression, alpha, beta, harmonics);
         position = a + (c - a) * value;
-        OUT_ON(b, 1);
+        bb_activate_output(b, 1);
     }
-    set_out_float(b, 1, position);
-    set_out_float(b, 2, position - old_position);
-    set_out_float(b, 3, progression);
+    bb_set_output_float(b, 1, position);
+    bb_set_output_float(b, 2, position - old_position);
+    bb_set_output_float(b, 3, progression);
     return NMO_ENGINE_BR_OK;
 }
 
-static int bb_noise_progression(blk_t *b) { return noise_progression(b, false); }
+static int bb_noise_progression(nmo_engine_block_t *b) { return noise_progression(b, false); }
 
-static int bb_noise_progression_time(blk_t *b) { return noise_progression(b, true); }
+static int bb_noise_progression_time(nmo_engine_block_t *b) { return noise_progression(b, true); }
 
 /* NoiseProgressionCallBack: the Time Based setting picks the function */
-static int cb_noise_progression(blk_t *b, uint32_t message)
+static int cb_noise_progression(nmo_engine_block_t *b, uint32_t message)
 {
     if (message == NMO_ENGINE_MSG_LOAD) {
-        nmo_engine_block_set_function(b, get_local_int(b, 0, 0) != 0 ? bb_noise_progression_time
+        nmo_engine_block_set_function(b, bb_local_int(b, 0, 0) != 0 ? bb_noise_progression_time
                                                                        : bb_noise_progression);
     }
     return NMO_ENGINE_BR_OK;
 }
 
-static const nmo_engine_block_desc_t eng_logics_loops_blocks[] = {
+static const nmo_engine_block_desc_t loop_blocks[] = {
     {NMO_GUID_INIT(0x15d472a5, 0x3bea409f), "Delayer", bb_delayer, NULL, NULL},
     {NMO_GUID_INIT(0xa2a5a63a, 0xe4e7e8e5), "Timer", bb_timer, cb_timer, NULL},
     {NMO_GUID_INIT(0x998f000f, 0xf000f899), "Counter", bb_counter, cb_counter, NULL},
@@ -723,7 +695,7 @@ static const nmo_engine_block_desc_t eng_logics_loops_blocks[] = {
      cb_noise_progression, NULL},
 };
 
-nmo_status_t eng_register_logics_loops(nmo_engine_t *engine)
+nmo_status_t bb_virtools_register_logics_loops(nmo_engine_t *engine)
 {
-    return ENG_REGISTER_BLOCKS(engine, eng_logics_loops_blocks);
+    return bb_register_blocks(engine, loop_blocks, sizeof(loop_blocks) / sizeof(loop_blocks[0]));
 }

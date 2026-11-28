@@ -1512,6 +1512,22 @@ nmo_object_id_t nmo_engine_entity_parent(const nmo_engine_t *engine, nmo_object_
     return parent >= 0 ? engine->entities.data[parent].id : 0;
 }
 
+nmo_object_id_t nmo_engine_entity_first_child(const nmo_engine_t *engine,
+                                              nmo_object_id_t entity_id)
+{
+    int32_t index = engine != NULL ? eng_entity_index(engine, entity_id) : -1;
+    int32_t child = index >= 0 ? engine->entities.data[index].first_child : -1;
+    return child >= 0 ? engine->entities.data[child].id : 0;
+}
+
+nmo_object_id_t nmo_engine_entity_next_sibling(const nmo_engine_t *engine,
+                                               nmo_object_id_t entity_id)
+{
+    int32_t index = engine != NULL ? eng_entity_index(engine, entity_id) : -1;
+    int32_t sibling = index >= 0 ? engine->entities.data[index].next_sibling : -1;
+    return sibling >= 0 ? engine->entities.data[sibling].id : 0;
+}
+
 nmo_status_t nmo_engine_set_entity_world_matrix(nmo_engine_t *engine, nmo_object_id_t entity_id,
                                                 const float matrix[16], bool keep_children)
 {

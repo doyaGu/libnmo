@@ -22,7 +22,7 @@ static int bb_character_goto(blk_t *b)
     nmo_object_id_t owner = nmo_engine_block_target(b);
     int32_t character = eng_entity_index(b->engine,owner);
     if (character < 0 || nmo_engine_object_class(b->engine,owner) != NMO_CID_CHARACTER) return NMO_ENGINE_BR_OWNERERROR;
-    int32_t root = eng_entity_index(b->engine,eng_character_root(b->engine,owner)), target = input_entity(b,0);
+    int32_t root = eng_entity_index(b->engine,nmo_engine_character_root(b->engine,owner)), target = input_entity(b,0);
     if (root < 0 || target < 0) { OUT_ON(b,1); return NMO_ENGINE_BR_OK; }
     int32_t messages[4];
     if (nmo_engine_block_get_local_value(b,0,messages,sizeof(messages)) != NMO_OK) return NMO_ENGINE_BR_PARAMETERERROR;
