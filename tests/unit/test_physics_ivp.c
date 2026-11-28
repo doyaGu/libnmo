@@ -1056,6 +1056,75 @@ TEST(physics_ivp, decoded_siblings_survive_release_and_switch_roots)
     fixture_end(&f);
 }
 
+TEST(physics_ivp, restoring_queued_forces_preserves_installation_order_and_motion)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 1024u * 1024u;
+    nmo_object_id_t body = box(&f, "Body", 0.0f, 5.0f, 0.0f, 0.5f, 0.5f, 0.5f);
+    ASSERT_TRUE(body != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    const float magnitudes[] = {2.0f, 3.0f};
+    const float direction[] = {1.0f, 0.0f, 0.0f};
+    for (uint32_t i = 0; i < 2; ++i) {
+        nmo_object_id_t force = fixture_block(&f, GUID_FORCE, i == 0 ? "Older" : "Newer");
+        ASSERT_TRUE(force != 0 && fixture_target(&f, force) != 0);
+        fixture_input_int(&f, fixture_target(&f, force), (int32_t)body);
+        fixture_input_value(&f, BLOCK_PIN(&f, force, 2), direction, sizeof(direction));
+        fixture_input_value(&f, BLOCK_PIN(&f, force, 4), &magnitudes[i], sizeof(magnitudes[i]));
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, force, 0), i);
+    }
+    ASSERT_TRUE(physicalize_after(&f, body, false, "", 4) != 0);
+    fixture_commit(&f, NULL);
+
+    nmo_physics_ivp_t *physics = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(f.engine, &physics));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+
+    /* Both calls are pending and their target has yet to become physical. */
+    ASSERT_EQ(0u, nmo_physics_ivp_body_count(physics));
+    ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+    nmo_engine_checkpoint_t *root = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(f.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &root));
+
+    float first_pose[16];
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass != 0) {
+            ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(f.engine, root));
+            ASSERT_EQ(0u, nmo_physics_ivp_body_count(physics));
+            ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+        }
+        for (int frame = 0; frame < 2; ++frame) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+            ASSERT_EQ(0, nmo_engine_physics_constraint_count(f.engine));
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, nmo_physics_ivp_body_count(physics));
+        ASSERT_EQ(2, nmo_engine_physics_constraint_count(f.engine));
+        for (int i = 0; i < 2; ++i) {
+            nmo_engine_physics_constraint_t force;
+            ASSERT_TRUE(nmo_engine_physics_constraint(f.engine, i, &force));
+            ASSERT_EQ(NMO_ENGINE_PHYSICS_FORCE, force.kind);
+            ASSERT_EQ(body, force.object1);
+            ASSERT_FLOAT_EQ(magnitudes[1 - i], force.axis[0], 0.0f);
+        }
+        for (int frame = 0; frame < 8; ++frame) {
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        }
+        float pose[16];
+        ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, body, pose));
+        ASSERT_TRUE(pose[12] > 0.0f);
+        if (pass == 0) memcpy(first_pose, pose, sizeof(pose));
+        else ASSERT_MEM_EQ(first_pose, pose, sizeof(pose));
+    }
+    nmo_engine_checkpoint_destroy(root);
+    nmo_physics_ivp_detach(physics);
+    fixture_end(&f);
+}
+
 TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame)
 {
     engine_fixture_t f;
@@ -1566,6 +1635,7 @@ REGISTER_TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact);
     REGISTER_TEST(physics_ivp, dynamic_schema_arrays_follow_their_world_across_siblings);
     REGISTER_TEST(physics_ivp, frame_images_own_their_positive_and_negative_pcm_lookups);
     REGISTER_TEST(physics_ivp, decoded_siblings_survive_release_and_switch_roots);
+    REGISTER_TEST(physics_ivp, restoring_queued_forces_preserves_installation_order_and_motion);
     REGISTER_TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame);
     REGISTER_TEST(physics_ivp, deferred_shutdown_retires_checkpoint_access_before_detach);
 #endif
