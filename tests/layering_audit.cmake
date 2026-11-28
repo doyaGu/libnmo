@@ -147,6 +147,7 @@ set(migrated_block_sources
     "src/bb/virtools/effects.c"
     "src/bb/virtools/logics/interpolator.c"
     "src/bb/virtools/logics/loops.c"
+    "src/bb/virtools/mimic.c"
     "src/bb/virtools/move_to.c"
     "src/bb/virtools/sound_spectrum.c")
 foreach(source IN LISTS migrated_block_sources)
