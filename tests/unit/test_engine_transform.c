@@ -2,6 +2,9 @@
 #include "../../src/engine/engine_array.h"
 #include "../../src/engine/engine_module.h"
 #include "../../src/engine/engine_transform.h"
+#ifdef NMO_HAS_CHECKPOINTS
+#include "../../src/engine/engine_internal.h"
+#endif
 
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_chunk.h"
@@ -1569,6 +1572,9 @@ TEST(engine_transform, prevent_collision_puts_the_object_back_to_its_safe_place)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
     nmo_object_id_t wall = cube_object(&f, "Wall Obstacle", 2.0f, 0.0f);
     nmo_object_id_t mover = cube_object(&f, "Mover", 0.0f, 0.0f);
     ASSERT_TRUE(wall && mover);
@@ -1588,12 +1594,33 @@ TEST(engine_transform, prevent_collision_puts_the_object_back_to_its_safe_place)
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(0u, runs(&f, hit));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *before_move = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(before_move);
+#endif
     push_at_frame_t push = {f.engine, mover, 1, 1.4f};
     nmo_engine_set_trace(f.engine, push_entity, &push);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     nmo_engine_set_trace(f.engine, NULL, NULL);
     ASSERT_EQ(1u, runs(&f, hit));
     ASSERT_POSITION(&f, mover, 0.875f, 0.0f, 0.0f);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, before_move));
+    push.x = 0.5f;
+    nmo_engine_set_trace(f.engine, push_entity, &push);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(0u, runs(&f, hit));
+    ASSERT_POSITION(&f, mover, 0.5f, 0.0f, 0.0f);
+
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, before_move));
+    push.x = 1.4f;
+    nmo_engine_set_trace(f.engine, push_entity, &push);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    nmo_engine_set_trace(f.engine, NULL, NULL);
+    ASSERT_EQ(1u, runs(&f, hit));
+    ASSERT_POSITION(&f, mover, 0.875f, 0.0f, 0.0f);
+    nmo_region_image_destroy(before_move);
+#endif
     fixture_end(&f);
 }
 
@@ -1714,10 +1741,28 @@ static void group_members(engine_fixture_t *f, nmo_object_id_t group, nmo_object
     }
 }
 
+typedef struct nodal_walk_trace {
+    const nmo_engine_t *engine;
+    nmo_object_id_t recipient;
+    unsigned forward;
+} nodal_walk_trace_t;
+
+static void count_nodal_forward(const nmo_engine_event_t *event, void *user)
+{
+    nodal_walk_trace_t *trace = user;
+    if (event->kind == NMO_ENGINE_EVENT_MESSAGE_SENT && event->object_id == trace->recipient &&
+        event->result == nmo_engine_message_type(trace->engine, "Joy_Up")) {
+        trace->forward++;
+    }
+}
+
 TEST(engine_transform, nodal_paths_are_loaded_searched_and_switched)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
     /* A square: N0 (0, 0) to N1 (10, 0) to N2 (10, 10), and N0 to N3 (0, 10) to N2 twice as hard */
     nmo_object_id_t n[4];
     const float xz[4][2] = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
@@ -1727,6 +1772,11 @@ TEST(engine_transform, nodal_paths_are_loaded_searched_and_switched)
     }
     nmo_object_id_t walker = cube_object(&f, "Walker", 1.0f, 0.0f);
     ((nmo_3dentity_state_t *)fixture_state(&f, walker))->world_matrix[14] = 9.0f; /* by N3 */
+    nmo_object_id_t character = fixture_create(&f, NMO_CID_CHARACTER, "Character");
+    nmo_object_id_t root = fixture_create(&f, NMO_CID_BODYPART, "Root");
+    ASSERT_TRUE(place_entity(&f, character, 0, 0, 0, 0) != 0);
+    ASSERT_TRUE(place_entity(&f, root, 0, 0, 10, character) != 0);
+    ((nmo_character_state_t *)fixture_state(&f, character))->root_body_part = nmo_ref_from_id(root);
     nmo_object_id_t network = object_group(&f, "Network", n, 4);
     ASSERT_TRUE(walker && network);
     f.owner_id = network;
@@ -1777,9 +1827,23 @@ TEST(engine_transform, nodal_paths_are_loaded_searched_and_switched)
     nmo_object_id_t found = fixture_block(&f, GUID_NOP, "Found");
     ASSERT_TRUE(found != 0);
     fixture_link(&f, BLOCK_OUT(&f, entity, 0), BLOCK_IN(&f, found, 0), 0);
+    nmo_object_id_t go = target_block(&f, NMO_GUID(0x4c710f65, 0x32ed4ea6), "Go To Node", character,
+                                     BLOCK_OUT(&f, entity, 0));
+    nmo_object_id_t arrived = fixture_block(&f, GUID_NOP, "Arrived");
+    ASSERT_TRUE(go && arrived);
+    fixture_input_int(&f, BLOCK_PIN(&f, go, 0), (int32_t)network);
+    fixture_input_int(&f, BLOCK_PIN(&f, go, 1), (int32_t)n[2]);
+    fixture_input_int(&f, BLOCK_PIN(&f, go, 3), 1);
+    fixture_input_int(&f, BLOCK_PIN(&f, go, 5), 1);
+    fixture_link(&f, BLOCK_OUT(&f, go, 2), BLOCK_IN(&f, go, 1), 1);
+    fixture_link(&f, BLOCK_OUT(&f, go, 0), BLOCK_IN(&f, arrived, 0), 0);
     fixture_commit(&f, NULL);
 
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *both_routes = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(both_routes);
+#endif
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
     ASSERT_EQ(1u, runs(&f, found));
     nmo_object_id_t group = 0, members[8];
@@ -1806,6 +1870,31 @@ TEST(engine_transform, nodal_paths_are_loaded_searched_and_switched)
     float m[16];
     ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, points->ids[1], m));
     ASSERT_FLOAT_EQ(10.0f, m[14], 0.0001f); /* N3's */
+    nodal_walk_trace_t trace = {f.engine, root, 0};
+    nmo_engine_set_trace(f.engine, count_nodal_forward, &trace);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, trace.forward);
+    ASSERT_EQ(0u, runs(&f, arrived));
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, root, m));
+    m[12] = 10.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, root, m, false));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    nmo_engine_set_trace(f.engine, NULL, NULL);
+    ASSERT_EQ(1u, runs(&f, arrived));
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, both_routes));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, runs(&f, found));
+    read_value(&f, BLOCK_POUT(&f, first, 0), &group, sizeof(group));
+    group_members(&f, group, members, &count);
+    ASSERT_EQ(3, count);
+    ASSERT_EQ(n[1], members[1]);
+    read_value(&f, BLOCK_POUT(&f, second, 0), &group, sizeof(group));
+    group_members(&f, group, members, &count);
+    ASSERT_EQ(3, count);
+    ASSERT_EQ(n[3], members[1]);
+    nmo_region_image_destroy(both_routes);
+#endif
     fixture_end(&f);
 }
 
