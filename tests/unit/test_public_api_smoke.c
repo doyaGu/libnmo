@@ -644,9 +644,19 @@ TEST(public_api_smoke, affine_math_distinguishes_points_from_directions)
     ASSERT_FLOAT_EQ(-5.0f, inverse.m[3][0], 0);
 }
 
+TEST(public_api_smoke, color_conversion_keeps_native_rounding_modes_distinct)
+{
+    const nmo_color_t half = {0.5f, 0.5f, 0.5f, 0.5f};
+    ASSERT_EQ(0x80808080u, nmo_color_to_argb32(&half));
+    ASSERT_EQ(0x7F7F7F7Fu, nmo_color_to_argb32_truncated(&half));
+    ASSERT_EQ(0x807F7F80u, nmo_color_to_argb32_fixed(&half));
+    ASSERT_EQ(0xFF7F7F7Fu, nmo_color_to_argb32_opaque_truncated(&half));
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(public_api_smoke, version);
     REGISTER_TEST(public_api_smoke, affine_math_distinguishes_points_from_directions);
+    REGISTER_TEST(public_api_smoke, color_conversion_keeps_native_rounding_modes_distinct);
     REGISTER_TEST(public_api_smoke, context_create_release);
     REGISTER_TEST(public_api_smoke, preferred_edit_and_query_headers_are_directly_usable);
     REGISTER_TEST(public_api_smoke, reusable_edit_headers_are_in_umbrella);

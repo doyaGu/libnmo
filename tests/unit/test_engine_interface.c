@@ -582,6 +582,47 @@ TEST(engine_interface, screen_blocks_rectangles_and_cursor)
     fixture_end(&f);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_interface, restored_cursor_queue_reads_live_inputs_at_render_time)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    nmo_object_id_t cursor = started(&f, GUID_MOUSE_CURSOR, "Cursor");
+    ASSERT_TRUE(cursor != 0);
+    const float size[2] = {16.0f, 16.0f};
+    const nmo_color_t red = {1.0f, 0.0f, 0.0f, 1.0f};
+    const nmo_color_t green = {0.0f, 1.0f, 0.0f, 1.0f};
+    nmo_object_id_t color_pin = BLOCK_PIN(&f, cursor, 2);
+    fixture_input_value(&f, BLOCK_PIN(&f, cursor, 1), size, sizeof(size));
+    fixture_input_value(&f, color_pin, &red, sizeof(red));
+    fixture_input_int(&f, BLOCK_PIN(&f, cursor, 3), 0);
+    nmo_object_id_t color = nmo_parameterin_source_id(fixture_state(&f, color_pin));
+    ASSERT_TRUE(color != 0);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, color, &green, sizeof(green)));
+    nmo_engine_frame_t frame;
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(1, quads_of_color(&frame, 0xFF00FF00u));
+    ASSERT_EQ(0, quads_of_color(&frame, 0xFFFF0000u));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(0, quads_of_color(&frame, 0xFF00FF00u));
+
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+    ASSERT_EQ(NMO_OK, nmo_engine_render_frame(f.engine, &frame));
+    ASSERT_EQ(1, quads_of_color(&frame, 0xFFFF0000u));
+    ASSERT_EQ(0, quads_of_color(&frame, 0xFF00FF00u));
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+}
+#endif
+
 TEST(engine_interface, drag_and_drop_moves_its_owner)
 {
     engine_fixture_t f;
@@ -762,6 +803,9 @@ REGISTER_TEST(engine_interface, push_button_follows_the_mouse);
 REGISTER_TEST(engine_interface, tt_push_button2_needs_the_cursor_shown);
 REGISTER_TEST(engine_interface, layouts_place_2d_and_3d_entities);
 REGISTER_TEST(engine_interface, screen_blocks_rectangles_and_cursor);
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_interface, restored_cursor_queue_reads_live_inputs_at_render_time);
+#endif
 REGISTER_TEST(engine_interface, drag_and_drop_moves_its_owner);
 REGISTER_TEST(engine_interface, bitmap_text_display_draws_the_sprite_a_character_at_a_time);
 REGISTER_TEST(engine_interface, resize_view_and_additional_view);
