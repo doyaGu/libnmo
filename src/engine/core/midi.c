@@ -6,6 +6,7 @@
  */
 
 #include "../engine_internal.h"
+#include "engine/nmo_engine_midi.h"
 
 #include "object/builtin/nmo_sound_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -50,6 +51,11 @@ nmo_status_t eng_register_midi_lifecycle(nmo_engine_t *engine)
     return eng_add_manager(engine, &manager, NULL);
 }
 
+nmo_status_t nmo_engine_register_midi_manager(nmo_engine_t *engine)
+{
+    return engine != NULL ? eng_register_midi_lifecycle(engine) : NMO_ERR_INVALID_ARGUMENT;
+}
+
 static void midi_close(eng_midi_t *midi)
 {
     midi->open = false;
@@ -89,6 +95,11 @@ bool eng_midi_note_active(const nmo_engine_t *engine, int32_t note, int32_t chan
     return (engine->midi.notes[(channel << 4) + (note >> 3)] & (1u << (note & 7))) != 0;
 }
 
+bool nmo_engine_midi_note_active(const nmo_engine_t *engine, int32_t note, int32_t channel)
+{
+    return engine != NULL && eng_midi_note_active(engine, note, channel);
+}
+
 nmo_status_t nmo_engine_midi_input(nmo_engine_t *engine, uint32_t message, uint32_t time)
 {
     if (engine == NULL) {
@@ -106,8 +117,9 @@ nmo_status_t nmo_engine_midi_input(nmo_engine_t *engine, uint32_t message, uint3
                                  (uint8_t)((message >> 8) & 0xFFu), (uint8_t)((message >> 16) & 0xFFu),
                                  time};
     /* Note On with a velocity holds the note; Note Off, or On without one, lets it go */
-    if (slot->command == 9 || slot->command == 8) {
-        midi_set_note(midi, slot->note, slot->channel, slot->command == 9 && slot->attack != 0);
+    if (slot->command == NMO_ENGINE_MIDI_NOTE_ON || slot->command == NMO_ENGINE_MIDI_NOTE_OFF) {
+        midi_set_note(midi, slot->note, slot->channel,
+                      slot->command == NMO_ENGINE_MIDI_NOTE_ON && slot->attack != 0);
     }
     return NMO_OK;
 }
@@ -134,10 +146,30 @@ void eng_midi_set_desired_port(nmo_engine_t *engine, int32_t port)
     engine->midi.desired_port = port;
 }
 
+void nmo_engine_midi_add_input_user(nmo_engine_t *engine)
+{
+    if (engine != NULL) eng_midi_add_block_ref(engine);
+}
+
+void nmo_engine_midi_request_input_port(nmo_engine_t *engine, int32_t port)
+{
+    if (engine != NULL) eng_midi_set_desired_port(engine, port);
+}
+
 const eng_midi_message_t *eng_midi_messages(const nmo_engine_t *engine, size_t *out_count)
 {
     *out_count = engine->midi.current.count;
     return engine->midi.current.data;
+}
+
+bool nmo_engine_midi_frame_message(const nmo_engine_t *engine, size_t index,
+    nmo_engine_midi_message_t *message)
+{
+    if (engine == NULL || message == NULL || index >= engine->midi.current.count) return false;
+    const eng_midi_message_t *entry = &engine->midi.current.data[index];
+    *message = (nmo_engine_midi_message_t){entry->channel, entry->command, entry->note, entry->attack,
+                                          entry->time};
+    return true;
 }
 
 void eng_midi_pre_process(nmo_engine_t *engine)
@@ -207,6 +239,7 @@ eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
     const char *name = state == NULL ? NULL
                        : state->has_midi_file_name && state->midi_file_name != NULL ? state->midi_file_name
                                                                                     : state->base.file_name;
+    const size_t index = midi->sounds.count;
     eng_midi_sound_t *sound = NULL;
     char *file = name ? eng_storage_strdup(engine->region_storage, name) : NULL;
     if ((name && !file) || !ENG_RUNTIME_PUSH(engine, midi->sounds, sound)) {
@@ -216,7 +249,10 @@ eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
     memset(sound, 0, sizeof(*sound));
     sound->id = id;
     sound->file = file;
-    sound->state = midi_file_opens(engine, name) ? ENG_MIDI_OPENED : ENG_MIDI_NOFILE;
+    bool opened = midi_file_opens(engine, file);
+    /* The file resolver can prepare other sounds and grow the table. */
+    sound = &midi->sounds.data[index];
+    sound->state = opened ? ENG_MIDI_OPENED : ENG_MIDI_NOFILE;
     return sound;
 }
 
@@ -251,6 +287,36 @@ void eng_midi_sound_restart(eng_midi_sound_t *sound)
     } else if (sound->state == ENG_MIDI_OPENED) {
         eng_midi_sound_play(sound);
     }
+}
+
+bool nmo_engine_midi_sound_control(nmo_engine_t *engine, nmo_object_id_t id,
+    nmo_engine_midi_sound_action_t action)
+{
+    eng_midi_sound_t *sound = engine != NULL && id != 0 ? eng_midi_sound(engine, id) : NULL;
+    if (sound == NULL) return false;
+    switch (action) {
+    case NMO_ENGINE_MIDI_PREPARE:
+        break;
+    case NMO_ENGINE_MIDI_PLAY:
+        eng_midi_sound_play(sound);
+        break;
+    case NMO_ENGINE_MIDI_STOP:
+        eng_midi_sound_stop(sound);
+        break;
+    case NMO_ENGINE_MIDI_PAUSE:
+        eng_midi_sound_pause(sound);
+        break;
+    case NMO_ENGINE_MIDI_RESUME:
+        if (sound->state == ENG_MIDI_PAUSED) eng_midi_sound_restart(sound);
+        break;
+    case NMO_ENGINE_MIDI_TOGGLE_PAUSE:
+        if (sound->state == ENG_MIDI_PLAYING) eng_midi_sound_pause(sound);
+        else eng_midi_sound_restart(sound);
+        break;
+    default:
+        return false;
+    }
+    return true;
 }
 
 void eng_midi_sounds_begin_frame(nmo_engine_t *engine)
