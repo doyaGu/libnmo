@@ -1,4 +1,5 @@
 #include "session/nmo_runtime_kernel.h"
+#include "../object/object_storage_internal.h"
 
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
@@ -187,7 +188,7 @@ static size_t runtime_build_create_plan(
 
 static int runtime_create_state_layers(
     void *state,
-    void *context,
+    nmo_session_t *session,
     const runtime_created_layer_t *plan,
     size_t plan_count,
     runtime_created_layer_t *out_created_layers,
@@ -208,7 +209,8 @@ static int runtime_create_state_layers(
         }
 
         uint8_t *layer_state = (uint8_t *)state + plan[i].offset;
-        int result = layer_type->vtable->create(layer_state, layer_type, context);
+        int result = nmo_object_create_state_layer(
+            layer_state, layer_type, session, &session->allocator);
         if (result != NMO_OK) {
             return result;
         }
@@ -288,7 +290,7 @@ static int runtime_execute_create(
         return NMO_ERR_INVALID_STATE;
     }
 
-    const nmo_allocator_t *alloc = nmo_context_get_allocator(ctx);
+    const nmo_allocator_t *alloc = &session->allocator;
     nmo_object_t *object = nmo_object_create(
         alloc,
         NMO_OBJECT_ID_NONE,
@@ -381,8 +383,7 @@ static int runtime_clone_object(
     }
     *out_clone = NULL;
 
-    nmo_context_t *ctx = nmo_session_get_context(session);
-    const nmo_allocator_t *alloc = (ctx != NULL) ? nmo_context_get_allocator(ctx) : NULL;
+    const nmo_allocator_t *alloc = &session->allocator;
     nmo_arena_t *arena = nmo_session_get_arena(session);
     if (arena == NULL) {
         return NMO_ERR_INVALID_STATE;

@@ -126,7 +126,8 @@ static nmo_status_t nmo_group_deserialize_internal(
     }
 
     nmo_array_t decoded = {0};
-    result = nmo_array_init(&decoded, sizeof(nmo_ref_t), (size_t)count, NULL);
+    result = nmo_array_init(
+        &decoded, sizeof(nmo_ref_t), (size_t)count, &out_state->object_ids.allocator);
     if (result != NMO_OK) return result;
     nmo_ref_t *refs = NULL;
     result = nmo_array_extend(&decoded, (size_t)count, (void **)&refs);

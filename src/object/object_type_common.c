@@ -3,8 +3,10 @@
  * @brief Common helpers for CKObject-derived type vtables
  */
 
+#include "../platform/platform.h"
 #include "object/nmo_object_type_common.h"
-#include "core/nmo_arena.h"
+#include "object_storage_internal.h"
+#include "../core/arena_internal.h"
 #include "core/nmo_array.h"
 #include "core/nmo_error.h"
 #include "format/nmo_chunk.h"
@@ -70,7 +72,6 @@ nmo_status_t nmo_object_default_copy(
     const nmo_type_descriptor_t *type,
     nmo_arena_t *arena)
 {
-    (void)arena;
     if (!src || !dst || !type) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                                 "NULL src/dst/type in copy");
@@ -103,7 +104,8 @@ nmo_status_t nmo_object_default_copy(
         }
 
         nmo_array_t clone = {0};
-        nmo_status_t result = nmo_array_clone(src_array, &clone, &src_array->allocator);
+        const nmo_allocator_t *storage = nmo_arena_copy_allocator(arena, &src_array->allocator);
+        nmo_status_t result = nmo_array_clone(src_array, &clone, storage);
         if (result != NMO_OK) {
             return result;
         }
@@ -636,20 +638,49 @@ static uint32_t layout_members_hash(
     return hash;
 }
 
+/* Create hooks receive the original session or deserializer context, including
+ * in third-party vtables. Associate storage with that invocation, so nested
+ * base constructors and temporary states decoded for it use the same owner. */
+typedef struct object_storage_scope {
+    const void *context;
+    const nmo_allocator_t *allocator;
+} object_storage_scope_t;
+
+static NMO_THREAD_LOCAL object_storage_scope_t object_storage;
+
+nmo_status_t nmo_object_create_state_layer(void *state, const nmo_type_descriptor_t *type,
+                                           void *context, const nmo_allocator_t *storage) {
+    const object_storage_scope_t previous = object_storage;
+    object_storage = (object_storage_scope_t){context, storage};
+    nmo_status_t status = type->vtable->create(state, type, context);
+    object_storage = previous;
+    return status;
+}
+
+nmo_status_t nmo_object_decode_state(void *state, nmo_chunk_t *chunk,
+                                     const nmo_type_descriptor_t *type,
+                                     nmo_deserialize_context_t *context) {
+    const object_storage_scope_t previous = object_storage;
+    object_storage = (object_storage_scope_t){context, &context->object->allocator};
+    nmo_status_t status = type->vtable->deserialize(state, chunk, type, context);
+    object_storage = previous;
+    return status;
+}
+
 /* A record array element is plain data plus arena-owned memory, so the array
  * itself needs no per-element teardown. */
 static nmo_status_t layout_init_member(
     const nmo_object_state_member_t *member,
-    void *instance)
+    void *instance, const nmo_allocator_t *storage)
 {
     if (member->kind == NMO_OBJECT_STATE_MEMBER_ARRAY) {
         return nmo_array_init(
-            layout_member_ptr(instance, member->offset), member->size, 0, NULL);
+            layout_member_ptr(instance, member->offset), member->size, 0, storage);
     }
     if (member->kind == NMO_OBJECT_STATE_MEMBER_RECORDS) {
         return nmo_array_init(
             layout_member_ptr(instance, member->offset),
-            member->record->size, 0, NULL);
+            member->record->size, 0, storage);
     }
     return NMO_OK;
 }
@@ -676,8 +707,10 @@ nmo_status_t nmo_object_layout_create(
     if (layout->set_defaults != NULL) {
         layout->set_defaults(instance);
     }
+    const nmo_allocator_t *storage = context == object_storage.context
+        ? object_storage.allocator : NULL;
     for (size_t i = 0; i < layout->member_count; ++i) {
-        result = layout_init_member(&layout->members[i], instance);
+        result = layout_init_member(&layout->members[i], instance, storage);
         if (result != NMO_OK) {
             nmo_object_layout_destroy(layout, instance, context);
             return result;
@@ -725,7 +758,8 @@ static nmo_status_t layout_copy_owned(
     switch (member->kind) {
     case NMO_OBJECT_STATE_MEMBER_ARRAY: {
         const nmo_array_t *from = layout_member_ptr_const(src, member->offset);
-        return nmo_array_clone(from, &out->array, &from->allocator);
+        const nmo_allocator_t *storage = nmo_arena_copy_allocator(arena, &from->allocator);
+        return nmo_array_clone(from, &out->array, storage);
     }
     case NMO_OBJECT_STATE_MEMBER_CUSTOM: {
         out->pointer = calloc(1, member->size);
@@ -802,8 +836,8 @@ static nmo_status_t layout_copy_owned(
             (from->data == NULL || from->element_size != record->size)) {
             return NMO_ERR_INVALID_ARGUMENT;
         }
-        nmo_status_t result = nmo_array_init(
-            &out->array, record->size, from->count, &from->allocator);
+        const nmo_allocator_t *storage = nmo_arena_copy_allocator(arena, &from->allocator);
+        nmo_status_t result = nmo_array_init(&out->array, record->size, from->count, storage);
         if (result != NMO_OK) return result;
         nmo_array_set_lifecycle(&out->array, from->lifecycle);
         void *elements = NULL;
@@ -1441,7 +1475,8 @@ nmo_status_t nmo_object_clone_chunk_array(
                                 "Chunk array element size mismatch");
     }
 
-    nmo_status_t result = nmo_array_init(dst, src->element_size, src->count, &src->allocator);
+    const nmo_allocator_t *storage = nmo_arena_copy_allocator(arena, &src->allocator);
+    nmo_status_t result = nmo_array_init(dst, src->element_size, src->count, storage);
     if (result != NMO_OK) {
         return result;
     }
@@ -1491,7 +1526,8 @@ nmo_status_t nmo_object_clone_string_array(
                                 "String array element size mismatch");
     }
 
-    nmo_status_t result = nmo_array_init(dst, src->element_size, src->count, &src->allocator);
+    const nmo_allocator_t *storage = nmo_arena_copy_allocator(arena, &src->allocator);
+    nmo_status_t result = nmo_array_init(dst, src->element_size, src->count, storage);
     if (result != NMO_OK) {
         return result;
     }

@@ -120,7 +120,7 @@ nmo_shadow_storage_t *nmo_shadow_storage_create(nmo_arena_t *arena) {
 
     /* Create hash table for chunk tails: key=uint32_t, value=shadow_entry_t */
     storage->chunk_tails = nmo_hash_table_create(
-        NULL,
+        &storage->tail_allocator,
         sizeof(uint32_t),
         sizeof(shadow_entry_t),
         64,               /* initial capacity */

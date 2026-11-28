@@ -195,7 +195,7 @@ static nmo_hash_table_t *object_index_create_table(
     nmo_key_compare_func_t compare_func)
 {
     nmo_hash_table_t *table = nmo_hash_table_create(
-        NULL,
+        &index->allocator,
         key_size,
         sizeof(object_array_t *),
         64,

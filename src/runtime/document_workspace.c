@@ -9,10 +9,9 @@
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_workspace.h"
 #include "runtime_internal.h"
-#include "runtime_internal.h"
 #include "session/nmo_runtime_kernel.h"
 #include "extension/nmo_extension_registry.h"
-#include "core/nmo_arena.h"
+#include "../core/arena_internal.h"
 #include "core/nmo_arena_array.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_utils.h"
@@ -100,7 +99,7 @@ nmo_status_t nmo_session_borrow_document(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    allocator = owner_allocator_from_context(ctx);
+    allocator = session->allocator;
     document = (nmo_document_t *)nmo_alloc(
         &allocator, sizeof(*document), _Alignof(nmo_document_t));
     if (document == NULL) {
@@ -206,7 +205,7 @@ nmo_status_t nmo_workspace_create(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    allocator = owner_allocator_from_context(ctx);
+    allocator = document->allocator;
     workspace = (nmo_workspace_t *)nmo_alloc(
         &allocator, sizeof(*workspace), _Alignof(nmo_workspace_t));
     if (workspace == NULL) {
@@ -559,34 +558,25 @@ nmo_session_t *nmo_workspace_internal_session(nmo_workspace_t *workspace)
     return workspace != NULL ? nmo_document_internal_session(workspace->document) : NULL;
 }
 
-nmo_session_t *nmo_session_create(nmo_context_t *ctx) {
-    if (ctx == NULL) {
-        return NULL;
-    }
-
-    nmo_context_retain(ctx);
-
-    nmo_allocator_t allocator = owner_allocator_from_context(ctx);
-
+static nmo_session_t *session_create(nmo_context_t *ctx, nmo_allocator_t allocator, size_t initial_arena_size)
+{
     nmo_session_t *session = (nmo_session_t *) nmo_alloc(&allocator, sizeof(nmo_session_t), _Alignof(nmo_session_t));
     if (session == NULL) {
-        nmo_context_release(ctx);
         return NULL;
     }
 
     memset(session, 0, sizeof(*session));
 
-    /* Retained context */
+    /* The owning workspace keeps a borrowed context alive. */
     session->context = ctx;
 
     /* Snapshot allocator for consistent frees */
     session->allocator = allocator;
 
     /* Create arena for session-local allocations */
-    session->arena = nmo_arena_create(&session->allocator, DEFAULT_ARENA_SIZE);
+    session->arena = nmo_arena_create(&session->allocator, initial_arena_size);
     if (session->arena == NULL) {
         nmo_free(&session->allocator, session);
-        nmo_context_release(ctx);
         return NULL;
     }
 
@@ -595,14 +585,12 @@ nmo_session_t *nmo_session_create(nmo_context_t *ctx) {
     if (session->repository == NULL) {
         nmo_arena_destroy(session->arena);
         nmo_free(&session->allocator, session);
-        nmo_context_release(ctx);
         return NULL;
     }
     if (nmo_arena_array_init(&session->included_files, sizeof(nmo_included_file_t), 0, session->arena) != NMO_OK) {
         nmo_object_repository_destroy(session->repository);
         nmo_arena_destroy(session->arena);
         nmo_free(&session->allocator, session);
-        nmo_context_release(ctx);
         return NULL;
     }
 
@@ -613,7 +601,6 @@ nmo_session_t *nmo_session_create(nmo_context_t *ctx) {
         nmo_object_repository_destroy(session->repository);
         nmo_arena_destroy(session->arena);
         nmo_free(&session->allocator, session);
-        nmo_context_release(ctx);
         return NULL;
     }
 
@@ -641,7 +628,6 @@ nmo_session_t *nmo_session_create(nmo_context_t *ctx) {
         nmo_object_repository_destroy(session->repository);
         nmo_arena_destroy(session->arena);
         nmo_free(&session->allocator, session);
-        nmo_context_release(ctx);
         return NULL;
     }
     
@@ -654,6 +640,26 @@ nmo_session_t *nmo_session_create(nmo_context_t *ctx) {
     session->runtime_ops.save_file = nmo_save_file;
     session->runtime_ops.post_load = nmo_session_post_load;
 
+    return session;
+}
+
+nmo_session_t *nmo_session_create(nmo_context_t *ctx)
+{
+    if (ctx == NULL) return NULL;
+    nmo_context_retain(ctx);
+    nmo_session_t *session = session_create(ctx, owner_allocator_from_context(ctx), DEFAULT_ARENA_SIZE);
+    if (session != NULL) session->owns_context_reference = true;
+    else nmo_context_release(ctx);
+    return session;
+}
+
+nmo_session_t *nmo_session_create_borrowing_context(nmo_context_t *ctx, nmo_allocator_t *allocator)
+{
+    if (ctx == NULL || allocator == NULL) return NULL;
+    /* Private runtime modules share a bounded world region. Grow their arena
+     * with their content so a small module does not consume a full MiB. */
+    nmo_session_t *session = session_create(ctx, *allocator, 16384);
+    if (session != NULL) nmo_arena_use_destination_allocator_for_copies(session->arena);
     return session;
 }
 
@@ -727,7 +733,7 @@ void nmo_session_destroy(nmo_session_t *session) {
             nmo_arena_destroy(session->arena);
         }
 
-        if (session->context != NULL) {
+        if (session->owns_context_reference) {
             nmo_context_release(session->context);
             session->context = NULL;
         }

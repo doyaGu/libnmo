@@ -3,6 +3,7 @@
  * @brief Object-layer serialization/deserialization core.
  */
 
+#include "object_storage_internal.h"
 #include "object/nmo_object_system.h"
 
 #include "object/nmo_object_repository.h"
@@ -116,8 +117,8 @@ static nmo_status_t object_system_create_state_layers(
         }
 
         uint8_t *layer_state = (uint8_t *)state + plan[i].offset;
-        nmo_status_t result = layer_type->vtable->create(
-            layer_state, layer_type, deser_ctx);
+        nmo_status_t result = nmo_object_create_state_layer(
+            layer_state, layer_type, deser_ctx, &deser_ctx->object->allocator);
         if (result != NMO_OK) {
             return result;
         }
@@ -374,7 +375,7 @@ nmo_status_t nmo_object_system_deserialize_repository(
             continue;
         }
 
-        nmo_status_t deser_result = schema_type->vtable->deserialize(
+        nmo_status_t deser_result = nmo_object_decode_state(
             state, obj->chunk, schema_type, &deser_ctx);
 
         if (deser_result == NMO_OK) {
@@ -500,7 +501,7 @@ nmo_status_t nmo_object_system_deserialize_object(
     if (result == NMO_OK && nmo_chunk_get_data(obj->chunk, &data_size) != NULL && data_size > 0) {
         result = nmo_chunk_start_read(obj->chunk);
         if (result == NMO_OK) {
-            result = schema_type->vtable->deserialize(state, obj->chunk, schema_type, &deser_ctx);
+            result = nmo_object_decode_state(state, obj->chunk, schema_type, &deser_ctx);
         }
     }
     if (result != NMO_OK) {

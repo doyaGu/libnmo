@@ -1,4 +1,4 @@
-#include "core/nmo_arena.h"
+#include "arena_internal.h"
 #include "core/nmo_error.h"
 #include "core/nmo_debug.h"
 #include "core/nmo_utils.h"
@@ -47,6 +47,7 @@ typedef struct nmo_arena_chunk {
 // Arena structure (Phase 5: added config fields)
 typedef struct nmo_arena {
     nmo_allocator_t allocator;
+    bool copies_use_destination_allocator;
     nmo_arena_chunk_t *first;
     nmo_arena_chunk_t *current;
     
@@ -136,6 +137,7 @@ nmo_arena_t *nmo_arena_create_ex(nmo_allocator_t *allocator, const nmo_arena_con
 
     // Initialize arena with config
     arena->allocator = alloc;
+    arena->copies_use_destination_allocator = false;
     arena->initial_chunk_size = cfg.initial_block_size;
     arena->next_chunk_size = cfg.initial_block_size;
     arena->max_chunk_size = cfg.max_block_size;
@@ -304,6 +306,15 @@ size_t nmo_arena_block_available(const nmo_arena_t *arena) {
         return 0;
     }
     return arena->current->size - arena->current->used;
+}
+
+void nmo_arena_use_destination_allocator_for_copies(nmo_arena_t *arena) {
+    arena->copies_use_destination_allocator = true;
+}
+
+const nmo_allocator_t *nmo_arena_copy_allocator(const nmo_arena_t *arena,
+                                                const nmo_allocator_t *source) {
+    return arena != NULL && arena->copies_use_destination_allocator ? &arena->allocator : source;
 }
 
 nmo_status_t nmo_arena_get_allocator(

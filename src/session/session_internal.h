@@ -42,8 +42,8 @@ typedef struct nmo_header nmo_header_t;
  * Session structure
  */
 typedef struct nmo_session {
-    /* Retained context reference */
     nmo_context_t *context;
+    bool owns_context_reference;
 
     /* Allocator snapshot used to allocate/free the session + arena */
     nmo_allocator_t allocator;

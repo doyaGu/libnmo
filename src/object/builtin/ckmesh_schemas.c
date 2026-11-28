@@ -93,6 +93,9 @@ static nmo_status_t nmo_mesh_validate(
     const nmo_type_descriptor_t *type,
     void *context);
 
+static nmo_status_t nmo_mesh_validate_runtime(
+    const void *instance, const nmo_type_descriptor_t *type, void *context);
+
 /* RCKMesh constructor: VXMESH_VISIBLE | VXMESH_RENDERCHANNELS. */
 static void nmo_mesh_set_defaults(void *instance)
 {
@@ -151,8 +154,8 @@ static const nmo_object_state_member_t nmo_mesh_members[] = {
                          nmo_mesh_line_index_count, uint16_t),
     NMO_STATE_VALUE(nmo_mesh_state_t, vertex_count),
     NMO_STATE_COUNTED(nmo_mesh_state_t, vertices, vertex_count, nmo_vertex_t),
-    NMO_STATE_COUNTED(nmo_mesh_state_t, vertex_colors, vertex_count, uint32_t),
-    NMO_STATE_COUNTED(nmo_mesh_state_t, vertex_specular, vertex_count, uint32_t),
+    NMO_STATE_COUNTED_OPTIONAL(nmo_mesh_state_t, vertex_colors, vertex_count, uint32_t),
+    NMO_STATE_COUNTED_OPTIONAL(nmo_mesh_state_t, vertex_specular, vertex_count, uint32_t),
     NMO_STATE_VALUE(nmo_mesh_state_t, vertex_weight_count),
     NMO_STATE_COUNTED_BY(nmo_mesh_state_t, vertex_weights,
                          nmo_mesh_effective_weight_count, float),
@@ -182,7 +185,7 @@ static const nmo_object_state_layout_t nmo_mesh_layout = {
     .members = nmo_mesh_members,
     .member_count = sizeof(nmo_mesh_members) / sizeof(nmo_mesh_members[0]),
     .set_defaults = nmo_mesh_set_defaults,
-    .validate = nmo_mesh_validate,
+    .validate = nmo_mesh_validate_runtime,
 };
 
 NMO_DEFINE_OBJECT_LAYOUT_LIFECYCLE(mesh, nmo_mesh_layout)
@@ -2222,7 +2225,7 @@ nmo_status_t nmo_mesh_serialize(
     return nmo_mesh_serialize_ex(instance, out_chunk, type, context, false);
 }
 
-static nmo_status_t nmo_mesh_validate(
+static nmo_status_t nmo_mesh_validate_runtime(
     const void *instance,
     const nmo_type_descriptor_t *type,
     void *context)
@@ -2271,8 +2274,6 @@ static nmo_status_t nmo_mesh_validate(
         NMO_VALIDATE_COUNT(s->line_indices, (uint32_t)(s->line_count * 2u), "line_indices");
     }
     NMO_VALIDATE_COUNT(s->vertices, s->vertex_count, "vertices");
-    NMO_VALIDATE_COUNT(s->vertex_colors, s->vertex_count, "vertex_colors");
-    NMO_VALIDATE_COUNT(s->vertex_specular, s->vertex_count, "vertex_specular");
     NMO_VALIDATE_COUNT(s->vertex_weights, effective_weight_count, "vertex_weights");
     NMO_VALIDATE_COUNT(s->material_groups, s->material_group_count, "material_groups");
     NMO_VALIDATE_COUNT(s->material_channels, s->material_channel_count, "material_channels");
@@ -2295,6 +2296,18 @@ static nmo_status_t nmo_mesh_validate(
     }
     NMO_VALIDATE_BYTES(s->pm_data, s->pm_data_size, "pm_data");
     NMO_RETURN_OK();
+}
+
+/* Rendering and physics accept position-only meshes built in memory. The
+ * serialized vertex stream requires both color lanes. */
+static nmo_status_t nmo_mesh_validate(
+    const void *instance, const nmo_type_descriptor_t *type, void *context)
+{
+    NMO_RETURN_IF_ERROR(nmo_mesh_validate_runtime(instance, type, context));
+    const nmo_mesh_state_t *s = instance;
+    NMO_VALIDATE_COUNT(s->vertex_colors, s->vertex_count, "vertex_colors");
+    NMO_VALIDATE_COUNT(s->vertex_specular, s->vertex_count, "vertex_specular");
+    return NMO_OK;
 }
 
 /* ============================================================================

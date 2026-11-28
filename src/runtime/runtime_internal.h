@@ -40,6 +40,9 @@ typedef struct nmo_ref_graph nmo_ref_graph_t;
 typedef struct nmo_behavior_index nmo_behavior_index_t;
 struct nmo_behavior_state;
 
+/* For a runtime world whose parent workspace already pins the context. All
+ * session-owned objects, documents and workspaces inherit the supplied allocator. */
+nmo_session_t *nmo_session_create_borrowing_context(nmo_context_t *ctx, nmo_allocator_t *allocator);
 nmo_session_t *nmo_document_internal_session(nmo_document_t *document);
 const nmo_session_t *nmo_document_internal_session_const(
     const nmo_document_t *document);

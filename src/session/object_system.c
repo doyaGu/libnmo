@@ -3,6 +3,7 @@
  * @brief Session-layer object lifecycle orchestration.
  */
 
+#include "../object/object_storage_internal.h"
 #include "session/nmo_deserializer.h"
 #include "load_diagnostics_internal.h"
 
@@ -434,8 +435,8 @@ static nmo_status_t object_system_create_state_layers(
         }
 
         uint8_t *layer_state = (uint8_t *)state + plan[i].offset;
-        nmo_status_t result = layer_type->vtable->create(
-            layer_state, layer_type, deser_ctx);
+        nmo_status_t result = nmo_object_create_state_layer(
+            layer_state, layer_type, deser_ctx, &deser_ctx->object->allocator);
         if (result != NMO_OK) {
             return result;
         }
@@ -1011,7 +1012,7 @@ nmo_status_t nmo_object_system_deserialize_loaded_objects(
             continue;
         }
 
-        nmo_status_t deser_result = schema_type->vtable->deserialize(
+        nmo_status_t deser_result = nmo_object_decode_state(
             state, obj->chunk, schema_type, &deser_ctx);
 
         if (deser_result == NMO_OK) {

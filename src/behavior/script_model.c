@@ -29,7 +29,8 @@
 #include "type/nmo_reflection.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_system.h"
-#include "../runtime/runtime_internal.h"
+#include "behavior_internal.h"
+#include "../core/allocator_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,16 +47,11 @@ typedef struct model_vec {
 } model_vec_t;
 
 /* A new zeroed item at the end of `vec`, or NULL on OOM. */
-static void *model_vec_push(model_vec_t *vec, size_t item_size)
+static void *model_vec_push(nmo_allocator_t *allocator, model_vec_t *vec, size_t item_size)
 {
-    if (vec->count == vec->capacity) {
-        size_t capacity = vec->capacity ? vec->capacity * 2u : 64u;
-        void *data = realloc(vec->data, capacity * item_size);
-        if (data == NULL) {
-            return NULL;
-        }
-        vec->data = data;
-        vec->capacity = capacity;
+    if (vec->count == SIZE_MAX ||
+        !nmo_reserve_items(allocator, &vec->data, vec->count, &vec->capacity, vec->count + 1, item_size)) {
+        return NULL;
     }
     void *item = (char *)vec->data + vec->count * item_size;
     memset(item, 0, item_size);
@@ -86,14 +82,14 @@ static size_t model_map_hash(nmo_object_id_t id, size_t capacity)
 }
 
 /* Map `key` to `value`; the first mapping of a key wins. */
-static bool model_map_put(model_map_t *map, nmo_object_id_t key, uint32_t value)
+static bool model_map_put(nmo_allocator_t *allocator, model_map_t *map, nmo_object_id_t key, uint32_t value)
 {
     if (key == 0) {
         return true;
     }
     if ((map->count + 1u) * 10u > map->capacity * 7u) {
         size_t capacity = map->capacity ? map->capacity * 2u : 1024u;
-        model_map_slot_t *slots = (model_map_slot_t *)calloc(capacity, sizeof(*slots));
+        model_map_slot_t *slots = nmo_alloc_zeroed_array(allocator, capacity, sizeof(*slots), 0);
         if (slots == NULL) {
             return false;
         }
@@ -107,7 +103,7 @@ static bool model_map_put(model_map_t *map, nmo_object_id_t key, uint32_t value)
             }
             slots[h] = map->slots[i];
         }
-        free(map->slots);
+        nmo_free(allocator, map->slots);
         map->slots = slots;
         map->capacity = capacity;
     }
@@ -161,6 +157,7 @@ static bool model_map_get(const model_map_t *map, nmo_object_id_t key, uint32_t 
  * ============================================================================ */
 
 struct nmo_script_model {
+    nmo_allocator_t allocator;
     nmo_workspace_t *workspace;
     nmo_object_repository_t *repo;
     const nmo_type_registry_t *registry;
@@ -238,7 +235,7 @@ static bool model_add_param(nmo_script_model_t *model,
     }
     nmo_object_t *object = nmo_object_repository_find_by_id(model->repo, id);
     nmo_script_param_t *param =
-        (nmo_script_param_t *)model_vec_push(&model->params, sizeof(*param));
+        (nmo_script_param_t *)model_vec_push(&model->allocator, &model->params, sizeof(*param));
     if (param == NULL) {
         return false;
     }
@@ -275,7 +272,7 @@ static bool model_add_param(nmo_script_model_t *model,
         }
         return true;
     }
-    return model_map_put(&model->param_map, id, item_index);
+    return model_map_put(&model->allocator, &model->param_map, id, item_index);
 }
 
 static bool model_add_param_array(nmo_script_model_t *model,
@@ -302,7 +299,7 @@ static bool model_add_ios(nmo_script_model_t *model,
         if (id == 0) {
             continue;
         }
-        nmo_script_io_t *io = (nmo_script_io_t *)model_vec_push(&model->ios, sizeof(*io));
+        nmo_script_io_t *io = (nmo_script_io_t *)model_vec_push(&model->allocator, &model->ios, sizeof(*io));
         if (io == NULL) {
             return false;
         }
@@ -311,7 +308,7 @@ static bool model_add_ios(nmo_script_model_t *model,
         io->is_output = is_output;
         io->index = (uint32_t)i;
         io->name = model_object_name(nmo_object_repository_find_by_id(model->repo, id));
-        if (!model_map_put(&model->io_map, id, (uint32_t)(model->ios.count - 1u))) {
+        if (!model_map_put(&model->allocator, &model->io_map, id, (uint32_t)(model->ios.count - 1u))) {
             return false;
         }
     }
@@ -332,7 +329,7 @@ static bool model_add_operations(nmo_script_model_t *model,
             continue;
         }
         nmo_script_operation_t *op =
-            (nmo_script_operation_t *)model_vec_push(&model->operations, sizeof(*op));
+            (nmo_script_operation_t *)model_vec_push(&model->allocator, &model->operations, sizeof(*op));
         if (op == NULL) {
             return false;
         }
@@ -350,7 +347,7 @@ static bool model_add_operations(nmo_script_model_t *model,
         if (!model_add_param(model, in1, id, NMO_SCRIPT_PARAM_OPERATION_INPUT, 0) ||
             !model_add_param(model, in2, id, NMO_SCRIPT_PARAM_OPERATION_INPUT, 1) ||
             !model_add_param(model, out, id, NMO_SCRIPT_PARAM_OPERATION_OUTPUT, 0) ||
-            !model_map_put(&model->operation_map, id, (uint32_t)op_index)) {
+            !model_map_put(&model->allocator, &model->operation_map, id, (uint32_t)op_index)) {
             return false;
         }
         op = MODEL_VEC_AT(model->operations, nmo_script_operation_t, op_index);
@@ -371,7 +368,7 @@ static bool model_add_links(nmo_script_model_t *model,
         if (state == NULL || nmo_object_get_class_id(object) != NMO_CID_BEHAVIORLINK) {
             continue;
         }
-        nmo_script_link_t *link = (nmo_script_link_t *)model_vec_push(&model->links,
+        nmo_script_link_t *link = (nmo_script_link_t *)model_vec_push(&model->allocator, &model->links,
                                                                        sizeof(*link));
         if (link == NULL) {
             return false;
@@ -416,12 +413,12 @@ static bool model_add_node_data(nmo_script_model_t *model,
         model->failure = NMO_ERR_LIMIT_EXCEEDED;
         return false;
     }
-    nmo_script_node_t *node = (nmo_script_node_t *)model_vec_push(&model->nodes, sizeof(*node));
+    nmo_script_node_t *node = (nmo_script_node_t *)model_vec_push(&model->allocator, &model->nodes, sizeof(*node));
     if (node == NULL) {
         return false;
     }
     size_t node_index = model->nodes.count - 1u;
-    if (!model_map_put(&model->node_map, id, (uint32_t)node_index)) {
+    if (!model_map_put(&model->allocator, &model->node_map, id, (uint32_t)node_index)) {
         return false;
     }
     node->id = id;
@@ -467,7 +464,7 @@ static bool model_add_node_data(nmo_script_model_t *model,
             continue;
         }
         nmo_object_id_t *slot =
-            (nmo_object_id_t *)model_vec_push(&model->children, sizeof(*slot));
+            (nmo_object_id_t *)model_vec_push(&model->allocator, &model->children, sizeof(*slot));
         ok = slot != NULL;
         if (ok) {
             *slot = child_id;
@@ -513,7 +510,7 @@ static bool model_add_node(nmo_script_model_t *model, nmo_object_id_t id,
         uint32_t depth;
     } model_pending_node_t;
     model_vec_t pending = {0};
-    model_pending_node_t *first = model_vec_push(&pending, sizeof(*first));
+    model_pending_node_t *first = model_vec_push(&model->allocator, &pending, sizeof(*first));
     if (first == NULL) return false;
     *first = (model_pending_node_t){.id = id, .owner = owner};
     bool ok = true;
@@ -524,7 +521,7 @@ static bool model_add_node(nmo_script_model_t *model, nmo_object_id_t id,
         if (!ok || model->nodes.count == index) continue;
         const nmo_script_node_t *node = MODEL_VEC_AT(model->nodes, nmo_script_node_t, index);
         for (size_t i = node->child_count; ok && i > 0; i--) {
-            model_pending_node_t *child = model_vec_push(&pending, sizeof(*child));
+            model_pending_node_t *child = model_vec_push(&model->allocator, &pending, sizeof(*child));
             ok = child != NULL;
             if (ok) {
                 *child = (model_pending_node_t){
@@ -534,7 +531,7 @@ static bool model_add_node(nmo_script_model_t *model, nmo_object_id_t id,
             }
         }
     }
-    free(pending.data);
+    nmo_free(&model->allocator, pending.data);
     return ok;
 }
 
@@ -635,7 +632,7 @@ static bool model_add_read(nmo_script_model_t *model,
     }
     nmo_script_param_t copy = *param; /* pushing may move the params */
     nmo_script_data_edge_t *edge =
-        (nmo_script_data_edge_t *)model_vec_push(&model->data_edges, sizeof(*edge));
+        (nmo_script_data_edge_t *)model_vec_push(&model->allocator, &model->data_edges, sizeof(*edge));
     if (edge == NULL) {
         return false;
     }
@@ -672,7 +669,7 @@ static bool model_add_writes(nmo_script_model_t *model,
             continue; /* an input reading this output is listed as its read */
         }
         nmo_script_data_edge_t *edge =
-            (nmo_script_data_edge_t *)model_vec_push(&model->data_edges, sizeof(*edge));
+            (nmo_script_data_edge_t *)model_vec_push(&model->allocator, &model->data_edges, sizeof(*edge));
         if (edge == NULL) {
             return false;
         }
@@ -785,12 +782,12 @@ static bool model_build_lookups(nmo_script_model_t *model)
 {
     size_t link_count = model->links.count;
     size_t edge_count = model->data_edges.count;
-    model->links_by_source = (const nmo_script_link_t **)malloc(
-        (link_count ? link_count : 1u) * sizeof(*model->links_by_source));
-    model->uses_by_source = (const nmo_script_data_edge_t **)malloc(
-        (edge_count ? edge_count : 1u) * sizeof(*model->uses_by_source));
-    model->writes_by_target = (const nmo_script_data_edge_t **)malloc(
-        (edge_count ? edge_count : 1u) * sizeof(*model->writes_by_target));
+    model->links_by_source = nmo_alloc_zeroed_array(&model->allocator, link_count ? link_count : 1,
+        sizeof(*model->links_by_source), 0);
+    model->uses_by_source = nmo_alloc_zeroed_array(&model->allocator, edge_count ? edge_count : 1,
+        sizeof(*model->uses_by_source), 0);
+    model->writes_by_target = nmo_alloc_zeroed_array(&model->allocator, edge_count ? edge_count : 1,
+        sizeof(*model->writes_by_target), 0);
     if (model->links_by_source == NULL || model->uses_by_source == NULL ||
         model->writes_by_target == NULL) {
         return false;
@@ -826,7 +823,7 @@ static bool model_build_lookups(nmo_script_model_t *model)
  * ============================================================================ */
 
 /* The owners of the document's scripts, keyed by script id. */
-static bool model_collect_script_owners(nmo_workspace_t *workspace, model_map_t *owners)
+static bool model_collect_script_owners(nmo_script_model_t *model, model_map_t *owners)
 {
     nmo_array_t scripts;
     if (nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 32, NULL) != NMO_OK) {
@@ -834,12 +831,12 @@ static bool model_collect_script_owners(nmo_workspace_t *workspace, model_map_t 
     }
     bool ok = true;
     /* Without script owners the roots still come from the behaviors */
-    if (nmo_behavior_query_collect_scripts(nmo_workspace_get_document(workspace), &scripts) ==
+    if (nmo_behavior_query_collect_scripts(nmo_workspace_get_document(model->workspace), &scripts) ==
         NMO_OK) {
         const nmo_behavior_script_view_t *views =
             (const nmo_behavior_script_view_t *)scripts.data;
         for (size_t i = 0; ok && i < scripts.count; i++) {
-            ok = model_map_put(owners, views[i].script_id, (uint32_t)views[i].owner_id);
+            ok = model_map_put(&model->allocator, owners, views[i].script_id, (uint32_t)views[i].owner_id);
         }
     }
     nmo_array_dispose(&scripts);
@@ -852,13 +849,13 @@ static bool model_build(nmo_script_model_t *model)
     model_map_t held = {0};
     model_map_t owners = {0};
     size_t object_count = nmo_object_repository_get_count(model->repo);
-    bool ok = model_collect_script_owners(model->workspace, &owners);
+    bool ok = model_collect_script_owners(model, &owners);
     for (size_t i = 0; ok && i < object_count; i++) {
         nmo_object_t *object = nmo_object_repository_get_by_index(model->repo, i);
         const nmo_behavior_state_t *state =
             object != NULL ? model_behavior_state(model, nmo_object_get_id(object)) : NULL;
         for (size_t c = 0; ok && state != NULL && c < state->sub_behaviors.count; c++) {
-            ok = model_map_put(&held, nmo_behavior_ref_array_get_id(&state->sub_behaviors, c), 1u);
+            ok = model_map_put(&model->allocator, &held, nmo_behavior_ref_array_get_id(&state->sub_behaviors, c), 1u);
         }
     }
 
@@ -871,7 +868,7 @@ static bool model_build(nmo_script_model_t *model)
         }
         uint32_t owner = 0;
         model_map_get(&owners, id, &owner);
-        nmo_object_id_t *root = (nmo_object_id_t *)model_vec_push(&model->roots, sizeof(*root));
+        nmo_object_id_t *root = (nmo_object_id_t *)model_vec_push(&model->allocator, &model->roots, sizeof(*root));
         ok = root != NULL;
         if (ok) {
             *root = id;
@@ -888,28 +885,31 @@ static bool model_build(nmo_script_model_t *model)
             ok = false;
         }
     }
-    free(held.slots);
-    free(owners.slots);
+    nmo_free(&model->allocator, held.slots);
+    nmo_free(&model->allocator, owners.slots);
     return ok && model_add_data_edges(model) && model_build_lookups(model);
 }
 
-nmo_status_t nmo_script_model_build(nmo_workspace_t *workspace, nmo_script_model_t **out_model)
+nmo_status_t nmo_script_model_build_with_allocator(nmo_workspace_t *workspace, nmo_allocator_t *allocator,
+                                                   nmo_script_model_t **out_model)
 {
     if (workspace == NULL || out_model == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_model = NULL;
-    nmo_script_model_t *model = (nmo_script_model_t *)calloc(1, sizeof(*model));
+    nmo_allocator_t storage = allocator != NULL ? *allocator : nmo_allocator_default();
+    nmo_script_model_t *model = nmo_alloc_zeroed_array(&storage, 1, sizeof(*model), 0);
     if (model == NULL) {
         return NMO_ERR_NOMEM;
     }
+    model->allocator = storage;
     model->workspace = workspace;
     model->repo = nmo_workspace_internal_repository(workspace);
     model->registry = nmo_workspace_internal_type_registry(workspace);
     nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
     model->bb_registry = ctx != NULL ? nmo_context_get_bb_registry(ctx) : NULL;
     if (model->repo == NULL || model->registry == NULL) {
-        free(model);
+        nmo_free(&model->allocator, model);
         return NMO_ERR_INVALID_STATE;
     }
     if (!model_build(model)) {
@@ -921,27 +921,32 @@ nmo_status_t nmo_script_model_build(nmo_workspace_t *workspace, nmo_script_model
     return NMO_OK;
 }
 
+nmo_status_t nmo_script_model_build(nmo_workspace_t *workspace, nmo_script_model_t **out_model)
+{
+    return nmo_script_model_build_with_allocator(workspace, NULL, out_model);
+}
+
 void nmo_script_model_destroy(nmo_script_model_t *model)
 {
     if (model == NULL) {
         return;
     }
-    free(model->nodes.data);
-    free(model->roots.data);
-    free(model->children.data);
-    free(model->ios.data);
-    free(model->params.data);
-    free(model->operations.data);
-    free(model->links.data);
-    free(model->data_edges.data);
-    free(model->node_map.slots);
-    free(model->io_map.slots);
-    free(model->param_map.slots);
-    free(model->operation_map.slots);
-    free((void *)model->links_by_source);
-    free((void *)model->uses_by_source);
-    free((void *)model->writes_by_target);
-    free(model);
+    nmo_free(&model->allocator, model->nodes.data);
+    nmo_free(&model->allocator, model->roots.data);
+    nmo_free(&model->allocator, model->children.data);
+    nmo_free(&model->allocator, model->ios.data);
+    nmo_free(&model->allocator, model->params.data);
+    nmo_free(&model->allocator, model->operations.data);
+    nmo_free(&model->allocator, model->links.data);
+    nmo_free(&model->allocator, model->data_edges.data);
+    nmo_free(&model->allocator, model->node_map.slots);
+    nmo_free(&model->allocator, model->io_map.slots);
+    nmo_free(&model->allocator, model->param_map.slots);
+    nmo_free(&model->allocator, model->operation_map.slots);
+    nmo_free(&model->allocator, (void *)model->links_by_source);
+    nmo_free(&model->allocator, (void *)model->uses_by_source);
+    nmo_free(&model->allocator, (void *)model->writes_by_target);
+    nmo_free(&model->allocator, model);
 }
 
 /* ============================================================================

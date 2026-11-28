@@ -37,6 +37,7 @@ typedef struct nmo_object_repository {
     nmo_allocator_debug_t allocator_debug;
 
     /* ID indexed map (provides both hash lookup and iteration) */
+    nmo_arena_t *id_arena;
     nmo_indexed_map_t *id_map; /* nmo_object_id_t -> repository_entry_t */
     uint64_t last_generation; /* survives clear and runtime ID reuse */
 
@@ -269,8 +270,10 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
         "repo_allocator");
 
     /* Create ID indexed map */
+    repo->id_arena = nmo_arena_create(&repo->allocator, 0);
+    if (repo->id_arena == NULL) goto failed;
     repo->id_map = nmo_indexed_map_create(
-        NULL,
+        repo->id_arena,
         &repo->allocator,
         sizeof(nmo_object_id_t),
         sizeof(repository_entry_t),
@@ -279,10 +282,7 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
         NULL
     );
 
-    if (repo->id_map == NULL) {
-        nmo_free(&repo->base_allocator, repo);
-        return NULL;
-    }
+    if (repo->id_map == NULL) goto failed;
 
     nmo_object_repository_set_owning_lifecycle(repo);
 
@@ -296,11 +296,7 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
         nmo_compare_string
     );
 
-    if (repo->name_table == NULL) {
-        nmo_indexed_map_destroy(repo->id_map);
-        nmo_free(&repo->base_allocator, repo);
-        return NULL;
-    }
+    if (repo->name_table == NULL) goto failed;
 
     /* Create file ID hash table */
     repo->file_id_table = nmo_hash_table_create(
@@ -312,12 +308,7 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
         NULL
     );
 
-    if (repo->file_id_table == NULL) {
-        nmo_hash_table_destroy(repo->name_table);
-        nmo_indexed_map_destroy(repo->id_map);
-        nmo_free(&repo->base_allocator, repo);
-        return NULL;
-    }
+    if (repo->file_id_table == NULL) goto failed;
 
     repo->unresolved_raw_to_token = nmo_hash_table_create(
         &repo->allocator, sizeof(nmo_object_id_t), sizeof(nmo_object_id_t),
@@ -326,29 +317,13 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
         &repo->allocator, sizeof(nmo_object_id_t), sizeof(nmo_object_id_t),
         INITIAL_CAPACITY, nmo_hash_uint32, NULL);
     if (repo->unresolved_raw_to_token == NULL ||
-        repo->unresolved_token_to_raw == NULL) {
-        nmo_hash_table_destroy(repo->unresolved_raw_to_token);
-        nmo_hash_table_destroy(repo->unresolved_token_to_raw);
-        nmo_hash_table_destroy(repo->file_id_table);
-        nmo_hash_table_destroy(repo->name_table);
-        nmo_indexed_map_destroy(repo->id_map);
-        nmo_free(&repo->base_allocator, repo);
-        return NULL;
-    }
+        repo->unresolved_token_to_raw == NULL) goto failed;
 
     if (nmo_array_init(
             &repo->mutation_observers,
             sizeof(nmo_object_repository_mutation_observer_t),
             0,
-            &repo->allocator) != NMO_OK) {
-        nmo_hash_table_destroy(repo->unresolved_token_to_raw);
-        nmo_hash_table_destroy(repo->unresolved_raw_to_token);
-        nmo_hash_table_destroy(repo->file_id_table);
-        nmo_hash_table_destroy(repo->name_table);
-        nmo_indexed_map_destroy(repo->id_map);
-        nmo_free(&repo->base_allocator, repo);
-        return NULL;
-    }
+            &repo->allocator) != NMO_OK) goto failed;
 
     repo->next_runtime_id = 1; /* Start from 1 (0 is invalid) */
     repo->next_unresolved_token = NMO_OBJECT_ID_INVALID - 1u;
@@ -356,6 +331,10 @@ nmo_object_repository_t *nmo_object_repository_create(const nmo_allocator_t *all
     repo->ref_tokens.intern = nmo_object_repository_ref_tokens_intern;
     repo->ref_tokens.get_raw = nmo_object_repository_ref_tokens_get_raw;
     return repo;
+
+failed:
+    nmo_object_repository_destroy(repo);
+    return NULL;
 }
 
 static void nmo_object_repository_unlink_file_id(
@@ -398,6 +377,7 @@ static void nmo_object_repository_unlink_file_id(
 void nmo_object_repository_destroy(nmo_object_repository_t *repo) {
     if (repo != NULL) {
         nmo_indexed_map_destroy(repo->id_map);
+        nmo_arena_destroy(repo->id_arena);
         nmo_hash_table_destroy(repo->name_table);
         nmo_hash_table_destroy(repo->file_id_table);
         nmo_hash_table_destroy(repo->unresolved_raw_to_token);
