@@ -26,6 +26,7 @@ typedef void (*render_text_release_fn)(void *user_data, uintptr_t handle);
 
 render_text_t *render_text_open(void);
 void render_text_close(render_text_t *text, render_text_release_fn release, void *user_data);
+void render_text_discard_video_textures(render_text_t *text, render_text_release_fn release, void *user_data);
 /* Where fonts come from; NULL for the system's font folders */
 void render_text_set_font_loader(render_text_t *text, nmo_render_font_loader_fn loader,
                                  void *user_data);

@@ -247,6 +247,7 @@ typedef struct eng_render {
     ENG_VEC(eng_image_t) user_mipmaps; /* a texture's saved mipmap levels, `slot` their level */
     ENG_VEC(eng_image_t) cube_faces;   /* a cube map's faces, `slot` the face */
     uint32_t image_version;
+    uint32_t texture_flush_generation;
 
     /* The render context (CKRenderContext / CKRenderedScene) */
     nmo_object_id_t camera; /* AttachViewpointToCamera */

@@ -332,6 +332,17 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     *param = (eng_param_t){.source = -1, .owner_node = -1, .operation = -1};
 }
 
+bool nmo_engine_block_replace_parameter_direction(nmo_engine_block_t *block, bool as_output,
+    nmo_guid_t type, const char *name)
+{
+    if (block == NULL || name == NULL) return false;
+    eng_param_kind_t add = as_output ? ENG_PARAM_OUTPUT : ENG_PARAM_INPUT;
+    eng_param_kind_t remove = as_output ? ENG_PARAM_INPUT : ENG_PARAM_OUTPUT;
+    if (!eng_block_insert_parameter(block, add, 0, type, name)) return false;
+    eng_block_remove_parameter(block, remove, 0);
+    return true;
+}
+
 bool eng_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, uint32_t count,
                                  nmo_guid_t (*describe)(uint32_t, char *, size_t, const void *),
                                  const void *data)

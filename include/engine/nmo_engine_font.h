@@ -37,6 +37,9 @@ NMO_API bool nmo_engine_font_is_drawable(nmo_engine_t *engine, int32_t font);
 /** Replace glyph coordinates from the first six columns of an array. */
 NMO_API void nmo_engine_font_set_glyph_coordinates(nmo_engine_t *engine, int32_t font,
     nmo_object_id_t array);
+/** Replace at most max_rows glyphs, leaving missing cells and subsequent glyphs untouched. */
+NMO_API void nmo_engine_font_set_glyph_coordinate_rows(nmo_engine_t *engine, int32_t font,
+    nmo_object_id_t array, int32_t max_rows);
 
 typedef struct nmo_engine_font_property_ports {
     int leading, scale, italic, start_color, end_color, shadow_color;

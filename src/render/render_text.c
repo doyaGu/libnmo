@@ -200,6 +200,17 @@ static void text_sprite_free(text_sprite_t *sprite, render_text_release_fn relea
     free(sprite->font);
 }
 
+void render_text_discard_video_textures(render_text_t *text, render_text_release_fn release, void *user_data)
+{
+    for (size_t i = 0; i < text->sprite_count; i++) {
+        render_text_sprite_t *image = &text->sprites[i].image;
+        if (image->handle != 0) {
+            release(user_data, image->handle);
+            image->handle = 0;
+        }
+    }
+}
+
 void render_text_close(render_text_t *text, render_text_release_fn release, void *user_data)
 {
     if (text == NULL) {

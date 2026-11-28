@@ -45,6 +45,7 @@ struct nmo_render {
     render_state_t state;     /* the device's state, as the draws left it */
     render_texture_t *textures;
     size_t texture_count, texture_capacity;
+    uint32_t texture_flush_generation;
     render_mesh_cache_t meshes;
     /* The vertex colors and speculars of the lit mesh being drawn */
     uint8_t *lit_colors, *lit_speculars;

@@ -44,6 +44,19 @@ int32_t nmo_engine_preload_textures(nmo_engine_t *engine)
     return moved;
 }
 
+void nmo_engine_flush_textures(nmo_engine_t *engine)
+{
+    if (engine == NULL) return;
+    toolbox_state_t *state = eng_toolbox_state(engine);
+    if (state != NULL) eng_map_release(&state->video_textures);
+    ++engine->render.texture_flush_generation;
+}
+
+uint32_t nmo_engine_texture_flush_generation(const nmo_engine_t *engine)
+{
+    return engine != NULL ? engine->render.texture_flush_generation : 0;
+}
+
 void nmo_engine_list_texture_files(nmo_engine_t *engine, nmo_object_id_t array)
 {
     nmo_object_id_t *ids = NULL;

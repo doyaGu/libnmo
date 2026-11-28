@@ -26,6 +26,9 @@ typedef struct eng_input {
     uint8_t next_keys[ENG_KEY_COUNT];
     eng_key_event_t buffer[ENG_KEY_COUNT];
     uint32_t buffer_count;
+    uint8_t repeats[ENG_KEY_COUNT];
+    uint32_t repeat_count;
+    bool keyboard_repetition;
     float mouse[2], next_mouse[2];
     float relative[3];       /* x, y and the wheel */
     float next_wheel;

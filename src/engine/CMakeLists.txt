@@ -33,6 +33,7 @@ set(NMO_ENGINE_SOURCES
     core/files.c
     core/host.c
     core/input.c
+    core/input_text.c
     core/interface/manager.c
     core/interface/game_info.c
     core/interface/arrays.c

@@ -10,6 +10,7 @@
 static void clear_input_buffers(eng_input_t *input)
 {
     input->buffer_count = 0;
+    input->repeat_count = 0;
     memset(input->keys, 0, sizeof(input->keys));
     memset(input->next_keys, 0, sizeof(input->next_keys));
     memset(input->buttons, 0, sizeof(input->buttons));
@@ -67,6 +68,21 @@ void nmo_engine_set_key(nmo_engine_t *engine, uint32_t key, bool down)
     }
 }
 
+void nmo_engine_repeat_key(nmo_engine_t *engine, uint32_t key)
+{
+    if (engine == NULL || key >= ENG_KEY_COUNT) return;
+    eng_input_t *input = &engine->input;
+    if (input->attached && input->keyboard_repetition && input->next_keys[key] &&
+        input->repeat_count < ENG_KEY_COUNT) {
+        input->repeats[input->repeat_count++] = (uint8_t)key;
+    }
+}
+
+void nmo_engine_set_keyboard_repetition(nmo_engine_t *engine, bool enabled)
+{
+    if (engine != NULL) engine->input.keyboard_repetition = enabled;
+}
+
 void nmo_engine_set_mouse_position(nmo_engine_t *engine, float x, float y)
 {
     if (engine != NULL) {
@@ -120,6 +136,10 @@ void eng_input_begin_frame(nmo_engine_t *engine)
         }
     }
     memcpy(in->keys, in->next_keys, sizeof(in->keys));
+    for (uint32_t i = 0; i < in->repeat_count && in->buffer_count < ENG_KEY_COUNT; i++) {
+        in->buffer[in->buffer_count++] = (eng_key_event_t){.key = in->repeats[i], .pressed = true};
+    }
+    in->repeat_count = 0;
     in->relative[0] = in->next_mouse[0] - in->mouse[0];
     in->relative[1] = in->next_mouse[1] - in->mouse[1];
     in->relative[2] = in->next_wheel;

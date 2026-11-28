@@ -1022,6 +1022,9 @@ NMO_API nmo_object_id_t nmo_engine_group_nearest_entity(nmo_engine_t *engine,
  */
 
 NMO_API void nmo_engine_set_key(nmo_engine_t *engine, uint32_t key, bool down);
+/** Queue a host repeat event for a held key when keyboard repetition is enabled. */
+NMO_API void nmo_engine_repeat_key(nmo_engine_t *engine, uint32_t key);
+NMO_API void nmo_engine_set_keyboard_repetition(nmo_engine_t *engine, bool enabled);
 NMO_API void nmo_engine_set_mouse_position(nmo_engine_t *engine, float x, float y);
 NMO_API void nmo_engine_set_mouse_button(nmo_engine_t *engine, int32_t button, bool down);
 /** Add wheel movement to the next frame. */

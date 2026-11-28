@@ -424,6 +424,9 @@ typedef struct nmo_engine_image {
     bool mipmapped;       /* CKTexture::GetMipmapCount() != 0: the device builds its mipmaps */
 } nmo_engine_image_t;
 
+/** The texture eviction generation observed by a renderer before drawing. */
+NMO_API uint32_t nmo_engine_texture_flush_generation(const nmo_engine_t *engine);
+
 /**
  * The image of the texture's current slot, RGBA, from the file's own data
  * or the file it names (read through the host's resolver), with its

@@ -209,6 +209,10 @@ NMO_API nmo_status_t nmo_engine_block_set_input_parameter_type(nmo_engine_block_
 NMO_API bool nmo_engine_block_input_parameter_enabled(const nmo_engine_block_t *block, int pos);
 /** Enable or disable an input parameter without changing its connection. */
 NMO_API void nmo_engine_block_enable_input_parameter(nmo_engine_block_t *block, int pos, bool enabled);
+
+/** Move the first parameter to the opposite direction as a new unconnected parameter. */
+NMO_API bool nmo_engine_block_replace_parameter_direction(nmo_engine_block_t *block, bool as_output,
+    nmo_guid_t type, const char *name);
 /** Set the enabled flag on an output parameter without changing its destinations. */
 NMO_API void nmo_engine_block_enable_output_parameter(nmo_engine_block_t *block, int pos, bool enabled);
 
@@ -472,6 +476,9 @@ NMO_API void nmo_engine_block_write_back(nmo_engine_block_t *block, int destinat
 NMO_API bool nmo_engine_replace_named_input_sources(nmo_engine_t *engine, nmo_object_id_t from_graph,
     const char *from_name, nmo_object_id_t to_graph, const char *to_name);
 
+/** Interpolate the orientation of the chosen signed axis, preserving the entity's scale. */
+NMO_API nmo_vector_t nmo_engine_block_orient_entity(nmo_engine_block_t *block, nmo_object_id_t entity,
+    nmo_vector_t direction, int32_t axis, float roll, nmo_vector_t up, float speed, bool keep_children);
 /** Transform a point from an entity's space to world space, or the inverse. */
 NMO_API void nmo_engine_entity_transform_point(nmo_engine_t *engine, nmo_object_id_t entity,
     const nmo_vector_t *point, bool inverse, nmo_vector_t *out);

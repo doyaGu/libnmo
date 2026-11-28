@@ -1851,3 +1851,86 @@ float nmo_engine_entity_radius(nmo_engine_t *engine, nmo_object_id_t entity)
     int32_t index = engine != NULL ? eng_entity_index(engine, entity) : -1;
     return index >= 0 ? eng_entity_radius(engine, index) : 0.0f;
 }
+
+static nmo_vector_t vector_toward(const nmo_vector_t *from, const nmo_vector_t *to, float speed)
+{
+    nmo_vector_t v = {from->x + speed * (to->x - from->x), from->y + speed * (to->y - from->y),
+                      from->z + speed * (to->z - from->z)};
+    return v;
+}
+
+nmo_vector_t nmo_engine_block_orient_entity(nmo_engine_block_t *b, nmo_object_id_t entity,
+                                   nmo_vector_t dir, int32_t dir_mode, float roll,
+                                   nmo_vector_t up, float speed, bool keep)
+{
+    float scale[3];
+    if (nmo_engine_block_entity_scale(b, entity, true, scale) != NMO_OK) return up;
+    if ((dir_mode & 1) == 0) {
+        dir.x = -dir.x, dir.y = -dir.y, dir.z = -dir.z;
+    }
+    up.x *= 0.5f;
+    up.z *= 0.5f;
+    nmo_vector_t current[3] = {0};
+    nmo_engine_block_entity_orientation(b, entity, current);
+    nmo_vector_t right;
+    switch (dir_mode) {
+    case 5: /* Z */
+    case 6: /* -Z */
+        if (up.x > 1.5f) {
+            up = current[1];
+        }
+        dir = vector_toward(&current[2], &dir, speed);
+        right = nmo_vector_cross(&up, &dir);
+        up = nmo_vector_cross(&dir, &right);
+        nmo_vector_normalize(&dir);
+        nmo_vector_normalize(&right);
+        nmo_vector_normalize(&up);
+        nmo_engine_block_set_entity_orientation(b, entity, 0,
+            (nmo_vector_t[]){right, up, dir}, keep);
+        if (roll != 0.0f) {
+            const nmo_vector_t axis = {0.0f, 0.0f, 1.0f};
+            nmo_engine_block_rotate_entity(b, entity, entity, &axis, roll, keep);
+        }
+        break;
+    case 1: /* X */
+    case 2: /* -X */
+        if (up.x > 1.5f) {
+            up = current[1];
+        }
+        dir = vector_toward(&current[0], &dir, speed);
+        right = nmo_vector_cross(&dir, &up);
+        up = nmo_vector_cross(&right, &dir);
+        nmo_vector_normalize(&dir);
+        nmo_vector_normalize(&right);
+        nmo_vector_normalize(&up);
+        nmo_engine_block_set_entity_orientation(b, entity, 0,
+            (nmo_vector_t[]){dir, up, right}, keep);
+        if (roll != 0.0f) {
+            const nmo_vector_t axis = {1.0f, 0.0f, 0.0f};
+            nmo_engine_block_rotate_entity(b, entity, entity, &axis, roll, keep);
+        }
+        break;
+    case 3: /* Y */
+    case 4: /* -Y */
+        if (up.x > 1.5f) {
+            up = current[2];
+        }
+        dir = vector_toward(&current[1], &dir, speed);
+        right = nmo_vector_cross(&dir, &up);
+        up = nmo_vector_cross(&dir, &right);
+        nmo_vector_normalize(&dir);
+        nmo_vector_normalize(&right);
+        nmo_vector_normalize(&up);
+        nmo_engine_block_set_entity_orientation(b, entity, 0,
+            (nmo_vector_t[]){up, dir, right}, keep);
+        if (roll != 0.0f) {
+            const nmo_vector_t axis = {0.0f, 1.0f, 0.0f};
+            nmo_engine_block_rotate_entity(b, entity, entity, &axis, roll, keep);
+        }
+        break;
+    default:
+        break;
+    }
+    nmo_engine_block_set_entity_scale(b, entity, scale, false, true);
+    return up;
+}

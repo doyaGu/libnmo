@@ -352,13 +352,19 @@ bool nmo_engine_font_is_drawable(nmo_engine_t *engine, int32_t font)
 void nmo_engine_font_set_glyph_coordinates(nmo_engine_t *engine, int32_t font,
     nmo_object_id_t coordinates)
 {
+    nmo_engine_font_set_glyph_coordinate_rows(engine, font, coordinates, 256);
+}
+
+void nmo_engine_font_set_glyph_coordinate_rows(nmo_engine_t *engine, int32_t font,
+    nmo_object_id_t coordinates, int32_t max_rows)
+{
     eng_font_t *created = font_get(engine, font);
     if (created == NULL) return;
     int32_t rows = coordinates != 0 ? nmo_engine_array_row_count(engine, coordinates) : 0;
     if (coordinates == 0 || nmo_engine_array_column_count(engine, coordinates) < 6 || rows <= 0) {
         return;
     }
-    for (int32_t r = 0; r < rows && r < 256; r++) {
+    for (int32_t r = 0; r < rows && r < max_rows && r < 256; r++) {
         float *fields[6] = {&created->glyphs[r].ustart, &created->glyphs[r].vstart,
                             &created->glyphs[r].uwidth, &created->glyphs[r].uprewidth,
                             &created->glyphs[r].upostwidth, &created->glyphs[r].vwidth};

@@ -126,8 +126,9 @@ bool nmo_view_poll(nmo_view_t *view)
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
             uint32_t key = view_scan_code(event.key.scancode);
-            if (key != 0 && !event.key.repeat) {
-                nmo_engine_set_key(view->engine, key, event.type == SDL_EVENT_KEY_DOWN);
+            if (key != 0) {
+                if (event.key.repeat) nmo_engine_repeat_key(view->engine, key);
+                else nmo_engine_set_key(view->engine, key, event.type == SDL_EVENT_KEY_DOWN);
             }
             break;
         }

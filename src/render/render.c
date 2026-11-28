@@ -105,6 +105,12 @@ static nmo_status_t render_frame(nmo_render_t *render, int target_w, int target_
     if (status != NMO_OK) {
         return status;
     }
+    uint32_t generation = nmo_engine_texture_flush_generation(render->engine);
+    if (render->texture_flush_generation != generation) {
+        render_textures_free(render);
+        render_text_discard_video_textures(render->text, render_release_text, render->backend);
+        render->texture_flush_generation = generation;
+    }
     render->frame_width = frame.width;
     render->frame_height = frame.height;
     float scale = fminf((float)target_w / (float)frame.width, (float)target_h / (float)frame.height);
