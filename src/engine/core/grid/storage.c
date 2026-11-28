@@ -1,5 +1,5 @@
 /**
- * @file grid.c
+ * @file storage.c
  * @brief The grid manager (GridManager of Grids.dll) and the grids and layers
  *        it reads (CKGrid, CKLayer).
  *
@@ -16,8 +16,8 @@
  * otherwise.
  */
 
-#include "../engine_internal.h"
-#include "../../core/allocator_util.h"
+#include "../../engine_internal.h"
+#include "../../../core/allocator_util.h"
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
 #include "object/nmo_class_ids.h"

@@ -39,7 +39,9 @@ set(NMO_ENGINE_SOURCES
     core/character_floor.c
     core/floor.c
     core/floor_shadow.c
-    core/grid.c
+    core/grid/layers.c
+    core/grid/slide.c
+    core/grid/storage.c
     core/kinematic.c
     core/keyed_animation.c
     core/lifecycle.c
