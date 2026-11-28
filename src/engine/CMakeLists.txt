@@ -45,6 +45,12 @@ set(NMO_ENGINE_SOURCES
     core/lifecycle.c
     core/morph.c
     core/material.c
+    core/mesh_edit.c
+    core/mesh_deform.c
+    core/mesh_morph.c
+    core/mesh_join.c
+    core/mesh_lighting.c
+    core/lod.c
     core/mesh_material.c
     core/mesh_mapping.c
     core/screen_mapping.c

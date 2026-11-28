@@ -2474,21 +2474,33 @@ void eng_remove_entity_callback(nmo_engine_t *engine, nmo_object_id_t entity, en
     engine->render.entity_callbacks.count = kept;
 }
 
-bool nmo_engine_block_set_entity_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
-    nmo_engine_entity_draw_fn draw)
+static bool set_block_entity_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
+    eng_entity_callback_kind_t phase, nmo_engine_entity_draw_fn draw)
 {
     if (block == NULL || entity == 0) return false;
     if (draw == NULL) {
-        eng_remove_entity_callback(block->engine, entity, ENG_ENTITY_RENDER, NULL, block->node);
+        eng_remove_entity_callback(block->engine, entity, phase, NULL, block->node);
         return true;
     }
     eng_entity_callback_t callback = {
         .entity = entity,
-        .kind = ENG_ENTITY_RENDER,
+        .kind = phase,
         .node = block->node,
         .draw = draw,
     };
     return eng_add_entity_callback(block->engine, &callback);
+}
+
+bool nmo_engine_block_set_entity_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
+    nmo_engine_entity_draw_fn draw)
+{
+    return set_block_entity_draw(block, entity, ENG_ENTITY_RENDER, draw);
+}
+
+bool nmo_engine_block_set_entity_pre_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
+    nmo_engine_entity_draw_fn draw)
+{
+    return set_block_entity_draw(block, entity, ENG_ENTITY_PRE_RENDER, draw);
 }
 
 nmo_engine_draw_t *eng_render_entity_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh,

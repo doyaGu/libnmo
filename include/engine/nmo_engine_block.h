@@ -169,6 +169,9 @@ typedef void (*nmo_engine_entity_draw_fn)(nmo_engine_block_t *block, nmo_object_
  * Keep the callback code loaded for the lifetime of the engine and its checkpoints. */
 NMO_API bool nmo_engine_block_set_entity_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
     nmo_engine_entity_draw_fn draw);
+/** Install or remove a pre-render callback owned by this block. */
+NMO_API bool nmo_engine_block_set_entity_pre_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
+    nmo_engine_entity_draw_fn draw);
 /** Apply normal-based UV mapping the next time the entity is rendered. */
 NMO_API bool nmo_engine_block_queue_environment_mapping(nmo_engine_block_t *block,
     nmo_object_id_t entity, int32_t channel, uint32_t options, nmo_object_id_t referential, bool legacy);
@@ -200,6 +203,8 @@ NMO_API nmo_guid_t nmo_engine_block_output_parameter_type(const nmo_engine_block
 /** Retype one input while keeping its source connection. */
 NMO_API nmo_status_t nmo_engine_block_set_input_parameter_type(nmo_engine_block_t *block,
                                                                int pos, nmo_guid_t type);
+/** Whether an input can be evaluated. A missing slot is treated as enabled. */
+NMO_API bool nmo_engine_block_input_parameter_enabled(const nmo_engine_block_t *block, int pos);
 /** Enable or disable an input parameter without changing its connection. */
 NMO_API void nmo_engine_block_enable_input_parameter(nmo_engine_block_t *block, int pos, bool enabled);
 

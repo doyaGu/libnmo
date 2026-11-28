@@ -481,6 +481,12 @@ nmo_status_t nmo_engine_block_set_input_parameter_type(nmo_engine_block_t *block
                : NMO_ERR_NOT_FOUND;
 }
 
+bool nmo_engine_block_input_parameter_enabled(const nmo_engine_block_t *block, int pos)
+{
+    const eng_param_t *pin = block != NULL ? eng_block_pin(block, pos) : NULL;
+    return pin == NULL || !pin->disabled;
+}
+
 void nmo_engine_block_enable_input_parameter(nmo_engine_block_t *block, int pos, bool enabled)
 {
     eng_param_t *pin = block != NULL ? eng_block_pin(block, pos) : NULL;
