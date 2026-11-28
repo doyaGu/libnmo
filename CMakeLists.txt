@@ -36,6 +36,10 @@ set(CMAKE_C_EXTENSIONS OFF)
 option(NMO_BUILD_TESTS "Build unit tests" ON)
 option(NMO_BUILD_TOOLS "Build CLI tools" ON)
 option(NMO_BUILD_EXAMPLES "Build examples" OFF)
+option(NMO_ENABLE_CHECKPOINTS "Build native same-world runtime checkpoint support" OFF)
+if(NMO_ENABLE_CHECKPOINTS AND EMSCRIPTEN)
+    message(FATAL_ERROR "NMO_ENABLE_CHECKPOINTS requires a native build")
+endif()
 option(NMO_BUILD_ENGINE "Build the Behavior engine and its dependent modules" ON)
 option(NMO_ENABLE_X87_EMULATION "Match historical CK2 parameter floating-point results" OFF)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
@@ -181,6 +185,15 @@ set(NMO_CORE_SOURCES
     src/core/refcount.c
     src/core/shared_library.c
 )
+
+if(NMO_ENABLE_CHECKPOINTS)
+    add_library(nmo_lz4_objects OBJECT deps/lz4/lz4.c)
+    set_target_properties(nmo_lz4_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(nmo_lz4_objects PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/WX-,-Wno-error>)
+    list(APPEND NMO_CORE_SOURCES
+        src/core/memory_region.c src/core/region_patch.c src/core/checkpoint_words.c
+        src/platform/checkpoint_pages.c $<TARGET_OBJECTS:nmo_lz4_objects>)
+endif()
 
 # IO layer sources
 set(NMO_IO_SOURCES
@@ -436,6 +449,10 @@ else()
     add_library(nmo STATIC ${NMO_SOURCES})
 endif()
 
+if(NMO_ENABLE_CHECKPOINTS)
+    target_compile_definitions(nmo PUBLIC NMO_HAS_CHECKPOINTS=1)
+    set(NMO_PC_CHECKPOINT_CFLAGS " -DNMO_HAS_CHECKPOINTS=1")
+endif()
 target_compile_definitions(nmo PUBLIC $<$<CONFIG:Debug>:NMO_ENABLE_DEBUG_ASSERTS>)
 
 # Link dependencies: miniz is compiled into the library itself.
@@ -626,7 +643,11 @@ install(FILES
 install(FILES LICENSE README.md CHANGELOG.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
 )
-foreach(_nmo_dep IN ITEMS miniz yyjson stb)
+set(_nmo_packaged_dependencies miniz yyjson stb)
+if(NMO_ENABLE_CHECKPOINTS)
+    list(APPEND _nmo_packaged_dependencies lz4)
+endif()
+foreach(_nmo_dep IN LISTS _nmo_packaged_dependencies)
     install(FILES "${PROJECT_SOURCE_DIR}/deps/${_nmo_dep}/LICENSE"
         DESTINATION ${NMO_THIRD_PARTY_DOCDIR}
         RENAME ${_nmo_dep}-LICENSE
@@ -671,6 +692,9 @@ if(DOXYGEN_FOUND)
     set(DOXYGEN_MACRO_EXPANSION YES)
     set(DOXYGEN_EXPAND_ONLY_PREDEF YES)
     set(DOXYGEN_PREDEFINED "NMO_API=")
+    if(NMO_ENABLE_CHECKPOINTS)
+        list(APPEND DOXYGEN_PREDEFINED "NMO_HAS_CHECKPOINTS=1")
+    endif()
     # Headers mark who owns a returned pointer with @ownership
     set(DOXYGEN_ALIASES "ownership=@par Ownership:^^")
     # Heading anchors as GitHub makes them, which the documents link to

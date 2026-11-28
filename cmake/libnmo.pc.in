@@ -5,6 +5,6 @@ includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 Name: libnmo
 Description: Read and write Virtools composition files
 Version: @PROJECT_VERSION@
-Cflags: -I${includedir}
+Cflags: -I${includedir}@NMO_PC_CHECKPOINT_CFLAGS@
 Libs: -L${libdir} -lnmo @NMO_PC_LIBS@
 Libs.private: @NMO_PC_LIBS_PRIVATE@

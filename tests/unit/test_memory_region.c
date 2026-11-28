@@ -1,0 +1,428 @@
+#include "core/nmo_memory_region.h"
+#include "../../src/core/allocator_util.h"
+#include "test_framework.h"
+#include "../../src/core/memory_region_internal.h"
+#include "../../src/core/region_patch.h"
+#include "../../src/core/checkpoint_words.h"
+#include "../../src/platform/platform.h"
+#ifdef __APPLE__
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+TEST(memory_region, restores_allocations_and_free_list) {
+    nmo_memory_region_t *r = nmo_memory_region_create(512 * 1024);
+    ASSERT_NOT_NULL(r);
+    nmo_allocator_t *a = nmo_memory_region_get_allocator(r);
+    size_t empty = nmo_memory_region_used(r);
+    unsigned char *first = nmo_alloc(a, 63, 64);
+    void *hole = nmo_alloc(a, 160, 16);
+    void *last = nmo_alloc(a, 15, 0);
+    ASSERT_NOT_NULL(first);
+    ASSERT_NOT_NULL(hole);
+    ASSERT_NOT_NULL(last);
+    ASSERT_EQ((uintptr_t)first % 64, 0u);
+    memset(first, 15, 63);
+    nmo_free(a, hole);
+    nmo_region_image_t *small = nmo_region_image_create(r);
+    ASSERT_NOT_NULL(small);
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_memory_region_prepare(NULL, small));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_memory_region_restore(r, NULL));
+    unsigned char *reuse = nmo_alloc(a, 65, 16);
+    ASSERT_EQ(reuse, hole);
+    for (size_t i = 0; i < 65; ++i)
+        ASSERT_EQ(reuse[i], 0);
+    memset(reuse, 31, 65);
+    unsigned char *large = nmo_realloc_copy(a, first, 63, 200000, 8192);
+    ASSERT_NOT_NULL(large);
+    ASSERT_EQ((uintptr_t)large % 8192, 0u);
+    ASSERT_EQ(large[62], 15);
+    ASSERT_EQ(large[63], 0);
+    large[199999] = 72;
+    nmo_region_image_t *big = nmo_region_image_create(r);
+    ASSERT_NOT_NULL(big);
+    ASSERT_NULL(nmo_realloc_copy(a, large, 200000, 512 * 1024, 16));
+    ASSERT_NULL(nmo_alloc(a, SIZE_MAX, 16));
+    ASSERT_NULL(nmo_alloc(a, 16, 3));
+    ASSERT_EQ(large[199999], 72);
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, small));
+        ASSERT_EQ(first[62], 15);
+        ASSERT_EQ(nmo_alloc(a, 65, 16), reuse);
+        ASSERT_EQ(reuse[64], 0);
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(r, big));
+        ASSERT_EQ(large[199999], 72);
+        ASSERT_EQ(reuse[64], 31);
+    }
+    nmo_free(a, large);
+    nmo_free(a, last);
+    nmo_free(a, reuse);
+    ASSERT_EQ(nmo_memory_region_used(r), empty);
+    nmo_memory_region_destroy(r);
+    r = nmo_memory_region_create(512 * 1024);
+    ASSERT_NOT_NULL(r);
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_memory_region_restore(r, big));
+    ASSERT_EQ(nmo_memory_region_used(r), empty);
+    nmo_region_image_destroy(big);
+    nmo_region_image_destroy(small);
+    nmo_memory_region_destroy(r);
+    ASSERT_NULL(nmo_memory_region_create(SIZE_MAX));
+}
+
+TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads) {
+    unsigned char base[9000], target[12500], rebuilt[sizeof(target)];
+    for (size_t i = 0; i < sizeof(target); ++i)
+        target[i] = (unsigned char)(i * 7u);
+    memcpy(base, target, sizeof(base));
+    const size_t sizes[] = {0, 2000, sizeof(base), sizeof(target)};
+    nmo_checkpoint_buffer_t buffer = {0};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        size_t size = sizes[i];
+        nmo_region_patch_t patch = {0};
+        ASSERT_TRUE(nmo_region_patch_encode(&patch, base, sizeof(base), target, size, NULL, 0, 0));
+        if (size <= sizeof(base))
+            ASSERT_EQ(0u, patch.stored_size);
+        memset(rebuilt, 0xa5, sizeof(rebuilt));
+        memcpy(rebuilt, base, size < sizeof(base) ? size : sizeof(base));
+        ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&patch, sizeof(base), size, &buffer));
+        nmo_region_patch_apply(&patch, &buffer, rebuilt, size);
+        ASSERT_EQ(0, memcmp(rebuilt, target, size));
+        nmo_region_patch_free(&patch);
+    }
+
+    target[0] ^= 9;
+    target[8500] ^= 7;
+    nmo_region_patch_t patch = {0};
+    ASSERT_TRUE(nmo_region_patch_encode(&patch, base, sizeof(base), target, sizeof(target),
+                                        NULL, 0, 0));
+    ASSERT_TRUE(patch.stored_size < patch.raw_size);
+    memset(patch.data, 0xff, patch.stored_size);
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
+              nmo_region_patch_prepare(&patch, sizeof(base), sizeof(target), &buffer));
+    patch.tiles[0].index = UINT32_MAX;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
+              nmo_region_patch_prepare(&patch, sizeof(base), sizeof(target), &buffer));
+    nmo_region_patch_free(&patch);
+    free(buffer.data);
+}
+
+TEST(memory_region, word_encoding_checks_every_control_and_literal_tail) {
+    enum { BLOCK = 256 * 16, CAPACITY = BLOCK + 15 };
+    static const size_t length[] = {0, 1, 2, 4};
+    unsigned char raw[CAPACITY] = {0}, decoded[CAPACITY + 1], wire[CAPACITY + 2];
+    for (size_t g = 0; g < 256; ++g) {
+        for (size_t j = 0; j < 4; ++j) {
+            size_t n = length[(g >> (j * 2)) & 3];
+            for (size_t k = 0; k < n; ++k)
+                raw[g * 16 + j * 4 + k] = (unsigned char)(1 + (g + j + k) % 255);
+        }
+    }
+    memset(raw + BLOCK, 173, 15);
+    for (size_t tail = 0; tail <= 15; ++tail) {
+        size_t stored = 0, size = BLOCK + tail;
+        unsigned char *bytes = nmo_checkpoint_words_encode(raw, size, size, &stored);
+        ASSERT_NOT_NULL(bytes);
+        ASSERT_NULL(nmo_checkpoint_words_encode(raw, size, stored - 1, &stored));
+        for (size_t g = 0; g < 256; ++g)
+            ASSERT_EQ((unsigned char)g, bytes[g]);
+        ASSERT_TRUE(nmo_checkpoint_words_decode(bytes, stored, decoded + 1, size));
+        ASSERT_EQ(0, memcmp(decoded + 1, raw, size));
+        memcpy(wire + 1, bytes, stored);
+        free(bytes);
+        wire[stored + 1] = 0;
+        ASSERT_FALSE(nmo_checkpoint_words_decode(wire + 1, stored - 1, decoded + 1, size));
+        ASSERT_FALSE(nmo_checkpoint_words_decode(wire + 1, stored + 1, decoded + 1, size));
+        wire[1] = 255;
+        ASSERT_FALSE(nmo_checkpoint_words_decode(wire + 1, stored, decoded + 1, size));
+    }
+    ASSERT_FALSE(nmo_checkpoint_words_decode(wire, 0, decoded, 16));
+    ASSERT_FALSE(nmo_checkpoint_words_decode(wire, 0, decoded, 15));
+}
+
+TEST(memory_region, sparse_patch_switches_siblings_with_different_watermarks) {
+    /* All lines of the final tile are present, but the last byte is past the watermark. */
+    unsigned char root[8501], left[4507], right[16383], live[sizeof(right)];
+    for (size_t i = 0; i < sizeof(root); ++i)
+        root[i] = (unsigned char)(i * 19);
+    memcpy(left, root, sizeof(left));
+    memcpy(right, root, sizeof(root));
+    memset(right + sizeof(root), 27, sizeof(right) - sizeof(root));
+    left[5] ^= 1;
+    left[4099] ^= 2;
+    left[4500] ^= 16;
+    right[4098] ^= 4;
+    right[8192] ^= 8;
+    nmo_region_patch_t a = {0}, b = {0};
+    nmo_checkpoint_buffer_t buffer = {0};
+    ASSERT_TRUE(nmo_region_patch_encode(&a, root, sizeof(root), left, sizeof(left), NULL, 0, 0));
+    ASSERT_TRUE(nmo_region_patch_encode(&b, root, sizeof(root), right, sizeof(right), NULL, 0, 0));
+    memset(live, 0xee, sizeof(live));
+    memcpy(live, left, sizeof(left));
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&b, sizeof(root), sizeof(right), &buffer));
+    nmo_region_patch_undo(&a, sizeof(left), &b, root, sizeof(root), live, sizeof(right));
+    nmo_region_patch_apply(&b, &buffer, live, sizeof(right));
+    ASSERT_EQ(0, memcmp(live, right, sizeof(right)));
+    ASSERT_EQ(NMO_OK, nmo_region_patch_prepare(&a, sizeof(root), sizeof(left), &buffer));
+    nmo_region_patch_undo(&b, sizeof(right), &a, root, sizeof(root), live, sizeof(left));
+    nmo_region_patch_apply(&a, &buffer, live, sizeof(left));
+    ASSERT_EQ(0, memcmp(live, left, sizeof(left)));
+
+    nmo_region_tile_t *last = &a.tiles[a.count - 1];
+    uint64_t valid = last->lines;
+    last->lines |= UINT64_C(1) << 63;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
+              nmo_region_patch_prepare(&a, sizeof(root), sizeof(left), &buffer));
+    last->lines = valid;
+    last = &b.tiles[b.count - 1];
+    valid = last->lines;
+    ASSERT_TRUE(valid == UINT64_MAX);
+    last->lines = valid & ~UINT64_C(1);
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
+              nmo_region_patch_prepare(&b, sizeof(root), sizeof(right), &buffer));
+    last->lines = valid;
+    ASSERT_TRUE(b.stored_size < b.raw_size);
+    b.stored_size = 1;
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
+              nmo_region_patch_prepare(&b, sizeof(root), sizeof(right), &buffer));
+    free(buffer.data);
+    nmo_region_patch_free(&a);
+    nmo_region_patch_free(&b);
+}
+
+TEST(memory_region, arbitrary_writes_rollback_after_saved_and_unsaved_transitions) {
+    const size_t size = 2 * 1024 * 1024;
+    nmo_memory_region_t *region = nmo_memory_region_create(size * 2);
+    ASSERT_NOT_NULL(region);
+    unsigned char *data = nmo_alloc(nmo_memory_region_get_allocator(region), size, 16);
+    ASSERT_NOT_NULL(data);
+    memset(data, 37, size);
+    nmo_region_image_t *root = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(root);
+    data[9] = 3;
+    nmo_region_image_t *left = nmo_memory_region_capture_relative(region, root);
+    ASSERT_NOT_NULL(left);
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));
+    data[65536] = 4;
+    nmo_region_image_t *right = nmo_memory_region_capture_relative(region, root);
+    ASSERT_NOT_NULL(right);
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        ASSERT_EQ(NMO_OK, nmo_memory_region_prepare(region, left));
+        nmo_memory_region_commit(region, left, right);
+        ASSERT_TRUE(nmo_region_image_matches(region, left));
+        /* Previously untouched pages, including the root's partial final page. */
+        data[(pass + 1) * 262144] = 0;
+        data[size - 1] = 0;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, right));
+        ASSERT_TRUE(nmo_region_image_matches(region, right));
+    }
+#ifdef __APPLE__
+    int pipe_fd[2];
+    ASSERT_EQ(0, pipe(pipe_fd));
+    ASSERT_EQ(1, write(pipe_fd[1], "x", 1));
+    ASSERT_EQ(1, read(pipe_fd[0], data + 1340000, 1));
+    close(pipe_fd[1]);
+    close(pipe_fd[0]);
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, right));
+    ASSERT_TRUE(nmo_region_image_matches(region, right));
+    pid_t child = fork();
+    ASSERT_TRUE(child >= 0);
+    if (!child) {
+        data[1500000] = 0;
+        _exit(nmo_memory_region_restore(region, left) == NMO_OK &&
+                      nmo_region_image_matches(region, left)
+                  ? 0
+                  : 1);
+    }
+    int status;
+    ASSERT_EQ(child, waitpid(child, &status, 0));
+    ASSERT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    ASSERT_TRUE(nmo_region_image_matches(region, right));
+    data[1510000] = 0;
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, right));
+    ASSERT_TRUE(nmo_region_image_matches(region, right));
+#endif
+    nmo_region_image_destroy(right);
+    nmo_region_image_destroy(left);
+    nmo_region_image_destroy(root);
+    nmo_memory_region_destroy(region);
+}
+
+TEST(memory_region, sparse_capture_keeps_writes_across_bands_and_repeated_rollbacks) {
+    const size_t mib = 1024 * 1024, size = 19 * mib + 131;
+    nmo_memory_region_t *region = nmo_memory_region_create(size + mib);
+    ASSERT_NOT_NULL(region);
+    unsigned char *live = nmo_alloc(nmo_memory_region_get_allocator(region), size, 64);
+    unsigned char *expected = malloc(size);
+    ASSERT_NOT_NULL(live);
+    ASSERT_NOT_NULL(expected);
+    memset(live, 17, size);
+    nmo_region_image_t *root = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(root);
+    nmo_region_image_track_root(root);
+#ifdef __APPLE__
+    ASSERT_TRUE(nmo_memory_region_buffer_bytes(region) > 0);
+#endif
+    ASSERT_TRUE(nmo_region_image_matches(region, root));
+
+    live[mib] = 31;
+    live[18 * mib] = 32;
+    live[size - 1] = 33;
+    nmo_region_image_t *first = nmo_memory_region_capture_relative(region, root);
+    ASSERT_NOT_NULL(first);
+    live[mib] = 17;
+    live[mib + 19] = 41;
+    live[17 * mib] = 42;
+    /* A later capture adds distant cold ranges alongside existing hot pages. */
+    live[3 * mib] = 43;
+    memset(live + 10 * mib, 44, 16 * nmo_platform_page_size());
+    memcpy(expected, live, size);
+    nmo_region_image_t *second = nmo_memory_region_capture_relative(region, root);
+    ASSERT_NOT_NULL(second);
+    ASSERT_EQ(0, memcmp(live, expected, size));
+
+    for (unsigned i = 0; i < 3; ++i) {
+        /* New pages in both bands, an already promoted page, and the tail. */
+        live[(2 + i) * mib] = 51;
+        live[(16 * mib) + i * 65536] = 52;
+        live[mib + 19] = 53;
+        live[size - 1] = 54;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, second));
+        ASSERT_EQ(0, memcmp(live, expected, size));
+    }
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, first));
+    ASSERT_EQ(live[mib], 31);
+    ASSERT_EQ(live[17 * mib], 17);
+    nmo_region_image_destroy(second);
+    nmo_region_image_destroy(first);
+    nmo_region_image_destroy(root);
+    nmo_memory_region_destroy(region);
+    free(expected);
+}
+
+TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte) {
+    const size_t page = nmo_platform_page_size();
+    const size_t pages = 1030;
+    const size_t size = pages * page + 513;
+    nmo_memory_region_t *region = nmo_memory_region_create(size + 2 * page);
+    ASSERT_NOT_NULL(region);
+    unsigned char *live = nmo_alloc(nmo_memory_region_get_allocator(region), size, page);
+    unsigned char *expected = malloc(size);
+    ASSERT_NOT_NULL(live);
+    ASSERT_NOT_NULL(expected);
+    for (size_t i = 0; i < size; ++i) expected[i] = (unsigned char)(i / page + i * 31u);
+    memcpy(live, expected, size);
+    nmo_region_image_t *root = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(root);
+    nmo_region_image_track_root(root);
+
+    /* The initial rollback covers a non-divisible page count and a partial
+     * final page. A marker on every page checks all mapping boundaries. */
+    for (size_t i = 0; i < size; i += page)
+        live[i] ^= 0xff;
+    live[size - 1] ^= 0xff;
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));
+    ASSERT_EQ(0, memcmp(live, expected, size));
+
+    const size_t edges[] = {16 * page - 3, 256 * page - 3, 512 * page - 3,
+                            768 * page - 3, 1024 * page - 3, size - 7};
+    for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i)
+        memset(live + edges[i], 45, 7);
+    nmo_region_image_t *first = nmo_memory_region_capture_relative(region, root);
+    ASSERT_NOT_NULL(first);
+    for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i)
+        memset(expected + edges[i], 45, 7);
+    ASSERT_EQ(0, memcmp(live, expected, size));
+    /* The shadow counts stay zero when a frame writes only previously captured
+     * pages. Restore must still finish copying the hot pages before applying the patch. */
+    for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i)
+        live[edges[i]] ^= 0xff;
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, first));
+    ASSERT_EQ(0, memcmp(live, expected, size));
+    for (size_t round = 0; round < 2; ++round) {
+        /* Touch a mixture of known, new, same-value and distant pages. */
+        volatile unsigned char *same = live + 32 * page;
+        *same = *same;
+        live[33 * page + 7] ^= 0xff;
+        memset(live + 36 * page, 83, 4 * page);
+        for (size_t j = 1 + round; j < pages; j += 47)
+            memset(live + j * page, 17, page);
+        for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i)
+            memset(live + edges[i], 45 + (int)round, 7);
+#ifdef __APPLE__
+        int fds[2];
+        ASSERT_EQ(0, pipe(fds));
+        ASSERT_EQ(4, write(fds[1], "edge", 4));
+        ASSERT_EQ(4, read(fds[0], live + (190 + round) * page - 2, 4));
+        close(fds[0]);
+        close(fds[1]);
+#endif
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, first));
+        ASSERT_EQ(0, memcmp(live, expected, size));
+        ASSERT_TRUE(nmo_region_image_matches(region, first));
+    }
+#ifdef __APPLE__
+    /* A search fork after a multi-band restore must also support new, local
+     * dirty tracking. The child cannot enter the parent's dispatch runtime. */
+    pid_t child = fork();
+    ASSERT_TRUE(child >= 0);
+    if (child == 0) {
+        if (nmo_platform_can_dispatch_page_work() ||
+            nmo_memory_region_restore(region, root) != NMO_OK)
+            _exit(1);
+        live[page] ^= 4;
+        nmo_region_image_t *local = nmo_memory_region_capture_relative(region, root);
+        if (!local)
+            _exit(1);
+        for (size_t i = 2; i < pages; i += 63)
+            live[i * page] ^= 9;
+        bool restored = nmo_memory_region_restore(region, local) == NMO_OK &&
+                        nmo_region_image_matches(region, local);
+        nmo_region_image_destroy(local);
+        _exit(restored ? 0 : 1);
+    }
+    int status;
+    ASSERT_EQ(child, waitpid(child, &status, 0));
+    ASSERT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    ASSERT_TRUE(nmo_region_image_matches(region, first));
+#endif
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));
+    ASSERT_TRUE(nmo_region_image_matches(region, root));
+    nmo_region_image_destroy(first);
+    nmo_region_image_destroy(root);
+    nmo_memory_region_destroy(region);
+    free(expected);
+}
+
+TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay) {
+    const size_t mib = 1024 * 1024;
+    nmo_memory_region_t *region = nmo_memory_region_create(4 * mib);
+    ASSERT_NOT_NULL(region);
+    nmo_allocator_t *allocator = nmo_memory_region_get_allocator(region);
+    unsigned char *large = nmo_alloc(allocator, 2 * mib, 64);
+    ASSERT_NOT_NULL(large);
+    large[mib] = 17;
+    nmo_region_image_t *first = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(first);
+    nmo_region_image_track_root(first);
+    nmo_free(allocator, large);
+    nmo_region_image_t *small = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(small);
+    nmo_region_image_track_root(small);
+    ASSERT_EQ(0u, nmo_memory_region_buffer_bytes(region));
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, first));
+    ASSERT_EQ(17, large[mib]);
+    nmo_region_image_destroy(small);
+    nmo_region_image_destroy(first);
+    nmo_memory_region_destroy(region);
+}
+
+TEST_MAIN_BEGIN()
+REGISTER_TEST(memory_region, restores_allocations_and_free_list);
+REGISTER_TEST(memory_region, first_child_and_sparse_dirty_groups_restore_every_byte);
+REGISTER_TEST(memory_region, tracking_a_small_root_releases_the_previous_overlay);
+REGISTER_TEST(memory_region, patch_handles_empty_images_and_rejects_corrupt_payloads);
+REGISTER_TEST(memory_region, word_encoding_checks_every_control_and_literal_tail);
+REGISTER_TEST(memory_region, sparse_patch_switches_siblings_with_different_watermarks);
+REGISTER_TEST(memory_region, arbitrary_writes_rollback_after_saved_and_unsaved_transitions);
+REGISTER_TEST(memory_region, sparse_capture_keeps_writes_across_bands_and_repeated_rollbacks);
+TEST_MAIN_END()

@@ -1,0 +1,340 @@
+#include "memory_region_internal.h"
+#include "region_patch.h"
+#include "../platform/platform.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/* Offset zero is the null free-list link. All block starts and spans are
+ * size_t aligned. The word before an aligned payload locates its block. */
+typedef struct region_header {
+    size_t top, first_free;
+} region_header_t;
+
+typedef struct region_block {
+    size_t span, next_free;
+} region_block_t;
+
+struct nmo_memory_region {
+    unsigned char *base;
+    size_t capacity, reserved, committed, page, refs;
+    nmo_allocator_t allocator;
+    nmo_page_overlay_t *overlay;
+    const nmo_region_image_t *prepared;
+    nmo_checkpoint_buffer_t engine_buffer;
+};
+
+struct nmo_region_image {
+    nmo_memory_region_t *owner;
+    size_t size;
+    const nmo_region_image_t *root; /* retained by the engine checkpoint */
+    nmo_region_patch_t patch;
+    size_t mapped;
+    unsigned char *bytes;
+};
+
+static size_t round_up(size_t value, size_t unit) {
+    if (unit == 0 || value > SIZE_MAX - (unit - 1))
+        return 0;
+    return (value + unit - 1) / unit * unit;
+}
+
+static bool commit_to(nmo_memory_region_t *r, size_t end) {
+    if (end > r->capacity)
+        return false;
+    if (end <= r->committed)
+        return true;
+    size_t pages = round_up(end, r->page);
+    if (!nmo_platform_commit_pages(r->base + r->committed, pages - r->committed))
+        return false;
+    r->committed = pages;
+    return true;
+}
+
+static region_block_t *block_at(nmo_memory_region_t *r, size_t offset) {
+    return (region_block_t *)(void *)(r->base + offset);
+}
+
+static void *region_allocate(void *ctx, size_t size, size_t alignment) {
+    nmo_memory_region_t *r = ctx;
+    if (alignment == 0)
+        alignment = NMO_MAX_ALIGN;
+    if (!size || (alignment & (alignment - 1)))
+        return NULL;
+    region_header_t *h = (region_header_t *)(void *)r->base;
+    size_t *link = &h->first_free;
+    for (;;) {
+        bool extend = *link == 0;
+        size_t start = extend ? h->top : *link;
+        size_t space = extend ? r->capacity - start : block_at(r, start)->span;
+        size_t prefix = sizeof(region_block_t) + sizeof(size_t);
+        size_t padding = (0u - ((uintptr_t)(r->base + start) + prefix)) & (alignment - 1);
+        size_t overhead = prefix + padding;
+        size_t span = 0;
+        if (space >= overhead && size <= space - overhead)
+            span = round_up(overhead + size, sizeof(size_t));
+        if (span && span <= space) {
+            if (extend) {
+                if (!commit_to(r, start + span))
+                    return NULL;
+                h->top = start + span;
+            } else {
+                region_block_t *block = block_at(r, start);
+                size_t next = block->next_free;
+                if (space - span >= prefix + sizeof(size_t)) {
+                    region_block_t *tail = block_at(r, start + span);
+                    *tail = (region_block_t){space - span, next};
+                    *link = start + span;
+                } else {
+                    span = space;
+                    *link = next;
+                }
+            }
+            memset(r->base + start, 0, span);
+            block_at(r, start)->span = span;
+            unsigned char *data = r->base + start + overhead;
+            memcpy(data - sizeof(start), &start, sizeof(start));
+            return data;
+        }
+        if (extend)
+            return NULL;
+        link = &block_at(r, start)->next_free;
+    }
+}
+
+static void region_free(void *ctx, void *ptr) {
+    if (!ptr)
+        return;
+    nmo_memory_region_t *r = ctx;
+    region_header_t *h = (region_header_t *)(void *)r->base;
+    size_t start;
+    memcpy(&start, (unsigned char *)ptr - sizeof(start), sizeof(start));
+    region_block_t *block = block_at(r, start);
+    size_t *link = &h->first_free;
+    /* 'previous_link' links to the preceding block, for trimming a merged tail. */
+    size_t *previous_link = NULL;
+    while (*link && *link < start) {
+        previous_link = link;
+        link = &block_at(r, *link)->next_free;
+    }
+    if (*link && start + block->span == *link) {
+        region_block_t *next = block_at(r, *link);
+        block->span += next->span;
+        *link = next->next_free;
+    }
+    block->next_free = *link;
+    *link = start;
+    if (previous_link) {
+        region_block_t *previous = block_at(r, *previous_link);
+        if (*previous_link + previous->span == start) {
+            previous->span += block->span;
+            previous->next_free = block->next_free;
+            link = previous_link;
+            start = *link;
+            block = previous;
+        }
+    }
+    if (start + block->span == h->top) {
+        *link = 0;
+        h->top = start;
+    }
+}
+
+nmo_memory_region_t *nmo_memory_region_create(size_t capacity) {
+    if (capacity < sizeof(region_header_t))
+        return NULL;
+    size_t page = nmo_platform_page_size();
+    size_t reserved = round_up(capacity, page);
+    if (!reserved)
+        return NULL;
+    nmo_memory_region_t *r = calloc(1, sizeof(*r));
+    if (!r)
+        return NULL;
+    r->base = nmo_platform_reserve_pages(reserved);
+    r->reserved = reserved;
+    r->capacity = capacity;
+    r->page = page;
+    r->refs = 1;
+    if (!r->base || !commit_to(r, sizeof(region_header_t))) {
+        nmo_memory_region_destroy(r);
+        return NULL;
+    }
+    ((region_header_t *)(void *)r->base)->top = sizeof(region_header_t);
+    r->allocator = nmo_allocator_custom(region_allocate, region_free, r);
+    return r;
+}
+
+void nmo_memory_region_destroy(nmo_memory_region_t *r) {
+    if (!r)
+        return;
+    nmo_platform_forget_overlay(&r->overlay, NULL);
+    if (r->base)
+        nmo_platform_release_pages(r->base, r->reserved);
+    free(r->engine_buffer.data);
+    r->base = NULL;
+    if (--r->refs == 0)
+        free(r);
+}
+
+nmo_allocator_t *nmo_memory_region_get_allocator(nmo_memory_region_t *r) {
+    return r ? &r->allocator : NULL;
+}
+
+size_t nmo_memory_region_used(const nmo_memory_region_t *r) {
+    return r && r->base ? ((const region_header_t *)(const void *)r->base)->top : 0;
+}
+
+nmo_region_image_t *nmo_region_image_create(nmo_memory_region_t *r) {
+    return nmo_memory_region_capture_relative(r, NULL);
+}
+
+nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *r,
+                                                       const nmo_region_image_t *root) {
+    if (root && (root->owner != r || root->root))
+        return NULL;
+    size_t size = nmo_memory_region_used(r);
+    if (!size || size > SIZE_MAX - sizeof(nmo_region_image_t) || r->refs == SIZE_MAX)
+        return NULL;
+    nmo_region_image_t *image = calloc(1, sizeof(*image));
+    if (!image)
+        return NULL;
+    image->owner = r;
+    image->size = size;
+    image->root = root;
+    if (root) {
+        size_t tracked_bytes;
+        const size_t *slots =
+            nmo_platform_capture_page_set(&r->overlay, r->base, root->bytes, &tracked_bytes);
+        if (!nmo_region_patch_encode_fast(&image->patch, root->bytes, root->size, r->base, size,
+                                          slots, tracked_bytes, r->page)) {
+            nmo_region_patch_free(&image->patch);
+            free(image);
+            return NULL;
+        }
+    } else {
+        image->mapped = round_up(size, r->page);
+        image->bytes = nmo_platform_reserve_pages(image->mapped);
+        if (!image->bytes || !nmo_platform_commit_pages(image->bytes, image->mapped)) {
+            if (image->bytes)
+                nmo_platform_release_pages(image->bytes, image->mapped);
+            free(image);
+            return NULL;
+        }
+        memcpy(image->bytes, r->base, size);
+    }
+    ++r->refs;
+    if (root && nmo_memory_region_prepare(r, image) != NMO_OK) {
+        nmo_region_image_destroy(image);
+        return NULL;
+    }
+    return image;
+}
+
+void nmo_region_image_track_root(nmo_region_image_t *root) {
+    nmo_memory_region_t *r = root->owner;
+    nmo_platform_track_root_pages(&r->overlay, r->base, root->bytes, root->size, r->page);
+}
+
+bool nmo_region_image_belongs(const nmo_region_image_t *image, const nmo_memory_region_t *region) {
+    return image && region && image->owner == region;
+}
+
+size_t nmo_region_image_bytes(const nmo_region_image_t *image) {
+    return image->mapped + nmo_platform_heap_bytes(image, sizeof(*image)) +
+           nmo_region_patch_bytes(&image->patch);
+}
+
+size_t nmo_region_image_size(const nmo_region_image_t *image) {
+    return image->size;
+}
+
+size_t nmo_memory_region_buffer_bytes(const nmo_memory_region_t *r) {
+    return nmo_platform_overlay_bytes(r->overlay) +
+           nmo_platform_heap_bytes(r->engine_buffer.data, r->engine_buffer.capacity);
+}
+
+nmo_status_t nmo_memory_region_prepare(nmo_memory_region_t *r, const nmo_region_image_t *image) {
+    if (!r || !image)
+        return NMO_ERR_INVALID_ARGUMENT;
+    if (!r->base || !nmo_region_image_belongs(image, r))
+        return NMO_ERR_INVALID_STATE;
+    if (image->size < sizeof(region_header_t) || image->size > r->committed ||
+        image->size > r->capacity)
+        return NMO_ERR_VALIDATION_FAILED;
+    if (r->prepared == image)
+        return NMO_OK;
+
+    const unsigned char *bytes = image->bytes;
+    if (image->root) {
+        const nmo_region_patch_t *patch = &image->patch;
+        r->prepared = NULL;
+        nmo_status_t status =
+            nmo_region_patch_prepare(patch, image->root->size, image->size, &r->engine_buffer);
+        if (status != NMO_OK)
+            return status;
+        bytes = image->root->bytes;
+        if (patch->count && patch->tiles[0].index == 0 && (patch->tiles[0].lines & 1)) {
+            bytes = patch->encoding == NMO_REGION_PATCH_RAW ? patch->data : r->engine_buffer.data;
+        }
+    }
+    region_header_t h;
+    memcpy(&h, bytes, sizeof(h));
+    if (h.top != image->size || h.top % sizeof(size_t))
+        return NMO_ERR_VALIDATION_FAILED;
+    if (image->root)
+        r->prepared = image;
+    return NMO_OK;
+}
+
+bool nmo_region_image_matches(nmo_memory_region_t *r, const nmo_region_image_t *image) {
+    if (nmo_memory_region_prepare(r, image) != NMO_OK || image->size != nmo_memory_region_used(r))
+        return false;
+    if (!image->root)
+        return !memcmp(r->base, image->bytes, image->size);
+    unsigned char *full = calloc(1, image->size);
+    if (!full)
+        return false;
+    size_t shared = image->size < image->root->size ? image->size : image->root->size;
+    memcpy(full, image->root->bytes, shared);
+    nmo_region_patch_apply(&image->patch, &r->engine_buffer, full, image->size);
+    bool equal = !memcmp(r->base, full, image->size);
+    free(full);
+    return equal;
+}
+
+void nmo_memory_region_commit(nmo_memory_region_t *r, const nmo_region_image_t *image,
+                              const nmo_region_image_t *source) {
+    const nmo_region_image_t *base = image->root ? image->root : image;
+    size_t shared = image->size < base->size ? image->size : base->size;
+    if (source && (source == base || source->root == base)) {
+        nmo_region_patch_undo(&source->patch, source->size, &image->patch, base->bytes,
+                              base->size, r->base, image->size);
+    } else {
+        nmo_platform_restore_pages(&r->overlay, r->base, base->bytes, shared, r->page);
+    }
+    /* prepare verified that the patch covers every byte above the root. */
+    nmo_region_patch_apply(&image->patch, &r->engine_buffer, r->base, image->size);
+}
+
+nmo_status_t nmo_memory_region_restore(nmo_memory_region_t *r, const nmo_region_image_t *image) {
+    nmo_status_t status = nmo_memory_region_prepare(r, image);
+    if (status != NMO_OK)
+        return status;
+    nmo_memory_region_commit(r, image, NULL);
+    return NMO_OK;
+}
+
+void nmo_region_image_destroy(nmo_region_image_t *image) {
+    if (!image)
+        return;
+    if (image->owner->prepared == image)
+        image->owner->prepared = NULL;
+    if (image->bytes)
+        nmo_platform_forget_overlay(&image->owner->overlay, image->bytes);
+    if (--image->owner->refs == 0)
+        free(image->owner);
+    if (image->bytes)
+        nmo_platform_release_pages(image->bytes, image->mapped);
+    nmo_region_patch_free(&image->patch);
+    free(image);
+}
