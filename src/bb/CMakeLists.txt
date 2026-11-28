@@ -44,7 +44,9 @@ set(NMO_BB_VIRTOOLS_SOURCES
     virtools/lights/settings.c
     virtools/lights/progression.c
     virtools/lights/sprite.c
-    virtools/materials.c
+    virtools/materials/materials.c
+    virtools/materials/bitmaps.c
+    virtools/materials/mapping.c
     virtools/mesh_modifiers.c
     virtools/narratives/narratives.c
     virtools/narratives/media_load.c

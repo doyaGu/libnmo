@@ -1872,7 +1872,7 @@ static void lm_attach(nmo_engine_t *engine, lightmap_t *lm)
     for (size_t o = 0; o < lm->objects.count; o++) {
         nmo_object_id_t id = lm->objects.data[o]->object;
         if (id != 0 && eng_entity_index(engine, id) >= 0) {
-            eng_entity_callback_t callback = {id, ENG_ENTITY_POST_RENDER, lm_render, lm->node, true};
+            eng_entity_callback_t callback = {id, ENG_ENTITY_POST_RENDER, lm_render, lm->node, true, NULL};
             eng_add_entity_callback(engine, &callback);
         }
     }

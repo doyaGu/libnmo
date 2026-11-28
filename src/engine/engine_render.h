@@ -14,6 +14,7 @@
 
 #include "core/nmo_math.h"
 #include "engine/nmo_engine_render.h"
+#include "engine/nmo_engine_block.h"
 
 struct nmo_material_state;
 struct nmo_sprite3d_state;
@@ -175,6 +176,7 @@ typedef struct eng_entity_callback {
     eng_entity_callback_fn fn;
     int32_t node;
     bool temporary;
+    nmo_engine_entity_draw_fn draw;
 } eng_entity_callback_t;
 
 /* A render of the scene into part of the screen this frame (Additional View's temporary render

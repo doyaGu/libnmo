@@ -163,6 +163,16 @@ NMO_API void nmo_engine_block_emit_event(nmo_engine_block_t *block,
                                          nmo_object_id_t object_id,
                                          int32_t result);
 
+/** Replacement mesh draw callback. The block is valid for the duration of the call. */
+typedef void (*nmo_engine_entity_draw_fn)(nmo_engine_block_t *block, nmo_object_id_t entity);
+/** Install a replacement draw for an entity. NULL removes this block's callback.
+ * Keep the callback code loaded for the lifetime of the engine and its checkpoints. */
+NMO_API bool nmo_engine_block_set_entity_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
+    nmo_engine_entity_draw_fn draw);
+/** Apply normal-based UV mapping the next time the entity is rendered. */
+NMO_API bool nmo_engine_block_queue_environment_mapping(nmo_engine_block_t *block,
+    nmo_object_id_t entity, int32_t channel, uint32_t options, nmo_object_id_t referential, bool legacy);
+
 /* ---- IOs ---- */
 
 NMO_API int nmo_engine_block_input_count(const nmo_engine_block_t *block);

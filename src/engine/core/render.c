@@ -2474,6 +2474,23 @@ void eng_remove_entity_callback(nmo_engine_t *engine, nmo_object_id_t entity, en
     engine->render.entity_callbacks.count = kept;
 }
 
+bool nmo_engine_block_set_entity_draw(nmo_engine_block_t *block, nmo_object_id_t entity,
+    nmo_engine_entity_draw_fn draw)
+{
+    if (block == NULL || entity == 0) return false;
+    if (draw == NULL) {
+        eng_remove_entity_callback(block->engine, entity, ENG_ENTITY_RENDER, NULL, block->node);
+        return true;
+    }
+    eng_entity_callback_t callback = {
+        .entity = entity,
+        .kind = ENG_ENTITY_RENDER,
+        .node = block->node,
+        .draw = draw,
+    };
+    return eng_add_entity_callback(block->engine, &callback);
+}
+
 nmo_engine_draw_t *eng_render_entity_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh,
                                           const eng_matrix_t *world, bool transparent)
 {
@@ -2506,7 +2523,10 @@ static bool eng_run_entity_callbacks(nmo_engine_t *engine, nmo_object_id_t entit
         eng_entity_callback_t callback = engine->render.entity_callbacks.data[i];
         if (callback.entity == entity && (callback.kind == kind || (int)kind < 0)) {
             found = true;
-            if (run && callback.fn != NULL) {
+            if (run && callback.draw != NULL) {
+                nmo_engine_block_t block = {engine, callback.node};
+                callback.draw(&block, entity);
+            } else if (run && callback.fn != NULL) {
                 callback.fn(engine, entity, callback.node, transparent);
             }
         }
@@ -2738,6 +2758,21 @@ static void eng_prepare_cameras(nmo_engine_t *engine)
     for (size_t i = 0; i < engine->entities.count; i++) {
         eng_prepare_camera(engine, i);
     }
+}
+
+bool nmo_engine_block_queue_environment_mapping(nmo_engine_block_t *block, nmo_object_id_t entity,
+    int32_t channel, uint32_t options, nmo_object_id_t referential, bool legacy)
+{
+    if (block == NULL || entity == 0) return false;
+    eng_env_map_t map = {
+        .entity = entity,
+        .behavior = block->node,
+        .channel = channel,
+        .options = options,
+        .referential = referential,
+        .old_version = legacy,
+    };
+    return eng_add_env_map(block->engine, &map);
 }
 
 bool eng_add_env_map(nmo_engine_t *engine, const eng_env_map_t *map)

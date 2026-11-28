@@ -2476,7 +2476,7 @@ static int bb_mark_system(blk_t *b)
             const eng_vector_t low = {-10000.0f, -10000.0f, -10000.0f}, high = {10000.0f, 10000.0f, 10000.0f};
             eng_entity_set_user_box(engine, eng_entity_index(engine, frame), &low, &high, true);
         }
-        eng_entity_callback_t callback = {frame, ENG_ENTITY_POST_RENDER, draw_marks_after, b->node, true};
+        eng_entity_callback_t callback = {frame, ENG_ENTITY_POST_RENDER, draw_marks_after, b->node, true, NULL};
         eng_add_entity_callback(engine, &callback);
     } else {
         callback_drawn(engine, &visuals_state(engine)->marks, b->node, 0, true);
@@ -2621,7 +2621,7 @@ static int bb_vertex_render(blk_t *b)
     nmo_engine_t *engine = b->engine;
     nmo_object_id_t target = nmo_engine_block_target(b);
     if (get_local_int(b, 2, 0) == 0) {
-        eng_entity_callback_t callback = {target, ENG_ENTITY_RENDER, vertex_render_draw, b->node, false};
+        eng_entity_callback_t callback = {target, ENG_ENTITY_RENDER, vertex_render_draw, b->node, false, NULL};
         eng_add_entity_callback(engine, &callback);
         vertex_render_transparent(engine, target, true);
         set_local_int(b, 2, 1);
@@ -2763,7 +2763,7 @@ static int bb_motion_blur(blk_t *b)
         }
         set_local_int(b, 1, 1);
         engine->entities.data[index].moveable_flags |= VX_MOVEABLE_RENDERLAST;
-        eng_entity_callback_t callback = {target, ENG_ENTITY_RENDER, motion_blur_draw, b->node, false};
+        eng_entity_callback_t callback = {target, ENG_ENTITY_RENDER, motion_blur_draw, b->node, false, NULL};
         eng_add_entity_callback(engine, &callback);
     }
     if (IN_ACTIVE(b, 0)) {
@@ -3077,7 +3077,7 @@ static int bb_planar_reflection(blk_t *b)
     }
     nmo_object_id_t target = nmo_engine_block_target(b);
     if (eng_entity_index(b->engine, target) >= 0) {
-        eng_entity_callback_t callback = {target, ENG_ENTITY_PRE_RENDER, planar_reflection_draw, b->node, true};
+        eng_entity_callback_t callback = {target, ENG_ENTITY_PRE_RENDER, planar_reflection_draw, b->node, true, NULL};
         eng_add_entity_callback(b->engine, &callback);
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
@@ -3305,10 +3305,10 @@ static int bb_planar_shadow(blk_t *b)
     nmo_object_id_t target = nmo_engine_block_target(b);
     if (eng_entity_index(b->engine, target) >= 0) {
         if (get_local_int(b, 0, 1) != 0) {
-            eng_entity_callback_t pre = {target, ENG_ENTITY_PRE_RENDER, planar_shadow_mask, b->node, true};
+            eng_entity_callback_t pre = {target, ENG_ENTITY_PRE_RENDER, planar_shadow_mask, b->node, true, NULL};
             eng_add_entity_callback(b->engine, &pre);
         }
-        eng_entity_callback_t post = {target, ENG_ENTITY_POST_RENDER, planar_shadow_draw, b->node, true};
+        eng_entity_callback_t post = {target, ENG_ENTITY_POST_RENDER, planar_shadow_draw, b->node, true, NULL};
         eng_add_entity_callback(b->engine, &post);
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;

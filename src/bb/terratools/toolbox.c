@@ -2938,7 +2938,7 @@ static int bb_cel_shading(blk_t *b)
         /* Outline: the target drawn again after it renders, from now on */
         if (get_in_int(b, 2, 0) != 0) {
             eng_entity_callback_t outline = {nmo_engine_block_target(b), ENG_ENTITY_POST_RENDER, cel_outline,
-                                             b->node, false};
+                                             b->node, false, NULL};
             eng_add_entity_callback(engine, &outline);
         }
     }
@@ -3630,7 +3630,7 @@ static int bb_shadow_plane(blk_t *b)
         nmo_engine_block_set_local_value(b, SHADOW_PLANE_CORNERS, zero, sizeof(zero));
     }
     nmo_object_id_t target_id = nmo_engine_block_target(b);
-    eng_entity_callback_t callback = {target_id, ENG_ENTITY_PRE_RENDER, shadow_plane_draw, b->node, true};
+    eng_entity_callback_t callback = {target_id, ENG_ENTITY_PRE_RENDER, shadow_plane_draw, b->node, true, NULL};
     eng_add_entity_callback(engine, &callback);
     int32_t light = input_entity(b, 0);
     if (light < 0) {
@@ -4149,7 +4149,7 @@ static int bb_lens_flare(blk_t *b)
         eng_remove_entity_callback(engine, target, ENG_ENTITY_POST_RENDER, lens_flare_draw, b->node);
         return NMO_ENGINE_BR_OK;
     }
-    eng_entity_callback_t callback = {target, ENG_ENTITY_POST_RENDER, lens_flare_draw, b->node, true};
+    eng_entity_callback_t callback = {target, ENG_ENTITY_POST_RENDER, lens_flare_draw, b->node, true, NULL};
     eng_add_entity_callback(engine, &callback);
     if (IN_ACTIVE(b, 0)) {
         IN_OFF(b, 0);

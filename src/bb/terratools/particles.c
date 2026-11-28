@@ -1873,7 +1873,7 @@ static void particle_manager_render(nmo_engine_t *engine, void *state, eng_rende
     for (size_t i = 0; i < tt->emitters.count; i++) {
         const eng_emitter_t *e = &tt->emitters.data[i];
         if (e->shown && e->entity != 0) {
-            eng_entity_callback_t callback = {e->entity, ENG_ENTITY_POST_RENDER, render_emitter, e->node, true};
+            eng_entity_callback_t callback = {e->entity, ENG_ENTITY_POST_RENDER, render_emitter, e->node, true, NULL};
             eng_add_entity_callback(engine, &callback);
         }
     }

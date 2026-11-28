@@ -1441,7 +1441,7 @@ static void skin_join_attach(blk_t *b, bool on)
 {
     nmo_object_id_t owner = nmo_engine_block_owner(b);
     if (on) {
-        eng_entity_callback_t callback = {owner, ENG_ENTITY_PRE_RENDER, skin_join_render, b->node, false};
+        eng_entity_callback_t callback = {owner, ENG_ENTITY_PRE_RENDER, skin_join_render, b->node, false, NULL};
         eng_add_entity_callback(b->engine, &callback);
     } else {
         eng_remove_entity_callback(b->engine, owner, ENG_ENTITY_PRE_RENDER, skin_join_render, b->node);
@@ -2057,8 +2057,8 @@ static void lod_post_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_
 
 static void lod_attach(nmo_engine_t *engine, lod_state_t *lod, nmo_object_id_t entity, bool on)
 {
-    eng_entity_callback_t pre = {entity, ENG_ENTITY_PRE_RENDER, lod_pre_render, -1, false};
-    eng_entity_callback_t post = {entity, ENG_ENTITY_POST_RENDER, lod_post_render, -1, false};
+    eng_entity_callback_t pre = {entity, ENG_ENTITY_PRE_RENDER, lod_pre_render, -1, false, NULL};
+    eng_entity_callback_t post = {entity, ENG_ENTITY_POST_RENDER, lod_post_render, -1, false, NULL};
     if (on) {
         for (size_t i = 0; i < lod->entities.count; i++) {
             if (lod->entities.data[i] == entity) {
