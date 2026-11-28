@@ -1128,6 +1128,9 @@ NMO_API nmo_status_t nmo_engine_set_entity_world_matrix(nmo_engine_t *engine,
                                                         nmo_object_id_t entity_id,
                                                         const float matrix[16],
                                                         bool keep_children);
+/** Sample a curve's world-space position at `step`; false for no live curve. */
+NMO_API bool nmo_engine_curve_position(nmo_engine_t *engine, nmo_object_id_t curve_id,
+                                       float step, float out_position[3]);
 
 /* ---- Attributes ----
  *

@@ -125,6 +125,8 @@ NMO_API nmo_object_id_t nmo_engine_block_id(const nmo_engine_block_t *block);
 NMO_API nmo_object_id_t nmo_engine_block_owner(const nmo_engine_block_t *block);
 /** The building block version the file records (CKBehavior::GetVersion). */
 NMO_API uint32_t nmo_engine_block_version(const nmo_engine_block_t *block);
+/** Replace the block's runtime version, typically during its load callback. */
+NMO_API void nmo_engine_block_set_version(nmo_engine_block_t *block, uint32_t version);
 NMO_API float nmo_engine_block_delta_time(const nmo_engine_block_t *block);
 /** Raw elapsed milliseconds before the Time Manager's limits and scale. */
 NMO_API float nmo_engine_block_raw_delta_time(const nmo_engine_block_t *block);
@@ -178,6 +180,9 @@ NMO_API int nmo_engine_block_local_parameter_count(const nmo_engine_block_t *blo
 NMO_API nmo_guid_t nmo_engine_block_input_parameter_type(const nmo_engine_block_t *block, int pos);
 NMO_API nmo_guid_t nmo_engine_block_output_parameter_type(const nmo_engine_block_t *block,
                                                           int pos);
+/** Retype one input while keeping its source connection. */
+NMO_API nmo_status_t nmo_engine_block_set_input_parameter_type(nmo_engine_block_t *block,
+                                                               int pos, nmo_guid_t type);
 /** Bytes output parameter `pos` holds now (CKParameter::GetDataSize); 0 when there is none. */
 NMO_API size_t nmo_engine_block_output_parameter_size(const nmo_engine_block_t *block, int pos);
 
@@ -256,6 +261,11 @@ NMO_API nmo_object_id_t nmo_engine_block_get_input_object(nmo_engine_block_t *bl
  * parameter holds, or the owner when it has none.
  */
 NMO_API nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block);
+/** Move a live entity in world space as part of this block's execution. */
+NMO_API nmo_status_t nmo_engine_block_set_entity_position(nmo_engine_block_t *block,
+                                                          nmo_object_id_t entity_id,
+                                                          const float position[3],
+                                                          bool keep_children);
 
 /* ---- Messages ---- */
 

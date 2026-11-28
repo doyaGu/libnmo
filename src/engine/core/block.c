@@ -306,6 +306,13 @@ uint32_t nmo_engine_block_version(const nmo_engine_block_t *block)
     return eng_block_node(block)->version;
 }
 
+void nmo_engine_block_set_version(nmo_engine_block_t *block, uint32_t version)
+{
+    if (block != NULL) {
+        block->engine->nodes.data[block->node].version = version;
+    }
+}
+
 float nmo_engine_block_raw_delta_time(const nmo_engine_block_t *block)
 {
     return block->engine->raw_delta;
@@ -463,6 +470,17 @@ nmo_guid_t nmo_engine_block_output_parameter_type(const nmo_engine_block_t *bloc
     return param != NULL ? param->type : NMO_GUID(0u, 0u);
 }
 
+nmo_status_t nmo_engine_block_set_input_parameter_type(nmo_engine_block_t *block,
+                                                       int pos, nmo_guid_t type)
+{
+    if (block == NULL || pos < 0) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return eng_block_retype_parameter(block, ENG_PARAM_INPUT, (uint32_t)pos, type, NULL)
+               ? NMO_OK
+               : NMO_ERR_NOT_FOUND;
+}
+
 /* The parameter input `pos` reads, its operation run (GetRealSource + GetValue). */
 static eng_param_t *eng_block_read_source(nmo_engine_block_t *block, int pos)
 {
@@ -597,6 +615,23 @@ nmo_object_id_t nmo_engine_block_target(nmo_engine_block_t *block)
         }
     }
     return (nmo_object_id_t)id;
+}
+
+nmo_status_t nmo_engine_block_set_entity_position(nmo_engine_block_t *block,
+                                                  nmo_object_id_t entity_id,
+                                                  const float position[3],
+                                                  bool keep_children)
+{
+    if (block == NULL || position == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    int32_t entity = eng_entity_index(block->engine, entity_id);
+    if (entity < 0) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    const eng_vector_t value = {position[0], position[1], position[2]};
+    eng_entity_set_position(block->engine, entity, &value, -1, keep_children);
+    return NMO_OK;
 }
 
 /* ---- Messages ---- */

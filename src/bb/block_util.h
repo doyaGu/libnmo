@@ -27,6 +27,11 @@ static inline int32_t bb_input_int(nmo_engine_block_t *block, int pos, int32_t f
     return value;
 }
 
+static inline bool bb_keep_children(nmo_engine_block_t *block, int pos)
+{
+    return bb_input_int(block, pos, 1) == 0;
+}
+
 static inline float bb_input_float(nmo_engine_block_t *block, int pos, float fallback)
 {
     float value = fallback;

@@ -1846,6 +1846,19 @@ bool eng_curve_position(nmo_engine_t *engine, nmo_object_id_t curve, float step,
     return out != NULL && eng_curve_sample(engine,curve,step,out,NULL,0,NULL,NULL,false,NULL,NULL,0,NULL, NULL);
 }
 
+bool nmo_engine_curve_position(nmo_engine_t *engine, nmo_object_id_t curve_id,
+                               float step, float out_position[3])
+{
+    eng_vector_t position;
+    if (out_position == NULL || !eng_curve_position(engine, curve_id, step, &position)) {
+        return false;
+    }
+    out_position[0] = position.x;
+    out_position[1] = position.y;
+    out_position[2] = position.z;
+    return true;
+}
+
 bool eng_curve_position_dir(nmo_engine_t *engine, nmo_object_id_t curve, float step, eng_vector_t *out,
                             eng_vector_t *dir)
 {
