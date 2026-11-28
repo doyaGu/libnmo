@@ -25,6 +25,8 @@ set(NMO_ENGINE_SOURCES
     core/curve_properties.c
     core/curve_points.c
     core/curvepoint_properties.c
+    core/database/manager.c
+    core/database/tables.c
     core/engine.c
     core/host.c
     core/input.c
