@@ -106,6 +106,7 @@
 #define GUID_LIST_DIR NMO_GUID(0x496f429e, 0x7d602e9d)
 #define GUID_FILE_NAME_FROM_PATH NMO_GUID(0x68e631f7, 0x13f914fe)
 #define GUID_GET_GAME_SCORE NMO_GUID(0x34951557, 0x4d180895)
+#define GUID_SET_GAME_SCORE NMO_GUID(0x2a5a3d0b, 0x04e6466c)
 #define GUID_CREATE_GAME_INFO NMO_GUID(0x0a8b6c27, 0x402b43b4)
 #define GUID_EXISTS_GAME_INFO NMO_GUID(0x56173aa5, 0x73ff1a7f)
 #define GUID_DELETE_GAME_INFO NMO_GUID(0x29f17890, 0x2e0117a2)
@@ -3543,6 +3544,161 @@ TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames)
     fixture_end(&f);
 }
 
+static void set_interface_array_row(engine_fixture_t *f, nmo_object_id_t array,
+                                    const char *value, int32_t number)
+{
+    nmo_engine_cell_t text = {.type = CKARRAYTYPE_STRING, .text = value};
+    nmo_engine_cell_t parameter = {
+        .type = CKARRAYTYPE_PARAMETER, .parameter_type = CKPGUID_INT, .data = &number, .size = sizeof(number),
+    };
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f->engine, array, 0, 0, &text));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_set_cell(f->engine, array, 0, 1, &parameter));
+}
+
+TEST(engine_tt, interface_checkpoint_replays_game_info_arrays_and_player_messages)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    f.region_capacity = 4u * 1024u * 1024u;
+#endif
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Saved row");
+    nmo_object_id_t in[3] = {0};
+    nmo_object_id_t setup = fixture_add_script(&f, "Set initial interface state", &in[0]);
+    nmo_object_id_t branch = fixture_add_script(&f, "Replace interface state", &in[1]);
+    nmo_object_id_t observe = fixture_add_script(&f, "Observe interface state", &in[2]);
+    ASSERT_TRUE(array != 0 && setup != 0 && branch != 0 && observe != 0);
+    fixture_begin_edit(&f);
+
+    nmo_object_id_t handles[2] = {0};
+    const int primary_outputs[6] = {0};
+    for (int change = 0; change < 2; change++) {
+        f.script_id = change ? branch : setup;
+        f.script_in = in[change];
+        nmo_object_id_t remove = change ? fixture_block(&f, GUID_DELETE_GAME_INFO, "Delete old instance") : 0;
+        nmo_object_id_t create = fixture_block(&f, GUID_CREATE_GAME_INFO, "Create GameInfo");
+        nmo_object_id_t score = fixture_block(&f, GUID_SET_GAME_SCORE, "Set score");
+        nmo_object_id_t save = fixture_block(&f, GUID_SET_INT_REGISTRY, "Set registry value");
+        nmo_object_id_t store = fixture_block(&f, change ? GUID_WRITE_ARRAY : GUID_INSTALL_ARRAY, "Store row");
+        nmo_object_id_t rookie = fixture_block(&f, GUID_SET_ROOKIE, "Set rookie");
+        nmo_object_id_t command = fixture_block(&f, change ? GUID_RESTART_CMO : GUID_LIMIT_FRAMERATE, "Post command");
+        const nmo_object_id_t blocks[] = {remove, create, score, save, store, rookie, command};
+        chain(&f, blocks + (change ? 0 : 1), primary_outputs, change ? 7 : 6);
+        if (change) {
+            fixture_input_int(&f, BLOCK_PIN(&f, remove, 0), 1);
+        } else {
+            fixture_input_int(&f, BLOCK_PIN(&f, command, 0), 30);
+        }
+        input_text(&f, BLOCK_PIN(&f, create, 0), change ? "Branch\\" : "Root\\");
+        fixture_input_int(&f, BLOCK_PIN(&f, score, 0), change ? 90 : 40);
+        fixture_input_int(&f, BLOCK_PIN(&f, save, 0), change ? 99 : 77);
+        input_text(&f, BLOCK_PIN(&f, save, 1), "Save");
+        input_text(&f, BLOCK_PIN(&f, save, 2), "Score");
+        fixture_input_int(&f, BLOCK_PIN(&f, store, 0), (int32_t)array);
+        input_text(&f, BLOCK_PIN(&f, store, 1), "Menu.cmo");
+        fixture_input_int(&f, BLOCK_PIN(&f, rookie, 0), !change);
+        handles[change] = BLOCK_POUT(&f, create, 0);
+    }
+    f.script_id = observe;
+    f.script_in = in[2];
+    nmo_object_id_t get_score = fixture_block(&f, GUID_GET_GAME_SCORE, "Get score");
+    nmo_object_id_t get_registry = fixture_block(&f, GUID_GET_INT_REGISTRY, "Get registry value");
+    nmo_object_id_t read_array = fixture_block(&f, GUID_READ_ARRAY, "Get row");
+    nmo_object_id_t load = fixture_block(&f, GUID_LOAD_CMO, "Load");
+    nmo_object_id_t window = fixture_block(&f, GUID_WINDOW_ACTIVATE, "Window activation");
+    nmo_object_id_t rookie = fixture_block(&f, GUID_IS_ROOKIE, "Is rookie");
+    nmo_object_id_t window_active = fixture_block(&f, GUID_NOP, "Was activated");
+    nmo_object_id_t rookie_yes = fixture_block(&f, GUID_NOP, "Rookie");
+    nmo_object_id_t rookie_no = fixture_block(&f, GUID_NOP, "Experienced");
+    const nmo_object_id_t observation[] = {get_score, get_registry, read_array, load, window};
+    chain(&f, observation, primary_outputs, 5);
+    fixture_link(&f, BLOCK_OUT(&f, window, 0), BLOCK_IN(&f, window_active, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, window_active, 0), BLOCK_IN(&f, rookie, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, rookie, 0), BLOCK_IN(&f, rookie_yes, 0), 0);
+    fixture_link(&f, BLOCK_OUT(&f, rookie, 1), BLOCK_IN(&f, rookie_no, 0), 0);
+    input_text(&f, BLOCK_PIN(&f, get_registry, 0), "Save");
+    input_text(&f, BLOCK_PIN(&f, get_registry, 1), "Score");
+    fixture_input_int(&f, BLOCK_PIN(&f, read_array, 0), (int32_t)array);
+    input_text(&f, BLOCK_PIN(&f, read_array, 1), "Menu.cmo");
+    input_text(&f, BLOCK_PIN(&f, load, 0), "Level.cmo");
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, array, -1, CKARRAYTYPE_STRING, NMO_GUID_NULL));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_column(f.engine, array, -1, CKARRAYTYPE_PARAMETER, CKPGUID_INT));
+    ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, -1, NULL));
+    set_interface_array_row(&f, array, "Root row", 12);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, setup, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    int32_t value = 0;
+    read_value(&f, handles[0], &value, sizeof(value));
+    ASSERT_EQ(1, value);
+    nmo_engine_set_window_activated(f.engine);
+#ifdef NMO_HAS_CHECKPOINTS
+    ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
+    nmo_region_image_t *image = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(image);
+    const bool paths[] = {false, true, false, true};
+#else
+    const bool paths[] = {true};
+#endif
+    for (size_t pass = 0; pass < sizeof(paths) / sizeof(paths[0]); pass++) {
+#ifdef NMO_HAS_CHECKPOINTS
+        if (pass != 0) {
+            ASSERT_TRUE(nmo_engine_at_checkpoint_boundary(f.engine));
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, image));
+        }
+#endif
+        bool changed = paths[pass];
+        if (changed) {
+            set_interface_array_row(&f, array, "Branch row", 34);
+            ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, branch, true, true));
+            ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+            read_value(&f, handles[1], &value, sizeof(value));
+            ASSERT_EQ(2, value);
+        }
+        set_interface_array_row(&f, array, "Live row", -1);
+        ASSERT_EQ(NMO_OK, nmo_engine_activate_script(f.engine, observe, true, true));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        read_value(&f, BLOCK_POUT(&f, get_score, 0), &value, sizeof(value));
+        ASSERT_EQ(changed ? 90 : 40, value);
+        read_value(&f, BLOCK_POUT(&f, get_registry, 0), &value, sizeof(value));
+        ASSERT_EQ(changed ? 99 : 77, value);
+        ASSERT_STR_EQ(changed ? "99" : "77", nmo_engine_registry_value(f.engine,
+            changed ? "Branch\\Save" : "Root\\Save", "Score"));
+        if (!changed) {
+            ASSERT_NULL(nmo_engine_registry_value(f.engine, "Branch\\Save", "Score"));
+        }
+        nmo_engine_cell_t cell = {0};
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 0, &cell));
+        ASSERT_STR_EQ(changed ? "Branch row" : "Root row", cell.text);
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, 0, 1, &cell));
+        value = changed ? 34 : 12;
+        ASSERT_EQ(sizeof(value), cell.size);
+        ASSERT_MEM_EQ(&value, cell.data, sizeof(value));
+        ASSERT_EQ(1u, runs(&f, window_active));
+        ASSERT_EQ(changed ? 0u : 1u, runs(&f, rookie_yes));
+        ASSERT_EQ(changed ? 1u : 0u, runs(&f, rookie_no));
+        ASSERT_EQ(changed ? 3 : 2, nmo_engine_player_message_count(f.engine));
+        nmo_engine_player_message_t message = {0};
+        ASSERT_TRUE(nmo_engine_poll_player_message(f.engine, &message));
+        ASSERT_EQ(NMO_ENGINE_PLAYER_LIMIT_FPS, message.message);
+        ASSERT_EQ(30, message.param);
+        if (changed) {
+            ASSERT_TRUE(nmo_engine_poll_player_message(f.engine, &message));
+            ASSERT_EQ(NMO_ENGINE_PLAYER_CMO_RESTART, message.message);
+        }
+        ASSERT_TRUE(nmo_engine_poll_player_message(f.engine, &message));
+        ASSERT_EQ(NMO_ENGINE_PLAYER_CMO_LOAD, message.message);
+        ASSERT_STR_EQ("Level.cmo", message.text);
+        ASSERT_FALSE(nmo_engine_poll_player_message(f.engine, NULL));
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(image);
+#endif
+    fixture_end(&f);
+}
+
 static void count_player_parameter_reads(const nmo_engine_event_t *event, void *user_data)
 {
     if (event->kind == NMO_ENGINE_EVENT_OPERATION) ++*(unsigned *)user_data;
@@ -3718,5 +3874,6 @@ REGISTER_TEST(engine_tt, game_info_blocks_keep_the_game_and_level_fields);
 REGISTER_TEST(engine_tt, registry_blocks_write_and_read_the_game_key);
 REGISTER_TEST(engine_tt, registry_blocks_separate_local_machine_reads_from_current_user_writes);
 REGISTER_TEST(engine_tt, installed_arrays_keep_their_first_row_across_frames);
+REGISTER_TEST(engine_tt, interface_checkpoint_replays_game_info_arrays_and_player_messages);
 REGISTER_TEST(engine_tt, player_blocks_post_messages_and_keep_flags);
 TEST_MAIN_END()

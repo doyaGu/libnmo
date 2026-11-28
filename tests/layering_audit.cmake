@@ -162,14 +162,15 @@ set(migrated_block_sources
     "src/bb/virtools/position.c"
     "src/bb/virtools/sound_spectrum.c"
     "src/bb/virtools/slot_playback.c"
-    "src/bb/virtools/slot_playback.h")
+    "src/bb/virtools/slot_playback.h"
+    "src/bb/terratools/terratools.c")
 foreach(suite IN ITEMS cameras characters collisions grids lights materials mesh_modifiers midi narratives sounds visuals world_environments)
     file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
         "${SOURCE_DIR}/src/bb/virtools/${suite}/*.c"
         "${SOURCE_DIR}/src/bb/virtools/${suite}/*.h")
     list(APPEND migrated_block_sources ${suite_sources})
 endforeach()
-foreach(suite IN ITEMS database gravity particles)
+foreach(suite IN ITEMS database gravity interface_manager particles)
     file(GLOB_RECURSE suite_sources RELATIVE "${SOURCE_DIR}"
         "${SOURCE_DIR}/src/bb/terratools/${suite}/*.c"
         "${SOURCE_DIR}/src/bb/terratools/${suite}/*.h")
