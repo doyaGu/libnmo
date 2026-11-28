@@ -459,6 +459,11 @@ int32_t nmo_engine_console_line_count(const nmo_engine_t *engine)
     return engine != NULL ? (int32_t)engine->host.console.count : 0;
 }
 
+void nmo_engine_console_write(nmo_engine_t *engine, const char *text, bool beep)
+{
+    if (engine != NULL && text != NULL) eng_console(engine, text, beep);
+}
+
 bool nmo_engine_console_line(const nmo_engine_t *engine, int32_t index, nmo_engine_console_line_t *out)
 {
     if (engine == NULL || index < 0 || (size_t)index >= engine->host.console.count) {

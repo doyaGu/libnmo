@@ -3,6 +3,8 @@
 #ifndef NMO_ENGINE_BITMAP_H
 #define NMO_ENGINE_BITMAP_H
 
+#include "core/nmo_color.h"
+#include "core/nmo_math.h"
 #include "engine/nmo_engine.h"
 
 #define NMO_ENGINE_BITMAP_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
@@ -20,6 +22,29 @@ NMO_API bool nmo_engine_bitmap_load(nmo_engine_t *engine, nmo_object_id_t bitmap
 /** Load and decode a sprite image, updating the sprite size and the source rectangle for slot 0. */
 NMO_API bool nmo_engine_sprite_load_image(nmo_engine_t *engine, nmo_object_id_t sprite, const char *name,
                                           int32_t slot);
+
+/** Return the number of live slots. */
+NMO_API int32_t nmo_engine_bitmap_slot_count(nmo_engine_t *engine, nmo_object_id_t bitmap);
+NMO_API bool nmo_engine_bitmap_set_slot(nmo_engine_t *engine, nmo_object_id_t bitmap, int32_t slot);
+NMO_API void nmo_engine_bitmap_use_mipmaps(nmo_engine_t *engine, nmo_object_id_t bitmap, bool enabled);
+/** Set the key color. A subsequent keying change notifies render consumers. */
+NMO_API void nmo_engine_bitmap_set_key_color(nmo_engine_t *engine, nmo_object_id_t bitmap, uint32_t argb);
+NMO_API void nmo_engine_bitmap_set_keying(nmo_engine_t *engine, nmo_object_id_t bitmap, bool enabled);
+/** Paint with a solid brush or a texture pen using the bitmap's pixel blend mode. */
+NMO_API bool nmo_engine_bitmap_paint(nmo_engine_t *engine, nmo_object_id_t bitmap, const nmo_vector2_t *uv,
+                                     const nmo_color_t *color, int32_t size, nmo_object_id_t pen,
+                                     int32_t mode);
+/** Resize all slots or create a fresh slot 0. Round the positive dimensions up to powers of two. */
+NMO_API void nmo_engine_bitmap_resize_power_of_two(nmo_engine_t *engine, nmo_object_id_t bitmap,
+                                                   int32_t width, int32_t height, bool clear);
+/** Prepare user mipmap levels and report the current base slot size (zero without a surface). */
+NMO_API void nmo_engine_bitmap_prepare_user_mipmaps(nmo_engine_t *engine, nmo_object_id_t bitmap,
+                                                    int32_t *width, int32_t *height);
+/** Copy a source bitmap into a user mipmap level with the expected dimensions. */
+NMO_API bool nmo_engine_bitmap_copy_mipmap(nmo_engine_t *engine, nmo_object_id_t bitmap, size_t level,
+                                           nmo_object_id_t source, int32_t width, int32_t height);
+/** Notify render consumers after editing mipmap levels. */
+NMO_API void nmo_engine_bitmap_mipmaps_changed(nmo_engine_t *engine, nmo_object_id_t bitmap);
 
 #ifdef __cplusplus
 }

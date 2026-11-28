@@ -40,6 +40,18 @@ void nmo_color_from_argb32(uint32_t argb, nmo_color_t *out_color) {
     out_color->b = (float)(argb & 0xFFu) / 255.0f;
 }
 
+void nmo_color_from_argb32_vx(uint32_t argb, nmo_color_t *out_color)
+{
+    if (out_color == NULL) return;
+    const float reciprocal = 0.0039215689f;
+    *out_color = (nmo_color_t){
+        (float)((argb >> 16) & 0xFFu) * reciprocal,
+        (float)((argb >> 8) & 0xFFu) * reciprocal,
+        (float)(argb & 0xFFu) * reciprocal,
+        (float)(argb >> 24) * reciprocal,
+    };
+}
+
 uint32_t nmo_color_to_argb32(const nmo_color_t *color) {
     if (color == NULL) {
         return 0;

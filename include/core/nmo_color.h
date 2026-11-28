@@ -28,6 +28,9 @@ typedef struct nmo_color {
 /** Convert packed ARGB (0xAARRGGBB) into a float color. */
 NMO_API void nmo_color_from_argb32(uint32_t argb, nmo_color_t *out_color);
 
+/** Expand ARGB using the legacy VxColor float reciprocal of 255. */
+NMO_API void nmo_color_from_argb32_vx(uint32_t argb, nmo_color_t *out_color);
+
 /** Clamp and round each channel to the nearest byte, then pack ARGB. */
 NMO_API uint32_t nmo_color_to_argb32(const nmo_color_t *color);
 

@@ -1,0 +1,56 @@
+/** @file nmo_engine_material.h Runtime material properties. */
+
+#ifndef NMO_ENGINE_MATERIAL_H
+#define NMO_ENGINE_MATERIAL_H
+
+#include "engine/nmo_engine_render.h"
+
+#define NMO_ENGINE_MATERIAL_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_ENGINE_MATERIAL_API_TIER NMO_API_TIER_ADVANCED_C
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum nmo_engine_material_property {
+    NMO_ENGINE_MATERIAL_ALPHA_TEST,
+    NMO_ENGINE_MATERIAL_ALPHA_FUNC,
+    NMO_ENGINE_MATERIAL_ALPHA_REF,
+    NMO_ENGINE_MATERIAL_ALPHA_BLEND,
+    NMO_ENGINE_MATERIAL_SOURCE_BLEND,
+    NMO_ENGINE_MATERIAL_DEST_BLEND,
+    NMO_ENGINE_MATERIAL_TEXTURE_BLEND,
+    NMO_ENGINE_MATERIAL_ADDRESS_MODE,
+    NMO_ENGINE_MATERIAL_Z_WRITE,
+    NMO_ENGINE_MATERIAL_Z_FUNC,
+    NMO_ENGINE_MATERIAL_TWO_SIDED,
+    NMO_ENGINE_MATERIAL_FILL_MODE,
+    NMO_ENGINE_MATERIAL_SHADE_MODE,
+    NMO_ENGINE_MATERIAL_MAG_FILTER,
+    NMO_ENGINE_MATERIAL_MIN_FILTER,
+} nmo_engine_material_property_t;
+
+typedef enum nmo_engine_material_color {
+    NMO_ENGINE_MATERIAL_DIFFUSE,
+    NMO_ENGINE_MATERIAL_AMBIENT,
+    NMO_ENGINE_MATERIAL_SPECULAR,
+    NMO_ENGINE_MATERIAL_EMISSIVE,
+} nmo_engine_material_color_t;
+
+/** Resolve a writable material, initializing its live settings if necessary. */
+NMO_API bool nmo_engine_material_prepare(nmo_engine_t *engine, nmo_object_id_t material);
+/** Set a single integer, enum or flag property. */
+NMO_API void nmo_engine_material_set_property(nmo_engine_t *engine, nmo_object_id_t material,
+                                              nmo_engine_material_property_t property, int32_t value);
+/** Set a single color. For diffuse color, `keep_alpha` preserves the live alpha. */
+NMO_API void nmo_engine_material_set_color(nmo_engine_t *engine, nmo_object_id_t material,
+                                           nmo_engine_material_color_t channel, const nmo_color_t *color,
+                                           bool keep_alpha);
+/** Set the material's specular power. */
+NMO_API void nmo_engine_material_set_power(nmo_engine_t *engine, nmo_object_id_t material, float power);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NMO_ENGINE_MATERIAL_H */

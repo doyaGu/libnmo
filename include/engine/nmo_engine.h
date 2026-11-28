@@ -624,6 +624,8 @@ typedef struct nmo_engine_console_line {
     bool beep;
 } nmo_engine_console_line_t;
 
+/** Append a line to the engine console, with an optional beep. */
+NMO_API void nmo_engine_console_write(nmo_engine_t *engine, const char *text, bool beep);
 NMO_API int32_t nmo_engine_console_line_count(const nmo_engine_t *engine);
 NMO_API bool nmo_engine_console_line(const nmo_engine_t *engine, int32_t index,
                                      nmo_engine_console_line_t *out);

@@ -44,6 +44,11 @@ set(NMO_ENGINE_SOURCES
     core/keyed_animation.c
     core/lifecycle.c
     core/morph.c
+    core/material.c
+    core/mesh_material.c
+    core/mesh_mapping.c
+    core/screen_mapping.c
+    core/bitmap_edit.c
     core/media.c
     core/sound.c
     core/sound_control.c
