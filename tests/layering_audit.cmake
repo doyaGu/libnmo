@@ -142,6 +142,9 @@ endif()
 # Migrated pack modules use the narrow engine/block interface. Keep closed
 # seams closed while the remaining packs are converted incrementally.
 set(migrated_block_sources
+    "src/bb/virtools/3dtransfo.c"
+    "src/bb/virtools/3dtransfo.h"
+    "src/bb/virtools/billboard.c"
     "src/bb/virtools/controllers.c"
     "src/bb/virtools/curve_follow.c"
     "src/bb/virtools/curve_properties.c"
@@ -151,6 +154,8 @@ set(migrated_block_sources
     "src/bb/virtools/matrix.c"
     "src/bb/virtools/mimic.c"
     "src/bb/virtools/move_to.c"
+    "src/bb/virtools/portal_management.c"
+    "src/bb/virtools/portals.c"
     "src/bb/virtools/position.c"
     "src/bb/virtools/sound_spectrum.c")
 foreach(source IN LISTS migrated_block_sources)

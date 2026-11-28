@@ -1,5 +1,6 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
+#include "engine/nmo_engine_portal.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_parameterin_schemas.h"
@@ -152,6 +153,67 @@ static void move(portal_fixture_t *g, nmo_object_id_t id, eng_vector_t position)
 {
     eng_entity_set_position(g->f.engine,eng_entity_index(g->f.engine,id),&position,-1,false);
 }
+
+#ifdef NMO_HAS_CHECKPOINTS
+static int bind_portal_outputs(nmo_engine_block_t *block)
+{
+    int32_t depth = 0;
+    nmo_engine_block_get_input_value(block, 1, &depth, sizeof(depth));
+    bool swapped = depth < 0;
+    const nmo_engine_portal_ports_t ports = {
+        .cameras_input = 0, .depth_input = 1, .transparent_input = 2,
+        .current_output = swapped ? 1 : 0, .rendered_output = swapped ? 0 : 1,
+        .transparent_output = 2,
+    };
+    if (nmo_engine_portal_manager_bind(block, &ports) != NMO_OK) return NMO_ENGINE_BR_GENERICERROR;
+    nmo_engine_block_activate_input(block, 0, false);
+    nmo_engine_portal_manager_set_enabled(nmo_engine_block_engine(block), true, false);
+    return NMO_ENGINE_BR_OK;
+}
+
+TEST(engine_portal_management, restored_port_bindings_publish_on_the_next_render)
+{
+    portal_fixture_t g;
+    graph_begin(&g);
+    g.f.region_capacity = 8u * 1024u * 1024u;
+    nmo_object_id_t pin = BLOCK_PIN(&g.f, g.block, 1);
+    fixture_input_int(&g.f, pin, 0);
+    nmo_object_id_t depth = nmo_parameterin_source_id(fixture_state(&g.f, pin));
+    ASSERT_TRUE(depth != 0);
+    fixture_commit(&g.f, NULL);
+    const nmo_engine_block_desc_t desc = {
+        GUID_PORTAL_MANAGEMENT, "Bind Portal Outputs", bind_portal_outputs, NULL, NULL,
+    };
+    nmo_engine_t *engine = g.f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_register_block_ex(engine, &desc,
+                                                   NMO_ENGINE_BLOCK_CHECKPOINT_SAFE));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
+    engine->render.camera = g.camera;
+    connect_portals(&g, true);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(engine, 0));
+    frame(&g);
+    outputs(&g, 0, g.places, 1);
+    outputs(&g, 1, g.places, 3);
+    nmo_region_image_t *root = nmo_region_image_create(engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+
+    int32_t swapped_depth = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(engine, depth, &swapped_depth, sizeof(swapped_depth)));
+    ASSERT_EQ(NMO_OK, nmo_engine_activate_script(engine, g.f.script_id, true, true));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(engine, 0));
+    frame(&g);
+    outputs(&g, 0, g.places, 3);
+    outputs(&g, 1, g.places, 1);
+
+    ASSERT_EQ(NMO_OK, nmo_memory_region_restore(engine->runtime_region, root));
+    frame(&g);
+    outputs(&g, 0, g.places, 1);
+    outputs(&g, 1, g.places, 3);
+    nmo_region_image_destroy(root);
+    fixture_end(&g.f);
+}
+#endif
 
 TEST(engine_portal_management, rendering_updates_collections_and_visibility_using_live_portals_before_each_frame)
 {
@@ -325,6 +387,9 @@ TEST(engine_portal_management, loaded_and_copied_managers_remap_portals_cameras_
 }
 
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_portal_management, restored_port_bindings_publish_on_the_next_render);
+#endif
 REGISTER_TEST(engine_portal_management, hierarchy_bounds_exclude_empty_parents_and_follow_live_descendants);
 REGISTER_TEST(engine_portal_management, camera_projection_uses_native_aspect_near_origin_and_runtime_clipping_planes);
 REGISTER_TEST(engine_portal_management, orthographic_boxes_use_zoom_and_transformed_camera_axes);

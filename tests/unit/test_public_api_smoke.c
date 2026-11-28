@@ -621,8 +621,32 @@ TEST(public_api_smoke, project_report_evidence_helpers_cover_dry_run_and_write_r
     remove(sound_path);
 }
 
+TEST(public_api_smoke, affine_math_distinguishes_points_from_directions)
+{
+    nmo_matrix_t matrix, inverse;
+    nmo_matrix_identity(&matrix);
+    matrix.m[0][0] = 2.0f;
+    matrix.m[3][0] = 10.0f;
+    nmo_vector_t vector = {2.0f, 3.0f, 4.0f}, point, direction;
+    nmo_vector_transform_point(&point, &matrix, &vector);
+    nmo_vector_transform_direction(&direction, &matrix, &vector);
+    ASSERT_FLOAT_EQ(14.0f, point.x, 0);
+    ASSERT_FLOAT_EQ(4.0f, direction.x, 0);
+    nmo_matrix_inverse_affine(&inverse, &matrix);
+    nmo_vector_transform_point(&point, &inverse, &point);
+    ASSERT_FLOAT_EQ(vector.x, point.x, 0);
+    ASSERT_FLOAT_EQ(vector.y, point.y, 0);
+    ASSERT_FLOAT_EQ(vector.z, point.z, 0);
+
+    nmo_matrix_t singular = {0};
+    nmo_matrix_inverse_affine(&inverse, &singular);
+    ASSERT_FLOAT_EQ(0.5f, inverse.m[0][0], 0);
+    ASSERT_FLOAT_EQ(-5.0f, inverse.m[3][0], 0);
+}
+
 TEST_MAIN_BEGIN()
     REGISTER_TEST(public_api_smoke, version);
+    REGISTER_TEST(public_api_smoke, affine_math_distinguishes_points_from_directions);
     REGISTER_TEST(public_api_smoke, context_create_release);
     REGISTER_TEST(public_api_smoke, preferred_edit_and_query_headers_are_directly_usable);
     REGISTER_TEST(public_api_smoke, reusable_edit_headers_are_in_umbrella);
