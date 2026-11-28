@@ -13,6 +13,59 @@ permissions:
   contents: read
 
 jobs:
+  checkpoints:
+    name: checkpoints-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/lua-source
+      # Pin the upstream base until its checked image interfaces are published together.
+      - uses: actions/checkout@v7
+        with:
+          repository: doyaGu/libivp
+          ref: dac18b3e43774c67eba4b52b1386f8a779a338df
+          path: libivp
+          submodules: recursive
+      - name: Apply checked libivp image interfaces
+        working-directory: libivp
+        run: git apply ../.github/patches/libivp-checked-images.patch
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/setup-msvc
+      - name: Configure native checkpoints
+        run: >-
+          cmake -S . -B "$RUNNER_TEMP/checkpoints" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DNMO_ENABLE_CHECKPOINTS=ON -DNMO_IVP_SOURCE_DIR="$GITHUB_WORKSPACE/libivp"
+          -DNMO_USE_ISOCLINE=OFF
+      - name: Build and run region, short rollback and pool lifecycle tests
+        run: |
+          cmake --build "$RUNNER_TEMP/checkpoints" --config Release --parallel 4 --target \
+            test_memory_region test_physics_ivp test_physics_ivp_order test_run_host test_run_pool_local test_cli_behavior_run
+          ctest --test-dir "$RUNNER_TEMP/checkpoints" -C Release --output-on-failure --no-tests=error \
+            -R '^(test_memory_region|test_physics_ivp|test_physics_ivp_order|test_run_host|test_run_pool_local|test_cli_behavior_run)$'
+
+      - name: Test the libivp image contract under ASan
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S libivp -B "$RUNNER_TEMP/ivp-asan" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DIVP_BUILD_TESTS=ON -DIVP_ENABLE_CHECKPOINTS=ON -DIVP_ENABLE_ASAN=ON
+          cmake --build "$RUNNER_TEMP/ivp-asan" --parallel 4 --target test_memory_region test_checkpoint
+          ctest --test-dir "$RUNNER_TEMP/ivp-asan" --output-on-failure --no-tests=error \
+            -R '^(test_memory_region|test_checkpoint)$'
+      - name: Test checkpoint verification, search ordering and native process counters
+        run: |
+          python -m unittest discover -s apps/ballance/tests -p test_checkpoint.py
+          python -m unittest discover -s apps/ballance/tests -p test_pool_search.py
+          python -m unittest discover -s apps/ballance/tests -p test_sim_pool.py
+
   engine-disabled:
     name: ubuntu-release-engine-disabled
     runs-on: ubuntu-latest
