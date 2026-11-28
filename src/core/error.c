@@ -1,3 +1,4 @@
+#include "../platform/platform.h"
 #include "core/nmo_error.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_allocator.h"
@@ -70,11 +71,7 @@ typedef struct nmo_last_error_state {
     char message[NMO_LAST_ERROR_MESSAGE_SIZE];
 } nmo_last_error_state_t;
 
-#if defined(_MSC_VER)
-static __declspec(thread) nmo_last_error_state_t tls_last_error = {0};
-#else
-static _Thread_local nmo_last_error_state_t tls_last_error = {0};
-#endif
+static NMO_THREAD_LOCAL nmo_last_error_state_t tls_last_error = {0};
 
 void nmo_last_error_clear(void) {
     /* Every successful return clears it: leave a clear state untouched. */

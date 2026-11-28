@@ -16,6 +16,15 @@
 #ifndef NMO_PLATFORM_H
 #define NMO_PLATFORM_H
 
+/* MSVC's C17 front end uses the Windows storage-class spelling. */
+#if defined(_MSC_VER)
+#define NMO_THREAD_LOCAL __declspec(thread)
+#elif defined(__cplusplus)
+#define NMO_THREAD_LOCAL thread_local
+#else
+#define NMO_THREAD_LOCAL _Thread_local
+#endif
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
