@@ -210,7 +210,7 @@ static inline nmo_status_t eng_register_blocks(nmo_engine_t *engine,
                                                const nmo_engine_block_desc_t *blocks, size_t count)
 {
     for (size_t i = 0; i < count; i++) {
-        nmo_status_t status = nmo_engine_register_block(engine, &blocks[i]);
+        nmo_status_t status = eng_register_builtin_block(engine, &blocks[i]);
         if (status != NMO_OK) {
             return status;
         }

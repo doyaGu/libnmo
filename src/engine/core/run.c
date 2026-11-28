@@ -102,7 +102,7 @@ static void eng_list_object(nmo_engine_t *engine, int32_t object)
         return;
     }
     int32_t *slot = NULL;
-    if (ENG_VEC_PUSH(engine->listed, slot)) {
+    if (ENG_RUNTIME_PUSH(engine, engine->listed, slot)) {
         *slot = object;
         engine->objects.data[object].listed = true;
     }
@@ -734,7 +734,7 @@ nmo_status_t eng_destroy_dynamic_objects(nmo_engine_t *engine)
         engine->dynamic.objects.capacity = capacity;
         return status;
     }
-    free(ids);
+    eng_storage_free(engine->region_storage, ids);
     return NMO_OK;
 }
 

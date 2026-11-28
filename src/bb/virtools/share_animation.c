@@ -96,5 +96,5 @@ static int share_edited(blk_t *b, uint32_t message)
 nmo_status_t eng_register_share_animation(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x1c0d5e24,0xde47b706),"Share Character Animation Keys",NULL,share_edited,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

@@ -400,7 +400,80 @@ TEST(engine_animation_step, bezier_progression_drives_entity_and_global_sampling
     }
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_animation_step, checkpoints_restore_character_playback_bindings_and_shared_keys)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    nmo_object_id_t first_body, second_body;
+    nmo_object_id_t first = actor(&f, "First", &first_body);
+    nmo_object_id_t second = actor(&f, "Second", &second_body);
+    nmo_object_id_t source = channel(&f, "Source", first_body);
+    nmo_object_id_t part = channel(&f, "Shared channel", first_body);
+    nmo_object_id_t keyed = group(&f, &part, 1);
+    nmo_object_id_t chain = fixture_create(&f, NMO_CID_KINEMATICCHAIN, "Chain");
+    nmo_object_id_t extra[32];
+    for (size_t i = 0; i < COUNT(extra); i++)
+        extra[i] = fixture_create(&f, NMO_CID_ANIMATION, "Extra");
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_engine_t *engine = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, eng_character_add_animation(engine, first, keyed));
+    ASSERT_TRUE(eng_object_animation_share(engine, part, source));
+    ASSERT_TRUE(eng_object_animation_set_entity(engine, part, first_body));
+    ASSERT_TRUE(eng_kinematic_set_effectors(engine, chain, first_body, second_body));
+    ASSERT_TRUE(eng_animation_set_playback(engine, keyed, CKANIMATION_LINKTOFRAMERATE, CKANIMATION_LINKTOFRAMERATE, 8));
+    ASSERT_TRUE(eng_animation_set_merge_factor(engine, keyed, .25f));
+    ASSERT_TRUE(eng_animation_set_frame(engine, keyed, 2));
+    nmo_region_image_t *root = nmo_region_image_create(engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+
+    ASSERT_EQ(NMO_OK, eng_character_add_animation(engine, second, keyed));
+    ASSERT_TRUE(eng_object_animation_share(engine, part, 0));
+    ASSERT_TRUE(eng_object_animation_set_entity(engine, part, second_body));
+    ASSERT_TRUE(eng_kinematic_set_effectors(engine, chain, second_body, first_body));
+    ASSERT_TRUE(eng_animation_set_playback(engine, keyed, 0, 0, 16));
+    ASSERT_TRUE(eng_animation_set_merge_factor(engine, keyed, .75f));
+    ASSERT_TRUE(eng_animation_set_frame(engine, keyed, 4));
+    nmo_region_image_t *branch = nmo_region_image_create(engine->runtime_region);
+    ASSERT_NOT_NULL(branch);
+
+    for (unsigned pass = 0; pass < 4; pass++) {
+        bool child = (pass % 2) != 0;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(engine->runtime_region, child ? branch : root));
+        float next_frame = 0;
+        ASSERT_TRUE(eng_animation_next_frame(engine, keyed, 125, &next_frame));
+        ASSERT_FLOAT_EQ(child ? 6 : 3, next_frame, 0);
+        ASSERT_EQ(child ? second : first, eng_animation_character(engine, keyed));
+        ASSERT_EQ(keyed, eng_character_animation(engine, child ? second : first, 0));
+        ASSERT_EQ(0u, eng_character_animation_count(engine, child ? first : second));
+        ASSERT_EQ(child ? second_body : first_body, eng_object_animation_entity(engine, part));
+        ASSERT_FLOAT_EQ(child ? .75f : .25f, eng_animation_merge_factor(engine, part), 0);
+        ASSERT_TRUE((eng_animation_shared_keys(engine, part) == eng_animation_shared_keys(engine, source)) == !child);
+        nmo_object_id_t start, end;
+        ASSERT_TRUE(eng_kinematic_effectors(engine, chain, &start, &end));
+        ASSERT_EQ(child ? second_body : first_body, start);
+        ASSERT_EQ(child ? first_body : second_body, end);
+        for (size_t i = 0; i < COUNT(extra); i++) {
+            ASSERT_TRUE(eng_animation_set_current_step(engine, extra[i], .5f));
+            ASSERT_EQ(NMO_OK, eng_character_add_animation(engine, first, extra[i]));
+        }
+        ASSERT_TRUE(eng_animation_set_frame(engine, keyed, next_frame));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(engine, 125));
+    }
+    nmo_region_image_destroy(branch);
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_animation_step, checkpoints_restore_character_playback_bindings_and_shared_keys);
+#endif
 REGISTER_TEST(engine_animation_step, entity_samples_the_bound_target_and_moves_children_without_scheduling);
 REGISTER_TEST(engine_animation_step, entity_reads_live_steps_and_animation_bindings);
 REGISTER_TEST(engine_animation_step, entity_missing_and_deleted_animations_skip_lazy_step_inputs_but_activate_out);

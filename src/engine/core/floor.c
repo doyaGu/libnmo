@@ -36,9 +36,9 @@ void eng_floors_init(nmo_engine_t *engine)
 void eng_free_floors(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->floors.edges.count; i++) {
-        free(engine->floors.edges.data[i].edges);
+        eng_storage_free(engine->region_storage, engine->floors.edges.data[i].edges);
     }
-    free(engine->floors.edges.data);
+    eng_storage_free(engine->region_storage, engine->floors.edges.data);
 }
 
 int32_t eng_floor_attribute(const nmo_engine_t *engine)
@@ -119,7 +119,7 @@ void eng_floor_add(nmo_engine_t *engine, nmo_object_id_t object, const eng_floor
         return;
     }
     if (attribute->fields == NULL) {
-        attribute->fields = (int32_t *)malloc(5 * sizeof(int32_t));
+        attribute->fields = eng_storage_calloc(engine->region_storage, 5, sizeof(*attribute->fields));
         if (attribute->fields == NULL) {
             return;
         }
@@ -504,7 +504,7 @@ static void compute_edges(nmo_engine_t *engine, int32_t floor, const nmo_engine_
             table[index] = used++;
         }
     }
-    out->edges = (eng_floor_edge_t *)malloc((size_t)(used > 0 ? used : 1) * sizeof(eng_floor_edge_t));
+    out->edges = eng_storage_calloc(engine->region_storage, (size_t)(used > 0 ? used : 1), sizeof(eng_floor_edge_t));
     out->count = 0;
     for (int32_t bucket = 0; out->edges != NULL && bucket < size; bucket++) {
         for (int32_t e = table[bucket]; e >= 0; e = pool[e].next) {
@@ -553,7 +553,7 @@ static const eng_floor_edges_t *floor_edges(nmo_engine_t *engine, int32_t floor,
         }
     }
     eng_floor_edges_t *edges = NULL;
-    if (!ENG_VEC_PUSH(engine->floors.edges, edges)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->floors.edges, edges)) {
         return NULL;
     }
     memset(edges, 0, sizeof(*edges));

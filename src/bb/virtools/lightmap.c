@@ -128,12 +128,12 @@ typedef struct lightmap_state {
     ENG_VEC(lightmap_t *) maps;
 } lightmap_state_t;
 
-static void lm_free_map(lm_map_t *map)
+static void lm_free_map(nmo_engine_t *engine, lm_map_t *map)
 {
-    free(map->vertices.data);
-    free(map->indices.data);
-    free(map->original.data);
-    free(map);
+    eng_storage_free(engine->region_storage, map->vertices.data);
+    eng_storage_free(engine->region_storage, map->indices.data);
+    eng_storage_free(engine->region_storage, map->original.data);
+    eng_storage_free(engine->region_storage, map);
 }
 
 static void lm_destroy_object(nmo_engine_t *engine, nmo_object_id_t id)
@@ -152,36 +152,38 @@ static void lm_clean(nmo_engine_t *engine, lightmap_t *lm, bool textures)
             if (textures) {
                 lm_destroy_object(engine, object->maps.data[t]->texture);
             }
-            lm_free_map(object->maps.data[t]);
+            lm_free_map(engine, object->maps.data[t]);
         }
-        free(object->maps.data);
-        free(object);
+        eng_storage_free(engine->region_storage, object->maps.data);
+        eng_storage_free(engine->region_storage, object);
     }
     lm->objects.count = 0;
 }
 
 static void lightmap_destroy(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
     lightmap_state_t *s = (lightmap_state_t *)state;
     for (size_t i = 0; i < s->maps.count; i++) {
         lightmap_t *lm = s->maps.data[i];
         for (size_t o = 0; o < lm->objects.count; o++) {
             lm_object_t *object = lm->objects.data[o];
             for (size_t t = 0; t < object->maps.count; t++) {
-                lm_free_map(object->maps.data[t]);
+                lm_free_map(engine, object->maps.data[t]);
             }
-            free(object->maps.data);
-            free(object);
+            eng_storage_free(engine->region_storage, object->maps.data);
+            eng_storage_free(engine->region_storage, object);
         }
-        free(lm->objects.data);
-        free(lm->receivers.data), free(lm->occluders.data), free(lm->lights.data), free(lm->filtered_lights.data);
+        eng_storage_free(engine->region_storage, lm->objects.data);
+        eng_storage_free(engine->region_storage, lm->receivers.data);
+        eng_storage_free(engine->region_storage, lm->occluders.data);
+        eng_storage_free(engine->region_storage, lm->lights.data);
+        eng_storage_free(engine->region_storage, lm->filtered_lights.data);
         for (int l = 0; l < LM_MAX_LIGHT; l++) {
-            free(lm->filtered_occluders[l].data);
+            eng_storage_free(engine->region_storage, lm->filtered_occluders[l].data);
         }
-        free(lm);
+        eng_storage_free(engine->region_storage, lm);
     }
-    free(s->maps.data);
+    eng_storage_free(engine->region_storage, s->maps.data);
 }
 
 static const eng_manager_desc_t lightmap_manager = {
@@ -203,9 +205,9 @@ static lightmap_t *lm_of(nmo_engine_t *engine, int32_t node, bool create)
         }
     }
     lightmap_t **slot = NULL;
-    lightmap_t *lm = create ? (lightmap_t *)calloc(1, sizeof(lightmap_t)) : NULL;
-    if (lm == NULL || !ENG_VEC_PUSH(s->maps, slot)) {
-        free(lm);
+    lightmap_t *lm = create ? eng_storage_calloc(engine->region_storage, 1, sizeof(lightmap_t)) : NULL;
+    if (lm == NULL || !ENG_RUNTIME_PUSH(engine, s->maps, slot)) {
+        eng_storage_free(engine->region_storage, lm);
         return NULL;
     }
     lm->node = node;
@@ -751,11 +753,11 @@ static nmo_object_id_t lm_entity_mesh(nmo_engine_t *engine, nmo_object_id_t id)
     return state != NULL ? eng_object_ref(engine, id, &state->current_mesh) : 0;
 }
 
-static void push_id(void *vec, nmo_object_id_t id)
+static void push_id(nmo_engine_t *engine, void *vec, nmo_object_id_t id)
 {
     ENG_VEC(nmo_object_id_t) *v = vec;
     nmo_object_id_t *slot = NULL;
-    if (ENG_VEC_PUSH(*v, slot)) {
+    if (ENG_RUNTIME_PUSH(engine, *v, slot)) {
         *slot = id;
     }
 }
@@ -768,14 +770,14 @@ static void lm_set_objects(nmo_engine_t *engine, void *vec, nmo_object_id_t grou
     if (group != 0) {
         int32_t count = nmo_engine_group_count(engine, group);
         for (int32_t i = 0; i < count; i++) {
-            push_id(v, nmo_engine_group_object(engine, group, i));
+            push_id(engine, v, nmo_engine_group_object(engine, group, i));
         }
         return;
     }
     nmo_object_id_t *ids = NULL;
     size_t count = eng_objects_of_class(engine, NMO_CID_3DOBJECT, &ids);
     for (size_t i = 0; i < count; i++) {
-        push_id(v, ids[i]);
+        push_id(engine, v, ids[i]);
     }
     free(ids);
 }
@@ -789,7 +791,7 @@ static void lm_set_lights(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t 
         for (int32_t i = 0; i < count; i++) {
             nmo_object_id_t id = nmo_engine_group_object(engine, group, i);
             if (id != 0 && eng_light(engine, id) != NULL) {
-                push_id(&lm->lights, id);
+                push_id(engine, &lm->lights, id);
             }
         }
         return;
@@ -799,7 +801,7 @@ static void lm_set_lights(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t 
         nmo_object_id_t *ids = NULL;
         size_t count = eng_objects_of_class(engine, classes[c], &ids);
         for (size_t i = 0; i < count; i++) {
-            push_id(&lm->lights, ids[i]);
+            push_id(engine, &lm->lights, ids[i]);
         }
         free(ids);
     }
@@ -1247,10 +1249,11 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
     char *name = lm_name("LightMap %s", nmo_engine_object_name(engine, object->object), 0);
     nmo_object_id_t final_texture = name != NULL ? eng_create_object(engine, NMO_CID_TEXTURE, name) : 0;
     free(name);
-    lm_map_t *final_map = (lm_map_t *)calloc(1, sizeof(lm_map_t));
+    lm_map_t *final_map = eng_storage_calloc(engine->region_storage, 1, sizeof(lm_map_t));
     uint32_t *dest = (uint32_t *)calloc((size_t)fw * (size_t)fw, sizeof(uint32_t));
     if (final_texture == 0 || final_map == NULL || dest == NULL || !lm_texture_create(engine, final_texture, fw, fw)) {
-        free(final_map), free(dest);
+        eng_storage_free(engine->region_storage, final_map);
+        free(dest);
         return;
     }
     final_map->texture = final_texture;
@@ -1290,13 +1293,13 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
         for (size_t i = 0; i < map->indices.count; i++) {
             map->indices.data[i] = (uint16_t)(map->indices.data[i] + offset);
             uint16_t *slot = NULL;
-            if (ENG_VEC_PUSH(final_map->indices, slot)) {
+            if (ENG_RUNTIME_PUSH(engine, final_map->indices, slot)) {
                 *slot = map->indices.data[i];
             }
         }
         for (size_t i = 0; i < map->original.count; i++) {
             uint16_t *slot = NULL;
-            if (ENG_VEC_PUSH(final_map->original, slot)) {
+            if (ENG_RUNTIME_PUSH(engine, final_map->original, slot)) {
                 *slot = map->original.data[i];
             }
         }
@@ -1306,7 +1309,7 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
             v->u = su + v->u * zu;
             v->v = sv + v->v * zv;
             lm_vertex_t *slot = NULL;
-            if (ENG_VEC_PUSH(final_map->vertices, slot)) {
+            if (ENG_RUNTIME_PUSH(engine, final_map->vertices, slot)) {
                 *slot = *v;
             }
         }
@@ -1364,23 +1367,23 @@ static void pack_textures(nmo_engine_t *engine, lm_object_t *object)
     /* the packed ones destroyed; the ones left over kept apart */
     ENG_VEC(lm_map_t *) maps = {0};
     lm_map_t **slot = NULL;
-    if (ENG_VEC_PUSH(maps, slot)) {
+    if (ENG_RUNTIME_PUSH(engine, maps, slot)) {
         *slot = final_map;
     } else {
-        lm_free_map(final_map);
+        lm_free_map(engine, final_map);
     }
     for (size_t i = 0; i < object->maps.count; i++) {
         lm_map_t *map = object->maps.data[i];
         if (i < it) {
             lm_destroy_object(engine, map->texture);
-            lm_free_map(map);
-        } else if (ENG_VEC_PUSH(maps, slot)) {
+            lm_free_map(engine, map);
+        } else if (ENG_RUNTIME_PUSH(engine, maps, slot)) {
             *slot = map;
         } else {
-            lm_free_map(map);
+            lm_free_map(engine, map);
         }
     }
-    free(object->maps.data);
+    eng_storage_free(engine->region_storage, object->maps.data);
     object->maps.data = maps.data, object->maps.count = maps.count, object->maps.capacity = maps.capacity;
 }
 
@@ -1441,7 +1444,7 @@ static void filter_world(nmo_engine_t *engine, lightmap_t *lm, bool smooth, eng_
             }
         }
         if (lm->filtered_lights.count < LM_MAX_LIGHT) {
-            push_id(&lm->filtered_lights, id);
+            push_id(engine, &lm->filtered_lights, id);
         }
     }
     bool swing = v_dot(lm->plane.n, boxdir) > 0.0f; /* the planes the wrong way */
@@ -1473,18 +1476,18 @@ static void filter_world(nmo_engine_t *engine, lightmap_t *lm, bool smooth, eng_
                 outside = plane_classify_box(&sides[e], min, max, m) > 0.0f;
             }
             if (!outside) {
-                push_id(&lm->filtered_occluders[l], id);
+                push_id(engine, &lm->filtered_occluders[l], id);
             }
         }
     }
 }
 
-static lm_map_t *object_add_map(lm_object_t *object)
+static lm_map_t *object_add_map(nmo_engine_t *engine, lm_object_t *object)
 {
-    lm_map_t *map = (lm_map_t *)calloc(1, sizeof(lm_map_t));
+    lm_map_t *map = eng_storage_calloc(engine->region_storage, 1, sizeof(lm_map_t));
     lm_map_t **slot = NULL;
-    if (map == NULL || !ENG_VEC_PUSH(object->maps, slot)) {
-        free(map);
+    if (map == NULL || !ENG_RUNTIME_PUSH(engine, object->maps, slot)) {
+        eng_storage_free(engine->region_storage, map);
         return NULL;
     }
     *slot = map;
@@ -1522,14 +1525,14 @@ static void generate_polygon(nmo_engine_t *engine, lightmap_t *lm, lm_object_t *
     char *name = lm_name("%s - face %d", nmo_engine_object_name(engine, lm->entity), pi);
     nmo_object_id_t texture = name != NULL ? eng_create_object(engine, NMO_CID_TEXTURE, name) : 0;
     free(name);
-    lm_map_t *map = object_add_map(object);
+    lm_map_t *map = object_add_map(engine, object);
     if (map == NULL) {
         return;
     }
     map->texture = texture;
     for (size_t j = 0; j < p->vertices.count; j++) {
         lm_vertex_t *v = NULL;
-        if (!ENG_VEC_PUSH(map->vertices, v)) {
+        if (!ENG_RUNTIME_PUSH(engine, map->vertices, v)) {
             return;
         }
         int32_t index = p->vertices.data[j];
@@ -1544,7 +1547,7 @@ static void generate_polygon(nmo_engine_t *engine, lightmap_t *lm, lm_object_t *
     for (size_t j = 0; j < p->faces.count; j++) {
         const uint16_t *k = &shape->indices[3 * p->faces.data[j]];
         uint16_t *slot = NULL;
-        if (ENG_VEC_PUSH(map->original, slot)) {
+        if (ENG_RUNTIME_PUSH(engine, map->original, slot)) {
             *slot = (uint16_t)p->faces.data[j];
         }
         for (int c = 0; c < 3; c++) {
@@ -1555,7 +1558,7 @@ static void generate_polygon(nmo_engine_t *engine, lightmap_t *lm, lm_object_t *
                     break;
                 }
             }
-            if (ENG_VEC_PUSH(map->indices, slot)) {
+            if (ENG_RUNTIME_PUSH(engine, map->indices, slot)) {
                 *slot = position;
             }
         }
@@ -1652,10 +1655,10 @@ static void lm_generate(nmo_engine_t *engine, lightmap_t *lm, float density, flo
         }
         lm->entity = id, lm->entity_index = index, lm->mesh = mesh;
         eng_vector_t scale = eng_entity_scale(engine, index, false);
-        lm_object_t *object = (lm_object_t *)calloc(1, sizeof(lm_object_t));
+        lm_object_t *object = eng_storage_calloc(engine->region_storage, 1, sizeof(lm_object_t));
         lm_object_t **slot = NULL;
-        if (object == NULL || !ENG_VEC_PUSH(lm->objects, slot)) {
-            free(object);
+        if (object == NULL || !ENG_RUNTIME_PUSH(engine, lm->objects, slot)) {
+            eng_storage_free(engine->region_storage, object);
             continue;
         }
         *slot = object;
@@ -1713,10 +1716,10 @@ static void lm_load(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t chunk_
         return;
     }
     for (int32_t o = 0; o < count; o++) {
-        lm_object_t *object = (lm_object_t *)calloc(1, sizeof(lm_object_t));
+        lm_object_t *object = eng_storage_calloc(engine->region_storage, 1, sizeof(lm_object_t));
         lm_object_t **slot = NULL;
-        if (object == NULL || !ENG_VEC_PUSH(lm->objects, slot)) {
-            free(object);
+        if (object == NULL || !ENG_RUNTIME_PUSH(engine, lm->objects, slot)) {
+            eng_storage_free(engine->region_storage, object);
             break;
         }
         *slot = object;
@@ -1726,7 +1729,7 @@ static void lm_load(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t chunk_
         object->object = local != 0 ? eng_module_id(module, local) : 0;
         nmo_chunk_read_int(chunk, &maps);
         for (int32_t t = 0; t < maps; t++) {
-            lm_map_t *map = object_add_map(object);
+            lm_map_t *map = object_add_map(engine, object);
             int32_t n = 0;
             if (map == NULL) {
                 break;
@@ -1734,13 +1737,13 @@ static void lm_load(nmo_engine_t *engine, lightmap_t *lm, nmo_object_id_t chunk_
             nmo_chunk_read_object_id(chunk, &local);
             map->texture = local != 0 ? eng_module_id(module, local) : 0;
             nmo_chunk_read_int(chunk, &n);
-            if (n > 0 && eng_vec_reserve((void **)&map->indices.data, &map->indices.capacity, (size_t)n, sizeof(uint16_t))) {
+            if (n > 0 && eng_storage_reserve(engine->region_storage, (void **)&map->indices.data, &map->indices.capacity, (size_t)n, sizeof(uint16_t))) {
                 map->indices.count = (size_t)n;
                 nmo_chunk_read_and_fill_buffer_nosize_checked(chunk, map->indices.data, (size_t)n * sizeof(uint16_t));
             }
             n = 0;
             nmo_chunk_read_int(chunk, &n);
-            if (n > 0 && eng_vec_reserve((void **)&map->vertices.data, &map->vertices.capacity, (size_t)n, sizeof(lm_vertex_t))) {
+            if (n > 0 && eng_storage_reserve(engine->region_storage, (void **)&map->vertices.data, &map->vertices.capacity, (size_t)n, sizeof(lm_vertex_t))) {
                 map->vertices.count = (size_t)n;
                 nmo_chunk_read_and_fill_buffer_nosize_checked(chunk, map->vertices.data, (size_t)n * sizeof(lm_vertex_t));
             }
@@ -1758,7 +1761,7 @@ static void lm_push_vertex(nmo_engine_t *engine, const eng_matrix_t *world, cons
     eng_vector_t local = {v->x, v->y, v->z}, at;
     eng_vector_transform(&at, world, &local);
     nmo_engine_vertex_t *out = NULL;
-    if (ENG_VEC_PUSH(engine->render.vertices, out)) {
+    if (ENG_RUNTIME_PUSH(engine, engine->render.vertices, out)) {
         *out = (nmo_engine_vertex_t){at.x, at.y, at.z, v->u, v->v, color, 0.0f, 0.0f, 0.0f};
     }
 }
@@ -1812,10 +1815,10 @@ static void lm_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node
         if (object->object == 0 || eng_find_object(engine, object->object) == NULL) {
             for (size_t t = 0; t < object->maps.count; t++) {
                 lm_destroy_object(engine, object->maps.data[t]->texture);
-                lm_free_map(object->maps.data[t]);
+                lm_free_map(engine, object->maps.data[t]);
             }
-            free(object->maps.data);
-            free(object);
+            eng_storage_free(engine->region_storage, object->maps.data);
+            eng_storage_free(engine->region_storage, object);
             memmove(&lm->objects.data[o], &lm->objects.data[o + 1], (lm->objects.count - o - 1) * sizeof(lm_object_t *));
             lm->objects.count--;
             continue;
@@ -2042,7 +2045,7 @@ static void lm_generate_objects(nmo_engine_t *engine, lightmap_t *lm)
         eng_mesh_copy_t *copy = eng_mesh_copy(engine, nmesh);
         int32_t channel = copy != NULL ? eng_mesh_add_channel(copy, nmat) : -1;
         if (channel >= 0) {
-            float *uvs = vcount > 0 ? (float *)malloc((size_t)vcount * 2u * sizeof(float)) : NULL;
+            float *uvs = vcount > 0 ? eng_mesh_alloc_uvs(copy, (size_t)vcount) : NULL;
             int32_t u = 0;
             for (size_t t = 0; uvs != NULL && t < object->maps.count; t++) {
                 const lm_map_t *map = object->maps.data[t];

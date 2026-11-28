@@ -28,7 +28,7 @@ static eng_block_entry_t *eng_find_block(const nmo_engine_t *engine, nmo_guid_t 
     return NULL;
 }
 
-nmo_status_t nmo_engine_register_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc)
+static nmo_status_t register_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc, bool builtin)
 {
     if (engine == NULL || desc == NULL || (desc->function == NULL && desc->callback == NULL) ||
         nmo_guid_is_null(desc->guid)) {
@@ -39,12 +39,10 @@ nmo_status_t nmo_engine_register_block(nmo_engine_t *engine, const nmo_engine_bl
     }
     char *name = NULL;
     if (desc->name != NULL) {
-        size_t length = strlen(desc->name);
-        name = (char *)malloc(length + 1u);
+        name = eng_text_copy(desc->name, strlen(desc->name));
         if (name == NULL) {
             return NMO_ERR_NOMEM;
         }
-        memcpy(name, desc->name, length + 1u);
     }
     eng_block_entry_t *entry = eng_find_block(engine, desc->guid);
     if (entry == NULL && !ENG_VEC_PUSH(engine->blocks, entry)) {
@@ -52,12 +50,23 @@ nmo_status_t nmo_engine_register_block(nmo_engine_t *engine, const nmo_engine_bl
         return NMO_ERR_NOMEM;
     }
     free(entry->name);
+    entry->builtin = builtin;
     entry->desc = *desc;
     entry->name = name;
     entry->desc.name = name;
     entry->callback_mask = NMO_ENGINE_CB_ALL;
     entry->callback_arg = NULL;
     return NMO_OK;
+}
+
+nmo_status_t nmo_engine_register_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc)
+{
+    return register_block(engine, desc, false);
+}
+
+nmo_status_t eng_register_builtin_block(nmo_engine_t *engine, const nmo_engine_block_desc_t *desc)
+{
+    return register_block(engine, desc, true);
 }
 
 nmo_status_t nmo_engine_configure_block_callback(nmo_engine_t *engine, nmo_guid_t guid,
@@ -321,7 +330,7 @@ void *nmo_engine_block_state(nmo_engine_block_t *block, size_t size)
 {
     eng_node_t *node = eng_block_node(block);
     if (node->state == NULL && size > 0) {
-        node->state = nmo_alloc_zeroed_array(nmo_engine_get_allocator(block->engine), 1, size, 0);
+        node->state = nmo_alloc_zeroed_array(block->engine->runtime_allocator, 1, size, 0);
         node->state_size = node->state != NULL ? size : 0u;
     }
     return size <= node->state_size ? node->state : NULL;

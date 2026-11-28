@@ -43,5 +43,5 @@ static int bb_ik_position(blk_t *b)
 nmo_status_t eng_register_ik_position(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0xbefc4a32,0x893ecad4),"IK Position",bb_ik_position,ik_callback,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

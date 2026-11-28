@@ -12,6 +12,7 @@
 #include <string.h>
 
 struct eng_movie {
+    nmo_allocator_t *storage;
     unsigned char *file;
     size_t size;
     int32_t width, height;
@@ -45,7 +46,7 @@ static bool movie_scan(eng_movie_t *movie, size_t begin, size_t end)
             }
         } else if (chunk[2] == 'd' && (chunk[3] == 'c' || chunk[3] == 'b')) {
             size_t *offset = NULL, *length = NULL;
-            if (!ENG_VEC_PUSH(movie->offsets, offset) || !ENG_VEC_PUSH(movie->sizes, length)) {
+            if (!ENG_STORAGE_PUSH(movie->storage, movie->offsets, offset) || !ENG_STORAGE_PUSH(movie->storage, movie->sizes, length)) {
                 return false;
             }
             *offset = data;
@@ -88,18 +89,25 @@ static bool movie_format(eng_movie_t *movie)
 
 eng_movie_t *eng_movie_open(nmo_engine_t *engine, const char *name)
 {
-    eng_movie_t *movie = (eng_movie_t *)calloc(1, sizeof(*movie));
+    eng_movie_t *movie = eng_storage_calloc(engine->region_storage, 1, sizeof(*movie));
     if (movie == NULL) {
         return NULL;
     }
+    movie->storage = engine->region_storage;
     movie->decoded = -1;
     movie->file = eng_read_path_file(engine, name, 0, &movie->size);
+    if (movie->storage && movie->file) {
+        unsigned char *source = movie->file;
+        movie->file = eng_storage_calloc(movie->storage, 1, movie->size);
+        if (movie->file) memcpy(movie->file, source, movie->size);
+        free(source);
+    }
     bool ok = movie->file != NULL && movie->size >= 12 && memcmp(movie->file, "RIFF", 4) == 0 &&
               memcmp(movie->file + 8, "AVI ", 4) == 0 && movie_format(movie) &&
               movie_scan(movie, 12, movie->size) && movie->offsets.count > 0;
     size_t count = ok ? (size_t)movie->width * (size_t)movie->height : 0;
-    movie->pixels = ok ? (uint16_t *)calloc(count, sizeof(uint16_t)) : NULL;
-    movie->rgba = ok ? (uint8_t *)malloc(count * 4u) : NULL;
+    movie->pixels = ok ? eng_storage_calloc(movie->storage, count, sizeof(uint16_t)) : NULL;
+    movie->rgba = ok ? eng_storage_calloc(movie->storage, count, 4u) : NULL;
     if (movie->pixels == NULL || movie->rgba == NULL) {
         eng_movie_close(movie);
         return NULL;
@@ -112,12 +120,12 @@ void eng_movie_close(eng_movie_t *movie)
     if (movie == NULL) {
         return;
     }
-    free(movie->file);
-    free(movie->offsets.data);
-    free(movie->sizes.data);
-    free(movie->pixels);
-    free(movie->rgba);
-    free(movie);
+    eng_storage_free(movie->storage, movie->file);
+    eng_storage_free(movie->storage, movie->offsets.data);
+    eng_storage_free(movie->storage, movie->sizes.data);
+    eng_storage_free(movie->storage, movie->pixels);
+    eng_storage_free(movie->storage, movie->rgba);
+    eng_storage_free(movie->storage, movie);
 }
 
 /* One MS Video 1 frame over the last: 4x4 blocks, bottom row of blocks first */

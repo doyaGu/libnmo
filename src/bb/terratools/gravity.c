@@ -70,18 +70,18 @@ static eng_mesh_t *sky_make_mesh(blk_t *b, int32_t sides, bool top, bool bottom)
     int32_t side_faces = 2 + (top ? 1 : 0) + (bottom ? 1 : 0);
     nmo_object_id_t id = eng_create_object(engine, NMO_CID_MESH, "TT_Sky_Mesh");
     eng_mesh_t *mesh = NULL;
-    if (id == 0 || !ENG_VEC_PUSH(engine->render.meshes, mesh)) {
+    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->render.meshes, mesh)) {
         return NULL;
     }
     mesh->id = id;
     mesh->vertex_count = sides * side_vertices;
     mesh->face_count = sides * side_faces;
     mesh->material_count = sides + (top ? 1 : 0) + (bottom ? 1 : 0);
-    mesh->vertices = (nmo_vertex_t *)calloc((size_t)mesh->vertex_count, sizeof(nmo_vertex_t));
-    mesh->colors = (uint32_t *)calloc((size_t)mesh->vertex_count, sizeof(uint32_t));
-    mesh->indices = (uint16_t *)calloc((size_t)mesh->face_count * 3u, sizeof(uint16_t));
-    mesh->faces = (nmo_face_t *)calloc((size_t)mesh->face_count, sizeof(nmo_face_t));
-    mesh->materials = (nmo_object_id_t *)calloc((size_t)mesh->material_count, sizeof(nmo_object_id_t));
+    mesh->vertices = eng_storage_calloc(engine->region_storage, (size_t)mesh->vertex_count, sizeof(nmo_vertex_t));
+    mesh->colors = eng_storage_calloc(engine->region_storage, (size_t)mesh->vertex_count, sizeof(uint32_t));
+    mesh->indices = eng_storage_calloc(engine->region_storage, (size_t)mesh->face_count * 3u, sizeof(uint16_t));
+    mesh->faces = eng_storage_calloc(engine->region_storage, (size_t)mesh->face_count, sizeof(nmo_face_t));
+    mesh->materials = eng_storage_calloc(engine->region_storage, (size_t)mesh->material_count, sizeof(nmo_object_id_t));
     mesh->prelit = true;
     if (mesh->vertices == NULL || mesh->colors == NULL || mesh->indices == NULL ||
         mesh->faces == NULL || mesh->materials == NULL) {
@@ -162,7 +162,7 @@ static int bb_sky(blk_t *b)
         IN_OFF(b, 0);
         OUT_ON(b, 0);
         eng_sky_t *sky = sky_of(engine, b->node);
-        if (sky == NULL && !ENG_VEC_PUSH(eng_tt(engine)->skies, sky)) {
+        if (sky == NULL && !ENG_RUNTIME_PUSH(engine, eng_tt(engine)->skies, sky)) {
             return NMO_ENGINE_BR_PARAMETERERROR;
         }
         sky->node = b->node;
@@ -303,7 +303,7 @@ static int bb_texture_sine(blk_t *b)
         if (channel >= 0 && (size_t)channel < copy->channels.count) {
             nmo_engine_channel_t *ch = &copy->channels.data[channel];
             if (ch->uvs == NULL) {
-                ch->uvs = calloc((size_t)desc.vertex_count * 2u, sizeof(float));
+                ch->uvs = eng_mesh_alloc_uvs(copy, (size_t)desc.vertex_count);
             }
             uvs = (float *)ch->uvs;
         }
@@ -1018,7 +1018,7 @@ static int bb_simple_shadow(blk_t *b)
         shadow_reset(engine, b->node);
         nmo_object_id_t id = eng_floor_shadow_material(engine, "TT_SimpleShadow Material");
         eng_shadow_t *shadow = shadow_of(engine, -1);
-        if (id == 0 || (shadow == NULL && !ENG_VEC_PUSH(eng_tt(engine)->shadows, shadow))) {
+        if (id == 0 || (shadow == NULL && !ENG_RUNTIME_PUSH(engine, eng_tt(engine)->shadows, shadow))) {
             return NMO_ENGINE_BR_PARAMETERERROR;
         }
         memset(shadow, 0, sizeof(*shadow));
@@ -1254,7 +1254,7 @@ static void real_shadow_callback(nmo_engine_t *engine, int32_t node)
         nmo_engine_channel_t *ch = &mesh->channels.data[channel];
         float *uvs = (float *)ch->uvs;
         if (uvs == NULL && desc.vertex_count > 0) {
-            uvs = (float *)malloc((size_t)desc.vertex_count * 2u * sizeof(float));
+            uvs = eng_mesh_alloc_uvs(mesh, (size_t)desc.vertex_count);
             ch->uvs = uvs;
         }
         for (int32_t v = 0; uvs != NULL && v < desc.vertex_count; v++) {
@@ -1297,7 +1297,7 @@ static void real_shadow_make(blk_t *b, real_shadow_t *tss)
         }
     }
     int32_t *slot = NULL;
-    if (ENG_VEC_PUSH(tt->real_shadows, slot)) {
+    if (ENG_RUNTIME_PUSH(b->engine, tt->real_shadows, slot)) {
         *slot = b->node;
     }
 }

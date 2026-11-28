@@ -30,14 +30,14 @@ typedef struct database_manager {
     ENG_VEC(char *) arrays;
 } database_manager_t;
 
-static void database_clear(database_manager_t *manager)
+static void database_clear(nmo_engine_t *engine, database_manager_t *manager)
 {
-    free(manager->file);
+    eng_storage_free(engine->region_storage, manager->file);
     manager->file = NULL;
     for (size_t i = 0; i < manager->arrays.count; i++) {
-        free(manager->arrays.data[i]);
+        eng_storage_free(engine->region_storage, manager->arrays.data[i]);
     }
-    free(manager->arrays.data);
+    eng_storage_free(engine->region_storage, manager->arrays.data);
     manager->arrays.data = NULL;
     manager->arrays.count = manager->arrays.capacity = 0;
 }
@@ -45,7 +45,7 @@ static void database_clear(database_manager_t *manager)
 static void database_destroy(nmo_engine_t *engine, void *state)
 {
     (void)engine;
-    database_clear(state);
+    database_clear(engine, state);
 }
 
 static const eng_manager_interface_t database_interface = {.guid = TT_DATABASE_MANAGER_GUID};
@@ -87,7 +87,7 @@ static size_t string_size(const unsigned char *data, size_t size, size_t offset)
 }
 
 /* DatabaseManager::Register: an array to save, once; 21 when it is already there */
-static int database_register(database_manager_t *manager, const char *array_name)
+static int database_register(nmo_engine_t *engine, database_manager_t *manager, const char *array_name)
 {
     for (size_t i = 0; i < manager->arrays.count; i++) {
         if (strcmp(manager->arrays.data[i], array_name) == 0) {
@@ -96,12 +96,12 @@ static int database_register(database_manager_t *manager, const char *array_name
     }
     char **slot = NULL;
     size_t size = strlen(array_name) + 1u;
-    char *copy = (char *)malloc(size);
+    char *copy = eng_storage_calloc(engine->region_storage, 1, size);
     if (copy != NULL) {
         memcpy(copy, array_name, size);
     }
-    if (copy == NULL || !ENG_VEC_PUSH(manager->arrays, slot)) {
-        free(copy);
+    if (copy == NULL || !ENG_RUNTIME_PUSH(engine, manager->arrays, slot)) {
+        eng_storage_free(engine->region_storage, copy);
         return 0;
     }
     *slot = copy;
@@ -176,7 +176,7 @@ static int database_load(nmo_engine_t *engine, database_manager_t *manager,
         }
     }
     if (auto_register) {
-        database_register(manager, array_name);
+        database_register(engine, manager, array_name);
     }
     const unsigned char *table = data + pos + name_size + sizeof(int32_t);
     size_t table_size = (size_t)array_size;
@@ -262,12 +262,12 @@ static int bb_set_database_properties(blk_t *b)
     }
     if (file[0] != '\0') {
         size_t length = strlen(file) + 1;
-        char *copy = malloc(length);
+        char *copy = eng_storage_calloc(b->engine->region_storage, 1, length);
         if (copy == NULL) {
             return NMO_ENGINE_BR_GENERICERROR;
         }
         memcpy(copy, file, length);
-        free(manager->file);
+        eng_storage_free(b->engine->region_storage, manager->file);
         manager->file = copy;
         manager->crypted = crypted != 0;
     }
@@ -443,7 +443,7 @@ static int bb_register_array(blk_t *b)
         IN_OFF(b, 0);
         nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
         const char *name = array != 0 ? nmo_engine_object_name(b->engine, array) : NULL;
-        int result = name != NULL ? database_register(manager, name) : 0;
+        int result = name != NULL ? database_register(b->engine, manager, name) : 0;
         if (result != 1) {
             const char *error = name == NULL ? "TT_RegisterArray: No array specified" :
                                 result == 21 ? "TT_RegisterArray: Array is already registered" :
@@ -453,7 +453,7 @@ static int bb_register_array(blk_t *b)
         OUT_ON(b, result == 1 ? 0 : 1);
     } else if (IN_ACTIVE(b, 1)) {
         IN_OFF(b, 1);
-        database_clear(manager);
+        database_clear(b->engine, manager);
         OUT_ON(b, 0);
     }
     return NMO_ENGINE_BR_OK;

@@ -26,45 +26,40 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *grid_text(const char *text)
+static bool append_grid_type(nmo_engine_t *engine, const char *name, nmo_guid_t type)
 {
-    size_t length = strlen(text);
-    char *copy = (char *)malloc(length + 1u);
-    if (copy != NULL) {
-        memcpy(copy, text, length + 1u);
-    }
-    return copy;
+    size_t count = engine->grids.type_names.count;
+    if (!ENG_RUNTIME_RESERVE(engine, engine->grids.type_names, count + 1u) ||
+        !ENG_RUNTIME_RESERVE(engine, engine->grids.type_params, count + 1u)) return false;
+    char *copy = eng_storage_strdup(engine->region_storage, name);
+    if (copy == NULL) return false;
+    engine->grids.type_names.data[engine->grids.type_names.count++] = copy;
+    engine->grids.type_params.data[engine->grids.type_params.count++] = type;
+    return true;
 }
 
-void eng_grids_init(nmo_engine_t *engine)
+bool eng_grids_init(nmo_engine_t *engine)
 {
-    /* InitData, then OnCKInit's SetTypeName(1, DEFAULT_LAYER_NAME) */
-    char **name = NULL;
-    nmo_guid_t *param = NULL;
-    if (ENG_VEC_PUSH(engine->grids.type_names, name) && ENG_VEC_PUSH(engine->grids.type_params, param)) {
-        *name = grid_text("invalid layer type");
-    }
-    if (ENG_VEC_PUSH(engine->grids.type_names, name) && ENG_VEC_PUSH(engine->grids.type_params, param)) {
-        *name = grid_text(ENG_DEFAULT_LAYER_NAME);
-        *param = CKPGUID_INT;
-    }
+    /* InitData, then OnCKInit's SetTypeName(1, DEFAULT_LAYER_NAME). */
+    return append_grid_type(engine, "invalid layer type", (nmo_guid_t){0}) &&
+           append_grid_type(engine, ENG_DEFAULT_LAYER_NAME, CKPGUID_INT);
 }
 
 void eng_free_grids(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->grids.type_names.count; i++) {
-        free(engine->grids.type_names.data[i]);
+        eng_storage_free(engine->region_storage, engine->grids.type_names.data[i]);
     }
-    free(engine->grids.type_names.data);
-    free(engine->grids.type_params.data);
+    eng_storage_free(engine->region_storage, engine->grids.type_names.data);
+    eng_storage_free(engine->region_storage, engine->grids.type_params.data);
     for (size_t i = 0; i < engine->grids.grids.count; i++) {
-        free(engine->grids.grids.data[i].layers.data);
+        eng_storage_free(engine->region_storage, engine->grids.grids.data[i].layers.data);
     }
-    free(engine->grids.grids.data);
+    eng_storage_free(engine->region_storage, engine->grids.grids.data);
     for (size_t i = 0; i < engine->grids.layers.count; i++) {
-        nmo_free(nmo_engine_get_allocator(engine), engine->grids.layers.data[i].squares);
+        nmo_free(engine->runtime_allocator, engine->grids.layers.data[i].squares);
     }
-    free(engine->grids.layers.data);
+    eng_storage_free(engine->region_storage, engine->grids.layers.data);
     memset(&engine->grids, 0, sizeof(engine->grids));
 }
 
@@ -100,18 +95,7 @@ int32_t eng_grid_register_type(nmo_engine_t *engine, const char *name)
     if (type != 0) {
         return type;
     }
-    char *copy = grid_text(name);
-    char **slot = NULL;
-    nmo_guid_t *param = NULL;
-    if (copy == NULL || !eng_vec_reserve((void **)&engine->grids.type_params.data, &engine->grids.type_params.capacity,
-                                         engine->grids.type_params.count + 1u, sizeof(nmo_guid_t)) ||
-        !ENG_VEC_PUSH(engine->grids.type_names, slot)) {
-        free(copy);
-        return 0;
-    }
-    *slot = copy;
-    ENG_VEC_PUSH(engine->grids.type_params, param);
-    *param = CKPGUID_INT;
+    if (!append_grid_type(engine, name, CKPGUID_INT)) return 0;
     return (int32_t)engine->grids.type_names.count - 1;
 }
 
@@ -161,7 +145,7 @@ static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
     const nmo_layer_state_t *state =
         object != NULL ? (const nmo_layer_state_t *)nmo_object_get_state(object) : NULL;
     eng_layer_t *layer = NULL;
-    if (state == NULL || !ENG_VEC_PUSH(engine->grids.layers, layer)) {
+    if (state == NULL || !ENG_RUNTIME_PUSH(engine, engine->grids.layers, layer)) {
         return;
     }
     memset(layer, 0, sizeof(*layer));
@@ -179,7 +163,7 @@ static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
     layer->grid = eng_object_ref(engine, id, &state->grid);
     int32_t count = state->square_data != NULL ? (int32_t)(state->square_data_size / 4u) : 0;
     if (count > 0) {
-        layer->squares = nmo_alloc(nmo_engine_get_allocator(engine),
+        layer->squares = nmo_alloc(engine->runtime_allocator,
                                    (size_t)count * sizeof(*layer->squares), _Alignof(int32_t));
         if (layer->squares != NULL) {
             memcpy(layer->squares, state->square_data, (size_t)count * sizeof(int32_t));
@@ -194,7 +178,7 @@ static void add_grid(nmo_engine_t *engine, nmo_object_id_t id)
     const nmo_grid_state_t *state =
         object != NULL ? (const nmo_grid_state_t *)nmo_object_get_state(object) : NULL;
     eng_grid_t *grid = NULL;
-    if (state == NULL || !ENG_VEC_PUSH(engine->grids.grids, grid)) {
+    if (state == NULL || !ENG_RUNTIME_PUSH(engine, engine->grids.grids, grid)) {
         return;
     }
     memset(grid, 0, sizeof(*grid));
@@ -206,7 +190,7 @@ static void add_grid(nmo_engine_t *engine, nmo_object_id_t id)
         const nmo_grid_layer_t *entry = (const nmo_grid_layer_t *)nmo_array_get(&state->layers, i);
         nmo_object_id_t layer = entry != NULL ? eng_object_ref(engine, id, &entry->ref) : 0;
         nmo_object_id_t *slot = NULL;
-        if (layer != 0 && ENG_VEC_PUSH(grid->layers, slot)) {
+        if (layer != 0 && ENG_RUNTIME_PUSH(engine, grid->layers, slot)) {
             *slot = layer;
         }
     }
@@ -261,7 +245,7 @@ static void grids_sync(nmo_engine_t *engine)
         eng_layer_t *layer = &engine->grids.layers.data[i];
         const eng_grid_t *grid = layer->grid != 0 ? grid_of(engine, layer->grid) : NULL;
         if (grid != NULL) {
-            fit_layer(nmo_engine_get_allocator(engine), layer, grid);
+            fit_layer(engine->runtime_allocator, layer, grid);
         }
     }
 }
@@ -295,7 +279,7 @@ eng_grid_snapshot_t *eng_grid_capture(nmo_engine_t *engine, nmo_object_id_t id)
 {
     const eng_grid_t *grid = eng_grid(engine, id);
     if (grid == NULL) return NULL;
-    nmo_arena_t *arena = nmo_arena_create(nmo_engine_get_allocator(engine), 1024u);
+    nmo_arena_t *arena = nmo_arena_create(engine->runtime_allocator, 1024u);
     if (arena == NULL) return NULL;
     eng_grid_snapshot_t *snapshot = nmo_arena_alloc(arena, sizeof(*snapshot), _Alignof(eng_grid_snapshot_t));
     if (snapshot == NULL) goto fail;
@@ -356,7 +340,7 @@ void eng_grid_restore(nmo_engine_t *engine, nmo_object_id_t id, const eng_grid_s
 {
     eng_grid_t *grid = eng_grid(engine, id);
     if (grid == NULL || snapshot == NULL) return;
-    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    nmo_allocator_t *allocator = engine->runtime_allocator;
     int32_t **replacements = NULL;
     /* Allocate all resized layers before changing any live values. */
     for (size_t i = 0; i < snapshot->count; i++) {
@@ -364,14 +348,14 @@ void eng_grid_restore(nmo_engine_t *engine, nmo_object_id_t id, const eng_grid_s
         eng_layer_t *layer = layer_to_restore(engine, id, saved->id);
         if (layer == NULL || layer->count == saved->count || saved->count == 0) continue;
         if (replacements == NULL) {
-            replacements = nmo_alloc_zeroed_array(allocator, snapshot->count, sizeof(*replacements),
+            replacements = nmo_alloc_zeroed_array(engine->host_allocator, snapshot->count, sizeof(*replacements),
                                                    _Alignof(int32_t *));
             if (replacements == NULL) return;
         }
         replacements[i] = nmo_alloc(allocator, (size_t)saved->count * sizeof(int32_t), _Alignof(int32_t));
         if (replacements[i] == NULL) {
             for (size_t j = 0; j < i; j++) nmo_free(allocator, replacements[j]);
-            nmo_free(allocator, replacements);
+            nmo_free(engine->host_allocator, replacements);
             return;
         }
     }
@@ -383,7 +367,7 @@ void eng_grid_restore(nmo_engine_t *engine, nmo_object_id_t id, const eng_grid_s
             install_layer_squares(allocator, layer, saved, replacement);
         }
     }
-    nmo_free(allocator, replacements);
+    nmo_free(engine->host_allocator, replacements);
     grid->width = snapshot->width;
     grid->length = snapshot->length;
     grid->priority = snapshot->priority;
@@ -404,7 +388,7 @@ bool eng_grid_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     if (source_layer == NULL) return true;
     eng_layer_t *copy_layer = layer_of(engine, copy);
     if (copy_layer == NULL) return false;
-    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    nmo_allocator_t *allocator = engine->runtime_allocator;
     int32_t *replacement = NULL;
     if (copy_layer->count != source_layer->count && source_layer->count > 0) {
         replacement = nmo_alloc(allocator, (size_t)source_layer->count * sizeof(int32_t), _Alignof(int32_t));

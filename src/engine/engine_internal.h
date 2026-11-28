@@ -16,6 +16,7 @@
 #include "engine_attributes.h"
 #include "engine_base.h"
 #include "engine_character.h"
+#include "engine_checkpoint_provider.h"
 #include "engine_curve.h"
 #include "engine_floor.h"
 #include "engine_grid.h"
@@ -34,15 +35,28 @@
 #include "engine_synchro.h"
 #include "engine_transform.h"
 
+#include "core/nmo_memory_region.h"
+#include "../core/allocator_util.h"
+
 struct nmo_engine {
-    nmo_workspace_t *workspace;
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_memory_region_t *runtime_region;
+    const eng_checkpoint_provider_t *checkpoint_ops;
+    bool (*checkpoint_ready)(const nmo_engine_t *, const void *);
+    void *checkpoint_provider;
+#endif
+    nmo_context_t *context;
     uintptr_t owner_thread; /* immutable during the engine's lifetime */
     ENG_VEC(eng_module_t) modules; /* the first is the document the engine was made for */
     /* What blocks give the states of a document without a session of its own (the document the
        engine was made for): made when first needed, gone with the engine */
     nmo_arena_t *arena;
     nmo_type_registry_t *types;
-    nmo_allocator_t *deletion_allocator;
+    /* Runtime data formerly on the C heap uses region_storage when present.
+     * Allocations historically delegated to the context use runtime_allocator. */
+    nmo_allocator_t *region_storage;
+    nmo_allocator_t *runtime_allocator;
+    nmo_allocator_t *host_allocator;
     nmo_type_retirement_listener_t type_retirement;
     nmo_operation_registry_t *operations_registry;
     ENG_VEC(eng_op_lookup_t) op_lookups;
@@ -141,7 +155,50 @@ struct nmo_engine {
     bool manager_changing;
 };
 
+/* Growing engine-owned arrays carry their ownership at the call site. Temporary
+ * vectors use ENG_VEC_PUSH and the C heap even in a checkpointable world. */
+#define ENG_RUNTIME_RESERVE(engine, v, needed) \
+    eng_storage_reserve((engine)->region_storage, (void **)&(v).data, &(v).capacity, \
+                        (needed), sizeof(*(v).data))
+#define ENG_RUNTIME_PUSH(engine, v, slot) ENG_STORAGE_PUSH((engine)->region_storage, v, slot)
+#define ENG_STORAGE_PUSH(storage, v, slot) \
+    (eng_storage_reserve(storage, (void **)&(v).data, &(v).capacity, (v).count + 1u, sizeof(*(v).data)) \
+        ? ((slot) = &(v).data[(v).count++], memset((slot), 0, sizeof(*(slot))), true) : false)
+
+bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
+                         size_t needed, size_t item_size);
+static inline void eng_storage_free(nmo_allocator_t *storage, void *data)
+{
+    if (storage) nmo_free(storage, data);
+    else free(data);
+}
+
+static inline void *eng_storage_calloc(nmo_allocator_t *storage, size_t count, size_t size)
+{
+    return storage ? nmo_alloc_zeroed_array(storage, count, size, 0) : calloc(count, size);
+}
+
+static inline char *eng_storage_text(nmo_allocator_t *storage, const char *text, size_t length)
+{
+    if (length == SIZE_MAX) return NULL;
+    if (!storage) return eng_text_copy(text, length);
+    char *copy = nmo_alloc(storage, length + 1u, 1);
+    if (copy) {
+        memcpy(copy, text, length);
+        copy[length] = '\0';
+    }
+    return copy;
+}
+
+static inline char *eng_storage_strdup(nmo_allocator_t *storage, const char *text)
+{
+    return text ? eng_storage_text(storage, text, strlen(text)) : NULL;
+}
+
 bool eng_engine_on_owner_thread(const nmo_engine_t *engine);
+#ifdef NMO_HAS_CHECKPOINTS
+bool eng_at_checkpoint_boundary(const nmo_engine_t *engine);
+#endif
 void eng_engine_finish_shutdown(nmo_engine_t *engine);
 
 static inline void eng_enter_callback_scope(nmo_engine_t *engine)

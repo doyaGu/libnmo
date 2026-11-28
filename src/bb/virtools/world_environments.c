@@ -145,8 +145,7 @@ static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t sta
                        const eng_render_args_t *args);
 static void sky_destroy(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
-    free(((sky_render_t *)state)->cubes.data);
+    eng_storage_free(engine->region_storage, ((sky_render_t *)state)->cubes.data);
 }
 
 static const eng_manager_desc_t sky_manager = {
@@ -185,18 +184,18 @@ static eng_mesh_t *sky_make_mesh(nmo_engine_t *engine, bool cubemap)
     static const float uvs[4][2] = {{1, 1}, {1, 0}, {0, 0}, {0, 1}};
     nmo_object_id_t id = eng_create_object(engine, NMO_CID_MESH, cubemap ? "SkyAroundCubeMap" : "SkyAround Cube");
     eng_mesh_t *mesh = NULL;
-    if (id == 0 || !ENG_VEC_PUSH(engine->render.meshes, mesh)) {
+    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->render.meshes, mesh)) {
         return NULL;
     }
     mesh->id = id;
     mesh->vertex_count = cubemap ? 8 : 24;
     mesh->face_count = 12;
     mesh->material_count = cubemap ? 1 : 6;
-    mesh->vertices = (nmo_vertex_t *)calloc((size_t)mesh->vertex_count, sizeof(nmo_vertex_t));
-    mesh->colors = (uint32_t *)calloc((size_t)mesh->vertex_count, sizeof(uint32_t));
-    mesh->indices = (uint16_t *)calloc(36u, sizeof(uint16_t));
-    mesh->faces = (nmo_face_t *)calloc(12u, sizeof(nmo_face_t));
-    mesh->materials = (nmo_object_id_t *)calloc((size_t)mesh->material_count, sizeof(nmo_object_id_t));
+    mesh->vertices = eng_storage_calloc(engine->region_storage, (size_t)mesh->vertex_count, sizeof(nmo_vertex_t));
+    mesh->colors = eng_storage_calloc(engine->region_storage, (size_t)mesh->vertex_count, sizeof(uint32_t));
+    mesh->indices = eng_storage_calloc(engine->region_storage, 36u, sizeof(uint16_t));
+    mesh->faces = eng_storage_calloc(engine->region_storage, 12u, sizeof(nmo_face_t));
+    mesh->materials = eng_storage_calloc(engine->region_storage, (size_t)mesh->material_count, sizeof(nmo_object_id_t));
     mesh->prelit = true; /* SetLitMode(VX_PRELITMESH) */
     if (mesh->vertices == NULL || mesh->colors == NULL || mesh->indices == NULL || mesh->faces == NULL ||
         mesh->materials == NULL) {
@@ -229,7 +228,7 @@ static int sky_callback(blk_t *b, uint32_t message, sky_kind_t kind)
         sky_render_t *state = (sky_render_t *)eng_manager_state(engine, &sky_manager);
         sky_cube_t *cube = sky_cube(engine, b->node);
         if (cube == NULL) {
-            if (state == NULL || !ENG_VEC_PUSH(state->cubes, cube)) {
+            if (state == NULL || !ENG_RUNTIME_PUSH(engine, state->cubes, cube)) {
                 return NMO_ENGINE_BR_GENERICERROR;
             }
         }
@@ -293,7 +292,7 @@ static void sky_colors(blk_t *b, sky_cube_t *cube, int input)
     uint32_t argb = rgbaf_to_color(color), specular = rgbaf_to_color(additional);
     eng_mesh_t *mesh = eng_render_mesh(b->engine, cube->mesh);
     if (mesh != NULL && mesh->speculars == NULL && mesh->vertex_count > 0) {
-        mesh->speculars = (uint32_t *)calloc((size_t)mesh->vertex_count, sizeof(uint32_t));
+        mesh->speculars = eng_storage_calloc(b->engine->region_storage, (size_t)mesh->vertex_count, sizeof(uint32_t));
     }
     bool changed = false;
     for (int32_t v = 0; mesh != NULL && mesh->colors != NULL && v < mesh->vertex_count; v++) {

@@ -132,8 +132,19 @@ typedef struct eng_wave {
     size_t size;
 } eng_wave_t;
 
+/* Images pin a cache version. A miss in a pinned version creates a private
+ * layer, so successful and failed loads both follow the frame that saw them. */
+typedef struct eng_wave_cache {
+    ENG_VEC(eng_wave_t) entries;
+    struct eng_wave_cache *parent;
+    size_t references;
+} eng_wave_cache_t;
+
+bool eng_wave_cache_retain(eng_wave_cache_t *cache);
+void eng_wave_cache_release(eng_wave_cache_t *cache);
+
 typedef struct eng_media {
-    ENG_VEC(eng_wave_t) waves;
+    eng_wave_cache_t *waves;
     ENG_VEC(eng_sound_t) sounds;
     ENG_VEC(eng_sound_instance_t) instances;
     bool instances_paused;
@@ -173,7 +184,7 @@ void eng_sound_play(nmo_engine_block_t *b, eng_sound_t *sound, bool loop, float 
 uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
                                   float min_delay, const eng_sound_placement_t *placement);
 /* Sound Load: the sound plays `name` from now on. */
-void eng_sound_set_file(eng_sound_t *sound, const char *name);
+void eng_sound_set_file(nmo_engine_t *engine, eng_sound_t *sound, const char *name);
 /* CKWaveSound::Stop: now, or once the fade out is over. */
 void eng_sound_stop(eng_sound_t *sound, float fade_out);
 /*

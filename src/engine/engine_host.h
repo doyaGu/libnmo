@@ -46,6 +46,7 @@ typedef struct eng_host {
 
 /* core/host.c */
 void eng_free_host(nmo_engine_t *engine);
+const char *eng_resolve_file(nmo_engine_t *engine, const char *name);
 /* The whole file a name resolves to; NULL when it is not there. */
 unsigned char *eng_read_file(nmo_engine_t *engine, const char *name, size_t *out_size);
 /* The file a name resolves to through the path manager's paths of `category` (0 bitmaps) */

@@ -28,7 +28,7 @@ bool eng_curvepoint_set_properties(nmo_engine_t *engine, nmo_object_id_t point, 
     if (index >= 0) entry = &engine->curves.point_overrides.data[index];
     else {
         index = (int32_t)engine->curves.point_overrides.count;
-        if (!ENG_VEC_PUSH(engine->curves.point_overrides,entry)) return false;
+        if (!ENG_RUNTIME_PUSH(engine, engine->curves.point_overrides,entry)) return false;
         if (!eng_map_put(&engine->curves.point_map,point,index)) {
             engine->curves.point_overrides.count--;
             return false;

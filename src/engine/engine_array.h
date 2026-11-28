@@ -33,6 +33,7 @@ typedef struct eng_column {
 
 /* A runtime copy of a CKDataArray; cells row by row. */
 typedef struct eng_array {
+    nmo_allocator_t *storage; /* columns, cells and owned values, including detached copies */
     nmo_object_id_t id;
     uint32_t column_count;
     eng_column_t *columns;

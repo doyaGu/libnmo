@@ -130,5 +130,5 @@ nmo_status_t eng_register_animation_sync(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x2c1835eb,0x68083d54),
         "Animation Synchronizer",sync_execute,sync_callback,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

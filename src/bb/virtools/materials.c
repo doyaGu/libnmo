@@ -690,7 +690,7 @@ static int bb_add_channel(blk_t *b)
         nmo_engine_mesh_t desc;
         channel = nmo_engine_mesh(b->engine, copy->mesh, &desc) ? eng_mesh_add_channel(copy, material) : -1;
         float *uvs = channel >= 0 && desc.vertex_count > 0
-                         ? (float *)malloc((size_t)desc.vertex_count * 2u * sizeof(float))
+                         ? eng_mesh_alloc_uvs(copy, (size_t)desc.vertex_count)
                          : NULL;
         for (int32_t v = 0; uvs != NULL && v < desc.vertex_count; v++) {
             uvs[v * 2] = copy->vertices[v].uv.x;
@@ -1401,7 +1401,7 @@ static void screen_mapping_render(nmo_engine_t *engine, nmo_object_id_t entity, 
     for (int32_t i = 0; i < mesh.face_count * 3; i++) {
         uint16_t at = mesh.indices[i];
         nmo_engine_vertex_t *vertex = NULL;
-        if (at >= mesh.vertex_count || !ENG_VEC_PUSH(engine->render.vertices, vertex)) {
+        if (at >= mesh.vertex_count || !ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
             continue;
         }
         const eng_vector_t *p = &screen[at];

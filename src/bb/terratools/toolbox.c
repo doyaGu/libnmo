@@ -113,13 +113,13 @@ static int bb_replace_path(blk_t *b)
             continue;
         }
         size_t new_length = strlen(new_path);
-        char *renamed = (char *)malloc(directory_length + new_length + 1u);
+        char *renamed = eng_storage_calloc(engine->region_storage, 1, directory_length + new_length + 1u);
         if (renamed == NULL) {
             return NMO_ENGINE_BR_GENERICERROR;
         }
         memcpy(renamed, directory, directory_length);
         memcpy(renamed + directory_length, new_path, new_length + 1u);
-        free(engine->host.paths[category].data[i]);
+        eng_storage_free(engine->region_storage, engine->host.paths[category].data[i]);
         engine->host.paths[category].data[i] = renamed;
         OUT_ON(b, 0);
         return NMO_ENGINE_BR_OK;
@@ -2817,7 +2817,7 @@ static int32_t add_uv_channel(nmo_engine_t *engine, eng_mesh_copy_t *copy, nmo_o
     if (channel < 0 || own == NULL || count <= 0) {
         return channel;
     }
-    float *uvs = (float *)malloc((size_t)count * 2u * sizeof(float));
+    float *uvs = eng_mesh_alloc_uvs(copy, (size_t)count);
     for (int32_t v = 0; uvs != NULL && v < count; v++) {
         const float *uv = (const float *)((const uint8_t *)own + (size_t)v * stride);
         uvs[2 * v] = uv[0];
@@ -4220,26 +4220,25 @@ typedef struct toolbox_render {
     ENG_VEC(int32_t) stencil_frame;
 } toolbox_render_t;
 
-static void stencil_casters_free(stencil_block_t *block)
+static void stencil_casters_free(nmo_engine_t *engine, stencil_block_t *block)
 {
     for (int32_t i = 0; i < block->caster_count; i++) {
-        free(block->casters[i].edges);
-        free(block->casters[i].pairs);
+        eng_storage_free(engine->region_storage, block->casters[i].edges);
+        eng_storage_free(engine->region_storage, block->casters[i].pairs);
     }
-    free(block->casters);
+    eng_storage_free(engine->region_storage, block->casters);
     block->casters = NULL;
     block->caster_count = 0;
 }
 
 static void toolbox_render_destroy(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
     toolbox_render_t *tr = (toolbox_render_t *)state;
     for (size_t i = 0; i < tr->stencil_blocks.count; i++) {
-        stencil_casters_free(&tr->stencil_blocks.data[i]);
+        stencil_casters_free(engine, &tr->stencil_blocks.data[i]);
     }
-    free(tr->stencil_blocks.data);
-    free(tr->stencil_frame.data);
+    eng_storage_free(engine->region_storage, tr->stencil_blocks.data);
+    eng_storage_free(engine->region_storage, tr->stencil_frame.data);
 }
 
 static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block);
@@ -4279,7 +4278,7 @@ static stencil_block_t *stencil_block(nmo_engine_t *engine, int32_t node, bool m
         }
     }
     stencil_block_t *block = NULL;
-    if (tr == NULL || !make || !ENG_VEC_PUSH(tr->stencil_blocks, block)) {
+    if (tr == NULL || !make || !ENG_RUNTIME_PUSH(engine, tr->stencil_blocks, block)) {
         return NULL;
     }
     memset(block, 0, sizeof(*block));
@@ -4384,13 +4383,13 @@ static nmo_object_id_t entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t enti
 static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type)
 {
     nmo_engine_t *engine = b->engine;
-    stencil_casters_free(block);
+    stencil_casters_free(engine, block);
     int32_t holders = 0;
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
         holders += engine->attributes.values.data[i].type == type ? 1 : 0;
     }
     nmo_engine_block_set_local_value(b, 4, &holders, sizeof(holders));
-    block->casters = holders > 0 ? (stencil_caster_t *)calloc((size_t)holders, sizeof(*block->casters)) : NULL;
+    block->casters = holders > 0 ? eng_storage_calloc(engine->region_storage, (size_t)holders, sizeof(*block->casters)) : NULL;
     for (size_t i = 0; block->casters != NULL && i < engine->attributes.values.count; i++) {
         const eng_attribute_t *attribute = &engine->attributes.values.data[i];
         if (attribute->type != type || !nmo_engine_object_is_visible(engine, attribute->object)) {
@@ -4417,7 +4416,7 @@ static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type)
         }
         block->caster_count++;
         int32_t face_count = (int32_t)state->face_count;
-        caster->edges = (stencil_edge_t *)calloc((size_t)(face_count > 0 ? 3 * face_count : 1), sizeof(*caster->edges));
+        caster->edges = eng_storage_calloc(engine->region_storage, (size_t)(face_count > 0 ? 3 * face_count : 1), sizeof(*caster->edges));
         for (int32_t face = 0; caster->edges != NULL && state->face_vertex_indices != NULL && face < face_count; face++) {
             const uint16_t *k = &state->face_vertex_indices[3 * face];
             if (k[0] >= state->vertex_count || k[1] >= state->vertex_count || k[2] >= state->vertex_count) {
@@ -4427,7 +4426,7 @@ static bool stencil_casters_make(blk_t *b, stencil_block_t *block, int32_t type)
             stencil_edge_of_face(caster, state, vertices, face, k[1], k[2]);
             stencil_edge_of_face(caster, state, vertices, face, k[2], k[0]);
         }
-        caster->pairs = (int32_t (*)[2])calloc((size_t)(caster->edge_count > 0 ? caster->edge_count : 1),
+        caster->pairs = (int32_t (*)[2])eng_storage_calloc(engine->region_storage, (size_t)(caster->edge_count > 0 ? caster->edge_count : 1),
                                                sizeof(*caster->pairs));
         caster->slots = caster->edge_count > 16383 ? 16383 : caster->edge_count;
         nmo_mesh_state_t *shadow = NULL;
@@ -4625,7 +4624,7 @@ static int bb_scene_stencil_shadow(blk_t *b)
     nmo_engine_block_set_local_value(b, 3, &engine->entities.data[light].world, sizeof(eng_matrix_t));
     toolbox_render_t *tr = (toolbox_render_t *)eng_manager_state(engine, &toolbox_render);
     int32_t *queued = NULL;
-    if (tr != NULL && ENG_VEC_PUSH(tr->stencil_frame, queued)) {
+    if (tr != NULL && ENG_RUNTIME_PUSH(engine, tr->stencil_frame, queued)) {
         *queued = b->node;
     }
     bool on = false;
@@ -5145,9 +5144,7 @@ static int bb_exist_file(blk_t *b)
     if (engine->host.files.exists != NULL) {
         exists = engine->host.files.exists(engine->host.files.user_data, name);
     } else {
-        const char *path = engine->host.resolve_file != NULL
-                               ? engine->host.resolve_file(engine->host.resolve_file_user_data, name)
-                               : NULL;
+        const char *path = eng_resolve_file(engine, name);
         FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
         exists = file != NULL;
         if (file != NULL) {

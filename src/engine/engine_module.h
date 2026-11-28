@@ -44,6 +44,7 @@ typedef struct eng_module {
        repository size it was made with (the engine never removes repository objects) */
     nmo_object_id_t *loaded;
     int32_t loaded_count;
+    size_t loaded_capacity;
     size_t loaded_repo_count;
     nmo_object_id_t loaded_first, loaded_last;
 } eng_module_t;
@@ -64,6 +65,8 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
                              nmo_session_t *session, nmo_document_t *document,
                              int32_t *out_module);
 void eng_free_modules(nmo_engine_t *engine);
+/* A range of runtime IDs can borrow another module's repository and session. */
+int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module);
 /* Give a borrowed module an engine-owned repository before copying into it. */
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
 /* Object Load uses the loaded Level or the Add To Scene input to place objects. */
@@ -127,14 +130,14 @@ nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range);
 typedef struct nmo_parameter_state nmo_parameter_state_t;
 /*
  * The bytes a CKParameter of document `module` holds in memory, from its
- * saved state, into a new heap block; zeroes of `fallback_size` when the
+ * saved state, allocated from storage (NULL uses the C heap); zeroes of `fallback_size` when the
  * state holds no flat value. Object IDs and message and attribute types come
  * out as the engine's.
  */
-bool eng_parameter_state_bytes(const eng_module_t *module, const nmo_parameter_state_t *state,
+bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
                                size_t fallback_size, uint8_t **out_data, uint32_t *out_size);
 
-bool eng_collection_state_bytes(const eng_module_t *module, const nmo_parameter_state_t *state,
+bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
                                   bool saved_ids, uint8_t **out_data, uint32_t *out_size);
 
 #endif /* NMO_ENGINE_MODULE_H */

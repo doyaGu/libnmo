@@ -17,13 +17,13 @@
 void eng_free_midi(nmo_engine_t *engine)
 {
     eng_midi_t *midi = &engine->midi;
-    free(midi->incoming.data);
-    free(midi->current.data);
+    eng_storage_free(engine->region_storage, midi->incoming.data);
+    eng_storage_free(engine->region_storage, midi->current.data);
     for (size_t i = 0; i < midi->sounds.count; i++) {
-        free(midi->sounds.data[i].file);
+        eng_storage_free(engine->region_storage, midi->sounds.data[i].file);
     }
-    free(midi->sounds.data);
-    free(midi->voices.data);
+    eng_storage_free(engine->region_storage, midi->sounds.data);
+    eng_storage_free(engine->region_storage, midi->voices.data);
 }
 
 /* ---- The input port ---- */
@@ -99,7 +99,7 @@ nmo_status_t nmo_engine_midi_input(nmo_engine_t *engine, uint32_t message, uint3
         return NMO_ERR_INVALID_STATE;
     }
     eng_midi_message_t *slot = NULL;
-    if (!ENG_VEC_PUSH(midi->incoming, slot)) {
+    if (!ENG_RUNTIME_PUSH(engine, midi->incoming, slot)) {
         return NMO_ERR_NOMEM;
     }
     *slot = (eng_midi_message_t){(uint8_t)(message & 0x0Fu), (uint8_t)((message & 0xF0u) >> 4),
@@ -208,12 +208,14 @@ eng_midi_sound_t *eng_midi_sound(nmo_engine_t *engine, nmo_object_id_t id)
                        : state->has_midi_file_name && state->midi_file_name != NULL ? state->midi_file_name
                                                                                     : state->base.file_name;
     eng_midi_sound_t *sound = NULL;
-    if (!ENG_VEC_PUSH(midi->sounds, sound)) {
+    char *file = name ? eng_storage_strdup(engine->region_storage, name) : NULL;
+    if ((name && !file) || !ENG_RUNTIME_PUSH(engine, midi->sounds, sound)) {
+        eng_storage_free(engine->region_storage, file);
         return NULL;
     }
     memset(sound, 0, sizeof(*sound));
     sound->id = id;
-    sound->file = name != NULL ? eng_text_printf("%s", name) : NULL;
+    sound->file = file;
     sound->state = midi_file_opens(engine, name) ? ENG_MIDI_OPENED : ENG_MIDI_NOFILE;
     return sound;
 }
@@ -269,7 +271,7 @@ const nmo_engine_midi_voice_t *nmo_engine_midi_voices(nmo_engine_t *engine, size
         const eng_midi_sound_t *sound = &midi->sounds.data[i];
         nmo_engine_midi_voice_t *voice = NULL;
         if ((sound->state != ENG_MIDI_PLAYING && sound->state != ENG_MIDI_PAUSED) ||
-            !ENG_VEC_PUSH(midi->voices, voice)) {
+            !ENG_RUNTIME_PUSH(engine, midi->voices, voice)) {
             continue;
         }
         *voice = (nmo_engine_midi_voice_t){sound->id, sound->file, sound->starts, sound->position,

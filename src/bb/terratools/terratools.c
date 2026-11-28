@@ -12,10 +12,10 @@ static void tt_manager_destroy(nmo_engine_t *engine, void *state)
     eng_tt_t *tt = (eng_tt_t *)state;
     eng_free_tt_interface(engine);
     eng_free_emitters(engine);
-    free(tt->skies.data);
-    free(tt->shadows.data);
-    free(tt->real_shadows.data);
-    free(tt->video_textures.slots);
+    eng_storage_free(engine->region_storage, tt->skies.data);
+    eng_storage_free(engine->region_storage, tt->shadows.data);
+    eng_storage_free(engine->region_storage, tt->real_shadows.data);
+    eng_map_release(&tt->video_textures);
 }
 
 /* The Terratools interface and debug managers, and what TT Sky, TT Simple Shadow,
@@ -39,6 +39,7 @@ nmo_status_t eng_tt_add(nmo_engine_t *engine)
     eng_tt_t *tt = NULL;
     nmo_status_t status = eng_add_manager(engine, &tt_manager, (void **)&tt);
     if (status == NMO_OK) {
+        tt->video_textures.allocator = engine->region_storage;
         tt->task_switch = true; /* InterfaceManager's constructor */
         /* the DLL's initial motor settings */
         tt->motor_volume = 1.0f;

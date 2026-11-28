@@ -15,9 +15,12 @@ static eng_animation_binding_t *binding_runtime(nmo_engine_t *engine, nmo_object
     if (index >= 0) return &engine->animations.bindings.data[index];
     index = (int32_t)engine->animations.bindings.count;
     eng_animation_binding_t *binding = NULL;
-    if (!ENG_VEC_PUSH(engine->animations.bindings,binding)) return NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->animations.bindings, binding)) return NULL;
     binding->id = id;
-    if (!eng_map_put(&engine->animations.binding_map,id,index)) return NULL;
+    if (!eng_map_put(&engine->animations.binding_map,id,index)) {
+        engine->animations.bindings.count--;
+        return NULL;
+    }
     return binding;
 }
 

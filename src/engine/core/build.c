@@ -61,8 +61,7 @@ uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count)
 {
     size_t first = engine->indexes.count;
     if (first >= UINT32_MAX || count > UINT32_MAX - first) return UINT32_MAX;
-    if (!eng_vec_reserve((void **)&engine->indexes.data, &engine->indexes.capacity,
-                         first + count, sizeof(int32_t))) {
+    if (!ENG_RUNTIME_RESERVE(engine, engine->indexes, first + count)) {
         return UINT32_MAX;
     }
     for (size_t i = 0; i < count; i++) {
@@ -77,7 +76,7 @@ uint32_t eng_alloc_indexes(nmo_engine_t *engine, size_t count)
  * ============================================================================ */
 
 /* CKCollectionSaver: identifier 0x50, then an XObjectArray object sequence. */
-bool eng_collection_state_bytes(const eng_module_t *module, const nmo_parameter_state_t *state,
+bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
                                   bool saved_ids, uint8_t **out_data, uint32_t *out_size)
 {
     nmo_arena_t *arena = NULL;
@@ -99,7 +98,7 @@ bool eng_collection_state_bytes(const eng_module_t *module, const nmo_parameter_
     }
     if (count > UINT32_MAX / sizeof(nmo_object_id_t)) goto failed;
     size_t size = count * sizeof(nmo_object_id_t);
-    uint8_t *bytes = size != 0 ? malloc(size) : NULL;
+    uint8_t *bytes = size != 0 ? eng_storage_calloc(storage, 1, size) : NULL;
     if (size != 0 && bytes == NULL) goto failed;
     for (size_t i = 0; i < count; i++) {
         size_t offset = i * sizeof(nmo_object_id_t);
@@ -119,10 +118,10 @@ failed:
     return false;
 }
 
-bool eng_parameter_state_bytes(const eng_module_t *module, const nmo_parameter_state_t *state,
+bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
                                size_t fallback_size, uint8_t **out_data, uint32_t *out_size)
 {
-    if (nmo_guid_equals(state->type_guid,CKPGUID_OBJECTARRAY)) return eng_collection_state_bytes(module, state, false, out_data, out_size);
+    if (nmo_guid_equals(state->type_guid,CKPGUID_OBJECTARRAY)) return eng_collection_state_bytes(storage, module, state, false, out_data, out_size);
     const void *source = NULL;
     size_t size = fallback_size;
     uint32_t value = 0;
@@ -161,7 +160,7 @@ bool eng_parameter_state_bytes(const eng_module_t *module, const nmo_parameter_s
     }
     uint8_t *data = NULL;
     if (size > 0) {
-        data = (uint8_t *)calloc(1, size);
+        data = eng_storage_calloc(storage, 1, size);
         if (data == NULL) {
             return false;
         }
@@ -182,14 +181,14 @@ static bool eng_param_load_value(const eng_module_t *module, eng_param_t *param,
     uint32_t size = 0;
     /* A 2D curve holds a CK2dCurve, read from its sub-chunk */
     bool loaded = nmo_guid_equals(param->type, CKPGUID_2DCURVE)
-                      ? eng_curve_value(state, &data, &size)
+                      ? eng_curve_value(param->data_allocator, state, &data, &size)
                       : eng_parameter_state_bytes(
-                            module, state, param->type_desc != NULL ? param->type_desc->size : 0u,
+                            param->data_allocator, module, state, param->type_desc != NULL ? param->type_desc->size : 0u,
                             &data, &size);
     if (!loaded) {
         return false;
     }
-    free(param->data);
+    eng_param_release_data(param);
     param->data = data;
     param->size = size;
     return true;
@@ -218,11 +217,12 @@ static int32_t eng_load_param(eng_builder_t *b, nmo_object_id_t id)
     }
 
     eng_param_t *param = NULL;
-    if (!ENG_VEC_PUSH(engine->params, param)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->params, param)) {
         return -2;
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
     param->id = B_ID(b, id);
+    param->data_allocator = engine->region_storage;
     param->source = -1;
     param->owner_node = -1;
     param->operation = -1;
@@ -358,7 +358,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         if (!B_IN(b, nodes[i].id)) {
             continue;
         }
-        if (!ENG_VEC_PUSH(engine->nodes, node) ||
+        if (!ENG_RUNTIME_PUSH(engine, engine->nodes, node) ||
             !eng_map_put(&engine->node_map, B_ID(b, nodes[i].id),
                          (int32_t)(engine->nodes.count - 1u))) {
             return NMO_ERR_NOMEM;
@@ -376,7 +376,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         if (!B_IN(b, ios[i].id)) {
             continue;
         }
-        if (!ENG_VEC_PUSH(engine->ios, io) ||
+        if (!ENG_RUNTIME_PUSH(engine, engine->ios, io) ||
             !eng_map_put(&engine->io_map, B_ID(b, ios[i].id), (int32_t)(engine->ios.count - 1u))) {
             return NMO_ERR_NOMEM;
         }
@@ -399,7 +399,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
         if (!B_IN(b, links[i].id)) {
             continue;
         }
-        if (!ENG_VEC_PUSH(engine->links, link)) {
+        if (!ENG_RUNTIME_PUSH(engine, engine->links, link)) {
             free(link_index);
             return NMO_ERR_NOMEM;
         }
@@ -418,7 +418,7 @@ static nmo_status_t eng_build_nodes(eng_builder_t *b)
             continue;
         }
         int32_t op_index = (int32_t)engine->operations.count;
-        if (!ENG_VEC_PUSH(engine->operations, op) ||
+        if (!ENG_RUNTIME_PUSH(engine, engine->operations, op) ||
             !eng_map_put(&engine->operation_map, B_ID(b, ops[i].id), op_index)) {
             status = NMO_ERR_NOMEM;
             break;
@@ -649,7 +649,7 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
             continue;
         }
         eng_object_t *object = NULL;
-        if (!ENG_VEC_PUSH(engine->objects, object) ||
+        if (!ENG_RUNTIME_PUSH(engine, engine->objects, object) ||
             !eng_map_put(&engine->object_map, B_ID(b, list[i].owner_id),
                          (int32_t)(engine->objects.count - 1u))) {
             nmo_array_dispose(&views);

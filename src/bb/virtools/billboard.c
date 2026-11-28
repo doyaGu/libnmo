@@ -113,5 +113,5 @@ static int bb_billboard(blk_t *b)
 nmo_status_t eng_register_billboard(nmo_engine_t *engine)
 {
     static const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x641822b0,0x15aa42d7),"Billboard",bb_billboard,NULL,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

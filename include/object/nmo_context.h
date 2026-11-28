@@ -26,6 +26,14 @@ typedef struct nmo_extension_registry nmo_extension_registry_t;
 typedef struct nmo_arena nmo_arena_t;
 typedef struct nmo_bb_registry nmo_behavior_registry_t;
 
+/**
+ * @brief Shared registry and allocator owner.
+ *
+ * Retain and release are thread-safe. Callers serialize all other access to
+ * the same context, including engine creation, execution, checkpoint restore
+ * and destruction through workspaces that borrow its registries. Concurrent
+ * simulation workers use separate contexts, workspaces and engines.
+ */
 typedef struct nmo_context nmo_context_t;
 
 typedef struct nmo_context_desc {

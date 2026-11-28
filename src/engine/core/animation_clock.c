@@ -25,10 +25,13 @@ static eng_animation_clock_t *animation_clock(nmo_engine_t *engine, nmo_object_i
     if (index >= 0) return &engine->animations.clocks.data[index];
     eng_animation_clock_t *clock = NULL;
     index = (int32_t)engine->animations.clocks.count;
-    if (!ENG_VEC_PUSH(engine->animations.clocks, clock)) return NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->animations.clocks, clock)) return NULL;
     clock->id = animation;
     clock->step = state->has_current_step ? state->current_step : 0;
-    if (!eng_map_put(&engine->animations.clock_map, animation, index)) return NULL;
+    if (!eng_map_put(&engine->animations.clock_map, animation, index)) {
+        engine->animations.clocks.count--;
+        return NULL;
+    }
     return clock;
 }
 
@@ -47,7 +50,7 @@ bool eng_animation_set_playback(nmo_engine_t *engine, nmo_object_id_t animation,
     eng_animation_clock_t *clock = animation_clock(engine,animation);
     if (clock == NULL) return false;
     if (clock->playback == NULL) {
-        clock->playback = malloc(sizeof(*clock->playback));
+        clock->playback = eng_storage_calloc(engine->region_storage, 1, sizeof(*clock->playback));
         if (clock->playback == NULL) return false;
         *clock->playback = *eng_animation_state(engine,animation);
     }

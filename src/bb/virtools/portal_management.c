@@ -32,10 +32,10 @@ static bool contains(const portal_ids_t *ids, nmo_object_id_t id)
     return false;
 }
 
-static void append(portal_ids_t *ids, nmo_object_id_t id, bool unique)
+static void append(nmo_engine_t *engine, portal_ids_t *ids, nmo_object_id_t id, bool unique)
 {
     if (unique && contains(ids,id)) return;
-    nmo_object_id_t *slot = NULL; if (ENG_VEC_PUSH(*ids,slot)) *slot = id;
+    nmo_object_id_t *slot = NULL; if (ENG_RUNTIME_PUSH(engine, *ids,slot)) *slot = id;
 }
 
 static void collect_places(nmo_engine_t *engine, portal_ids_t *ids)
@@ -43,7 +43,7 @@ static void collect_places(nmo_engine_t *engine, portal_ids_t *ids)
     ids->count = 0;
     for (size_t i = 0; i < engine->entities.count; i++) {
         nmo_object_id_t id = engine->entities.data[i].id;
-        if (!engine->entities.data[i].destroyed && nmo_engine_object_class(engine,id) == NMO_CID_PLACE) append(ids,id,false);
+        if (!engine->entities.data[i].destroyed && nmo_engine_object_class(engine,id) == NMO_CID_PLACE) append(engine, ids,id,false);
     }
 }
 
@@ -99,21 +99,21 @@ static void show_trans(nmo_engine_t *engine, portal_manager_t *manager, nmo_obje
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t id = nmo_engine_group_object(engine,manager->trans_group,i); eng_vector_t low, high; nmo_rect_t screen;
         if (nmo_engine_object_is_visible(engine,id) || !bounds(engine,id,&low,&high) || !overlap(min,max,low,high)) continue;
-        if (eng_project_box(&manager->projection,&low,&high,&screen) && clip(&screen,extents)) { eng_show(engine,id,1); append(&manager->trans,id,false); }
+        if (eng_project_box(&manager->projection,&low,&high,&screen) && clip(&screen,extents)) { eng_show(engine,id,1); append(engine, &manager->trans,id,false); }
     }
 }
 
 static void visit(nmo_engine_t *engine, portal_manager_t *manager, nmo_object_id_t root)
 {
     portal_visit_t *slot = NULL; manager->visits.count = 0;
-    if (!ENG_VEC_PUSH(manager->visits,slot)) return;
+    if (!ENG_RUNTIME_PUSH(engine, manager->visits,slot)) return;
     *slot = (portal_visit_t){.place = root,.extents = {0,0,1,1}};
     while (manager->visits.count != 0) {
         portal_visit_t *current = &manager->visits.data[manager->visits.count-1];
         if (!current->entered) {
             if (contains(&manager->path,current->place)) { manager->visits.count--; continue; }
             current->from = manager->path.count != 0 ? manager->path.data[manager->path.count-1] : 0;
-            size_t before = manager->path.count; append(&manager->path,current->place,false);
+            size_t before = manager->path.count; append(engine, &manager->path,current->place,false);
             if (manager->path.count == before) { manager->visits.count--; continue; }
             if (manager->cameras == 0) {
                 nmo_rect_t rect = eng_place_viewport_clip(engine,current->place);
@@ -121,7 +121,7 @@ static void visit(nmo_engine_t *engine, portal_manager_t *manager, nmo_object_id
                 else { rect.left = fminf(rect.left,current->extents.left); rect.top = fminf(rect.top,current->extents.top); rect.right = fmaxf(rect.right,current->extents.right); rect.bottom = fmaxf(rect.bottom,current->extents.bottom); }
                 eng_place_set_viewport_clip(engine,current->place,rect);
             }
-            eng_show(engine,current->place,1); append(&manager->rendered,current->place,true); show_trans(engine,manager,current->place,current->extents);
+            eng_show(engine,current->place,1); append(engine, &manager->rendered,current->place,true); show_trans(engine,manager,current->place,current->extents);
             if (manager->depth > 0 && current->level == (size_t)manager->depth-1) {
                 manager->visits.count--; continue; /* Original DLL leaves this place on the caller stack. */
             }
@@ -141,7 +141,7 @@ static void visit(nmo_engine_t *engine, portal_manager_t *manager, nmo_object_id
             if (!eng_project_box(&projection,&min,&max,&extents) || !clip(&extents,current->extents)) continue;
         }
         size_t level = current->level+1;
-        if (ENG_VEC_PUSH(manager->visits,slot)) *slot = (portal_visit_t){.place = link.place,.level = level,.extents = extents};
+        if (ENG_RUNTIME_PUSH(engine, manager->visits,slot)) *slot = (portal_visit_t){.place = link.place,.level = level,.extents = extents};
     }
 }
 
@@ -153,13 +153,13 @@ static void camera(nmo_engine_t *engine, portal_manager_t *manager, nmo_object_i
         nmo_object_id_t place = manager->places.data[i]; eng_vector_t min, max;
         if (!connected(engine,place) || !bounds(engine,place,&min,&max)) continue;
         if (origin.x >= min.x && origin.x <= max.x && origin.y >= min.y && origin.y <= max.y && origin.z >= min.z && origin.z <= max.z) {
-            append(&manager->current,place,false); inside = true; visit(engine,manager,place);
+            append(engine, &manager->current,place,false); inside = true; visit(engine,manager,place);
         }
     }
     if (!inside) {
-        for (size_t i = 0; i < manager->places.count; i++) if (connected(engine,manager->places.data[i])) { eng_show(engine,manager->places.data[i],1); append(&manager->rendered,manager->places.data[i],false); }
+        for (size_t i = 0; i < manager->places.count; i++) if (connected(engine,manager->places.data[i])) { eng_show(engine,manager->places.data[i],1); append(engine, &manager->rendered,manager->places.data[i],false); }
         int32_t count = nmo_engine_group_count(engine,manager->trans_group);
-        for (int32_t i = 0; i < count; i++) { nmo_object_id_t object = nmo_engine_group_object(engine,manager->trans_group,i); eng_show(engine,object,1); append(&manager->trans,object,false); }
+        for (int32_t i = 0; i < count; i++) { nmo_object_id_t object = nmo_engine_group_object(engine,manager->trans_group,i); eng_show(engine,object,1); append(engine, &manager->trans,object,false); }
     }
     output(engine,manager,0,&manager->current,true); output(engine,manager,1,&manager->rendered,true); output(engine,manager,2,&manager->trans,false);
 }
@@ -198,8 +198,13 @@ static void reset(nmo_engine_t *engine, void *data)
 
 static void destroy(nmo_engine_t *engine, void *data)
 {
-    (void)engine; portal_manager_t *manager = data;
-    free(manager->places.data); free(manager->path.data); free(manager->current.data); free(manager->rendered.data); free(manager->trans.data); free(manager->visits.data);
+    portal_manager_t *manager = data;
+    eng_storage_free(engine->region_storage, manager->places.data);
+    eng_storage_free(engine->region_storage, manager->path.data);
+    eng_storage_free(engine->region_storage, manager->current.data);
+    eng_storage_free(engine->region_storage, manager->rendered.data);
+    eng_storage_free(engine->region_storage, manager->trans.data);
+    eng_storage_free(engine->region_storage, manager->visits.data);
 }
 
 static void generate(nmo_engine_t *engine)
@@ -221,7 +226,7 @@ static void generate(nmo_engine_t *engine)
             eng_place_add_portal(engine,places.data[i],places.data[j],id); nmo_engine_activate_object(engine,id,true);
         }
     }
-    free(places.data);
+    eng_storage_free(engine->region_storage, places.data);
 }
 
 static int bb_portal_management(blk_t *b)
@@ -241,5 +246,5 @@ nmo_status_t eng_register_portal_management(nmo_engine_t *engine)
 {
     nmo_status_t status = eng_add_manager(engine,&portal_manager,NULL);
     static const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x55041717,0x30817370),"Portal Management",bb_portal_management,NULL,NULL};
-    return status == NMO_OK ? nmo_engine_register_block(engine,&block) : status;
+    return status == NMO_OK ? eng_register_builtin_block(engine,&block) : status;
 }

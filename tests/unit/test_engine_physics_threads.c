@@ -22,6 +22,9 @@ static void *call_from_worker(void *user)
 {
     physics_thread_test_t *test = user;
     const nmo_engine_physics_provider_t replacement = {0};
+#ifdef NMO_HAS_CHECKPOINTS
+    if (nmo_engine_checkpoint_status(test->engine, 0) != NMO_ERR_INVALID_STATE) return 0;
+#endif
     test->replacement = nmo_engine_replace_physics_provider(test->engine, &replacement, NULL);
     test->release = nmo_engine_release_physics_provider(test->engine, test);
     test->step = nmo_engine_step(test->engine, 20.0f);

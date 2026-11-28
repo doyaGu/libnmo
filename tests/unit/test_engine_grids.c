@@ -706,10 +706,13 @@ static void on_sent(const nmo_engine_event_t *event, void *user_data)
     }
 }
 
-TEST(engine_grids, follower_steers_along_the_path_to_its_end)
+static void exercise_grid_follower(bool rewind)
 {
     engine_fixture_t f;
     fixture_begin_document(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (rewind) f.region_capacity = 4u * 1024u * 1024u;
+#endif
     nmo_object_id_t grid = grid_at(&f, "Grid", 5, 5, 0, 0.0f, 0.0f);
     const int32_t open[25] = {0};
     nmo_object_id_t walker = entity_at(&f, NMO_CID_CHARACTER, "Walker", 0.5f, 1.0f, 0.5f);
@@ -741,26 +744,108 @@ TEST(engine_grids, follower_steers_along_the_path_to_its_end)
     nmo_engine_set_trace(f.engine, on_sent, &log);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *searching = rewind ? nmo_region_image_create(f.engine->runtime_region) : NULL;
+    if (rewind) ASSERT_NOT_NULL(searching);
+#endif
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* found: the follow starts */
-    ASSERT_EQ(0, output_int(&f, solver, 0));             /* the first path ID */
-    ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, follow));
-    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* steered */
-    /* Character Direction 1 makes +X forward, the way to the goal: Joy_Up only */
-    int32_t up = eng_message_type_add(f.engine, "Joy_Up"), left = eng_message_type_add(f.engine, "Joy_Left"),
-            right = eng_message_type_add(f.engine, "Joy_Right");
-    ASSERT_TRUE(up >= 0 && up < 8 && left >= 0 && left < 8 && right >= 0 && right < 8);
-    ASSERT_EQ(1, log.counts[up]);
-    ASSERT_EQ(0, log.counts[left] + log.counts[right]);
-    int32_t index = eng_entity_index(f.engine, walker);
-    eng_entity_set_position(f.engine, index, &(eng_vector_t){3.5f, 1.0f, 0.5f}, -1, false);
-    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* at the goal */
-    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
-    ASSERT_EQ(1u, runs(&f, done));
-    ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, follow));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *following = rewind ? nmo_region_image_create(f.engine->runtime_region) : NULL;
+    if (rewind) ASSERT_NOT_NULL(following);
+#endif
+    for (unsigned pass = 0; pass < (rewind ? 4u : 1u); pass++) {
+#ifdef NMO_HAS_CHECKPOINTS
+        if (rewind) {
+            bool before_handoff = (pass % 2) == 0;
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, before_handoff ? searching : following));
+            if (before_handoff) ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+            memset(log.counts, 0, sizeof(log.counts));
+        }
+#endif
+        ASSERT_EQ(0, output_int(&f, solver, 0));             /* the first path ID */
+        ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, follow));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* steered */
+        /* Character Direction 1 makes +X forward, the way to the goal: Joy_Up only */
+        int32_t up = eng_message_type_add(f.engine, "Joy_Up"), left = eng_message_type_add(f.engine, "Joy_Left"),
+                right = eng_message_type_add(f.engine, "Joy_Right");
+        ASSERT_TRUE(up >= 0 && up < 8 && left >= 0 && left < 8 && right >= 0 && right < 8);
+        ASSERT_EQ(1, log.counts[up]);
+        ASSERT_EQ(0, log.counts[left] + log.counts[right]);
+        int32_t index = eng_entity_index(f.engine, walker);
+        eng_entity_set_position(f.engine, index, &(eng_vector_t){3.5f, 1.0f, 0.5f}, -1, false);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f)); /* at the goal */
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+        ASSERT_EQ(1u, runs(&f, done));
+        ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, follow));
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(following);
+    nmo_region_image_destroy(searching);
+#endif
     fixture_end(&f);
 }
 
+TEST(engine_grids, follower_steers_along_the_path_to_its_end)
+{
+    exercise_grid_follower(false);
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_grids, checkpoints_resume_grid_search_and_follower_across_handoff)
+{
+    exercise_grid_follower(true);
+}
+#endif
+
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_grids, checkpoints_restore_layer_values_and_replaceable_save_handles)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 2u * 1024u * 1024u;
+    nmo_object_id_t id = grid_at(&f, "Grid", 2, 2, 1, 0, 0);
+    ASSERT_TRUE(layer_of(&f, id, "Marks", (int32_t[]){1, 2, 3, 4}, 4) != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_engine_t *engine = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_NONE));
+    eng_grid_t *grid = eng_grid(engine, id);
+    ASSERT_NOT_NULL(grid);
+    eng_layer_t *layer = eng_grid_layer(engine, grid, eng_grid_type_from_name(engine, "Marks"));
+    ASSERT_NOT_NULL(layer);
+    uint32_t handle = eng_save_state(engine, id, 0);
+    ASSERT_TRUE(handle != 0);
+    eng_layer_set_value(grid, layer, 1, 1, 8);
+    nmo_region_image_t *root = nmo_region_image_create(engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+    ASSERT_EQ(handle, eng_save_state(engine, id, handle));
+    eng_layer_set_value(grid, layer, 1, 1, 16);
+    int32_t added = eng_grid_register_type(engine, "Branch type");
+    ASSERT_TRUE(added > 0);
+    nmo_region_image_t *branch = nmo_region_image_create(engine->runtime_region);
+    ASSERT_NOT_NULL(branch);
+    for (unsigned pass = 0; pass < 4; pass++) {
+        bool child = (pass % 2) != 0;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(engine->runtime_region, child ? branch : root));
+        ASSERT_EQ(child ? added : 0, eng_grid_type_from_name(engine, "Branch type"));
+        ASSERT_EQ(child ? 16 : 8, eng_layer_value(grid, layer, 1, 1));
+        ASSERT_TRUE(eng_read_state(engine, id, handle));
+        ASSERT_EQ(child ? 8 : 4, eng_layer_value(grid, layer, 1, 1));
+        ASSERT_EQ(added, eng_grid_register_type(engine, "Branch type"));
+        ASSERT_EQ(handle, eng_save_state(engine, id, handle));
+    }
+    nmo_region_image_destroy(root);
+    nmo_region_image_destroy(branch);
+    fixture_end(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_grids, checkpoints_restore_layer_values_and_replaceable_save_handles);
+REGISTER_TEST(engine_grids, checkpoints_resume_grid_search_and_follower_across_handoff);
+#endif
 REGISTER_TEST(engine_grids, squares_come_from_the_preferred_grid);
 REGISTER_TEST(engine_grids, priority_and_positions_of_a_value);
 REGISTER_TEST(engine_grids, layer_slider_keeps_the_entity_off_walls);

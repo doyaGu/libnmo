@@ -55,7 +55,7 @@ bool eng_curvepoint_set_properties(nmo_engine_t *engine, nmo_object_id_t point, 
 void eng_copy_curvepoint_properties(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target);
 /* The view lasts until another curve's topology is first read or changed. */
 const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t curve);
-bool eng_curve_clone_points(eng_curve_points_t *out, const eng_curve_points_t *points);
+bool eng_curve_clone_points(nmo_allocator_t *storage, eng_curve_points_t *out, const eng_curve_points_t *points);
 bool eng_curve_set_points(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_points_t *points);
 bool eng_curve_remove_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_object_id_t point);
 /* CKCurve::InsertControlPoint inserts before a present precursor, or appends. */

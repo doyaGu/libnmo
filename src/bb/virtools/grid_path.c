@@ -111,6 +111,7 @@ typedef struct grid_info {
 } grid_info_t;
 
 typedef struct sub_path {
+    nmo_allocator_t *storage;
     nmo_object_id_t grid;
     int32_t num_grid;
     gp_linker_t *linker_start, *linker_end;
@@ -123,6 +124,7 @@ typedef struct sub_path {
 typedef ENG_VEC(sub_path_t *) sub_list_t;
 
 typedef struct gp_path {
+    nmo_allocator_t *storage;
     sub_list_t subs;
     eng_vector_t last_point;
     float cost;
@@ -133,6 +135,7 @@ typedef struct gp_path {
 
 /* An open list, highest F first: the next node is the last */
 typedef struct open_list {
+    nmo_allocator_t *storage;
     ENG_VEC(void *) items;
     int32_t context;
     bool linkers;
@@ -228,6 +231,7 @@ typedef struct path_entry {
 struct gp {
     nmo_engine_t *engine;
     nmo_allocator_t *allocator;
+    nmo_allocator_t *storage; /* working arrays that use the C heap in an ordinary world */
     bool graph_done;
     ENG_VEC(id_index_t) target_contexts; /* target -> problem */
     int32_t num_layer, max_case;
@@ -457,18 +461,18 @@ static void linker_clear_dyn(gp_linker_t *linker, size_t contexts)
     }
 }
 
-static void linker_free(nmo_allocator_t *allocator, gp_linker_t *linker)
+static void linker_free(gp_t *gp, gp_linker_t *linker)
 {
     if (linker == NULL) {
         return;
     }
-    free(linker->connected.data);
+    eng_storage_free(gp->storage, linker->connected.data);
     for (int32_t i = 0; i < linker->layer_count; i++) {
-        nmo_free(allocator, linker->indoor[i].data);
+        nmo_free(gp->allocator, linker->indoor[i].data);
     }
-    nmo_free(allocator, linker->indoor);
-    nmo_free(allocator, linker->ctx);
-    nmo_free(allocator, linker);
+    nmo_free(gp->allocator, linker->indoor);
+    nmo_free(gp->allocator, linker->ctx);
+    nmo_free(gp->allocator, linker);
 }
 
 static bool indoor_push(gp_t *gp, indoor_link_t *link, gp_linker_t *neighbor, float cost, int32_t layer_cost,
@@ -482,10 +486,11 @@ static bool indoor_push(gp_t *gp, indoor_link_t *link, gp_linker_t *neighbor, fl
     return true;
 }
 
-static sub_path_t *sub_path_new(nmo_object_id_t grid, float cost)
+static sub_path_t *sub_path_new(nmo_allocator_t *storage, nmo_object_id_t grid, float cost)
 {
-    sub_path_t *sub = (sub_path_t *)calloc(1, sizeof(sub_path_t));
+    sub_path_t *sub = eng_storage_calloc(storage, 1, sizeof(*sub));
     if (sub != NULL) {
+        sub->storage = storage;
         sub->grid = grid;
         sub->cost = cost;
     }
@@ -495,15 +500,15 @@ static sub_path_t *sub_path_new(nmo_object_id_t grid, float cost)
 static void sub_path_free(sub_path_t *sub)
 {
     if (sub != NULL) {
-        free(sub->cases.data);
-        free(sub);
+        eng_storage_free(sub->storage, sub->cases.data);
+        eng_storage_free(sub->storage, sub);
     }
 }
 
 static void sub_push_back(sub_path_t *sub, int32_t value)
 {
     int32_t *slot = NULL;
-    if (ENG_VEC_PUSH(sub->cases, slot)) {
+    if (ENG_STORAGE_PUSH(sub->storage, sub->cases, slot)) {
         *slot = value;
     }
 }
@@ -511,7 +516,7 @@ static void sub_push_back(sub_path_t *sub, int32_t value)
 static void sub_push_front(sub_path_t *sub, int32_t value)
 {
     int32_t *slot = NULL;
-    if (ENG_VEC_PUSH(sub->cases, slot)) {
+    if (ENG_STORAGE_PUSH(sub->storage, sub->cases, slot)) {
         memmove(&sub->cases.data[1], &sub->cases.data[0], (sub->cases.count - 1u) * sizeof(int32_t));
         sub->cases.data[0] = value;
     }
@@ -538,7 +543,7 @@ static void path_add_back(gp_path_t *path, sub_path_t *sub)
 {
     sub_path_t **slot = NULL;
     path->cost += sub->cost + 1.0f;
-    if (ENG_VEC_PUSH(path->subs, slot)) {
+    if (ENG_STORAGE_PUSH(path->storage, path->subs, slot)) {
         *slot = sub;
     }
 }
@@ -547,7 +552,7 @@ static void path_add_front(gp_path_t *path, sub_path_t *sub)
 {
     sub_path_t **slot = NULL;
     path->cost += sub->cost + 1.0f;
-    if (ENG_VEC_PUSH(path->subs, slot)) {
+    if (ENG_STORAGE_PUSH(path->storage, path->subs, slot)) {
         memmove(&path->subs.data[1], &path->subs.data[0], (path->subs.count - 1u) * sizeof(sub_path_t *));
         path->subs.data[0] = sub;
     }
@@ -564,15 +569,26 @@ static sub_path_t *path_sub(const gp_path_t *path, int32_t index)
 /* Path::CopyAndErase: the sub-paths move over */
 static void path_copy_and_erase(gp_path_t *to, gp_path_t *from)
 {
-    int32_t count = (int32_t)from->subs.count;
-    for (int32_t i = 0; i < count; i++) {
-        path_add_back(to, path_sub(from, i));
+    /* Both callers hand the route to an empty path. Swap its reusable
+     * buffer back to the producer so handing off cannot lose a sub-path on OOM. */
+    sub_list_t empty = to->subs;
+    to->subs = from->subs;
+    from->subs = empty;
+    to->storage = from->storage;
+    if (from->inversed) {
+        for (size_t i = 0; i < to->subs.count / 2; i++) {
+            size_t other = to->subs.count - 1u - i;
+            sub_path_t *sub = to->subs.data[i];
+            to->subs.data[i] = to->subs.data[other];
+            to->subs.data[other] = sub;
+        }
     }
+    for (size_t i = 0; i < to->subs.count; i++)
+        to->cost += to->subs.data[i]->cost + 1.0f;
     to->obstacle_layer = from->obstacle_layer;
     to->obstacle_threshold = from->obstacle_threshold;
     to->last_point = from->last_point;
     to->linker_obs = from->linker_obs;
-    from->subs.count = 0;
 }
 
 static void path_inverse(gp_path_t *path)
@@ -594,14 +610,14 @@ static void open_push(open_list_t *list, void *item)
 {
     void **slot = NULL;
     if (list->items.count == 0) {
-        if (ENG_VEC_PUSH(list->items, slot)) {
+        if (ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
             *slot = item;
         }
         return;
     }
     float f = open_f(list, item);
     if (open_f(list, list->items.data[list->items.count - 1u]) > f) {
-        if (ENG_VEC_PUSH(list->items, slot)) {
+        if (ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
             *slot = item;
         }
         return;
@@ -610,7 +626,7 @@ static void open_push(open_list_t *list, void *item)
     while (at < list->items.count && f < open_f(list, list->items.data[at])) {
         ++at;
     }
-    if (ENG_VEC_PUSH(list->items, slot)) {
+    if (ENG_STORAGE_PUSH(list->storage, list->items, slot)) {
         memmove(&list->items.data[at + 1u], &list->items.data[at], (list->items.count - 1u - at) * sizeof(void *));
         list->items.data[at] = item;
     }
@@ -679,29 +695,12 @@ static void index_remove(id_index_t *items, size_t *count, int32_t key)
     }
 }
 
-static void index_insert(id_index_t **items, size_t *count, size_t *capacity, int32_t key, int32_t value)
-{
-    if (index_of(*items, *count, key) != NULL) {
-        return; /* XHashTable::Insert without override */
-    }
-    if (eng_vec_reserve((void **)items, capacity, *count + 1u, sizeof(**items))) {
-        (*items)[(*count)++] = (id_index_t){key, value};
-    }
-}
-
 static int32_t queue_pop_front(int32_t *items, size_t *count)
 {
     int32_t first = items[0];
     memmove(&items[0], &items[1], (*count - 1u) * sizeof(int32_t));
     --*count;
     return first;
-}
-
-static void queue_push_back(int32_t **items, size_t *count, size_t *capacity, int32_t value)
-{
-    if (eng_vec_reserve((void **)items, capacity, *count + 1u, sizeof(int32_t))) {
-        (*items)[(*count)++] = value;
-    }
 }
 
 static void problem_free(path_problem_t *problem)
@@ -715,15 +714,15 @@ static void problem_free(path_problem_t *problem)
     for (size_t i = 0; i < problem->hyp_end.count; i++) {
         sub_path_free(problem->hyp_end.data[i]);
     }
-    free(problem->hyp_start.data);
-    free(problem->hyp_end.data);
-    free(problem->open_linkers.items.data);
-    free(problem->open_grid.items.data);
-    linker_free(problem->gp->allocator, problem->dyn_start);
-    linker_free(problem->gp->allocator, problem->dyn_end);
+    eng_storage_free(problem->gp->storage, problem->hyp_start.data);
+    eng_storage_free(problem->gp->storage, problem->hyp_end.data);
+    eng_storage_free(problem->gp->storage, problem->open_linkers.items.data);
+    eng_storage_free(problem->gp->storage, problem->open_grid.items.data);
+    linker_free(problem->gp, problem->dyn_start);
+    linker_free(problem->gp, problem->dyn_end);
     sub_path_free(problem->hyp_start_to_end);
     path_clear(&problem->path);
-    free(problem->path.subs.data);
+    eng_storage_free(problem->gp->storage, problem->path.subs.data);
     nmo_free(problem->gp->allocator, problem);
 }
 
@@ -731,8 +730,8 @@ static void follow_free(follow_problem_t *follow)
 {
     if (follow != NULL) {
         path_clear(&follow->path);
-        free(follow->path.subs.data);
-        free(follow);
+        eng_storage_free(follow->path.storage, follow->path.subs.data);
+        eng_storage_free(follow->path.storage, follow);
     }
 }
 
@@ -740,8 +739,8 @@ static void path_free(gp_path_t *path)
 {
     if (path != NULL) {
         path_clear(path);
-        free(path->subs.data);
-        free(path);
+        eng_storage_free(path->storage, path->subs.data);
+        eng_storage_free(path->storage, path);
     }
 }
 
@@ -749,10 +748,10 @@ static void path_free(gp_path_t *path)
 static void gp_reset(gp_t *gp)
 {
     for (size_t i = 0; i < gp->linkers.count; i++) {
-        linker_free(gp->allocator, gp->linkers.data[i]);
+        linker_free(gp, gp->linkers.data[i]);
     }
     gp->linkers.count = 0;
-    free(gp->layer_index);
+    eng_storage_free(gp->storage, gp->layer_index);
     gp->layer_index = NULL;
     gp->layer_index_count = 0;
     for (size_t i = 0; i < gp->problems.count; i++) {
@@ -762,11 +761,11 @@ static void gp_reset(gp_t *gp)
         nmo_free(gp->allocator, gp->nodes[i].ctx);
         nmo_free(gp->allocator, gp->nodes[i].linker_obs);
     }
-    free(gp->nodes);
+    eng_storage_free(gp->storage, gp->nodes);
     gp->nodes = NULL;
     gp->node_count = 0;
     for (size_t i = 0; i < gp->infos.count; i++) {
-        free(gp->infos.data[i].linkers.data);
+        eng_storage_free(gp->storage, gp->infos.data[i].linkers.data);
     }
     gp->infos.count = 0;
     gp->free_paths.count = 0;
@@ -793,12 +792,12 @@ static void gp_free(gp_t *gp)
     nmo_free(gp->allocator, gp->target_contexts.data);
     nmo_free(gp->allocator, gp->problems.data);
     nmo_free(gp->allocator, gp->free_paths.data);
-    free(gp->paths.data);
-    free(gp->follow_contexts.data);
-    free(gp->follows.data);
-    free(gp->free_follows.data);
-    free(gp->linkers.data);
-    free(gp->infos.data);
+    eng_storage_free(gp->storage, gp->paths.data);
+    eng_storage_free(gp->storage, gp->follow_contexts.data);
+    eng_storage_free(gp->storage, gp->follows.data);
+    eng_storage_free(gp->storage, gp->free_follows.data);
+    eng_storage_free(gp->storage, gp->linkers.data);
+    eng_storage_free(gp->storage, gp->infos.data);
 }
 
 /* GridPathManager::ResetArrayContextInfo */
@@ -856,7 +855,7 @@ static void fill_successor_grid(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t 
 static grid_ctx_t *cases_distance(gp_t *gp, nmo_engine_t *engine, nmo_object_id_t grid, int32_t layer, int32_t sx,
                                   int32_t sy, int32_t ex, int32_t ey, int32_t *max_layer_value)
 {
-    open_list_t list = {{NULL, 0, 0}, 0, false};
+    open_list_t list = {0}; /* the distance calculation discards this queue before returning */
     int32_t w = grid_width(engine, grid);
     int32_t goal = ey * w + ex;
     int32_t index = sy * w + sx;
@@ -943,7 +942,7 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
             continue;
         }
         grid_info_t *info = NULL;
-        if (!ENG_VEC_PUSH(gp->infos, info)) {
+        if (!ENG_STORAGE_PUSH(gp->storage, gp->infos, info)) {
             return false;
         }
         info->grid = grid->id;
@@ -985,12 +984,12 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
                         linker->pos = grid_position(engine, grid->id, x, y);
                         linker->has_pos = true;
                     }
-                    if (!ENG_VEC_PUSH(gp->linkers, slot)) {
-                        linker_free(gp->allocator, linker);
+                    if (!ENG_STORAGE_PUSH(gp->storage, gp->linkers, slot)) {
+                        linker_free(gp, linker);
                         return false;
                     }
                     *slot = linker;
-                    if (!ENG_VEC_PUSH(info->linkers, slot)) {
+                    if (!ENG_STORAGE_PUSH(gp->storage, info->linkers, slot)) {
                         return false;
                     }
                     *slot = linker;
@@ -1008,8 +1007,8 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
         }
     }
     gp->layer_index_count = max_layer + 1;
-    gp->layer_index = (int32_t *)calloc((size_t)gp->layer_index_count, sizeof(int32_t));
-    gp->nodes = gp->max_case > 0 ? (gp_node_t *)calloc((size_t)gp->max_case, sizeof(gp_node_t)) : NULL;
+    gp->layer_index = eng_storage_calloc(gp->storage, (size_t)gp->layer_index_count, sizeof(int32_t));
+    gp->nodes = gp->max_case > 0 ? eng_storage_calloc(gp->storage, (size_t)gp->max_case, sizeof(*gp->nodes)) : NULL;
     if (gp->layer_index == NULL || (gp->max_case > 0 && gp->nodes == NULL)) {
         return false;
     }
@@ -1038,7 +1037,7 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
                 ((linker1->type == TC_TELE1 || linker1->type == TC_TELE3) &&
                  (linker2->type == TC_TELE2 || linker2->type == TC_TELE3))) {
                 gp_linker_t **slot = NULL;
-                if (ENG_VEC_PUSH(linker1->connected, slot)) {
+                if (ENG_STORAGE_PUSH(gp->storage, linker1->connected, slot)) {
                     *slot = linker2;
                 }
             }
@@ -1083,6 +1082,9 @@ static path_problem_t *problem_new(gp_t *gp, int32_t context)
         return NULL;
     }
     problem->gp = gp;
+    problem->path.storage = gp->storage;
+    problem->open_grid.storage = gp->storage;
+    problem->open_linkers.storage = gp->storage;
     problem->state = 1;
     problem->obstacle_layer = -1;
     problem->hyp_start_to_end_cost = FLT_MAX;
@@ -1303,7 +1305,7 @@ static bool unregister_problem(gp_t *gp, nmo_object_id_t target, bool give_to_fo
     index_remove(gp->target_contexts.data, &gp->target_contexts.count, (int32_t)target);
     path_problem_t *p = gp->problems.data[context];
     if (give_to_follower) {
-        gp_path_t *path = (gp_path_t *)calloc(1, sizeof(gp_path_t));
+        gp_path_t *path = eng_storage_calloc(gp->storage, 1, sizeof(*path));
         if (path != NULL) {
             path_copy_and_erase(path, &p->path);
             path->obstacle_layer = p->obstacle_layer;
@@ -1316,7 +1318,7 @@ static bool unregister_problem(gp_t *gp, nmo_object_id_t target, bool give_to_fo
                 known = gp->paths.data[i].id == p->follow_path_id;
             }
             path_entry_t *entry = NULL;
-            if (!known && ENG_VEC_PUSH(gp->paths, entry)) {
+            if (!known && ENG_STORAGE_PUSH(gp->storage, gp->paths, entry)) {
                 entry->id = p->follow_path_id;
                 entry->path = path;
             } else {
@@ -1710,7 +1712,7 @@ static int st_before_start_linker(gp_t *gp, path_problem_t *p, int32_t context)
                     p->function = st_path_not_found;
                     return 0;
                 }
-                p->hyp_start_to_end = sub_path_new(p->grid_search, p->node_end->ctx[context].cost);
+                p->hyp_start_to_end = sub_path_new(p->gp->storage, p->grid_search, p->node_end->ctx[context].cost);
                 if (p->hyp_start_to_end != NULL) {
                     build_sub_path(p, context, p->hyp_start_to_end, true);
                     p->hyp_start_to_end_cost = p->hyp_start_to_end->cost;
@@ -1758,12 +1760,12 @@ static int linkers_from(gp_t *gp, path_problem_t *p, int32_t context, bool from_
             if (case2case(gp, p, context) == 0) {
                 p->node_end = NO_NODE;
             } else if (p->node_end != NULL) {
-                sub_path_t *sub = sub_path_new(p->grid_search, p->node_end->ctx[context].cost);
+                sub_path_t *sub = sub_path_new(p->gp->storage, p->grid_search, p->node_end->ctx[context].cost);
                 sub_path_t **slot = NULL;
                 if (sub != NULL) {
                     build_sub_path(p, context, sub, !from_start);
                     sub_list_t *list = from_start ? &p->hyp_start : &p->hyp_end;
-                    if (ENG_VEC_PUSH(*list, slot)) {
+                    if (ENG_STORAGE_PUSH(p->gp->storage, *list, slot)) {
                         *slot = sub;
                     } else {
                         sub_path_free(sub);
@@ -1867,7 +1869,7 @@ static int st_direct_path(gp_t *gp, path_problem_t *p, int32_t context)
                 return 0;
             }
             if (p->node_end != NULL) {
-                sub_path_t *sub = sub_path_new(p->grid_search, p->node_end->ctx[context].cost);
+                sub_path_t *sub = sub_path_new(p->gp->storage, p->grid_search, p->node_end->ctx[context].cost);
                 if (sub != NULL) {
                     build_sub_path(p, context, sub, true);
                     path_add_back(&p->path, sub);
@@ -2071,7 +2073,7 @@ static int st_all_case2case(gp_t *gp, path_problem_t *p, int32_t context)
                 return 0;
             }
             if (p->node_end != NULL) {
-                sub_path_t *sub = sub_path_new(p->grid_search, p->node_end->ctx[context].cost);
+                sub_path_t *sub = sub_path_new(p->gp->storage, p->grid_search, p->node_end->ctx[context].cost);
                 if (sub != NULL) {
                     build_sub_path(p, context, sub, true);
                     path_add_back(&p->path, sub);
@@ -2326,7 +2328,7 @@ static void path_to_curve(nmo_engine_t *engine, const gp_path_t *path, nmo_objec
     const eng_curve_points_t *old = eng_curve_points(engine, curve);
     eng_curve_points_t had = {NULL, 0};
     if (old != NULL) {
-        eng_curve_clone_points(&had, old);
+        eng_curve_clone_points(NULL, &had, old);
     }
     nmo_object_id_t *ids = count > 0 ? (nmo_object_id_t *)malloc(count * sizeof(nmo_object_id_t)) : NULL;
     size_t made = 0;
@@ -3079,36 +3081,36 @@ static bool register_follow(gp_t *gp, nmo_engine_t *engine, const follow_setting
         return false;
     }
     gp_path_t *path = gp->paths.data[at].path;
+    bool has_route = path->subs.count != 0;
+    int32_t context = 0;
+    if (has_route) {
+        if (index_of(gp->follow_contexts.data, gp->follow_contexts.count, s->path_id) != NULL ||
+            !ENG_RUNTIME_RESERVE(engine, gp->follow_contexts, gp->follow_contexts.count + 1u)) return false;
+        if (gp->free_follows.count > 0) {
+            context = queue_pop_front(gp->free_follows.data, &gp->free_follows.count);
+        } else {
+            if (!ENG_RUNTIME_RESERVE(engine, gp->free_follows, gp->follows.count + 1u) ||
+                !ENG_RUNTIME_RESERVE(engine, gp->follows, gp->follows.count + 1u)) return false;
+            follow_problem_t *f = eng_storage_calloc(gp->storage, 1, sizeof(*f));
+            if (f == NULL) return false;
+            context = gp->max_follow++;
+            f->move = fs_turn_and_up;
+            f->align = align1;
+            gp->follows.data[gp->follows.count++] = f;
+        }
+    }
     memmove(&gp->paths.data[at], &gp->paths.data[at + 1u], (gp->paths.count - at - 1u) * sizeof(path_entry_t));
     gp->paths.count--;
-    if (path->subs.count == 0) {
+    if (!has_route) {
         path_free(path);
         return false;
-    }
-    int32_t context;
-    if (gp->free_follows.count > 0) {
-        context = queue_pop_front(gp->free_follows.data, &gp->free_follows.count);
-    } else {
-        context = gp->max_follow++;
-        follow_problem_t **slot = NULL;
-        follow_problem_t *f = (follow_problem_t *)calloc(1, sizeof(follow_problem_t));
-        if (f == NULL || !ENG_VEC_PUSH(gp->follows, slot)) {
-            free(f);
-            path_free(path);
-            gp->max_follow--;
-            return false;
-        }
-        f->move = fs_turn_and_up;
-        f->align = align1;
-        *slot = f;
     }
     ++gp->num_follow;
     follow_problem_t *f = gp->follows.data[context];
     follow_set(engine, f, s, path, attribute);
     path_free(path);
     first_orient(engine, f, 0);
-    index_insert(&gp->follow_contexts.data, &gp->follow_contexts.count, &gp->follow_contexts.capacity, s->path_id,
-                 context);
+    gp->follow_contexts.data[gp->follow_contexts.count++] = (id_index_t){s->path_id, context};
     return true;
 }
 
@@ -3121,7 +3123,7 @@ static bool unregister_follow(gp_t *gp, nmo_engine_t *engine, int32_t path_id)
     int32_t context = *found;
     index_remove(gp->follow_contexts.data, &gp->follow_contexts.count, path_id);
     follow_reset(engine, gp->follows.data[context]);
-    queue_push_back(&gp->free_follows.data, &gp->free_follows.count, &gp->free_follows.capacity, context);
+    gp->free_follows.data[gp->free_follows.count++] = context;
     --gp->num_follow;
     return true;
 }
@@ -3226,7 +3228,8 @@ static gp_t *gp_of(nmo_engine_t *engine)
 {
     gp_t *gp = (gp_t *)eng_manager_state(engine, &grid_path_manager);
     if (gp != NULL) {
-        gp->allocator = nmo_engine_get_allocator(engine);
+        gp->allocator = engine->runtime_allocator;
+        gp->storage = engine->region_storage;
         gp->engine = engine;
     }
     return gp;

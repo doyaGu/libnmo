@@ -15,10 +15,10 @@ static bool live_point(const nmo_engine_t *engine, nmo_object_id_t id)
     return eng_curvepoint_get_properties(engine,id,&properties);
 }
 
-bool eng_curve_clone_points(eng_curve_points_t *out, const eng_curve_points_t *points)
+bool eng_curve_clone_points(nmo_allocator_t *storage, eng_curve_points_t *out, const eng_curve_points_t *points)
 {
     if (points->count > INT32_MAX || points->count > SIZE_MAX/sizeof(*points->ids) || (points->count != 0 && points->ids == NULL)) return false;
-    nmo_object_id_t *ids = points->count != 0 ? malloc(points->count*sizeof(*ids)) : NULL;
+    nmo_object_id_t *ids = points->count != 0 ? eng_storage_calloc(storage, points->count, sizeof(*ids)) : NULL;
     if (points->count != 0 && ids == NULL) return false;
     if (ids != NULL) memcpy(ids,points->ids,points->count*sizeof(*ids));
     *out = (eng_curve_points_t){ids,points->count};
@@ -33,14 +33,14 @@ static eng_curve_points_t *store_points(nmo_engine_t *engine, nmo_object_id_t cu
     if (index >= 0) entry = &engine->curves.topologies.data[index];
     else {
         index = (int32_t)engine->curves.topologies.count;
-        if (!ENG_VEC_PUSH(engine->curves.topologies,entry)) return NULL;
+        if (!ENG_RUNTIME_PUSH(engine, engine->curves.topologies,entry)) return NULL;
         if (!eng_map_put(&engine->curves.topology_map,curve,index)) {
             engine->curves.topologies.count--;
             return NULL;
         }
         entry->id = curve;
     }
-    free(entry->points.ids);
+    eng_storage_free(engine->region_storage, entry->points.ids);
     entry->points = points;
     return &entry->points;
 }
@@ -54,7 +54,7 @@ const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t
     eng_curve_points_t points = {0};
     if (state->control_point_count > INT32_MAX || (state->control_point_count != 0 && state->control_point_ids == NULL)) return NULL;
     if (state->control_point_count != 0) {
-        points.ids = malloc(state->control_point_count*sizeof(*points.ids));
+        points.ids = eng_storage_calloc(engine->region_storage, state->control_point_count, sizeof(*points.ids));
         if (points.ids == NULL) return NULL;
     }
     const eng_module_t *module = eng_module_of(engine,curve,NULL);
@@ -63,19 +63,19 @@ const eng_curve_points_t *eng_curve_points(nmo_engine_t *engine, nmo_object_id_t
         if (live_point(engine,id)) points.ids[points.count++] = id;
     }
     eng_curve_points_t *stored = store_points(engine,curve,points);
-    if (stored == NULL) free(points.ids);
+    if (stored == NULL) eng_storage_free(engine->region_storage, points.ids);
     return stored;
 }
 
 bool eng_curve_set_points(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_points_t *points)
 {
     eng_curve_points_t saved;
-    if (curve_state(engine,curve) == NULL || points == NULL || !eng_curve_clone_points(&saved,points)) return false;
+    if (curve_state(engine,curve) == NULL || points == NULL || !eng_curve_clone_points(engine->region_storage, &saved, points)) return false;
     size_t kept = 0;
     for (size_t i = 0; i < saved.count; i++) if (live_point(engine,saved.ids[i])) saved.ids[kept++] = saved.ids[i];
     saved.count = kept;
     if (store_points(engine,curve,saved) != NULL) return true;
-    free(saved.ids);
+    eng_storage_free(engine->region_storage, saved.ids);
     return false;
 }
 
@@ -102,7 +102,7 @@ bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
         if (points->ids[i] == point) return false;
         if (points->ids[i] == precursor && at == points->count) at = i;
     }
-    eng_curve_points_t saved = {malloc((points->count+1)*sizeof(*saved.ids)),points->count+1};
+    eng_curve_points_t saved = {eng_storage_calloc(engine->region_storage, points->count + 1, sizeof(*saved.ids)),points->count+1};
     if (saved.ids == NULL) return false;
     if (at != 0) memcpy(saved.ids,points->ids,at*sizeof(*saved.ids));
     saved.ids[at] = point;
@@ -118,7 +118,7 @@ void eng_copy_curve_points(nmo_engine_t *engine, nmo_object_id_t source, nmo_obj
 {
     const eng_curve_points_t *points = eng_curve_points(engine,source);
     eng_curve_points_t saved;
-    if (points == NULL || !eng_curve_clone_points(&saved,points)) return;
+    if (points == NULL || !eng_curve_clone_points(NULL, &saved, points)) return;
     for (size_t i = 0; i < saved.count; i++) for (size_t j = 0; j < count; j++) if (saved.ids[i] == originals[j]) {
         saved.ids[i] = copies[j];
         break;
@@ -132,7 +132,7 @@ void eng_curve_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
     for (size_t i = 0; i < engine->curves.topologies.count; i++) {
         eng_curve_topology_t *entry = &engine->curves.topologies.data[i];
         if (entry->id == id) {
-            free(entry->points.ids);
+            eng_storage_free(engine->region_storage, entry->points.ids);
             entry->points = (eng_curve_points_t){0};
         } else {
             size_t kept = 0;

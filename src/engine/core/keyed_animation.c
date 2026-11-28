@@ -25,10 +25,13 @@ static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_
     eng_keyed_animation_t *runtime = NULL;
     if (index < 0) {
         index = (int32_t)engine->animations.keyed.count;
-        if (!ENG_VEC_PUSH(engine->animations.keyed, runtime)) return NULL;
+        if (!ENG_RUNTIME_PUSH(engine, engine->animations.keyed, runtime)) return NULL;
         runtime->id = id;
         runtime->root_entity = eng_object_ref(engine, id, &state->base.root_entity);
-        if (!eng_map_put(&engine->animations.keyed_map, id, index)) return NULL;
+        if (!eng_map_put(&engine->animations.keyed_map, id, index)) {
+            engine->animations.keyed.count--;
+            return NULL;
+        }
     } else runtime = &engine->animations.keyed.data[index];
     if (runtime->ready) return runtime;
     /* Native Load transfers each child's pending nonzero vector, in list order,
@@ -65,20 +68,20 @@ void eng_free_animations(nmo_engine_t *engine)
 {
     eng_free_animation_keys(engine);
     for (size_t i = 0; i < engine->animations.keyed.count; i++) {
-        free(engine->animations.keyed.data[i].members.data);
-        free(engine->animations.keyed.data[i].order.data);
+        eng_storage_free(engine->region_storage, engine->animations.keyed.data[i].members.data);
+        eng_storage_free(engine->region_storage, engine->animations.keyed.data[i].order.data);
     }
-    free(engine->animations.keyed.data);
-    free(engine->animations.keyed_map.slots);
-    free(engine->animations.parents.slots);
-    free(engine->animations.consumed.slots);
-    for (size_t i = 0; i < engine->animations.clocks.count; i++) free(engine->animations.clocks.data[i].playback);
-    free(engine->animations.clocks.data);
-    free(engine->animations.clock_map.slots);
-    free(engine->animations.bindings.data);
-    free(engine->animations.binding_map.slots);
-    free(engine->animations.blends.data);
-    free(engine->animations.blend_map.slots);
+    eng_storage_free(engine->region_storage, engine->animations.keyed.data);
+    eng_map_release(&engine->animations.keyed_map);
+    eng_map_release(&engine->animations.parents);
+    eng_map_release(&engine->animations.consumed);
+    for (size_t i = 0; i < engine->animations.clocks.count; i++) eng_storage_free(engine->region_storage, engine->animations.clocks.data[i].playback);
+    eng_storage_free(engine->region_storage, engine->animations.clocks.data);
+    eng_map_release(&engine->animations.clock_map);
+    eng_storage_free(engine->region_storage, engine->animations.bindings.data);
+    eng_map_release(&engine->animations.binding_map);
+    eng_storage_free(engine->region_storage, engine->animations.blends.data);
+    eng_map_release(&engine->animations.blend_map);
 }
 
 void eng_copy_animation(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
@@ -283,8 +286,8 @@ static bool keyed_order(nmo_engine_t *engine, eng_keyed_animation_t *runtime,
         if (runtime->members.data[i].id != id || runtime->members.data[i].entity != keyed_entity(engine, id)) changed = true;
     }
     if (!changed) return true;
-    if (!eng_vec_reserve((void **)&runtime->members.data, &runtime->members.capacity, state->animation_count, sizeof(*runtime->members.data)) ||
-        !eng_vec_reserve((void **)&runtime->order.data, &runtime->order.capacity, state->animation_count, sizeof(*runtime->order.data))) return false;
+    if (!ENG_RUNTIME_RESERVE(engine, runtime->members, state->animation_count) ||
+        !ENG_RUNTIME_RESERVE(engine, runtime->order, state->animation_count)) return false;
     runtime->members.count = state->animation_count;
     runtime->order.count = 0;
     for (uint32_t i = 0; i < state->animation_count; i++) {

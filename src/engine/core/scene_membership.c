@@ -77,16 +77,16 @@ bool eng_in_scene(const nmo_engine_t *engine, nmo_object_id_t id)
 
 void eng_free_scene(eng_scene_t *scene)
 {
-    free(scene->members.data);
-    free(scene->objects.slots);
+    eng_storage_free(scene->objects.allocator, scene->members.data);
+    eng_map_release(&scene->objects);
     eng_free_ics(&scene->ics);
-    *scene = (eng_scene_t){0};
+    *scene = (eng_scene_t){.objects.allocator = scene->objects.allocator, .ics.map.allocator = scene->objects.allocator};
 }
 
 nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state,
                               const eng_module_t *module, eng_saved_refs_t refs)
 {
-    if (!eng_vec_reserve((void **)&scene->members.data, &scene->members.capacity,
+    if (!eng_storage_reserve(scene->objects.allocator, (void **)&scene->members.data, &scene->members.capacity,
                          state->object_descs.count, sizeof(*scene->members.data))) {
         return NMO_ERR_NOMEM;
     }
@@ -138,6 +138,8 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
                                   const nmo_level_state_t *level, eng_scene_t *scene)
 {
     const eng_module_t *module = eng_module_of(engine, level_id, NULL);
+    scene->objects.allocator = engine->region_storage;
+    scene->ics.map.allocator = engine->region_storage;
     scene->id = eng_module_id(module, nmo_ref_runtime_id(&level->level_scene));
     nmo_chunk_t *chunk = level->level_scene_chunk;
     if (chunk == NULL) {
@@ -191,10 +193,11 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
             nmo_object_get_class_id(objects[i]) != NMO_CID_SCENE) continue;
         const nmo_scene_state_t *state = nmo_object_get_state(objects[i]);
         if (state == NULL) continue;
-        eng_scene_t scene = {.id = eng_module_id(module, local)};
+        eng_scene_t scene = {.id = eng_module_id(module, local), .objects.allocator = engine->region_storage,
+                             .ics.map.allocator = engine->region_storage};
         nmo_status_t status = eng_scene_import(&scene, state, module, ENG_SAVED_REFS_DECODED);
         eng_scene_t *slot = NULL;
-        if (status != NMO_OK || !ENG_VEC_PUSH(engine->additional_scenes, slot)) {
+        if (status != NMO_OK || !ENG_RUNTIME_PUSH(engine, engine->additional_scenes, slot)) {
             eng_free_scene(&scene);
             return status != NMO_OK ? status : NMO_ERR_NOMEM;
         }
@@ -206,8 +209,11 @@ nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t 
 bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags)
 {
     if (eng_find_scene_member(scene, id) != NULL) return true;
-    eng_scene_member_t *slot = NULL;
-    if (!ENG_VEC_PUSH(scene->members, slot)) return false;
+    if (!eng_storage_reserve(scene->objects.allocator, (void **)&scene->members.data,
+                             &scene->members.capacity, scene->members.count + 1, sizeof(*scene->members.data))) {
+        return false;
+    }
+    eng_scene_member_t *slot = &scene->members.data[scene->members.count++];
     if (!eng_map_put(&scene->objects, id, 1)) {
         scene->members.count--;
         return false;
@@ -249,7 +255,7 @@ bool eng_reserve_script_scene_storage(nmo_engine_t *engine, nmo_object_id_t scri
     for (size_t i = 0; i <= engine->additional_scenes.count; i++) {
         eng_scene_t *scene = script_scene(engine, i);
         if (scene == NULL || !eng_scene_contains(scene, owner)) continue;
-        if (!eng_vec_reserve((void **)&scene->members.data, &scene->members.capacity,
+        if (!eng_storage_reserve(scene->objects.allocator, (void **)&scene->members.data, &scene->members.capacity,
                               scene->members.count + 1u, sizeof(*scene->members.data)) ||
             !eng_map_put(&scene->objects, script, eng_map_get(&scene->objects, script)) ||
             (capture && !eng_reserve_scene_ic(scene, script))) {
@@ -493,7 +499,7 @@ static nmo_status_t merge_level_as_scene(nmo_engine_t *engine, int32_t module, n
         eng_scene_t *retained = eng_scene_by_id(engine, scene);
         if (retained != NULL) {
             eng_free_scene(retained);
-        } else if (!ENG_VEC_PUSH(engine->additional_scenes, retained)) {
+        } else if (!ENG_RUNTIME_PUSH(engine, engine->additional_scenes, retained)) {
             status = NMO_ERR_NOMEM;
         }
         if (status == NMO_OK) {
@@ -589,5 +595,5 @@ void eng_free_scene_memberships(nmo_engine_t *engine)
     for (size_t i = 0; i < engine->additional_scenes.count; i++) {
         eng_free_scene(&engine->additional_scenes.data[i]);
     }
-    free(engine->additional_scenes.data);
+    eng_storage_free(engine->region_storage, engine->additional_scenes.data);
 }

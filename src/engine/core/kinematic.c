@@ -46,7 +46,11 @@ bool eng_kinematic_set_effectors(nmo_engine_t *engine, nmo_object_id_t chain,
     if (index < 0) {
         index = (int32_t)engine->kinematics.chains.count;
         eng_kinematic_chain_t *entry = NULL;
-        if (!ENG_VEC_PUSH(engine->kinematics.chains,entry) || !eng_map_put(&engine->kinematics.map,chain,index)) return false;
+        if (!ENG_RUNTIME_PUSH(engine, engine->kinematics.chains, entry)) return false;
+        if (!eng_map_put(&engine->kinematics.map, chain, index)) {
+            engine->kinematics.chains.count--;
+            return false;
+        }
     }
     engine->kinematics.chains.data[index] = (eng_kinematic_chain_t){chain,ik_live_body(engine,start),ik_live_body(engine,end)};
     return true;
@@ -80,7 +84,8 @@ void eng_copy_kinematic_chain(nmo_engine_t *engine, nmo_object_id_t source,
 
 void eng_free_kinematics(nmo_engine_t *engine)
 {
-    free(engine->kinematics.chains.data); free(engine->kinematics.map.slots);
+    eng_storage_free(engine->region_storage, engine->kinematics.chains.data);
+    eng_map_release(&engine->kinematics.map);
 }
 
 static bool ik_finite(eng_vector_t p)

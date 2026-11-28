@@ -87,7 +87,7 @@ static bool mixed_curve(uint8_t **data, uint32_t *size)
     nmo_parameter_state_t state = {0};
     state.mode = CKPARAM_MODE_SUBCHUNK;
     state.subchunk = outer;
-    bool ok = eng_curve_value(&state, data, size);
+    bool ok = eng_curve_value(NULL, &state, data, size);
     nmo_arena_destroy(arena);
     return ok;
 }
@@ -179,7 +179,7 @@ int main(void)
         operation(f.engine, &behavior_math_cases[i]);
     uint8_t *data = NULL;
     uint32_t size = 0;
-    if (!eng_curve_value(NULL, &data, &size))
+    if (!eng_curve_value(NULL, NULL, &data, &size))
         return 2;
     curve_samples("curve_default", data, size);
     free(data);

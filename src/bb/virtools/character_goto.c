@@ -73,5 +73,5 @@ static int bb_character_goto(blk_t *b)
 nmo_status_t eng_register_character_goto(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x11223344,0xaabbccdd),"Character Go To",bb_character_goto,goto_callback,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

@@ -38,7 +38,7 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     }
     const nmo_wavesound_state_t *state = (const nmo_wavesound_state_t *)nmo_object_get_state(object);
     eng_sound_t *sound = NULL;
-    if (!ENG_VEC_PUSH(engine->media.sounds, sound)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->media.sounds, sound)) {
         return NULL;
     }
     memset(sound, 0, sizeof(*sound));
@@ -71,10 +71,10 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     }
     /* CKSound's file name, else the one older wave sounds kept */
     if (state != NULL && state->base.file_name != NULL && state->base.file_name[0] != '\0') {
-        eng_sound_set_file(sound, state->base.file_name);
+        eng_sound_set_file(engine, sound, state->base.file_name);
     } else if (state != NULL && state->has_wave_file_name && state->wave_file_name != NULL &&
                state->wave_file_name[0] != '\0') {
-        eng_sound_set_file(sound, state->wave_file_name);
+        eng_sound_set_file(engine, sound, state->wave_file_name);
     }
     return sound;
 }
@@ -107,13 +107,11 @@ bool eng_copy_sound_manager(nmo_engine_t *engine, nmo_object_id_t original, nmo_
     return true;
 }
 
-void eng_sound_set_file(eng_sound_t *sound, const char *name)
+void eng_sound_set_file(nmo_engine_t *engine, eng_sound_t *sound, const char *name)
 {
-    size_t length = strlen(name);
-    char *copy = (char *)malloc(length + 1);
+    char *copy = eng_storage_strdup(engine->region_storage, name);
     if (copy != NULL) {
-        memcpy(copy, name, length + 1);
-        free(sound->file);
+        eng_storage_free(engine->region_storage, sound->file);
         sound->file = copy;
         ++sound->source_generation;
     }
@@ -122,7 +120,7 @@ void eng_sound_set_file(eng_sound_t *sound, const char *name)
 static void free_sound_instances(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->media.instances.count; ++i) {
-        free(engine->media.instances.data[i].file);
+        eng_storage_free(engine->region_storage, engine->media.instances.data[i].file);
     }
     engine->media.instances.count = 0;
 }
@@ -130,18 +128,35 @@ static void free_sound_instances(nmo_engine_t *engine)
 void eng_free_sounds(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->media.sounds.count; i++) {
-        free(engine->media.sounds.data[i].file);
+        eng_storage_free(engine->region_storage, engine->media.sounds.data[i].file);
     }
-    free(engine->media.sounds.data);
+    eng_storage_free(engine->region_storage, engine->media.sounds.data);
     free_sound_instances(engine);
-    free(engine->media.instances.data);
-    free(engine->media.voices.data);
-    free(engine->media.voice_tones);
-    for (size_t i = 0; i < engine->media.waves.count; i++) {
-        free(engine->media.waves.data[i].name);
-        free(engine->media.waves.data[i].data);
+    eng_storage_free(engine->region_storage, engine->media.instances.data);
+    eng_storage_free(engine->region_storage, engine->media.voices.data);
+    eng_storage_free(engine->region_storage, engine->media.voice_tones);
+    eng_wave_cache_release(engine->media.waves);
+}
+
+bool eng_wave_cache_retain(eng_wave_cache_t *cache)
+{
+    if (!cache || cache->references == SIZE_MAX) return false;
+    ++cache->references;
+    return true;
+}
+
+void eng_wave_cache_release(eng_wave_cache_t *cache)
+{
+    while (cache && --cache->references == 0) {
+        eng_wave_cache_t *parent = cache->parent;
+        for (size_t i = 0; i < cache->entries.count; ++i) {
+            free(cache->entries.data[i].name);
+            free(cache->entries.data[i].data);
+        }
+        free(cache->entries.data);
+        free(cache);
+        cache = parent;
     }
-    free(engine->media.waves.data);
 }
 
 void eng_sounds_begin_frame(nmo_engine_t *engine)
@@ -170,7 +185,7 @@ void eng_sounds_begin_frame(nmo_engine_t *engine)
         if (instance->position < instance->length) {
             engine->media.instances.data[kept++] = *instance;
         } else {
-            free(instance->file);
+            eng_storage_free(engine->region_storage, instance->file);
         }
     }
     engine->media.instances.count = kept;
@@ -248,7 +263,7 @@ static void sounds_pre_launch(nmo_engine_t *engine, void *state)
         if (eng_scene_contains(next, instance.sound)) {
             engine->media.instances.data[kept++] = instance;
         } else {
-            free(instance.file);
+            eng_storage_free(engine->region_storage, instance.file);
         }
     }
     engine->media.instances.count = kept;
@@ -266,7 +281,7 @@ void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
         if (instance.sound != id) {
             engine->media.instances.data[kept++] = instance;
         } else {
-            free(instance.file);
+            eng_storage_free(engine->region_storage, instance.file);
         }
     }
     engine->media.instances.count = kept;
@@ -331,6 +346,9 @@ nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine)
         .reset = sounds_reset, .pause = sounds_pause, .play = sounds_play,
         .pre_launch_scene = sounds_pre_launch,
     };
+    engine->media.waves = calloc(1, sizeof(*engine->media.waves));
+    if (engine->media.waves == NULL) return NMO_ERR_NOMEM;
+    engine->media.waves->references = 1;
     return eng_add_manager(engine, &sound_manager, NULL);
 }
 
@@ -351,13 +369,13 @@ uint32_t eng_sound_play_instance(nmo_engine_t *engine, const eng_sound_t *sound,
             }
         }
     }
-    char *file = sound->file != NULL ? eng_text_copy(sound->file, strlen(sound->file)) : NULL;
+    char *file = eng_storage_strdup(engine->region_storage, sound->file);
     if (sound->file != NULL && file == NULL) {
         return 0;
     }
     eng_sound_instance_t *instance = NULL;
-    if (!ENG_VEC_PUSH(engine->media.instances, instance)) {
-        free(file);
+    if (!ENG_RUNTIME_PUSH(engine, engine->media.instances, instance)) {
+        eng_storage_free(engine->region_storage, file);
         return 0;
     }
     if (engine->media.instance_keys == UINT32_MAX) engine->media.instance_keys = 0;
@@ -494,15 +512,16 @@ bool nmo_engine_sound_listener(const nmo_engine_t *engine, nmo_object_id_t *out_
     return true;
 }
 
-static nmo_engine_voice_t *append_voice(eng_media_t *media, bool include_tones, float tone)
+static nmo_engine_voice_t *append_voice(nmo_engine_t *engine, bool include_tones, float tone)
 {
+    eng_media_t *media = &engine->media;
     size_t index = media->voices.count;
-    if (include_tones && !eng_vec_reserve((void **)&media->voice_tones, &media->voice_tones_capacity,
-                                         index + 1u, sizeof(*media->voice_tones))) {
+    if (include_tones && !eng_storage_reserve(engine->region_storage, (void **)&media->voice_tones,
+                                              &media->voice_tones_capacity, index + 1u, sizeof(*media->voice_tones))) {
         return NULL;
     }
     nmo_engine_voice_t *voice;
-    if (!ENG_VEC_PUSH(media->voices, voice)) return NULL;
+    if (!ENG_RUNTIME_PUSH(engine, media->voices, voice)) return NULL;
     if (include_tones) media->voice_tones[index] = tone;
     return voice;
 }
@@ -525,7 +544,7 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
     for (size_t i = 0; i < engine->media.sounds.count; i++) {
         const eng_sound_t *sound = &engine->media.sounds.data[i];
         if (!sound->playing || sound->file == NULL) continue;
-        nmo_engine_voice_t *voice = append_voice(&engine->media, out_tones != NULL, sound->equalization);
+        nmo_engine_voice_t *voice = append_voice(engine, out_tones != NULL, sound->equalization);
         if (voice == NULL) continue;
         *voice = (nmo_engine_voice_t){.key = sound->id, .sound = sound->id, .file = sound->file,
                                       .start = sound->starts, .position = sound->position,
@@ -536,7 +555,7 @@ const nmo_engine_voice_t *nmo_engine_voices_with_tones(nmo_engine_t *engine, siz
     for (size_t i = 0; i < engine->media.instances.count; i++) {
         const eng_sound_instance_t *instance = &engine->media.instances.data[i];
         if (instance->file == NULL) continue;
-        nmo_engine_voice_t *voice = append_voice(&engine->media, out_tones != NULL, instance->equalization);
+        nmo_engine_voice_t *voice = append_voice(engine, out_tones != NULL, instance->equalization);
         if (voice == NULL) continue;
         const eng_sound_placement_t *place = &instance->placement;
         /* Instance keys count apart from object IDs: from the top of the range down. */
@@ -610,9 +629,7 @@ static uint32_t read_le32(const unsigned char *p)
 static bool eng_wave_scan(nmo_engine_t *engine, const char *name, uint32_t *out_sample_rate,
                           uint32_t *out_bytes_per_second, uint32_t *out_data_size)
 {
-    const char *path = engine->host.resolve_file != NULL
-                           ? engine->host.resolve_file(engine->host.resolve_file_user_data, name)
-                           : NULL;
+    const char *path = eng_resolve_file(engine, name);
     FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
     if (file == NULL) {
         return false;
@@ -709,15 +726,23 @@ const eng_wave_t *eng_wave(nmo_engine_t *engine, const char *name)
     if (name == NULL) {
         return NULL;
     }
-    for (size_t i = 0; i < engine->media.waves.count; i++) {
-        const eng_wave_t *wave = &engine->media.waves.data[i];
-        if (strcmp(wave->name, name) == 0) {
-            return wave->valid ? wave : NULL;
+    eng_wave_cache_t *cache = engine->media.waves;
+    for (eng_wave_cache_t *layer = cache; layer; layer = layer->parent) {
+        for (size_t i = 0; i < layer->entries.count; ++i) {
+            const eng_wave_t *wave = &layer->entries.data[i];
+            if (strcmp(wave->name, name) == 0) return wave->valid ? wave : NULL;
         }
+    }
+    if (cache->references > 1) {
+        eng_wave_cache_t *child = calloc(1, sizeof(*child));
+        if (!child) return NULL;
+        child->references = 1;
+        child->parent = cache; /* transfer the world's reference */
+        engine->media.waves = cache = child;
     }
     eng_wave_t *wave = NULL;
     char *copy = eng_text_printf("%s", name);
-    if (copy == NULL || !ENG_VEC_PUSH(engine->media.waves, wave)) {
+    if (copy == NULL || !ENG_VEC_PUSH(cache->entries, wave)) {
         free(copy);
         return NULL;
     }
@@ -813,7 +838,7 @@ eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
         /* A sprite's bitmap, as its file or the sprite it shares it with left it */
         const nmo_sprite_state_t *sprite = eng_sprite_bitmap_state(engine, id);
         eng_texture_t *texture = NULL;
-        if (sprite == NULL || !ENG_VEC_PUSH(engine->media.textures, texture)) {
+        if (sprite == NULL || !ENG_RUNTIME_PUSH(engine, engine->media.textures, texture)) {
             return NULL;
         }
         texture->id = id;
@@ -829,7 +854,7 @@ eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
     }
     const nmo_texture_state_t *state = (const nmo_texture_state_t *)nmo_object_get_state(object);
     eng_texture_t *texture = NULL;
-    if (!ENG_VEC_PUSH(engine->media.textures, texture)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->media.textures, texture)) {
         return NULL;
     }
     texture->id = id;
@@ -886,9 +911,7 @@ int32_t nmo_engine_texture_current_slot(const nmo_engine_t *engine, nmo_object_i
  */
 int32_t eng_movie_frame_count(nmo_engine_t *engine, const char *name)
 {
-    const char *path = engine->host.resolve_file != NULL
-                           ? engine->host.resolve_file(engine->host.resolve_file_user_data, name)
-                           : NULL;
+    const char *path = eng_resolve_file(engine, name);
     FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
     if (file == NULL) {
         return -1;
@@ -916,23 +939,21 @@ bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *
         return false;
     }
     free(data);
-    size_t length = strlen(name);
-    char *copy = (char *)malloc(length + 1);
+    char *copy = eng_storage_strdup(engine->region_storage, name);
     while (copy != NULL && texture->files.count <= (size_t)slot) {
         char **item = NULL;
-        if (!ENG_VEC_PUSH(texture->files, item)) {
-            free(copy);
+        if (!ENG_RUNTIME_PUSH(engine, texture->files, item)) {
+            eng_storage_free(engine->region_storage, copy);
             return false;
         }
     }
     if (copy == NULL) {
         return false;
     }
-    memcpy(copy, name, length + 1);
-    free(texture->files.data[slot]);
+    eng_storage_free(engine->region_storage, texture->files.data[slot]);
     texture->files.data[slot] = copy;
     if ((size_t)slot < texture->surfaces.count) {
-        free(texture->surfaces.data[slot].rgba); /* the slot is the file's again */
+        eng_storage_free(engine->region_storage, texture->surfaces.data[slot].rgba); /* the slot is the file's again */
         texture->surfaces.data[slot] = (eng_surface_t){0, 0, NULL};
     }
     if (slot >= texture->slot_count) {
@@ -942,25 +963,25 @@ bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *
     return true;
 }
 
-static void release_texture_data(eng_texture_t *texture)
+static void release_texture_data(nmo_engine_t *engine, eng_texture_t *texture)
 {
-    for (size_t f = 0; f < texture->files.count; f++) free(texture->files.data[f]);
-    for (size_t s = 0; s < texture->surfaces.count; s++) free(texture->surfaces.data[s].rgba);
-    for (size_t l = 0; l < texture->levels.count; l++) free(texture->levels.data[l].rgba);
-    free(texture->files.data);
-    free(texture->surfaces.data);
-    free(texture->levels.data);
+    for (size_t f = 0; f < texture->files.count; f++) eng_storage_free(engine->region_storage, texture->files.data[f]);
+    for (size_t s = 0; s < texture->surfaces.count; s++) eng_storage_free(engine->region_storage, texture->surfaces.data[s].rgba);
+    for (size_t l = 0; l < texture->levels.count; l++) eng_storage_free(engine->region_storage, texture->levels.data[l].rgba);
+    eng_storage_free(engine->region_storage, texture->files.data);
+    eng_storage_free(engine->region_storage, texture->surfaces.data);
+    eng_storage_free(engine->region_storage, texture->levels.data);
     eng_movie_close(texture->movie_reader);
 }
 
-static bool copy_texture_surface(eng_surface_t *dest, const eng_surface_t *source)
+static bool copy_texture_surface(nmo_engine_t *engine, eng_surface_t *dest, const eng_surface_t *source)
 {
     *dest = (eng_surface_t){.width = source->width, .height = source->height};
     if (source->rgba == NULL) return true;
     if (source->width <= 0 || source->height <= 0 ||
         (size_t)source->width > SIZE_MAX / 4u / (size_t)source->height) return false;
     size_t bytes = (size_t)source->width * (size_t)source->height * 4u;
-    dest->rgba = malloc(bytes);
+    dest->rgba = eng_storage_calloc(engine->region_storage, 1, bytes);
     if (dest->rgba == NULL) return false;
     memcpy(dest->rgba, source->rgba, bytes);
     return true;
@@ -984,46 +1005,44 @@ bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object
     };
     for (size_t i = 0; i < source->files.count; i++) {
         char **slot = NULL;
-        if (!ENG_VEC_PUSH(staged.files, slot)) goto fail;
+        if (!ENG_RUNTIME_PUSH(engine, staged.files, slot)) goto fail;
         const char *file = source->files.data[i];
-        if (file != NULL && (*slot = eng_text_printf("%s", file)) == NULL) goto fail;
+        if (file != NULL && (*slot = eng_storage_strdup(engine->region_storage, file)) == NULL) goto fail;
     }
     for (size_t i = 0; i < source->surfaces.count; i++) {
         eng_surface_t *slot = NULL;
-        if (!ENG_VEC_PUSH(staged.surfaces, slot) || !copy_texture_surface(slot, &source->surfaces.data[i])) {
+        if (!ENG_RUNTIME_PUSH(engine, staged.surfaces, slot) || !copy_texture_surface(engine, slot, &source->surfaces.data[i])) {
             goto fail;
         }
     }
     for (size_t i = 0; i < source->levels.count; i++) {
         eng_surface_t *slot = NULL;
-        if (!ENG_VEC_PUSH(staged.levels, slot) || !copy_texture_surface(slot, &source->levels.data[i])) {
+        if (!ENG_RUNTIME_PUSH(engine, staged.levels, slot) || !copy_texture_surface(engine, slot, &source->levels.data[i])) {
             goto fail;
         }
     }
     eng_texture_t *dest = eng_texture(engine, copy);
     if (dest == NULL) goto fail;
-    release_texture_data(dest);
+    release_texture_data(engine, dest);
     *dest = staged;
     eng_texture_changed(engine, copy);
     return true;
 fail:
-    release_texture_data(&staged);
+    release_texture_data(engine, &staged);
     return false;
 }
 
 void eng_free_textures(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->media.textures.count; i++) {
-        release_texture_data(&engine->media.textures.data[i]);
+        release_texture_data(engine, &engine->media.textures.data[i]);
     }
-    free(engine->media.textures.data);
+    eng_storage_free(engine->region_storage, engine->media.textures.data);
 }
 
 bool eng_media_file_exists(nmo_engine_t *engine, const char *name)
 {
-    const char *path = engine->host.resolve_file != NULL
-                           ? engine->host.resolve_file(engine->host.resolve_file_user_data, name)
-                           : NULL;
+    const char *path = eng_resolve_file(engine, name);
     FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
     if (file != NULL) {
         fclose(file);

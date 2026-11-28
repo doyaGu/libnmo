@@ -2143,7 +2143,7 @@ typedef struct collision_manager {
     ENG_VEC(saved_moving_t) movings;
     int32_t touched_face, touching_face; /* the faces a face test met */
     struct impact *impacts;              /* the impact array (GetImpactArray) and its size */
-    size_t impact_count;
+    size_t impact_count, impact_capacity;
     ENG_VEC(struct nodal_graph) graphs;  /* the nodal paths, by group */
 } collision_manager_t;
 
@@ -2180,12 +2180,12 @@ typedef struct nodal_graph {
     int32_t count;
 } nodal_graph_t;
 
-static void nodal_graph_free(nodal_graph_t *graph)
+static void nodal_graph_free(nmo_engine_t *engine, nodal_graph_t *graph)
 {
     for (int32_t i = 0; i < graph->count; i++) {
-        free(graph->states[i].edges);
+        eng_storage_free(engine->region_storage, graph->states[i].edges);
     }
-    free(graph->states);
+    eng_storage_free(engine->region_storage, graph->states);
     graph->states = NULL;
     graph->count = 0;
 }
@@ -2295,7 +2295,7 @@ static void cm_add(nmo_engine_t *engine, collision_manager_t *cm, nmo_object_id_
         }
     }
     obstacle_t *obstacle = NULL;
-    if (index < 0 || !ENG_VEC_PUSH(cm->obstacles, obstacle)) {
+    if (index < 0 || !ENG_RUNTIME_PUSH(engine, cm->obstacles, obstacle)) {
         return;
     }
     obstacle->id = id;
@@ -2383,7 +2383,7 @@ static void cm_add_obstacle(nmo_engine_t *engine, nmo_object_id_t id, bool movin
         return;
     }
     if (attribute->fields == NULL) {
-        attribute->fields = (int32_t *)malloc(2 * sizeof(int32_t));
+        attribute->fields = eng_storage_calloc(engine->region_storage, 2, sizeof(*attribute->fields));
         if (attribute->fields == NULL) {
             return;
         }
@@ -2395,15 +2395,14 @@ static void cm_add_obstacle(nmo_engine_t *engine, nmo_object_id_t id, bool movin
 
 static void cm_destroy(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
     collision_manager_t *cm = (collision_manager_t *)state;
-    free(cm->obstacles.data);
-    free(cm->movings.data);
-    free(cm->impacts);
+    eng_storage_free(engine->region_storage, cm->obstacles.data);
+    eng_storage_free(engine->region_storage, cm->movings.data);
+    eng_storage_free(engine->region_storage, cm->impacts);
     for (size_t i = 0; i < cm->graphs.count; i++) {
-        nodal_graph_free(&cm->graphs.data[i]);
+        nodal_graph_free(engine, &cm->graphs.data[i]);
     }
-    free(cm->graphs.data);
+    eng_storage_free(engine->region_storage, cm->graphs.data);
 }
 
 static void cm_pre_process(nmo_engine_t *engine, void *state)
@@ -2422,7 +2421,7 @@ static void cm_post_process(nmo_engine_t *engine, void *state)
         const eng_attribute_t *attribute = &engine->attributes.values.data[i];
         int32_t index = attribute->type == moving ? eng_entity_index(engine, attribute->object) : -1;
         saved_moving_t *saved = NULL;
-        if (index < 0 || !ENG_VEC_PUSH(cm->movings, saved)) {
+        if (index < 0 || !ENG_RUNTIME_PUSH(engine, cm->movings, saved)) {
             continue;
         }
         saved->id = attribute->object;
@@ -3152,7 +3151,7 @@ static int bb_character_prevent_from_collision(blk_t *b)
             int32_t precision = CKCOLLISION_FACE, hierarchy = 1;
             read_obstacle(engine, id, &precision, &hierarchy);
             if (attribute->fields == NULL) {
-                attribute->fields = (int32_t *)malloc(2 * sizeof(int32_t));
+                attribute->fields = eng_storage_calloc(engine->region_storage, 2, sizeof(*attribute->fields));
                 attribute->field_count = attribute->fields != NULL ? 2 : 0;
             }
             if (attribute->fields != NULL) {
@@ -3318,15 +3317,12 @@ static void cm_detect_pairs(nmo_engine_t *engine, collision_manager_t *cm, int32
     cm_update_end_movings(engine, cm);
     nmo_object_id_t *pairs = NULL;
     size_t count = cm_pairs(engine, cm, &pairs);
-    impact_t *impacts = (impact_t *)realloc(cm->impacts, (count + 1) * sizeof(impact_t));
-    if (pairs == NULL || impacts == NULL) {
+    if (!pairs || !eng_storage_reserve(engine->region_storage, (void **)&cm->impacts,
+                                       &cm->impact_capacity, count + 1, sizeof(*cm->impacts))) {
         free(pairs);
-        if (impacts != NULL) {
-            cm->impacts = impacts;
-        }
         return;
     }
-    cm->impacts = impacts;
+    impact_t *impacts = cm->impacts;
     memset(impacts, 0, (count + 1) * sizeof(impact_t));
     for (size_t i = 0; i < count; i++) {
         int32_t e1 = eng_entity_index(engine, pairs[i * 2]), e2 = eng_entity_index(engine, pairs[i * 2 + 1]);
@@ -3916,9 +3912,9 @@ static nodal_edge_t *graph_edge(nodal_graph_t *graph, nmo_object_id_t s, nmo_obj
 }
 
 /* DeleteState: the node out, its links and the links to it too */
-static void graph_delete_state(nodal_graph_t *graph, int32_t ni)
+static void graph_delete_state(nmo_engine_t *engine, nodal_graph_t *graph, int32_t ni)
 {
-    free(graph->states[ni].edges);
+    eng_storage_free(engine->region_storage, graph->states[ni].edges);
     memmove(&graph->states[ni], &graph->states[ni + 1], (size_t)(graph->count - ni - 1) * sizeof(nodal_state_t));
     graph->count--;
     for (int32_t i = 0; i < graph->count; i++) {
@@ -3942,7 +3938,7 @@ static void graph_update_distance(nmo_engine_t *engine, nodal_graph_t *graph)
     for (int32_t i = 0; i < graph->count;) {
         int32_t index = eng_entity_index(engine, graph->states[i].node);
         if (index < 0 && eng_find_object(engine, graph->states[i].node) == NULL) {
-            graph_delete_state(graph, i); /* GetSafeEntity */
+            graph_delete_state(engine, graph, i); /* GetSafeEntity */
             continue;
         }
         graph->states[i].position = index >= 0 ? eng_entity_position(engine, index, -1) : v3(0.0f, 0.0f, 0.0f);
@@ -3979,7 +3975,7 @@ static void graph_load(nmo_engine_t *engine, nodal_graph_t *graph, nmo_object_id
     if (chunk != NULL && nmo_chunk_start_read(chunk) == NMO_OK &&
         nmo_chunk_seek_identifier(chunk, N3DGRAPH_IDENTIFIER) == NMO_OK && nmo_chunk_read_int(chunk, &version) == NMO_OK &&
         (version == 1 || version == 2) && nmo_chunk_read_int(chunk, &count) == NMO_OK && count >= 0) {
-        graph->states = (nodal_state_t *)calloc((size_t)count + 1, sizeof(nodal_state_t));
+        graph->states = eng_storage_calloc(engine->region_storage, (size_t)count + 1, sizeof(nodal_state_t));
         for (int32_t i = 0; graph->states != NULL && i < count; i++) {
             nodal_state_t *state = &graph->states[graph->count++];
             nmo_object_id_t id = 0, occupier = 0;
@@ -3991,7 +3987,7 @@ static void graph_load(nmo_engine_t *engine, nodal_graph_t *graph, nmo_object_id
             state->node = id != 0 && module != NULL ? eng_module_id(module, id) : 0;
             state->occupier = occupier != 0 && module != NULL ? eng_module_id(module, occupier) : 0;
             nmo_chunk_read_int(chunk, &edges);
-            state->edges = edges > 0 ? (nodal_edge_t *)calloc((size_t)edges, sizeof(nodal_edge_t)) : NULL;
+            state->edges = edges > 0 ? eng_storage_calloc(engine->region_storage, (size_t)edges, sizeof(nodal_edge_t)) : NULL;
             for (int32_t k = 0; state->edges != NULL && k < edges; k++) {
                 nodal_edge_t *edge = &state->edges[state->edge_count++];
                 nmo_chunk_read_int(chunk, &edge->active);
@@ -4219,12 +4215,12 @@ static int cb_create_nodal_path(blk_t *b, uint32_t message)
     nodal_graph_t *graph = graph_of(engine, group);
     if (message == NMO_ENGINE_MSG_LOAD) {
         if (graph == NULL) {
-            if (!ENG_VEC_PUSH(cm->graphs, graph)) {
+            if (!ENG_RUNTIME_PUSH(engine, cm->graphs, graph)) {
                 return NMO_ENGINE_BR_OK;
             }
             graph->group = group;
         } else {
-            nodal_graph_free(graph);
+            nodal_graph_free(engine, graph);
         }
         eng_param_t *chunk = block_local(b, 2);
         graph_load(engine, graph, chunk != NULL ? chunk->id : 0);
@@ -4398,7 +4394,7 @@ static int bb_find_curved_nodal_path(blk_t *b)
     const eng_curve_points_t *points = eng_curve_points(engine, curve);
     eng_curve_points_t old = {NULL, 0};
     if (points != NULL) {
-        eng_curve_clone_points(&old, points);
+        eng_curve_clone_points(NULL, &old, points);
     }
     const eng_curve_points_t none = {NULL, 0};
     eng_curve_set_points(engine, curve, &none);

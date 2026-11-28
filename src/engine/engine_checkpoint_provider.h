@@ -1,0 +1,33 @@
+#ifndef NMO_ENGINE_CHECKPOINT_PROVIDER_H
+#define NMO_ENGINE_CHECKPOINT_PROVIDER_H
+
+#include "engine/nmo_engine.h"
+
+#ifdef NMO_HAS_CHECKPOINTS
+/** @brief Provider side of the same-world checkpoint transaction.
+ *
+ * A provider supplies a static table. All calls are serialized by the world owner.
+ * A full image has a NULL root. A relative image may borrow the supplied root through
+ * image destruction. Images and their destructors can outlive the provider.
+ */
+typedef struct eng_checkpoint_provider {
+    /** Create an owned image, or return NULL on capture failure. */
+    void *(*capture)(void *provider, const void *root);
+    /** Check the full root's ownership and watermark before encoding a child. */
+    bool (*belongs)(const void *provider, const void *root);
+    /** Compare the image with all current live provider bytes. */
+    bool (*matches)(const void *provider, const void *image);
+    /** Return exclusive image bytes and fill raw physics and shared geometry sizes. */
+    size_t (*bytes)(const void *image, nmo_engine_checkpoint_stats_t *stats);
+    /** Return the resident bytes of per-world staging buffers, excluding images. */
+    size_t (*workspace_bytes)(const void *provider);
+    /** Restore or reject without changing live bytes or resource ownership. */
+    bool (*restore)(void *provider, const void *image);
+    /** Dispose an owned image on the owner thread. Accepts NULL after a partial capture. */
+    void (*destroy)(void *image);
+} eng_checkpoint_provider_t;
+
+#else
+typedef struct eng_checkpoint_provider eng_checkpoint_provider_t;
+#endif
+#endif

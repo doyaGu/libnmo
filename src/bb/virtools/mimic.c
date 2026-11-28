@@ -51,5 +51,5 @@ static int bb_mimic(blk_t *b)
 nmo_status_t eng_register_mimic(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x12db7b06,0x74c514c3),"Mimic",bb_mimic,NULL,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

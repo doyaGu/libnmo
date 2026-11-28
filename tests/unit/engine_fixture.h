@@ -46,6 +46,9 @@ typedef struct engine_fixture_value {
 } engine_fixture_value_t;
 
 typedef struct engine_fixture {
+#ifdef NMO_HAS_CHECKPOINTS
+    size_t region_capacity;
+#endif
     nmo_context_t *ctx;
     nmo_session_t *session;
     nmo_object_repository_t *repo;
@@ -277,7 +280,14 @@ static inline void fixture_make_engine(engine_fixture_t *f, const nmo_engine_opt
     f->tx = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f->session, &f->document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(f->ctx, f->document, &f->workspace));
-    ASSERT_EQ(NMO_OK, nmo_engine_create(f->workspace, options, &f->engine));
+#ifdef NMO_HAS_CHECKPOINTS
+    if (f->region_capacity) {
+        ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f->workspace, options, f->region_capacity, &f->engine));
+    } else
+#endif
+    {
+        ASSERT_EQ(NMO_OK, nmo_engine_create(f->workspace, options, &f->engine));
+    }
     if (packs) {
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f->engine));
         ASSERT_EQ(NMO_OK, nmo_bb_physics_register(f->engine));

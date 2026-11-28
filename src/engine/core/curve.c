@@ -262,7 +262,7 @@ static curve_point_t *curve_read(nmo_chunk_t *chunk, uint32_t *count)
     return points;
 }
 
-bool eng_curve_value(const nmo_parameter_state_t *state, uint8_t **out_data, uint32_t *out_size)
+bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *state, uint8_t **out_data, uint32_t *out_size)
 {
     uint32_t count = 2;
     curve_point_t *points = NULL;
@@ -291,7 +291,7 @@ bool eng_curve_value(const nmo_parameter_state_t *state, uint8_t **out_data, uin
     curve_update(points, count);
 
     size_t size = sizeof(curve_header_t) + count * sizeof(curve_point_t);
-    uint8_t *data = (uint8_t *)malloc(size);
+    uint8_t *data = eng_storage_calloc(storage, 1, size);
     if (data == NULL) {
         free(points);
         return false;

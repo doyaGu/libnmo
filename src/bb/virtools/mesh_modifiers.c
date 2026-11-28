@@ -11,6 +11,7 @@
  * a mesh in the scene gets the file's vertices (eng_mesh_reset_vertices).
  */
 
+#include "../../platform/platform.h"
 #include "virtools.h"
 
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -470,7 +471,8 @@ typedef struct mm_perlin {
     float g3[MM_B + MM_B + 2][3];
 } mm_perlin_t;
 
-static mm_perlin_t mm_noise_tables;
+/* Generated solely from the fixed seed, then read-only for the worker thread. */
+static NMO_THREAD_LOCAL mm_perlin_t mm_noise_tables;
 
 static int32_t mm_rand(uint32_t *seed)
 {
@@ -1882,10 +1884,9 @@ typedef struct lod_state {
 
 static void lod_destroy(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
     lod_state_t *lod = (lod_state_t *)state;
-    free(lod->entities.data);
-    free(lod->fades.data);
+    eng_storage_free(engine->region_storage, lod->entities.data);
+    eng_storage_free(engine->region_storage, lod->fades.data);
 }
 
 static void lod_pre_process(nmo_engine_t *engine, void *state);
@@ -1974,7 +1975,7 @@ static void lod_set_object(nmo_engine_t *engine, lod_state_t *lod, nmo_object_id
         return;
     }
     lod_fade_t *fade = NULL;
-    if (!ENG_VEC_PUSH(lod->fades, fade)) {
+    if (!ENG_RUNTIME_PUSH(engine, lod->fades, fade)) {
         return;
     }
     *fade = (lod_fade_t){entity, engine->render.draws.count, alpha, 0};
@@ -2065,7 +2066,7 @@ static void lod_attach(nmo_engine_t *engine, lod_state_t *lod, nmo_object_id_t e
             }
         }
         nmo_object_id_t *slot = NULL;
-        if (ENG_VEC_PUSH(lod->entities, slot)) {
+        if (ENG_RUNTIME_PUSH(engine, lod->entities, slot)) {
             *slot = entity;
             eng_add_entity_callback(engine, &pre);
             eng_add_entity_callback(engine, &post);

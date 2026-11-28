@@ -129,7 +129,7 @@ static const eng_manager_desc_t visuals_manager = {
 typedef ENG_VEC(int32_t) node_list_t;
 
 /* Add or Remove a render callback of the block `node`: once each */
-static void node_drawn(node_list_t *list, int32_t node, bool drawn)
+static void node_drawn(nmo_engine_t *engine, node_list_t *list, int32_t node, bool drawn)
 {
     for (size_t i = 0; i < list->count; i++) {
         if (list->data[i] == node) {
@@ -140,7 +140,7 @@ static void node_drawn(node_list_t *list, int32_t node, bool drawn)
         }
     }
     int32_t *slot = NULL;
-    if (drawn && ENG_VEC_PUSH(*list, slot)) {
+    if (drawn && ENG_RUNTIME_PUSH(engine, *list, slot)) {
         *slot = node;
     }
 }
@@ -164,7 +164,7 @@ static nmo_object_id_t entity_current_mesh(nmo_engine_t *engine, nmo_object_id_t
 /* Add or Remove PostSpriteRenderCallBack(PlanarFilterRender, beh) */
 static void planar_filter_drawn(nmo_engine_t *engine, int32_t node, bool drawn)
 {
-    node_drawn((node_list_t *)&visuals_state(engine)->filters, node, drawn);
+    node_drawn(engine, (node_list_t *)&visuals_state(engine)->filters, node, drawn);
 }
 
 /*
@@ -215,7 +215,7 @@ static void draw_filters(nmo_engine_t *engine, const visuals_t *visuals, float w
         float color[4] = {1.0f, 1.0f, 1.0f, 0.5f};
         nmo_engine_block_get_input_value(b, 0, color, sizeof(color));
         nmo_engine_draw_t *draw = NULL;
-        if (!ENG_VEC_PUSH(engine->render.draws, draw)) {
+        if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) {
             return;
         }
         memset(draw, 0, sizeof(*draw));
@@ -833,12 +833,7 @@ static void transparent_mesh(nmo_engine_t *engine, nmo_object_id_t mesh_id, int3
     }
     mesh->flags |= VXMESH_FORCETRANSPARENCY; /* CKMesh::SetTransparent */
     if (mesh->prelit && desc.vertex_count > 0) {
-        if (mesh->colors == NULL) {
-            mesh->colors = (uint32_t *)malloc((size_t)desc.vertex_count * sizeof(uint32_t));
-            for (int32_t v = 0; mesh->colors != NULL && v < desc.vertex_count; v++) {
-                mesh->colors[v] = desc.colors != NULL ? desc.colors[v] : 0xFFFFFFFFu;
-            }
-        }
+        eng_mesh_copy_colors(engine, mesh);
         uint32_t a = (uint32_t)(uint8_t)(int64_t)(alpha * 255.0f);
         for (int32_t v = 0; mesh->colors != NULL && v < desc.vertex_count; v++) {
             mesh->colors[v] = (mesh->colors[v] & 0xFFFFFFu) | a << 24;
@@ -1079,7 +1074,7 @@ static void draw_score(nmo_engine_t *engine, int32_t node, float width, float he
 static int on_off_drawn(blk_t *b, node_list_t *list, int active_local, int result)
 {
     if (IN_ACTIVE(b, 1)) {
-        node_drawn(list, b->node, false);
+        node_drawn(b->engine, list, b->node, false);
         IN_OFF(b, 1);
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
@@ -1088,7 +1083,7 @@ static int on_off_drawn(blk_t *b, node_list_t *list, int active_local, int resul
         int32_t active = 0;
         nmo_engine_block_get_local_value(b, active_local, &active, sizeof(active));
         if (active != 0) {
-            node_drawn(list, b->node, true);
+            node_drawn(b->engine, list, b->node, true);
             eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, 0, 0);
         }
         OUT_ON(b, 0);
@@ -1109,10 +1104,10 @@ static int cb_display_progression_bar(blk_t *b, uint32_t message)
     node_list_t *bars = (node_list_t *)&visuals_state(b->engine)->bars;
     if (message == NMO_ENGINE_MSG_RESET || message == NMO_ENGINE_MSG_PAUSE ||
         message == NMO_ENGINE_MSG_DEACTIVATESCRIPT) {
-        node_drawn(bars, b->node, false);
+        node_drawn(b->engine, bars, b->node, false);
     } else if ((message == NMO_ENGINE_MSG_RESUME || message == NMO_ENGINE_MSG_ACTIVATESCRIPT) &&
                nmo_engine_behavior_is_active(b->engine, block_node(b)->id)) {
-        node_drawn(bars, b->node, true);
+        node_drawn(b->engine, bars, b->node, true);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -1129,9 +1124,9 @@ static int cb_display_score(blk_t *b, uint32_t message)
     int32_t active = 0;
     nmo_engine_block_get_local_value(b, 10, &active, sizeof(active));
     if (message == NMO_ENGINE_MSG_DEACTIVATESCRIPT && active != 0) {
-        node_drawn(scores, b->node, false);
+        node_drawn(b->engine, scores, b->node, false);
     } else if (message == NMO_ENGINE_MSG_ACTIVATESCRIPT && active != 0) {
-        node_drawn(scores, b->node, true);
+        node_drawn(b->engine, scores, b->node, true);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -1141,7 +1136,7 @@ static int cb_display_score(blk_t *b, uint32_t message)
  * ============================================================================ */
 
 /* Add or Remove a temporary render callback of the block `node` on `target`: once each */
-static void callback_drawn(callback_list_t *list, int32_t node, nmo_object_id_t target, bool drawn)
+static void callback_drawn(nmo_engine_t *engine, callback_list_t *list, int32_t node, nmo_object_id_t target, bool drawn)
 {
     for (size_t i = 0; i < list->count; i++) {
         if (list->data[i].node == node && list->data[i].target == target) {
@@ -1152,7 +1147,7 @@ static void callback_drawn(callback_list_t *list, int32_t node, nmo_object_id_t 
         }
     }
     visuals_callback_t *slot = NULL;
-    if (drawn && ENG_VEC_PUSH(*list, slot)) {
+    if (drawn && ENG_RUNTIME_PUSH(engine, *list, slot)) {
         slot->node = node;
         slot->target = target;
     }
@@ -1195,7 +1190,7 @@ static bool push_prim_vertex(nmo_engine_t *engine, const eng_matrix_t *matrix, c
                              uint32_t color)
 {
     nmo_engine_vertex_t *vertex = NULL;
-    if (!ENG_VEC_PUSH(engine->render.vertices, vertex)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
         return false;
     }
     eng_vector_t p, n;
@@ -1511,14 +1506,14 @@ static int bb_render_curve(blk_t *b)
         IN_OFF(b, 1);
         OUT_ON(b, 1);
         if (entity) {
-            callback_drawn(curves, b->node, target, false);
+            callback_drawn(b->engine, curves, b->node, target, false);
         }
         return NMO_ENGINE_BR_OK;
     }
     if (!entity) {
         return NMO_ENGINE_BR_OK;
     }
-    callback_drawn(curves, b->node, target, true);
+    callback_drawn(b->engine, curves, b->node, target, true);
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
 
@@ -1719,7 +1714,7 @@ static int bb_show_object_information(blk_t *b)
     OUT_ON(b, 0);
     nmo_object_id_t target = nmo_engine_block_target(b);
     if (eng_entity_index(b->engine, target) >= 0) {
-        callback_drawn(&visuals_state(b->engine)->infos, b->node, 0, true);
+        callback_drawn(b->engine, &visuals_state(b->engine)->infos, b->node, 0, true);
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -1742,7 +1737,7 @@ static visuals_shadow_t *simple_shadow(nmo_engine_t *engine, int32_t node)
     }
     visuals_shadow_t *shadow = NULL;
     nmo_object_id_t material = eng_floor_shadow_material(engine, "SimpleShadow Material");
-    if (material == 0 || !ENG_VEC_PUSH(visuals->shadows, shadow)) {
+    if (material == 0 || !ENG_RUNTIME_PUSH(engine, visuals->shadows, shadow)) {
         return NULL;
     }
     memset(shadow, 0, sizeof(*shadow));
@@ -1816,13 +1811,7 @@ static eng_mesh_copy_t *trail_mesh(nmo_engine_t *engine, blk_t *b)
     if (copy == NULL || !nmo_engine_mesh(engine, mesh, &desc) || desc.vertex_count != 2 + TRAIL_TRACKS * 2) {
         return NULL;
     }
-    if (copy->colors == NULL) {
-        copy->colors = (uint32_t *)malloc((size_t)desc.vertex_count * sizeof(uint32_t));
-        if (copy->colors == NULL) {
-            return NULL;
-        }
-        memcpy(copy->colors, desc.colors, (size_t)desc.vertex_count * sizeof(uint32_t));
-    }
+    if (eng_mesh_copy_colors(engine, copy) == NULL) return NULL;
     return copy;
 }
 
@@ -2077,7 +2066,7 @@ static visuals_marks_t *mark_system(nmo_engine_t *engine, int32_t node)
         }
     }
     visuals_marks_t *marks = NULL;
-    if (!ENG_VEC_PUSH(visuals->mark_systems, marks)) {
+    if (!ENG_RUNTIME_PUSH(engine, visuals->mark_systems, marks)) {
         return NULL;
     }
     memset(marks, 0, sizeof(*marks));
@@ -2098,21 +2087,21 @@ static void marks_clear(visuals_marks_t *marks)
 }
 
 /* MarkSystem::CheckSize */
-static void marks_check_size(visuals_marks_t *marks, int32_t size)
+static void marks_check_size(nmo_engine_t *engine, visuals_marks_t *marks, int32_t size)
 {
     size = size > 0 ? size : 0;
     if (size == marks->size) {
         return;
     }
-    visuals_mark_t *pool = size > 0 ? (visuals_mark_t *)calloc((size_t)size, sizeof(visuals_mark_t)) : NULL;
-    free(marks->pool);
+    visuals_mark_t *pool = size > 0 ? eng_storage_calloc(engine->region_storage, (size_t)size, sizeof(visuals_mark_t)) : NULL;
+    eng_storage_free(engine->region_storage, marks->pool);
     marks->pool = pool;
     marks->size = pool != NULL ? size : 0;
     marks_clear(marks);
 }
 
 /* m_MaterialMarks.InsertUnique(material) */
-static int32_t marks_list(visuals_marks_t *marks, nmo_object_id_t material)
+static int32_t marks_list(nmo_engine_t *engine, visuals_marks_t *marks, nmo_object_id_t material)
 {
     for (size_t i = 0; i < marks->lists.count; i++) {
         if (marks->lists.data[i].material == material) {
@@ -2120,7 +2109,7 @@ static int32_t marks_list(visuals_marks_t *marks, nmo_object_id_t material)
         }
     }
     visuals_mark_list_t *list = NULL;
-    if (!ENG_VEC_PUSH(marks->lists, list)) {
+    if (!ENG_RUNTIME_PUSH(engine, marks->lists, list)) {
         return -1;
     }
     *list = (visuals_mark_list_t){material, -1, -1};
@@ -2185,7 +2174,7 @@ static void marks_add_single(nmo_engine_t *engine, visuals_marks_t *marks, eng_v
     if (marks->free < 0) {
         return;
     }
-    int32_t l = marks_list(marks, material);
+    int32_t l = marks_list(engine, marks, material);
     if (l < 0) {
         return;
     }
@@ -2246,7 +2235,7 @@ static void marks_add_band(nmo_engine_t *engine, visuals_marks_t *marks, eng_vec
     }
     normal = vec_normalized(normal);
     point = vec_add(point, vec_scale(normal, offset));
-    int32_t l = marks_list(marks, material);
+    int32_t l = marks_list(engine, marks, material);
     if (l < 0) {
         return;
     }
@@ -2490,7 +2479,7 @@ static int bb_mark_system(blk_t *b)
         eng_entity_callback_t callback = {frame, ENG_ENTITY_POST_RENDER, draw_marks_after, b->node, true};
         eng_add_entity_callback(engine, &callback);
     } else {
-        callback_drawn(&visuals_state(engine)->marks, b->node, 0, true);
+        callback_drawn(engine, &visuals_state(engine)->marks, b->node, 0, true);
     }
     bool end_mark = false;
     if (nmo_engine_block_input_count(b) > 3 && IN_ACTIVE(b, 3)) {
@@ -2528,7 +2517,7 @@ static int cb_mark_system(blk_t *b, uint32_t message)
     visuals_marks_t *marks = mark_system(b->engine, b->node);
     if (marks != NULL && (message == NMO_ENGINE_MSG_LOAD || message == NMO_ENGINE_MSG_RESET)) {
         marks_clear(marks);
-        marks_check_size(marks, get_local_int(b, 1, 200));
+        marks_check_size(b->engine, marks, get_local_int(b, 1, 200));
     }
     return NMO_ENGINE_BR_OK;
 }
@@ -2705,7 +2694,7 @@ static visuals_blur_t *motion_blur(nmo_engine_t *engine, int32_t node)
         }
     }
     visuals_blur_t *blur = NULL;
-    if (!ENG_VEC_PUSH(visuals->blurs, blur)) {
+    if (!ENG_RUNTIME_PUSH(engine, visuals->blurs, blur)) {
         return NULL;
     }
     memset(blur, 0, sizeof(*blur));
@@ -2844,7 +2833,7 @@ static int32_t attribute_field(nmo_engine_t *engine, const eng_attribute_t *attr
         engine->types, eng_find_object(engine, id), CKPGUID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t size = 0;
-    if (state != NULL && eng_parameter_state_bytes(module, state, 4, &bytes, &size) && size >= 4) {
+    if (state != NULL && eng_parameter_state_bytes(NULL, module, state, 4, &bytes, &size) && size >= 4) {
         memcpy(&fallback, bytes, 4);
         if (object) {
             fallback = (int32_t)eng_module_id(module, (nmo_object_id_t)fallback);
@@ -3346,7 +3335,7 @@ static bool visuals_request_pass(nmo_engine_t *engine, const visuals_pass_reques
         visuals->passes.count = 0; /* asked in a frame no render followed */
     }
     visuals_pass_request_t *slot = NULL;
-    if (!ENG_VEC_PUSH(visuals->passes, slot)) {
+    if (!ENG_RUNTIME_PUSH(engine, visuals->passes, slot)) {
         return false;
     }
     *slot = *request;
@@ -3511,7 +3500,7 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
     }
     eng_texture_t *image = texture != 0 ? eng_texture(engine, texture) : NULL;
     visuals_caster_t *caster = NULL;
-    if (camera == 0 || shade == NULL || image == NULL || !ENG_VEC_PUSH(visuals->casters, caster)) {
+    if (camera == 0 || shade == NULL || image == NULL || !ENG_RUNTIME_PUSH(engine, visuals->casters, caster)) {
         return NULL;
     }
     memset(caster, 0, sizeof(*caster));
@@ -3721,7 +3710,7 @@ static int bb_shadow_caster(blk_t *b)
         /* AddChannel(material, FALSE): UVs of its own */
         nmo_engine_channel_t *ch = &copy->channels.data[channel];
         if (ch->uvs == NULL && mesh.vertex_count > 0) {
-            ch->uvs = (float *)calloc((size_t)mesh.vertex_count * 2u, sizeof(float));
+            ch->uvs = eng_mesh_alloc_uvs(copy, (size_t)mesh.vertex_count);
         }
         size_t stride = 2u * sizeof(float);
         int32_t count = ch->uvs != NULL ? mesh.vertex_count : 0;
@@ -3886,7 +3875,7 @@ static void global_blur_on(nmo_engine_t *engine, int32_t node, bool on)
     } else {
         render->render_options |= CK_RENDER_CLEARBACK;
     }
-    node_drawn((node_list_t *)&visuals_state(engine)->global_blurs, node, on);
+    node_drawn(engine, (node_list_t *)&visuals_state(engine)->global_blurs, node, on);
 }
 
 /* BlurRender */
@@ -4049,23 +4038,22 @@ static void visuals_render(nmo_engine_t *engine, void *state, eng_render_stage_t
 
 static void visuals_destroy(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
-    free(((visuals_t *)state)->filters.data);
-    free(((visuals_t *)state)->bars.data);
-    free(((visuals_t *)state)->scores.data);
-    free(((visuals_t *)state)->curves.data);
-    free(((visuals_t *)state)->infos.data);
-    free(((visuals_t *)state)->shadows.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->filters.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->bars.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->scores.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->curves.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->infos.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->shadows.data);
     for (size_t i = 0; i < ((visuals_t *)state)->mark_systems.count; i++) {
-        free(((visuals_t *)state)->mark_systems.data[i].pool);
-        free(((visuals_t *)state)->mark_systems.data[i].lists.data);
+        eng_storage_free(engine->region_storage, ((visuals_t *)state)->mark_systems.data[i].pool);
+        eng_storage_free(engine->region_storage, ((visuals_t *)state)->mark_systems.data[i].lists.data);
     }
-    free(((visuals_t *)state)->mark_systems.data);
-    free(((visuals_t *)state)->marks.data);
-    free(((visuals_t *)state)->blurs.data);
-    free(((visuals_t *)state)->passes.data);
-    free(((visuals_t *)state)->casters.data);
-    free(((visuals_t *)state)->global_blurs.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->mark_systems.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->marks.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->blurs.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->passes.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->casters.data);
+    eng_storage_free(engine->region_storage, ((visuals_t *)state)->global_blurs.data);
 }
 
 nmo_status_t eng_register_visuals(nmo_engine_t *engine)

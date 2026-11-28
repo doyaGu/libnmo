@@ -43,6 +43,7 @@ typedef struct eng_mesh {
  * changed them or the normals had to be built.
  */
 typedef struct eng_mesh_copy {
+    nmo_allocator_t *storage;
     nmo_object_id_t mesh;
     nmo_vertex_t *vertices;
     uint32_t *colors;   /* NULL: the file's */
@@ -419,6 +420,8 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
 int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material);
 /* CKMesh::AddChannel(material, FALSE): UVs of its own, every face; -1 out of memory */
 int32_t eng_mesh_add_channel(eng_mesh_copy_t *copy, nmo_object_id_t material);
+/* UV storage owned by a mutable mesh channel, two floats per vertex. */
+float *eng_mesh_alloc_uvs(const eng_mesh_copy_t *copy, size_t vertices);
 void eng_mesh_remove_channel(eng_mesh_copy_t *copy, int32_t channel);
 /* CKMesh::ApplyGlobalMaterial: every face in the group of `material`, made when missing.
    False when `mesh` is none. */

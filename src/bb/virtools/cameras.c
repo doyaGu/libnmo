@@ -736,8 +736,7 @@ static void cameras_render(nmo_engine_t *engine, void *state, eng_render_stage_t
                            const eng_render_args_t *args);
 static void cameras_destroy(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
-    free(((cameras_render_t *)state)->filters.data);
+    eng_storage_free(engine->region_storage, ((cameras_render_t *)state)->filters.data);
 }
 
 static const eng_manager_desc_t cameras_manager = {
@@ -764,7 +763,7 @@ static int bb_camera_color_filter(blk_t *b)
     }
     cameras_render_t *state = (cameras_render_t *)eng_manager_state(b->engine, &cameras_manager);
     int32_t *slot = NULL;
-    if (state != NULL && ENG_VEC_PUSH(state->filters, slot)) {
+    if (state != NULL && ENG_RUNTIME_PUSH(b->engine, state->filters, slot)) {
         *slot = b->node;
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
@@ -808,7 +807,7 @@ static void cameras_render(nmo_engine_t *engine, void *state, eng_render_stage_t
         float density = get_in_float(b, 1, 20.0f);
         bool hard = get_in_int(b, 2, 0) != 0;
         nmo_engine_draw_t *draw = NULL;
-        if (!ENG_VEC_PUSH(engine->render.draws, draw)) {
+        if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) {
             break;
         }
         memset(draw, 0, sizeof(*draw));

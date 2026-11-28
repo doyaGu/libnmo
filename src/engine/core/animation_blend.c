@@ -23,9 +23,12 @@ static bool blend_factor(nmo_engine_t *engine, nmo_object_id_t animation, float 
     if (index < 0) {
         index = (int32_t)engine->animations.blends.count;
         eng_animation_blend_t *blend = NULL;
-        if (!ENG_VEC_PUSH(engine->animations.blends,blend)) return false;
+        if (!ENG_RUNTIME_PUSH(engine, engine->animations.blends, blend)) return false;
         blend->id = animation;
-        if (!eng_map_put(&engine->animations.blend_map,animation,index)) return false;
+        if (!eng_map_put(&engine->animations.blend_map,animation,index)) {
+            engine->animations.blends.count--;
+            return false;
+        }
     }
     engine->animations.blends.data[index].factor = factor;
     return true;

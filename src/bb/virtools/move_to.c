@@ -123,5 +123,5 @@ static int move_callback(blk_t *b, uint32_t message)
 nmo_status_t eng_register_move_to(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x010d010b,0x011d010b),"Move To",bb_move_to,move_callback,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

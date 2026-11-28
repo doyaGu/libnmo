@@ -44,7 +44,7 @@ bool eng_grid_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
 
 #define ENG_DEFAULT_LAYER_NAME "- default -"
 
-void eng_grids_init(nmo_engine_t *engine);
+bool eng_grids_init(nmo_engine_t *engine);
 void eng_free_grids(nmo_engine_t *engine);
 
 /* GetTypeFromName: the layer type of that name, 0 for none */

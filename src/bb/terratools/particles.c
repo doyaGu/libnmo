@@ -133,10 +133,10 @@ typedef struct emitter_inputs {
 void eng_free_emitters(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < eng_tt(engine)->emitters.count; i++) {
-        free(eng_tt(engine)->emitters.data[i].particles.data);
-        free(eng_tt(engine)->emitters.data[i].impacts.data);
+        eng_storage_free(engine->region_storage, eng_tt(engine)->emitters.data[i].particles.data);
+        eng_storage_free(engine->region_storage, eng_tt(engine)->emitters.data[i].impacts.data);
     }
-    free(eng_tt(engine)->emitters.data);
+    eng_storage_free(engine->region_storage, eng_tt(engine)->emitters.data);
 }
 
 /* The block's emitter; NULL before it first ran */
@@ -204,7 +204,7 @@ static eng_emitter_t *emitter_of(blk_t *b)
         return emitter;
     }
     eng_tt_t *tt = eng_tt(b->engine);
-    if (!ENG_VEC_PUSH(tt->emitters, emitter)) {
+    if (!ENG_RUNTIME_PUSH(b->engine, tt->emitters, emitter)) {
         return NULL;
     }
     emitter->node = b->node;
@@ -331,7 +331,7 @@ static eng_particle_t *new_particle(blk_t *b, eng_emitter_t *e, const emitter_in
         limit = maximum;
     }
     eng_particle_t *p = NULL;
-    if ((int32_t)e->particles.count >= limit || !ENG_VEC_PUSH(e->particles, p)) {
+    if ((int32_t)e->particles.count >= limit || !ENG_RUNTIME_PUSH(b->engine, e->particles, p)) {
         return NULL;
     }
     memset(p, 0, sizeof(*p));
@@ -1176,7 +1176,7 @@ typedef struct deflector_fields {
 
 /* The impact (with PD_IMPACTS) and the bounce: the move kept along the surface times the friction,
    sent back along the normal by the response times the particle's bounce, from the impact point */
-static void deflect(eng_emitter_t *e, const emitter_inputs_t *in, eng_particle_t *p, const float olddir[3],
+static void deflect(nmo_engine_t *engine, eng_emitter_t *e, const emitter_inputs_t *in, eng_particle_t *p, const float olddir[3],
                     const float point[3], const float normal[3], const deflector_fields_t *fields, float inv_dt,
                     nmo_object_id_t object, const float uv[2])
 {
@@ -1188,7 +1188,7 @@ static void deflect(eng_emitter_t *e, const emitter_inputs_t *in, eng_particle_t
     }
     if (in->deflectors & PD_IMPACTS) {
         eng_impact_t *impact = NULL;
-        if (ENG_VEC_PUSH(e->impacts, impact)) {
+        if (ENG_RUNTIME_PUSH(engine, e->impacts, impact)) {
             memcpy(impact->position, point, sizeof(impact->position));
             memcpy(impact->direction, normal, sizeof(impact->direction));
             impact->object = object;
@@ -1245,7 +1245,7 @@ static void manage_deflectors(nmo_engine_t *engine, eng_emitter_t *e, const emit
                 i++;
                 continue;
             }
-            deflect(e, in, p, olddir, point, normal, &fields, inv_dt, attribute->object, uv);
+            deflect(engine, e, in, p, olddir, point, normal, &fields, inv_dt, attribute->object, uv);
             if (!sent) {
                 if (in->message >= 0) {
                     nmo_engine_send_message(engine, in->message, attribute->object, e->entity);
@@ -1655,7 +1655,7 @@ static uint32_t particle_color(const float c[4])
 static bool push_vertex(nmo_engine_t *engine, const float pos[3], float u, float v, uint32_t color)
 {
     nmo_engine_vertex_t *vertex = NULL;
-    if (!ENG_VEC_PUSH(engine->render.vertices, vertex)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
         return false;
     }
     *vertex = (nmo_engine_vertex_t){pos[0], pos[1], pos[2], u, v, color, 0.0f, 0.0f, 0.0f};

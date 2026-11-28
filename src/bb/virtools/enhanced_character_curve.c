@@ -82,5 +82,5 @@ static int bb_enhanced_character_curve(blk_t *b)
 nmo_status_t eng_register_enhanced_character_curve(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x785e7760,0x46ea50b5),"Enhanced Character Curve Follow",bb_enhanced_character_curve,NULL,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

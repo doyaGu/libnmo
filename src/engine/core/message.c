@@ -25,18 +25,18 @@
 void eng_free_messages(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->messages.names.count; i++) {
-        free(engine->messages.names.data[i]);
+        eng_storage_free(engine->region_storage, engine->messages.names.data[i]);
     }
-    free(engine->messages.names.data);
-    free(engine->messages.sent.data);
-    free(engine->messages.waits.data);
-    free(engine->messages.received.data);
+    eng_storage_free(engine->region_storage, engine->messages.names.data);
+    eng_storage_free(engine->region_storage, engine->messages.sent.data);
+    eng_storage_free(engine->region_storage, engine->messages.waits.data);
+    eng_storage_free(engine->region_storage, engine->messages.received.data);
     nmo_array_dispose(&engine->messages.listeners);
     while (engine->messages.live != NULL) {
         nmo_engine_message_t *message = engine->messages.live;
         engine->messages.live = message->next;
-        nmo_free(nmo_engine_get_allocator(engine), message->parameters);
-        nmo_free(nmo_engine_get_allocator(engine), message);
+        nmo_free(engine->runtime_allocator, message->parameters);
+        nmo_free(engine->runtime_allocator, message);
     }
 }
 
@@ -80,13 +80,9 @@ nmo_status_t nmo_engine_rename_message_type(nmo_engine_t *engine, int32_t type, 
         return NMO_ERR_INVALID_ARGUMENT;
     }
     const char *replacement = name != NULL ? name : "";
-    size_t size = strlen(replacement) + 1;
-    char *copy = malloc(size);
-    if (copy == NULL) {
-        return NMO_ERR_NOMEM;
-    }
-    memcpy(copy, replacement, size);
-    free(engine->messages.names.data[type]);
+    char *copy = eng_storage_strdup(engine->region_storage, replacement);
+    if (!copy) return NMO_ERR_NOMEM;
+    eng_storage_free(engine->region_storage, engine->messages.names.data[type]);
     engine->messages.names.data[type] = copy;
     return NMO_OK;
 }
@@ -97,7 +93,7 @@ nmo_status_t nmo_engine_rename_message_type(nmo_engine_t *engine, int32_t type, 
 
 static nmo_engine_message_t *create_message(nmo_engine_t *engine, const eng_message_t *header)
 {
-    nmo_engine_message_t *message = nmo_alloc(nmo_engine_get_allocator(engine), sizeof(*message),
+    nmo_engine_message_t *message = nmo_alloc(engine->runtime_allocator, sizeof(*message),
                                               _Alignof(nmo_engine_message_t));
     if (message == NULL) return NULL;
     *message = (nmo_engine_message_t){.engine = engine, .header = *header, .references = 1,
@@ -167,7 +163,7 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
             }
         }
     }
-    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    nmo_allocator_t *allocator = engine->runtime_allocator;
     nmo_free(allocator, message->parameters);
     nmo_free(allocator, message);
     --engine->callback_depth;
@@ -180,7 +176,7 @@ nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message)
         message->engine->shutdown_requested) return NMO_ERR_INVALID_ARGUMENT;
     nmo_engine_t *engine = message->engine;
     nmo_engine_message_t **slot = NULL;
-    if (!ENG_VEC_PUSH(engine->messages.sent, slot)) return NMO_ERR_NOMEM;
+    if (!ENG_RUNTIME_PUSH(engine, engine->messages.sent, slot)) return NMO_ERR_NOMEM;
     nmo_engine_message_retain(message);
     *slot = message;
     const eng_message_t *header = &message->header;
@@ -203,7 +199,7 @@ nmo_status_t nmo_engine_message_add_parameter(nmo_engine_message_t *message,
         size_t capacity = message->parameter_capacity != 0 ? 2 * message->parameter_capacity : 4;
         if (capacity < message->parameter_capacity || capacity > SIZE_MAX / sizeof(id))
             return NMO_ERR_NOMEM;
-        nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+        nmo_allocator_t *allocator = engine->runtime_allocator;
         nmo_object_id_t *data = nmo_alloc(allocator, capacity * sizeof(id), _Alignof(nmo_object_id_t));
         if (data == NULL) return NMO_ERR_NOMEM;
         if (message->parameter_count != 0)
@@ -324,7 +320,7 @@ nmo_status_t eng_register_wait(nmo_engine_t *engine, int32_t type, int32_t node,
         }
     }
     eng_wait_t *slot = NULL;
-    if (!ENG_VEC_PUSH(engine->messages.waits, slot)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->messages.waits, slot)) {
         return NMO_ERR_NOMEM;
     }
     *slot = (eng_wait_t){.type = type, .node = node, .output = output, .object = object};
@@ -412,7 +408,7 @@ nmo_status_t nmo_engine_block_arm_message(nmo_engine_block_t *block, int32_t typ
             return NMO_ERR_ALREADY_EXISTS;
     }
     eng_wait_t *slot = NULL;
-    if (!ENG_VEC_PUSH(engine->messages.waits, slot))
+    if (!ENG_RUNTIME_PUSH(engine, engine->messages.waits, slot))
         return NMO_ERR_NOMEM;
     *slot = (eng_wait_t){.type = type, .node = block->node, .output = -1, .object = object,
                          .ticket = ticket};
@@ -463,7 +459,7 @@ static void release_pending(nmo_engine_t *engine)
         engine->messages.sent.data = pending;
         engine->messages.sent.capacity = capacity;
     } else {
-        free(pending);
+        eng_storage_free(engine->region_storage, pending);
     }
 }
 
@@ -478,7 +474,7 @@ static void release_received(nmo_engine_t *engine)
         engine->messages.received.data = received;
         engine->messages.received.capacity = capacity;
     } else {
-        free(received);
+        eng_storage_free(engine->region_storage, received);
     }
 }
 
@@ -522,7 +518,7 @@ void nmo_engine_block_set_waiting_for_messages(nmo_engine_block_t *block, nmo_ob
         }
     } else if (waiting) {
         if (listeners->element_size == 0)
-            (void)nmo_array_init(listeners, sizeof(message_listener_t), 0, nmo_engine_get_allocator(engine));
+            (void)nmo_array_init(listeners, sizeof(message_listener_t), 0, engine->runtime_allocator);
         const message_listener_t added = {.object = object, .count = 1};
         (void)nmo_array_insert(listeners, at, &added);
     }
@@ -573,7 +569,7 @@ static void eng_add_received(nmo_engine_t *engine, nmo_object_id_t object,
         if (r->object == object && r->message == message) return;
     }
     eng_received_t *slot = NULL;
-    if (!ENG_VEC_PUSH(engine->messages.received, slot)) return;
+    if (!ENG_RUNTIME_PUSH(engine, engine->messages.received, slot)) return;
     nmo_engine_message_retain(message);
     *slot = (eng_received_t){.object = object, .type = message->header.type,
                              .sender = message->header.sender, .message = message};

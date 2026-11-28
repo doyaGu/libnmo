@@ -28,6 +28,7 @@ set(NMO_ENGINE_SOURCES
     core/animation_binding.c
     core/animation_blend.c
     core/animation_merge.c
+    core/checkpoint.c
     core/character.c
     core/floor.c
     core/floor_shadow.c

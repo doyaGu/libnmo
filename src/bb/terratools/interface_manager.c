@@ -275,24 +275,24 @@ static char *format_text(const char *format, ...)
     return text;
 }
 
-static void free_nemo_array(eng_nemo_array_t *nemo)
+static void free_nemo_array(nmo_engine_t *engine, eng_nemo_array_t *nemo)
 {
     for (size_t i = 0; i < nemo->elements.count; i++) {
-        free(nemo->elements.data[i].text);
-        free(nemo->elements.data[i].data);
+        eng_storage_free(engine->region_storage, nemo->elements.data[i].text);
+        eng_storage_free(engine->region_storage, nemo->elements.data[i].data);
     }
-    free(nemo->elements.data);
+    eng_storage_free(engine->region_storage, nemo->elements.data);
 }
 
 void eng_free_tt_interface(nmo_engine_t *engine)
 {
     eng_tt_t *tt = eng_tt(engine);
-    free(tt->game_info);
+    eng_storage_free(engine->region_storage, tt->game_info);
     tt->game_info = NULL;
     for (size_t i = 0; i < tt->nemo_arrays.count; i++) {
-        free_nemo_array(&tt->nemo_arrays.data[i]);
+        free_nemo_array(engine, &tt->nemo_arrays.data[i]);
     }
-    free(tt->nemo_arrays.data);
+    eng_storage_free(engine->region_storage, tt->nemo_arrays.data);
     tt->nemo_arrays.data = NULL;
     tt->nemo_arrays.count = tt->nemo_arrays.capacity = 0;
 }
@@ -423,7 +423,7 @@ static int bb_create_game_info(blk_t *b)
     const char *path = input_string(b, 0);
     eng_tt_t *tt = eng_tt(b->engine);
     if (tt->game_info == NULL) {
-        eng_game_info_t *info = calloc(1, sizeof(*info));
+        eng_game_info_t *info = eng_storage_calloc(b->engine->region_storage, 1, sizeof(*info));
         if (info == NULL) {
             return NMO_ENGINE_BR_OK;
         }
@@ -463,7 +463,7 @@ static int bb_delete_game_info(blk_t *b)
         OUT_ON(b, 1);
         return NMO_ENGINE_BR_OK;
     }
-    free(tt->game_info);
+    eng_storage_free(b->engine->region_storage, tt->game_info);
     tt->game_info = NULL;
     OUT_ON(b, 0);
     return NMO_ENGINE_BR_OK;
@@ -566,7 +566,7 @@ static eng_nemo_array_t *nemo_find(nmo_engine_t *engine, const char *cmo, nmo_ob
 }
 
 /* An element takes a cell's value (CNemoElement::SetValue / SetString) */
-static bool nemo_set(eng_nemo_element_t *element, const nmo_engine_cell_t *cell, size_t text_capacity)
+static bool nemo_set(nmo_engine_t *engine, eng_nemo_element_t *element, const nmo_engine_cell_t *cell, size_t text_capacity)
 {
     char *text = NULL;
     void *data = NULL;
@@ -574,19 +574,19 @@ static bool nemo_set(eng_nemo_element_t *element, const nmo_engine_cell_t *cell,
         const char *value = cell->text != NULL ? cell->text : "";
         size_t length = strlen(value);
         if (length >= text_capacity) length = text_capacity - 1;
-        text = eng_text_copy(value, length);
+        text = eng_storage_text(engine->region_storage, value, length);
         if (text == NULL) {
             return false;
         }
     } else if (cell->type == CKARRAYTYPE_PARAMETER && cell->size > 0) {
-        data = malloc(cell->size);
+        data = eng_storage_calloc(engine->region_storage, 1, cell->size);
         if (data == NULL) {
             return false;
         }
         memcpy(data, cell->data, cell->size);
     }
-    free(element->text);
-    free(element->data);
+    eng_storage_free(engine->region_storage, element->text);
+    eng_storage_free(engine->region_storage, element->data);
     *element = (eng_nemo_element_t){cell->type, cell->value, text, data,
                                     data != NULL ? cell->size : 0, cell->parameter_type};
     return true;
@@ -607,15 +607,15 @@ static bool nemo_add(nmo_engine_t *engine, const char *cmo, nmo_object_id_t arra
         nmo_engine_cell_t cell = {0};
         eng_nemo_element_t *element = NULL;
         ok = nmo_engine_array_get_cell(engine, array, 0, c, &cell) == NMO_OK &&
-             ENG_VEC_PUSH(nemo.elements, element);
+             ENG_RUNTIME_PUSH(engine, nemo.elements, element);
         if (ok) {
             *element = (eng_nemo_element_t){0};
-            ok = nemo_set(element, &cell, 512);
+            ok = nemo_set(engine, element, &cell, 512);
         }
     }
     eng_nemo_array_t *slot = NULL;
-    if (!ok || !ENG_VEC_PUSH(tt->nemo_arrays, slot)) {
-        free_nemo_array(&nemo);
+    if (!ok || !ENG_RUNTIME_PUSH(engine, tt->nemo_arrays, slot)) {
+        free_nemo_array(engine, &nemo);
         return false;
     }
     *slot = nemo;
@@ -665,7 +665,7 @@ static void nemo_write(nmo_engine_t *engine, eng_nemo_array_t *nemo, nmo_object_
         }
         nmo_engine_cell_t cell = {0};
         if (nmo_engine_array_get_cell(engine, array, 0, column, &cell) == NMO_OK) {
-            nemo_set(element, &cell, 128);
+            nemo_set(engine, element, &cell, 128);
         }
         column++;
     }
@@ -708,7 +708,7 @@ static int bb_uninstall_array(blk_t *b)
         eng_console(b->engine, "UninstallArray: invalid array or cmo", true);
     } else if (nemo != NULL) {
         size_t index = (size_t)(nemo - tt->nemo_arrays.data);
-        free_nemo_array(nemo);
+        free_nemo_array(b->engine, nemo);
         memmove(nemo, nemo + 1, (tt->nemo_arrays.count - index - 1) * sizeof(*nemo));
         tt->nemo_arrays.count--;
         nemo_report(b, array, cmo, "uninstalled from manager", 256);

@@ -300,7 +300,7 @@ static int32_t font_create(nmo_engine_t *engine, const char *name, nmo_object_id
 {
     font_manager_t *fm = fonts_of(engine);
     size_t length = strlen(name);
-    char *copy = (char *)malloc(length + 1);
+    char *copy = eng_storage_calloc(engine->region_storage, 1, length + 1);
     if (copy == NULL) {
         return -1;
     }
@@ -309,12 +309,12 @@ static int32_t font_create(nmo_engine_t *engine, const char *name, nmo_object_id
     for (size_t i = 0; i < fm->fonts.count && font == NULL; i++) {
         if (strcmp(fm->fonts.data[i].name, name) == 0) {
             font = &fm->fonts.data[i];
-            free(font->name);
+            eng_storage_free(engine->region_storage, font->name);
             memset(font, 0, sizeof(*font));
         }
     }
-    if (font == NULL && !ENG_VEC_PUSH(fm->fonts, font)) {
-        free(copy);
+    if (font == NULL && !ENG_RUNTIME_PUSH(engine, fm->fonts, font)) {
+        eng_storage_free(engine->region_storage, copy);
         return -1;
     }
     int32_t index = (int32_t)(font - fm->fonts.data) + 1;
@@ -344,7 +344,7 @@ static void font_delete(nmo_engine_t *engine, int32_t index)
     if (index <= 0 || (size_t)index > fm->fonts.count) {
         return;
     }
-    free(fm->fonts.data[index - 1].name);
+    eng_storage_free(engine->region_storage, fm->fonts.data[index - 1].name);
     memmove(&fm->fonts.data[index - 1], &fm->fonts.data[index],
             (fm->fonts.count - (size_t)index) * sizeof(eng_font_t));
     fm->fonts.count--;
@@ -907,7 +907,7 @@ static void text_request(blk_t *b, bool multiple)
             return; /* AddPostRenderCallBack once */
         }
     }
-    if (!ENG_VEC_PUSH(fm->texts, text)) {
+    if (!ENG_RUNTIME_PUSH(engine, fm->texts, text)) {
         return;
     }
     text->node = b->node;
@@ -915,7 +915,7 @@ static void text_request(blk_t *b, bool multiple)
     text->multiple = multiple;
     if (multiple) {
         size_t length = strlen(string);
-        text->string = (char *)malloc(length + 1);
+        text->string = eng_storage_calloc(engine->region_storage, 1, length + 1);
         if (text->string != NULL) {
             memcpy(text->string, string, length + 1);
         }
@@ -1018,7 +1018,7 @@ static eng_sprite_text_t *text_display_sprite(blk_t *b)
         }
     }
     eng_sprite_text_t *sprite = NULL;
-    if (!ENG_VEC_PUSH(fm->sprite_texts, sprite)) {
+    if (!ENG_RUNTIME_PUSH(b->engine, fm->sprite_texts, sprite)) {
         return NULL;
     }
     memset(sprite, 0, sizeof(*sprite));
@@ -1039,7 +1039,7 @@ static eng_sprite_text_t *text_display_sprite(blk_t *b)
         memcpy(&sprite->weight, info->data + 56, sizeof(int32_t));
         memcpy(&sprite->style, info->data + 60, sizeof(int32_t));
     }
-    sprite->font = eng_text_printf("%s", face);
+    sprite->font = eng_storage_strdup(b->engine->region_storage, face);
     return sprite;
 }
 
@@ -1117,9 +1117,10 @@ static int bb_text_display(blk_t *b)
         sprite->color = 0xFF000000u | channel[0] << 16 | channel[1] << 8 | channel[2];
         sprite->align = get_in_int(b, 2, 2);
         sprite->size = get_in_int(b, 3, 12);
-        free(sprite->text);
-        sprite->text = text;
-        text = NULL;
+        char *copy = eng_storage_strdup(b->engine->region_storage, text);
+        if (!copy) { free(text); return NMO_ENGINE_BR_GENERICERROR; }
+        eng_storage_free(b->engine->region_storage, sprite->text);
+        sprite->text = copy;
         eng_sprite_text_set(b->engine, sprite->object, sprite->text);
     }
     free(text);
@@ -1162,7 +1163,7 @@ static void draw_sprite_texts(nmo_engine_t *engine)
         const eng_sprite_text_t *sprite = &fm->sprite_texts.data[i];
         nmo_engine_draw_t *draw = NULL;
         if (!sprite->shown || sprite->text == NULL || sprite->text[0] == '\0' ||
-            !ENG_VEC_PUSH(engine->render.draws, draw)) {
+            !ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) {
             continue;
         }
         memset(draw, 0, sizeof(*draw));
@@ -1424,7 +1425,7 @@ static int bb_draw_rectangle(blk_t *b)
     nmo_engine_block_get_input_value(b, 6, border_color, sizeof(border_color));
     float size = get_in_float(b, 7, 0.0f);
     rect_draw_t *r = NULL;
-    if (ENG_VEC_PUSH(fm->rects, r)) {
+    if (ENG_RUNTIME_PUSH(b->engine, fm->rects, r)) {
         r->in_color = vxcolor_to_color(color);
         r->material = material;
         r->border_color = vxcolor_to_color(border_color);
@@ -1460,14 +1461,14 @@ static void draw_cursor(nmo_engine_t *engine, int32_t node)
     push_screen_quad(engine, &rect, &uv, texture, 0, vxcolor_to_color(color), true);
 }
 
-static void node_list_add(int32_t **items, size_t *count, size_t *capacity, int32_t node)
+static void node_list_add(nmo_engine_t *engine, int32_t **items, size_t *count, size_t *capacity, int32_t node)
 {
     for (size_t i = 0; i < *count; i++) {
         if ((*items)[i] == node) {
             return;
         }
     }
-    if (eng_vec_reserve((void **)items, capacity, *count + 1u, sizeof(int32_t))) {
+    if (eng_storage_reserve(engine->region_storage, (void **)items, capacity, *count + 1u, sizeof(int32_t))) {
         (*items)[(*count)++] = node;
     }
 }
@@ -1505,7 +1506,7 @@ static int bb_mouse_cursor(blk_t *b)
     }
     font_manager_t *fm = fonts_of(engine);
     if (fm != NULL) {
-        node_list_add(&fm->cursors.data, &fm->cursors.count, &fm->cursors.capacity, b->node);
+        node_list_add(engine, &fm->cursors.data, &fm->cursors.count, &fm->cursors.capacity, b->node);
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }
@@ -1916,7 +1917,7 @@ static int bb_bitmap_text_display(blk_t *b)
     if (IN_ACTIVE(b, 0)) {
         turned_on = true;
         if (fm != NULL) {
-            node_list_add(&fm->bitmap_texts.data, &fm->bitmap_texts.count, &fm->bitmap_texts.capacity, b->node);
+            node_list_add(b->engine, &fm->bitmap_texts.data, &fm->bitmap_texts.count, &fm->bitmap_texts.capacity, b->node);
         }
         IN_OFF(b, 0);
         OUT_ON(b, 0);
@@ -2005,7 +2006,7 @@ static int cb_bitmap_text_display(blk_t *b, uint32_t message)
             bitmap_font_paint(engine, font, true);
         }
         if (block_running(b) && fm != NULL) {
-            node_list_add(&fm->bitmap_texts.data, &fm->bitmap_texts.count, &fm->bitmap_texts.capacity, b->node);
+            node_list_add(engine, &fm->bitmap_texts.data, &fm->bitmap_texts.count, &fm->bitmap_texts.capacity, b->node);
         }
     }
     return NMO_ENGINE_BR_OK;
@@ -2122,10 +2123,9 @@ static const nmo_engine_block_desc_t eng_interface_blocks[] = {
 /* The texts drawn last frame are dropped (the temporary callbacks) */
 static void font_manager_pre_process(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
     font_manager_t *fm = (font_manager_t *)state;
     for (size_t i = 0; i < fm->texts.count; i++) {
-        free(fm->texts.data[i].string);
+        eng_storage_free(engine->region_storage, fm->texts.data[i].string);
     }
     fm->texts.count = 0;
 }
@@ -2134,19 +2134,19 @@ static void font_manager_destroy(nmo_engine_t *engine, void *state)
 {
     font_manager_t *fm = (font_manager_t *)state;
     font_manager_pre_process(engine, fm);
-    free(fm->texts.data);
+    eng_storage_free(engine->region_storage, fm->texts.data);
     for (size_t i = 0; i < fm->fonts.count; i++) {
-        free(fm->fonts.data[i].name);
+        eng_storage_free(engine->region_storage, fm->fonts.data[i].name);
     }
-    free(fm->fonts.data);
+    eng_storage_free(engine->region_storage, fm->fonts.data);
     for (size_t i = 0; i < fm->sprite_texts.count; i++) {
-        free(fm->sprite_texts.data[i].text);
-        free(fm->sprite_texts.data[i].font);
+        eng_storage_free(engine->region_storage, fm->sprite_texts.data[i].text);
+        eng_storage_free(engine->region_storage, fm->sprite_texts.data[i].font);
     }
-    free(fm->sprite_texts.data);
-    free(fm->rects.data);
-    free(fm->cursors.data);
-    free(fm->bitmap_texts.data);
+    eng_storage_free(engine->region_storage, fm->sprite_texts.data);
+    eng_storage_free(engine->region_storage, fm->rects.data);
+    eng_storage_free(engine->region_storage, fm->cursors.data);
+    eng_storage_free(engine->region_storage, fm->bitmap_texts.data);
 }
 
 /* The font manager's texts after each 2D entity and after the sprites; Text Display's sprite texts */

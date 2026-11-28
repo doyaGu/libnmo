@@ -80,11 +80,11 @@ nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_
     if (engine->ending) return NMO_ERR_INVALID_STATE;
     size_t next = engine->render.custom_effect_ports.count + sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
     if (next > INT32_MAX) return NMO_ERR_NOMEM;
-    char *copy = !nmo_guid_is_null(type) ? eng_text_printf("%s", name) : NULL;
+    char *copy = !nmo_guid_is_null(type) ? eng_storage_strdup(engine->region_storage, name) : NULL;
     if (!nmo_guid_is_null(type) && copy == NULL) return NMO_ERR_NOMEM;
     eng_effect_port_t *slot = NULL;
-    if (!ENG_VEC_PUSH(engine->render.custom_effect_ports, slot)) {
-        free(copy);
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.custom_effect_ports, slot)) {
+        eng_storage_free(engine->region_storage, copy);
         return NMO_ERR_NOMEM;
     }
     *slot = (eng_effect_port_t){type, copy};
@@ -94,76 +94,76 @@ nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_
 
 static void release_mesh_copy(eng_mesh_copy_t *copy)
 {
-    free(copy->vertices);
-    free(copy->colors);
-    free(copy->speculars);
-    for (size_t c = 0; c < copy->channels.count; c++) free((void *)copy->channels.data[c].uvs);
-    free(copy->channels.data);
-    free(copy->faces);
-    free(copy->groups);
+    eng_storage_free(copy->storage, copy->vertices);
+    eng_storage_free(copy->storage, copy->colors);
+    eng_storage_free(copy->storage, copy->speculars);
+    for (size_t c = 0; c < copy->channels.count; c++) eng_storage_free(copy->storage, (void *)copy->channels.data[c].uvs);
+    eng_storage_free(copy->storage, copy->channels.data);
+    eng_storage_free(copy->storage, copy->faces);
+    eng_storage_free(copy->storage, copy->groups);
 }
 
 void eng_free_render(nmo_engine_t *engine)
 {
     eng_render_t *render = &engine->render;
     for (size_t i = 0; i < render->custom_effect_ports.count; i++) {
-        free((char *)render->custom_effect_ports.data[i].name);
+        eng_storage_free(engine->region_storage, (char *)render->custom_effect_ports.data[i].name);
     }
-    free(render->custom_effect_ports.data);
-    free(render->shown.slots);
-    free(render->materials.data);
-    free(render->material_map.slots);
-    free(render->entities_2d.data);
-    free(render->entity_2d_map.slots);
-    free(render->lights.data);
-    free(render->light_map.slots);
+    eng_storage_free(engine->region_storage, render->custom_effect_ports.data);
+    eng_map_release(&render->shown);
+    eng_storage_free(engine->region_storage, render->materials.data);
+    eng_map_release(&render->material_map);
+    eng_storage_free(engine->region_storage, render->entities_2d.data);
+    eng_map_release(&render->entity_2d_map);
+    eng_storage_free(engine->region_storage, render->lights.data);
+    eng_map_release(&render->light_map);
     for (size_t i = 0; i < render->sprite_texts.count; i++) {
-        free(render->sprite_texts.data[i].text);
+        eng_storage_free(engine->region_storage, render->sprite_texts.data[i].text);
     }
-    free(render->sprite_texts.data);
-    free(render->sprites_3d.data);
-    free(render->sprite_3d_map.slots);
+    eng_storage_free(engine->region_storage, render->sprite_texts.data);
+    eng_storage_free(engine->region_storage, render->sprites_3d.data);
+    eng_map_release(&render->sprite_3d_map);
     for (size_t i = 0; i < render->images.count; i++) {
-        free(render->images.data[i].rgba);
+        eng_storage_free(engine->region_storage, render->images.data[i].rgba);
     }
-    free(render->images.data);
+    eng_storage_free(engine->region_storage, render->images.data);
     for (size_t i = 0; i < render->user_mipmaps.count; i++) {
-        free(render->user_mipmaps.data[i].rgba);
+        eng_storage_free(engine->region_storage, render->user_mipmaps.data[i].rgba);
     }
-    free(render->user_mipmaps.data);
+    eng_storage_free(engine->region_storage, render->user_mipmaps.data);
     for (size_t i = 0; i < render->cube_faces.count; i++) {
-        free(render->cube_faces.data[i].rgba);
+        eng_storage_free(engine->region_storage, render->cube_faces.data[i].rgba);
     }
-    free(render->cube_faces.data);
+    eng_storage_free(engine->region_storage, render->cube_faces.data);
     for (size_t i = 0; i < render->meshes.count; i++) {
         eng_mesh_t *mesh = &render->meshes.data[i];
-        free(mesh->vertices);
-        free(mesh->colors);
-        free(mesh->speculars);
-        free(mesh->indices);
-        free(mesh->faces);
-        free(mesh->materials);
+        eng_storage_free(engine->region_storage, mesh->vertices);
+        eng_storage_free(engine->region_storage, mesh->colors);
+        eng_storage_free(engine->region_storage, mesh->speculars);
+        eng_storage_free(engine->region_storage, mesh->indices);
+        eng_storage_free(engine->region_storage, mesh->faces);
+        eng_storage_free(engine->region_storage, mesh->materials);
     }
-    free(render->meshes.data);
+    eng_storage_free(engine->region_storage, render->meshes.data);
     for (size_t i = 0; i < render->mesh_copies.count; i++) {
         release_mesh_copy(&render->mesh_copies.data[i]);
     }
-    free(render->mesh_copies.data);
-    free(render->camera_states.data);
-    free(render->camera_targets.data);
-    free(render->vertices.data);
-    free(render->draws.data);
-    free(render->frame_lights.data);
-    free(render->env_maps.data);
-    free(render->passes.data);
-    free(render->pass_firsts.data);
-    free(render->view_requests.data);
-    free(render->copy_requests.data);
-    free(render->copies.data);
-    free(render->views.data);
-    free(render->view_firsts.data);
-    free(render->entity_callbacks.data);
-    free(render->transparents.data);
+    eng_storage_free(engine->region_storage, render->mesh_copies.data);
+    eng_storage_free(engine->region_storage, render->camera_states.data);
+    eng_storage_free(engine->region_storage, render->camera_targets.data);
+    eng_storage_free(engine->region_storage, render->vertices.data);
+    eng_storage_free(engine->region_storage, render->draws.data);
+    eng_storage_free(engine->region_storage, render->frame_lights.data);
+    eng_storage_free(engine->region_storage, render->env_maps.data);
+    eng_storage_free(engine->region_storage, render->passes.data);
+    eng_storage_free(engine->region_storage, render->pass_firsts.data);
+    eng_storage_free(engine->region_storage, render->view_requests.data);
+    eng_storage_free(engine->region_storage, render->copy_requests.data);
+    eng_storage_free(engine->region_storage, render->copies.data);
+    eng_storage_free(engine->region_storage, render->views.data);
+    eng_storage_free(engine->region_storage, render->view_firsts.data);
+    eng_storage_free(engine->region_storage, render->entity_callbacks.data);
+    eng_storage_free(engine->region_storage, render->transparents.data);
 }
 
 eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id)
@@ -179,7 +179,7 @@ eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id)
 nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine)
 {
     nmo_engine_draw_t *draw = NULL;
-    if (!ENG_VEC_PUSH(engine->render.draws, draw)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) {
         return NULL;
     }
     draw->stencil = engine->render.stencil;
@@ -256,7 +256,7 @@ eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id)
     if (index >= 0) return &engine->render.sprites_3d.data[index];
     eng_sprite3d_t *sprite = NULL;
     index = (int32_t)engine->render.sprites_3d.count;
-    if (!ENG_VEC_PUSH(engine->render.sprites_3d,sprite)) return NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.sprites_3d,sprite)) return NULL;
     if (!eng_map_put(&engine->render.sprite_3d_map,id,index)) {
         engine->render.sprites_3d.count--;
         return NULL;
@@ -590,7 +590,7 @@ eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id)
         return NULL;
     }
     eng_material_t *material = NULL;
-    if (!ENG_VEC_PUSH(engine->render.materials, material)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.materials, material)) {
         return NULL;
     }
     material->id = id;
@@ -606,7 +606,7 @@ eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id)
 eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_material_t *material = NULL;
-    if (id == 0 || !ENG_VEC_PUSH(engine->render.materials, material)) {
+    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->render.materials, material)) {
         return NULL;
     }
     material->id = id;
@@ -708,10 +708,10 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
                                            const nmo_mesh_state_t *state)
 {
     size_t count = state->vertex_count;
-    nmo_vertex_t *vertices = (nmo_vertex_t *)malloc((count > 0 ? count : 1) * sizeof(nmo_vertex_t));
+    nmo_vertex_t *vertices = eng_storage_calloc(engine->region_storage, count > 0 ? count : 1, sizeof(nmo_vertex_t));
     eng_mesh_copy_t *copy = NULL;
-    if (vertices == NULL || !ENG_VEC_PUSH(engine->render.mesh_copies, copy)) {
-        free(vertices);
+    if (vertices == NULL || !ENG_RUNTIME_PUSH(engine, engine->render.mesh_copies, copy)) {
+        eng_storage_free(engine->region_storage, vertices);
         return NULL;
     }
     if (count > 0) {
@@ -726,6 +726,7 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
         }
     }
     free(normals);
+    copy->storage = engine->region_storage;
     copy->mesh = mesh;
     copy->vertices = vertices;
     copy->prelit = (state->flags & VXMESH_PRELITMODE) != 0;
@@ -735,7 +736,7 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
     for (uint32_t c = 0; c < state->material_channel_count; c++) {
         const nmo_material_channel_t *file = &state->material_channels[c];
         nmo_engine_channel_t *channel = NULL;
-        if (!ENG_VEC_PUSH(copy->channels, channel)) {
+        if (!ENG_STORAGE_PUSH(copy->storage, copy->channels, channel)) {
             break;
         }
         channel->material = eng_object_ref(engine, mesh, &file->material);
@@ -745,7 +746,7 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
         channel->lit = (file->flags & VXCHANNEL_NOTLIT) == 0;
         channel->mask = c < 16 ? (uint16_t)(1u << c) : 0;
         if (!(file->flags & VXCHANNEL_SAMEUV) && file->uv_coords != NULL && file->uv_count >= count) {
-            float *uvs = (float *)malloc(count * 2u * sizeof(float));
+            float *uvs = eng_mesh_alloc_uvs(copy, count);
             for (size_t v = 0; uvs != NULL && v < count; v++) {
                 uvs[v * 2] = file->uv_coords[v].x;
                 uvs[v * 2 + 1] = file->uv_coords[v].y;
@@ -769,7 +770,7 @@ int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material)
 int32_t eng_mesh_add_channel(eng_mesh_copy_t *copy, nmo_object_id_t material)
 {
     nmo_engine_channel_t *channel = NULL;
-    if (!ENG_VEC_PUSH(copy->channels, channel)) {
+    if (!ENG_STORAGE_PUSH(copy->storage, copy->channels, channel)) {
         return -1;
     }
     channel->material = material;
@@ -780,12 +781,17 @@ int32_t eng_mesh_add_channel(eng_mesh_copy_t *copy, nmo_object_id_t material)
     return (int32_t)copy->channels.count - 1;
 }
 
+float *eng_mesh_alloc_uvs(const eng_mesh_copy_t *copy, size_t vertices)
+{
+    return eng_storage_calloc(copy->storage, vertices, 2u * sizeof(float));
+}
+
 void eng_mesh_remove_channel(eng_mesh_copy_t *copy, int32_t channel)
 {
     if (channel < 0 || (size_t)channel >= copy->channels.count) {
         return;
     }
-    free((void *)copy->channels.data[channel].uvs);
+    eng_storage_free(copy->storage, (void *)copy->channels.data[channel].uvs);
     memmove(&copy->channels.data[channel], &copy->channels.data[channel + 1],
             (copy->channels.count - (size_t)channel - 1) * sizeof(nmo_engine_channel_t));
     copy->channels.count--;
@@ -798,10 +804,10 @@ eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh)
     return copy != NULL ? copy : state != NULL ? eng_make_mesh_copy(engine, mesh, state) : NULL;
 }
 
-static void *copy_mesh_buffer(const void *source, size_t count, size_t stride)
+static void *copy_mesh_buffer(nmo_allocator_t *storage, const void *source, size_t count, size_t stride)
 {
     if (source == NULL || count == 0 || count > SIZE_MAX / stride) return NULL;
-    void *data = malloc(count * stride);
+    void *data = eng_storage_calloc(storage, count, stride);
     if (data != NULL) memcpy(data, source, count * stride);
     return data;
 }
@@ -814,16 +820,16 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     if (state == NULL) return false;
     size_t vertices = state->vertex_count, faces = state->face_count;
     eng_mesh_copy_t staged = {
-        .mesh = copy, .prelit = source->prelit, .geometry_changed = source->geometry_changed,
+        .storage = engine->region_storage, .mesh = copy, .prelit = source->prelit, .geometry_changed = source->geometry_changed,
         .bary_center = source->bary_center, .radius = source->radius, .flags = source->flags,
         .group_count = source->group_count,
     };
-    staged.vertices = copy_mesh_buffer(source->vertices, vertices, sizeof(*staged.vertices));
-    staged.colors = copy_mesh_buffer(source->colors, vertices, sizeof(*staged.colors));
-    staged.speculars = copy_mesh_buffer(source->speculars, vertices, sizeof(*staged.speculars));
-    staged.faces = copy_mesh_buffer(source->faces, faces, sizeof(*staged.faces));
+    staged.vertices = copy_mesh_buffer(engine->region_storage, source->vertices, vertices, sizeof(*staged.vertices));
+    staged.colors = copy_mesh_buffer(engine->region_storage, source->colors, vertices, sizeof(*staged.colors));
+    staged.speculars = copy_mesh_buffer(engine->region_storage, source->speculars, vertices, sizeof(*staged.speculars));
+    staged.faces = copy_mesh_buffer(engine->region_storage, source->faces, faces, sizeof(*staged.faces));
     if (source->group_count > 0) {
-        staged.groups = copy_mesh_buffer(source->groups, (size_t)source->group_count, sizeof(*staged.groups));
+        staged.groups = copy_mesh_buffer(engine->region_storage, source->groups, (size_t)source->group_count, sizeof(*staged.groups));
     }
     if ((vertices > 0 && (staged.vertices == NULL || (source->colors != NULL && staged.colors == NULL) ||
                           (source->speculars != NULL && staged.speculars == NULL))) ||
@@ -831,15 +837,15 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
         (source->group_count > 0 && source->groups != NULL && staged.groups == NULL)) goto fail;
     for (size_t c = 0; c < source->channels.count; c++) {
         nmo_engine_channel_t *slot = NULL;
-        if (!ENG_VEC_PUSH(staged.channels, slot)) goto fail;
+        if (!ENG_RUNTIME_PUSH(engine, staged.channels, slot)) goto fail;
         *slot = source->channels.data[c];
         const float *uvs = slot->uvs;
-        slot->uvs = copy_mesh_buffer(uvs, vertices, 2u * sizeof(float));
+        slot->uvs = copy_mesh_buffer(engine->region_storage, uvs, vertices, 2u * sizeof(float));
         if (uvs != NULL && vertices != 0 && slot->uvs == NULL) goto fail;
     }
     eng_mesh_copy_t *dest = eng_mesh_copy_find(engine, copy);
     if (dest == NULL) {
-        if (!ENG_VEC_PUSH(engine->render.mesh_copies, dest)) goto fail;
+        if (!ENG_RUNTIME_PUSH(engine, engine->render.mesh_copies, dest)) goto fail;
     } else {
         release_mesh_copy(dest);
     }
@@ -918,7 +924,7 @@ nmo_face_t *eng_mesh_copy_faces(nmo_engine_t *engine, eng_mesh_copy_t *copy)
 {
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     if (copy->faces == NULL && state != NULL && state->face_count > 0) {
-        copy->faces = (nmo_face_t *)malloc(state->face_count * sizeof(nmo_face_t));
+        copy->faces = eng_storage_calloc(copy->storage, state->face_count, sizeof(nmo_face_t));
         if (copy->faces != NULL) {
             memcpy(copy->faces, state->faces, state->face_count * sizeof(nmo_face_t));
         }
@@ -973,9 +979,9 @@ void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_copy_t *copy)
     if (nmo_mesh_normals_are_derived(state)) {
         eng_mesh_build_vertex_normals(state, copy);
     }
-    free(copy->colors);
+    eng_storage_free(copy->storage, copy->colors);
     copy->colors = NULL;
-    free(copy->speculars);
+    eng_storage_free(copy->storage, copy->speculars);
     copy->speculars = NULL;
 }
 
@@ -984,7 +990,7 @@ uint32_t *eng_mesh_copy_speculars(nmo_engine_t *engine, eng_mesh_copy_t *copy)
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->vertex_count : 0;
     if (copy->speculars == NULL && count > 0) {
-        copy->speculars = (uint32_t *)malloc(count * sizeof(uint32_t));
+        copy->speculars = eng_storage_calloc(copy->storage, count, sizeof(uint32_t));
         for (uint32_t v = 0; copy->speculars != NULL && v < count; v++) {
             copy->speculars[v] = state->vertex_specular != NULL ? state->vertex_specular[v] : 0u;
         }
@@ -997,7 +1003,7 @@ uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy)
     const nmo_mesh_state_t *state = eng_mesh_state(engine, copy->mesh);
     uint32_t count = state != NULL ? state->vertex_count : 0;
     if (copy->colors == NULL && count > 0) {
-        copy->colors = (uint32_t *)malloc(count * sizeof(uint32_t));
+        copy->colors = eng_storage_calloc(copy->storage, count, sizeof(uint32_t));
         for (uint32_t v = 0; copy->colors != NULL && v < count; v++) {
             copy->colors[v] = state->vertex_colors != NULL ? state->vertex_colors[v] : 0xFFFFFFFFu;
         }
@@ -1009,25 +1015,31 @@ uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy)
    engine's own for a document without one */
 static nmo_arena_t *eng_module_arena(nmo_engine_t *engine, const eng_module_t *module)
 {
-    nmo_session_t *session = module->session;
-    for (size_t i = 0; session == NULL && i < engine->modules.count; i++) {
-        if (engine->modules.data[i].repo == module->repo) {
-            session = engine->modules.data[i].session;
-        }
-    }
+    int32_t owner = eng_module_owner_index(engine, module);
+    nmo_session_t *session = engine->modules.data[owner].session;
     if (session != NULL) {
         return nmo_session_get_arena(session);
     }
     if (engine->arena == NULL) {
-        engine->arena = nmo_arena_create(NULL, 64u * 1024u);
+        engine->arena = nmo_arena_create(engine->region_storage, 64u * 1024u);
     }
     return engine->arena;
+}
+
+/* Mesh topology and entity mesh lists live in serialized object state. Obtain
+ * the private session before resolving pointers into a checkpointable world. */
+static bool prepare_mesh_edit(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (!engine->region_storage) return true;
+    const eng_module_t *module = eng_module_of(engine, id, NULL);
+    return module && eng_own_module(engine, eng_module_owner_index(engine, module)) == NMO_OK;
 }
 
 /* A mesh's state to change, its run time copy and its session's arena; false for no mesh */
 static bool eng_mesh_parts(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_mesh_state_t **state,
                            eng_mesh_copy_t **copy, nmo_arena_t **arena)
 {
+    if (!prepare_mesh_edit(engine, mesh)) return false;
     const eng_module_t *module = mesh != 0 ? eng_module_of(engine, mesh, NULL) : NULL;
     *state = (nmo_mesh_state_t *)eng_mesh_state(engine, mesh);
     *copy = *state != NULL ? eng_mesh_copy(engine, mesh) : NULL;
@@ -1048,17 +1060,17 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     nmo_vertex_t *file = (nmo_vertex_t *)nmo_arena_alloc(arena, room * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     uint32_t *file_colors = (uint32_t *)nmo_arena_alloc(arena, room * sizeof(uint32_t), _Alignof(uint32_t));
     uint32_t *file_specular = (uint32_t *)nmo_arena_alloc(arena, room * sizeof(uint32_t), _Alignof(uint32_t));
-    nmo_vertex_t *vertices = (nmo_vertex_t *)malloc(room * sizeof(nmo_vertex_t));
-    uint32_t *colors = copy->colors != NULL ? (uint32_t *)malloc(room * sizeof(uint32_t)) : NULL;
-    uint32_t *speculars = copy->speculars != NULL ? (uint32_t *)malloc(room * sizeof(uint32_t)) : NULL;
+    nmo_vertex_t *vertices = eng_storage_calloc(copy->storage, room, sizeof(nmo_vertex_t));
+    uint32_t *colors = copy->colors != NULL ? eng_storage_calloc(copy->storage, room, sizeof(uint32_t)) : NULL;
+    uint32_t *speculars = copy->speculars != NULL ? eng_storage_calloc(copy->storage, room, sizeof(uint32_t)) : NULL;
     bool weights = state->vertex_weights != NULL && state->vertex_weight_count == old;
     float *file_weights = weights ? (float *)nmo_arena_alloc(arena, room * sizeof(float), _Alignof(float)) : NULL;
     if (file == NULL || file_colors == NULL || file_specular == NULL || vertices == NULL ||
         (copy->colors != NULL && colors == NULL) || (copy->speculars != NULL && speculars == NULL) ||
         (weights && file_weights == NULL)) {
-        free(vertices);
-        free(colors);
-        free(speculars);
+        eng_storage_free(copy->storage, vertices);
+        eng_storage_free(copy->storage, colors);
+        eng_storage_free(copy->storage, speculars);
         return false;
     }
     /* the channels' UVs: the file's and the copy's own, made first so nothing changes on failure */
@@ -1066,7 +1078,7 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     bool ok = copy->channels.count == 0 || uvs != NULL;
     for (size_t c = 0; ok && c < copy->channels.count; c++) {
         if (copy->channels.data[c].uvs != NULL) {
-            uvs[c] = (float *)malloc(room * 2u * sizeof(float));
+            uvs[c] = eng_mesh_alloc_uvs(copy, room);
             ok = uvs[c] != NULL;
         }
     }
@@ -1081,13 +1093,13 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     }
     if (!ok) {
         for (size_t c = 0; uvs != NULL && c < copy->channels.count; c++) {
-            free(uvs[c]);
+            eng_storage_free(copy->storage, uvs[c]);
         }
         free(uvs);
         free(file_uvs);
-        free(vertices);
-        free(colors);
-        free(speculars);
+        eng_storage_free(copy->storage, vertices);
+        eng_storage_free(copy->storage, colors);
+        eng_storage_free(copy->storage, speculars);
         return false;
     }
     for (size_t i = 0; i < n; i++) {
@@ -1124,7 +1136,7 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     }
     for (size_t c = 0; uvs != NULL && c < copy->channels.count; c++) {
         if (uvs[c] != NULL) {
-            free((void *)copy->channels.data[c].uvs);
+            eng_storage_free(copy->storage, (void *)copy->channels.data[c].uvs);
             copy->channels.data[c].uvs = uvs[c];
         }
     }
@@ -1136,11 +1148,11 @@ bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const i
     }
     free(uvs);
     free(file_uvs);
-    free(copy->vertices);
+    eng_storage_free(copy->storage, copy->vertices);
     copy->vertices = vertices;
-    free(copy->colors);
+    eng_storage_free(copy->storage, copy->colors);
     copy->colors = colors;
-    free(copy->speculars);
+    eng_storage_free(copy->storage, copy->speculars);
     copy->speculars = speculars;
     state->vertices = file;
     state->vertex_colors = file_colors;
@@ -1162,9 +1174,9 @@ static bool eng_mesh_resize_faces(nmo_engine_t *engine, nmo_mesh_state_t *state,
     size_t room = count > 0 ? count : 1;
     nmo_face_t *faces = (nmo_face_t *)nmo_arena_alloc(arena, room * sizeof(nmo_face_t), _Alignof(nmo_face_t));
     uint16_t *indices = (uint16_t *)nmo_arena_alloc(arena, room * 3u * sizeof(uint16_t), _Alignof(uint16_t));
-    nmo_face_t *copied = copy->faces != NULL ? (nmo_face_t *)malloc(room * sizeof(nmo_face_t)) : NULL;
+    nmo_face_t *copied = copy->faces != NULL ? eng_storage_calloc(copy->storage, room, sizeof(nmo_face_t)) : NULL;
     if (faces == NULL || indices == NULL || (copy->faces != NULL && copied == NULL)) {
-        free(copied);
+        eng_storage_free(copy->storage, copied);
         return false;
     }
     const nmo_face_t fresh = {{0.0f, 0.0f, 0.0f}, 0u, 0xFFFFu};
@@ -1180,7 +1192,7 @@ static bool eng_mesh_resize_faces(nmo_engine_t *engine, nmo_mesh_state_t *state,
         }
     }
     if (copied != NULL) {
-        free(copy->faces);
+        eng_storage_free(copy->storage, copy->faces);
         copy->faces = copied;
     }
     state->faces = faces;
@@ -1216,7 +1228,7 @@ bool eng_mesh_set_vertex_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32
         return true;
     }
     /* the faces and lines left with a vertex gone go */
-    nmo_mesh_state_t *changed = (nmo_mesh_state_t *)state;
+    nmo_mesh_state_t *changed = (nmo_mesh_state_t *)eng_mesh_state(engine, mesh);
     eng_mesh_copy_t *copy = eng_mesh_copy(engine, mesh);
     uint32_t write = 0;
     for (uint32_t f = 0; changed->face_vertex_indices != NULL && f < changed->face_count; f++) {
@@ -1294,7 +1306,7 @@ bool eng_mesh_dissociate_faces(nmo_engine_t *engine, nmo_object_id_t mesh)
     }
     bool ok = eng_mesh_remap_vertices(engine, mesh, sources, (int32_t)count);
     if (ok) {
-        nmo_mesh_state_t *changed = (nmo_mesh_state_t *)state;
+        nmo_mesh_state_t *changed = (nmo_mesh_state_t *)eng_mesh_state(engine, mesh);
         for (size_t c = 0; c < corners; c++) {
             changed->face_vertex_indices[c] = (uint16_t)c;
         }
@@ -1438,6 +1450,7 @@ typedef struct eng_mesh_groups {
     nmo_object_id_t **materials;
     int32_t *count;
     uint32_t *version; /* NULL for a made mesh */
+    nmo_allocator_t *storage;
 } eng_mesh_groups_t;
 
 static bool eng_mesh_groups(nmo_engine_t *engine, nmo_object_id_t mesh, eng_mesh_groups_t *out)
@@ -1445,7 +1458,7 @@ static bool eng_mesh_groups(nmo_engine_t *engine, nmo_object_id_t mesh, eng_mesh
     eng_mesh_t *made = eng_render_mesh(engine, mesh);
     if (made != NULL) {
         *out = (eng_mesh_groups_t){made->faces, made->face_count, &made->materials, &made->material_count,
-                                   NULL};
+                                   NULL, engine->region_storage};
         return true;
     }
     const nmo_mesh_state_t *state = eng_mesh_state(engine, mesh);
@@ -1458,7 +1471,7 @@ static bool eng_mesh_groups(nmo_engine_t *engine, nmo_object_id_t mesh, eng_mesh
     }
     if (copy->groups == NULL) {
         uint32_t count = state->material_group_count;
-        copy->groups = (nmo_object_id_t *)calloc(count > 0 ? count : 1, sizeof(nmo_object_id_t));
+        copy->groups = eng_storage_calloc(copy->storage, count > 0 ? count : 1, sizeof(nmo_object_id_t));
         if (copy->groups == NULL) {
             return false;
         }
@@ -1468,7 +1481,7 @@ static bool eng_mesh_groups(nmo_engine_t *engine, nmo_object_id_t mesh, eng_mesh
         copy->group_count = (int32_t)count;
     }
     *out = (eng_mesh_groups_t){copy->faces, (int32_t)state->face_count, &copy->groups, &copy->group_count,
-                               &copy->version};
+                               &copy->version, copy->storage};
     return true;
 }
 
@@ -1483,8 +1496,11 @@ static int32_t eng_mesh_group_of(eng_mesh_groups_t *groups, nmo_object_id_t mate
     if (!create) {
         return -1;
     }
-    nmo_object_id_t *grown =
-        (nmo_object_id_t *)realloc(*groups->materials, ((size_t)*groups->count + 1u) * sizeof(nmo_object_id_t));
+    if (*groups->count == INT32_MAX) return -1;
+    size_t bytes = (size_t)*groups->count * sizeof(nmo_object_id_t);
+    nmo_object_id_t *grown = groups->storage
+        ? nmo_realloc_copy(groups->storage, *groups->materials, bytes, bytes + sizeof(*grown), 0)
+        : realloc(*groups->materials, bytes + sizeof(*grown));
     if (grown == NULL) {
         return -1;
     }
@@ -1671,7 +1687,7 @@ static bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, 
     static const int order[6] = {0, 1, 2, 0, 2, 3};
     for (int k = 0; k < 6; k++) {
         nmo_engine_vertex_t *vertex = NULL;
-        if (!ENG_VEC_PUSH(engine->render.vertices, vertex)) {
+        if (!ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
             return false;
         }
         const float *p = corners[order[k]];
@@ -1708,7 +1724,7 @@ static eng_camera_target_t *eng_camera_target_override(nmo_engine_t *engine, nmo
     for (size_t i = 0; i < engine->render.camera_targets.count; i++)
         if (engine->render.camera_targets.data[i].id == id) return &engine->render.camera_targets.data[i];
     eng_camera_target_t *entry = NULL;
-    if (!create || !ENG_VEC_PUSH(engine->render.camera_targets,entry)) return NULL;
+    if (!create || !ENG_RUNTIME_PUSH(engine, engine->render.camera_targets,entry)) return NULL;
     entry->id = id;
     return entry;
 }
@@ -1788,7 +1804,7 @@ static eng_camera_state_t *eng_camera_override(nmo_engine_t *engine, nmo_object_
         if (engine->render.camera_states.data[i].id == id) return &engine->render.camera_states.data[i];
     if (!create) return NULL;
     eng_camera_state_t *state = NULL;
-    if (source == NULL || !ENG_VEC_PUSH(engine->render.camera_states,state)) return NULL;
+    if (source == NULL || !ENG_RUNTIME_PUSH(engine, engine->render.camera_states,state)) return NULL;
     *state = (eng_camera_state_t){id,source->fov,source->orthographic_zoom,source->near_plane,source->far_plane,source->projection_type};
     return state;
 }
@@ -1884,7 +1900,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
         return NULL;
     }
     eng_light_t *light = NULL;
-    if (!ENG_VEC_PUSH(engine->render.lights, light)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.lights, light)) {
         return NULL;
     }
     memset(light, 0, sizeof(*light));
@@ -1959,7 +1975,7 @@ eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id)
         return NULL;
     }
     eng_2d_t *entity = NULL;
-    if (!ENG_VEC_PUSH(engine->render.entities_2d, entity)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.entities_2d, entity)) {
         return NULL;
     }
     entity->id = id;
@@ -2000,17 +2016,17 @@ bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *t
         }
     }
     if (owned == NULL) {
-        if (!ENG_VEC_PUSH(engine->render.sprite_texts, owned)) {
+        if (!ENG_RUNTIME_PUSH(engine, engine->render.sprite_texts, owned)) {
             return false;
         }
         owned->id = id;
         owned->text = NULL;
     }
-    char *copy = eng_text_printf("%s", text != NULL ? text : "");
+    char *copy = eng_storage_strdup(engine->region_storage, text != NULL ? text : "");
     if (copy == NULL) {
         return false;
     }
-    free(owned->text);
+    eng_storage_free(engine->region_storage, owned->text);
     owned->text = copy;
     state->text_content = copy;
     return true;
@@ -2167,7 +2183,7 @@ void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const e
         for (int i = 0; i < 6; i++) {
             const eng_vector_t *p = &corners[4 * q + order[i]];
             nmo_engine_vertex_t *vertex = NULL;
-            if (!ENG_VEC_PUSH(render->vertices, vertex)) {
+            if (!ENG_RUNTIME_PUSH(engine, render->vertices, vertex)) {
                 return;
             }
             *vertex = (nmo_engine_vertex_t){p->x, p->y, p->z, uvs[4 * q + order[i]][0], uvs[4 * q + order[i]][1],
@@ -2457,7 +2473,7 @@ static int32_t *eng_2d_children(nmo_engine_t *engine, nmo_object_id_t parent, bo
 
 static bool eng_push_draw(nmo_engine_t *engine, nmo_engine_draw_t **out)
 {
-    if (!ENG_VEC_PUSH(engine->render.draws, *out)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, *out)) {
         return false;
     }
     (*out)->stencil = engine->render.stencil;
@@ -2598,7 +2614,7 @@ bool eng_add_entity_callback(nmo_engine_t *engine, const eng_entity_callback_t *
         }
     }
     eng_entity_callback_t *added = NULL;
-    if (!ENG_VEC_PUSH(engine->render.entity_callbacks, added)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.entity_callbacks, added)) {
         return false;
     }
     *added = *callback;
@@ -2726,6 +2742,7 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
 
 bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
+    if (!prepare_mesh_edit(engine, entity)) return false;
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, entity, NULL);
     nmo_object_t *object = entity != 0 ? eng_find_object(engine, entity) : NULL;
@@ -2776,6 +2793,7 @@ nmo_object_id_t eng_entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity,
 
 bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
+    if (!prepare_mesh_edit(engine, entity)) return false;
     const eng_module_t *module = NULL;
     nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
     nmo_object_id_t local = 0;
@@ -2805,6 +2823,7 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
 
 bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
 {
+    if (!prepare_mesh_edit(engine, entity)) return false;
     const eng_module_t *module = NULL;
     nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
     for (uint32_t i = 0; state != NULL && mesh != 0 && i < state->mesh_count; i++) {
@@ -2891,7 +2910,7 @@ bool eng_add_env_map(nmo_engine_t *engine, const eng_env_map_t *map)
         }
     }
     eng_env_map_t *added = NULL;
-    if (!ENG_VEC_PUSH(engine->render.env_maps, added)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->render.env_maps, added)) {
         return false;
     }
     *added = *map;
@@ -3010,7 +3029,7 @@ static void eng_frame_lights(nmo_engine_t *engine)
             (const nmo_light_state_t *)eng_typed_state(engine, entity->id, CKPGUID_LIGHT);
         eng_light_t *light = state != NULL ? eng_light(engine, entity->id) : NULL;
         nmo_engine_light_t *out = NULL;
-        if (light == NULL || !light->active || !ENG_VEC_PUSH(engine->render.frame_lights, out)) {
+        if (light == NULL || !light->active || !ENG_RUNTIME_PUSH(engine, engine->render.frame_lights, out)) {
             continue;
         }
         entity = &engine->entities.data[i];
@@ -3571,7 +3590,7 @@ static nmo_status_t eng_render_transparents(nmo_engine_t *engine, const nmo_engi
             }
             if (at == render->transparents.count) {
                 eng_transparent_t *added = NULL;
-                if (!ENG_VEC_PUSH(render->transparents, added)) {
+                if (!ENG_RUNTIME_PUSH(engine, render->transparents, added)) {
                     return NMO_ERR_NOMEM;
                 }
                 memset(added, 0, sizeof(*added));
@@ -3689,10 +3708,10 @@ nmo_engine_frame_t *eng_render_begin_pass(nmo_engine_t *engine, nmo_object_id_t 
     }
     nmo_engine_pass_t *pass = NULL;
     size_t *first = NULL;
-    if (!ENG_VEC_PUSH(render->passes, pass)) {
+    if (!ENG_RUNTIME_PUSH(engine, render->passes, pass)) {
         return NULL;
     }
-    if (!ENG_VEC_PUSH(render->pass_firsts, first)) {
+    if (!ENG_RUNTIME_PUSH(engine, render->pass_firsts, first)) {
         render->passes.count--;
         return NULL;
     }
@@ -3850,7 +3869,7 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
         }
     }
     eng_view_request_t *slot = NULL;
-    if (ENG_VEC_PUSH(engine->render.view_requests, slot)) {
+    if (ENG_RUNTIME_PUSH(engine, engine->render.view_requests, slot)) {
         *slot = *request;
     }
 }
@@ -3859,7 +3878,7 @@ void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32
                             const float dest[4])
 {
     nmo_engine_buffer_copy_t *copy = NULL;
-    if (ENG_VEC_PUSH(engine->render.copy_requests, copy)) {
+    if (ENG_RUNTIME_PUSH(engine, engine->render.copy_requests, copy)) {
         copy->texture = texture;
         copy->face = face;
         memcpy(copy->src, src, sizeof(copy->src));
@@ -3880,7 +3899,7 @@ static nmo_status_t eng_make_views(nmo_engine_t *engine, const nmo_engine_frame_
         eng_view_request_t request = render->view_requests.data[i];
         nmo_engine_view_t *view = NULL;
         size_t *first = NULL;
-        if (!ENG_VEC_PUSH(render->views, view) || !ENG_VEC_PUSH(render->view_firsts, first)) {
+        if (!ENG_RUNTIME_PUSH(engine, render->views, view) || !ENG_RUNTIME_PUSH(engine, render->view_firsts, first)) {
             status = NMO_ERR_NOMEM;
             break;
         }
@@ -3929,11 +3948,8 @@ nmo_status_t nmo_engine_camera_view(nmo_engine_t *engine, float out_view[16])
     return NMO_OK;
 }
 
-nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
+static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
 {
-    if (engine == NULL || out == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
     eng_render_t *render = &engine->render;
     /* The 2D entities of every file loaded so far */
     eng_load_2d_entities(engine);
@@ -4017,7 +4033,7 @@ nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_frame_t *o
     nmo_engine_buffer_copy_t *copy = NULL;
     render->copies.count = 0;
     for (size_t c = 0; c < render->copy_requests.count; c++) {
-        if (ENG_VEC_PUSH(render->copies, copy)) {
+        if (ENG_RUNTIME_PUSH(engine, render->copies, copy)) {
             *copy = render->copy_requests.data[c];
         }
     }
@@ -4027,15 +4043,24 @@ nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_frame_t *o
     return NMO_OK;
 }
 
+nmo_status_t nmo_engine_render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
+{
+    if (!engine || !out) return NMO_ERR_INVALID_ARGUMENT;
+    eng_enter_callback_scope(engine);
+    nmo_status_t status = render_frame(engine, out);
+    eng_leave_callback_scope(engine);
+    return status;
+}
+
 /* ============================================================================
  * Texture images
  * ============================================================================ */
 
-/* An RGBA copy of a decoded image of `channels` channels, malloc'ed */
-static uint8_t *eng_rgba_copy(const uint8_t *pixels, int width, int height, int channels)
+/* An owned RGBA copy of a decoded image. */
+static uint8_t *eng_rgba_copy(nmo_engine_t *engine, const uint8_t *pixels, int width, int height, int channels)
 {
     size_t count = (size_t)width * (size_t)height;
-    uint8_t *rgba = pixels != NULL && count > 0 ? (uint8_t *)malloc(count * 4u) : NULL;
+    uint8_t *rgba = pixels != NULL && count > 0 ? eng_storage_calloc(engine->region_storage, count, 4u) : NULL;
     for (size_t i = 0; rgba != NULL && i < count; i++) {
         for (int c = 0; c < 4; c++) {
             rgba[i * 4 + (size_t)c] = c < channels ? pixels[i * (size_t)channels + (size_t)c] : 0xFF;
@@ -4164,7 +4189,7 @@ void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture)
     for (size_t i = 0; i < engine->render.cube_faces.count; i++) {
         eng_image_t *face = &engine->render.cube_faces.data[i];
         if (face->texture == texture) {
-            free(face->rgba);
+            eng_storage_free(engine->region_storage, face->rgba);
             face->rgba = NULL;
             face->width = -1; /* read again where it is */
         }
@@ -4172,7 +4197,7 @@ void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture)
     for (size_t i = 0; i < engine->render.user_mipmaps.count; i++) {
         eng_image_t *level = &engine->render.user_mipmaps.data[i];
         if (level->texture == texture) {
-            free(level->rgba);
+            eng_storage_free(engine->region_storage, level->rgba);
             level->rgba = NULL;
             level->texture = 0;
         }
@@ -4188,7 +4213,7 @@ static void eng_slot_image(nmo_engine_t *engine, const nmo_bitmap_slots_t *state
     int32_t fw = 0, fh = 0;
     if (slots->movie && slots->movie_reader != NULL &&
         eng_movie_frame(slots->movie_reader, slot, &frame, &fw, &fh)) {
-        image->rgba = eng_rgba_copy(frame, fw, fh, 4);
+        image->rgba = eng_rgba_copy(engine, frame, fw, fh, 4);
         image->width = image->rgba != NULL ? fw : 0;
         image->height = image->rgba != NULL ? fh : 0;
         return;
@@ -4201,12 +4226,12 @@ static void eng_slot_image(nmo_engine_t *engine, const nmo_bitmap_slots_t *state
     if (surface != NULL) {
         w = surface->width;
         h = surface->height;
-        image->rgba = eng_rgba_copy(surface->rgba, w, h, 4);
+        image->rgba = eng_rgba_copy(engine, surface->rgba, w, h, 4);
     } else {
         nmo_arena_t *arena = nmo_arena_create(NULL, 1u << 16);
         uint8_t *pixels = arena != NULL ? eng_decode_slot(engine, state, slots, slot, arena, &w, &h, &ch)
                                         : NULL;
-        image->rgba = eng_rgba_copy(pixels, w, h, ch);
+        image->rgba = eng_rgba_copy(engine, pixels, w, h, ch);
         if (arena != NULL) {
             nmo_arena_destroy(arena);
         }
@@ -4233,14 +4258,14 @@ bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
     int32_t slot = slots->current_slot;
     eng_image_t *image = eng_find_image(engine, texture);
     if (image == NULL) {
-        if (!ENG_VEC_PUSH(engine->render.images, image)) {
+        if (!ENG_RUNTIME_PUSH(engine, engine->render.images, image)) {
             return false;
         }
         image->texture = texture;
         image->slot = -1;
     }
     if (image->slot != slot) {
-        free(image->rgba);
+        eng_storage_free(engine->region_storage, image->rgba);
         image->rgba = NULL;
         image->width = image->height = 0;
         image->slot = slot;
@@ -4257,7 +4282,7 @@ bool nmo_engine_texture_image(nmo_engine_t *engine, nmo_object_id_t texture,
 
 static const nmo_texture_state_t *eng_texture_state(const nmo_engine_t *engine,
                                                    nmo_object_id_t texture);
-static uint8_t *eng_decode_user_level(const nmo_texture_state_t *state, int32_t level, int32_t *w,
+static uint8_t *eng_decode_user_level(nmo_engine_t *engine, const nmo_texture_state_t *state, int32_t level, int32_t *w,
                                       int32_t *h);
 
 bool nmo_engine_texture_cube_map(const nmo_engine_t *engine, nmo_object_id_t texture)
@@ -4285,7 +4310,7 @@ bool nmo_engine_texture_face_image(nmo_engine_t *engine, nmo_object_id_t texture
         }
     }
     if (image == NULL) {
-        if (!ENG_VEC_PUSH(engine->render.cube_faces, image)) {
+        if (!ENG_RUNTIME_PUSH(engine, engine->render.cube_faces, image)) {
             return false;
         }
         image->texture = texture;
@@ -4306,11 +4331,11 @@ bool nmo_engine_texture_face_image(nmo_engine_t *engine, nmo_object_id_t texture
 }
 
 /* The surface entry of `slot`, the list grown to it; NULL without memory */
-static eng_surface_t *eng_surface_entry(eng_texture_t *texture, int32_t slot)
+static eng_surface_t *eng_surface_entry(nmo_engine_t *engine, eng_texture_t *texture, int32_t slot)
 {
     while (texture->surfaces.count <= (size_t)slot) {
         eng_surface_t *item = NULL;
-        if (!ENG_VEC_PUSH(texture->surfaces, item)) {
+        if (!ENG_RUNTIME_PUSH(engine, texture->surfaces, item)) {
             return NULL;
         }
     }
@@ -4323,7 +4348,7 @@ eng_surface_t *eng_texture_surface(nmo_engine_t *engine, eng_texture_t *texture,
     if (slot < 0 || slot >= texture->slot_count || texture->movie) {
         return NULL;
     }
-    eng_surface_t *surface = eng_surface_entry(texture, slot);
+    eng_surface_t *surface = eng_surface_entry(engine, texture, slot);
     if (surface == NULL || surface->rgba != NULL) {
         return surface != NULL && surface->rgba != NULL ? surface : NULL;
     }
@@ -4331,13 +4356,13 @@ eng_surface_t *eng_texture_surface(nmo_engine_t *engine, eng_texture_t *texture,
     nmo_arena_t *arena = eng_bitmap_view(engine, texture->id, &bitmap) ? nmo_arena_create(NULL, 1u << 16) : NULL;
     int w = 0, h = 0, ch = 0;
     uint8_t *pixels = arena != NULL ? eng_decode_slot(engine, &bitmap, texture, slot, arena, &w, &h, &ch) : NULL;
-    uint8_t *rgba = eng_rgba_copy(pixels, w, h, ch);
+    uint8_t *rgba = eng_rgba_copy(engine, pixels, w, h, ch);
     if (arena != NULL) {
         nmo_arena_destroy(arena);
     }
-    surface = eng_surface_entry(texture, slot); /* decoding may have grown the list */
+    surface = eng_surface_entry(engine, texture, slot); /* decoding may have grown the list */
     if (rgba == NULL || surface == NULL) {
-        free(rgba);
+        eng_storage_free(engine->region_storage, rgba);
         return NULL;
     }
     *surface = (eng_surface_t){w, h, rgba};
@@ -4368,19 +4393,19 @@ bool eng_texture_create(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
         return false;
     }
     size_t count = (size_t)width * (size_t)height;
-    uint8_t *rgba = (uint8_t *)calloc(count, 4u);
-    eng_surface_t *surface = rgba != NULL ? eng_surface_entry(texture, slot) : NULL;
+    uint8_t *rgba = eng_storage_calloc(engine->region_storage, count, 4u);
+    eng_surface_t *surface = rgba != NULL ? eng_surface_entry(engine, texture, slot) : NULL;
     if (surface == NULL) {
-        free(rgba);
+        eng_storage_free(engine->region_storage, rgba);
         return false;
     }
     for (size_t i = 0; i < count; i++) {
         rgba[i * 4 + 3] = 0xFF; /* opaque black */
     }
-    free(surface->rgba);
+    eng_storage_free(engine->region_storage, surface->rgba);
     *surface = (eng_surface_t){width, height, rgba};
     if ((size_t)slot < texture->files.count) {
-        free(texture->files.data[slot]); /* no file any more */
+        eng_storage_free(engine->region_storage, texture->files.data[slot]); /* no file any more */
         texture->files.data[slot] = NULL;
     }
     if (slot >= texture->slot_count) {
@@ -4392,7 +4417,7 @@ bool eng_texture_create(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
     /* Another size drops the user mipmap levels (RCKTexture::Create) */
     if (w != width || h != height) {
         for (size_t l = 0; l < texture->levels.count; l++) {
-            free(texture->levels.data[l].rgba);
+            eng_storage_free(engine->region_storage, texture->levels.data[l].rgba);
         }
         texture->levels.count = 0;
         texture->user_levels = false;
@@ -4426,15 +4451,15 @@ bool eng_texture_use_user_levels(nmo_engine_t *engine, eng_texture_t *texture)
     }
     for (int32_t l = 0; l < count; l++) {
         eng_surface_t *level = NULL;
-        if (!ENG_VEC_PUSH(texture->levels, level)) {
+        if (!ENG_RUNTIME_PUSH(engine, texture->levels, level)) {
             return false;
         }
         if (file_levels > 0) {
-            level->rgba = eng_decode_user_level(state, l + 1, &level->width, &level->height);
+            level->rgba = eng_decode_user_level(engine, state, l + 1, &level->width, &level->height);
         } else {
             w = w > 1 ? w >> 1 : 1;
             h = h > 1 ? h >> 1 : 1;
-            *level = (eng_surface_t){w, h, (uint8_t *)calloc((size_t)w * (size_t)h, 4u)};
+            *level = (eng_surface_t){w, h, eng_storage_calloc(engine->region_storage, (size_t)w * (size_t)h, 4u)};
         }
     }
     texture->user_levels = true;
@@ -4607,22 +4632,22 @@ bool eng_texture_resize(nmo_engine_t *engine, eng_texture_t *texture, int32_t wi
     size_t count = (size_t)width * (size_t)height;
     for (int32_t slot = 0; slot < texture->slot_count; slot++) {
         eng_surface_t *surface = eng_texture_surface(engine, texture, slot);
-        uint8_t *rgba = (uint8_t *)malloc(count * 4u);
+        uint8_t *rgba = eng_storage_calloc(engine->region_storage, count, 4u);
         if (rgba == NULL) {
             return false;
         }
         if (surface != NULL) {
             eng_resize_image32((const uint32_t *)surface->rgba, surface->width, surface->height,
                                (uint32_t *)rgba, width, height);
-            free(surface->rgba);
+            eng_storage_free(engine->region_storage, surface->rgba);
         } else {
             for (size_t i = 0; i < count; i++) {
                 rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0;
                 rgba[i * 4 + 3] = 0xFF; /* a slot without an image: opaque black */
             }
-            surface = eng_surface_entry(texture, slot);
+            surface = eng_surface_entry(engine, texture, slot);
             if (surface == NULL) {
-                free(rgba);
+                eng_storage_free(engine->region_storage, rgba);
                 return false;
             }
         }
@@ -4653,7 +4678,7 @@ static const eng_texture_t *eng_texture_known(const nmo_engine_t *engine, nmo_ob
 }
 
 /* User mipmap level `level` (from 1) the file saved, RGBA unkeyed (malloc'ed); NULL when unreadable */
-static uint8_t *eng_decode_user_level(const nmo_texture_state_t *state, int32_t level, int32_t *w, int32_t *h)
+static uint8_t *eng_decode_user_level(nmo_engine_t *engine, const nmo_texture_state_t *state, int32_t level, int32_t *w, int32_t *h)
 {
     const nmo_texture_raw_slot_t *rs = &state->user_mipmaps[level - 1];
     nmo_arena_t *arena = nmo_arena_create(NULL, 1u << 16);
@@ -4667,7 +4692,7 @@ static uint8_t *eng_decode_user_level(const nmo_texture_state_t *state, int32_t 
         nmo_arena_destroy(arena);
         return NULL;
     }
-    uint8_t *rgba = eng_rgba_copy(pixels, rs->width, rs->height, channels);
+    uint8_t *rgba = eng_rgba_copy(engine, pixels, rs->width, rs->height, channels);
     nmo_arena_destroy(arena);
     *w = rs->width;
     *h = rs->height;
@@ -4706,17 +4731,17 @@ bool nmo_engine_texture_user_mipmap(nmo_engine_t *engine, nmo_object_id_t textur
         if (known != NULL && known->user_levels) {
             const eng_surface_t *source = &known->levels.data[level - 1];
             size_t size = (size_t)source->width * (size_t)source->height * 4u;
-            rgba = source->rgba != NULL && size > 0 ? (uint8_t *)malloc(size) : NULL;
+            rgba = source->rgba != NULL && size > 0 ? eng_storage_calloc(engine->region_storage, 1, size) : NULL;
             if (rgba != NULL) {
                 memcpy(rgba, source->rgba, size);
                 w = source->width;
                 h = source->height;
             }
         } else {
-            rgba = eng_decode_user_level(eng_texture_state(engine, texture), level, &w, &h);
+            rgba = eng_decode_user_level(engine, eng_texture_state(engine, texture), level, &w, &h);
         }
-        if (rgba == NULL || !ENG_VEC_PUSH(engine->render.user_mipmaps, image)) {
-            free(rgba);
+        if (rgba == NULL || !ENG_RUNTIME_PUSH(engine, engine->render.user_mipmaps, image)) {
+            eng_storage_free(engine->region_storage, rgba);
             return false;
         }
         image->texture = texture;

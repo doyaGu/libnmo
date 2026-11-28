@@ -268,7 +268,7 @@ static int32_t eng_entity_add(nmo_engine_t *engine, nmo_object_id_t id, const fl
                               uint32_t moveable_flags)
 {
     eng_entity_t *entity = NULL;
-    if (engine->entities.count >= INT32_MAX || !ENG_VEC_PUSH(engine->entities, entity)) {
+    if (engine->entities.count >= INT32_MAX || !ENG_RUNTIME_PUSH(engine, engine->entities, entity)) {
         return -1;
     }
     int32_t index = (int32_t)engine->entities.count - 1;
@@ -389,8 +389,8 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
 
 void eng_free_entities(nmo_engine_t *engine)
 {
-    free(engine->entities.data);
-    free(engine->entity_map.slots);
+    eng_storage_free(engine->region_storage, engine->entities.data);
+    eng_map_release(&engine->entity_map);
 }
 
 /* A new 3D entity (CKContext::CreateObject): at the origin, without a parent. */
@@ -546,8 +546,11 @@ void eng_entities_save_last_frame(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->entities.count; i++) {
         eng_entity_t *entity = &engine->entities.data[i];
-        entity->has_last_frame = !entity->destroyed && (entity->entity_flags & CK_3DENTITY_UPDATELASTFRAME) != 0;
-        if (entity->has_last_frame) {
+        bool enabled = !entity->destroyed && (entity->entity_flags & CK_3DENTITY_UPDATELASTFRAME);
+        if (entity->has_last_frame != enabled) {
+            entity->has_last_frame = enabled;
+        }
+        if (enabled && memcmp(&entity->last_frame, &entity->world, sizeof(entity->world)) != 0) {
             entity->last_frame = entity->world;
         }
     }
@@ -1520,7 +1523,10 @@ nmo_status_t nmo_engine_set_entity_world_matrix(nmo_engine_t *engine, nmo_object
     memcpy(m.m, matrix, sizeof(m.m));
     eng_entity_set_world_matrix(engine, index, &m, keep_children);
     if (eng_engine_on_owner_thread(engine) && engine->host_world_write_observer.write != NULL) {
-        engine->host_world_write_observer.write(engine->host_world_write_observer.user, entity_id, &m);
+        eng_host_world_write_observer_t observer = engine->host_world_write_observer;
+        eng_enter_callback_scope(engine);
+        observer.write(observer.user, entity_id, &m);
+        eng_leave_callback_scope(engine);
     }
     return NMO_OK;
 }

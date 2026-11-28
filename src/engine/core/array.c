@@ -33,23 +33,10 @@ size_t eng_type_size(const nmo_engine_t *engine, nmo_guid_t type)
     return desc != NULL ? desc->size : 0u;
 }
 
-static char *eng_strdup(const char *text)
+static void eng_cell_clear(nmo_allocator_t *storage, eng_cell_t *cell)
 {
-    if (text == NULL) {
-        return NULL;
-    }
-    size_t length = strlen(text);
-    char *copy = (char *)malloc(length + 1u);
-    if (copy != NULL) {
-        memcpy(copy, text, length + 1u);
-    }
-    return copy;
-}
-
-static void eng_cell_clear(eng_cell_t *cell)
-{
-    free(cell->text);
-    free(cell->data);
+    eng_storage_free(storage, cell->text);
+    eng_storage_free(storage, cell->data);
     memset(cell, 0, sizeof(*cell));
 }
 
@@ -67,7 +54,7 @@ static void eng_cell_retire(nmo_engine_t *engine, const eng_column_t *column, en
         eng_retire_parameter_storage(engine, cell->param_type, cell->data, cell->size, true);
         cell->data = NULL;
     }
-    eng_cell_clear(cell);
+    eng_cell_clear(engine->region_storage, cell);
 }
 
 /* An empty cell of `column`: zero, no string, or a zeroed value of the parameter type. */
@@ -80,7 +67,7 @@ static bool eng_cell_init(const nmo_engine_t *engine, const eng_column_t *column
     cell->param_type = column->param_type;
     size_t size = eng_type_size(engine, column->param_type);
     if (size > 0) {
-        cell->data = (uint8_t *)calloc(1, size);
+        cell->data = eng_storage_calloc(engine->region_storage, 1, size);
         if (cell->data == NULL) {
             return false;
         }
@@ -94,18 +81,10 @@ static bool eng_array_reserve(eng_array_t *array, size_t rows)
     if (rows <= array->row_capacity || array->column_count == 0) {
         return true;
     }
-    size_t capacity = array->row_capacity ? array->row_capacity * 2u : 8u;
-    if (capacity < rows) {
-        capacity = rows;
-    }
-    eng_cell_t *cells =
-        (eng_cell_t *)realloc(array->cells, capacity * array->column_count * sizeof(eng_cell_t));
-    if (cells == NULL) {
-        return false;
-    }
-    array->cells = cells;
-    array->row_capacity = capacity;
-    return true;
+    if (SIZE_MAX / array->column_count < sizeof(*array->cells)) return false;
+    size_t row_bytes = (size_t)array->column_count * sizeof(*array->cells);
+    return eng_storage_reserve(array->storage, (void **)&array->cells, &array->row_capacity,
+                               rows, row_bytes);
 }
 
 static inline eng_cell_t *eng_array_cell(const eng_array_t *array, size_t row, size_t column)
@@ -143,7 +122,7 @@ static bool eng_cell_load(nmo_engine_t *engine, const eng_module_t *module,
         cell->value = (uint32_t)eng_module_id(module, nmo_ref_runtime_id(&saved->object_ref));
         return true;
     case CKARRAYTYPE_STRING:
-        cell->text = eng_strdup(saved->string_value);
+        cell->text = eng_storage_strdup(engine->region_storage, saved->string_value);
         return saved->string_value == NULL || cell->text != NULL;
     default:
         return true;
@@ -171,6 +150,7 @@ nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *modu
                                    eng_array_t *array)
 {
     memset(array, 0, sizeof(*array));
+    array->storage = engine->region_storage;
     array->id = id;
     array->key_column = state->key_column;
     array->sorted = state->order != 0;
@@ -179,7 +159,7 @@ nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *modu
     if (array->column_count == 0) {
         return NMO_OK;
     }
-    array->columns = (eng_column_t *)calloc(array->column_count, sizeof(eng_column_t));
+    array->columns = eng_storage_calloc(array->storage, array->column_count, sizeof(eng_column_t));
     if (array->columns == NULL || !eng_array_reserve(array, state->row_count)) {
         return NMO_ERR_NOMEM;
     }
@@ -189,7 +169,9 @@ nmo_status_t eng_array_from_state(nmo_engine_t *engine, const eng_module_t *modu
     for (uint32_t c = 0; c < array->column_count; c++) {
         array->columns[c].type = (int32_t)state->column_formats[c].type;
         array->columns[c].param_type = state->column_formats[c].parameter_type_guid;
-        array->columns[c].name = eng_strdup(state->column_formats[c].name);
+        const char *name = state->column_formats[c].name;
+        array->columns[c].name = eng_storage_strdup(array->storage, name);
+        if (name != NULL && array->columns[c].name == NULL) return NMO_ERR_NOMEM;
     }
     for (uint32_t r = 0; r < state->row_count; r++) {
         const nmo_dataarray_row_t *row = &state->rows[r];
@@ -212,7 +194,7 @@ static nmo_status_t eng_load_array(nmo_engine_t *engine, const eng_module_t *mod
                                    nmo_object_id_t id, const nmo_dataarray_state_t *state)
 {
     eng_array_t *array = NULL;
-    if (!ENG_VEC_PUSH(engine->arrays, array) ||
+    if (!ENG_RUNTIME_PUSH(engine, engine->arrays, array) ||
         !eng_map_put(&engine->array_map, id, (int32_t)(engine->arrays.count - 1u))) {
         return NMO_ERR_NOMEM;
     }
@@ -252,32 +234,33 @@ bool eng_array_clone(nmo_engine_t *engine, eng_array_t *dest, const eng_array_t 
 {
     size_t cell_count = source->row_count * source->column_count;
     eng_array_t copy = {
+        .storage = engine->region_storage,
         .column_count = source->column_count, .row_count = source->row_count,
         .row_capacity = source->row_count, .key_column = source->key_column,
         .sorted = source->sorted, .sort_column = source->sort_column,
     };
-    copy.columns = copy.column_count != 0 ? calloc(copy.column_count, sizeof(*copy.columns)) : NULL;
-    copy.cells = cell_count != 0 ? calloc(cell_count, sizeof(*copy.cells)) : NULL;
+    copy.columns = copy.column_count != 0 ? eng_storage_calloc(copy.storage, copy.column_count, sizeof(*copy.columns)) : NULL;
+    copy.cells = cell_count != 0 ? eng_storage_calloc(copy.storage, cell_count, sizeof(*copy.cells)) : NULL;
     if ((copy.column_count != 0 && copy.columns == NULL) || (cell_count != 0 && copy.cells == NULL)) {
-        free(copy.columns);
-        free(copy.cells);
+        eng_storage_free(copy.storage, copy.columns);
+        eng_storage_free(copy.storage, copy.cells);
         return false;
     }
     for (uint32_t c = 0; c < copy.column_count; c++) {
         const eng_column_t *column = &source->columns[c];
         copy.columns[c].type = column->type;
         copy.columns[c].param_type = column->param_type;
-        copy.columns[c].name = eng_strdup(column->name);
+        copy.columns[c].name = eng_storage_strdup(engine->region_storage, column->name);
         if (column->name != NULL && copy.columns[c].name == NULL) goto failed;
     }
     for (size_t c = 0; c < cell_count; c++) {
         eng_cell_t cell = eng_cell_view(engine, &source->cells[c]);
         copy.cells[c].value = cell.value;
         copy.cells[c].param_type = cell.param_type;
-        copy.cells[c].text = eng_strdup(cell.text);
+        copy.cells[c].text = eng_storage_strdup(engine->region_storage, cell.text);
         if (cell.text != NULL && copy.cells[c].text == NULL) goto failed;
         if (cell.data != NULL && cell.size != 0) {
-            copy.cells[c].data = copy_parameters ? calloc(1, cell.size) : malloc(cell.size);
+            copy.cells[c].data = eng_storage_calloc(copy.storage, 1, cell.size);
             if (copy.cells[c].data == NULL) goto failed;
             copy.cells[c].size = cell.size;
             if (copy_parameters) {
@@ -302,13 +285,13 @@ failed:
 void eng_array_release(eng_array_t *array)
 {
     for (size_t c = 0; c < array->row_count * array->column_count; c++) {
-        eng_cell_clear(&array->cells[c]);
+        eng_cell_clear(array->storage, &array->cells[c]);
     }
-    for (uint32_t c = 0; c < array->column_count; c++) {
-        free(array->columns[c].name);
+    for (uint32_t c = 0; array->columns && c < array->column_count; c++) {
+        eng_storage_free(array->storage, array->columns[c].name);
     }
-    free(array->cells);
-    free(array->columns);
+    eng_storage_free(array->storage, array->cells);
+    eng_storage_free(array->storage, array->columns);
     array->cells = NULL;
     array->columns = NULL;
     array->column_count = 0;
@@ -345,7 +328,7 @@ static void retire_array(nmo_engine_t *engine, eng_array_t *array, bool cells_in
     for (size_t r = 0; r < array->row_count; r++) {
         for (uint32_t c = 0; c < array->column_count; c++) {
             eng_cell_t *cell = eng_array_cell(array, r, c);
-            if (cells_in_batch && cell->owns_parameter) eng_cell_clear(cell);
+            if (cells_in_batch && cell->owns_parameter) eng_cell_clear(engine->region_storage, cell);
             else eng_cell_retire(engine, &array->columns[c], cell);
         }
     }
@@ -404,23 +387,15 @@ nmo_status_t eng_add_array(nmo_engine_t *engine, nmo_object_id_t id)
 void eng_free_arrays(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->arrays.count; i++) {
-        eng_array_t *array = &engine->arrays.data[i];
-        for (size_t c = 0; c < array->row_count * array->column_count; c++) {
-            eng_cell_clear(&array->cells[c]);
-        }
-        for (uint32_t c = 0; c < array->column_count; c++) {
-            free(array->columns[c].name);
-        }
-        free(array->cells);
-        free(array->columns);
+        eng_array_release(&engine->arrays.data[i]);
     }
-    free(engine->arrays.data);
-    free(engine->array_map.slots);
+    eng_storage_free(engine->region_storage, engine->arrays.data);
+    eng_map_release(&engine->array_map);
     for (size_t i = 0; i < engine->groups.count; i++) {
-        free(engine->groups.data[i].objects);
+        eng_storage_free(engine->region_storage, engine->groups.data[i].objects);
     }
-    free(engine->groups.data);
-    free(engine->group_map.slots);
+    eng_storage_free(engine->region_storage, engine->groups.data);
+    eng_map_release(&engine->group_map);
 }
 
 eng_array_t *eng_find_array(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -462,11 +437,11 @@ nmo_status_t nmo_engine_array_set_column_name(nmo_engine_t *engine, nmo_object_i
     if (name == NULL) {
         return NMO_OK;
     }
-    char *copy = eng_strdup(name);
+    char *copy = eng_storage_strdup(engine->region_storage, name);
     if (copy == NULL) {
         return NMO_ERR_NOMEM;
     }
-    free(array->columns[column].name);
+    eng_storage_free(array->storage, array->columns[column].name);
     array->columns[column].name = copy;
     return NMO_OK;
 }
@@ -567,11 +542,11 @@ nmo_status_t eng_array_store_cell(nmo_engine_t *engine, nmo_object_id_t array_id
     }
     switch (array->columns[column].type) {
     case CKARRAYTYPE_STRING: {
-        char *text = eng_strdup(value->text);
+        char *text = eng_storage_strdup(engine->region_storage, value->text);
         if (value->text != NULL && text == NULL) {
             return NMO_ERR_NOMEM;
         }
-        free(cell->text);
+        eng_storage_free(engine->region_storage, cell->text);
         cell->text = text;
         return NMO_OK;
     }
@@ -583,14 +558,14 @@ nmo_status_t eng_array_store_cell(nmo_engine_t *engine, nmo_object_id_t array_id
             eng_param_t *dest = eng_live_value_parameter(engine, cell->parameter);
             return dest != NULL ? eng_param_write(engine, dest, value->data, value->size) : NMO_ERR_NOT_FOUND;
         }
-        uint8_t *data = value->size > 0 ? (uint8_t *)malloc(value->size) : NULL;
+        uint8_t *data = value->size > 0 ? eng_storage_calloc(engine->region_storage, 1, value->size) : NULL;
         if (value->size > 0 && data == NULL) {
             return NMO_ERR_NOMEM;
         }
         if (value->size > 0) {
             memcpy(data, value->data, value->size);
         }
-        free(cell->data);
+        eng_storage_free(engine->region_storage, cell->data);
         cell->data = data;
         cell->size = (uint32_t)value->size;
         return NMO_OK;
@@ -629,7 +604,7 @@ nmo_status_t nmo_engine_array_insert_row(nmo_engine_t *engine, nmo_object_id_t a
             if (!eng_cell_init(engine, &array->columns[c], eng_array_cell(array, at, c))) {
                 /* Close the gap again; the cells initialized so far are freed */
                 for (uint32_t k = 0; k < c; k++) {
-                    eng_cell_clear(eng_array_cell(array, at, k));
+                    eng_cell_clear(array->storage, eng_array_cell(array, at, k));
                 }
                 memmove(eng_array_cell(array, at, 0), eng_array_cell(array, at + 1u, 0),
                         (array->row_count - at) * array->column_count * sizeof(eng_cell_t));
@@ -1191,6 +1166,7 @@ static bool eng_cell_param(const nmo_engine_t *engine, const eng_cell_t *cell, e
 {
     eng_cell_t view = eng_cell_view(engine, cell);
     memset(out, 0, sizeof(*out));
+    out->data_allocator = engine->region_storage;
     out->kind = ENG_PARAM_PLAIN;
     out->type = view.param_type;
     out->type_desc = nmo_type_registry_find_by_guid(engine->types, view.param_type);
@@ -1200,7 +1176,7 @@ static bool eng_cell_param(const nmo_engine_t *engine, const eng_cell_t *cell, e
         return false;
     }
     if (view.size > 0) {
-        out->data = (uint8_t *)malloc(view.size);
+        out->data = eng_storage_calloc(out->data_allocator, 1, view.size);
         if (out->data == NULL) {
             return false;
         }
@@ -1270,12 +1246,12 @@ static void set_parameter_cell_text(nmo_engine_t *engine, eng_cell_t *cell, cons
     }
     eng_param_t param;
     if (eng_cell_param(engine, cell, &param) && eng_param_set_text(engine, &param, text) == NMO_OK) {
-        free(cell->data);
+        eng_storage_free(engine->region_storage, cell->data);
         cell->data = param.data;
         cell->size = param.size;
         return;
     }
-    free(param.data);
+    eng_param_release_data(&param);
 }
 
 bool nmo_engine_array_set_cell_text(nmo_engine_t *engine, nmo_object_id_t id,
@@ -1379,9 +1355,9 @@ void eng_array_load_elements(nmo_engine_t *engine, nmo_object_id_t array_id, con
                 break;
             }
             case CKARRAYTYPE_STRING: {
-                char *copy_text = eng_strdup(token);
+                char *copy_text = eng_storage_strdup(engine->region_storage, token);
                 if (copy_text != NULL) {
-                    free(cell->text);
+                    eng_storage_free(engine->region_storage, cell->text);
                     cell->text = copy_text;
                 }
                 break;
@@ -1398,15 +1374,13 @@ void eng_array_load_elements(nmo_engine_t *engine, nmo_object_id_t array_id, con
                 eng_param_t param;
                 if (eng_cell_param(engine, cell, &param)) {
                     if (eng_param_set_text(engine, &param, token) == NMO_OK && param.size > 0) {
-                        uint8_t *data = (uint8_t *)realloc(cell->data, param.size);
-                        if (data != NULL) {
-                            memcpy(data, param.data, param.size);
-                            cell->data = data;
-                            cell->size = param.size;
-                        }
+                        eng_storage_free(engine->region_storage, cell->data);
+                        cell->data = param.data;
+                        cell->size = param.size;
+                        param.data = NULL;
                     }
                 }
-                free(param.data);
+                eng_param_release_data(&param);
                 break;
             }
             default:
@@ -1490,7 +1464,7 @@ char *eng_array_write_elements(nmo_engine_t *engine, nmo_object_id_t array_id, i
                 if (eng_cell_param(engine, cell, &param)) {
                     owned = eng_param_text(engine, &param);
                 }
-                free(param.data);
+                eng_param_release_data(&param);
                 break;
             }
             default:
@@ -1522,7 +1496,8 @@ static bool eng_array_relayout(nmo_engine_t *engine, eng_array_t *array, eng_col
     size_t rows = array->row_count > array->row_capacity ? array->row_count : array->row_capacity;
     eng_cell_t *cells = NULL;
     if (column_count > 0 && rows > 0) {
-        cells = (eng_cell_t *)calloc(rows * column_count, sizeof(eng_cell_t));
+        if (rows > SIZE_MAX / column_count) return false;
+        cells = eng_storage_calloc(array->storage, rows * column_count, sizeof(*cells));
         if (cells == NULL) {
             return false;
         }
@@ -1535,10 +1510,10 @@ static bool eng_array_relayout(nmo_engine_t *engine, eng_array_t *array, eng_col
             } else if (!eng_cell_init(engine, &columns[c], cell)) {
                 for (size_t k = 0; k < r * column_count + c; k++) {
                     if (map[k % column_count] < 0) {
-                        eng_cell_clear(&cells[k]);
+                        eng_cell_clear(array->storage, &cells[k]);
                     }
                 }
-                free(cells);
+                eng_storage_free(array->storage, cells);
                 return false;
             }
         }
@@ -1549,8 +1524,8 @@ static bool eng_array_relayout(nmo_engine_t *engine, eng_array_t *array, eng_col
             eng_cell_retire(engine, column, eng_array_cell(array, r, (size_t)removed));
         }
     }
-    free(array->cells);
-    free(array->columns);
+    eng_storage_free(array->storage, array->cells);
+    eng_storage_free(array->storage, array->columns);
     array->cells = cells;
     array->columns = columns;
     array->column_count = column_count;
@@ -1571,10 +1546,10 @@ nmo_status_t nmo_engine_array_insert_column(nmo_engine_t *engine, nmo_object_id_
     }
     uint32_t count = array->column_count + 1u;
     uint32_t at = column < 0 ? array->column_count : (uint32_t)column;
-    eng_column_t *columns = (eng_column_t *)calloc(count, sizeof(eng_column_t));
+    eng_column_t *columns = eng_storage_calloc(array->storage, count, sizeof(eng_column_t));
     int32_t *map = (int32_t *)malloc(count * sizeof(int32_t));
     if (columns == NULL || map == NULL) {
-        free(columns);
+        eng_storage_free(array->storage, columns);
         free(map);
         return NMO_ERR_NOMEM;
     }
@@ -1592,7 +1567,7 @@ nmo_status_t nmo_engine_array_insert_column(nmo_engine_t *engine, nmo_object_id_
     bool ok = eng_array_relayout(engine, array, columns, count, map, -1);
     free(map);
     if (!ok) {
-        free(columns);
+        eng_storage_free(array->storage, columns);
         return NMO_ERR_NOMEM;
     }
     return NMO_OK;
@@ -1653,11 +1628,11 @@ static nmo_status_t convert_to_parameter(nmo_engine_t *engine, const eng_cell_t 
         next->data = NULL;
         next->size = (uint32_t)type->size;
         change->replace_value = true;
-        if (next->size != 0 && (next->data = calloc(1, next->size)) == NULL) return NMO_ERR_NOMEM;
+        if (next->size != 0 && (next->data = eng_storage_calloc(engine->region_storage, 1, next->size)) == NULL) return NMO_ERR_NOMEM;
         return NMO_OK;
     }
 
-    eng_param_t value = {.kind = ENG_PARAM_PLAIN, .type = type->guid, .type_desc = type,
+    eng_param_t value = {.data_allocator = engine->region_storage, .kind = ENG_PARAM_PLAIN, .type = type->guid, .type_desc = type,
                          .source = -1, .owner_node = -1, .operation = -1};
     if (!eng_param_resize(&value, type->size)) return NMO_ERR_NOMEM;
     nmo_status_t status = NMO_OK;
@@ -1699,9 +1674,9 @@ static nmo_status_t convert_to_column_value(nmo_engine_t *engine, const eng_cell
             if (nmo_guid_equals(view.param_type, CKPGUID_STRING) && view.size != 0) {
                 const char *s = (const char *)view.data;
                 const char *end = memchr(s, '\0', view.size);
-                next->text = eng_text_copy(s, end != NULL ? (size_t)(end - s) : view.size);
+                next->text = eng_storage_text(engine->region_storage, s, end != NULL ? (size_t)(end - s) : view.size);
             } else {
-                next->text = eng_strdup("");
+                next->text = eng_storage_strdup(engine->region_storage, "");
             }
             if (next->text == NULL) return NMO_ERR_NOMEM;
         }
@@ -1739,6 +1714,7 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
     if (param != NULL && (create || (type != NULL && param->type_desc != type))) {
         if (create || change->replace_value) {
             eng_param_release_data(param);
+            param->data_allocator = engine->region_storage;
             param->data = cell->data;
             param->size = cell->size;
             cell->data = NULL;
@@ -1747,7 +1723,7 @@ static void publish_column_parameter(nmo_engine_t *engine, column_cell_change_t 
         param->type_desc = type;
     }
     if (cell->parameter != 0) {
-        if (change->replace_value) free(cell->data); /* an already-converted shared parameter */
+        if (change->replace_value) eng_storage_free(engine->region_storage, cell->data); /* an already-converted shared parameter */
         cell->data = NULL;
         cell->size = 0;
     }
@@ -1776,7 +1752,7 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
     uint32_t columns = array->column_count;
     const eng_cell_t *cells = array->cells;
     const bool create = type == CKARRAYTYPE_PARAMETER && old_column.type != CKARRAYTYPE_PARAMETER;
-    nmo_allocator_t *allocator = nmo_engine_get_allocator(engine);
+    nmo_allocator_t *allocator = engine->runtime_allocator;
     column_cell_change_t *changes = nmo_alloc_zeroed_array(allocator, rows, sizeof(*changes),
                                                             _Alignof(column_cell_change_t));
     if (rows != 0 && changes == NULL) return NMO_ERR_NOMEM;
@@ -1802,8 +1778,7 @@ nmo_status_t nmo_engine_array_set_column_type(nmo_engine_t *engine, nmo_object_i
 
     if (!reserve_array_retirements(engine, array, -1, column) ||
         (create && (engine->params.count > INT32_MAX || rows > INT32_MAX - engine->params.count ||
-        !eng_vec_reserve((void **)&engine->params.data, &engine->params.capacity,
-            engine->params.count + rows, sizeof(*engine->params.data)) ||
+        !ENG_RUNTIME_RESERVE(engine, engine->params, engine->params.count + rows) ||
         !eng_map_reserve(&engine->param_map, rows)))) {
         status = NMO_ERR_NOMEM;
         goto done;
@@ -1840,7 +1815,7 @@ done:
                 change->replace_value) {
                 if (create && change->next.parameter != 0)
                     discard_shortcut_object(engine, change->next.parameter);
-                eng_cell_clear(&change->next);
+                eng_cell_clear(engine->region_storage, &change->next);
             }
         }
     }
@@ -1861,10 +1836,10 @@ nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_
         return NMO_ERR_OUT_OF_BOUNDS;
     }
     uint32_t count = array->column_count - 1u;
-    eng_column_t *columns = count > 0 ? (eng_column_t *)calloc(count, sizeof(eng_column_t)) : NULL;
+    eng_column_t *columns = count > 0 ? eng_storage_calloc(array->storage, count, sizeof(eng_column_t)) : NULL;
     int32_t *map = count > 0 ? (int32_t *)malloc(count * sizeof(int32_t)) : NULL;
     if (count > 0 && (columns == NULL || map == NULL)) {
-        free(columns);
+        eng_storage_free(array->storage, columns);
         free(map);
         return NMO_ERR_NOMEM;
     }
@@ -1877,10 +1852,10 @@ nmo_status_t nmo_engine_array_remove_column(nmo_engine_t *engine, nmo_object_id_
     bool ok = eng_array_relayout(engine, array, columns, count, map, column);
     free(map);
     if (!ok) {
-        free(columns);
+        eng_storage_free(array->storage, columns);
         return NMO_ERR_NOMEM;
     }
-    free(removed_name);
+    eng_storage_free(array->storage, removed_name);
     if (array->sorted && array->sort_column == column) {
         array->sorted = false;
     } else if (array->sorted && array->sort_column > column) {
@@ -1909,10 +1884,10 @@ static nmo_status_t eng_load_group(nmo_engine_t *engine, nmo_object_id_t id,
 {
     size_t count = state != NULL ? state->object_ids.count : 0u;
     nmo_object_id_t *objects =
-        (nmo_object_id_t *)malloc((count > 0 ? count : 1u) * sizeof(nmo_object_id_t));
+        eng_storage_calloc(engine->region_storage, count > 0 ? count : 1u, sizeof(nmo_object_id_t));
     eng_group_t *group = NULL;
-    if (objects == NULL || !ENG_VEC_PUSH(engine->groups, group)) {
-        free(objects);
+    if (objects == NULL || !ENG_RUNTIME_PUSH(engine, engine->groups, group)) {
+        eng_storage_free(engine->region_storage, objects);
         return NMO_ERR_NOMEM;
     }
     group->id = id;
@@ -1959,14 +1934,14 @@ nmo_status_t eng_add_group(nmo_engine_t *engine, nmo_object_id_t id)
     return eng_load_group(engine, id, NULL, NULL);
 }
 
-static bool eng_group_push(eng_group_t *group, nmo_object_id_t object_id)
+static bool eng_group_push(nmo_engine_t *engine, eng_group_t *group, nmo_object_id_t object_id)
 {
     for (size_t i = 0; i < group->count; i++) {
         if (group->objects[i] == object_id) {
             return false;
         }
     }
-    if (!eng_vec_reserve((void **)&group->objects, &group->capacity, group->count + 1u,
+    if (!eng_storage_reserve(engine->region_storage, (void **)&group->objects, &group->capacity, group->count + 1u,
                          sizeof(nmo_object_id_t))) {
         return false;
     }
@@ -1988,7 +1963,7 @@ bool eng_group_add(nmo_engine_t *engine, nmo_object_id_t group_id, nmo_object_id
                                                  NMO_CID_BEOBJECT)) {
         return false;
     }
-    return eng_group_push(group, object_id);
+    return eng_group_push(engine, group, object_id);
 }
 
 /*
@@ -2002,7 +1977,7 @@ void eng_group_join(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_i
         for (size_t i = 0; i < group->count; i++) {
             if (group->objects[i] == original) {
                 if (group->id != copy) {
-                    eng_group_push(group, copy);
+                    eng_group_push(engine, group, copy);
                 }
                 break;
             }
@@ -2139,10 +2114,10 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
             if (cell->owns_parameter || cell->parameter == 0 || eng_map_get(deleting, cell->parameter) < 0) continue;
             const eng_param_t *source = eng_live_value_parameter(engine, cell->parameter);
             if (source == NULL) continue;
-            eng_array_shortcut_copy_t *copy = nmo_alloc(engine->deletion_allocator, sizeof(*copy),
+            eng_array_shortcut_copy_t *copy = nmo_alloc(engine->runtime_allocator, sizeof(*copy),
                                                         _Alignof(eng_array_shortcut_copy_t));
             if (copy == NULL) goto failed;
-            *copy = (eng_array_shortcut_copy_t){.allocator = engine->deletion_allocator,
+            *copy = (eng_array_shortcut_copy_t){.allocator = engine->runtime_allocator,
                 .array = array->id, .offset = i, .source = cell->parameter};
             *tail = copy;
             tail = &copy->next;
@@ -2154,8 +2129,7 @@ nmo_status_t eng_prepare_array_shortcuts(nmo_engine_t *engine, const eng_map_t *
         count > INT32_MAX - engine->params.count ||
         !eng_map_reserve(&engine->destroyed, retirements + count) ||
         !eng_map_reserve(&engine->param_map, count)) goto failed;
-    if (count != 0 && !eng_vec_reserve((void **)&engine->params.data, &engine->params.capacity,
-                                      engine->params.count + count, sizeof(*engine->params.data))) goto failed;
+    if (count != 0 && !ENG_RUNTIME_RESERVE(engine, engine->params, engine->params.count + count)) goto failed;
 
     for (eng_array_shortcut_copy_t *copy = copies; copy != NULL; copy = copy->next) {
         copy->replacement = eng_create_runtime_object(engine, NMO_CID_PARAMETEROUT, NULL);
@@ -2240,7 +2214,7 @@ void eng_copy_group(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t 
     const eng_group_t *source = eng_find_group(engine, from);
     eng_group_t *group = eng_find_group(engine, to);
     if (source == NULL || group == NULL ||
-        !eng_vec_reserve((void **)&group->objects, &group->capacity, source->count,
+        !eng_storage_reserve(engine->region_storage, (void **)&group->objects, &group->capacity, source->count,
                          sizeof(nmo_object_id_t))) {
         return;
     }

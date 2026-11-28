@@ -3,9 +3,11 @@
  * @brief Behavior engine lifecycle, queries and tracing.
  */
 
+#include "../../platform/platform.h"
 #include "../engine_internal.h"
 
 #include "core/nmo_arena.h"
+#include "../../core/allocator_util.h"
 
 #include "behavior/nmo_script_model.h"
 #include "object/nmo_context.h"
@@ -18,7 +20,7 @@
 #include <string.h>
 
 /* Each live thread has its own address. The engine never dereferences it. */
-static _Thread_local unsigned char engine_thread_token;
+static NMO_THREAD_LOCAL unsigned char engine_thread_token;
 
 bool eng_engine_on_owner_thread(const nmo_engine_t *engine)
 {
@@ -29,7 +31,8 @@ bool eng_engine_on_owner_thread(const nmo_engine_t *engine)
  * Containers
  * ============================================================================ */
 
-bool eng_vec_reserve(void **data, size_t *capacity, size_t needed, size_t item_size)
+bool eng_storage_reserve(nmo_allocator_t *storage, void **data, size_t *capacity,
+                         size_t needed, size_t item_size)
 {
     if (item_size == 0 || needed > SIZE_MAX / item_size) return false;
     if (needed <= *capacity) {
@@ -41,13 +44,20 @@ bool eng_vec_reserve(void **data, size_t *capacity, size_t needed, size_t item_s
         grown = needed;
     }
     if (grown > SIZE_MAX / item_size) grown = needed;
-    void *resized = realloc(*data, grown * item_size);
+    void *resized = storage
+        ? nmo_realloc_copy(storage, *data, *capacity * item_size, grown * item_size, 0)
+        : realloc(*data, grown * item_size);
     if (resized == NULL) {
         return false;
     }
     *data = resized;
     *capacity = grown;
     return true;
+}
+
+bool eng_vec_reserve(void **data, size_t *capacity, size_t needed, size_t item_size)
+{
+    return eng_storage_reserve(NULL, data, capacity, needed, item_size);
 }
 
 static size_t eng_map_hash(nmo_object_id_t key, size_t capacity)
@@ -198,7 +208,9 @@ void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
         engine->failure = event;
     }
     if (engine->trace != NULL) {
+        eng_enter_callback_scope(engine);
         engine->trace(&event, engine->trace_user_data);
+        eng_leave_callback_scope(engine);
     }
 }
 
@@ -219,32 +231,83 @@ nmo_engine_options_t nmo_engine_options_default(void)
 
 nmo_allocator_t *nmo_engine_get_allocator(const nmo_engine_t *engine)
 {
-    return engine != NULL ? engine->deletion_allocator : NULL;
+    return engine != NULL ? engine->host_allocator : NULL;
 }
 
-nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
-                               const nmo_engine_options_t *options,
-                               nmo_engine_t **out_engine)
+static nmo_engine_t *allocate_engine(size_t region_capacity)
+{
+#ifdef NMO_HAS_CHECKPOINTS
+    if (region_capacity) {
+        nmo_memory_region_t *region = nmo_memory_region_create(region_capacity);
+        if (!region) return NULL;
+        nmo_engine_t *engine = nmo_alloc(nmo_memory_region_get_allocator(region), sizeof(*engine),
+                                         _Alignof(nmo_engine_t));
+        if (!engine) {
+            nmo_memory_region_destroy(region);
+            return NULL;
+        }
+        engine->runtime_region = region;
+        engine->region_storage = nmo_memory_region_get_allocator(region);
+        return engine;
+    }
+#else
+    (void)region_capacity;
+#endif
+    return calloc(1, sizeof(nmo_engine_t));
+}
+
+static nmo_status_t create_engine(nmo_workspace_t *workspace, nmo_context_t *ctx,
+                                  const nmo_engine_options_t *options,
+                                  size_t region_capacity, nmo_engine_t **out_engine)
 {
     if (workspace == NULL || out_engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_engine = NULL;
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
     if (ctx == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
-    nmo_engine_t *engine = (nmo_engine_t *)calloc(1, sizeof(*engine));
+    nmo_engine_t *engine = allocate_engine(region_capacity);
     if (engine == NULL) {
         return NMO_ERR_NOMEM;
     }
-    engine->workspace = workspace;
+    engine->context = ctx;
     engine->owner_thread = (uintptr_t)&engine_thread_token;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
-    engine->deletion_allocator = nmo_context_get_allocator(ctx);
-    engine->destroyed.allocator = engine->deletion_allocator;
+    engine->host_allocator = nmo_context_get_allocator(ctx);
+    engine->runtime_allocator = engine->region_storage ? engine->region_storage : engine->host_allocator;
+    engine->destroyed.allocator = engine->runtime_allocator;
+    engine->node_map.allocator = engine->region_storage;
+    engine->io_map.allocator = engine->region_storage;
+    engine->param_map.allocator = engine->region_storage;
+    engine->operation_map.allocator = engine->region_storage;
+    engine->object_map.allocator = engine->region_storage;
+    engine->entity_map.allocator = engine->region_storage;
+    engine->array_map.allocator = engine->region_storage;
+    engine->group_map.allocator = engine->region_storage;
+    engine->animations.keyed_map.allocator = engine->region_storage;
+    engine->animations.parents.allocator = engine->region_storage;
+    engine->animations.consumed.allocator = engine->region_storage;
+    engine->animations.clock_map.allocator = engine->region_storage;
+    engine->animations.binding_map.allocator = engine->region_storage;
+    engine->animations.blend_map.allocator = engine->region_storage;
+    engine->animations.key_map.allocator = engine->region_storage;
+    engine->synchros.map.allocator = engine->region_storage;
+    engine->portals.map.allocator = engine->region_storage;
+    engine->characters.map.allocator = engine->region_storage;
+    engine->kinematics.map.allocator = engine->region_storage;
+    engine->curves.map.allocator = engine->region_storage;
+    engine->curves.point_map.allocator = engine->region_storage;
+    engine->curves.topology_map.allocator = engine->region_storage;
+    engine->level_scene.ics.map.allocator = engine->region_storage;
+    engine->level_scene.objects.allocator = engine->region_storage;
+    engine->render.shown.allocator = engine->region_storage;
+    engine->render.material_map.allocator = engine->region_storage;
+    engine->render.entity_2d_map.allocator = engine->region_storage;
+    engine->render.light_map.allocator = engine->region_storage;
+    engine->render.sprite_3d_map.allocator = engine->region_storage;
     engine->type_retirement = (nmo_type_retirement_listener_t){
         .retiring = eng_retire_parameter_type, .user_data = engine,
     };
@@ -268,9 +331,7 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     engine->time_settings = (nmo_engine_time_settings_t){0x10u | 0x1u, 60.0f, 60.0f, 1.0f, 1.0f,
                                                          200.0f};
     eng_floors_init(engine);
-    eng_grids_init(engine);
-
-    nmo_status_t status = eng_register_lifecycle_managers(engine);
+    nmo_status_t status = eng_grids_init(engine) ? eng_register_lifecycle_managers(engine) : NMO_ERR_NOMEM;
     if (status == NMO_OK) {
         status = eng_register_sound_lifecycle(engine);
     }
@@ -280,6 +341,9 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     if (status == NMO_OK) {
         status = eng_module_open(engine, workspace, NULL, NULL, NULL);
     }
+    /* Blocks can edit document-backed object state. Give each checkpoint world a
+     * private primary module before building runtime views into that state. */
+    if (status == NMO_OK && engine->region_storage) status = eng_own_module(engine, 0);
     if (status == NMO_OK) {
         status = eng_load_range(engine, 0, 0u, 0u);
     }
@@ -291,11 +355,52 @@ nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
     return NMO_OK;
 }
 
+nmo_status_t nmo_engine_create(nmo_workspace_t *workspace, const nmo_engine_options_t *options,
+                               nmo_engine_t **out_engine)
+{
+    return create_engine(workspace, nmo_workspace_internal_context(workspace), options, 0, out_engine);
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+nmo_status_t nmo_engine_create_with_region(nmo_workspace_t *workspace,
+                                           const nmo_engine_options_t *options,
+                                           size_t capacity, nmo_engine_t **out_engine)
+{
+    return nmo_engine_create_worker(workspace, nmo_workspace_internal_context(workspace),
+                                    options, capacity, out_engine);
+}
+
+nmo_status_t nmo_engine_create_worker(nmo_workspace_t *source, nmo_context_t *context,
+                                      const nmo_engine_options_t *options, size_t capacity,
+                                      nmo_engine_t **out_engine)
+{
+    if (!capacity || !context) {
+        if (out_engine) *out_engine = NULL;
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    return create_engine(source, context, options, capacity, out_engine);
+}
+
+bool nmo_engine_has_runtime_region(const nmo_engine_t *engine)
+{
+    return engine && engine->runtime_region;
+}
+#endif
+
 static bool engine_in_use(const nmo_engine_t *engine)
 {
     return engine->callback_depth != 0 || engine->stepping || engine->resetting ||
            engine->owner_change_depth != 0 || engine->dynamic.preparing_delete;
 }
+
+#ifdef NMO_HAS_CHECKPOINTS
+bool eng_at_checkpoint_boundary(const nmo_engine_t *engine)
+{
+    return engine && eng_engine_on_owner_thread(engine) && engine->runtime_region &&
+           !engine_in_use(engine) && !engine->saving && !engine->manager_changing &&
+           !engine->ending && !engine->shutdown_requested;
+}
+#endif
 
 static void end_managers(nmo_engine_t *engine)
 {
@@ -335,31 +440,31 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     nmo_type_registry_stop_listening_for_retirement(engine->types, &engine->type_retirement);
     for (size_t i = 0; i < engine->params.count; i++) {
         eng_param_release_data(&engine->params.data[i]);
-        free(engine->params.data[i].runtime_name);
+        eng_storage_free(engine->region_storage, engine->params.data[i].runtime_name);
     }
     for (size_t i = 0; i < engine->blocks.count; i++) {
         free(engine->blocks.data[i].name);
     }
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        nmo_free(nmo_engine_get_allocator(engine), engine->nodes.data[i].state);
+        nmo_free(engine->runtime_allocator, engine->nodes.data[i].state);
     }
-    free(engine->nodes.data);
+    eng_storage_free(engine->region_storage, engine->nodes.data);
     eng_free_managers(engine);
     eng_free_sounds(engine);
     eng_free_midi(engine);
-    free(engine->missing_operations.data);
+    eng_storage_free(engine->region_storage, engine->missing_operations.data);
     eng_free_textures(engine);
-    free(engine->op_lookups.data);
-    free(engine->ios.data);
-    free(engine->links.data);
-    free(engine->params.data);
-    free(engine->param_delete_hooks.data);
-    free(engine->operations.data);
-    free(engine->objects.data);
-    free(engine->indexes.data);
+    eng_storage_free(engine->region_storage, engine->op_lookups.data);
+    eng_storage_free(engine->region_storage, engine->ios.data);
+    eng_storage_free(engine->region_storage, engine->links.data);
+    eng_storage_free(engine->region_storage, engine->params.data);
+    eng_storage_free(engine->region_storage, engine->param_delete_hooks.data);
+    eng_storage_free(engine->region_storage, engine->operations.data);
+    eng_storage_free(engine->region_storage, engine->objects.data);
+    eng_storage_free(engine->region_storage, engine->indexes.data);
     free(engine->blocks.data);
-    free(engine->listed.data);
-    free(engine->scratch_io.data);
+    eng_storage_free(engine->region_storage, engine->listed.data);
+    eng_storage_free(engine->region_storage, engine->scratch_io.data);
     eng_free_messages(engine);
     eng_free_saved_states(engine);
     eng_free_arrays(engine);
@@ -374,20 +479,26 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_free_floors(engine);
     eng_free_grids(engine);
     eng_free_host(engine);
-    free(engine->node_map.slots);
-    free(engine->io_map.slots);
-    free(engine->param_map.slots);
-    free(engine->operation_map.slots);
-    free(engine->object_map.slots);
+    eng_map_release(&engine->node_map);
+    eng_map_release(&engine->io_map);
+    eng_map_release(&engine->param_map);
+    eng_map_release(&engine->operation_map);
+    eng_map_release(&engine->object_map);
     eng_free_scene_memberships(engine);
     eng_map_release(&engine->destroyed);
     eng_free_render(engine);
-    free(engine->dynamic.objects.data);
+    eng_storage_free(engine->region_storage, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
     if (engine->arena != NULL) {
         nmo_arena_destroy(engine->arena);
     }
+#ifdef NMO_HAS_CHECKPOINTS
+    if (engine->runtime_region) {
+        nmo_memory_region_destroy(engine->runtime_region);
+        return;
+    }
+#endif
     free(engine);
 }
 

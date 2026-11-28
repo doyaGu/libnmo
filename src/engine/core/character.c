@@ -21,7 +21,7 @@ static eng_character_t *character_runtime(nmo_engine_t *engine, nmo_object_id_t 
     if (index >= 0) return &engine->characters.entries.data[index];
     index = (int32_t)engine->characters.entries.count;
     eng_character_t *runtime = NULL;
-    if (!ENG_VEC_PUSH(engine->characters.entries, runtime)) return NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->characters.entries, runtime)) return NULL;
     runtime->id = id;
     runtime->root = eng_object_ref(engine, id, &state->root_body_part);
     int32_t entity = eng_entity_index(engine, id);
@@ -33,12 +33,15 @@ static eng_character_t *character_runtime(nmo_engine_t *engine, nmo_object_id_t 
     runtime->next = eng_object_ref(engine, id, &state->anim_dest);
     runtime->floor = eng_object_ref(engine, id, &state->floor_ref);
     runtime->automatic = (state->base.entity_flags & CK_3DENTITY_CHARACTERDOPROCESS) != 0;
-    for (size_t i = 0; i < state->animations.count; i++) {
-        nmo_object_id_t *slot = NULL;
-        if (!ENG_VEC_PUSH(runtime->animations,slot)) return NULL;
-        *slot = eng_object_ref(engine,id,&((const nmo_ref_t *)state->animations.data)[i]);
+    if (!ENG_RUNTIME_RESERVE(engine, runtime->animations, state->animations.count) ||
+        !eng_map_put(&engine->characters.map, id, index)) {
+        eng_storage_free(engine->region_storage, runtime->animations.data);
+        engine->characters.entries.count--;
+        return NULL;
     }
-    if (!eng_map_put(&engine->characters.map, id, index)) return NULL;
+    const nmo_ref_t *animations = state->animations.data;
+    for (size_t i = 0; i < state->animations.count; i++)
+        runtime->animations.data[runtime->animations.count++] = eng_object_ref(engine, id, &animations[i]);
     return runtime;
 }
 
@@ -91,8 +94,7 @@ nmo_status_t eng_character_add_animation(nmo_engine_t *engine, nmo_object_id_t c
     bool present = false;
     for (size_t i = 0; i < runtime->animations.count; i++) if (runtime->animations.data[i] == animation) present = true;
     if (!present) {
-        if (!eng_vec_reserve((void **)&runtime->animations.data,&runtime->animations.capacity,
-            runtime->animations.count+1,sizeof(*runtime->animations.data))) return NMO_ERR_NOMEM;
+        if (!ENG_RUNTIME_RESERVE(engine, runtime->animations, runtime->animations.count+1)) return NMO_ERR_NOMEM;
         nmo_object_id_t old = eng_animation_character(engine,animation);
         if (!eng_animation_set_character(engine,animation,character)) return NMO_ERR_NOMEM;
         if (old != 0 && old != character) {
@@ -136,7 +138,7 @@ bool eng_character_set_automatic(nmo_engine_t *engine, nmo_object_id_t character
     if (automatic && index < 0) {
         eng_object_t *entry = NULL;
         index = (int32_t)engine->objects.count;
-        if (!ENG_VEC_PUSH(engine->objects,entry) || !eng_map_put(&engine->object_map,character,index)) return false;
+        if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry) || !eng_map_put(&engine->object_map,character,index)) return false;
         entry->id = character;
         entry->priority = ((const nmo_beobject_state_t *)character_state(engine,character))->priority;
         entry->order = (uint32_t)index;
@@ -181,7 +183,7 @@ nmo_status_t eng_load_characters(nmo_engine_t *engine, const eng_range_t *range)
             const nmo_character_state_t *state = nmo_object_get_state(object);
             eng_object_t *entry = NULL;
             int32_t index = (int32_t)engine->objects.count;
-            if (!ENG_VEC_PUSH(engine->objects, entry) || !eng_map_put(&engine->object_map, runtime_id, index)) return NMO_ERR_NOMEM;
+            if (!ENG_RUNTIME_PUSH(engine, engine->objects, entry) || !eng_map_put(&engine->object_map, runtime_id, index)) return NMO_ERR_NOMEM;
             entry->id = runtime_id;
             entry->priority = ((const nmo_beobject_state_t *)state)->priority;
             entry->order = (uint32_t)index;
@@ -195,15 +197,15 @@ void eng_free_characters(nmo_engine_t *engine)
     for (size_t i = 0; i < engine->characters.entries.count; i++) {
         eng_character_t *runtime = &engine->characters.entries.data[i];
         for (size_t j = 0; j < runtime->secondary.count; j++) {
-            free(runtime->secondary.data[j].gate.bodies.data);
-            free(runtime->secondary.data[j].warp_gate.bodies.data);
+            eng_storage_free(engine->region_storage, runtime->secondary.data[j].gate.bodies.data);
+            eng_storage_free(engine->region_storage, runtime->secondary.data[j].warp_gate.bodies.data);
         }
-        free(runtime->secondary.data);
-        free(runtime->secondary_warpers.data);
-        free(runtime->animations.data);
+        eng_storage_free(engine->region_storage, runtime->secondary.data);
+        eng_storage_free(engine->region_storage, runtime->secondary_warpers.data);
+        eng_storage_free(engine->region_storage, runtime->animations.data);
     }
-    free(engine->characters.entries.data);
-    free(engine->characters.map.slots);
+    eng_storage_free(engine->region_storage, engine->characters.entries.data);
+    eng_map_release(&engine->characters.map);
 }
 
 static nmo_object_id_t character_copy_ref(nmo_object_id_t id, const nmo_object_id_t *originals,
@@ -226,8 +228,7 @@ void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object
     copy->next = copy_next ? character_copy_ref(snapshot.next, originals, copies, count) : 0;
     copy->frame_dest = snapshot.frame_dest;
     copy->automatic = snapshot.automatic;
-    if (eng_vec_reserve((void **)&copy->animations.data,&copy->animations.capacity,
-        snapshot.animations.count,sizeof(*copy->animations.data))) {
+    if (ENG_RUNTIME_RESERVE(engine, copy->animations, snapshot.animations.count)) {
         copy->animations.count = snapshot.animations.count;
         for (size_t i = 0; i < snapshot.animations.count; i++)
             copy->animations.data[i] = character_copy_ref(snapshot.animations.data[i],originals,copies,count);
@@ -481,7 +482,7 @@ static bool character_secondary_bodies(nmo_engine_t *engine, eng_secondary_gate_
         nmo_object_id_t body = eng_object_animation_entity(engine,channel);
         if (!nmo_type_registry_is_class_derived_from(engine->types, nmo_engine_object_class(engine, body), NMO_CID_BODYPART)) continue;
         nmo_object_id_t *slot = NULL;
-        if (!ENG_VEC_PUSH(gate->bodies, slot)) return false;
+        if (!ENG_RUNTIME_PUSH(engine, gate->bodies, slot)) return false;
         *slot = body;
     }
     return true;
@@ -504,8 +505,8 @@ static void character_remove_secondary(nmo_engine_t *engine, eng_character_t *ru
 {
     character_secondary_gate(engine, &runtime->secondary.data[index].gate, false);
     character_secondary_gate(engine, &runtime->secondary.data[index].warp_gate, false);
-    free(runtime->secondary.data[index].gate.bodies.data);
-    free(runtime->secondary.data[index].warp_gate.bodies.data);
+    eng_storage_free(engine->region_storage, runtime->secondary.data[index].gate.bodies.data);
+    eng_storage_free(engine->region_storage, runtime->secondary.data[index].warp_gate.bodies.data);
     runtime->secondary.count--;
     memmove(&runtime->secondary.data[index], &runtime->secondary.data[index+1],
             (runtime->secondary.count-index)*sizeof(*runtime->secondary.data));
@@ -532,8 +533,7 @@ static nmo_object_id_t character_secondary_warper(nmo_engine_t *engine, eng_char
         for (size_t j = 0; j < runtime->secondary.count; j++) if (runtime->secondary.data[j].warper == id) used = true;
         if (!used) return id;
     }
-    if (!eng_vec_reserve((void **)&runtime->secondary_warpers.data,&runtime->secondary_warpers.capacity,
-                         runtime->secondary_warpers.count+1,sizeof(*runtime->secondary_warpers.data))) return 0;
+    if (!ENG_RUNTIME_RESERVE(engine, runtime->secondary_warpers, runtime->secondary_warpers.count+1)) return 0;
     nmo_object_id_t id = eng_create_related_object(engine,runtime->id,NMO_CID_KEYEDANIMATION);
     if (id == 0) return 0;
     nmo_keyedanimation_state_t *state = nmo_object_get_state(eng_find_object(engine,id));
@@ -558,9 +558,8 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
     if (!isfinite(length) || length < 0) return NMO_ERR_VALIDATION_FAILED;
     eng_secondary_animation_t entry = {.id=animation,.flags=flags,.loops=loops,.starting_frame=frame,.gate={.animation=animation}};
     if (!character_secondary_bodies(engine, &entry.gate) ||
-        !eng_vec_reserve((void **)&runtime->secondary.data, &runtime->secondary.capacity,
-                         runtime->secondary.count+1, sizeof(*runtime->secondary.data))) {
-        free(entry.gate.bodies.data);
+        !ENG_RUNTIME_RESERVE(engine, runtime->secondary, runtime->secondary.count+1)) {
+        eng_storage_free(engine->region_storage, entry.gate.bodies.data);
         return NMO_ERR_NOMEM;
     }
     nmo_status_t status = NMO_OK;
@@ -583,7 +582,11 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
         if (!eng_animation_set_frame(engine,animation,frame)) status = NMO_ERR_VALIDATION_FAILED;
         else character_secondary_gate(engine,&entry.gate,true);
     }
-    if (status != NMO_OK) { free(entry.gate.bodies.data); free(entry.warp_gate.bodies.data); return status; }
+    if (status != NMO_OK) {
+        eng_storage_free(engine->region_storage, entry.gate.bodies.data);
+        eng_storage_free(engine->region_storage, entry.warp_gate.bodies.data);
+        return status;
+    }
     runtime->secondary.data[runtime->secondary.count++] = entry;
     return NMO_OK;
 }
@@ -591,9 +594,9 @@ nmo_status_t eng_character_play_secondary_warp(nmo_engine_t *engine, nmo_object_
 static nmo_status_t character_secondary_refresh_gate(nmo_engine_t *engine, eng_secondary_animation_t *entry, bool claim)
 {
     eng_secondary_gate_t gate = {.animation=entry->warper};
-    if (!character_secondary_bodies(engine,&gate)) { free(gate.bodies.data); return NMO_ERR_NOMEM; }
+    if (!character_secondary_bodies(engine,&gate)) { eng_storage_free(engine->region_storage, gate.bodies.data); return NMO_ERR_NOMEM; }
     character_secondary_gate(engine,&entry->warp_gate,false);
-    free(entry->warp_gate.bodies.data);
+    eng_storage_free(engine->region_storage, entry->warp_gate.bodies.data);
     entry->warp_gate = gate;
     if (claim) character_secondary_gate(engine,&entry->warp_gate,true);
     return NMO_OK;

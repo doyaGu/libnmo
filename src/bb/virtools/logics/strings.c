@@ -331,9 +331,7 @@ static int bb_load_string(blk_t *b)
     IN_OFF(b, 0);
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     const char *name = input_string(b, 0);
-    const char *path = name != NULL && engine->host.resolve_file != NULL
-                           ? engine->host.resolve_file(engine->host.resolve_file_user_data, name)
-                           : NULL;
+    const char *path = eng_resolve_file(engine, name);
     FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
     if (file == NULL) {
         OUT_ON(b, 1);

@@ -276,6 +276,52 @@ TEST(engine_copy, copies_of_primary_copies_keep_shared_dependencies)
     fixture_end(&f);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 4u * 1024u * 1024u;
+    nmo_object_id_t material = fixture_create(&f, NMO_CID_MATERIAL, "Surface");
+    fixture_commit(&f, NULL);
+    nmo_mesh_state_t *state = NULL;
+    nmo_object_id_t mesh = eng_create_mesh(f.engine, "Mesh", 3, 1, &state);
+    eng_mesh_copy_t *copy = eng_mesh_copy(f.engine, mesh);
+    ASSERT_NOT_NULL(copy);
+    ASSERT_EQ(0, eng_mesh_add_channel(copy, material));
+    float *uvs = eng_mesh_alloc_uvs(copy, 3);
+    ASSERT_NOT_NULL(uvs);
+    uvs[0] = 0.25f;
+    copy->channels.data[0].uvs = uvs;
+    eng_material_t *surface = eng_material(f.engine, material);
+    ASSERT_NOT_NULL(surface);
+    surface->desc.emissive[0] = 0.5f;
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+    for (int pass = 0; pass < 3; ++pass) {
+        eng_mesh_remove_channel(copy, 0);
+        ASSERT_TRUE(eng_mesh_set_vertex_count(f.engine, mesh, 12));
+        surface->desc.emissive[0] = 1.0f;
+        for (int i = 0; i < 20; ++i) {
+            nmo_object_id_t other = eng_create_mesh(f.engine, "Branch", 1, 0, &state);
+            ASSERT_NOT_NULL(eng_mesh_copy(f.engine, other));
+        }
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+        copy = eng_mesh_copy_find(f.engine, mesh);
+        ASSERT_NOT_NULL(copy);
+        nmo_engine_mesh_t desc;
+        ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &desc));
+        ASSERT_EQ(3, desc.vertex_count);
+        ASSERT_EQ(1u, copy->channels.count);
+        ASSERT_EQ(material, copy->channels.data[0].material);
+        ASSERT_FLOAT_EQ(0.25f, copy->channels.data[0].uvs[0], 0);
+        ASSERT_FLOAT_EQ(0.5f, eng_material(f.engine, material)->desc.emissive[0], 0);
+    }
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+}
+#endif
+
 TEST(engine_copy, copy_remaps_live_mesh_material_channels_when_requested)
 {
     engine_fixture_t f;
@@ -2095,6 +2141,9 @@ REGISTER_TEST(engine_copy, copies_take_scripts_children_and_the_original_state);
 REGISTER_TEST(engine_copy, copied_block_preserves_its_selected_function_and_notifies_attach);
 REGISTER_TEST(engine_copy, primary_document_copies_keep_runtime_state_and_leave_the_document_unchanged);
 REGISTER_TEST(engine_copy, copies_of_primary_copies_keep_shared_dependencies);
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology);
+#endif
 REGISTER_TEST(engine_copy, copy_remaps_live_mesh_material_channels_when_requested);
 REGISTER_TEST(engine_copy, object_copy_joins_groups_and_delete_leaves_them);
 REGISTER_TEST(engine_copy, primary_object_copy_runs_inside_a_script);

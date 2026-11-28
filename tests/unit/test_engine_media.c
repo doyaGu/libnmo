@@ -814,6 +814,64 @@ TEST(engine_media, midi_blocks_read_the_input_port)
     fixture_end(&f);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_media, rewinding_restores_midi_queues_notes_and_playback)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("checkpoint_song.mid");
+    FILE *out = fopen(path, "wb");
+    ASSERT_NOT_NULL(out);
+    ASSERT_TRUE(fputs("MThd", out) >= 0);
+    ASSERT_EQ(0, fclose(out));
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 1024u * 1024u;
+    nmo_object_id_t song = fixture_create(&f, NMO_CID_MIDISOUND, "Song");
+    nmo_midisound_state_t *state = fixture_state(&f, song);
+    ASSERT_NOT_NULL(state);
+    state->base.file_name = (char *)"checkpoint_song.mid";
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+    nmo_engine_set_file_resolver(f.engine, resolve_scratch, NULL);
+    nmo_engine_set_midi_input_devices(f.engine, 1);
+    eng_midi_add_block_ref(f.engine);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_midi_input(f.engine, 0x00643c92, 100));
+    eng_midi_sound_t *sound = eng_midi_sound(f.engine, song);
+    ASSERT_NOT_NULL(sound);
+    eng_midi_sound_play(sound);
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        ASSERT_TRUE(eng_midi_note_active(f.engine, 60, 2));
+        eng_midi_pre_process(f.engine);
+        size_t count = 0;
+        const eng_midi_message_t *messages = eng_midi_messages(f.engine, &count);
+        ASSERT_EQ(1u, count);
+        ASSERT_EQ(100u, messages[0].time);
+        ASSERT_EQ(60u, messages[0].note);
+        for (unsigned j = 0; j < 100; ++j) {
+            ASSERT_EQ(NMO_OK, nmo_engine_midi_input(f.engine, 0x00003c82, 200 + j));
+        }
+        eng_midi_pre_process(f.engine);
+        messages = eng_midi_messages(f.engine, &count);
+        ASSERT_EQ(100u, count);
+        ASSERT_EQ(299u, messages[99].time);
+        ASSERT_FALSE(eng_midi_note_active(f.engine, 60, 2));
+        eng_midi_sound_pause(sound);
+        const nmo_engine_midi_voice_t *voices = nmo_engine_midi_voices(f.engine, &count);
+        ASSERT_EQ(1u, count);
+        ASSERT_TRUE(voices[0].paused);
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+        ASSERT_EQ(ENG_MIDI_PLAYING, sound->state);
+        ASSERT_STR_EQ("checkpoint_song.mid", sound->file);
+    }
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+    ASSERT_EQ(0, remove(path));
+}
+#endif
+
 TEST(engine_media, midi_player_follows_midisound_states)
 {
     char path[512];
@@ -1982,6 +2040,40 @@ TEST(engine_media, point_sound_instances_keep_their_placement_and_limit_only_liv
     fixture_end(&f);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_media, rollback_restores_expired_sound_instances_and_their_source)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 1024u * 1024u;
+    nmo_object_id_t id = create_sound(&f, 10);
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    eng_sound_t *sound = eng_sound(f.engine, id);
+    ASSERT_NOT_NULL(sound);
+    eng_sound_set_file(f.engine, sound, "parent.wav");
+    uint32_t key = eng_sound_play_instance(f.engine, sound, 0, NULL);
+    ASSERT_TRUE(key != 0);
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+    for (int pass = 0; pass < 3; ++pass) {
+        eng_sound_set_file(f.engine, sound, "branch.wav");
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20));
+        ASSERT_EQ(0u, f.engine->media.instances.count);
+        for (int i = 0; i < 24; ++i) ASSERT_TRUE(eng_sound_play_instance(f.engine, sound, 0, NULL) != 0);
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+        size_t count = 0;
+        const nmo_engine_voice_t *voices = nmo_engine_voices(f.engine, &count);
+        ASSERT_EQ(1u, count);
+        ASSERT_EQ(UINT32_MAX - key, voices[0].key);
+        ASSERT_STR_EQ("parent.wav", voices[0].file);
+        ASSERT_STR_EQ("parent.wav", sound->file);
+    }
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+}
+#endif
+
 TEST(engine_media, sound_controls_subscribe_only_to_load_callbacks)
 {
     engine_fixture_t f;
@@ -2512,6 +2604,9 @@ REGISTER_TEST(engine_media, inactive_sound_manager_preserves_control_inputs_and_
 REGISTER_TEST(engine_media, replaced_sound_manager_owns_listener_state_but_fade_progress_stays_in_script);
 REGISTER_TEST(engine_media, wave_sound_queries_the_manager_it_was_created_with);
 REGISTER_TEST(engine_media, play_sound_instance_passes_the_pulse_but_skips_gain_without_manager);
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_media, rollback_restores_expired_sound_instances_and_their_source);
+#endif
 REGISTER_TEST(engine_media, point_sound_instances_keep_their_placement_and_limit_only_live_sources);
 REGISTER_TEST(engine_media, switching_device_providers_clears_published_input_and_audio);
 REGISTER_TEST(engine_media, builtin_explicit_callback_masks_match_prototypes_by_guid);
@@ -2529,6 +2624,9 @@ REGISTER_TEST(engine_media, voices_follow_the_sound_settings_and_instances);
     REGISTER_TEST(engine_media, get_sound_spectrum_finds_the_tone_band);
     REGISTER_TEST(engine_media, midi_blocks_read_the_input_port);
     REGISTER_TEST(engine_media, midi_player_follows_midisound_states);
+#ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(engine_media, rewinding_restores_midi_queues_notes_and_playback);
+#endif
 REGISTER_TEST(engine_media, particle_system_exits_off_once_its_particles_died);
 REGISTER_TEST(engine_media, wave_particles_stay_where_they_were_emitted);
 REGISTER_TEST(engine_media, gravity_and_global_wind_push_the_particles);

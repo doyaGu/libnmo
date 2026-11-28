@@ -360,7 +360,48 @@ TEST(engine_remove_control_point, downstream_object_deletion_prunes_membership_o
     ASSERT_EQ(1u,runs(&g.f,getter)); ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,100)); ASSERT_EQ(1u,runs(&g.f,g.block)); fixture_end(&g.f);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_remove_control_point, checkpoints_restore_curve_edits_and_scene_initial_conditions)
+{
+    curve_fixture_t g;
+    begin(&g);
+    g.f.region_capacity = 2u * 1024u * 1024u;
+    commit(&g);
+    nmo_engine_t *engine = g.f.engine;
+    eng_curve_properties_t props;
+    ASSERT_TRUE(eng_curve_get_properties(engine, g.curve, &props));
+    props.fitting_coeff = .25f;
+    ASSERT_TRUE(eng_curve_set_properties(engine, g.curve, &props));
+    eng_save_ic(engine, g.curve);
+    ASSERT_TRUE(eng_curve_remove_point(engine, g.curve, g.points[0]));
+    nmo_region_image_t *root = nmo_region_image_create(engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+    props.fitting_coeff = .75f;
+    ASSERT_TRUE(eng_curve_set_properties(engine, g.curve, &props));
+    eng_save_ic(engine, g.curve);
+    ASSERT_TRUE(eng_curve_remove_point(engine, g.curve, g.points[1]));
+    nmo_region_image_t *branch = nmo_region_image_create(engine->runtime_region);
+    ASSERT_NOT_NULL(branch);
+    for (unsigned pass = 0; pass < 4; pass++) {
+        bool child = (pass % 2) != 0;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(engine->runtime_region, child ? branch : root));
+        points(engine, g.curve, &g.points[child ? 2 : 1], child ? 1 : 2);
+        eng_restore_ic(engine, g.curve);
+        points(engine, g.curve, &g.points[child ? 1 : 0], child ? 2 : 3);
+        ASSERT_TRUE(eng_curve_get_properties(engine, g.curve, &props));
+        ASSERT_FLOAT_EQ(child ? .75f : .25f, props.fitting_coeff, 0);
+        eng_remove_ic(&eng_current_scene(engine)->ics, g.curve);
+    }
+    nmo_region_image_destroy(branch);
+    nmo_region_image_destroy(root);
+    fixture_end(&g.f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_remove_control_point, checkpoints_restore_curve_edits_and_scene_initial_conditions);
+#endif
 REGISTER_TEST(engine_remove_control_point, removal_changes_curve_order_but_preserves_point_parent_transform_and_document);
 REGISTER_TEST(engine_remove_control_point, every_removal_recomputes_open_closed_tcb_explicit_and_fitted_curves);
 REGISTER_TEST(engine_remove_control_point, repeated_and_foreign_points_are_noops_and_empty_curves_have_zero_length);

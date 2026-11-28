@@ -1,4 +1,7 @@
 #include "engine_fixture.h"
+#ifdef NMO_HAS_CHECKPOINTS
+#include "../../src/engine/engine_internal.h"
+#endif
 
 #include "core/nmo_array.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
@@ -1545,7 +1548,54 @@ TEST(engine_arrays, column_conversion_with_unregistered_type_preserves_parameter
     fixture_end(&f);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_arrays, restore_recovers_replaced_strings_rows_and_parameter_bytes)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    f.region_capacity = 1024u * 1024u;
+    nmo_object_id_t array = create_array(&f, 0, 2, keys, weights, names);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t param = add_param(&f, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                      CKPGUID_STRING, "Label");
+    fixture_commit(&f, NULL);
+    const char label[] = "root";
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, param, label, sizeof(label)));
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+    for (int branch = 0; branch < 2; ++branch) {
+        ASSERT_EQ(NMO_OK, nmo_engine_array_set_column_name(f.engine, array, 2, "Branch"));
+        ASSERT_TRUE(nmo_engine_array_set_cell_text(f.engine, array, 0, 2, "replacement"));
+        ASSERT_EQ(NMO_OK, nmo_engine_array_remove_row(f.engine, array, 1));
+        for (int i = 0; i < 32; i++) {
+            int32_t row = -1;
+            ASSERT_EQ(NMO_OK, nmo_engine_array_insert_row(f.engine, array, -1, &row));
+        }
+        char expanded[128] = "expanded label";
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, param, expanded, sizeof(expanded)));
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+        ASSERT_EQ(2, nmo_engine_array_row_count(f.engine, array));
+        ASSERT_STR_EQ("Name", nmo_engine_array_column_name(f.engine, array, 2));
+        for (int row = 0; row < 2; row++) {
+            char buffer[16];
+            nmo_engine_array_cell_text(f.engine, array, row, 2, buffer, sizeof(buffer));
+            ASSERT_STR_EQ(names[row], buffer);
+            ASSERT_EQ(keys[row], cell_int(&f, array, row, 0));
+        }
+        char restored[sizeof(label)];
+        read_value(&f, param, restored, sizeof(restored));
+        ASSERT_MEM_EQ(label, restored, sizeof(label));
+    }
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_arrays, restore_recovers_replaced_strings_rows_and_parameter_bytes);
+#endif
 REGISTER_TEST(engine_arrays, column_conversion_preserves_native_values_and_parameter_identity);
 REGISTER_TEST(engine_arrays, column_conversion_with_unregistered_type_preserves_parameter_identity);
 REGISTER_TEST(engine_arrays, cell_text_preserves_key_constraints_and_legacy_write_result);

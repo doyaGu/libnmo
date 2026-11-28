@@ -28,21 +28,22 @@ static bool attribute_value_init(nmo_engine_t *engine, const eng_module_t *modul
                                  const nmo_parameter_state_t *state)
 {
     memset(value, 0, sizeof(*value));
+    value->data_allocator = engine->region_storage;
     value->kind = ENG_PARAM_PLAIN;
     value->type = type;
     value->type_desc = nmo_type_registry_find_by_guid(engine->types, type);
     value->source = -1;
     value->operation = -1;
     if (nmo_guid_equals(type, CKPGUID_2DCURVE)) {
-        return eng_curve_value(state, &value->data, &value->size);
+        return eng_curve_value(value->data_allocator, state, &value->data, &value->size);
     }
     if (state != NULL) {
-        return eng_parameter_state_bytes(module, state,
+        return eng_parameter_state_bytes(value->data_allocator, module, state,
                                          value->type_desc != NULL ? value->type_desc->size : 0u,
                                          &value->data, &value->size);
     }
     size_t size = eng_type_size(engine, type);
-    value->data = size > 0 ? (uint8_t *)calloc(1, size) : NULL;
+    value->data = size > 0 ? eng_storage_calloc(value->data_allocator, 1, size) : NULL;
     value->size = value->data != NULL ? (uint32_t)size : 0u;
     return size == 0 || value->data != NULL;
 }
@@ -57,7 +58,7 @@ static nmo_status_t attribute_add(nmo_engine_t *engine, const eng_module_t *modu
         if (status != NMO_OK) parameter = 0;
     }
     eng_attribute_t *attribute = NULL;
-    if (!ENG_VEC_PUSH(engine->attributes.values, attribute)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->attributes.values, attribute)) {
         return NMO_ERR_NOMEM;
     }
     attribute->object = object;
@@ -96,15 +97,15 @@ static int32_t register_legacy_attribute(nmo_engine_t *engine,
         if (!type->present && slot == engine->attributes.types.count) slot = i;
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) return (int32_t)i;
     }
-    char *copy = eng_text_printf("%s", name);
+    char *copy = eng_storage_strdup(engine->region_storage, name);
     if (copy == NULL) return -1;
     eng_attribute_type_t *type = NULL;
-    if (slot == engine->attributes.types.count && !ENG_VEC_PUSH(engine->attributes.types, type)) {
-        free(copy);
+    if (slot == engine->attributes.types.count && !ENG_RUNTIME_PUSH(engine, engine->attributes.types, type)) {
+        eng_storage_free(engine->region_storage, copy);
         return -1;
     }
     type = &engine->attributes.types.data[slot];
-    free(type->name);
+    eng_storage_free(engine->region_storage, type->name);
     *type = (eng_attribute_type_t){.present = true, .flags = CK_ATTRIBUT_USER, .name = copy,
         .parameter_type = saved->parameter_guid, .compatible_class_id = compatible};
     return (int32_t)slot;
@@ -144,9 +145,9 @@ static nmo_status_t apply_legacy_attribute_chunk(nmo_engine_t *engine, const eng
                 status = eng_param_write(engine, live, replacement.data, replacement.size);
             }
             if (attribute->parameter != 0) {
-                free(replacement.data);
+                eng_param_release_data(&replacement);
             } else {
-                free(attribute->value.data);
+                eng_param_release_data(&attribute->value);
                 attribute->value = replacement;
                 attribute->has_value = true;
             }
@@ -187,7 +188,7 @@ static nmo_status_t load_legacy_attributes(nmo_engine_t *engine, const eng_modul
             if (status == NMO_ERR_NOMEM) return status;
             if (status == NMO_OK) {
                 nmo_object_id_t previous = existing->parameter;
-                free(existing->value.data);
+                eng_param_release_data(&existing->value);
                 existing->value = (eng_param_t){0};
                 existing->parameter = parameter;
                 existing->has_value = true;
@@ -263,14 +264,14 @@ void eng_notify_attribute_deletions(nmo_engine_t *engine)
 void eng_free_attributes(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->attributes.values.count; i++) {
-        free(engine->attributes.values.data[i].value.data);
-        free(engine->attributes.values.data[i].fields);
+        eng_param_release_data(&engine->attributes.values.data[i].value);
+        eng_storage_free(engine->region_storage, engine->attributes.values.data[i].fields);
     }
-    free(engine->attributes.values.data);
+    eng_storage_free(engine->region_storage, engine->attributes.values.data);
     for (size_t i = 0; i < engine->attributes.types.count; i++) {
-        free(engine->attributes.types.data[i].name);
+        eng_storage_free(engine->region_storage, engine->attributes.types.data[i].name);
     }
-    free(engine->attributes.types.data);
+    eng_storage_free(engine->region_storage, engine->attributes.types.data);
 }
 
 eng_attribute_t *eng_attribute_find(const nmo_engine_t *engine, nmo_object_id_t object,
@@ -305,7 +306,7 @@ static void copy_attribute_value(nmo_engine_t *engine, size_t from)
         eng_param_copy(engine, &copy->value, source, false);
     }
     if (original->fields != NULL) {
-        copy->fields = malloc(original->field_count * sizeof(*copy->fields));
+        copy->fields = eng_storage_calloc(engine->region_storage, original->field_count, sizeof(*copy->fields));
         if (copy->fields != NULL) {
             memcpy(copy->fields, original->fields, original->field_count * sizeof(*copy->fields));
             copy->field_count = original->field_count;
@@ -415,7 +416,7 @@ bool eng_struct_field_bytes(nmo_engine_t *engine, nmo_object_id_t holder, const 
         engine->types, eng_find_object(engine, id), CKPGUID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t count = 0;
-    bool found = state != NULL && eng_parameter_state_bytes(module, state, out_size, &bytes, &count) && count >= out_size;
+    bool found = state != NULL && eng_parameter_state_bytes(NULL, module, state, out_size, &bytes, &count) && count >= out_size;
     if (found) {
         memcpy(out, bytes, out_size);
     }
@@ -504,7 +505,7 @@ static bool remove_attribute(nmo_engine_t *engine, eng_attribute_t *attribute, b
     } else if (check_survivors && removed.has_value && removed.parameter == 0) {
         eng_check_after_attribute_deletion(engine);
     }
-    free(removed.fields);
+    eng_storage_free(engine->region_storage, removed.fields);
     return true;
 }
 

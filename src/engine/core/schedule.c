@@ -210,8 +210,7 @@ static void eng_check_ios_activation(nmo_engine_t *engine, int32_t index)
 {
     eng_node_t *graph = eng_node(engine, index);
     size_t needed = (size_t)graph->link_count * 2u;
-    if (!eng_vec_reserve((void **)&engine->scratch_io.data, &engine->scratch_io.capacity, needed,
-                         sizeof(int32_t))) {
+    if (!ENG_RUNTIME_RESERVE(engine, engine->scratch_io, needed)) {
         needed = 0; /* out of memory: no link fires this frame */
     }
     int32_t *deactivate = engine->scratch_io.data;
@@ -457,7 +456,7 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
             }
         } else if (object->next_frame >= 0 && !object->listed) {
             int32_t *slot = NULL;
-            if (!ENG_VEC_PUSH(engine->listed, slot)) {
+            if (!ENG_RUNTIME_PUSH(engine, engine->listed, slot)) {
                 return NMO_ERR_NOMEM;
             }
             *slot = (int32_t)i;
@@ -476,7 +475,10 @@ static nmo_status_t eng_manage_objects(nmo_engine_t *engine)
 nmo_status_t eng_manager_execute(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->nodes.count; i++) {
-        engine->nodes.data[i].flags &= ~(uint32_t)CKBEHAVIOR_EXECUTEDLASTFRAME;
+        eng_node_t *node = &engine->nodes.data[i];
+        if (node->flags & CKBEHAVIOR_EXECUTEDLASTFRAME) {
+            node->flags &= ~(uint32_t)CKBEHAVIOR_EXECUTEDLASTFRAME;
+        }
     }
     nmo_status_t status = eng_manage_objects(engine);
     if (status != NMO_OK) {

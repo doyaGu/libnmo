@@ -223,7 +223,7 @@ static int32_t uc_floor_setting(blk_t *b, const eng_attribute_t *attribute, uint
         b->engine->types,eng_find_object(b->engine,id),CKPGUID_PARAMETER);
     uint8_t *bytes = NULL;
     uint32_t size = 0;
-    if (state != NULL && eng_parameter_state_bytes(module,state,4,&bytes,&size) && size >= 4) memcpy(&fallback,bytes,4);
+    if (state != NULL && eng_parameter_state_bytes(NULL, module,state,4,&bytes,&size) && size >= 4) memcpy(&fallback,bytes,4);
     free(bytes);
     return fallback;
 }
@@ -329,5 +329,5 @@ nmo_status_t eng_register_unlimited_controller(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x59537e89,0x79d02f25),
         "Unlimited Controller",uc_execute,uc_callback,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

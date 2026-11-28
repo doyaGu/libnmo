@@ -132,5 +132,5 @@ static int curve_callback(blk_t *b, uint32_t message)
 nmo_status_t eng_register_curve_follow(nmo_engine_t *engine)
 {
     const nmo_engine_block_desc_t block = {NMO_GUID_INIT(0x00ed010b,0x00fd010b),"Curve Follow",bb_curve_follow,curve_callback,NULL};
-    return nmo_engine_register_block(engine,&block);
+    return eng_register_builtin_block(engine,&block);
 }

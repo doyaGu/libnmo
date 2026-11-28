@@ -138,8 +138,7 @@ static bool prepare_destination(nmo_engine_t *engine, nmo_object_id_t owner_id, 
     uint32_t count = index >= 0 ? engine->objects.data[index].script_count : 0;
     if (index < 0 &&
         (engine->objects.count >= INT32_MAX ||
-         !eng_vec_reserve((void **)&engine->objects.data, &engine->objects.capacity,
-                          engine->objects.count + 1, sizeof(*engine->objects.data)) ||
+         !ENG_RUNTIME_RESERVE(engine, engine->objects, engine->objects.count + 1) ||
          !eng_map_put(&engine->object_map, owner_id, -1))) {
         return false;
     }

@@ -28,7 +28,7 @@ bool eng_curve_set_properties(nmo_engine_t *engine, nmo_object_id_t curve, const
     if (index >= 0) entry = &engine->curves.overrides.data[index];
     else {
         index = (int32_t)engine->curves.overrides.count;
-        if (!ENG_VEC_PUSH(engine->curves.overrides,entry)) return false;
+        if (!ENG_RUNTIME_PUSH(engine, engine->curves.overrides,entry)) return false;
         if (!eng_map_put(&engine->curves.map,curve,index)) {
             engine->curves.overrides.count--;
             return false;
@@ -47,11 +47,11 @@ void eng_copy_curve_properties(nmo_engine_t *engine, nmo_object_id_t source, nmo
 
 void eng_free_curves(nmo_engine_t *engine)
 {
-    free(engine->curves.overrides.data);
-    free(engine->curves.map.slots);
-    free(engine->curves.point_overrides.data);
-    free(engine->curves.point_map.slots);
-    for (size_t i = 0; i < engine->curves.topologies.count; i++) free(engine->curves.topologies.data[i].points.ids);
-    free(engine->curves.topologies.data);
-    free(engine->curves.topology_map.slots);
+    eng_storage_free(engine->region_storage, engine->curves.overrides.data);
+    eng_map_release(&engine->curves.map);
+    eng_storage_free(engine->region_storage, engine->curves.point_overrides.data);
+    eng_map_release(&engine->curves.point_map);
+    for (size_t i = 0; i < engine->curves.topologies.count; i++) eng_storage_free(engine->region_storage, engine->curves.topologies.data[i].points.ids);
+    eng_storage_free(engine->region_storage, engine->curves.topologies.data);
+    eng_map_release(&engine->curves.topology_map);
 }

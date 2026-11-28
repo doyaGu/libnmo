@@ -143,9 +143,11 @@ void eng_retire_parameter_type(const nmo_type_descriptor_t *type, void *user_dat
 static void call_parameter_hook(nmo_engine_t *engine, nmo_engine_param_delete_fn callback,
                                   nmo_object_id_t id, uint8_t *data, size_t size, void *user_data)
 {
+    eng_enter_callback_scope(engine);
     nmo_type_registry_enter_callback(engine->types);
     callback(engine, id, data, size, user_data);
     nmo_type_registry_leave_callback(engine->types);
+    eng_leave_callback_scope(engine);
 }
 
 nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
@@ -157,7 +159,7 @@ nmo_status_t nmo_engine_register_param_delete_hooks(nmo_engine_t *engine,
     if (engine->started || engine->ending) return NMO_ERR_INVALID_STATE;
     if (nmo_type_registry_find_by_guid(engine->types, hooks->type) == NULL) return NMO_ERR_NOT_FOUND;
     nmo_engine_param_delete_hooks_t *registered = parameter_delete_hooks(engine, hooks->type);
-    if (registered == NULL && !ENG_VEC_PUSH(engine->param_delete_hooks, registered)) return NMO_ERR_NOMEM;
+    if (registered == NULL && !ENG_RUNTIME_PUSH(engine, engine->param_delete_hooks, registered)) return NMO_ERR_NOMEM;
     *registered = *hooks;
     return NMO_OK;
 }
@@ -169,10 +171,12 @@ void eng_param_copy_bytes(nmo_engine_t *engine, nmo_object_id_t destination,
 {
     const nmo_engine_param_delete_hooks_t *hooks = parameter_delete_hooks(engine, type);
     if (hooks != NULL && hooks->copy_value != NULL) {
+        eng_enter_callback_scope(engine);
         nmo_type_registry_enter_callback(engine->types);
         hooks->copy_value(engine, destination, destination_value, destination_size,
                           source, source_value, source_size, hooks->user_data);
         nmo_type_registry_leave_callback(engine->types);
+        eng_leave_callback_scope(engine);
     } else if (source_size != 0) {
         memcpy(destination_value, source_value, source_size);
     }
@@ -214,13 +218,13 @@ bool eng_reserve_parameter_retirements(nmo_engine_t *engine, size_t additional)
     size_t capacity = needed < 16 ? 16 : needed;
     if (dynamic->retired_values.capacity <= SIZE_MAX / sizeof(*dynamic->retired_values.data) / 2u &&
         capacity < dynamic->retired_values.capacity * 2u) capacity = dynamic->retired_values.capacity * 2u;
-    eng_retired_parameter_value_t *data = nmo_alloc(engine->deletion_allocator,
+    eng_retired_parameter_value_t *data = nmo_alloc(engine->runtime_allocator,
         capacity * sizeof(*data), _Alignof(eng_retired_parameter_value_t));
     if (data == NULL) return false;
     if (dynamic->retired_values.count != 0) {
         memcpy(data, dynamic->retired_values.data, dynamic->retired_values.count * sizeof(*data));
     }
-    nmo_free(engine->deletion_allocator, dynamic->retired_values.data);
+    nmo_free(engine->runtime_allocator, dynamic->retired_values.data);
     dynamic->retired_values.data = data;
     dynamic->retired_values.capacity = capacity;
     return true;
@@ -236,7 +240,7 @@ void eng_retire_parameter_storage(nmo_engine_t *engine, nmo_guid_t type, uint8_t
         return;
     }
     eng_notify_value_delete(engine, type, data, size);
-    free(data);
+    eng_storage_free(engine->region_storage, data);
 }
 
 void eng_notify_parameter_delete(nmo_engine_t *engine, nmo_object_id_t id)
@@ -544,7 +548,7 @@ static void eng_note_missing_operation(nmo_engine_t *engine, nmo_guid_t operatio
         }
     }
     nmo_engine_missing_operation_t *slot = NULL;
-    if (!ENG_VEC_PUSH(engine->missing_operations, slot)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->missing_operations, slot)) {
         return;
     }
     *slot = (nmo_engine_missing_operation_t){operation, result, input1, input2,
@@ -641,7 +645,7 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
         found.builtin = eng_operation_builtin_text(guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
     }
     eng_op_lookup_t *known = NULL;
-    if (ENG_VEC_PUSH(engine->op_lookups, known)) {
+    if (ENG_RUNTIME_PUSH(engine, engine->op_lookups, known)) {
         *known = found;
     }
     /* A nested operand update can grow the lookup cache. */

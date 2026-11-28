@@ -51,42 +51,49 @@ void eng_free_host(nmo_engine_t *engine)
 {
     eng_clear_player_messages(engine);
     eng_clear_console(engine);
-    free(engine->host.console.data);
+    eng_storage_free(engine->region_storage, engine->host.console.data);
     engine->host.console.data = NULL;
     engine->host.console.capacity = 0;
     for (size_t i = 0; i < engine->host.registry.count; i++) {
-        free(engine->host.registry.data[i].section);
-        free(engine->host.registry.data[i].name);
-        free(engine->host.registry.data[i].value);
+        eng_storage_free(engine->region_storage, engine->host.registry.data[i].section);
+        eng_storage_free(engine->region_storage, engine->host.registry.data[i].name);
+        eng_storage_free(engine->region_storage, engine->host.registry.data[i].value);
     }
-    free(engine->host.registry.data);
+    eng_storage_free(engine->region_storage, engine->host.registry.data);
     engine->host.registry.data = NULL;
     engine->host.registry.count = engine->host.registry.capacity = 0;
     for (size_t i = 0; i < engine->host.environment.count; i++) {
-        free(engine->host.environment.data[i].name);
-        free(engine->host.environment.data[i].value);
+        eng_storage_free(engine->region_storage, engine->host.environment.data[i].name);
+        eng_storage_free(engine->region_storage, engine->host.environment.data[i].value);
     }
-    free(engine->host.environment.data);
+    eng_storage_free(engine->region_storage, engine->host.environment.data);
     engine->host.environment.data = NULL;
     engine->host.environment.count = engine->host.environment.capacity = 0;
-    free(engine->host.current_directory);
+    eng_storage_free(engine->region_storage, engine->host.current_directory);
     engine->host.current_directory = NULL;
     for (int c = 0; c < ENG_PATH_CATEGORIES; c++) {
         for (size_t i = 0; i < engine->host.paths[c].count; i++) {
-            free(engine->host.paths[c].data[i]);
+            eng_storage_free(engine->region_storage, engine->host.paths[c].data[i]);
         }
-        free(engine->host.paths[c].data);
+        eng_storage_free(engine->region_storage, engine->host.paths[c].data);
         engine->host.paths[c].data = NULL;
         engine->host.paths[c].count = engine->host.paths[c].capacity = 0;
     }
 }
 
+const char *eng_resolve_file(nmo_engine_t *engine, const char *name)
+{
+    if (!name || !engine->host.resolve_file) return NULL;
+    eng_enter_callback_scope(engine);
+    const char *path = engine->host.resolve_file(engine->host.resolve_file_user_data, name);
+    eng_leave_callback_scope(engine);
+    return path;
+}
+
 /* The whole file a name resolves to; NULL when it is not there. */
 unsigned char *eng_read_file(nmo_engine_t *engine, const char *name, size_t *out_size)
 {
-    const char *path = engine->host.resolve_file != NULL
-                           ? engine->host.resolve_file(engine->host.resolve_file_user_data, name)
-                           : NULL;
+    const char *path = eng_resolve_file(engine, name);
     FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
     if (file == NULL) {
         return NULL;
@@ -199,23 +206,23 @@ nmo_status_t eng_registry_set(nmo_engine_t *engine, nmo_engine_registry_root_t r
     if (engine == NULL || section == NULL || name == NULL || value == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    char *copy = eng_text_copy(value, strlen(value));
+    char *copy = eng_storage_strdup(engine->region_storage, value);
     if (copy == NULL) {
         return NMO_ERR_NOMEM;
     }
     eng_registry_value_t *entry = registry_find(engine, root, section, name);
     if (entry != NULL) {
-        free(entry->value);
+        eng_storage_free(engine->region_storage, entry->value);
         entry->value = copy;
         entry->float_entry = float_entry;
         return NMO_OK;
     }
-    char *section_copy = eng_text_copy(section, section_length(section));
-    char *name_copy = eng_text_copy(name, strlen(name));
-    if (section_copy == NULL || name_copy == NULL || !ENG_VEC_PUSH(engine->host.registry, entry)) {
-        free(copy);
-        free(section_copy);
-        free(name_copy);
+    char *section_copy = eng_storage_text(engine->region_storage, section, section_length(section));
+    char *name_copy = eng_storage_strdup(engine->region_storage, name);
+    if (section_copy == NULL || name_copy == NULL || !ENG_RUNTIME_PUSH(engine, engine->host.registry, entry)) {
+        eng_storage_free(engine->region_storage, copy);
+        eng_storage_free(engine->region_storage, section_copy);
+        eng_storage_free(engine->region_storage, name_copy);
         return NMO_ERR_NOMEM;
     }
     *entry = (eng_registry_value_t){section_copy, name_copy, copy, float_entry, root};
@@ -340,20 +347,20 @@ nmo_status_t nmo_engine_set_environment_variable(nmo_engine_t *engine, const cha
     if (engine == NULL || name == NULL || value == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    char *copy = eng_text_copy(value, strlen(value));
+    char *copy = eng_storage_strdup(engine->region_storage, value);
     if (copy == NULL) {
         return NMO_ERR_NOMEM;
     }
     eng_registry_value_t *entry = eng_environment_find(engine, name);
     if (entry != NULL) {
-        free(entry->value);
+        eng_storage_free(engine->region_storage, entry->value);
         entry->value = copy;
         return NMO_OK;
     }
-    char *name_copy = eng_text_copy(name, strlen(name));
-    if (name_copy == NULL || !ENG_VEC_PUSH(engine->host.environment, entry)) {
-        free(copy);
-        free(name_copy);
+    char *name_copy = eng_storage_strdup(engine->region_storage, name);
+    if (name_copy == NULL || !ENG_RUNTIME_PUSH(engine, engine->host.environment, entry)) {
+        eng_storage_free(engine->region_storage, copy);
+        eng_storage_free(engine->region_storage, name_copy);
         return NMO_ERR_NOMEM;
     }
     entry->name = name_copy;
@@ -366,11 +373,11 @@ nmo_status_t nmo_engine_set_current_directory(nmo_engine_t *engine, const char *
     if (engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    char *copy = path != NULL ? eng_text_copy(path, strlen(path)) : NULL;
+    char *copy = eng_storage_strdup(engine->region_storage, path);
     if (path != NULL && copy == NULL) {
         return NMO_ERR_NOMEM;
     }
-    free(engine->host.current_directory);
+    eng_storage_free(engine->region_storage, engine->host.current_directory);
     engine->host.current_directory = copy;
     return NMO_OK;
 }
@@ -380,10 +387,10 @@ nmo_status_t nmo_engine_add_path(nmo_engine_t *engine, int32_t category, const c
     if (engine == NULL || path == NULL || category < 0 || category >= ENG_PATH_CATEGORIES) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    char *copy = eng_text_copy(path, strlen(path));
+    char *copy = eng_storage_strdup(engine->region_storage, path);
     char **slot = NULL;
-    if (copy == NULL || !ENG_VEC_PUSH(engine->host.paths[category], slot)) {
-        free(copy);
+    if (copy == NULL || !ENG_RUNTIME_PUSH(engine, engine->host.paths[category], slot)) {
+        eng_storage_free(engine->region_storage, copy);
         return NMO_ERR_NOMEM;
     }
     *slot = copy;
@@ -410,7 +417,7 @@ void eng_post_player_message(nmo_engine_t *engine, uint32_t message, int32_t par
     if (host->message_count == ENG_PLAYER_QUEUE_CAPACITY) {
         return;
     }
-    char *copy = text != NULL ? eng_text_copy(text, strlen(text)) : NULL;
+    char *copy = eng_storage_strdup(engine->region_storage, text);
     if (text != NULL && copy == NULL) {
         return;
     }
@@ -424,24 +431,24 @@ void eng_clear_player_messages(nmo_engine_t *engine)
 {
     while (nmo_engine_poll_player_message(engine, NULL)) {
     }
-    free((char *)engine->host.polled_player_text);
+    eng_storage_free(engine->region_storage, (char *)engine->host.polled_player_text);
     engine->host.polled_player_text = NULL;
 }
 
 void eng_clear_console(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->host.console.count; i++) {
-        free((char *)engine->host.console.data[i].text);
+        eng_storage_free(engine->region_storage, (char *)engine->host.console.data[i].text);
     }
     engine->host.console.count = 0;
 }
 
 void eng_console(nmo_engine_t *engine, const char *text, bool beep)
 {
-    char *copy = eng_text_copy(text != NULL ? text : "", text != NULL ? strlen(text) : 0);
+    char *copy = eng_storage_strdup(engine->region_storage, text != NULL ? text : "");
     nmo_engine_console_line_t *slot = NULL;
-    if (copy == NULL || !ENG_VEC_PUSH(engine->host.console, slot)) {
-        free(copy);
+    if (copy == NULL || !ENG_RUNTIME_PUSH(engine, engine->host.console, slot)) {
+        eng_storage_free(engine->region_storage, copy);
         return;
     }
     *slot = (nmo_engine_console_line_t){copy, beep};
@@ -490,7 +497,7 @@ bool nmo_engine_poll_player_message(nmo_engine_t *engine, nmo_engine_player_mess
     eng_host_t *host = &engine->host;
     host->message_head = (host->message_head + 1) % ENG_PLAYER_QUEUE_CAPACITY;
     --host->message_count;
-    free((char *)host->polled_player_text);
+    eng_storage_free(engine->region_storage, (char *)host->polled_player_text);
     host->polled_player_text = message.text;
     if (out != NULL) *out = message;
     return true;

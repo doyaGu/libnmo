@@ -799,10 +799,9 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node);
 
 static void addons_destroy(nmo_engine_t *engine, void *state)
 {
-    (void)engine;
-    free(((addons_state_t *)state)->replaces.data);
-    free(((addons_state_t *)state)->flares.data);
-    free(((addons_state_t *)state)->shadows.data);
+    eng_storage_free(engine->region_storage, ((addons_state_t *)state)->replaces.data);
+    eng_storage_free(engine->region_storage, ((addons_state_t *)state)->flares.data);
+    eng_storage_free(engine->region_storage, ((addons_state_t *)state)->shadows.data);
 }
 
 /* The temporary render callbacks of this frame: the draws of the entity (its own render) or of
@@ -873,7 +872,7 @@ static int bb_replace_rendering(blk_t *b)
     nmo_object_id_t mesh = state != NULL ? eng_object_ref(engine, entity, &state->current_mesh) : 0;
     addons_state_t *addons = (addons_state_t *)eng_manager_state(engine, &addons_manager);
     addons_replace_t *swap = NULL;
-    if (mesh != 0 && addons != NULL && ENG_VEC_PUSH(addons->replaces, swap)) {
+    if (mesh != 0 && addons != NULL && ENG_RUNTIME_PUSH(engine, addons->replaces, swap)) {
         *swap = (addons_replace_t){get_local_int(b, 0, 0) != 0 ? entity : 0, mesh,
                                    nmo_engine_block_get_input_object(b, 0), nmo_engine_block_get_input_object(b, 1)};
     }
@@ -1404,7 +1403,7 @@ static int bb_lens_flare(blk_t *b)
     }
     addons_state_t *addons = (addons_state_t *)eng_manager_state(engine, &addons_manager);
     int32_t *slot = NULL;
-    if (addons != NULL && ENG_VEC_PUSH(addons->flares, slot)) {
+    if (addons != NULL && ENG_RUNTIME_PUSH(engine, addons->flares, slot)) {
         *slot = b->node;
     }
     nmo_object_id_t array = nmo_engine_block_get_input_object(b, 0);
@@ -1512,7 +1511,7 @@ static void stencil_vertex(nmo_engine_t *engine, const eng_matrix_t *world, cons
     eng_vector_t at;
     eng_vector_transform(&at, world, p);
     nmo_engine_vertex_t *vertex = NULL;
-    if (ENG_VEC_PUSH(engine->render.vertices, vertex)) {
+    if (ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
         *vertex = (nmo_engine_vertex_t){at.x, at.y, at.z, 0.0f, 0.0f, color, 0.0f, 0.0f, 0.0f};
     }
 }
@@ -1751,7 +1750,7 @@ static int bb_shadow_stencil(blk_t *b)
     }
     addons_state_t *addons = (addons_state_t *)eng_manager_state(b->engine, &addons_manager);
     int32_t *slot = NULL;
-    if (addons != NULL && ENG_VEC_PUSH(addons->shadows, slot)) {
+    if (addons != NULL && ENG_RUNTIME_PUSH(b->engine, addons->shadows, slot)) {
         *slot = b->node;
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;

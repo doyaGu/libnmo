@@ -25,7 +25,7 @@ static bool synchro_load_refs(const nmo_engine_t *engine, nmo_object_id_t owner,
         if (id == 0) {
             continue;
         }
-        if (!eng_vec_reserve((void **)out, capacity, *count + 1u, sizeof(**out))) {
+        if (!eng_storage_reserve(engine->region_storage, (void **)out, capacity, *count + 1u, sizeof(**out))) {
             return false;
         }
         (*out)[(*count)++] = id;
@@ -63,8 +63,8 @@ eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
                                &synchro.arrived.count, &synchro.arrived.capacity) ||
             !synchro_load_refs(engine, id, &rendezvous->passed_ids, &synchro.passed.data,
                                &synchro.passed.count, &synchro.passed.capacity)) {
-            free(synchro.arrived.data);
-            free(synchro.passed.data);
+            eng_storage_free(engine->region_storage, synchro.arrived.data);
+            eng_storage_free(engine->region_storage, synchro.passed.data);
             return NULL;
         }
     } else {
@@ -72,15 +72,15 @@ eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id)
     }
     eng_synchro_t *slot = NULL;
     index = (int32_t)engine->synchros.entries.count;
-    if (!ENG_VEC_PUSH(engine->synchros.entries, slot)) {
-        free(synchro.arrived.data);
-        free(synchro.passed.data);
+    if (!ENG_RUNTIME_PUSH(engine, engine->synchros.entries, slot)) {
+        eng_storage_free(engine->region_storage, synchro.arrived.data);
+        eng_storage_free(engine->region_storage, synchro.passed.data);
         return NULL;
     }
     if (!eng_map_put(&engine->synchros.map, id, index)) {
         engine->synchros.entries.count--;
-        free(synchro.arrived.data);
-        free(synchro.passed.data);
+        eng_storage_free(engine->region_storage, synchro.arrived.data);
+        eng_storage_free(engine->region_storage, synchro.passed.data);
         return NULL;
     }
     *slot = synchro;
@@ -99,7 +99,6 @@ static bool synchro_has(const nmo_object_id_t *ids, size_t count, nmo_object_id_
 
 bool eng_rendezvous_pass(nmo_engine_t *engine, eng_synchro_t *synchro, nmo_object_id_t asker)
 {
-    (void)engine;
     if (synchro == NULL || asker == 0) {
         return false;
     }
@@ -113,7 +112,7 @@ bool eng_rendezvous_pass(nmo_engine_t *engine, eng_synchro_t *synchro, nmo_objec
             return false;
         }
         nmo_object_id_t *slot = NULL;
-        if (!ENG_VEC_PUSH(synchro->arrived, slot)) {
+        if (!ENG_RUNTIME_PUSH(engine, synchro->arrived, slot)) {
             return false;
         }
         *slot = asker;
@@ -123,7 +122,7 @@ bool eng_rendezvous_pass(nmo_engine_t *engine, eng_synchro_t *synchro, nmo_objec
     }
     if (!synchro_has(synchro->passed.data, synchro->passed.count, asker)) {
         nmo_object_id_t *slot = NULL;
-        if (!ENG_VEC_PUSH(synchro->passed, slot)) {
+        if (!ENG_RUNTIME_PUSH(engine, synchro->passed, slot)) {
             return false;
         }
         *slot = asker;
@@ -175,9 +174,9 @@ void eng_synchros_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
 void eng_free_synchros(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->synchros.entries.count; i++) {
-        free(engine->synchros.entries.data[i].arrived.data);
-        free(engine->synchros.entries.data[i].passed.data);
+        eng_storage_free(engine->region_storage, engine->synchros.entries.data[i].arrived.data);
+        eng_storage_free(engine->region_storage, engine->synchros.entries.data[i].passed.data);
     }
-    free(engine->synchros.entries.data);
-    free(engine->synchros.map.slots);
+    eng_storage_free(engine->region_storage, engine->synchros.entries.data);
+    eng_map_release(&engine->synchros.map);
 }

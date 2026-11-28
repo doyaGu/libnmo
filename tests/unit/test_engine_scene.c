@@ -549,7 +549,7 @@ TEST(engine_scene, sound_manager_pauses_resumes_and_resets_voices)
     eng_sound_t *sound = eng_sound(f.engine, sound_id);
     ASSERT_NOT_NULL(sound);
     sound->length = 1000;
-    eng_sound_set_file(sound, "wave.wav");
+    eng_sound_set_file(f.engine, sound, "wave.wav");
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     ASSERT_TRUE(nmo_engine_sound_is_playing(f.engine, sound_id));
@@ -2076,10 +2076,15 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     remove(path);
 }
 
-TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset)
+static void exercise_legacy_attribute_initial_values(bool rewind)
 {
     engine_fixture_t f;
     fixture_begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (rewind) f.region_capacity = 2u * 1024u * 1024u;
+#else
+    (void)rewind;
+#endif
     nmo_object_id_t group = fixture_create(&f, NMO_CID_GROUP, "Old Attribute Owner");
     ASSERT_TRUE(group != 0);
     nmo_manager_entry_create_options_t options = {
@@ -2138,6 +2143,10 @@ TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_SCENE_DEFAULT));
     ASSERT_EQ(3u, f.engine->attributes.types.count);
 
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *root = rewind ? nmo_region_image_create(f.engine->runtime_region) : NULL;
+    if (rewind) ASSERT_NOT_NULL(root);
+#endif
     for (unsigned reset = 0; reset < 2; reset++) {
         const int32_t before = -1;
         ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, backing, &before, sizeof(before)));
@@ -2159,8 +2168,25 @@ TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each
             ASSERT_EQ(type == 1 ? (uint32_t)expected : group, actual);
             if (type == 2) ASSERT_TRUE(nmo_engine_object_remove_attribute(f.engine, group, type));
         }
+#ifdef NMO_HAS_CHECKPOINTS
+        if (rewind) {
+            eng_remove_ic(&eng_current_scene(f.engine)->ics, group);
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+        }
+#endif
     }
+#ifdef NMO_HAS_CHECKPOINTS
+    if (rewind) nmo_region_image_destroy(root);
+#endif
     fixture_end(&f);
+}
+
+TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset)
+{
+    exercise_legacy_attribute_initial_values(false);
+#ifdef NMO_HAS_CHECKPOINTS
+    exercise_legacy_attribute_initial_values(true);
+#endif
 }
 
 static int record_saved_behavior_read(nmo_engine_block_t *block, uint32_t message)
@@ -2409,7 +2435,58 @@ TEST(engine_scene, runtime_save_brackets_capture_with_behavior_callbacks_and_man
     fixture_end(&f);
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_scene, checkpoints_restore_nested_behavior_saves_and_scene_initial_conditions)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    f.region_capacity = 2u * 1024u * 1024u;
+    ASSERT_TRUE(fixture_block(&f, NMO_GUID(0x302561c4, 0x0d282980), "Child") != 0);
+    nmo_object_id_t local = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
+                                                    CKPGUID_INT, "Saved", &local));
+    fixture_commit(&f, NULL);
+    nmo_engine_t *engine = f.engine;
+    ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_NONE));
+    uint32_t handle = 0;
+    nmo_region_image_t *frames[2];
+    for (int32_t i = 0; i < 2; i++) {
+        int32_t saved = 10 + i, initial = 20 + i, live = 30 + i;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(engine, local, &saved, sizeof(saved)));
+        uint32_t next = eng_save_state(engine, f.script_id, handle);
+        ASSERT_TRUE(next != 0 && (i == 0 || next == handle));
+        handle = next;
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(engine, local, &initial, sizeof(initial)));
+        ASSERT_TRUE(eng_capture_scene_ic(engine, eng_current_scene(engine), f.script_id));
+        ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(engine, local, &live, sizeof(live)));
+        frames[i] = nmo_region_image_create(engine->runtime_region);
+        ASSERT_NOT_NULL(frames[i]);
+    }
+    for (int pass = 0; pass < 4; pass++) {
+        int i = pass % 2;
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(engine->runtime_region, frames[i]));
+        int32_t value = 0;
+        read_value(&f, local, &value, sizeof(value));
+        ASSERT_EQ(30 + i, value);
+        ASSERT_TRUE(eng_read_state(engine, f.script_id, handle));
+        read_value(&f, local, &value, sizeof(value));
+        ASSERT_EQ(10 + i, value);
+        eng_restore_ic(engine, f.script_id);
+        read_value(&f, local, &value, sizeof(value));
+        ASSERT_EQ(20 + i, value);
+        eng_remove_ic(&eng_current_scene(engine)->ics, f.script_id);
+        ASSERT_EQ(handle, eng_save_state(engine, f.script_id, handle));
+    }
+    nmo_region_image_destroy(frames[0]);
+    nmo_region_image_destroy(frames[1]);
+    fixture_end(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+    REGISTER_TEST(engine_scene, checkpoints_restore_nested_behavior_saves_and_scene_initial_conditions);
+#endif
     REGISTER_TEST(engine_scene, runtime_save_brackets_capture_with_behavior_callbacks_and_manager_phases);
     REGISTER_TEST(engine_scene, runtime_behavior_snapshot_restores_local_flags_and_leaves_block_storage);
     REGISTER_TEST(engine_scene, legacy_attribute_initial_values_apply_inline_payloads_on_each_reset);

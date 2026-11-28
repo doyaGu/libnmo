@@ -17,7 +17,7 @@ const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t
     int32_t index = eng_map_get(&engine->portals.map,place);
     if (index >= 0) return &engine->portals.places.data[index].links;
     eng_portal_list_t links = {0};
-    if (!eng_vec_reserve((void **)&links.data,&links.capacity,state->portals.count,sizeof(*links.data))) return NULL;
+    if (!ENG_RUNTIME_RESERVE(engine, links, state->portals.count)) return NULL;
     const eng_module_t *module = eng_module_of(engine,place,NULL);
     const nmo_place_portal_entry_t *saved = state->portals.data;
     for (size_t i = 0; i < state->portals.count; i++) {
@@ -25,8 +25,8 @@ const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t
         if (place_state(engine,link.place) != NULL && (link.portal == 0 || eng_entity_index(engine,link.portal) >= 0)) links.data[links.count++] = link;
     }
     eng_place_portals_t *entry = NULL; index = (int32_t)engine->portals.places.count;
-    if (!ENG_VEC_PUSH(engine->portals.places,entry)) { free(links.data); return NULL; }
-    if (!eng_map_put(&engine->portals.map,place,index)) { engine->portals.places.count--; free(links.data); return NULL; }
+    if (!ENG_RUNTIME_PUSH(engine, engine->portals.places,entry)) { eng_storage_free(engine->region_storage, links.data); return NULL; }
+    if (!eng_map_put(&engine->portals.map,place,index)) { engine->portals.places.count--; eng_storage_free(engine->region_storage, links.data); return NULL; }
     *entry = (eng_place_portals_t){.id = place,.links = links}; return &entry->links;
 }
 
@@ -47,7 +47,7 @@ bool eng_place_add_portal(nmo_engine_t *engine, nmo_object_id_t from, nmo_object
     if (eng_place_portals(engine,from) == NULL || eng_place_portals(engine,to) == NULL) return false;
     eng_portal_list_t *a = &engine->portals.places.data[eng_map_get(&engine->portals.map,from)].links, *b = &engine->portals.places.data[eng_map_get(&engine->portals.map,to)].links;
     for (size_t i = 0; i < a->count; i++) if (a->data[i].place == to && (a->data[i].portal == 0 || a->data[i].portal == portal)) return true;
-    if (!eng_vec_reserve((void **)&a->data,&a->capacity,a->count+1,sizeof(*a->data)) || !eng_vec_reserve((void **)&b->data,&b->capacity,b->count+1,sizeof(*b->data))) return false;
+    if (!ENG_RUNTIME_RESERVE(engine, *a, a->count+1) || !ENG_RUNTIME_RESERVE(engine, *b, b->count+1)) return false;
     a->data[a->count++] = (eng_portal_link_t){to,portal};
     b->data[b->count++] = (eng_portal_link_t){from,portal}; /* Native code appends even to an asymmetric loaded list. */
     return true;
@@ -60,16 +60,16 @@ void eng_copy_place_portals(nmo_engine_t *engine, nmo_object_id_t source, nmo_ob
     if (links == NULL) return;
     eng_portal_list_t saved = {0};
     if (include) {
-        if (!eng_vec_reserve((void **)&saved.data,&saved.capacity,links->count,sizeof(*saved.data))) return;
+        if (!ENG_RUNTIME_RESERVE(engine, saved, links->count)) return;
         for (size_t i = 0; i < links->count; i++) {
             eng_portal_link_t link = links->data[i];
             for (size_t j = 0; j < count; j++) { if (link.place == originals[j]) link.place = copies[j]; if (link.portal == originals[j]) link.portal = copies[j]; }
             saved.data[saved.count++] = link;
         }
     }
-    if (eng_place_portals(engine,target) == NULL) { free(saved.data); return; }
+    if (eng_place_portals(engine,target) == NULL) { eng_storage_free(engine->region_storage, saved.data); return; }
     eng_portal_list_t *copy = &engine->portals.places.data[eng_map_get(&engine->portals.map,target)].links;
-    free(copy->data); *copy = saved;
+    eng_storage_free(engine->region_storage, copy->data); *copy = saved;
 }
 
 void eng_portals_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
@@ -77,7 +77,7 @@ void eng_portals_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
     if (id == 0) return;
     for (size_t i = 0; i < engine->portals.places.count; i++) {
         eng_place_portals_t *place = &engine->portals.places.data[i];
-        if (place->id == id) { free(place->links.data); place->links = (eng_portal_list_t){0}; place->viewport = (nmo_rect_t){0}; }
+        if (place->id == id) { eng_storage_free(engine->region_storage, place->links.data); place->links = (eng_portal_list_t){0}; place->viewport = (nmo_rect_t){0}; }
         else {
             size_t kept = 0;
             for (size_t j = 0; j < place->links.count; j++) if (place->links.data[j].place != id && place->links.data[j].portal != id) place->links.data[kept++] = place->links.data[j];
@@ -88,6 +88,6 @@ void eng_portals_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
 
 void eng_free_portals(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->portals.places.count; i++) free(engine->portals.places.data[i].links.data);
-    free(engine->portals.places.data); free(engine->portals.map.slots);
+    for (size_t i = 0; i < engine->portals.places.count; i++) eng_storage_free(engine->region_storage, engine->portals.places.data[i].links.data);
+    eng_storage_free(engine->region_storage, engine->portals.places.data); eng_map_release(&engine->portals.map);
 }

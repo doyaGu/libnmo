@@ -146,7 +146,7 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
         nmo_engine_channel_t *ch = &mesh->channels.data[channel];
         float *uvs = (float *)ch->uvs;
         if (uvs == NULL) {
-            uvs = (float *)malloc((size_t)desc.vertex_count * 2u * sizeof(float));
+            uvs = eng_mesh_alloc_uvs(mesh, (size_t)desc.vertex_count);
             ch->uvs = uvs;
         }
         float tx = inv_zoom * scales[f].x, tz = inv_zoom * scales[f].z;

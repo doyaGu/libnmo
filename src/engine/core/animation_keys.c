@@ -12,12 +12,13 @@ const nmo_objectanimation_state_t *eng_animation_shared_keys(const nmo_engine_t 
 
 static eng_animation_key_data_t *new_data(nmo_engine_t *engine, const nmo_objectanimation_state_t *state)
 {
-    eng_animation_key_data_t *data = calloc(1,sizeof(*data)), **slot = NULL;
+    eng_animation_key_data_t *data = eng_storage_calloc(engine->region_storage, 1, sizeof(*data));
+    eng_animation_key_data_t **slot = NULL;
     if (data == NULL) return NULL;
     data->origin = state;
     data->state = state != NULL ? *state : (nmo_objectanimation_state_t){.format = CKOBJANIM_FORMAT_CONTROLLERS,.has_length = 1,.length = 100};
     if (!data->state.has_length) { data->state.has_length = 1; data->state.length = 100; }
-    if (!ENG_VEC_PUSH(engine->animations.key_data,slot)) { free(data); return NULL; }
+    if (!ENG_RUNTIME_PUSH(engine, engine->animations.key_data, slot)) { eng_storage_free(engine->region_storage, data); return NULL; }
     *slot = data; return data;
 }
 
@@ -26,7 +27,7 @@ static bool bind_data(nmo_engine_t *engine, nmo_object_id_t animation, eng_anima
     int32_t index = eng_map_get(&engine->animations.key_map,animation);
     if (index < 0) {
         eng_animation_key_binding_t *slot = NULL; index = (int32_t)engine->animations.keys.count;
-        if (!ENG_VEC_PUSH(engine->animations.keys,slot)) return false;
+        if (!ENG_RUNTIME_PUSH(engine, engine->animations.keys, slot)) return false;
         if (!eng_map_put(&engine->animations.key_map,animation,index)) { engine->animations.keys.count--; return false; }
         slot->id = animation;
     }
@@ -89,8 +90,10 @@ void eng_copy_animation_keys(nmo_engine_t *engine, nmo_object_id_t source, nmo_o
 
 void eng_free_animation_keys(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->animations.key_data.count; i++) free(engine->animations.key_data.data[i]);
-    free(engine->animations.key_data.data); free(engine->animations.keys.data); free(engine->animations.key_map.slots);
+    for (size_t i = 0; i < engine->animations.key_data.count; i++) eng_storage_free(engine->region_storage, engine->animations.key_data.data[i]);
+    eng_storage_free(engine->region_storage, engine->animations.key_data.data);
+    eng_storage_free(engine->region_storage, engine->animations.keys.data);
+    eng_map_release(&engine->animations.key_map);
 }
 
 static const nmo_objanim_controller_t *controller(const nmo_objectanimation_state_t *state, unsigned channel)

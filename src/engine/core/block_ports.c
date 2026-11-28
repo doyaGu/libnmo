@@ -34,8 +34,7 @@ bool eng_block_append_io(nmo_engine_block_t *block, bool output, const char *nam
     uint32_t *count = output ? &node->output_count : &node->input_count;
     /* Reserve the side tables before publishing an object into the repository. */
     if (engine->ios.count > INT32_MAX ||
-        !eng_vec_reserve((void **)&engine->ios.data, &engine->ios.capacity,
-                         engine->ios.count + 1u, sizeof(*engine->ios.data)) ||
+        !ENG_RUNTIME_RESERVE(engine, engine->ios, engine->ios.count + 1u) ||
         !eng_map_reserve(&engine->io_map, 1)) return false;
     uint32_t next = append_range(engine, *first, *count);
     if (next == UINT32_MAX) return false;
@@ -72,8 +71,7 @@ bool eng_block_replace_outputs(nmo_engine_block_t *block, uint32_t count,
     eng_node_t *node = &engine->nodes.data[block->node];
     size_t base = engine->ios.count;
     if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
-        !eng_vec_reserve((void **)&engine->ios.data, &engine->ios.capacity,
-                         base + count, sizeof(*engine->ios.data)) ||
+        !ENG_RUNTIME_RESERVE(engine, engine->ios, base + count) ||
         !eng_map_reserve(&engine->io_map, count) ||
         !eng_map_reserve(&engine->destroyed, (size_t)node->output_count + count)) return false;
     uint32_t first = eng_alloc_indexes(engine, count);
@@ -201,20 +199,20 @@ bool eng_block_insert_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     uint32_t next = append_range(engine, *first, *count);
     if (next == UINT32_MAX) return false;
 
-    eng_param_t val = {.kind = kind, .type = type, .type_desc = desc,
+    eng_param_t val = {.data_allocator = engine->region_storage, .kind = kind, .type = type, .type_desc = desc,
                        .source = -1, .owner_node = block->node, .operation = -1};
     if (kind != ENG_PARAM_INPUT && !eng_param_resize(&val, desc->size)) return false;
     val.id = eng_create_runtime_object(engine, class_id, name);
     eng_param_t *slot = NULL;
-    if (val.id == 0 || !ENG_VEC_PUSH(engine->params, slot)) {
-        free(val.data);
+    if (val.id == 0 || !ENG_RUNTIME_PUSH(engine, engine->params, slot)) {
+        eng_param_release_data(&val);
         if (val.id != 0) eng_destroy_object_now(engine, val.id);
         return false;
     }
     int32_t index = (int32_t)(engine->params.count - 1u);
     if (!eng_map_put(&engine->param_map, val.id, index)) {
         engine->params.count--;
-        free(val.data);
+        eng_param_release_data(&val);
         eng_destroy_object_now(engine, val.id);
         return false;
     }
@@ -259,7 +257,7 @@ void eng_block_remove_parameter(nmo_engine_block_t *block, eng_param_kind_t kind
     eng_param_t *param = &engine->params.data[index];
     eng_destroy_object_now(engine, param->id);
     eng_map_put(&engine->param_map, param->id, -1);
-    free(param->runtime_name);
+    eng_storage_free(engine->region_storage, param->runtime_name);
     eng_param_release_data(param);
     *param = (eng_param_t){.source = -1, .owner_node = -1, .operation = -1};
 }
@@ -273,8 +271,7 @@ bool eng_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, ui
     if (prefix > node->pin_count) prefix = node->pin_count;
     size_t base = engine->params.count;
     if (base > (size_t)INT32_MAX + 1u || count > (size_t)INT32_MAX + 1u - base ||
-        !eng_vec_reserve((void **)&engine->params.data, &engine->params.capacity,
-                         base + count, sizeof(*engine->params.data)) ||
+        !ENG_RUNTIME_RESERVE(engine, engine->params, base + count) ||
         !eng_map_reserve(&engine->param_map, count) ||
         !eng_map_reserve(&engine->destroyed, (size_t)(node->pin_count - prefix) + count)) return false;
     uint32_t first = eng_alloc_indexes(engine, (size_t)prefix + count);
@@ -295,7 +292,7 @@ bool eng_block_replace_input_tail(nmo_engine_block_t *block, uint32_t prefix, ui
             engine->indexes.count = first;
             return false;
         }
-        engine->params.data[base + i] = (eng_param_t){.id = id, .kind = ENG_PARAM_INPUT,
+        engine->params.data[base + i] = (eng_param_t){.data_allocator = engine->region_storage, .id = id, .kind = ENG_PARAM_INPUT,
             .type = type, .type_desc = desc, .source = -1, .owner_node = block->node, .operation = -1};
         engine->indexes.data[first + prefix + i] = (int32_t)(base + i);
     }
@@ -315,7 +312,7 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
                              const nmo_type_descriptor_t *desc, const char *name)
 {
     if (param == NULL || desc == NULL) return false;
-    char *renamed = name != NULL ? eng_text_printf("%s", name) : NULL;
+    char *renamed = eng_storage_strdup(engine->region_storage, name);
     if (name != NULL && renamed == NULL) return false;
 
     /* CKParameterIn::SetGUID(..., FALSE) keeps its source. CKParameter::SetType
@@ -326,13 +323,13 @@ static bool retype_parameter(nmo_engine_t *engine, eng_param_t *param,
           (old->object_class_id == 0 || nmo_type_registry_is_class_derived_from(
               engine->types, old->object_class_id, desc->object_class_id)))) {
         if (!eng_param_resize(param, desc->size)) {
-            free(renamed);
+            eng_storage_free(engine->region_storage, renamed);
             return false;
         }
         if (param->size != 0) memset(param->data, 0, param->size);
     }
     if (renamed != NULL) {
-        free(param->runtime_name);
+        eng_storage_free(engine->region_storage, param->runtime_name);
         param->runtime_name = renamed;
     }
     param->type_desc = desc;
@@ -364,25 +361,25 @@ bool eng_block_rename_input_sources(nmo_engine_block_t *block, uint32_t count,
         if (edits[i].source != NULL && eng_find_object(engine, edits[i].source->id) == NULL) {
             edits[i].source = NULL;
         }
-        edits[i].pin_name = eng_text_printf("%s", names[i]);
+        edits[i].pin_name = eng_storage_strdup(engine->region_storage, names[i]);
         if (edits[i].pin_name == NULL) break;
         if (edits[i].source != NULL) {
-            edits[i].source_name = eng_text_printf("%s", names[i]);
+            edits[i].source_name = eng_storage_strdup(engine->region_storage, names[i]);
             if (edits[i].source_name == NULL) break;
         }
     }
     const bool complete = i == count;
     for (i = 0; i < count; i++) {
         if (complete) {
-            free(edits[i].pin->runtime_name);
+            eng_storage_free(engine->region_storage, edits[i].pin->runtime_name);
             edits[i].pin->runtime_name = edits[i].pin_name;
             if (edits[i].source != NULL) {
-                free(edits[i].source->runtime_name);
+                eng_storage_free(engine->region_storage, edits[i].source->runtime_name);
                 edits[i].source->runtime_name = edits[i].source_name;
             }
         } else {
-            free(edits[i].pin_name);
-            free(edits[i].source_name);
+            eng_storage_free(engine->region_storage, edits[i].pin_name);
+            eng_storage_free(engine->region_storage, edits[i].source_name);
         }
     }
     free(edits);

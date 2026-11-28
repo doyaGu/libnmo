@@ -6,6 +6,7 @@
 #include "type/nmo_type_guids.h"
 
 #define GUID_NOP NMO_GUID(0x302561c4, 0x0d282980)
+#define GUID_OBJECT_COPY NMO_GUID(0x3f6b0ac7, 0x47d20f78)
 #define GUID_DELAYER NMO_GUID(0x15d472a5, 0x3bea409f)
 #define GUID_WAIT_MESSAGE NMO_GUID(0x4587ffee, 0x4587ffdd)
 #define GUID_SEND_MESSAGE NMO_GUID(0xa20e8d5b, 0xdf002150)
@@ -760,7 +761,193 @@ TEST(engine_messages, final_release_uses_live_delete_policy_and_only_attached_sl
     fixture_end(&f);
 }
 
+typedef struct gate_messages {
+    int32_t type[4];
+    size_t count;
+} gate_messages_t;
+
+static void gate_received(const nmo_engine_event_t *event, void *user_data)
+{
+    gate_messages_t *log = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_MESSAGE_RECEIVED) {
+        if (log->count < 4) log->type[log->count] = event->result;
+        log->count++;
+    }
+}
+
+/* A queued switch message releases a waiting graph. The graph copies the gate
+ * on the following frame. Both the delivery order and the new identity matter
+ * when continuing this sequence from a checkpoint. */
+static void replay_gate(bool restore, nmo_object_id_t *expected_copy)
+{
+    engine_fixture_t f;
+    begin(&f);
+#ifdef NMO_HAS_CHECKPOINTS
+    if (restore) f.region_capacity = 8u * 1024u * 1024u;
+#else
+    (void)restore;
+#endif
+    nmo_object_id_t gate = fixture_create(&f, NMO_CID_3DENTITY, "Gate");
+    nmo_object_id_t after_a, after_b;
+    add_wait(&f, MSG_A, &after_a);
+    add_wait(&f, MSG_B, &after_b);
+    nmo_object_id_t copy = fixture_block(&f, GUID_OBJECT_COPY, "Open Gate");
+    fixture_link(&f, BLOCK_OUT(&f, after_a, 0), BLOCK_IN(&f, copy, 0), 0);
+    fixture_input_value(&f, BLOCK_PIN(&f, copy, 1), &gate, sizeof(gate));
+    fixture_commit(&f, NULL);
+    gate_messages_t log = {0};
+    nmo_engine_set_trace(f.engine, gate_received, &log);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_B, f.owner_id, 0));
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_A, f.owner_id, 0));
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_t *root = NULL;
+    if (restore) {
+        root = nmo_region_image_create(f.engine->runtime_region);
+        ASSERT_NOT_NULL(root);
+    }
+#endif
+    for (int attempt = 0; attempt < (restore ? 3 : 1); ++attempt) {
+        log.count = 0;
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(2u, log.count);
+        ASSERT_EQ(MSG_B, log.type[0]);
+        ASSERT_EQ(MSG_A, log.type[1]);
+        ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+        ASSERT_EQ(0u, runs(&f, copy));
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(1u, runs(&f, copy));
+        ASSERT_EQ(1u, runs(&f, after_b));
+        ASSERT_FALSE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+        nmo_object_id_t id = 0;
+        read_value(&f, BLOCK_POUT(&f, copy, 0), &id, sizeof(id));
+        ASSERT_TRUE(id != 0 && id != gate);
+        ASSERT_STR_EQ("Gate", nmo_engine_object_name(f.engine, id));
+        if (*expected_copy == 0) *expected_copy = id;
+        ASSERT_EQ(*expected_copy, id);
+#ifdef NMO_HAS_CHECKPOINTS
+        if (restore) {
+            ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, &id, 1, NULL));
+            ASSERT_EQ(0u, nmo_engine_object_class(f.engine, id));
+            ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+            ASSERT_EQ(0u, nmo_engine_object_class(f.engine, id));
+            ASSERT_EQ(0u, runs(&f, copy));
+            ASSERT_STR_EQ("Gate", nmo_engine_object_name(f.engine, gate));
+        }
+#endif
+    }
+#ifdef NMO_HAS_CHECKPOINTS
+    nmo_region_image_destroy(root);
+#endif
+    fixture_end(&f);
+}
+
+TEST(engine_messages, gate_replay_preserves_delivery_order_and_copy_identity)
+{
+    nmo_object_id_t expected_copy = 0;
+    replay_gate(false, &expected_copy);
+    replay_gate(false, &expected_copy);
+}
+
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_messages, restored_gate_graph_clones_and_deletes_with_the_same_id)
+{
+    nmo_object_id_t expected_copy = 0;
+    replay_gate(false, &expected_copy);
+    replay_gate(true, &expected_copy);
+}
+#endif
+
+#ifdef NMO_HAS_CHECKPOINTS
+TEST(engine_messages, created_object_session_and_next_id_follow_the_branch)
+{
+    engine_fixture_t f;
+    begin(&f);
+    f.region_capacity = 8u * 1024u * 1024u;
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    nmo_memory_region_t *region = f.engine->runtime_region;
+    nmo_region_image_t *root = nmo_region_image_create(region);
+    ASSERT_NOT_NULL(root);
+    nmo_object_id_t expected_id = 0, expected_next = 0;
+    for (int branch = 0; branch < 2; ++branch) {
+        nmo_object_id_t gate = eng_create_object(f.engine, NMO_CID_3DENTITY, "Gate");
+        ASSERT_TRUE(gate != 0);
+        ASSERT_STR_EQ("Gate", nmo_engine_object_name(f.engine, gate));
+        if (branch == 0) expected_id = gate;
+        ASSERT_EQ(expected_id, gate);
+        nmo_region_image_t *created = nmo_region_image_create(region);
+        ASSERT_NOT_NULL(created);
+        ASSERT_EQ(NMO_OK, eng_destroy_objects(f.engine, &gate, 1, NULL));
+        ASSERT_EQ(0u, nmo_engine_object_class(f.engine, gate));
+        nmo_object_id_t next = eng_create_object(f.engine, NMO_CID_GROUP, "Following");
+        ASSERT_TRUE(next != gate && next != 0);
+        if (branch == 0) expected_next = next;
+        ASSERT_EQ(expected_next, next);
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, created));
+        ASSERT_STR_EQ("Gate", nmo_engine_object_name(f.engine, gate));
+        ASSERT_EQ(0u, nmo_engine_object_class(f.engine, next));
+        ASSERT_EQ(next, eng_create_object(f.engine, NMO_CID_GROUP, "Sibling"));
+        ASSERT_STR_EQ("Sibling", nmo_engine_object_name(f.engine, next));
+        nmo_region_image_destroy(created);
+        ASSERT_EQ(NMO_OK, nmo_memory_region_restore(region, root));
+        ASSERT_EQ(0u, nmo_engine_object_class(f.engine, gate));
+        ASSERT_EQ(0u, nmo_engine_object_class(f.engine, next));
+    }
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+}
+
+TEST(engine_messages, restore_resumes_waits_with_the_captured_queue)
+{
+    engine_fixture_t f;
+    begin(&f);
+    f.region_capacity = 1024u * 1024u;
+    nmo_object_id_t after_a, after_b;
+    add_wait(&f, MSG_A, &after_a);
+    add_wait(&f, MSG_B, &after_b);
+    fixture_commit(&f, NULL);
+    gate_messages_t log = {0};
+    nmo_engine_set_trace(f.engine, gate_received, &log);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+    ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_B, f.owner_id, 0));
+    nmo_region_image_t *root = nmo_region_image_create(f.engine->runtime_region);
+    ASSERT_NOT_NULL(root);
+    uint64_t frame = nmo_engine_frame(f.engine);
+    for (int branch = 0; branch < 3; ++branch) {
+        if (branch > 0) ASSERT_EQ(NMO_OK, nmo_memory_region_restore(f.engine->runtime_region, root));
+        ASSERT_EQ(frame, nmo_engine_frame(f.engine));
+        ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, f.script_id));
+        ASSERT_EQ(0u, runs(&f, after_a));
+        ASSERT_EQ(0u, runs(&f, after_b));
+        ASSERT_EQ(-1, nmo_engine_message_type(f.engine, "Branch message"));
+        ASSERT_EQ(3, nmo_engine_register_message_type(f.engine, "Branch message"));
+        log.count = 0;
+        if (branch != 1) {
+            ASSERT_EQ(NMO_OK, nmo_engine_send_message(f.engine, MSG_A, f.owner_id, 0));
+        }
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(branch == 1 ? 1u : 2u, log.count);
+        ASSERT_EQ(MSG_B, log.type[0]);
+        if (branch != 1) ASSERT_EQ(MSG_A, log.type[1]);
+        ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
+        ASSERT_EQ(branch == 1 ? 0u : 1u, runs(&f, after_a));
+        ASSERT_EQ(1u, runs(&f, after_b));
+    }
+    nmo_region_image_destroy(root);
+    fixture_end(&f);
+}
+#endif
+
 TEST_MAIN_BEGIN()
+#ifdef NMO_HAS_CHECKPOINTS
+REGISTER_TEST(engine_messages, restored_gate_graph_clones_and_deletes_with_the_same_id);
+REGISTER_TEST(engine_messages, created_object_session_and_next_id_follow_the_branch);
+REGISTER_TEST(engine_messages, restore_resumes_waits_with_the_captured_queue);
+#endif
+REGISTER_TEST(engine_messages, gate_replay_preserves_delivery_order_and_copy_identity);
 REGISTER_TEST(engine_messages, resending_the_same_message_keeps_one_recipient_reference);
 REGISTER_TEST(engine_messages, scriptless_beobjects_own_their_listener_counts_and_messages);
 REGISTER_TEST(engine_messages, final_release_uses_live_delete_policy_and_only_attached_slots);
