@@ -1037,7 +1037,7 @@ static int bb_chrono(blk_t *b)
         tt->chrono_on = true;
         return NMO_ENGINE_BR_OK;
     }
-    elapsed = get_out_float(b, 0) + nmo_engine_block_delta_time(b);
+    elapsed = get_out_float(b, 0) + nmo_engine_block_raw_delta_time(b);
     set_out_float(b, 0, elapsed);
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }

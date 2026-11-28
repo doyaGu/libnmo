@@ -1290,6 +1290,44 @@ TEST(engine_tt, chrono_counts_and_children_iterate)
     fixture_end(&f);
 }
 
+TEST(engine_tt, chrono_accumulates_raw_frames_and_timer_uses_behavior_time)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t chrono = started_block(&f, GUID_CHRONO, "Chrono");
+    nmo_object_id_t timer = started_block(&f, GUID_TT_TIMER, "Timer");
+    nmo_object_id_t chrono_elapsed = BLOCK_POUT(&f, chrono, 0);
+    nmo_object_id_t timer_elapsed = BLOCK_POUT(&f, timer, 0);
+    fixture_commit(&f, NULL);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    f.engine->time_settings.time_scale = 0.5f;
+    f.engine->time_settings.min_delta = 2.0f;
+    f.engine->time_settings.max_delta = 200.0f;
+    float elapsed = 0.0f;
+    ASSERT_EQ(NMO_OK, nmo_engine_step_elapsed(f.engine, 312.5f));
+    read_value(&f, chrono_elapsed, &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(312.5f, elapsed, 0.0f);
+    read_value(&f, timer_elapsed, &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(100.0f, elapsed, 0.0f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step_elapsed(f.engine, 0.25f));
+    read_value(&f, chrono_elapsed, &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(312.75f, elapsed, 0.0f);
+    read_value(&f, timer_elapsed, &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(101.0f, elapsed, 0.0f);
+
+    const float boundary = 16777216.0f; /* The next representable FLOAT is 2 ms away. */
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, chrono_elapsed, &boundary, sizeof(boundary)));
+    ASSERT_EQ(NMO_OK, nmo_engine_step_elapsed(f.engine, 1.0f));
+    ASSERT_EQ(NMO_OK, nmo_engine_step_elapsed(f.engine, 1.0f));
+    read_value(&f, chrono_elapsed, &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(boundary, elapsed, 0.0f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step_elapsed(f.engine, 2.0f));
+    read_value(&f, chrono_elapsed, &elapsed, sizeof(elapsed));
+    ASSERT_FLOAT_EQ(16777218.0f, elapsed, 0.0f);
+    fixture_end(&f);
+}
+
 TEST(engine_tt, write_back_writes_into_the_source_read)
 {
     engine_fixture_t f;
@@ -3342,6 +3380,7 @@ REGISTER_TEST(engine_tt, planar_filter_leaves_with_its_script_and_comes_back);
 REGISTER_TEST(engine_tt, counter_wraps_around_its_range);
 REGISTER_TEST(engine_tt, logic_blocks_convert_map_and_find);
 REGISTER_TEST(engine_tt, chrono_counts_and_children_iterate);
+REGISTER_TEST(engine_tt, chrono_accumulates_raw_frames_and_timer_uses_behavior_time);
 REGISTER_TEST(engine_tt, write_back_writes_into_the_source_read);
 REGISTER_TEST(engine_tt, curve_blocks_pick_points_project_and_collide);
 REGISTER_TEST(engine_tt, bounding_spheres_meet_and_the_missile_homes_in);
