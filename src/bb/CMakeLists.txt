@@ -95,7 +95,13 @@ set(NMO_BB_PHYSICS_SOURCES
 set(NMO_BB_TERRATOOLS_SOURCES
     terratools/terratools.c
     terratools/database.c
-    terratools/gravity.c
+    terratools/gravity/gravity.c
+    terratools/gravity/extra.c
+    terratools/gravity/shadows.c
+    terratools/gravity/sky.c
+    terratools/gravity/sound.c
+    terratools/gravity/speedometer.c
+    terratools/gravity/texture_sine.c
     terratools/interface_manager.c
     terratools/particles.c
     terratools/toolbox.c

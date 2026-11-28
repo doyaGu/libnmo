@@ -66,24 +66,6 @@ typedef struct eng_emitter {
     size_t current_impact;
 } eng_emitter_t;
 
-/* A TT Simple Shadow: its material, projected on the floors under its object */
-typedef struct eng_shadow {
-    int32_t node;
-    nmo_object_id_t entity;
-    nmo_object_id_t texture;
-    eng_floor_shadow_t floor;
-    uint64_t ran;          /* the engine frame after its block last ran (its temporary callback) */
-} eng_shadow_t;
-
-/* A TT Sky: its mesh around the camera, drawn first with its own projection */
-typedef struct eng_sky {
-    int32_t node;
-    nmo_object_id_t mesh;
-    nmo_object_id_t orientation;
-    float distortion;
-    bool shown;
-} eng_sky_t;
-
 /* A band of TT_MotorSound's sounds, as a line of TT_LoadMotorSettings' file has it: the speeds
    it plays at and the pitch over them, and where its volume fades */
 typedef struct eng_motor_band {
@@ -120,9 +102,6 @@ typedef struct eng_tt {
     bool debug_mode; /* CTTDebugManager::m_DebugMode, which TT_DebugON sets */
     bool chrono_on;  /* TT_Chrono's chronoOn, one for every chronometer */
     eng_map_t video_textures; /* the textures TT_PreloadTextures put in video memory */
-    ENG_VEC(eng_sky_t) skies;
-    ENG_VEC(eng_shadow_t) shadows;
-    ENG_VEC(int32_t) real_shadows; /* the TT RealShadowMapping blocks with this frame's callback */
     ENG_VEC(eng_emitter_t) emitters; /* ParticleManager's */
     /* TT_Toolbox_RT's motor settings, which every TT_MotorSound shares: the file's Volume, the
        last GlobalVolume a motor sound read, and each sound's band */
@@ -148,17 +127,10 @@ void eng_free_tt_interface(nmo_engine_t *engine);
 /* particles.c */
 void eng_free_emitters(nmo_engine_t *engine);
 
-/* gravity.c */
-/* The shadows' pre render callbacks: each projected on the floors under its object */
-void eng_update_shadows(nmo_engine_t *engine);
-/* The skies TT Sky shows, placed at the camera: the frame's first draws */
-void eng_draw_skies(nmo_engine_t *engine, const float view[16]);
-
 /* Each file registers the blocks of one TT DLL */
 nmo_status_t eng_register_tt_database(nmo_engine_t *engine);
 nmo_status_t eng_register_tt_interface_manager(nmo_engine_t *engine);
 nmo_status_t eng_register_tt_toolbox(nmo_engine_t *engine);
-nmo_status_t eng_register_tt_gravity(nmo_engine_t *engine);
 nmo_status_t eng_register_tt_particles(nmo_engine_t *engine);
 
 #endif /* NMO_BB_TERRATOOLS_INTERNAL_H */

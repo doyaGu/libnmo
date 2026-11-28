@@ -4,6 +4,7 @@
  */
 
 #include "terratools.h"
+#include "gravity/gravity.h"
 
 #include <stdlib.h>
 
@@ -12,9 +13,6 @@ static void tt_manager_destroy(nmo_engine_t *engine, void *state)
     eng_tt_t *tt = (eng_tt_t *)state;
     eng_free_tt_interface(engine);
     eng_free_emitters(engine);
-    eng_storage_free(engine->region_storage, tt->skies.data);
-    eng_storage_free(engine->region_storage, tt->shadows.data);
-    eng_storage_free(engine->region_storage, tt->real_shadows.data);
     eng_map_release(&tt->video_textures);
 }
 
@@ -56,7 +54,7 @@ static nmo_status_t (*const terratools_sets[])(nmo_engine_t *engine) = {
     eng_register_tt_database,
     eng_register_tt_interface_manager,
     eng_register_tt_toolbox,
-    eng_register_tt_gravity,
+    bb_tt_register_gravity,
     eng_register_tt_particles,
 };
 
