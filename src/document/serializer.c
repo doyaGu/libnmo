@@ -5,7 +5,7 @@
  * This module implements the two-phase commit architecture for saving Virtools files:
  *
  * Phase 1 (Layout & Serialize):
- *   - Validates session state
+ *   - Validates document state
  *   - Executes manager pre-save hooks
  *   - Builds ID remap plan (runtime -> file)
  *   - Serializes managers and objects to memory
@@ -477,7 +477,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     }
     ctx->phase1_complete = 0;
     if (nmo_document_is_partial_load(ctx->document)) {
-        return SAVE_ERR(NMO_ERR_INVALID_STATE, "Cannot save partial-load session");
+        return SAVE_ERR(NMO_ERR_INVALID_STATE, "Cannot save partial-load document");
     }
 
     nmo_log(ctx->logger, NMO_LOG_INFO, "=== Save Pipeline Phase 1: Layout & Serialize ===");
@@ -485,7 +485,7 @@ nmo_status_t nmo_serializer_layout(nmo_serializer_t *ctx) {
     nmo_status_t result;
 
     result = save_report_progress(ctx, NMO_SERIALIZE_PHASE_SERIALIZE, 0.0f,
-                                  "Validating session");
+                                  "Validating document");
     if (result != NMO_OK) return result;
 
     /* Step 1.1: Validate document state */
@@ -666,7 +666,7 @@ nmo_status_t nmo_save_file(
      *   2. Caller-supplied bools     - when opts != NULL and the flag is
      *                                  absent the compress_header /
      *                                  compress_data fields are used as-is.
-     *   3. Session file_info         - when opts == NULL compression is
+     *   3. Document file_info        - when opts == NULL compression is
      *                                  inherited from the original file
      *                                  (round-trip safe).
      */
@@ -742,7 +742,7 @@ static nmo_status_t save_validate_included_files(nmo_serializer_t *ctx) {
 }
 
 static nmo_status_t save_validate_session(nmo_serializer_t *ctx) {
-    nmo_log(ctx->logger, NMO_LOG_INFO, "Step 1.1: Validating session state");
+    nmo_log(ctx->logger, NMO_LOG_INFO, "Step 1.1: Validating document state");
 
     NMO_RETURN_IF_ERROR(save_validate_included_files(ctx));
     if(ctx->options.new_object_file_ids && !(ctx->options.flags & NMO_SAVE_EDIT_DELTA))
@@ -811,8 +811,8 @@ static nmo_status_t save_validate_session(nmo_serializer_t *ctx) {
     }
 
     if (ctx->object_count == 0) {
-        nmo_log(ctx->logger, NMO_LOG_ERROR, "Cannot save empty session");
-        return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT, "Empty session");
+        nmo_log(ctx->logger, NMO_LOG_ERROR, "Cannot save empty document");
+        return SAVE_ERR(NMO_ERR_INVALID_ARGUMENT, "Empty document");
     }
 
     if (ctx->type_reg == NULL) {
@@ -846,7 +846,7 @@ static nmo_status_t save_validate_session(nmo_serializer_t *ctx) {
     ctx->stats.object_count = ctx->object_count;
     ctx->stats.reference_count = reference_count;
 
-    nmo_log(ctx->logger, NMO_LOG_INFO, "  Session has %zu objects (%zu references)",
+    nmo_log(ctx->logger, NMO_LOG_INFO, "  Document has %zu objects (%zu references)",
             ctx->object_count, reference_count);
 
     NMO_RETURN_OK();
@@ -1137,7 +1137,7 @@ static nmo_status_t save_serialize_objects(nmo_serializer_t *ctx) {
     size_t serialized_count = 0;
     size_t reused_count = 0;
     size_t skipped_count = 0;
-    const nmo_shadow_storage_t *shadow_storage = nmo_document_internal_get_shadow_storage(ctx->document);
+    const nmo_shadow_storage_t *shadow_storage = nmo_document_internal_shadow_storage(ctx->document);
 
     nmo_id_remap_t *remap_table = ctx->file_index_remap;
     const int require_schema = (ctx->options.flags & NMO_SAVE_REQUIRE_SCHEMA) != 0;
@@ -1489,7 +1489,7 @@ static nmo_status_t save_build_plugin_deps(nmo_serializer_t *ctx) {
 
     nmo_context_t *context = nmo_document_get_context(ctx->document);
     const nmo_behavior_registry_t *blocks = context ? nmo_context_get_bb_registry(context) : NULL;
-    nmo_extension_registry_t *plugins = nmo_document_internal_get_extension_registry(ctx->document);
+    nmo_extension_registry_t *plugins = nmo_document_internal_extension_registry(ctx->document);
 
     /* What the saved objects and manager data need, each GUID once */
     size_t capacity = 0;
@@ -1972,7 +1972,7 @@ static nmo_status_t save_write_file(nmo_serializer_t *ctx, const char *path) {
     nmo_included_file_t *session_included_files = nmo_document_get_included_files(
         ctx->document, &session_included_count);
     bool strip_included = (ctx->options.flags & NMO_SAVE_STRIP_INCLUDED_FILES) != 0;
-    const nmo_shadow_storage_t *shadow_storage = nmo_document_internal_get_shadow_storage(ctx->document);
+    const nmo_shadow_storage_t *shadow_storage = nmo_document_internal_shadow_storage(ctx->document);
     size_t shadow_size = 0;
     const void *shadow_blob = NULL;
     bool use_shadow_included = false;

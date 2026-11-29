@@ -2,8 +2,8 @@
  * @file nmo_object_system.h
  * @brief Object-layer serialization/deserialization core.
  *
- * This module contains object-centric logic that does not require load-session
- * orchestration (file-index remap, session registration, etc.).
+ * This module contains object-centric logic that does not require load
+ * orchestration (file-index remap, document registration, etc.).
  */
 
 #ifndef NMO_OBJECT_LAYER_SYSTEM_H

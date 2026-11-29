@@ -35,7 +35,7 @@ typedef struct nmo_ref_tokens {
  * Likewise, when parsing file-authored chunks, indices must be translated
  * back to runtime IDs. This lightweight structure wraps the remap tables
  * required for both directions so lower layers can stay independent from
- * session/app layers.
+ * the document and app layers.
  */
 typedef struct nmo_chunk_file_context {
     const nmo_id_remap_t *runtime_to_file; /**< Runtime ID -> file object index (0-based) remap (save path) */

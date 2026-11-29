@@ -905,8 +905,8 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
         return 0;
     }
 
-    const nmo_shadow_storage_t *shadow1 = nmo_document_internal_get_shadow_storage(document1);
-    const nmo_shadow_storage_t *shadow2 = nmo_document_internal_get_shadow_storage(document2);
+    const nmo_shadow_storage_t *shadow1 = nmo_document_internal_shadow_storage(document1);
+    const nmo_shadow_storage_t *shadow2 = nmo_document_internal_shadow_storage(document2);
 
     if (shadow1 == NULL && shadow2 == NULL) {
         return 1;
@@ -914,7 +914,7 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
 
     if (shadow1 == NULL || shadow2 == NULL) {
         nmo_comparison_add_diff(result, NMO_DIFF_SHADOW_DATA, 0,
-                                "shadow storage missing in one session");
+                                "shadow storage missing in one document");
         return 0;
     }
 
@@ -1006,7 +1006,7 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
 }
 
 /* ============================================================================
- * Full Session Comparison
+ * Full Document Comparison
  * ============================================================================ */
 
 nmo_status_t nmo_document_compare(const nmo_document_t *document1,

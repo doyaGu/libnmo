@@ -14,7 +14,7 @@
 #include "nmo_reference_resolver.h"
 
 /* Plugin dependency checking uses extension layer (diagnostic only).
- * Session layer accesses this via session getters, not direct include. */
+ * The document layer accesses this through its accessors, not direct include. */
 
 #include "object/nmo_object_repository.h"
 #include "object/nmo_object_system.h"
@@ -58,7 +58,7 @@
  * ============================================================================ */
 
 typedef struct nmo_deserializer {
-    /* Session + IO */
+    /* Document + IO */
     nmo_document_t *document;
     nmo_io_interface_t *io;
     nmo_load_options_t options;
@@ -66,14 +66,14 @@ typedef struct nmo_deserializer {
     nmo_load_perf_stats_t local_perf_stats;
     nmo_load_perf_stats_t *perf_stats;
 
-    /* Derived from session */
+    /* Derived from the document */
     nmo_context_t *ctx;
     nmo_arena_t *arena;
     /* What only the load reads: the file's sections as read and unpacked,
      * Header1's object table and the data section's entries. It goes with
-     * the deserializer; what the session keeps stays in arena. */
+     * the deserializer; what the document keeps stays in arena. */
     nmo_arena_t *load_arena;
-    /* The data section as read and as unpacked, from the session arena's
+    /* The data section as read and as unpacked, from the document arena's
      * allocator. They are freed once the section is parsed: every chunk
      * copies its bytes out. */
     nmo_allocator_t section_allocator;
@@ -538,7 +538,7 @@ nmo_deserializer_t *nmo_deserializer_create(
     ds->arena = arena;
     ds->repo = nmo_document_internal_repository(document);
     ds->logger = nmo_context_get_logger(ds->ctx);
-    ds->shadow_storage = nmo_document_internal_get_shadow_storage(document);
+    ds->shadow_storage = nmo_document_internal_shadow_storage(document);
     ds->chunk_pool = NULL;
     ds->phase_completed = 0;
     ds->id_mapping = NULL;
@@ -1008,7 +1008,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
     nmo_log(logger, NMO_LOG_INFO, "Phase 6: Checking plugin dependencies (%u plugins)",
             ds->hdr1.plugin_dep_count);
 
-    nmo_extension_registry_t *ext_registry = nmo_document_internal_get_extension_registry(document);
+    nmo_extension_registry_t *ext_registry = nmo_document_internal_extension_registry(document);
 
     if (ds->hdr1.plugin_dep_count > 0 && ext_registry == NULL) {
         nmo_log(logger, NMO_LOG_WARN, "  Plugin dependencies present but extension registry is unavailable");
@@ -1460,7 +1460,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
             reference_resolver = nmo_document_internal_ensure_reference_resolver(document);
             if (reference_resolver == NULL) {
                 nmo_log(logger, NMO_LOG_ERROR,
-                        "  Failed to create session reference resolver");
+                        "  Failed to create document reference resolver");
                 nmo_id_mapping_end(id_map);
                 nmo_id_mapping_destroy(id_map);
                 ds->id_mapping = NULL;

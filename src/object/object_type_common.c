@@ -638,7 +638,7 @@ static uint32_t layout_members_hash(
     return hash;
 }
 
-/* Create hooks receive the original session or deserializer context, including
+/* Create hooks receive the original document or deserializer context, including
  * in third-party vtables. Associate storage with that invocation, so nested
  * base constructors and temporary states decoded for it use the same owner. */
 typedef struct object_storage_scope {

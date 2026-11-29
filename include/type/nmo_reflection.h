@@ -7,7 +7,7 @@
  * - Runtime API for querying type fields
  * - Field access helpers for reading/writing field values
  *
- * Architecture: Type Layer (no dependencies on Object/Session layers)
+ * Architecture: Type Layer (no dependencies on the object or document layers)
  */
 
 #ifndef NMO_REFLECTION_H

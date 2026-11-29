@@ -42,7 +42,7 @@ nmo_context_t *nmo_document_get_context(const nmo_document_t *document) {
     return document ? document->context : NULL;
 }
 
-nmo_extension_registry_t *nmo_document_internal_get_extension_registry(const nmo_document_t *document) {
+nmo_extension_registry_t *nmo_document_internal_extension_registry(const nmo_document_t *document) {
     if (document == NULL) {
         return NULL;
     }
@@ -104,7 +104,7 @@ void nmo_document_internal_invalidate_ref_graph(nmo_document_t *document) {
     }
 }
 
-nmo_chunk_pool_t *nmo_document_internal_get_chunk_pool(const nmo_document_t *document) {
+nmo_chunk_pool_t *nmo_document_internal_chunk_pool(const nmo_document_t *document) {
     return document ? document->chunk_pool : NULL;
 }
 
@@ -112,7 +112,7 @@ uint32_t nmo_id_sanitize(uint32_t raw_id) {
     return raw_id & ~NMO_OBJECT_REFERENCE_FLAG;
 }
 
-nmo_shadow_storage_t *nmo_document_internal_get_shadow_storage(const nmo_document_t *document) {
+nmo_shadow_storage_t *nmo_document_internal_shadow_storage(const nmo_document_t *document) {
     return document ? document->shadow_storage : NULL;
 }
 
@@ -577,7 +577,7 @@ void nmo_document_internal_set_object_index(nmo_document_t *document, nmo_object
 /**
  * Get object index
  */
-nmo_object_index_t *nmo_document_internal_get_object_index(const nmo_document_t *document) {
+nmo_object_index_t *nmo_document_internal_object_index(const nmo_document_t *document) {
     return (document != NULL) ? document->object_index : NULL;
 }
 
@@ -933,7 +933,7 @@ nmo_status_t nmo_document_internal_set_file_header(
     return NMO_OK;
 }
 
-nmo_reference_resolver_t *nmo_document_internal_get_reference_resolver(
+nmo_reference_resolver_t *nmo_document_internal_reference_resolver(
     const nmo_document_t *document
 ) {
     return (document != NULL) ? document->reference_resolver : NULL;
@@ -991,7 +991,7 @@ void nmo_document_internal_set_runtime_ops(nmo_document_t *document,
     if (document && ops) document->runtime_ops = *ops;
 }
 
-const nmo_runtime_ops_t *nmo_document_internal_get_runtime_ops(
+const nmo_runtime_ops_t *nmo_document_internal_runtime_ops(
     const nmo_document_t *document) {
     return document ? &document->runtime_ops : NULL;
 }
@@ -1065,7 +1065,7 @@ void nmo_document_internal_invalidate_behavior_index(nmo_document_t *document) {
     }
 }
 
-nmo_status_t nmo_runtime_apply_edit_flags(nmo_document_t *document, uint32_t flags)
+nmo_status_t nmo_document_internal_apply_edit_flags(nmo_document_t *document, uint32_t flags)
 {
     if (document == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;

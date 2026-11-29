@@ -1,6 +1,6 @@
 /**
  * @file object_query_index.c
- * @brief Session-retained object query index implementation.
+ * @brief Document-retained object query index implementation.
  */
 
 #include "object_query_internal.h"

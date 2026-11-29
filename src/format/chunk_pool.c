@@ -17,7 +17,7 @@
 #include <stdint.h>
 #include <assert.h>
 
-/* Entries are counted in 32 bits: a session keeps the pool's bookkeeping for
+/* Entries are counted in 32 bits: a document keeps the pool's bookkeeping for
  * every chunk of every file it loaded, so it is kept small. */
 #define NMO_POOL_NONE UINT32_MAX
 #define NMO_POOL_MAX_ENTRIES (UINT32_MAX - 1u)

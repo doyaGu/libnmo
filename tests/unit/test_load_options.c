@@ -1537,7 +1537,7 @@ TEST(load_options, save_statistics_include_every_written_byte)
     nmo_load_options_t load_options = nmo_load_options_default();
     load_options.flags |= NMO_LOAD_PRESERVE_SHADOW;
     ASSERT_EQ(NMO_OK, nmo_load_file(session, path, &load_options));
-    nmo_shadow_storage_t *shadow = nmo_document_internal_get_shadow_storage(session);
+    nmo_shadow_storage_t *shadow = nmo_document_internal_shadow_storage(session);
     ASSERT_TRUE(nmo_shadow_has_included_files(shadow));
     files = nmo_document_get_included_files(session, &count);
     ASSERT_EQ(1u, count);

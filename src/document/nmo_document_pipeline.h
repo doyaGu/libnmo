@@ -54,9 +54,9 @@ typedef struct nmo_behavior_interface_diagnostics {
     size_t first_error_chunk_dwords;
 } nmo_behavior_interface_diagnostics_t;
 
-NMO_API nmo_chunk_pool_t *nmo_document_internal_get_chunk_pool(
+NMO_API nmo_chunk_pool_t *nmo_document_internal_chunk_pool(
     const nmo_document_t *document);
-NMO_API nmo_shadow_storage_t *nmo_document_internal_get_shadow_storage(
+NMO_API nmo_shadow_storage_t *nmo_document_internal_shadow_storage(
     const nmo_document_t *document);
 NMO_API nmo_chunk_pool_t *nmo_document_internal_ensure_chunk_pool(
     nmo_document_t *document,
@@ -68,7 +68,7 @@ NMO_API nmo_chunk_pool_t *nmo_document_internal_ensure_chunk_pool(
  * NMO_OBJECT_REFERENCE_FLAG; the id itself is the rest.
  */
 NMO_API uint32_t nmo_id_sanitize(uint32_t raw_id);
-NMO_API nmo_object_index_t *nmo_document_internal_get_object_index(
+NMO_API nmo_object_index_t *nmo_document_internal_object_index(
     const nmo_document_t *document);
 NMO_API nmo_status_t nmo_document_internal_get_object_index_stats(
     const nmo_document_t *document,

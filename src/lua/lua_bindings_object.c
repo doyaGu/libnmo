@@ -299,7 +299,7 @@ static int nmo_lua_object_count_class(lua_State *state)
 
     class_id = (nmo_class_id_t)luaL_checkinteger(state, 2);
     repository = nmo_document_get_repository(document);
-    nmo_object_index_t *index = nmo_document_internal_get_object_index(document);
+    nmo_object_index_t *index = nmo_document_internal_object_index(document);
     size_t count = index != NULL
         ? nmo_object_index_count_by_class(index, class_id)
         : 0u;
@@ -340,7 +340,7 @@ static int nmo_lua_object_at_class(lua_State *state)
 
     repository = nmo_document_get_repository(document);
     size_t match_index = (size_t)(lua_index - 1);
-    nmo_object_index_t *index = nmo_document_internal_get_object_index(document);
+    nmo_object_index_t *index = nmo_document_internal_object_index(document);
     if (index != NULL) {
         size_t class_count = 0u;
         nmo_object_t **objects =

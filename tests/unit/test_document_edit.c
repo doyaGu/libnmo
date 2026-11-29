@@ -584,7 +584,7 @@ TEST(document_edit, rename_object_rollback_restores_name_without_rebuilding_inde
     nmo_object_id_t object_id = 0;
     create_object_or_fail(session, NMO_CID_OBJECT, "old-name", &object_id);
     ASSERT_EQ(NMO_OK, nmo_document_internal_rebuild_indexes(session, NMO_INDEX_BUILD_ALL));
-    nmo_object_index_t *before_index = nmo_document_internal_get_object_index(session);
+    nmo_object_index_t *before_index = nmo_document_internal_object_index(session);
     ASSERT_NOT_NULL(before_index);
 
     document_edit_scope_t edit_scope = {0};
@@ -594,7 +594,7 @@ TEST(document_edit, rename_object_rollback_restores_name_without_rebuilding_inde
     ASSERT_EQ(NMO_OK, nmo_object_edit_rename(edit, object_id, "new-name"));
     rollback_document_edit_scope(&edit_scope);
 
-    ASSERT_TRUE(before_index == nmo_document_internal_get_object_index(session));
+    ASSERT_TRUE(before_index == nmo_document_internal_object_index(session));
     nmo_object_t *restored = find_object_by_name_or_null(session, "old-name");
     ASSERT_NOT_NULL(restored);
     ASSERT_EQ(object_id, nmo_object_get_id(restored));

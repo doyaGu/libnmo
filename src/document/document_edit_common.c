@@ -660,7 +660,7 @@ nmo_status_t nmo_document_internal_message_name(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     buffer[0] = '\0';
-    /* A scratch arena keeps repeated lookups from growing the session's. */
+    /* A scratch arena keeps repeated lookups from growing the document's. */
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
     if (arena == NULL) {
         return NMO_ERR_NOMEM;

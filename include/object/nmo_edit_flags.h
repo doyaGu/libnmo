@@ -2,7 +2,7 @@
  * @file nmo_edit_flags.h
  * @brief What an edit changed, which decides the caches it invalidates
  *
- * Document edits (runtime/nmo_document_edit.h) report these flags, and the session
+ * Document edits (runtime/nmo_document_edit.h) report these flags, and the document
  * drops its behavior index, reference graph and query caches by them.
  */
 

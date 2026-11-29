@@ -6,7 +6,7 @@
  * Used by `nmo object refs` and `nmo validate --rules references`.
  * 
  * ARCHITECTURE NOTE:
- * Reference semantics (ref_kind values) are defined HERE in the Session layer,
+ * Reference semantics (ref_kind values) are defined HERE in the object layer,
  * NOT in the Type layer. The Type layer provides generic enumeration mechanism
  * with opaque uint32_t ref_kind. This layer defines the concrete semantics.
  */
@@ -33,7 +33,7 @@ typedef struct nmo_ref_graph nmo_ref_graph_t;
 typedef struct nmo_type_registry nmo_type_registry_t;
 
 /**
- * @brief Reference kind enumeration (Session layer semantic definition)
+ * @brief Reference kind enumeration (object layer semantic definition)
  * 
  * Defines the semantic categories of object references in Virtools files.
  * These values are passed as opaque uint32_t through the Type layer's
@@ -169,7 +169,7 @@ NMO_API nmo_status_t nmo_ref_graph_get_stats(
 /**
  * @brief Validate reference integrity
  *
- * Checks that all referenced objects exist in the session.
+ * Checks that all referenced objects exist in the document.
  *
  * @param graph Graph instance (required)
  * @param broken_edges Output array of broken edges (can be NULL)

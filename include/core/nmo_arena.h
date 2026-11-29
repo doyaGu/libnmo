@@ -14,7 +14,7 @@ extern "C" {
  *
  * Arena allocators are extremely fast for bulk allocations and allow
  * deallocation of all memory at once. Perfect for temporary allocations
- * during parsing or session-local data.
+ * during parsing or document-local data.
  *
  * Memory Layout:
  * ┌────────────┬────────────┬────────────┐

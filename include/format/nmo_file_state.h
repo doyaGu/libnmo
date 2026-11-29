@@ -4,7 +4,7 @@
  *        plugin dependencies, included files, load statistics and plugin
  *        diagnostics
  *
- * Plain data shared by the session, which fills it while loading, and the
+ * Plain data shared by the document, which fills it while loading, and the
  * document API, which reports it (document/nmo_document_load.h).
  */
 

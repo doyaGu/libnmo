@@ -94,7 +94,7 @@ NMO_API nmo_reference_resolver_t *nmo_reference_resolver_create(
  * @brief Get the resolver currently attached to a document, if any.
  * @ownership borrowed
  */
-NMO_API nmo_reference_resolver_t *nmo_document_internal_get_reference_resolver(
+NMO_API nmo_reference_resolver_t *nmo_document_internal_reference_resolver(
     const nmo_document_t *document);
 
 /**

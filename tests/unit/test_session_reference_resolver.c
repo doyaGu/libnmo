@@ -11,18 +11,18 @@ TEST(session_reference_resolver, ensure_and_reset) {
     nmo_document_t *session = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(session);
 
-    ASSERT_NULL(nmo_document_internal_get_reference_resolver(session));
+    ASSERT_NULL(nmo_document_internal_reference_resolver(session));
 
     nmo_reference_resolver_t *resolver = nmo_document_internal_ensure_reference_resolver(session);
     ASSERT_NOT_NULL(resolver);
-    ASSERT_EQ(resolver, nmo_document_internal_get_reference_resolver(session));
+    ASSERT_EQ(resolver, nmo_document_internal_reference_resolver(session));
 
     nmo_document_internal_reset_reference_resolver(session);
-    ASSERT_NULL(nmo_document_internal_get_reference_resolver(session));
+    ASSERT_NULL(nmo_document_internal_reference_resolver(session));
 
     nmo_reference_resolver_t *resolver_again = nmo_document_internal_ensure_reference_resolver(session);
     ASSERT_NOT_NULL(resolver_again);
-    ASSERT_EQ(resolver_again, nmo_document_internal_get_reference_resolver(session));
+    ASSERT_EQ(resolver_again, nmo_document_internal_reference_resolver(session));
 
     nmo_document_release(session);
     nmo_context_release(ctx);

@@ -359,7 +359,7 @@ typedef nmo_status_t (*nmo_type_from_string_fn)(
  * 
  * DESIGN NOTE: The type layer provides the enumeration MECHANISM only.
  * Semantic interpretation of ref_kind values is defined by higher layers
- * (Object/Session). The type layer treats ref_kind as an opaque uint32_t.
+ * (the object layer). The type layer treats ref_kind as an opaque uint32_t.
  * ============================================================================ */
 
 /**
@@ -367,7 +367,7 @@ typedef nmo_status_t (*nmo_type_from_string_fn)(
  *
  * Called for each reference found by an enumerator.
  * The ref_kind is an opaque value - concrete semantics are defined by
- * higher layers (Session/Object layer defines nmo_ref_kind_t enum).
+ * higher layers (the object layer defines the nmo_ref_kind_t enum).
  *
  * @param user_data User-provided context
  * @param target_id Referenced object ID (non-zero)
@@ -389,7 +389,7 @@ typedef bool (*nmo_type_ref_visitor_fn)(
  *
  * Enumerates all references from a type instance.
  * The visitor receives opaque ref_kind values - semantic interpretation
- * is the responsibility of the caller (Session/Object layer).
+ * is the responsibility of the caller (the object layer).
  *
  * @param instance Object state pointer
  * @param type Type descriptor

@@ -7,7 +7,7 @@
  * allows plugin-defined types to participate automatically.
  *
  * ARCHITECTURE NOTE:
- * This module uses nmo_ref_kind_t from nmo_ref_graph.h (Session layer).
+ * This module uses nmo_ref_kind_t from nmo_ref_graph.h (object layer).
  * The Type layer provides generic enumeration via nmo_type_ref_visitor_fn
  * with opaque uint32_t ref_kind. This layer provides concrete semantics.
  */
@@ -17,7 +17,7 @@
 
 #include "nmo_types.h"
 #include "core/nmo_error.h"
-#include "object/nmo_ref_graph.h"  /* For nmo_ref_kind_t (Session layer) */
+#include "object/nmo_ref_graph.h"  /* For nmo_ref_kind_t */
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,14 +28,14 @@ typedef struct nmo_object nmo_object_t;
 typedef struct nmo_type_registry nmo_type_registry_t;
 
 /**
- * @brief Reference visitor callback (Session layer)
+ * @brief Reference visitor callback
  *
  * Called for each reference found by an enumerator.
  * Uses nmo_ref_kind_t from this layer for semantic meaning.
  *
  * @param user_data User-provided context
  * @param target_id Referenced object ID (non-zero)
- * @param kind Reference kind (Session layer enum)
+ * @param kind Reference kind
  * @param field_name Field name containing the reference
  * @param index Array index (0 for non-array fields)
  * @return true to continue enumeration, false to stop

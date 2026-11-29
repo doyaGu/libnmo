@@ -1,7 +1,7 @@
 /**
  * @file document_load.c
  * @brief Loading a document and reading what the load recorded; the load
- *        pipeline is session/session_load.c
+ *        pipeline is session_load.c
  */
 
 #include "document/nmo_document_load.h"

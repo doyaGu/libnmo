@@ -1,6 +1,6 @@
 /**
  * @file object_system.c
- * @brief Session-layer object lifecycle orchestration.
+ * @brief Document-layer object lifecycle orchestration.
  */
 
 #include "../object/object_storage_internal.h"
@@ -719,7 +719,7 @@ nmo_status_t nmo_object_system_prepare_loaded_objects(
     if (remap_table == NULL) {
         if (logger) {
             nmo_log(logger, NMO_LOG_WARN,
-                    "  Failed to build ID remap table (may be empty session)");
+                    "  Failed to build ID remap table (may be empty document)");
         }
         return NMO_OK;
     }

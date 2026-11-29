@@ -45,7 +45,7 @@ NMO_API const nmo_plugin_diagnostics_t *nmo_document_get_plugin_diagnostics(
  *        NMO_LOAD_PROFILE_OBJECTS.
  *
  * The schema reads the object's chunk and the object's own dependency hooks
- * run, as a full load does for it. The session-wide steps of a full load do
+ * run, as a full load does for it. The document-wide steps of a full load do
  * not run (handing managers their data, fitting layer cells to their grid,
  * indexing behaviors), so the state lacks what those steps would add to it.
  * An object that already has a state, or has no chunk, is left as it is.

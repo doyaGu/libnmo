@@ -1,6 +1,6 @@
 /**
  * @file document_save.c
- * @brief Saving a document; the save pipeline is session/serializer.c
+ * @brief Saving a document; the save pipeline is serializer.c
  */
 
 #include "document/nmo_document_save.h"

@@ -191,7 +191,7 @@ static nmo_object_id_t nmo_summary_ref_runtime_id(
 
 /*
  * A reference value (a ref field, or one element of a ref-record array) is
- * an nmo_ref_t; present it as its session id, which is what import expects.
+ * an nmo_ref_t; present it as its runtime id, which is what import expects.
  */
 static const void *nmo_summary_ref_value(
     const nmo_type_field_t *field,

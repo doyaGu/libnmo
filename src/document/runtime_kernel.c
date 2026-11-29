@@ -818,7 +818,7 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
 
     /* A strict load registered its references in the document's resolver. */
     int references_counted = 0;
-    nmo_reference_resolver_t *resolver = nmo_document_internal_get_reference_resolver(document);
+    nmo_reference_resolver_t *resolver = nmo_document_internal_reference_resolver(document);
     if (resolver != NULL) {
         uint64_t reference_start = runtime_load_perf_begin(perf_stats);
         nmo_status_t resolve_result = runtime_fill_reference_stats(resolver, &finish_stats);
@@ -912,7 +912,7 @@ nmo_status_t nmo_runtime_kernel_finalize_load(
 
     /* Post-load callback (e.g., build behavior index) */
     {
-        const nmo_runtime_ops_t *ops = nmo_document_internal_get_runtime_ops(document);
+        const nmo_runtime_ops_t *ops = nmo_document_internal_runtime_ops(document);
         if (ops && ops->post_load) {
             uint64_t behavior_start = runtime_load_perf_begin(perf_stats);
             ops->post_load(document);
@@ -970,7 +970,7 @@ nmo_status_t nmo_runtime_kernel_execute(
     nmo_status_t result = NMO_OK;
     switch (request->kind) {
         case NMO_RUNTIME_OP_LOAD: {
-            const nmo_runtime_ops_t *ops = nmo_document_internal_get_runtime_ops(document);
+            const nmo_runtime_ops_t *ops = nmo_document_internal_runtime_ops(document);
             if (ops && ops->load_file)
                 result = ops->load_file(document,
                     request->payload.load.path,
@@ -980,7 +980,7 @@ nmo_status_t nmo_runtime_kernel_execute(
             break;
         }
         case NMO_RUNTIME_OP_SAVE: {
-            const nmo_runtime_ops_t *ops = nmo_document_internal_get_runtime_ops(document);
+            const nmo_runtime_ops_t *ops = nmo_document_internal_runtime_ops(document);
             if (ops && ops->save_file)
                 result = ops->save_file(document,
                     request->payload.save.path,
@@ -993,7 +993,7 @@ nmo_status_t nmo_runtime_kernel_execute(
             result = runtime_execute_create(document, request, out_report);
             if (result == NMO_OK &&
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
-                (void)nmo_runtime_apply_edit_flags(
+                (void)nmo_document_internal_apply_edit_flags(
                     document,
                     NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }
@@ -1005,7 +1005,7 @@ nmo_status_t nmo_runtime_kernel_execute(
             result = runtime_execute_copy(document, request, out_report);
             if (result == NMO_OK &&
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
-                (void)nmo_runtime_apply_edit_flags(
+                (void)nmo_document_internal_apply_edit_flags(
                     document,
                     NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }
@@ -1020,7 +1020,7 @@ nmo_status_t nmo_runtime_kernel_execute(
             result = nmo_runtime_execute_delete(document, request, out_report);
             if (result == NMO_OK &&
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
-                (void)nmo_runtime_apply_edit_flags(
+                (void)nmo_document_internal_apply_edit_flags(
                     document,
                     NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }

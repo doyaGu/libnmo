@@ -116,7 +116,7 @@ NMO_API void nmo_document_internal_set_runtime_ops(
  * @brief Get the runtime operation callbacks installed on the document.
  * @ownership borrowed
  */
-NMO_API const nmo_runtime_ops_t *nmo_document_internal_get_runtime_ops(
+NMO_API const nmo_runtime_ops_t *nmo_document_internal_runtime_ops(
     const nmo_document_t *document);
 
 NMO_API nmo_status_t nmo_runtime_kernel_execute(

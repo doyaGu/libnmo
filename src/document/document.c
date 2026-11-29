@@ -144,7 +144,7 @@ struct nmo_document_live {
 
 static void drop_derived_caches(nmo_document_t *document)
 {
-    (void)nmo_runtime_apply_edit_flags(
+    (void)nmo_document_internal_apply_edit_flags(
         document, NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
 }
 
@@ -301,15 +301,6 @@ const nmo_type_registry_t *nmo_document_internal_type_registry(
 {
     nmo_context_t *ctx = nmo_document_get_context(document);
     return ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
-}
-
-nmo_status_t nmo_document_internal_apply_edit_flags(
-    nmo_document_t *document,
-    uint32_t flags)
-{
-    return document != NULL
-        ? nmo_runtime_apply_edit_flags(document, flags)
-        : NMO_ERR_INVALID_STATE;
 }
 
 static nmo_document_t *document_alloc(nmo_context_t *ctx, nmo_allocator_t allocator, size_t initial_arena_size)

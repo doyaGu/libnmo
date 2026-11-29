@@ -148,7 +148,7 @@ struct nmo_document {
     nmo_runtime_ops_t runtime_ops;
 };
 
-nmo_extension_registry_t *nmo_document_internal_get_extension_registry(
+nmo_extension_registry_t *nmo_document_internal_extension_registry(
     const nmo_document_t *document);
 nmo_object_repository_t *nmo_document_internal_repository(
     const nmo_document_t *document);
@@ -278,7 +278,7 @@ void nmo_document_internal_set_deferred_object_states(nmo_document_t *document, 
  */
 void nmo_document_internal_invalidate_behavior_index(nmo_document_t *document);
 /** Drop the caches an edit with these flags made stale (nmo_edit_flags.h). */
-nmo_status_t nmo_runtime_apply_edit_flags(nmo_document_t *document, uint32_t flags);
+nmo_status_t nmo_document_internal_apply_edit_flags(nmo_document_t *document, uint32_t flags);
 void nmo_runtime_destroy_object_state(
     nmo_document_t *document,
     nmo_object_t *object);
@@ -364,16 +364,13 @@ nmo_object_repository_t *nmo_document_internal_repository(
 const nmo_type_registry_t *nmo_document_internal_type_registry(
     const nmo_document_t *document);
 nmo_arena_t *nmo_document_internal_arena(const nmo_document_t *document);
-nmo_shadow_storage_t *nmo_document_internal_get_shadow_storage(
+nmo_shadow_storage_t *nmo_document_internal_shadow_storage(
     const nmo_document_t *document);
 nmo_status_t nmo_document_internal_get_objects(
     nmo_document_t *document,
     nmo_object_t ***out_objects,
     size_t *out_count);
 nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document);
-nmo_status_t nmo_document_internal_apply_edit_flags(
-    nmo_document_t *document,
-    uint32_t flags);
 
 nmo_status_t nmo_document_internal_acquire_edit(nmo_document_t *document);
 void nmo_document_internal_release_edit(nmo_document_t *document);
