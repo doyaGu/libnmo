@@ -11,6 +11,8 @@
 #include "engine_curve.h"
 #include "engine_module.h"
 #include "engine_render.h"
+#include "object/builtin/nmo_level_schemas.h"
+#include "object/builtin/nmo_scene_schemas.h"
 
 /*
  * An object's initial condition in the level scene (CKScene's object
@@ -145,19 +147,17 @@ void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags);
 
 /* kernel/scene_membership.c */
-struct nmo_level_state;
-struct nmo_scene_state;
 nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t *range);
 eng_scene_t *eng_scene_by_id(nmo_engine_t *engine, nmo_object_id_t id);
 eng_scene_t *eng_current_scene(nmo_engine_t *engine);
 nmo_object_id_t eng_current_scene_id(const nmo_engine_t *engine);
 bool eng_current_scene_object_is_active(const nmo_engine_t *engine, nmo_object_id_t id);
 eng_scene_member_t *eng_find_scene_member(const eng_scene_t *scene, nmo_object_id_t id);
-nmo_status_t eng_scene_import(eng_scene_t *scene, const struct nmo_scene_state *state,
+nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state,
                               const eng_module_t *module, eng_saved_refs_t refs);
 nmo_status_t eng_scene_prepare_ics(nmo_engine_t *engine, eng_scene_t *scene);
 nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id,
-                                  const struct nmo_level_state *level, eng_scene_t *scene);
+                                  const nmo_level_state_t *level, eng_scene_t *scene);
 void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene);
 bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags);
 bool eng_scene_contains(const eng_scene_t *scene, nmo_object_id_t id);

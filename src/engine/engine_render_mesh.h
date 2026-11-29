@@ -10,7 +10,6 @@
 
 #include "engine_render.h"
 
-struct nmo_mesh_state;
 
 /* A file mesh's run time copy, made the first time a block changes it; NULL for no CKMesh */
 eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh);
@@ -83,7 +82,7 @@ bool eng_mesh_set_lit_mode(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t m
    white vertex colors, no specular, faces of vertex 0 in no material group; the state is the
    caller's to fill before the mesh renders. 0 out of memory */
 nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t vertex_count,
-                                int32_t face_count, struct nmo_mesh_state **out_state);
+                                int32_t face_count, nmo_mesh_state_t **out_state);
 /* CK3dEntity::SetCurrentMesh, for a mesh of the entity's own document or of objects made in it
    at run time (a created entity takes a created mesh); 0 for none. False when it cannot refer
    to it. */

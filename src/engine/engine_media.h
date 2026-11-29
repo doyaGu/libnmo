@@ -9,7 +9,7 @@
 
 #include "engine_base.h"
 
-struct nmo_bitmap_slots;
+#include "object/builtin/nmo_bitmap_slots.h"
 
 /* An AVI movie's frames, decoded as they are asked for */
 typedef struct eng_movie eng_movie_t;
@@ -47,7 +47,7 @@ typedef struct eng_media {
 eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id);
 /* The bitmap slots the file gives texture or sprite `id` (a sprite sharing another's: that
    one's), empty for a sprite without; false when `id` is neither. */
-bool eng_bitmap_view(const nmo_engine_t *engine, nmo_object_id_t id, struct nmo_bitmap_slots *out);
+bool eng_bitmap_view(const nmo_engine_t *engine, nmo_object_id_t id, nmo_bitmap_slots_t *out);
 /* CKBitmapData::SetCurrentSlot: false (nothing done) for a slot it does not have */
 bool eng_texture_set_slot(eng_texture_t *texture, int32_t slot);
 /* CKTexture::UseMipmap: 1 or less than 0 for all the levels, more than 1 that many, 0 none */

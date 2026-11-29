@@ -11,6 +11,7 @@
 #define NMO_ENGINE_MANAGER_H
 
 #include "engine_base.h"
+#include "engine/nmo_engine_checkpoint_provider.h"
 
 /* Where in nmo_engine_render_frame() a render hook runs */
 typedef enum eng_render_stage {
@@ -56,9 +57,8 @@ typedef struct eng_manager_interface {
 } eng_manager_interface_t;
 
 #ifdef NMO_HAS_CHECKPOINTS
-struct nmo_engine_checkpoint_provider;
 typedef struct nmo_engine_checkpoint_binding {
-    const struct nmo_engine_checkpoint_provider *ops;
+    const nmo_engine_checkpoint_provider_t *ops;
     void *provider;
     bool quiescent;
     bool ready;

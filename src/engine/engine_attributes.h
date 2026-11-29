@@ -10,7 +10,7 @@
 #include "engine_graph.h"
 
 #include "engine_module.h"
-struct nmo_beobject_state;
+#include "object/builtin/nmo_beobject_schemas.h"
 
 /* An attribute type of the engine, from a document's Attribute Manager */
 typedef struct eng_attribute_type {
@@ -41,7 +41,7 @@ typedef struct eng_attributes {
 
 nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range);
 nmo_status_t eng_load_object_attributes(nmo_engine_t *engine, const eng_module_t *module,
-                                       nmo_object_id_t object, const struct nmo_beobject_state *state,
+                                       nmo_object_id_t object, const nmo_beobject_state_t *state,
                                        eng_saved_refs_t refs);
 void eng_merge_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to);
 void eng_notify_attribute_deletions(nmo_engine_t *engine);

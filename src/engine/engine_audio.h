@@ -12,10 +12,26 @@
 #include "engine_manager.h"
 #include "engine_transform.h"
 #include "engine/nmo_engine_sound.h"
-struct eng_sound_manager_interface;
+
+typedef struct eng_listener_settings {
+    float distance_factor, doppler_factor, global_gain;
+    float rolloff_factor;        /* CK_LISTENERSETTINGS' roll off; the engine attenuates no sound by it */
+    nmo_object_id_t listener;    /* 0: the render context's camera */
+} eng_listener_settings_t;
+
+typedef struct eng_sound_manager_interface {
+    eng_manager_interface_t base;
+    const eng_listener_settings_t *(*settings)(const void *state);
+    void (*update_listener)(void *state, unsigned mask, const eng_listener_settings_t *values);
+    void (*set_listener)(void *state, nmo_object_id_t listener);
+    /* The instance key is zero when PlayMinion produced no source. */
+    void (*set_instance_gain)(nmo_engine_t *engine, void *state, uint32_t key, float gain);
+    /* Apply tone to one existing WaveSound source. */
+    void (*set_source_tone)(nmo_engine_t *engine, void *state, nmo_object_id_t sound, float tone);
+} eng_sound_manager_interface_t;
 
 typedef struct eng_sound_manager_ref {
-    const struct eng_sound_manager_interface *service;
+    const eng_sound_manager_interface_t *service;
     void *state;
 } eng_sound_manager_ref_t;
 
@@ -71,23 +87,6 @@ enum {
     ENG_LISTENER_ROLLOFF = 0x00400000,
     ENG_LISTENER_GAIN = 0x01000000,
 };
-
-typedef struct eng_listener_settings {
-    float distance_factor, doppler_factor, global_gain;
-    float rolloff_factor;        /* CK_LISTENERSETTINGS' roll off; the engine attenuates no sound by it */
-    nmo_object_id_t listener;    /* 0: the render context's camera */
-} eng_listener_settings_t;
-
-typedef struct eng_sound_manager_interface {
-    eng_manager_interface_t base;
-    const eng_listener_settings_t *(*settings)(const void *state);
-    void (*update_listener)(void *state, unsigned mask, const eng_listener_settings_t *values);
-    void (*set_listener)(void *state, nmo_object_id_t listener);
-    /* The instance key is zero when PlayMinion produced no source. */
-    void (*set_instance_gain)(nmo_engine_t *engine, void *state, uint32_t key, float gain);
-    /* Apply tone to one existing WaveSound source. */
-    void (*set_source_tone)(nmo_engine_t *engine, void *state, nmo_object_id_t sound, float tone);
-} eng_sound_manager_interface_t;
 
 /* A WAV file's PCM data and format (WAVEFORMATEX), read once */
 typedef struct eng_wave {

@@ -9,14 +9,14 @@
 
 #include "engine_render.h"
 
-struct nmo_material_state;
+#include "object/builtin/nmo_material_schemas.h"
 
 const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, int32_t index);
 /* The material as it is now, made from the file's the first time; NULL for no CKMaterial */
 eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id);
 /* Decode a material's saved members, including references in its module. */
 void eng_material_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
-                              const struct nmo_material_state *state, nmo_engine_material_t *out);
+                              const nmo_material_state_t *state, nmo_engine_material_t *out);
 /* A material made at run time (CreateObject(CKCID_MATERIAL)), with CKMaterial's defaults */
 eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id);
 /* A texture with a transparent color: RCKTexture::SetAsCurrent tests alpha > 0 with it */
