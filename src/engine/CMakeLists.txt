@@ -93,9 +93,10 @@ set(NMO_ENGINE_SOURCES
     core/message.c
     core/module.c
     core/object_hierarchy.c
-    core/operations.c
-    core/operations_query.c
-    core/operations_values.c
+    core/operations/dispatch.c
+    core/operations/operations.c
+    core/operations/query.c
+    core/operations/values.c
     core/owner.c
     core/midi.c
     core/param.c

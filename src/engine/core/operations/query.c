@@ -1,5 +1,5 @@
 /**
- * @file operations_query.c
+ * @file query.c
  * @brief The parameter operations that read the objects' state: the getters
  *        of the Parameter Operations plugin on 3D entities, meshes, cameras,
  *        lights, textures, 2D entities, curves, characters, places, groups,
@@ -13,7 +13,7 @@
  * (eng_operation_builtin_query()).
  */
 
-#include "../engine_internal.h"
+#include "operations_internal.h"
 
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_object.h"

@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_operations.h"
 #include "../../type/builtin_operation_table.h"
 
 #include "type/nmo_object_guids.h"
@@ -757,15 +758,6 @@ static void eng_order_sample(const eng_param_t *source, bool floating, eng_order
     }
 }
 
-static double eng_numeric_sample(const eng_param_t *source, bool floating)
-{
-    if (source == NULL) return 0.0;
-    if (!floating) return eng_param_read_int(source);
-    float value;
-    eng_param_read_floats(source, &value, 1);
-    return value;
-}
-
 static nmo_status_t eng_parameter_order(nmo_engine_t *engine, eng_param_t *left, eng_param_t *right,
                                         eng_param_t *out, nmo_operation_fn fn, bool floating)
 {
@@ -837,32 +829,9 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         ((!eng_is_none_type(in1) && src1 == NULL) || (!eng_is_none_type(in2) && src2 == NULL))) {
         return eng_missing_operand(engine, &binding, src1, src2, out);
     }
-    const eng_scalar_reads_t order = eng_scalar_reads(&binding);
-    if (order != ENG_READ_DEFAULT)
-        return eng_eval_sampled(engine, &binding, order, binding.swap ? in2 : in1,
-                                binding.swap ? in1 : in2, out);
-    if (binding.builtin != NULL) {
-        if (eng_per_second_binding(binding.builtin))
-            return eng_per_second_active(engine, binding.builtin, src1, out);
-        bool float_result, minimum;
-        if (eng_mixed_extremum_binding(binding.builtin, &float_result, &minimum)) {
-            return eng_mixed_extremum(engine, binding.swap ? in2 : in1, binding.swap ? in1 : in2,
-                                      out, float_result, minimum, true);
-        }
-        bool float_first;
-        eng_numeric_comparison_fn compare = eng_mixed_comparison_binding(binding.builtin, &float_first);
-        if (compare) {
-            eng_param_t *left = binding.swap ? src2 : src1;
-            eng_param_t *right = binding.swap ? src1 : src2;
-            eng_param_update(engine, left);
-            if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-            /* Retain the first value before the second demand can publish back into it. */
-            const double lhs = eng_numeric_sample(left, float_first);
-            eng_param_update(engine, right);
-            if (engine->failed) return NMO_ERR_VALIDATION_FAILED;
-            const double rhs = eng_numeric_sample(right, !float_first);
-            return eng_publish_word(engine, out, compare(lhs, rhs));
-        }
+    nmo_status_t special;
+    if (eng_operation_run_special(engine, &binding, in1, in2, src1, src2, out, &special)) {
+        return special;
     }
     if (binding.cell != NULL) {
         nmo_operation_fn fn = binding.cell->desc.function;

@@ -1,5 +1,5 @@
 /**
- * @file operations_values.c
+ * @file values.c
  * @brief The Parameter Operations plugin's functions on values that the
  *        operation registry has no function for: the mixed Float and Integer
  *        ones (CKFloatAddFloatInt, CKIntMaxIntFloat, CKBoolInfFloatInt...),
@@ -10,14 +10,14 @@
  *
  * An operand without a source reads zeros (the plugin's static defaults),
  * and a division by zero divides by one after saying so on the console
- * (HandleDivByZeroFloat, HandleDivByZeroInt). operations_query.c looks
+ * (HandleDivByZeroFloat, HandleDivByZeroInt). query.c looks
  * these up after its own table (eng_operation_builtin_values()).
  */
 
-#include "../engine_internal.h"
-#include "../../type/builtin_operation_table.h"
-#include "../../type/scalar_words.h"
-#include "../../type/parameter_math.h"
+#include "operations_internal.h"
+#include "../../../type/builtin_operation_table.h"
+#include "../../../type/scalar_words.h"
+#include "../../../type/parameter_math.h"
 
 #include "type/nmo_object_guids.h"
 #include "type/nmo_param_guids.h"

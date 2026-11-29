@@ -21,9 +21,9 @@
  * together, as CK looks one up (see eng_operation_find()).
  */
 
-#include "../engine_internal.h"
-#include "../../type/scalar_words.h"
-#include "../../type/parameter_math.h"
+#include "operations_internal.h"
+#include "../../../type/scalar_words.h"
+#include "../../../type/parameter_math.h"
 
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_object.h"

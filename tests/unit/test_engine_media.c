@@ -2,6 +2,7 @@
 #include "engine/nmo_engine_midi.h"
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/engine_transform.h"
+#include "../../src/engine/core/operations/operations_internal.h"
 #include "../../src/engine/core/particles/particles_internal.h"
 
 #include "engine/nmo_engine_render.h"
