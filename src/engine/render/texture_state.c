@@ -1,5 +1,5 @@
 /**
- * @file media.c
+ * @file texture_state.c
  * @brief Runtime texture slots and movie frames.
  */
 

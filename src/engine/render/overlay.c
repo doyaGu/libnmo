@@ -1,5 +1,5 @@
 /**
- * @file render_overlay.c
+ * @file overlay.c
  * @brief Screen-space geometry and drawing.
  */
 
@@ -73,22 +73,6 @@ nmo_rect_t nmo_engine_screen_rect(const nmo_engine_t *engine)
     int32_t width = 0, height = 0;
     nmo_engine_screen_mode_info(nmo_engine_screen_mode(engine), &width, &height, NULL);
     return (nmo_rect_t){0.0f, 0.0f, (float)width, (float)height};
-}
-
-bool nmo_engine_curve_project(nmo_engine_t *engine, nmo_object_id_t curve, float step,
-    nmo_vector_t *screen, float *camera_depth)
-{
-    if (engine == NULL || screen == NULL || camera_depth == NULL) return false;
-    int32_t entity = eng_entity_index(engine, curve);
-    if (entity < 0) return false;
-    int32_t camera = eng_entity_index(engine, engine->render.camera);
-    nmo_vector_t local = {0}, world, in_camera;
-    eng_curve_local_position(engine, curve, step, &local);
-    eng_entity_transform(engine, entity, &world, &local, -1);
-    eng_render_project(engine, &world, screen);
-    eng_entity_transform(engine, entity, &in_camera, &local, camera);
-    *camera_depth = in_camera.z;
-    return true;
 }
 
 uint32_t nmo_engine_render_options(nmo_engine_t *engine)

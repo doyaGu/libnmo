@@ -19,6 +19,7 @@
 #include "core/nmo_math.h"
 #include "engine/nmo_engine_render.h"
 #include "engine/nmo_engine_block.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 
 /* A mesh made at run time (TT Sky's), with what CKMesh would hold */
 typedef struct eng_mesh {
@@ -406,5 +407,31 @@ nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine);
 /* Whether the scene traversal renders the 3D entity: in the scene, shown, and no parent hiding
    its children (its render callbacks run) */
 bool eng_render_entity_drawn(nmo_engine_t *engine, nmo_object_id_t id);
+
+/* The render state (render/) as the frame (frame/frame.c) reads it */
+/* CK_OBJECT_FLAGS the render state keeps */
+#define OBJECT_VISIBLE 0x40
+#define OBJECT_HIERARCHICAL_HIDE 0x200
+int32_t eng_object_flags(const nmo_engine_t *engine, nmo_object_id_t id);
+eng_render_size_t eng_render_frame_size(const nmo_engine_t *engine);
+void eng_color_floats(uint32_t argb, float out[4]);
+uint32_t eng_color_argb(const float c[4]);
+const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id_t mesh);
+bool eng_mesh_transparent(nmo_engine_t *engine, nmo_object_id_t mesh,
+                          const nmo_mesh_state_t *state);
+void eng_sprite3d_corners(const eng_sprite3d_t *state, const eng_entity_t *entity, const float camera[16],
+                          float corners[4][3]);
+bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const float camera[16]);
+void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, float height);
+/* An entity's scene graph priority: 10000 rendered first, else its Z order */
+int32_t eng_render_priority(const eng_entity_t *entity);
+/* The entity's render callbacks of `kind` (all of them for a negative kind), in the order they
+   were added; whether it has any. `run` runs them. */
+bool eng_run_entity_callbacks(nmo_engine_t *engine, nmo_object_id_t entity,
+                              eng_entity_callback_kind_t kind, bool transparent, bool run);
+/* Remove the temporary callbacks after the frame */
+void eng_drop_temporary_callbacks(nmo_engine_t *engine);
+/* Whether a 3D entity or one of its parents is hidden with its children */
+bool eng_hidden_by_parent(const nmo_engine_t *engine, const eng_entity_t *entity);
 
 #endif /* NMO_ENGINE_RENDER_H_INTERNAL */

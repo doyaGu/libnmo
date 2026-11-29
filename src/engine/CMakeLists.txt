@@ -11,14 +11,15 @@
 # subsystem table and engine_audio.h / engine_midi.h.
 # operations/: the Parameter Operations the engine runs itself, which the
 # parameter code reaches through engine_operations.h.
-# render/: the render state blocks change (materials, meshes, 2D entities, 3D
-# sprites, texture images, billboards, overlays) and the frame a host draws
-# (engine_render*.h).
+# render/: the render state blocks change (what is shown, the draw list,
+# materials, meshes, textures and movies, 2D entities, 3D sprites, overlays).
+# frame/: the frame a host draws, assembled from the render state, cameras,
+# lights and portals. Both go through engine_render*.h.
 # The other modules, one directory each: animation/ (animations, keyed
 # animations, morphs, characters), kinematic/, collision/, physics/, grid/,
 # floor/, lighting/ (lights, lightmaps, floor shadows), visibility/ (portals,
-# LOD), view/ (cameras, projection, screen mapping), mesh/, media/ (fonts,
-# bitmaps, movies, texture files), particles/, render_effects/,
+# LOD), view/ (cameras, projection, billboards, screen mapping), mesh/, media/
+# (fonts, bitmap edits and effects, texture files), particles/, render_effects/,
 # scene_effects/ (sky, environment), input/, database/, interface/.
 # A part reaches another through the engine-wide headers here (engine_*.h)
 # and the kernel's subsystem table, never through a header in its directory.
@@ -31,7 +32,8 @@ set(NMO_ENGINE_SOURCES
     operations/query.c
     operations/values.c
     render/entities2d.c
-    render/frame.c
+    render/state.c
+    frame/frame.c
     render/materials.c
     render/meshes.c
     render/sprites3d.c
@@ -45,7 +47,7 @@ set(NMO_ENGINE_SOURCES
     kernel/expression.c
     kernel/block_ports.c
     kernel/behavior_lifetime.c
-    render/billboard.c
+    view/billboard.c
     view/camera.c
     lighting/light.c
     lighting/lightmap.c
@@ -116,9 +118,9 @@ set(NMO_ENGINE_SOURCES
     view/screen_mapping.c
     media/bitmap_edit.c
     media/bitmap_effects.c
-    media/media.c
+    render/texture_state.c
     audio/motor_sound.c
-    media/movie.c
+    render/movie.c
     kernel/message.c
     kernel/module.c
     kernel/module_cache.c

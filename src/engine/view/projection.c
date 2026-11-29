@@ -1,4 +1,5 @@
 #include "../engine_internal.h"
+#include "engine/nmo_engine_overlay.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
@@ -83,4 +84,20 @@ bool eng_project_box(const eng_matrix_t *matrix, const eng_vector_t *min,
     const eng_vector_t *max, nmo_rect_t *out)
 {
     return eng_box_visibility(matrix, min, max, out) != 0;
+}
+
+bool nmo_engine_curve_project(nmo_engine_t *engine, nmo_object_id_t curve, float step,
+    nmo_vector_t *screen, float *camera_depth)
+{
+    if (engine == NULL || screen == NULL || camera_depth == NULL) return false;
+    int32_t entity = eng_entity_index(engine, curve);
+    if (entity < 0) return false;
+    int32_t camera = eng_entity_index(engine, engine->render.camera);
+    nmo_vector_t local = {0}, world, in_camera;
+    eng_curve_local_position(engine, curve, step, &local);
+    eng_entity_transform(engine, entity, &world, &local, -1);
+    eng_render_project(engine, &world, screen);
+    eng_entity_transform(engine, entity, &in_camera, &local, camera);
+    *camera_depth = in_camera.z;
+    return true;
 }
