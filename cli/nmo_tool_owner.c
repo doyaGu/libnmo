@@ -71,8 +71,7 @@ bool nmo_tool_owner_build_hierarchy(
     nmo_document_t *document,
     nmo_object_hierarchy_t *out_hierarchy)
 {
-    return nmo_object_hierarchy_build(
-        ctx, nmo_document_internal_session(document), out_hierarchy);
+    return nmo_object_hierarchy_build(ctx, document, out_hierarchy);
 }
 
 nmo_status_t nmo_tool_owner_stats_collect(
@@ -88,9 +87,8 @@ bool nmo_tool_owner_chunk_entries(
     size_t *out_count,
     size_t *out_object_count)
 {
-    nmo_session_t *session = nmo_document_internal_session(document);
     return nmo_chunk_index_collect_entries(
-        session, out_entries, out_count, out_object_count);
+        document, out_entries, out_count, out_object_count);
 }
 
 void nmo_tool_owner_summary_output_bind(
@@ -98,7 +96,7 @@ void nmo_tool_owner_summary_output_bind(
     nmo_document_t *document)
 {
     if (output != NULL) {
-        output->session = nmo_document_internal_session(document);
+        output->document = document;
     }
 }
 

@@ -1,6 +1,8 @@
 #include "test_framework.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
+#include "runtime/nmo_document.h"
+#include "../../src/runtime/runtime_internal.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
@@ -57,7 +59,8 @@ TEST(interface_view, summarizes_root_and_nested_behaviors_without_layout_access)
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t root_behavior_id = 0;
@@ -119,7 +122,7 @@ TEST(interface_view, summarizes_root_and_nested_behaviors_without_layout_access)
 
     nmo_interface_view_t root_view;
     ASSERT_EQ(NMO_OK,
-        nmo_interface_view_from_behavior(session, root_behavior_id, &root_view));
+        nmo_interface_view_from_behavior(document, root_behavior_id, &root_view));
     ASSERT_EQ(root_behavior_id, root_view.owner_behavior_id);
     ASSERT_EQ(root_behavior_id, root_view.behavior_id);
     ASSERT_TRUE(root_view.is_root);
@@ -148,8 +151,7 @@ TEST(interface_view, summarizes_root_and_nested_behaviors_without_layout_access)
 
     nmo_interface_view_t child_view;
     ASSERT_EQ(NMO_OK,
-        nmo_interface_view_find_behavior(
-            session, root_behavior_id, child_behavior_id, &child_view));
+        nmo_interface_view_find_behavior(document, root_behavior_id, child_behavior_id, &child_view));
     ASSERT_EQ(root_behavior_id, child_view.owner_behavior_id);
     ASSERT_EQ(child_behavior_id, child_view.behavior_id);
     ASSERT_FALSE(child_view.is_root);
@@ -159,7 +161,7 @@ TEST(interface_view, summarizes_root_and_nested_behaviors_without_layout_access)
     ASSERT_FALSE(child_view.body.has_links_section);
     ASSERT_FALSE(child_view.body.has_params);
 
-    nmo_session_destroy(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -167,7 +169,8 @@ TEST(interface_view, missing_interface_returns_not_found_and_clears_view) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t behavior_id = 0;
@@ -180,13 +183,13 @@ TEST(interface_view, missing_interface_returns_not_found_and_clears_view) {
         .version = 789
     };
     ASSERT_EQ(NMO_ERR_NOT_FOUND,
-        nmo_interface_view_from_behavior(session, behavior_id, &view));
+        nmo_interface_view_from_behavior(document, behavior_id, &view));
     ASSERT_EQ(0u, view.owner_behavior_id);
     ASSERT_EQ(0u, view.behavior_id);
     ASSERT_EQ(0u, view.version);
     ASSERT_FALSE(view.body.has_body);
 
-    nmo_session_destroy(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -194,7 +197,8 @@ TEST(interface_view, accepts_explicit_behavior_type) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_session_t *session = nmo_session_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t behavior_id = 0;
@@ -211,13 +215,12 @@ TEST(interface_view, accepts_explicit_behavior_type) {
     data->script.body.comment_count = 2;
 
     nmo_interface_view_t view = {0};
-    ASSERT_EQ(NMO_OK, nmo_interface_view_from_behavior(
-        session, behavior_id, &view));
+    ASSERT_EQ(NMO_OK, nmo_interface_view_from_behavior(document, behavior_id, &view));
     ASSERT_EQ(behavior_id, view.owner_behavior_id);
     ASSERT_EQ(behavior_id, view.behavior_id);
     ASSERT_EQ(2u, view.body.comment_count);
 
-    nmo_session_destroy(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

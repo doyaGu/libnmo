@@ -152,37 +152,6 @@ static void collect_reference_stats(
 
 }
 
-nmo_status_t nmo_stats_collect(
-    nmo_session_t *session,
-    nmo_file_stats_t *out_stats
-) {
-    if (session == NULL || out_stats == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    
-    memset(out_stats, 0, sizeof(nmo_file_stats_t));
-    
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
-    if (repo == NULL) {
-        return NMO_ERR_INVALID_STATE;
-    }
-    
-    /* Collect different categories of statistics */
-    collect_object_stats(repo, out_stats);
-    collect_memory_stats(repo, out_stats);
-    nmo_runtime_load_stats_t finish_stats = {0};
-    if (nmo_session_get_runtime_load_stats(session, &finish_stats) == NMO_OK) {
-        out_stats->references.total_references = finish_stats.references.total;
-        out_stats->references.resolved = finish_stats.references.resolved;
-        out_stats->references.unresolved = finish_stats.references.unresolved;
-    }
-    
-    /* Performance stats would be collected during load/save operations */
-    /* For now, leave them at zero */
-    
-    return NMO_OK;
-}
-
 nmo_status_t nmo_document_stats_collect(
     nmo_document_t *document,
     nmo_file_stats_t *out_stats

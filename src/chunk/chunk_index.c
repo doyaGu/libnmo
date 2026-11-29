@@ -89,10 +89,11 @@ static bool collect_chunk_entries_recursive(nmo_chunk_index_entry_t **entries,
     return true;
 }
 
-bool nmo_chunk_index_collect_entries(nmo_session_t *session,
+bool nmo_chunk_index_collect_entries(nmo_document_t *document,
                                      nmo_chunk_index_entry_t **out_entries,
                                      size_t *out_count,
                                      size_t *out_object_count) {
+    nmo_session_t *session = nmo_document_internal_session(document);
     if (!session || !out_entries || !out_count) {
         return false;
     }

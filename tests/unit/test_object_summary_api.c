@@ -7,6 +7,7 @@
 #include "nmo.h"
 
 #include "object/nmo_object_summary.h"
+#include "../../src/runtime/runtime_internal.h"
 #include "type/nmo_reflection.h"
 #include "yyjson.h"
 
@@ -64,15 +65,11 @@ static nmo_object_t *find_reflective_object(nmo_context_t *ctx, nmo_session_t *s
 
 TEST(object_summary_api, summarize_to_text_and_json) {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
-    nmo_context_t *ctx = NULL;
-    nmo_session_t *session = NULL;
-    char errbuf[256] = {0};
-
-    bool ok = nmo_session_open_file_with_context(
-        NMO_TEST_DATA_FILE("Nop.cmo"), &ctx, &session, errbuf, sizeof(errbuf));
-    ASSERT_TRUE(ok);
+    nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, NMO_TEST_DATA_FILE("Nop.cmo"), NULL, NULL, &document));
+    nmo_session_t *session = nmo_document_internal_session(document);
 
     nmo_object_t *obj = find_reflective_object(ctx, session);
     ASSERT_NOT_NULL(obj);
@@ -84,7 +81,7 @@ TEST(object_summary_api, summarize_to_text_and_json) {
         .is_json = false,
         .colorize = false,
         .ctx = ctx,
-        .session = session,
+        .document = document,
     };
     ASSERT_TRUE(nmo_object_summary(obj, &text_out));
 
@@ -101,7 +98,7 @@ TEST(object_summary_api, summarize_to_text_and_json) {
         .is_json = true,
         .colorize = false,
         .ctx = ctx,
-        .session = session,
+        .document = document,
     };
     ASSERT_TRUE(nmo_object_summary(obj, &json_out));
 
@@ -126,7 +123,8 @@ TEST(object_summary_api, summarize_to_text_and_json) {
     ASSERT_NOT_NULL(fields);
 
     yyjson_mut_doc_free(doc);
-    nmo_session_close_with_context(ctx, session);
+    nmo_document_release(document);
+    nmo_context_release(ctx);
 }
 
 TEST(object_summary_api, snapshot_raw_pointer_array_emits_full_items) {
@@ -189,7 +187,7 @@ TEST(object_summary_api, snapshot_raw_pointer_array_emits_full_items) {
         .is_json = true,
         .colorize = false,
         .ctx = ctx,
-        .session = NULL,
+        .document = NULL,
     };
     ASSERT_TRUE(nmo_object_summary(obj, &json_out));
 

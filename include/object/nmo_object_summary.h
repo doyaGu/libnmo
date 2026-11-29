@@ -19,7 +19,7 @@ extern "C" {
 
 typedef struct nmo_type_registry nmo_type_registry_t;
 typedef struct nmo_type_descriptor nmo_type_descriptor_t;
-typedef struct nmo_session nmo_session_t;
+typedef struct nmo_document nmo_document_t;
 typedef struct yyjson_mut_doc yyjson_mut_doc;
 typedef struct yyjson_mut_val yyjson_mut_val;
 
@@ -30,7 +30,7 @@ typedef struct nmo_summary_output {
     bool is_json;
     bool colorize;
     nmo_context_t *ctx;
-    nmo_session_t *session;
+    nmo_document_t *document;
 } nmo_summary_output_t;
 
 typedef struct nmo_summary_config {

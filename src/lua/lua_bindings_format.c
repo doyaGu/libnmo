@@ -7,23 +7,15 @@
 static int nmo_lua_format_interface_view(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     nmo_status_t status =
         nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state,
-                                        NMO_ERR_INVALID_STATE,
-                                        "Document has no backing session");
-    }
-
     nmo_object_id_t owner_behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
     nmo_interface_view_t view = {0};
-    status = nmo_interface_view_from_behavior(session, owner_behavior_id, &view);
+    status = nmo_interface_view_from_behavior(document, owner_behavior_id, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -39,27 +31,19 @@ static int nmo_lua_format_interface_view(lua_State *state)
 static int nmo_lua_format_find_interface_behavior(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_session_t *session = NULL;
     nmo_status_t status =
         nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(document);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state,
-                                        NMO_ERR_INVALID_STATE,
-                                        "Document has no backing session");
-    }
-
     nmo_object_id_t owner_behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
     nmo_object_id_t behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 3);
     nmo_interface_view_t view = {0};
     if (behavior_id == owner_behavior_id) {
-        status = nmo_interface_view_from_behavior(session, owner_behavior_id, &view);
+        status = nmo_interface_view_from_behavior(document, owner_behavior_id, &view);
     } else {
-        status = nmo_interface_view_find_behavior(session,
+        status = nmo_interface_view_find_behavior(document,
                                                   owner_behavior_id,
                                                   behavior_id,
                                                   &view);

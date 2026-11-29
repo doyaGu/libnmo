@@ -20,9 +20,5 @@ nmo_behavior_index_t *nmo_document_internal_behavior_index(
     nmo_document_t *document);
 nmo_status_t nmo_document_internal_ensure_behavior_acceleration(
     nmo_document_t *document);
-nmo_status_t nmo_document_internal_interface_view_from_behavior(
-    nmo_document_t *document,
-    nmo_object_id_t owner_behavior_id,
-    nmo_interface_view_t *out_view);
 
 #endif /* NMO_BEHAVIOR_INTERNAL_H */

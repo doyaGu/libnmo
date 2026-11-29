@@ -116,7 +116,7 @@ nmo_status_t nmo_document_object_json(
         .is_json = true,
         .colorize = false,
         .ctx = nmo_document_get_context(document),
-        .session = nmo_document_internal_session(document),
+        .document = document,
     };
     yyjson_mut_val *fields = NULL;
     if (nmo_object_summary_with_config(object, &output, &config)) {

@@ -15,7 +15,7 @@ extern "C" {
 #endif
 
 typedef struct nmo_chunk nmo_chunk_t;
-typedef struct nmo_session nmo_session_t;
+typedef struct nmo_document nmo_document_t;
 
 typedef struct nmo_chunk_index_entry {
     nmo_chunk_t *chunk;
@@ -31,7 +31,7 @@ typedef struct nmo_chunk_ptr_index {
     uint32_t index;
 } nmo_chunk_ptr_index_t;
 
-NMO_API bool nmo_chunk_index_collect_entries(nmo_session_t *session,
+NMO_API bool nmo_chunk_index_collect_entries(nmo_document_t *document,
                                              nmo_chunk_index_entry_t **out_entries,
                                              size_t *out_count,
                                              size_t *out_object_count);

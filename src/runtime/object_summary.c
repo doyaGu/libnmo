@@ -155,9 +155,9 @@ static const nmo_type_registry_t *nmo_summary_get_registry(const nmo_summary_out
 
 static const char *nmo_summary_resolve_object_name(const nmo_summary_output_t *out, nmo_object_id_t id) {
     if (!out || id == 0) return NULL;
-    if (!out->session) return NULL;
+    if (!out->document) return NULL;
 
-    nmo_object_repository_t *repo = nmo_session_get_repository(out->session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(out->document);
     if (!repo) return NULL;
     nmo_object_t *obj = nmo_object_repository_find_by_id(repo, id);
     if (!obj) return NULL;

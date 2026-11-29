@@ -36,17 +36,6 @@ nmo_status_t nmo_document_internal_ensure_behavior_acceleration(
         : NMO_ERR_INVALID_STATE;
 }
 
-nmo_status_t nmo_document_internal_interface_view_from_behavior(
-    nmo_document_t *document,
-    nmo_object_id_t owner_behavior_id,
-    nmo_interface_view_t *out_view)
-{
-    nmo_session_t *session = nmo_document_internal_session(document);
-    return session != NULL
-        ? nmo_interface_view_from_behavior(session, owner_behavior_id, out_view)
-        : NMO_ERR_INVALID_STATE;
-}
-
 nmo_behavior_index_t *nmo_session_get_behavior_index(nmo_session_t *session) {
     if (session == NULL) return NULL;
     int index_result = nmo_session_ensure_behavior_index(session);

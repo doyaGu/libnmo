@@ -12,7 +12,6 @@
 extern "C" {
 #endif
 
-typedef struct nmo_session nmo_session_t;
 
 typedef struct nmo_file_stats {
     struct {
@@ -46,10 +45,6 @@ typedef struct nmo_file_stats {
         size_t avg_chunk_size;
     } chunks;
 } nmo_file_stats_t;
-
-NMO_API nmo_status_t nmo_stats_collect(
-    nmo_session_t *session,
-    nmo_file_stats_t *out_stats);
 
 NMO_API void nmo_stats_print(
     const nmo_file_stats_t *stats,

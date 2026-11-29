@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 typedef struct nmo_context nmo_context_t;
-typedef struct nmo_session nmo_session_t;
+typedef struct nmo_document nmo_document_t;
 
 typedef struct nmo_object_hierarchy {
     nmo_object_id_t *parent_of;
@@ -24,7 +24,7 @@ typedef struct nmo_object_hierarchy {
 } nmo_object_hierarchy_t;
 
 NMO_API bool nmo_object_hierarchy_build(nmo_context_t *ctx,
-                                        nmo_session_t *session,
+                                        nmo_document_t *document,
                                         nmo_object_hierarchy_t *out_hierarchy);
 
 NMO_API void nmo_object_hierarchy_free(nmo_object_hierarchy_t *hierarchy);

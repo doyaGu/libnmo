@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-typedef struct nmo_session nmo_session_t;
+typedef struct nmo_document nmo_document_t;
 
 /*
  * Stable read-only facade over parsed interface data. This header is intended
@@ -63,12 +63,12 @@ typedef struct nmo_interface_view {
 } nmo_interface_view_t;
 
 NMO_API nmo_status_t nmo_interface_view_from_behavior(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t owner_behavior_id,
     nmo_interface_view_t *out_view);
 
 NMO_API nmo_status_t nmo_interface_view_find_behavior(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t owner_behavior_id,
     nmo_object_id_t behavior_id,
     nmo_interface_view_t *out_view);

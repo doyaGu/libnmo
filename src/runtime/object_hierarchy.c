@@ -102,8 +102,9 @@ static bool tree_ownership_visitor(
 }
 
 bool nmo_object_hierarchy_build(nmo_context_t *ctx,
-                                nmo_session_t *session,
+                                nmo_document_t *document,
                                 nmo_object_hierarchy_t *out_hierarchy) {
+    nmo_session_t *session = nmo_document_internal_session(document);
     if (!ctx || !session || !out_hierarchy) {
         return false;
     }

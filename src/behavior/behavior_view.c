@@ -130,7 +130,7 @@ nmo_status_t nmo_behavior_view_from_behavior(
         return NMO_OK;
     }
 
-    status = nmo_document_internal_interface_view_from_behavior(
+    status = nmo_interface_view_from_behavior(
         document, behavior_id, &out_view->interface_view);
     out_view->interface_status = status;
     out_view->interface_available = status == NMO_OK;

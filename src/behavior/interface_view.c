@@ -129,11 +129,12 @@ static void nmo_interface_view_fill_common(
 }
 
 nmo_status_t nmo_interface_view_from_behavior(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t owner_behavior_id,
     nmo_interface_view_t *out_view)
 {
     const nmo_interface_data_t *data = NULL;
+    nmo_session_t *session = nmo_document_internal_session(document);
 
     if (session == NULL || out_view == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -154,13 +155,14 @@ nmo_status_t nmo_interface_view_from_behavior(
 }
 
 nmo_status_t nmo_interface_view_find_behavior(
-    nmo_session_t *session,
+    nmo_document_t *document,
     nmo_object_id_t owner_behavior_id,
     nmo_object_id_t behavior_id,
     nmo_interface_view_t *out_view)
 {
     const nmo_interface_data_t *data = NULL;
     size_t i = 0;
+    nmo_session_t *session = nmo_document_internal_session(document);
 
     if (session == NULL || out_view == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -172,7 +174,7 @@ nmo_status_t nmo_interface_view_find_behavior(
         session, owner_behavior_id, &data));
 
     if (behavior_id == owner_behavior_id || behavior_id == data->script.behavior_id) {
-        return nmo_interface_view_from_behavior(session, owner_behavior_id, out_view);
+        return nmo_interface_view_from_behavior(document, owner_behavior_id, out_view);
     }
 
     for (i = 0; i < data->sub_count; ++i) {
