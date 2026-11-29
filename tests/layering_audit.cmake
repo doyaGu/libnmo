@@ -153,6 +153,33 @@ foreach(source IN LISTS block_sources)
     endif()
 endforeach()
 
+# The engine's Parameter Operations (src/engine/core/operations/) meet the rest
+# of the engine at one seam: the parameter code (src/engine/core/param.c) finds
+# and runs them through src/engine/engine_operations.h. Nothing else in src/
+# includes that header, and only the operations files include their own.
+file(GLOB_RECURSE engine_sources RELATIVE "${SOURCE_DIR}"
+    "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/src/*.cpp")
+set(operation_boundary_violations "")
+foreach(source IN LISTS engine_sources)
+    if(source MATCHES "^src/engine/core/operations/")
+        continue()
+    endif()
+    file(STRINGS "${SOURCE_DIR}/${source}" operation_includes
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*(engine_operations|operations_internal)[.]h\"")
+    if(source STREQUAL "src/engine/core/param.c")
+        list(FILTER operation_includes EXCLUDE REGEX "\"[.][.]/engine_operations[.]h\"")
+    endif()
+    foreach(line IN LISTS operation_includes)
+        string(APPEND operation_boundary_violations "  ${source}: ${line}\n")
+    endforeach()
+endforeach()
+if(operation_boundary_violations)
+    message(FATAL_ERROR
+        "Engine/Parameter Operations boundary regression:\n${operation_boundary_violations}"
+        "Run operations through eng_operation_run() or eng_operation_execute(); only the parameter code "
+        "(src/engine/core/param.c) uses engine_operations.h.\n")
+endif()
+
 # The CLI and optional IVP adapter consume the engine and block packs through
 # their supported interfaces. Check relative paths of any depth.
 file(GLOB_RECURSE consumers "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
