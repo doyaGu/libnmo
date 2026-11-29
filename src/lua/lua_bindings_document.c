@@ -6,6 +6,9 @@
 #include "document/nmo_document_save.h"
 #include "document/nmo_document_stats.h"
 #include "lua/nmo_lua_runtime.h"
+#include "object/nmo_object_index.h"
+#include "object/nmo_object_query.h"
+#include "session/nmo_session_pipeline.h"
 #include "lauxlib.h"
 
 static void nmo_lua_document_push_guid_string(lua_State *state, nmo_guid_t guid)
@@ -635,9 +638,166 @@ static int nmo_lua_document_apply_edit_flags(lua_State *state)
     return 0;
 }
 
+static int nmo_lua_document_create(lua_State *state)
+{
+    nmo_context_t *context = NULL;
+    nmo_status_t status = nmo_lua_check_context_handle(state, 1, &context, NULL);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid context handle");
+    }
+
+    nmo_document_t *document = nmo_document_create(context, NULL);
+    if (document == NULL) {
+        return nmo_lua_raise_last_error(state, NMO_ERR_NOMEM, "Failed to create document");
+    }
+    status = nmo_lua_push_document_handle(state, document);
+    if (status != NMO_OK) {
+        nmo_document_release(document);
+        return nmo_lua_raise_last_error(state, status, "Failed to push document handle");
+    }
+    return 1;
+}
+
+static void nmo_lua_document_push_index_stats(lua_State *state,
+                                             const nmo_index_stats_t *stats)
+{
+    lua_createtable(state, 0, 5);
+    nmo_lua_set_integer_field(
+        state, "total_objects", (lua_Integer)stats->total_objects);
+    nmo_lua_set_integer_field(
+        state, "class_index_entries", (lua_Integer)stats->class_index_entries);
+    nmo_lua_set_integer_field(
+        state, "name_index_entries", (lua_Integer)stats->name_index_entries);
+    nmo_lua_set_integer_field(
+        state, "guid_index_entries", (lua_Integer)stats->guid_index_entries);
+    nmo_lua_set_integer_field(state, "memory_usage", (lua_Integer)stats->memory_usage);
+}
+
+static int nmo_lua_document_rebuild_indexes(lua_State *state)
+{
+    nmo_document_t *document = NULL;
+    uint32_t flags = 0u;
+    nmo_status_t status =
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
+    }
+    nmo_session_t *session = nmo_document_internal_session(document);
+
+    status = nmo_lua_check_optional_flags_arg(state, 2, 0u, &flags);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid index rebuild flags");
+    }
+
+    status = nmo_session_rebuild_indexes(session, flags);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to rebuild document indexes");
+    }
+
+    return 0;
+}
+
+static int nmo_lua_document_object_index_stats(lua_State *state)
+{
+    nmo_document_t *document = NULL;
+    nmo_index_stats_t stats = {0};
+    nmo_status_t status =
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
+    }
+    nmo_session_t *session = nmo_document_internal_session(document);
+
+    status = nmo_session_get_object_index_stats(session, &stats);
+    if (status == NMO_ERR_NOT_FOUND) {
+        lua_pushnil(state);
+        return 1;
+    }
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to get document index stats");
+    }
+
+    nmo_lua_document_push_index_stats(state, &stats);
+    return 1;
+}
+
+static int nmo_lua_document_invalidate_object_query(lua_State *state)
+{
+    nmo_document_t *document = NULL;
+    uint32_t flags = 0u;
+    nmo_status_t status =
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
+    }
+    nmo_session_t *session = nmo_document_internal_session(document);
+
+    status = nmo_lua_check_optional_flags_arg(state, 2, NMO_OBJECT_QUERY_INDEX_ALL, &flags);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid query index flags");
+    }
+
+    nmo_session_invalidate_object_query(session, flags);
+    return 0;
+}
+
+static void nmo_lua_document_push_behavior_interface_diagnostics(
+    lua_State *state,
+    const nmo_behavior_interface_diagnostics_t *diag)
+{
+    lua_createtable(state, 0, 12);
+    nmo_lua_set_boolean_field(state, "attempted", diag->attempted);
+    nmo_lua_set_boolean_field(state, "available", diag->available);
+    nmo_lua_set_integer_field(state, "status", (lua_Integer)diag->status);
+    nmo_lua_set_integer_field(
+        state, "attempted_count", (lua_Integer)diag->attempted_count);
+    nmo_lua_set_integer_field(state, "parsed_count", (lua_Integer)diag->parsed_count);
+    nmo_lua_set_integer_field(state, "failed_count", (lua_Integer)diag->failed_count);
+    nmo_lua_set_integer_field(
+        state, "skipped_no_arena_count", (lua_Integer)diag->skipped_no_arena_count);
+    nmo_lua_set_integer_field(
+        state, "allocation_failure_count",
+        (lua_Integer)diag->allocation_failure_count);
+    nmo_lua_set_integer_field(
+        state, "first_error_object_id", (lua_Integer)diag->first_error_object_id);
+    nmo_lua_set_integer_field(
+        state, "first_error_file_id", (lua_Integer)diag->first_error_file_id);
+    nmo_lua_set_integer_field(
+        state,
+        "first_error_chunk_version",
+        (lua_Integer)diag->first_error_chunk_version);
+    nmo_lua_set_integer_field(
+        state,
+        "first_error_data_version",
+        (lua_Integer)diag->first_error_data_version);
+    nmo_lua_set_integer_field(
+        state,
+        "first_error_reader_offset",
+        (lua_Integer)diag->first_error_reader_offset);
+    nmo_lua_set_integer_field(
+        state, "first_error_chunk_dwords", (lua_Integer)diag->first_error_chunk_dwords);
+}
+
+static int nmo_lua_document_behavior_interface_diagnostics(lua_State *state)
+{
+    nmo_document_t *document = NULL;
+    nmo_behavior_interface_diagnostics_t diag = {0};
+    nmo_status_t status =
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
+    }
+    nmo_session_t *session = nmo_document_internal_session(document);
+
+    nmo_session_get_behavior_interface_diagnostics(session, &diag);
+    nmo_lua_document_push_behavior_interface_diagnostics(state, &diag);
+    return 1;
+}
+
 static int nmo_lua_open_document_module(lua_State *state)
 {
     static const nmo_lua_function_entry_t functions[] = {
+        { "create", nmo_lua_document_create },
         { "load_file", nmo_lua_document_load_file },
         { "save_file", nmo_lua_document_save_file },
         { "stats", nmo_lua_document_stats },
@@ -653,12 +813,29 @@ static int nmo_lua_open_document_module(lua_State *state)
         { "set_included_file_owners", nmo_lua_document_set_included_file_owners },
         { "remove_included_file", nmo_lua_document_remove_included_file },
         { "apply_edit_flags", nmo_lua_document_apply_edit_flags },
+        { "rebuild_indexes", nmo_lua_document_rebuild_indexes },
+        { "object_index_stats", nmo_lua_document_object_index_stats },
+        { "invalidate_object_query", nmo_lua_document_invalidate_object_query },
+        { "behavior_interface_diagnostics", nmo_lua_document_behavior_interface_diagnostics },
     };
     static const nmo_lua_integer_entry_t compare_flags[] = {
         { "default", (lua_Integer)NMO_COMPARE_DEFAULT },
         { "structure", (lua_Integer)NMO_COMPARE_STRUCTURE },
         { "names", (lua_Integer)NMO_COMPARE_NAMES },
         { "strict", (lua_Integer)NMO_COMPARE_STRICT },
+    };
+    static const nmo_lua_integer_entry_t index_build_flags[] = {
+        { "class", (lua_Integer)NMO_INDEX_BUILD_CLASS },
+        { "name", (lua_Integer)NMO_INDEX_BUILD_NAME },
+        { "guid", (lua_Integer)NMO_INDEX_BUILD_GUID },
+        { "all", (lua_Integer)NMO_INDEX_BUILD_ALL },
+    };
+    static const nmo_lua_integer_entry_t query_index_flags[] = {
+        { "membership", (lua_Integer)NMO_OBJECT_QUERY_INDEX_MEMBERSHIP },
+        { "names", (lua_Integer)NMO_OBJECT_QUERY_INDEX_NAMES },
+        { "text", (lua_Integer)NMO_OBJECT_QUERY_INDEX_TEXT },
+        { "type_guid", (lua_Integer)NMO_OBJECT_QUERY_INDEX_TYPE_GUID },
+        { "all", (lua_Integer)NMO_OBJECT_QUERY_INDEX_ALL },
     };
     static const nmo_lua_integer_entry_t edit_flags[] = {
         { "object_state", (lua_Integer)NMO_DOCUMENT_EDIT_OBJECT_STATE },
@@ -669,7 +846,7 @@ static int nmo_lua_open_document_module(lua_State *state)
     };
     const size_t function_count = sizeof(functions) / sizeof(functions[0]);
 
-    lua_createtable(state, 0, (int)(function_count + 2u));
+    lua_createtable(state, 0, (int)(function_count + 4u));
     nmo_lua_set_functions(state, functions, function_count);
 
     nmo_lua_push_integer_table(
@@ -678,6 +855,12 @@ static int nmo_lua_open_document_module(lua_State *state)
     nmo_lua_push_integer_table(
         state, edit_flags, sizeof(edit_flags) / sizeof(edit_flags[0]));
     lua_setfield(state, -2, "edit_flags");
+    nmo_lua_push_integer_table(
+        state, index_build_flags, sizeof(index_build_flags) / sizeof(index_build_flags[0]));
+    lua_setfield(state, -2, "index_build_flags");
+    nmo_lua_push_integer_table(
+        state, query_index_flags, sizeof(query_index_flags) / sizeof(query_index_flags[0]));
+    lua_setfield(state, -2, "query_index_flags");
 
     return 1;
 }

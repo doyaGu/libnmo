@@ -76,10 +76,8 @@ TEST(lua_bindings_object, object_module_exposes_document_scoped_mutations)
     assert_lua_ok(
         runtime,
         "local context = require('nmo.context')\n"
-        "local session = require('nmo.session')\n"
         "local object = require('nmo.object')\n"
         "local ctx = context.create()\n"
-        "local advanced = session.create(ctx)\n"
         "local ws = require('nmo.document').load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Camera.nmo") "')\n"
         "assert(ws ~= nil)\n"
         "local created = object.create_object(ws, 1, 'Lua Created Object')\n"

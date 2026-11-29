@@ -76,12 +76,13 @@ static void nmo_lua_runtime_push_preview_result(
 
 static int nmo_lua_runtime_preview_destroy(lua_State *state)
 {
-    nmo_session_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_status_t status =
-        nmo_lua_check_session_handle(state, 1, &session, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid session handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
+    nmo_session_t *session = nmo_document_internal_session(document);
 
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
@@ -128,12 +129,13 @@ static int nmo_lua_runtime_preview_destroy(lua_State *state)
 
 static int nmo_lua_runtime_preview_destroy_ids(lua_State *state)
 {
-    nmo_session_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_status_t status =
-        nmo_lua_check_session_handle(state, 1, &session, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid session handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
+    nmo_session_t *session = nmo_document_internal_session(document);
 
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {
@@ -175,7 +177,7 @@ static int nmo_lua_runtime_preview_destroy_ids(lua_State *state)
 
 static int nmo_lua_runtime_preview_destroy_info(lua_State *state)
 {
-    nmo_session_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *input_ids = NULL;
     size_t input_count = 0u;
@@ -183,10 +185,11 @@ static int nmo_lua_runtime_preview_destroy_info(lua_State *state)
     size_t expanded_count = 0u;
     uint32_t flags = 0u;
     nmo_status_t status =
-        nmo_lua_check_session_handle(state, 1, &session, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid session handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
+    nmo_session_t *session = nmo_document_internal_session(document);
 
     arena = nmo_arena_create(NULL, 0);
     if (arena == NULL) {

@@ -38,7 +38,6 @@ typedef struct nmo_lua_script_edit_tx_handle_data {
 
 extern const nmo_lua_handle_descriptor_t NMO_LUA_CONTEXT_HANDLE_DESCRIPTOR;
 extern const nmo_lua_handle_descriptor_t NMO_LUA_DOCUMENT_HANDLE_DESCRIPTOR;
-extern const nmo_lua_handle_descriptor_t NMO_LUA_SESSION_HANDLE_DESCRIPTOR;
 extern const nmo_lua_handle_descriptor_t NMO_LUA_OBJECT_HANDLE_DESCRIPTOR;
 extern const nmo_lua_handle_descriptor_t NMO_LUA_RUNTIME_HANDLE_DESCRIPTOR;
 extern const nmo_lua_handle_descriptor_t NMO_LUA_SCRIPT_EDIT_TX_HANDLE_DESCRIPTOR;
@@ -85,7 +84,6 @@ int nmo_lua_raise_last_error(lua_State *state,
 
 nmo_status_t nmo_lua_push_context_handle(lua_State *state, nmo_context_t *context);
 nmo_status_t nmo_lua_push_document_handle(lua_State *state, nmo_document_t *document);
-nmo_status_t nmo_lua_push_session_handle(lua_State *state, nmo_session_t *session);
 nmo_status_t nmo_lua_push_object_handle(lua_State *state,
                                         nmo_document_t *document,
                                         nmo_lua_handle_scope_t *document_scope,
@@ -103,10 +101,6 @@ nmo_status_t nmo_lua_check_document_handle(lua_State *state,
                                            int index,
                                            nmo_document_t **out_document,
                                            nmo_lua_handle_scope_t **out_scope);
-nmo_status_t nmo_lua_check_session_handle(lua_State *state,
-                                          int index,
-                                          nmo_session_t **out_session,
-                                          nmo_lua_handle_scope_t **out_scope);
 nmo_status_t nmo_lua_check_object_handle(lua_State *state,
                                          int index,
                                          nmo_lua_object_handle_data_t **out_handle,

@@ -31,7 +31,7 @@ TEST(lua_bindings, platform_modules_register_canonical_surface)
         "assert(pcall(require, 'nmo.workspace') == false)\n"
         "assert(require('nmo.object') ~= nil)\n"
         "assert(require('nmo.behavior') ~= nil)\n"
-        "assert(require('nmo.session') ~= nil)\n"
+        "assert(pcall(require, 'nmo.session') == false)\n"
         "assert(require('nmo.runtime') ~= nil)\n"
         "assert(require('nmo.type') ~= nil)\n"
         "assert(require('nmo.format') ~= nil)\n"

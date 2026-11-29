@@ -261,7 +261,7 @@ TEST(lua_bindings_behavior, behavior_execute_returns_edit_report_schema_v2)
     assert_lua_ok(
         runtime,
         "local behavior = require('nmo.behavior')\n"
-        "local report = behavior.execute('" NMO_TEST_DATA_FILE("Nop.cmo") "', nil, { dry_run = true }, function(ctx, session, runtime, tx)\n"
+        "local report = behavior.execute('" NMO_TEST_DATA_FILE("Nop.cmo") "', nil, { dry_run = true }, function(ctx, doc, runtime, tx)\n"
         "  local behavior = require('nmo.behavior')\n"
         "  assert(behavior.add_io(tx, 6, 'input', 'Lua Execute In'))\n"
         "end)\n"
@@ -391,7 +391,7 @@ TEST(lua_bindings_behavior, behavior_execute_rollback_discards_queued_plan)
     assert_lua_ok(
         runtime,
         "local behavior = require('nmo.behavior')\n"
-        "local report = behavior.execute('" NMO_TEST_DATA_FILE("Nop.cmo") "', nil, { dry_run = true }, function(ctx, session, runtime, tx)\n"
+        "local report = behavior.execute('" NMO_TEST_DATA_FILE("Nop.cmo") "', nil, { dry_run = true }, function(ctx, doc, runtime, tx)\n"
         "  local behavior = require('nmo.behavior')\n"
         "  assert(behavior.add_io(tx, 6, 'input', 'Lua Execute Rollback In'))\n"
         "  behavior.rollback(tx)\n"

@@ -31,7 +31,6 @@ TEST(lua_public_workflow, canonical_lua_workflow_uses_context_and_document)
         "local object = require('nmo.object')\n"
         "local behavior = require('nmo.behavior')\n"
         "local format = require('nmo.format')\n"
-        "local session = require('nmo.session')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
         "local ws = doc\n"
@@ -41,8 +40,7 @@ TEST(lua_public_workflow, canonical_lua_workflow_uses_context_and_document)
         "assert(behavior.view(ws, script.script_id) ~= nil)\n"
         "assert(format.interface_view(doc, script.script_id) ~= nil)\n"
         "assert(behavior.graph.build(ws, script.script_id) ~= nil)\n"
-        "assert(session.load_file == nil)\n"
-        "assert(session.query_first == nil)\n"
+        "assert(pcall(require, 'nmo.session') == false)\n"
         "assert(behavior.raw_graph == nil)\n");
 
     nmo_lua_runtime_destroy(runtime);

@@ -170,7 +170,7 @@ add_unit_test(test_sound_edit)
 add_unit_test(test_lua_runtime)
 add_unit_test(test_lua_bindings)
 add_unit_test(test_lua_bindings_document)
-add_unit_test(test_lua_bindings_session_runtime)
+add_unit_test(test_lua_bindings_runtime)
 add_unit_test(test_lua_bindings_object)
 add_unit_test(test_lua_bindings_type)
 add_unit_test(test_lua_bindings_behavior)
@@ -585,7 +585,7 @@ foreach(_nmo_test IN ITEMS
 endforeach()
 foreach(_nmo_test IN ITEMS
         test_lua_runtime test_lua_bindings test_lua_bindings_document
-        test_lua_bindings_session_runtime test_lua_bindings_object
+        test_lua_bindings_runtime test_lua_bindings_object
         test_lua_bindings_type test_lua_bindings_behavior
         test_lua_bindings_plan test_lua_bindings_format test_lua_bindings_script)
     target_link_libraries(${_nmo_test} PRIVATE nmo_lua)

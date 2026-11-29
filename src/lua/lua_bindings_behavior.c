@@ -62,14 +62,6 @@ static nmo_status_t nmo_lua_behavior_query_script_from_id(
         : NMO_ERR_INVALID_ARGUMENT;
 }
 
-static nmo_session_t *nmo_lua_behavior_execution_session(
-    nmo_behavior_execution_t *execution)
-{
-    nmo_document_t *document =
-        nmo_behavior_execution_document(execution);
-    return document != NULL ? nmo_document_internal_session(document) : NULL;
-}
-
 static void nmo_lua_behavior_push_guid_string(lua_State *state, nmo_guid_t guid)
 {
     char guid_buffer[32];
@@ -420,12 +412,11 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
     lua_State *state = NULL;
     int traceback_index = 0;
     nmo_context_t *context = NULL;
-    nmo_session_t *session = NULL;
     nmo_lua_runtime_t *runtime = NULL;
     nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_lua_handle_scope_t *context_scope = NULL;
-    nmo_lua_handle_scope_t *session_scope = NULL;
+    nmo_lua_handle_scope_t *document_scope = NULL;
     nmo_lua_handle_scope_t *runtime_scope = NULL;
     nmo_lua_handle_scope_t *tx_scope = NULL;
     nmo_lua_script_edit_tx_handle_data_t tx_data = {0};
@@ -444,11 +435,10 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
                          "Behavior execution has no active Lua state");
     }
     context = nmo_behavior_execution_context(executor);
-    session = nmo_lua_behavior_execution_session(executor);
     runtime = nmo_behavior_execution_lua_runtime(executor);
     document = nmo_behavior_execution_document(executor);
     tx = nmo_behavior_execution_transaction(executor);
-    if (context == NULL || session == NULL || runtime == NULL ||
+    if (context == NULL || runtime == NULL ||
         document == NULL || tx == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                          "Script executor callback is missing active state");
@@ -469,10 +459,10 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
     }
 
     context_scope = nmo_lua_handle_scope_create();
-    session_scope = nmo_lua_handle_scope_create();
+    document_scope = nmo_lua_handle_scope_create();
     runtime_scope = nmo_lua_handle_scope_create();
     tx_scope = nmo_lua_handle_scope_create();
-    if (context_scope == NULL || session_scope == NULL || runtime_scope == NULL ||
+    if (context_scope == NULL || document_scope == NULL || runtime_scope == NULL ||
         tx_scope == NULL) {
         lua_settop(state, 0);
         status = NMO_ERR_NOMEM;
@@ -489,9 +479,9 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
         goto cleanup;
     }
     status = nmo_lua_push_borrowed_handle(state,
-                                          &NMO_LUA_SESSION_HANDLE_DESCRIPTOR,
-                                          session,
-                                          session_scope,
+                                          &NMO_LUA_DOCUMENT_HANDLE_DESCRIPTOR,
+                                          document,
+                                          document_scope,
                                           context_scope);
     if (status != NMO_OK) {
         lua_settop(state, 0);
@@ -501,7 +491,7 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
                                           &NMO_LUA_RUNTIME_HANDLE_DESCRIPTOR,
                                           runtime,
                                           runtime_scope,
-                                          session_scope);
+                                          document_scope);
     if (status != NMO_OK) {
         lua_settop(state, 0);
         goto cleanup;
@@ -521,7 +511,7 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
                                           &NMO_LUA_SCRIPT_EDIT_TX_HANDLE_DESCRIPTOR,
                                           &tx_data,
                                           tx_scope,
-                                          session_scope);
+                                          document_scope);
     if (status != NMO_OK) {
         lua_settop(state, 0);
         goto cleanup;
@@ -575,9 +565,9 @@ cleanup:
         nmo_lua_handle_scope_invalidate(runtime_scope);
         nmo_lua_handle_scope_release(runtime_scope);
     }
-    if (session_scope != NULL) {
-        nmo_lua_handle_scope_invalidate(session_scope);
-        nmo_lua_handle_scope_release(session_scope);
+    if (document_scope != NULL) {
+        nmo_lua_handle_scope_invalidate(document_scope);
+        nmo_lua_handle_scope_release(document_scope);
     }
     if (context_scope != NULL) {
         nmo_lua_handle_scope_invalidate(context_scope);

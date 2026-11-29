@@ -15,7 +15,6 @@ extern "C" {
 NMO_API nmo_status_t nmo_lua_register_core_bindings(nmo_lua_runtime_t *runtime);
 NMO_API nmo_status_t nmo_lua_register_context_bindings(nmo_lua_runtime_t *runtime);
 NMO_API nmo_status_t nmo_lua_register_document_bindings(nmo_lua_runtime_t *runtime);
-NMO_API nmo_status_t nmo_lua_register_session_bindings(nmo_lua_runtime_t *runtime);
 NMO_API nmo_status_t nmo_lua_register_runtime_bindings(nmo_lua_runtime_t *runtime);
 /** Lua object handles borrow a specific object in its document. Removing the
  * object permanently invalidates existing handles, even if the ID is reused.

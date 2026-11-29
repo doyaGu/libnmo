@@ -25,11 +25,6 @@ const nmo_lua_handle_descriptor_t NMO_LUA_DOCUMENT_HANDLE_DESCRIPTOR = {
     .debug_name = "document"
 };
 
-const nmo_lua_handle_descriptor_t NMO_LUA_SESSION_HANDLE_DESCRIPTOR = {
-    .metatable_name = "nmo.session",
-    .debug_name = "session"
-};
-
 const nmo_lua_handle_descriptor_t NMO_LUA_OBJECT_HANDLE_DESCRIPTOR = {
     .metatable_name = "nmo.object",
     .debug_name = "object"
@@ -49,12 +44,6 @@ static void nmo_lua_release_context_handle(void *resource, void *user_data)
 {
     (void)user_data;
     nmo_context_release((nmo_context_t *)resource);
-}
-
-static void nmo_lua_release_session_handle(void *resource, void *user_data)
-{
-    (void)user_data;
-    nmo_session_destroy((nmo_session_t *)resource);
 }
 
 static void nmo_lua_release_document_handle(void *resource, void *user_data)
@@ -124,20 +113,6 @@ nmo_status_t nmo_lua_push_document_handle(lua_State *state, nmo_document_t *docu
                                      &NMO_LUA_DOCUMENT_HANDLE_DESCRIPTOR,
                                      document,
                                      nmo_lua_release_document_handle,
-                                     NULL,
-                                     NULL);
-}
-
-nmo_status_t nmo_lua_push_session_handle(lua_State *state, nmo_session_t *session)
-{
-    if (session == NULL) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "Session handle resource must be non-null");
-    }
-    return nmo_lua_push_owned_handle(state,
-                                     &NMO_LUA_SESSION_HANDLE_DESCRIPTOR,
-                                     session,
-                                     nmo_lua_release_session_handle,
                                      NULL,
                                      NULL);
 }
@@ -280,34 +255,6 @@ nmo_status_t nmo_lua_check_document_handle(lua_State *state,
         return nmo_lua_handle_get_scope(state,
                                         index,
                                         &NMO_LUA_DOCUMENT_HANDLE_DESCRIPTOR,
-                                        out_scope);
-    }
-
-    NMO_RETURN_OK();
-}
-
-nmo_status_t nmo_lua_check_session_handle(lua_State *state,
-                                          int index,
-                                          nmo_session_t **out_session,
-                                          nmo_lua_handle_scope_t **out_scope)
-{
-    void *resource = NULL;
-    nmo_status_t status = nmo_lua_handle_check(state,
-                                               index,
-                                               &NMO_LUA_SESSION_HANDLE_DESCRIPTOR,
-                                               NULL,
-                                               &resource);
-    if (status != NMO_OK) {
-        return status;
-    }
-
-    if (out_session != NULL) {
-        *out_session = (nmo_session_t *)resource;
-    }
-    if (out_scope != NULL) {
-        return nmo_lua_handle_get_scope(state,
-                                        index,
-                                        &NMO_LUA_SESSION_HANDLE_DESCRIPTOR,
                                         out_scope);
     }
 
@@ -755,211 +702,4 @@ void nmo_lua_push_object_query_name_modes(lua_State *state)
     nmo_lua_push_integer_table(state, entries, sizeof(entries) / sizeof(entries[0]));
 }
 
-static int nmo_lua_session_create(lua_State *state)
-{
-    nmo_context_t *context = NULL;
-    nmo_status_t status =
-        nmo_lua_check_context_handle(state, 1, &context, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid context handle");
-    }
-
-    nmo_session_t *session = nmo_session_create(context);
-    if (session == NULL) {
-        return nmo_lua_raise_last_error(state,
-                                        NMO_ERR_NOMEM,
-                                        "Failed to create session");
-    }
-
-    status = nmo_lua_push_session_handle(state, session);
-    if (status != NMO_OK) {
-        nmo_session_destroy(session);
-        return nmo_lua_raise_last_error(state, status, "Failed to push session handle");
-    }
-
-    return 1;
-}
-
-static void nmo_lua_session_push_index_stats(lua_State *state,
-                                             const nmo_index_stats_t *stats)
-{
-    lua_createtable(state, 0, 5);
-    nmo_lua_set_integer_field(
-        state, "total_objects", (lua_Integer)stats->total_objects);
-    nmo_lua_set_integer_field(
-        state, "class_index_entries", (lua_Integer)stats->class_index_entries);
-    nmo_lua_set_integer_field(
-        state, "name_index_entries", (lua_Integer)stats->name_index_entries);
-    nmo_lua_set_integer_field(
-        state, "guid_index_entries", (lua_Integer)stats->guid_index_entries);
-    nmo_lua_set_integer_field(state, "memory_usage", (lua_Integer)stats->memory_usage);
-}
-
-static int nmo_lua_session_rebuild_indexes(lua_State *state)
-{
-    nmo_session_t *session = NULL;
-    uint32_t flags = 0u;
-    nmo_status_t status =
-        nmo_lua_check_session_handle(state, 1, &session, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid session handle");
-    }
-
-    status = nmo_lua_check_optional_flags_arg(state, 2, 0u, &flags);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid index rebuild flags");
-    }
-
-    status = nmo_session_rebuild_indexes(session, flags);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to rebuild session indexes");
-    }
-
-    return 0;
-}
-
-static int nmo_lua_session_object_index_stats(lua_State *state)
-{
-    nmo_session_t *session = NULL;
-    nmo_index_stats_t stats = {0};
-    nmo_status_t status =
-        nmo_lua_check_session_handle(state, 1, &session, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid session handle");
-    }
-
-    status = nmo_session_get_object_index_stats(session, &stats);
-    if (status == NMO_ERR_NOT_FOUND) {
-        lua_pushnil(state);
-        return 1;
-    }
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to get session index stats");
-    }
-
-    nmo_lua_session_push_index_stats(state, &stats);
-    return 1;
-}
-
-static int nmo_lua_session_invalidate_object_query(lua_State *state)
-{
-    nmo_session_t *session = NULL;
-    uint32_t flags = 0u;
-    nmo_status_t status =
-        nmo_lua_check_session_handle(state, 1, &session, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid session handle");
-    }
-
-    status = nmo_lua_check_optional_flags_arg(state, 2, NMO_OBJECT_QUERY_INDEX_ALL, &flags);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid query index flags");
-    }
-
-    nmo_session_invalidate_object_query(session, flags);
-    return 0;
-}
-
-static void nmo_lua_session_push_behavior_interface_diagnostics(
-    lua_State *state,
-    const nmo_behavior_interface_diagnostics_t *diag)
-{
-    lua_createtable(state, 0, 12);
-    nmo_lua_set_boolean_field(state, "attempted", diag->attempted);
-    nmo_lua_set_boolean_field(state, "available", diag->available);
-    nmo_lua_set_integer_field(state, "status", (lua_Integer)diag->status);
-    nmo_lua_set_integer_field(
-        state, "attempted_count", (lua_Integer)diag->attempted_count);
-    nmo_lua_set_integer_field(state, "parsed_count", (lua_Integer)diag->parsed_count);
-    nmo_lua_set_integer_field(state, "failed_count", (lua_Integer)diag->failed_count);
-    nmo_lua_set_integer_field(
-        state, "skipped_no_arena_count", (lua_Integer)diag->skipped_no_arena_count);
-    nmo_lua_set_integer_field(
-        state, "allocation_failure_count",
-        (lua_Integer)diag->allocation_failure_count);
-    nmo_lua_set_integer_field(
-        state, "first_error_object_id", (lua_Integer)diag->first_error_object_id);
-    nmo_lua_set_integer_field(
-        state, "first_error_file_id", (lua_Integer)diag->first_error_file_id);
-    nmo_lua_set_integer_field(
-        state,
-        "first_error_chunk_version",
-        (lua_Integer)diag->first_error_chunk_version);
-    nmo_lua_set_integer_field(
-        state,
-        "first_error_data_version",
-        (lua_Integer)diag->first_error_data_version);
-    nmo_lua_set_integer_field(
-        state,
-        "first_error_reader_offset",
-        (lua_Integer)diag->first_error_reader_offset);
-    nmo_lua_set_integer_field(
-        state, "first_error_chunk_dwords", (lua_Integer)diag->first_error_chunk_dwords);
-}
-
-static int nmo_lua_session_behavior_interface_diagnostics(lua_State *state)
-{
-    nmo_session_t *session = NULL;
-    nmo_behavior_interface_diagnostics_t diag = {0};
-    nmo_status_t status =
-        nmo_lua_check_session_handle(state, 1, &session, NULL);
-    if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid session handle");
-    }
-
-    nmo_session_get_behavior_interface_diagnostics(session, &diag);
-    nmo_lua_session_push_behavior_interface_diagnostics(state, &diag);
-    return 1;
-}
-
-static int nmo_lua_open_session_module(lua_State *state)
-{
-    static const nmo_lua_function_entry_t functions[] = {
-        { "create", nmo_lua_session_create },
-        { "rebuild_indexes", nmo_lua_session_rebuild_indexes },
-        { "object_index_stats", nmo_lua_session_object_index_stats },
-        { "invalidate_object_query", nmo_lua_session_invalidate_object_query },
-        { "behavior_interface_diagnostics",
-          nmo_lua_session_behavior_interface_diagnostics },
-    };
-    static const nmo_lua_integer_entry_t index_build_flags[] = {
-        { "class", (lua_Integer)NMO_INDEX_BUILD_CLASS },
-        { "name", (lua_Integer)NMO_INDEX_BUILD_NAME },
-        { "guid", (lua_Integer)NMO_INDEX_BUILD_GUID },
-        { "all", (lua_Integer)NMO_INDEX_BUILD_ALL },
-    };
-    static const nmo_lua_integer_entry_t query_index_flags[] = {
-        { "membership", (lua_Integer)NMO_OBJECT_QUERY_INDEX_MEMBERSHIP },
-        { "names", (lua_Integer)NMO_OBJECT_QUERY_INDEX_NAMES },
-        { "text", (lua_Integer)NMO_OBJECT_QUERY_INDEX_TEXT },
-        { "type_guid", (lua_Integer)NMO_OBJECT_QUERY_INDEX_TYPE_GUID },
-        { "all", (lua_Integer)NMO_OBJECT_QUERY_INDEX_ALL },
-    };
-    const size_t function_count = sizeof(functions) / sizeof(functions[0]);
-
-    lua_createtable(state, 0, (int)(function_count + 2u));
-    nmo_lua_set_functions(state, functions, function_count);
-
-    nmo_lua_push_integer_table(
-        state, index_build_flags,
-        sizeof(index_build_flags) / sizeof(index_build_flags[0]));
-    lua_setfield(state, -2, "index_build_flags");
-
-    nmo_lua_push_integer_table(
-        state, query_index_flags,
-        sizeof(query_index_flags) / sizeof(query_index_flags[0]));
-    lua_setfield(state, -2, "query_index_flags");
-
-    return 1;
-}
-
-nmo_status_t nmo_lua_register_session_bindings(nmo_lua_runtime_t *runtime)
-{
-    const nmo_lua_module_t module = {
-        .name = "nmo.session",
-        .open_fn = nmo_lua_open_session_module
-    };
-
-    return nmo_lua_runtime_register_module(runtime, &module);
-}
 
