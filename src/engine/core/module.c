@@ -13,6 +13,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_store.h"
 #include "engine/nmo_engine_object.h"
 
 #include "core/nmo_arena.h"
@@ -28,7 +29,6 @@
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
-#include "../../behavior/behavior_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,7 +36,7 @@
 
 static nmo_session_t *module_create_session(const nmo_engine_t *engine, nmo_context_t *ctx)
 {
-    return engine->region_storage ? nmo_session_create_borrowing_context(ctx, engine->region_storage)
+    return engine->region_storage ? eng_store_session_borrowing_context(ctx, engine->region_storage)
                                   : nmo_session_create(ctx);
 }
 
@@ -73,7 +73,7 @@ static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *modu
     uint32_t count = 0;
     nmo_status_t status = NMO_OK;
     /* A file without a message manager declares no message types */
-    if (nmo_workspace_internal_message_names(module->workspace, arena, &names, &count) == NMO_OK &&
+    if (eng_store_message_names(module->workspace, arena, &names, &count) == NMO_OK &&
         count > 0) {
         module->message_types = eng_storage_calloc(engine->region_storage, count, sizeof(int32_t));
         if (module->message_types == NULL) {
@@ -98,7 +98,7 @@ static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *modu
 static nmo_status_t module_map_attributes(nmo_engine_t *engine, eng_module_t *module, bool first)
 {
     nmo_attributemanager_state_t types;
-    if (nmo_workspace_internal_attribute_types(module->workspace, &types) != NMO_OK ||
+    if (eng_store_attribute_types(module->workspace, &types) != NMO_OK ||
         types.attribute_count == 0) {
         return NMO_OK;
     }
@@ -152,7 +152,7 @@ nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine)
 static nmo_status_t module_load_behavior_budget(nmo_engine_t *engine, nmo_workspace_t *workspace)
 {
     if (engine->iteration_budget_override) return NMO_OK;
-    const nmo_file_state_t *file = nmo_document_internal_file_state(nmo_workspace_get_document(workspace));
+    const nmo_file_state_t *file = eng_store_file_state(nmo_workspace_get_document(workspace));
     for (uint32_t i = 0; file != NULL && i < file->manager_data_count; i++) {
         const nmo_manager_data_t *manager = &file->manager_data[i];
         if (!nmo_guid_equals(manager->guid, NMO_MANAGER_GUID_BEHAVIOR)) continue;
@@ -172,7 +172,7 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
                              nmo_session_t *session, nmo_document_t *document,
                              int32_t *out_module)
 {
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = eng_store_workspace_repository(workspace);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -202,7 +202,7 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
     module->session = session;
     module->document = document;
     int32_t index = (int32_t)engine->modules.count - 1;
-    nmo_status_t status = nmo_script_model_build_with_allocator(workspace, engine->region_storage, &module->model);
+    nmo_status_t status = eng_store_script_model(workspace, engine->region_storage, &module->model);
     if (status == NMO_OK) {
         status = module_map_messages(engine, &engine->modules.data[index], first);
     }
@@ -256,7 +256,7 @@ nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t index)
     nmo_context_t *ctx = engine->context;
     nmo_session_t *session = module_create_session(engine, ctx);
     if (session == NULL) return NMO_ERR_NOMEM;
-    nmo_object_repository_t *repo = nmo_session_get_repository(session);
+    nmo_object_repository_t *repo = eng_store_session_repository(session);
     nmo_arena_t *arena = nmo_session_get_arena(session);
     nmo_status_t status = NMO_OK;
     size_t count = nmo_object_repository_get_count(module->repo);
@@ -301,9 +301,9 @@ nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t index)
     nmo_document_t *document = NULL;
     nmo_workspace_t *workspace = NULL;
     nmo_script_model_t *model = NULL;
-    if (status == NMO_OK) status = nmo_session_borrow_document(session, &document);
+    if (status == NMO_OK) status = eng_store_borrow_document(session, &document);
     if (status == NMO_OK) status = nmo_workspace_create(ctx, document, &workspace);
-    if (status == NMO_OK) status = nmo_script_model_build_with_allocator(workspace, engine->region_storage, &model);
+    if (status == NMO_OK) status = eng_store_script_model(workspace, engine->region_storage, &model);
     if (status != NMO_OK) {
         nmo_script_model_destroy(model);
         nmo_workspace_destroy(workspace);
@@ -527,7 +527,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         nmo_document_t *document = NULL;
         nmo_workspace_t *workspace = NULL;
         eng_module_t *module = NULL;
-        if (nmo_session_borrow_document(session, &document) != NMO_OK ||
+        if (eng_store_borrow_document(session, &document) != NMO_OK ||
             nmo_workspace_create(ctx, document, &workspace) != NMO_OK ||
             !ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
             nmo_workspace_destroy(workspace);
@@ -541,7 +541,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         module->limit = module->offset + ENG_CREATED_CAPACITY;
         module->first_local = 1;
         module->last_local = ENG_CREATED_CAPACITY;
-        module->repo = nmo_session_get_repository(session);
+        module->repo = eng_store_session_repository(session);
         module->session = session;
         module->created = true;
         module->document = document;
@@ -549,9 +549,8 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
     }
     eng_module_t *module = &engine->modules.data[index];
     nmo_object_id_t local = 0;
-    if (nmo_session_create_object(module->session, (nmo_class_id_t)class_id,
-                                  name != NULL ? name : "", NMO_GUID(0u, 0u), &local,
-                                  NULL) != NMO_OK ||
+    if (eng_store_create_object(module->session, (nmo_class_id_t)class_id,
+                                name != NULL ? name : "", &local) != NMO_OK ||
         local == 0 || local > ENG_CREATED_CAPACITY) {
         return 0;
     }
@@ -686,13 +685,13 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     nmo_session_t *session = ctx ? module_create_session(engine, ctx) : NULL;
     nmo_load_options_t options = nmo_load_options_default();
     options.allocator = engine->runtime_allocator;
-    if (!session || nmo_session_load_file(session, path, &options, NULL) != NMO_OK) {
+    if (!session || eng_store_load_file(session, path, &options) != NMO_OK) {
         nmo_session_destroy(session);
         return NMO_ERR_CANT_READ_FILE;
     }
     nmo_document_t *document = NULL;
     nmo_workspace_t *workspace = NULL;
-    if (nmo_session_borrow_document(session, &document) != NMO_OK ||
+    if (eng_store_borrow_document(session, &document) != NMO_OK ||
         nmo_workspace_create(ctx, document, &workspace) != NMO_OK) {
         nmo_document_destroy(document);
         nmo_session_destroy(session);

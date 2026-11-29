@@ -31,7 +31,6 @@
 #include "runtime/nmo_workspace.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
-#include "../../runtime/runtime_internal.h"
 
 #include <stdlib.h>
 #include <string.h>

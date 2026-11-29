@@ -5,6 +5,7 @@
 
 #include "../../platform/platform.h"
 #include "../engine_internal.h"
+#include "../engine_store.h"
 #include "../engine_subsystem.h"
 
 #include "core/nmo_arena.h"
@@ -13,7 +14,6 @@
 #include "behavior/nmo_script_model.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_enum_defs.h"
-#include "../../runtime/runtime_internal.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -359,7 +359,7 @@ static nmo_status_t create_engine(nmo_workspace_t *workspace, nmo_context_t *ctx
 nmo_status_t nmo_engine_create(nmo_workspace_t *workspace, const nmo_engine_options_t *options,
                                nmo_engine_t **out_engine)
 {
-    return create_engine(workspace, nmo_workspace_internal_context(workspace), options, 0, out_engine);
+    return create_engine(workspace, eng_store_workspace_context(workspace), options, 0, out_engine);
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
@@ -367,7 +367,7 @@ nmo_status_t nmo_engine_create_with_region(nmo_workspace_t *workspace,
                                            const nmo_engine_options_t *options,
                                            size_t capacity, nmo_engine_t **out_engine)
 {
-    return nmo_engine_create_worker(workspace, nmo_workspace_internal_context(workspace),
+    return nmo_engine_create_worker(workspace, eng_store_workspace_context(workspace),
                                     options, capacity, out_engine);
 }
 

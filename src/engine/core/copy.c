@@ -20,8 +20,8 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_store.h"
 #include "engine/nmo_engine_object.h"
-#include "../../behavior/behavior_internal.h"
 
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
@@ -41,7 +41,6 @@
 #include "object/nmo_ref.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
-#include "../../runtime/runtime_internal.h"
 #include "../../core/allocator_util.h"
 
 #include <ctype.h>
@@ -549,7 +548,7 @@ static nmo_object_id_t copy_of(const copy_set_t *set, const nmo_object_id_t *cop
 static nmo_status_t rebuild_model(eng_module_t *module)
 {
     nmo_script_model_t *model = NULL;
-    nmo_status_t status = nmo_script_model_build_with_allocator(module->workspace, module->engine->region_storage, &model);
+    nmo_status_t status = eng_store_script_model(module->workspace, module->engine->region_storage, &model);
     if (status != NMO_OK) {
         return status;
     }
@@ -596,7 +595,7 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
     eng_module_t *slot = NULL;
     if (module.message_type_count != origin->message_type_count ||
         module.attribute_type_count != origin->attribute_type_count ||
-        nmo_script_model_build_with_allocator(module.workspace, engine->region_storage, &module.model) != NMO_OK ||
+        eng_store_script_model(module.workspace, engine->region_storage, &module.model) != NMO_OK ||
         !ENG_RUNTIME_PUSH(engine, engine->modules, slot)) {
         nmo_script_model_destroy(module.model);
         eng_storage_free(engine->region_storage, module.message_types);
@@ -622,8 +621,8 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
     }
     if (eng_own_module(engine, source) != NMO_OK) return 0;
     nmo_object_id_t local = 0;
-    if (nmo_session_create_object(engine->modules.data[source].session, (nmo_class_id_t)class_id,
-                                  name != NULL ? name : "", NMO_GUID(0,0), &local, NULL) != NMO_OK) return 0;
+    if (eng_store_create_object(engine->modules.data[source].session, (nmo_class_id_t)class_id,
+                                name != NULL ? name : "", &local) != NMO_OK) return 0;
     int32_t range = copies_module(engine, source, local, local);
     if (range < 0 || eng_load_range(engine, range, local, local) != NMO_OK) return 0;
     nmo_object_id_t id = eng_module_id(&engine->modules.data[range], local);
@@ -990,7 +989,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source,
     size_t before = 0, after = 0;
     nmo_object_id_t *existing = repository_ids(repo, &before);
     if (existing == NULL && before != 0) goto done;
-    status = nmo_session_copy_objects(module->session, locals, count, 0u, NULL);
+    status = eng_store_copy_objects(module->session, locals, count);
     nmo_object_id_t *now = status == NMO_OK ? repository_ids(repo, &after) : NULL;
     if (status == NMO_OK && (now == NULL || after != before + count)) {
         status = now == NULL ? NMO_ERR_NOMEM : NMO_ERR_INVALID_STATE;

@@ -1,8 +1,8 @@
 /** Runtime port edits made by built-in callbacks. The authored behavior stays in the document. */
 #include "../engine_internal.h"
+#include "../engine_store.h"
 
 #include "object/nmo_class_ids.h"
-#include "../../session/session_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -57,7 +57,7 @@ static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
     const eng_module_t *module = eng_module_of(engine, id, &local);
     nmo_object_t *object = NULL;
     if (module != NULL && nmo_object_repository_take(module->repo, local, &object) == NMO_OK) {
-        nmo_runtime_destroy_object_state(module->session, object);
+        eng_store_destroy_object_state(module->session, object);
         nmo_object_destroy(object);
     } else {
         (void)eng_map_put(&engine->destroyed, id, 1);
