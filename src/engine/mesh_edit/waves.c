@@ -1,7 +1,7 @@
 /** @file mesh_waves.c Mesh construction and deformation from height maps, fields and waves. */
 
 #include "../engine_block_util.h"
-#include "../engine_mesh.h"
+#include "../engine_mesh_edit.h"
 #include "engine/nmo_engine_mesh_edit.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"

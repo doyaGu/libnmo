@@ -1,11 +1,11 @@
 /**
- * @file engine_render_material.h
+ * @file engine_material.h
  * @brief Materials in their run time state: the file's, then the changes
- *        blocks make, and the material effect ports (render/materials.c).
+ *        blocks make, and the material effect ports (material/materials.c).
  */
 
-#ifndef ENG_RENDER_MATERIAL_H
-#define ENG_RENDER_MATERIAL_H
+#ifndef ENG_MATERIAL_H
+#define ENG_MATERIAL_H
 
 #include "engine_render.h"
 
@@ -28,4 +28,4 @@ extern const eng_manager_desc_t eng_materials_desc;
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_material_kind;
 
-#endif /* ENG_RENDER_MATERIAL_H */
+#endif /* ENG_MATERIAL_H */

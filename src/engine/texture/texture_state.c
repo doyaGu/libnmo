@@ -219,22 +219,6 @@ bool nmo_engine_bitmap_load(nmo_engine_t *engine, nmo_object_id_t id, const char
            eng_texture_load(engine, bitmap, name, slot);
 }
 
-bool nmo_engine_sprite_load_image(nmo_engine_t *engine, nmo_object_id_t sprite,
-    const char *name, int32_t slot)
-{
-    if (engine == NULL || nmo_engine_object_class(engine, sprite) != NMO_CID_SPRITE ||
-        !nmo_engine_bitmap_load(engine, sprite, name, slot)) return false;
-    eng_texture_t *bitmap = eng_texture(engine, sprite);
-    if (bitmap == NULL) return false;
-    const eng_surface_t *image = eng_texture_surface(engine, bitmap, slot);
-    if (image == NULL) return false;
-    float width = (float)image->width, height = (float)image->height;
-    eng_2d_set_size(engine, sprite, width, height, false, false);
-    eng_2d_t *entity = eng_2d_entity(engine, sprite);
-    if (slot == 0 && entity != NULL) entity->source = (nmo_rect_t){0.0f, 0.0f, width, height};
-    return true;
-}
-
 static void release_texture_data(nmo_engine_t *engine, eng_texture_t *texture)
 {
     for (size_t f = 0; f < texture->files.count; f++) eng_storage_free(engine->region_storage, texture->files.data[f]);

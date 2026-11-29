@@ -1,6 +1,6 @@
 /** @file mesh_edit.c Runtime entity meshes and individual vertex and face edits. */
 
-#include "../engine_mesh.h"
+#include "../engine_mesh_edit.h"
 
 #include "engine/nmo_engine_mesh_edit.h"
 #include "object/builtin/nmo_patchmesh_schemas.h"

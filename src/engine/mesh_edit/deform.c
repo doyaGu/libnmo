@@ -1,6 +1,6 @@
 /** @file mesh_deform.c Runtime vertex deformation and texture sampling. */
 
-#include "../engine_mesh.h"
+#include "../engine_mesh_edit.h"
 #include "engine/nmo_engine_mesh_edit.h"
 #include "../../platform/platform.h"
 

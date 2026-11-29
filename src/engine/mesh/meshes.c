@@ -5,7 +5,9 @@
  *        views a host reads (a physics provider's shapes).
  */
 
-#include "render_internal.h"
+#include "../engine_internal.h"
+#include "../engine_block_util.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 
 #include "core/nmo_arena.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
@@ -1160,6 +1162,16 @@ static nmo_status_t meshes_copy_values(nmo_engine_t *engine, void *manager_state
 {
     (void)manager_state;
     return (nmo_engine_object_class(engine, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
+}
+
+eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (size_t i = 0; id != 0 && i < engine->render.meshes.count; i++) {
+        if (engine->render.meshes.data[i].id == id) {
+            return &engine->render.meshes.data[i];
+        }
+    }
+    return NULL;
 }
 
 const eng_manager_desc_t eng_meshes_desc = {

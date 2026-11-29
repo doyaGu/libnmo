@@ -4,7 +4,9 @@
  *        each 2D tree (CK2dEntity).
  */
 
-#include "render_internal.h"
+#include "../engine_internal.h"
+#include "../engine_block_util.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 
 #include "object/builtin/nmo_2dentity_schemas.h"
 #include "object/nmo_class_ids.h"

@@ -5,13 +5,12 @@
  *        lights in their run time state, the background, the fog, the
  *        screen mode. The host draws (nmo_engine_render.h).
  *
- *        The functions of materials, meshes, 2D entities, 3D sprites and
- *        textures are in engine_render_material.h, engine_render_mesh.h,
- *        engine_render_2d.h, engine_render_sprite3d.h and
- *        engine_render_texture.h. Cameras and projection are the view
- *        module's (engine_view.h), lights the lighting module's
- *        (engine_lighting.h), render passes the frame module's
- *        (engine_frame.h).
+ *        Textures, materials, meshes, 3D sprites and 2D entities are their
+ *        own modules (engine_texture.h, engine_material.h, engine_mesh.h,
+ *        engine_sprite3d.h, engine_entity2d.h); cameras and projection the
+ *        view's (engine_view.h), lights the lighting's (engine_lighting.h),
+ *        render passes the frame's (engine_frame.h). Their run time state still
+ *        sits in eng_render_t.
  */
 
 #ifndef ENG_RENDER_H
@@ -310,10 +309,7 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
 /* CKTexture::CopyContext into `face`: the next frame's buffer copies get it */
 void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
                             const float dest[4]);
-/* A texture's image changed (Texture Load, a slot change): decode it again */
-void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture);
 
-eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id);
 /* CK3dEntity::AddPreRenderCallBack of Environment Mapping, once per block and entity */
 bool eng_add_env_map(nmo_engine_t *engine, const eng_env_map_t *map);
 /* Add an entity's render callback: a render one takes the place of the entity's other, a pre
@@ -336,15 +332,6 @@ bool eng_render_entity_drawn(nmo_engine_t *engine, nmo_object_id_t id);
 
 /* The render state (render/) as the frame (frame/frame.c) reads it */
 eng_render_size_t eng_render_frame_size(const nmo_engine_t *engine);
-void eng_color_floats(uint32_t argb, float out[4]);
-uint32_t eng_color_argb(const float c[4]);
-const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id_t mesh);
-bool eng_mesh_transparent(nmo_engine_t *engine, nmo_object_id_t mesh,
-                          const nmo_mesh_state_t *state);
-void eng_sprite3d_corners(const eng_sprite3d_t *state, const eng_entity_t *entity, const float camera[16],
-                          float corners[4][3]);
-bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const float camera[16]);
-void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, float height);
 /* An entity's scene graph priority: 10000 rendered first, else its Z order */
 int32_t eng_render_priority(const eng_entity_t *entity);
 /* The entity's render callbacks of `kind` (all of them for a negative kind), in the order they
@@ -358,5 +345,8 @@ bool eng_hidden_by_parent(const nmo_engine_t *engine, const eng_entity_t *entity
 
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_render_desc;
+
+/* A draw added to the frame being made, in `*out`; false out of memory */
+bool eng_push_draw(nmo_engine_t *engine, nmo_engine_draw_t **out);
 
 #endif /* ENG_RENDER_H */

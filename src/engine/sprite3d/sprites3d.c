@@ -4,7 +4,9 @@
  *        frame turns to the eye and draws (CKSprite3D).
  */
 
-#include "render_internal.h"
+#include "../engine_internal.h"
+#include "../engine_block_util.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 #include "type/nmo_type_query.h"
 #include "format/nmo_chunk_api.h"
 #include "object/nmo_statesave_ids.h"

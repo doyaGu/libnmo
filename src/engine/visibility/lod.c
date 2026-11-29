@@ -1,6 +1,6 @@
 /** @file lod.c Runtime level-of-detail attributes, callbacks and fading. */
 
-#include "../engine_mesh.h"
+#include "../engine_mesh_edit.h"
 #include "engine/nmo_engine_lod.h"
 #include "engine/nmo_engine_mesh_edit.h"
 #include "object/nmo_class_ids.h"

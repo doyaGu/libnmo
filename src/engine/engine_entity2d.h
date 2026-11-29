@@ -1,12 +1,12 @@
 /**
- * @file engine_render_2d.h
+ * @file engine_entity2d.h
  * @brief 2D entities as blocks change them: their rects, parents and Z order,
  *        sprite texts, the stencil bits, and the 2D draws a frame makes
- *        (render/entities2d.c).
+ *        (entity2d/entities2d.c).
  */
 
-#ifndef ENG_RENDER_2D_H
-#define ENG_RENDER_2D_H
+#ifndef ENG_ENTITY2D_H
+#define ENG_ENTITY2D_H
 
 #include "engine_render.h"
 
@@ -53,7 +53,9 @@ void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const n
                            nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend);
 
 
+void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, float height);
+
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_entity_2d_kind;
 
-#endif /* ENG_RENDER_2D_H */
+#endif /* ENG_ENTITY2D_H */

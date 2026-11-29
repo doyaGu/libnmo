@@ -239,7 +239,7 @@ endforeach()
 # The engine's modules, lowest first. A module uses functions of the modules
 # before it, never of those after it (layering_calls_audit.py checks the
 # calls). The kernel is outside the order: it and the modules call each other.
-set(engine_modules render audio animation floor view lighting mesh visibility media kinematic collision physics grid input database interface particles scene_effects frame render_effects operations)
+set(engine_modules texture material mesh render sprite3d entity2d audio animation floor view lighting mesh_edit visibility media kinematic collision physics grid input database interface particles scene_effects frame render_effects operations)
 set(unlisted_engine_parts "")
 foreach(part IN LISTS engine_parts)
     list(FIND engine_modules "${part}" module_index)

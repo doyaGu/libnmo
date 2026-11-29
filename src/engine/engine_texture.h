@@ -1,11 +1,11 @@
 /**
- * @file engine_render_texture.h
+ * @file engine_texture.h
  * @brief Textures in time (bitmap slots, movie frames), as the render module
  *        keeps them. Sounds are in engine_audio.h.
  */
 
-#ifndef ENG_RENDER_TEXTURE_H
-#define ENG_RENDER_TEXTURE_H
+#ifndef ENG_TEXTURE_H
+#define ENG_TEXTURE_H
 
 #include "engine_base.h"
 
@@ -90,7 +90,10 @@ bool eng_texture_use_user_levels(nmo_engine_t *engine, eng_texture_t *texture);
 /* Whether the file `name` names is there to read. */
 bool eng_media_file_exists(nmo_engine_t *engine, const char *name);
 
+/* A texture's image changed (Texture Load, a slot change): decode it again */
+void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture);
+
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_textures_desc;
 
-#endif /* ENG_RENDER_TEXTURE_H */
+#endif /* ENG_TEXTURE_H */

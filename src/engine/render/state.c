@@ -85,16 +85,6 @@ static void free_render(nmo_engine_t *engine, void *manager_state)
     eng_storage_free(engine->region_storage, render->transparents.data);
 }
 
-eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    for (size_t i = 0; id != 0 && i < engine->render.meshes.count; i++) {
-        if (engine->render.meshes.data[i].id == id) {
-            return &engine->render.meshes.data[i];
-        }
-    }
-    return NULL;
-}
-
 nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine)
 {
     nmo_engine_draw_t *draw = NULL;
@@ -116,25 +106,6 @@ eng_render_t *eng_render_settings(nmo_engine_t *engine)
         render->wireframe_layer = false;
     }
     return render;
-}
-
-void eng_color_floats(uint32_t argb, float out[4])
-{
-    out[0] = (float)((argb >> 16) & 0xFFu) / 255.0f;
-    out[1] = (float)((argb >> 8) & 0xFFu) / 255.0f;
-    out[2] = (float)(argb & 0xFFu) / 255.0f;
-    out[3] = (float)(argb >> 24) / 255.0f;
-}
-
-uint32_t eng_color_argb(const float c[4])
-{
-    uint32_t argb = 0;
-    for (int i = 0; i < 4; i++) {
-        float v = c[i] < 0.0f ? 0.0f : c[i] > 1.0f ? 1.0f : c[i];
-        uint32_t byte = (uint32_t)(v * 255.0f + 0.5f);
-        argb |= byte << (i == 3 ? 24 : 16 - 8 * i);
-    }
-    return argb;
 }
 
 /* ============================================================================

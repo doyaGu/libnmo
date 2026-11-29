@@ -69,4 +69,8 @@ static inline char *eng_text_copy(const char *text, size_t length)
     return copy;
 }
 
+/* An ARGB word as four floats in 0..1 (r, g, b, a), and back (kernel/color.c) */
+void eng_color_floats(uint32_t argb, float out[4]);
+uint32_t eng_color_argb(const float c[4]);
+
 #endif /* ENG_BASE_H */

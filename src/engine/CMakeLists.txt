@@ -13,17 +13,21 @@
 # managers and engine_audio.h / engine_audio_midi.h.
 # operations/: the Parameter Operations the engine runs itself, which the
 # parameter code reaches through engine_operations.h.
-# render/: the render state blocks change (what is shown, the draw list,
-# materials, meshes, textures and movies, 2D entities, 3D sprites, overlays).
+# The objects' own run time data, one module per class before the render
+# state: texture/ (textures, bitmap slots, movies), material/, mesh/ (meshes as
+# blocks change them, and the meshes the engine makes).
+# render/: the render context blocks change (settings, viewport, the draw list,
+# screen quads, view tints), which 3D sprites (sprite3d/) and 2D entities and
+# sprites (entity2d/) draw into.
 # frame/: the frame a host draws, assembled from the render state, cameras,
-# lights and portals. The render state goes through engine_render*.h, the frame
-# through engine_frame.h.
+# lights and portals (engine_frame.h).
 # The other modules, one directory each: animation/ (animations, keyed
 # animations, morphs, characters), kinematic/, collision/, physics/, grid/,
 # floor/, lighting/ (lights, lightmaps, floor shadows), visibility/ (portals,
-# LOD), view/ (cameras, projection, billboards, screen mapping), mesh/, media/
-# (fonts, bitmap edits and effects, texture files), particles/, render_effects/,
-# scene_effects/ (sky, environment), input/, database/, interface/.
+# LOD), view/ (cameras, projection, billboards, screen mapping), mesh_edit/
+# (what blocks do to meshes), media/ (fonts, bitmap edits and effects, texture
+# files), particles/, render_effects/, scene_effects/ (sky, environment),
+# input/, database/, interface/.
 # A part reaches another through the engine-wide headers here (engine_*.h)
 # and the managers, never through a header in its directory.
 # engine_<module>[_x].h declares only the module's functions, the others only
@@ -37,14 +41,15 @@ set(NMO_ENGINE_SOURCES
     operations/operations.c
     operations/query.c
     operations/values.c
-    render/entities2d.c
+    entity2d/entities2d.c
+    entity2d/entity2d_api.c
     render/state.c
     frame/frame.c
-    render/materials.c
-    render/material_properties.c
-    render/meshes.c
-    render/sprites3d.c
-    render/textures.c
+    material/materials.c
+    material/material_properties.c
+    mesh/meshes.c
+    sprite3d/sprites3d.c
+    texture/textures.c
     kernel/spatial/affine.c
     kernel/array.c
     kernel/array_ports.c
@@ -111,28 +116,29 @@ set(NMO_ENGINE_SOURCES
     animation/keyed_animation.c
     kernel/lifecycle.c
     animation/morph.c
-    mesh/edit.c
-    mesh/deform.c
-    mesh/morph.c
-    mesh/join.c
-    mesh/lighting.c
+    mesh_edit/edit.c
+    mesh_edit/deform.c
+    mesh_edit/morph.c
+    mesh_edit/join.c
+    mesh_edit/lighting.c
     visibility/lod.c
-    mesh/material.c
-    mesh/mapping.c
-    mesh/shading.c
-    mesh/waves.c
+    mesh_edit/material.c
+    mesh_edit/mapping.c
+    mesh_edit/shading.c
+    mesh_edit/waves.c
     view/screen_mapping.c
     media/bitmap_edit.c
     media/bitmap_effects.c
-    render/texture_state.c
+    texture/texture_state.c
     audio/motor_sound.c
-    render/movie.c
+    texture/movie.c
     kernel/message.c
     kernel/module.c
     kernel/module_cache.c
     kernel/spatial/object_hierarchy.c
     kernel/object_visibility.c
     kernel/object_kind.c
+    kernel/color.c
     kernel/owner.c
     kernel/param.c
     kernel/param_text.c

@@ -4,7 +4,9 @@
  *        blocks draw into, and VxMath's 32-bit image resize.
  */
 
-#include "render_internal.h"
+#include "../engine_internal.h"
+#include "../engine_block_util.h"
+#include "object/builtin/nmo_mesh_schemas.h"
 
 #include "core/nmo_arena.h"
 #include "format/nmo_image.h"

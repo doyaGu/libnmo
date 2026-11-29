@@ -52,7 +52,7 @@ COMPOSITION = "composition"
 
 def read_layers(source_dir: Path) -> list[str]:
     text = (source_dir / "tests" / "layering_audit.cmake").read_text(encoding="utf-8")
-    match = re.search(r"^set\(layers ([a-z_ ]+)\)", text, re.M)
+    match = re.search(r"^set\(layers ([a-z0-9_ ]+)\)", text, re.M)
     if not match:
         raise SystemExit("layering_calls_audit: layer list not found in layering_audit.cmake")
     return match.group(1).split()
@@ -60,7 +60,7 @@ def read_layers(source_dir: Path) -> list[str]:
 
 def read_engine_modules(source_dir: Path) -> list[str]:
     text = (source_dir / "tests" / "layering_audit.cmake").read_text(encoding="utf-8")
-    match = re.search(r"^set\(engine_modules ([a-z_ ]+)\)", text, re.M)
+    match = re.search(r"^set\(engine_modules ([a-z0-9_ ]+)\)", text, re.M)
     if not match:
         raise SystemExit("layering_calls_audit: engine_modules not found in layering_audit.cmake")
     return match.group(1).split()
