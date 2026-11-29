@@ -13,6 +13,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 #include "engine/nmo_engine_object.h"
 
 #include "core/nmo_arena.h"
@@ -436,13 +437,7 @@ nmo_status_t eng_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_
         status = eng_load_entities(engine, &range);
     }
     if (status == NMO_OK) {
-        status = eng_load_sounds(engine, &range);
-    }
-    if (status == NMO_OK) {
-        status = eng_load_animations(engine, &range);
-    }
-    if (status == NMO_OK) {
-        status = eng_load_characters(engine, &range);
+        status = eng_subsystems_load(engine, &range); /* sounds, animations, characters */
     }
     if (status == NMO_OK) {
         status = eng_load_attributes(engine, &range);

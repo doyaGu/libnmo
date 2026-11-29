@@ -1,4 +1,6 @@
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
+#include "object/nmo_class_ids.h"
 #include "engine/nmo_engine_portal.h"
 #include "object/builtin/nmo_place_schemas.h"
 #include "object/nmo_object_enum_defs.h"
@@ -115,4 +117,11 @@ void eng_free_portals(nmo_engine_t *engine)
 {
     for (size_t i = 0; i < engine->portals.places.count; i++) eng_storage_free(engine->region_storage, engine->portals.places.data[i].links.data);
     eng_storage_free(engine->region_storage, engine->portals.places.data); eng_map_release(&engine->portals.map);
+}
+
+void eng_portals_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                            const eng_copy_t *set)
+{
+    eng_copy_place_portals(engine, original, copy, set->originals, set->copies, set->count,
+                           (eng_copy_class_dependencies(set, NMO_CID_PLACE) & 1u) != 0);
 }

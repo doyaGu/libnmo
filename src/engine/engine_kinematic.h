@@ -18,6 +18,10 @@ bool eng_kinematic_effectors(const nmo_engine_t *engine, nmo_object_id_t chain,
     nmo_object_id_t *start, nmo_object_id_t *end);
 void eng_copy_kinematic_chain(nmo_engine_t *engine, nmo_object_id_t source,
     nmo_object_id_t target, const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
+struct eng_copy;
+/* The copy state of a kinematic chain (subsystem copy_state) */
+void eng_kinematics_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                               const struct eng_copy *set);
 void eng_free_kinematics(nmo_engine_t *engine);
 
 /* CKKinematicChain::IKSetEffectorPos in world space. Only the connected

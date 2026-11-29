@@ -29,6 +29,10 @@ const eng_portal_list_t *eng_place_portals(nmo_engine_t *engine, nmo_object_id_t
 bool eng_place_add_portal(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to, nmo_object_id_t portal);
 void eng_copy_place_portals(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count, bool include);
+struct eng_copy;
+/* The copy state of a place's portals (subsystem copy_state) */
+void eng_portals_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                            const struct eng_copy *set);
 void eng_portals_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_free_portals(nmo_engine_t *engine);
 bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_id_t second, nmo_matrix_t *out);

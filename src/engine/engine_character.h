@@ -73,5 +73,9 @@ nmo_object_id_t eng_character_secondary_animation(nmo_engine_t *engine, nmo_obje
 nmo_object_id_t eng_character_secondary_warper(nmo_engine_t *engine, nmo_object_id_t character, size_t index);
 void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
                           const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count, bool copy_next);
+struct eng_copy;
+/* The copy state of a character (subsystem copy_state) */
+void eng_characters_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                               const struct eng_copy *set);
 
 #endif

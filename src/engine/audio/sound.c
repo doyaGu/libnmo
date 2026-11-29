@@ -3,6 +3,7 @@
  * @brief Wave sound playback, source lifetime and WAV data.
  */
 
+#include "../engine_subsystem.h"
 #include "audio_internal.h"
 
 #include "object/builtin/nmo_sound_schemas.h"
@@ -805,4 +806,10 @@ eng_wave_cache_t *eng_audio_wave_cache(const nmo_engine_t *engine)
 bool eng_audio_reserve_sound(nmo_engine_t *engine)
 {
     return ENG_RUNTIME_RESERVE(engine, engine->audio.sounds, engine->audio.sounds.count + 1u);
+}
+
+bool eng_sounds_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    return nmo_engine_object_class(engine, original) != NMO_CID_WAVESOUND ||
+           eng_copy_sound_manager(engine, original, copy);
 }

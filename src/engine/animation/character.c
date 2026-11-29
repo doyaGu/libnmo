@@ -1,5 +1,6 @@
 /* CKCharacter playback, generated primary transitions and secondary gates. */
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "format/nmo_object.h"
@@ -936,4 +937,12 @@ nmo_status_t eng_character_process(nmo_engine_t *engine, nmo_object_id_t charact
     int32_t actor = eng_entity_index(engine, character);
     if (actor >= 0) engine->entities.data[actor].moveable_flags &= ~VX_MOVEABLE_CHARACTERRENDERED;
     return NMO_OK;
+}
+
+void eng_characters_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                               const eng_copy_t *set)
+{
+    eng_copy_character(engine, original, copy, set->originals, set->copies, set->count,
+                       (eng_copy_class_dependencies(set, NMO_CID_3DENTITY) & 4u) != 0 ||
+                       (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
 }

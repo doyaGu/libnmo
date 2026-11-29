@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 #include "engine/nmo_engine_bitmap.h"
 
 #include "object/builtin/nmo_sprite_schemas.h"
@@ -320,4 +321,11 @@ bool eng_media_file_exists(nmo_engine_t *engine, const char *name)
         fclose(file);
     }
     return file != NULL;
+}
+
+bool eng_textures_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    const uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, original);
+    return !nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_TEXTURE) ||
+           eng_copy_texture(engine, original, copy);
 }

@@ -17,6 +17,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 #include "../../core/allocator_util.h"
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
@@ -465,4 +466,10 @@ void eng_layer_set_value(const eng_grid_t *grid, eng_layer_t *layer, int32_t x, 
     if (at >= 0 && at < layer->count) {
         layer->squares[at] = value;
     }
+}
+
+bool eng_grids_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    const int32_t class_id = nmo_engine_object_class(engine, original);
+    return (class_id != NMO_CID_GRID && class_id != NMO_CID_LAYER) || eng_grid_copy_values(engine, original, copy);
 }

@@ -20,6 +20,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 #include "engine/nmo_engine_object.h"
 
 #include "format/nmo_chunk_api.h"
@@ -153,6 +154,11 @@ static uint32_t class_dependencies(const eng_dependencies_t *deps, uint32_t clas
         return 0xFFFFu;
     }
     return class_id < ENG_DEPENDENCY_CLASSES ? deps->classes[class_id] : 0u;
+}
+
+uint32_t eng_copy_class_dependencies(const eng_copy_t *copy, uint32_t class_id)
+{
+    return class_dependencies(copy->deps, class_id);
 }
 
 /* ============================================================================
@@ -1060,37 +1066,25 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     }
 
     /* Each copy takes its original's state (Copy, then RemapDependencies) */
+    const eng_copy_t subsystem_copy = {set->ids.data, copies, n, deps};
     for (size_t i = 0; i < n; i++) {
         nmo_object_id_t original = set->ids.data[i], copy = copies[i];
         copy_behavior_state(engine, set, copies, original, copy);
         copy_param_value(engine, set, copies, original, copy);
-        uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, original);
-        if ((class_id == NMO_CID_GRID || class_id == NMO_CID_LAYER) &&
-            !eng_grid_copy_values(engine, original, copy)) {
-            status = NMO_ERR_NOMEM;
-            goto done;
-        }
-        if ((class_id == NMO_CID_MESH && !eng_copy_mesh_values(engine, original, copy)) ||
-            (class_id == NMO_CID_WAVESOUND && !eng_copy_sound_manager(engine, original, copy)) ||
-            (derives(engine, class_id, NMO_CID_TEXTURE) && !eng_copy_texture(engine, original, copy))) {
+        /* grid, mesh, wave sound or texture values */
+        if (!eng_subsystems_copy_values(engine, original, copy)) {
             status = NMO_ERR_NOMEM;
             goto done;
         }
         eng_copy_attributes(engine, original, copy, set->ids.data, copies, n);
-        eng_copy_camera_state(engine, original, copy);
         eng_copy_sprite3d(engine, original, copy, set->ids.data, copies, n);
         eng_copy_curve_properties(engine, original, copy);
         eng_copy_curve_points(engine, original, copy, set->ids.data, copies, n);
         eng_copy_curvepoint_properties(engine, original, copy);
-        eng_copy_place_portals(engine,original,copy,set->ids.data,copies,n,(class_dependencies(deps,NMO_CID_PLACE) & 1u) != 0);
         if (arrays != NULL && arrays[i].id != 0) eng_install_array_copy(engine, copy, &arrays[i]);
         eng_copy_group(engine, original, copy, set->ids.data, copies, n);
-        eng_copy_animation(engine, original, copy, set->ids.data, copies, n);
-        eng_copy_animation_keys(engine,original,copy,(class_dependencies(deps,NMO_CID_CHARACTER) & 1u) != 0);
-        eng_copy_kinematic_chain(engine, original, copy, set->ids.data, copies, n);
-        eng_copy_character(engine, original, copy, set->ids.data, copies, n,
-            (class_dependencies(deps, NMO_CID_3DENTITY) & 4u) != 0 ||
-            (class_dependencies(deps, NMO_CID_CHARACTER) & 1u) != 0);
+        /* camera, portal, animation, kinematic and character state */
+        eng_subsystems_copy_state(engine, original, copy, &subsystem_copy);
     }
     if ((class_dependencies(deps, NMO_CID_BEOBJECT) & 4u) != 0) {
         for (size_t i = 0; i < n; i++) {

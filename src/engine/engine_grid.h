@@ -41,6 +41,8 @@ eng_grid_snapshot_t *eng_grid_capture(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_grid_release_snapshot(eng_grid_snapshot_t *snapshot);
 void eng_grid_restore(nmo_engine_t *engine, nmo_object_id_t id, const eng_grid_snapshot_t *snapshot);
 bool eng_grid_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
+/* The copy values of a grid or layer (subsystem copy_values) */
+bool eng_grids_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 
 #define ENG_DEFAULT_LAYER_NAME "- default -"
 

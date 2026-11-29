@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 #include "engine/nmo_engine_camera.h"
 
 #include "object/builtin/nmo_camera_schemas.h"
@@ -287,4 +288,11 @@ void nmo_engine_camera_set_clipping(nmo_engine_t *engine, nmo_object_id_t camera
     float near_plane, float far_plane)
 {
     if (engine != NULL) eng_set_camera_planes(engine, camera, near_plane, far_plane);
+}
+
+void eng_cameras_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                            const eng_copy_t *set)
+{
+    (void)set;
+    eng_copy_camera_state(engine, original, copy);
 }

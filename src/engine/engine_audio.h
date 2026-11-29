@@ -137,6 +137,8 @@ nmo_status_t eng_load_sounds(nmo_engine_t *engine, const struct eng_range *range
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKWaveSound::Copy keeps the original's manager across a manager switch. */
 bool eng_copy_sound_manager(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
+/* The copy values of a wave sound (subsystem copy_values) */
+bool eng_sounds_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* The sound's own manager supplies its listener, even when another manager is active. */
 nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t *sound);
 /* The samples a second the WAV file `name` names records (CKWaveFormat::nSamplesPerSec); 0 when none */

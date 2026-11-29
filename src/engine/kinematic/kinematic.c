@@ -1,5 +1,6 @@
 /* CKKinematicChain's constrained Jacobian solver and native SVD cutoff. */
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 #include "engine/nmo_engine_kinematic.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_kinematicchain_schemas.h"
@@ -582,4 +583,10 @@ bool nmo_engine_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t sta
     nmo_object_id_t end, const nmo_vector_t *position)
 {
     return engine != NULL && position != NULL && eng_kinematic_set_position(engine, start, end, position);
+}
+
+void eng_kinematics_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                               const eng_copy_t *set)
+{
+    eng_copy_kinematic_chain(engine, original, copy, set->originals, set->copies, set->count);
 }

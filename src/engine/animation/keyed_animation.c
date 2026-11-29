@@ -1,5 +1,6 @@
 /* Keyed animation membership, root selection and runtime centering offsets. */
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_character_schemas.h"
@@ -383,4 +384,12 @@ bool eng_keyed_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animatio
         eng_object_animation_apply_step(engine, channels[i].id, step, animation);
     }
     return eng_animation_set_current_step(engine, animation, step);
+}
+
+void eng_animations_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                               const eng_copy_t *set)
+{
+    eng_copy_animation(engine, original, copy, set->originals, set->copies, set->count);
+    eng_copy_animation_keys(engine, original, copy,
+                            (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
 }

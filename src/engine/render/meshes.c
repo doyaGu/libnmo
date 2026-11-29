@@ -5,6 +5,7 @@
  *        views a host reads (a physics provider's shapes).
  */
 
+#include "../engine_subsystem.h"
 #include "render_internal.h"
 
 #include "core/nmo_arena.h"
@@ -1177,4 +1178,9 @@ bool nmo_engine_mesh_face(const nmo_engine_t *engine, nmo_object_id_t mesh, int3
         out_vertices[k] = state->face_vertex_indices[3u * (uint32_t)index + (uint32_t)k];
     }
     return true;
+}
+
+bool eng_meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    return nmo_engine_object_class(engine, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy);
 }
