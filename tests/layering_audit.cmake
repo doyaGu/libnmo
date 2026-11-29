@@ -231,6 +231,23 @@ foreach(entry IN LISTS engine_entries)
         list(APPEND engine_parts "${entry}")
     endif()
 endforeach()
+
+# The engine's modules, lowest first. A module uses functions of the modules
+# before it, never of those after it (layering_calls_audit.py checks the
+# calls). The kernel is outside the order: it and the modules call each other.
+set(engine_modules render audio animation floor view lighting mesh visibility media kinematic collision physics grid input database interface particles scene_effects frame render_effects operations)
+set(unlisted_engine_parts "")
+foreach(part IN LISTS engine_parts)
+    list(FIND engine_modules "${part}" module_index)
+    if(module_index EQUAL -1 AND NOT part STREQUAL "kernel")
+        string(APPEND unlisted_engine_parts "  src/engine/${part}\n")
+    endif()
+endforeach()
+if(unlisted_engine_parts)
+    message(FATAL_ERROR
+        "Engine module(s) missing from engine_modules in tests/layering_audit.cmake:\n${unlisted_engine_parts}"
+        "Add each to the order, after the modules it calls.\n")
+endif()
 set(engine_part_violations "")
 foreach(source IN LISTS engine_sources)
     if(NOT source MATCHES "^src/engine/([^/]+)/")

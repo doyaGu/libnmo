@@ -8,7 +8,8 @@ external linkage defined in src/<layer>/ belongs to that layer, and no file of
 a lower layer may name it (a call, or taking its address).
 
 The layer order is read from layering_audit.cmake, so both audits use the same
-stack.
+stack. So is the order of the engine's modules (src/engine/<module>/): a module
+may not use a function of a module after it. The kernel is outside that order.
 
 Usage: layering_calls_audit.py [SOURCE_DIR]
 """
@@ -42,6 +43,19 @@ def read_layers(source_dir: Path) -> list[str]:
     if not match:
         raise SystemExit("layering_calls_audit: layer list not found in layering_audit.cmake")
     return match.group(1).split()
+
+
+def read_engine_modules(source_dir: Path) -> list[str]:
+    text = (source_dir / "tests" / "layering_audit.cmake").read_text(encoding="utf-8")
+    match = re.search(r"^set\(engine_modules ([a-z_ ]+)\)", text, re.M)
+    if not match:
+        raise SystemExit("layering_calls_audit: engine_modules not found in layering_audit.cmake")
+    return match.group(1).split()
+
+
+def engine_module(relative: str) -> str | None:
+    parts = relative.split("/")
+    return parts[2] if len(parts) > 3 and parts[:2] == ["src", "engine"] else None
 
 
 def strip_code(text: str) -> str:
@@ -120,6 +134,7 @@ def main() -> int:
     source_dir = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1])
     layers = read_layers(source_dir)
     rank = {layer: index for index, layer in enumerate(layers)}
+    module_rank = {module: index for index, module in enumerate(read_engine_modules(source_dir))}
 
     macros = read_macros(sorted((source_dir / "src").rglob("*.[ch]"))
                          + sorted((source_dir / "include").rglob("*.h")))
@@ -155,6 +170,14 @@ def main() -> int:
             if rank[defining_layer] > rank[layer]:
                 violations.append(
                     f"{relative} ({layer}) uses {name}, defined in {defining_file} ({defining_layer})"
+                )
+                continue
+            user_module, defining_module = engine_module(relative), engine_module(defining_file)
+            if (user_module in module_rank and defining_module in module_rank
+                    and module_rank[defining_module] > module_rank[user_module]):
+                violations.append(
+                    f"{relative} (engine module {user_module}) uses {name}, defined in "
+                    f"{defining_file} (engine module {defining_module}, later in engine_modules)"
                 )
 
     if violations:
