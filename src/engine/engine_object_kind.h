@@ -2,7 +2,7 @@
  * @file engine_object_kind.h
  * @brief Object kinds: what a class of objects does at run time beyond its
  *        document state (CKObject's virtual Save and Load in their non-file
- *        form), registered per class (kernel/object_kind.c).
+ *        form), registered per class (kernel/object/object_kind.c).
  *
  * A kind belongs to the module that keeps the class's run time state. The
  * kernel walks the kinds that apply to an object, by its class, instead of

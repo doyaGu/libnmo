@@ -17,6 +17,9 @@ only functions defined in src/engine/<module>/, every other one only functions
 of the kernel; engine_modules.h is the composition's (src/engine/modules.c).
 Each one's include guard is ENG_<NAME>_H.
 
+The kernel's layers (kernel_layers in layering_audit.cmake) call no later
+layer outside tests/kernel_layer_allowlist.txt.
+
 The kernel names no module: it reaches them through the managers that
 src/engine/modules.c, the engine's composition, adds. The uses that predate the
 rule are listed in tests/engine_kernel_allowlist.txt; a new one fails, and so
@@ -64,6 +67,28 @@ def read_engine_modules(source_dir: Path) -> list[str]:
     if not match:
         raise SystemExit("layering_calls_audit: engine_modules not found in layering_audit.cmake")
     return match.group(1).split()
+
+
+def read_kernel_layers(source_dir: Path) -> list[str]:
+    text = (source_dir / "tests" / "layering_audit.cmake").read_text(encoding="utf-8")
+    match = re.search(r"^set\(kernel_layers ([a-z0-9_ ]+)\)", text, re.M)
+    if not match:
+        raise SystemExit("layering_calls_audit: kernel_layers not found in layering_audit.cmake")
+    return match.group(1).split()
+
+
+def kernel_layer(relative: str) -> str | None:
+    parts = relative.split("/")
+    return parts[3] if len(parts) > 4 and parts[:3] == ["src", "engine", "kernel"] else None
+
+
+def read_list(source_dir: Path, name: str) -> set[str]:
+    entries = set()
+    for line in (source_dir / "tests" / name).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            entries.add(line)
+    return entries
 
 
 def engine_module(relative: str) -> str | None:
@@ -209,6 +234,7 @@ def main() -> int:
     layers = read_layers(source_dir)
     rank = {layer: index for index, layer in enumerate(layers)}
     module_rank = {module: index for index, module in enumerate(read_engine_modules(source_dir))}
+    layer_rank = {layer: index for index, layer in enumerate(read_kernel_layers(source_dir))}
 
     macros = read_macros(sorted((source_dir / "src").rglob("*.[ch]"))
                          + sorted((source_dir / "include").rglob("*.h")))
@@ -236,6 +262,7 @@ def main() -> int:
 
     violations = []
     kernel_uses: set[str] = set()
+    layer_uses: set[str] = set()
     for relative, (layer, text) in files.items():
         for name in sorted(set(IDENTIFIER_RE.findall(text)) - local[relative]):
             defining_file = owner.get(name)
@@ -250,6 +277,10 @@ def main() -> int:
             user_module, defining_module = engine_module(relative), engine_module(defining_file)
             if user_module == "kernel" and defining_module in module_rank:
                 kernel_uses.add(f"{relative} {name}")
+            user_layer, defining_layer_k = kernel_layer(relative), kernel_layer(defining_file)
+            if (user_layer in layer_rank and defining_layer_k in layer_rank
+                    and layer_rank[defining_layer_k] > layer_rank[user_layer]):
+                layer_uses.add(f"{relative} {name}")
             if (user_module in module_rank and defining_module in module_rank
                     and module_rank[defining_module] > module_rank[user_module]):
                 violations.append(
@@ -264,6 +295,13 @@ def main() -> int:
                           f"hook instead, or let src/engine/modules.c pass it in")
     for entry in sorted(allowed - kernel_uses):
         violations.append(f"tests/engine_kernel_allowlist.txt: \"{entry}\" is no longer used; remove it")
+    allowed_layers = read_list(source_dir, "kernel_layer_allowlist.txt")
+    for entry in sorted(layer_uses - allowed_layers):
+        file_name, name = entry.split()
+        violations.append(f"{file_name} (kernel layer {kernel_layer(file_name)}) uses {name}, defined in "
+                          f"{owner[name]} (kernel layer {kernel_layer(owner[name])}, later in kernel_layers)")
+    for entry in sorted(allowed_layers - layer_uses):
+        violations.append(f"tests/kernel_layer_allowlist.txt: \"{entry}\" is no longer used; remove it")
     header_violations = audit_engine_headers(source_dir, list(module_rank), owner)
     if header_violations:
         print("Layering audit failed: an engine-wide header declares another part's functions")

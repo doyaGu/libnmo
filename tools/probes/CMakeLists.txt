@@ -280,7 +280,7 @@ if(LIBNMO_AUDIT_BUILD_DIR)
     set(audit_archive "${CMAKE_STATIC_LIBRARY_PREFIX}")
     set(audit_suffix "${CMAKE_STATIC_LIBRARY_SUFFIX}")
     add_executable(behavior_kernel_libnmo_probe behavior_kernel_libnmo_probe.c
-        "${audit_repo}/src/engine/kernel/param.c")
+        "${audit_repo}/src/engine/kernel/object/param.c")
     target_compile_definitions(behavior_kernel_libnmo_probe PRIVATE NMO_KERNEL_PROBE_COPIES)
     target_compile_features(behavior_kernel_libnmo_probe PRIVATE c_std_17)
     target_include_directories(behavior_kernel_libnmo_probe PRIVATE "${audit_repo}/include" "${audit_repo}/src")

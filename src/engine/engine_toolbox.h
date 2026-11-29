@@ -1,4 +1,4 @@
-/** @file engine_toolbox.h Runtime state shared by the native toolbox services (kernel/toolbox_state.c). */
+/** @file engine_toolbox.h Runtime state shared by the native toolbox services (kernel/graph/toolbox_state.c). */
 
 #ifndef ENG_TOOLBOX_H
 #define ENG_TOOLBOX_H

@@ -82,9 +82,5 @@ void eng_dispatch_messages(nmo_engine_t *engine);
 void eng_reset_messages(nmo_engine_t *engine);
 /* The engine message type named `name`, made when there is none (AddMessageType). */
 int32_t eng_message_type_add(nmo_engine_t *engine, const char *name);
-/* The class of object `id` in the document; 0 when there is none. */
-nmo_class_id_t eng_object_class(nmo_engine_t *engine, nmo_object_id_t id);
-/* CKIsChildClassOf for class ids. */
-bool eng_is_child_class(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base);
 
 #endif /* ENG_MESSAGE_H */

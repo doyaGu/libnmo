@@ -155,7 +155,7 @@ foreach(source IN LISTS block_sources)
 endforeach()
 
 # The engine's Parameter Operations (src/engine/operations/) meet the rest
-# of the engine at one seam: the parameter code (src/engine/kernel/param.c) finds
+# of the engine at one seam: the parameter code (src/engine/kernel/object/param.c) finds
 # and runs them through src/engine/engine_operations.h, whose table the
 # engine's composition (src/engine/modules.c) hands it. Nothing else in src/
 # includes that header, and only the operations files include their own.
@@ -168,8 +168,8 @@ foreach(source IN LISTS engine_sources)
     endif()
     file(STRINGS "${SOURCE_DIR}/${source}" operation_includes
         REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*(engine_operations|operations_internal)[.]h\"")
-    if(source STREQUAL "src/engine/kernel/param.c")
-        list(FILTER operation_includes EXCLUDE REGEX "\"[.][.]/engine_operations[.]h\"")
+    if(source STREQUAL "src/engine/kernel/object/param.c")
+        list(FILTER operation_includes EXCLUDE REGEX "\"([.][.]/)+engine_operations[.]h\"")
     elseif(source STREQUAL "src/engine/modules.c")
         list(FILTER operation_includes EXCLUDE REGEX "\"engine_operations[.]h\"")
     endif()
@@ -181,7 +181,7 @@ if(operation_boundary_violations)
     message(FATAL_ERROR
         "Engine/Parameter Operations boundary regression:\n${operation_boundary_violations}"
         "Run operations through eng_operation_run() or eng_operation_execute(); only the parameter code "
-        "(src/engine/kernel/param.c) uses engine_operations.h.\n")
+        "(src/engine/kernel/object/param.c) uses engine_operations.h.\n")
 endif()
 
 # libnmo is the database the engine runs on. The engine uses its public
@@ -260,6 +260,14 @@ endforeach()
 # The engine's modules, lowest first. A module uses functions of the modules
 # before it, never of those after it (layering_calls_audit.py checks the
 # calls). The kernel is outside the order: it and the modules call each other.
+# The kernel's own layers, lowest first (src/engine/kernel/<layer>/): base
+# (containers, trace, colors), object (modules, objects and their classes,
+# kinds, visibility, attributes, arrays, parameters, managers, host), spatial
+# (the scene graph), graph (the behavior graph machine: blocks, messages,
+# scheduling, time) and world (the engine, its frames, scenes, copies and
+# checkpoints). layering_calls_audit.py keeps a layer from calling a later one
+# outside tests/kernel_layer_allowlist.txt.
+set(kernel_layers base object spatial graph world)
 set(engine_modules texture material mesh render sprite3d entity2d audio animation floor view lighting mesh_edit visibility media kinematic collision physics grid input database interface particles scene_effects frame render_effects operations)
 set(unlisted_engine_parts "")
 foreach(part IN LISTS engine_parts)

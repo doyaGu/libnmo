@@ -1,0 +1,193 @@
+/** @file files.c Host filesystem operations and path handling. */
+#include "../../engine_internal.h"
+#include "../../engine_block_util.h"
+#include "engine/nmo_engine_files.h"
+#include "../../../platform/platform.h"
+#include "object/nmo_object_enum_defs.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef bool (*file_operation_fn)(void *user_data, const char *name);
+
+static file_operation_fn file_operation(const nmo_engine_file_system_t *fs, nmo_engine_file_operation_t operation)
+{
+    switch (operation) {
+    case NMO_ENGINE_FILE_REMOVE: return fs->remove_file;
+    case NMO_ENGINE_DIRECTORY_CREATE: return fs->create_directory;
+    case NMO_ENGINE_DIRECTORY_REMOVE: return fs->remove_directory;
+    case NMO_ENGINE_DIRECTORY_CHANGE: return fs->set_current_directory;
+    default: return NULL;
+    }
+}
+
+static const char *file_name_input(nmo_engine_block_t *block, int pos)
+{
+    const char *name = input_string(block, pos);
+    return name != NULL ? name : "";
+}
+
+bool nmo_engine_block_copy_file(nmo_engine_block_t *block, int source, int destination, bool overwrite)
+{
+    if (block == NULL) return false;
+    const nmo_engine_file_system_t fs = block->engine->host.files;
+    return fs.copy != NULL &&
+           fs.copy(fs.user_data, file_name_input(block, source), file_name_input(block, destination), overwrite);
+}
+
+bool nmo_engine_block_apply_file_operation(nmo_engine_block_t *block,
+                                           nmo_engine_file_operation_t operation, int input)
+{
+    if (block == NULL) return false;
+    const nmo_engine_file_system_t fs = block->engine->host.files;
+    file_operation_fn fn = file_operation(&fs, operation);
+    return fn != NULL && fn(fs.user_data, file_name_input(block, input));
+}
+
+bool nmo_engine_file_exists(nmo_engine_t *engine, const char *name)
+{
+    if (engine == NULL) return false;
+    bool exists;
+    if (engine->host.files.exists != NULL) {
+        exists = engine->host.files.exists(engine->host.files.user_data, name);
+    } else {
+        const char *path = eng_resolve_file(engine, name);
+        FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
+        exists = file != NULL;
+        if (file != NULL) {
+            fclose(file);
+        }
+    }
+    return exists;
+}
+
+/* CKDataArray::SetElementStringValue: a string, or an int or float read from it; false for
+   other columns, or a key column that has the value in another row */
+static bool set_element_string(nmo_engine_t *engine, nmo_object_id_t array, int32_t row, int32_t column,
+                               const char *text)
+{
+    if (column < 0 || column >= nmo_engine_array_column_count(engine, array) ||
+        row >= nmo_engine_array_row_count(engine, array)) {
+        return false;
+    }
+    nmo_engine_cell_t cell = {.type = nmo_engine_array_column_type(engine, array, column)};
+    if (cell.type == CKARRAYTYPE_INT) {
+        int32_t value = atoi(text);
+        memcpy(&cell.value, &value, sizeof(value));
+    } else if (cell.type == CKARRAYTYPE_FLOAT) {
+        float value = (float)atof(text);
+        memcpy(&cell.value, &value, sizeof(value));
+    } else if (cell.type == CKARRAYTYPE_STRING) {
+        cell.text = text;
+    } else {
+        return false;
+    }
+    if (column == nmo_engine_array_key_column(engine, array)) {
+        int32_t found = nmo_engine_array_find_row(engine, array, column, &cell, 0);
+        if ((found == row && nmo_engine_array_find_row(engine, array, column, &cell, row + 1) >= 0) ||
+            (found >= 0 && found != row)) {
+            return false;
+        }
+    }
+    return nmo_engine_array_set_cell(engine, array, row, column, &cell) == NMO_OK;
+}
+
+typedef struct list_dir {
+    nmo_engine_t *engine;
+    nmo_object_id_t array;
+} list_dir_t;
+
+/* A row at the end with the entry's name, taken back when the first column cannot hold it */
+static void list_dir_found(void *context, const char *name)
+{
+    list_dir_t *list = (list_dir_t *)context;
+    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || list->array == 0) {
+        return;
+    }
+    nmo_engine_array_insert_row(list->engine, list->array, -1, NULL);
+    int32_t row = nmo_engine_array_row_count(list->engine, list->array) - 1;
+    if (row >= 0 && !set_element_string(list->engine, list->array, row, 0, name)) {
+        nmo_engine_array_remove_row(list->engine, list->array, row);
+    }
+}
+
+bool nmo_engine_block_list_directory(nmo_engine_block_t *block, int search, nmo_object_id_t array)
+{
+    if (block == NULL) return false;
+    const nmo_engine_file_system_t fs = block->engine->host.files;
+    list_dir_t list = {block->engine, array};
+    return fs.list != NULL && fs.list(fs.user_data, file_name_input(block, search), list_dir_found, &list);
+}
+
+const char *nmo_engine_environment_variable(nmo_engine_t *engine, const char *name)
+{
+    const eng_registry_value_t *entry = engine != NULL && name != NULL ? eng_environment_find(engine, name) : NULL;
+    return entry != NULL ? entry->value : NULL;
+}
+
+const char *nmo_engine_current_directory(const nmo_engine_t *engine)
+{
+    return engine != NULL ? engine->host.current_directory : NULL;
+}
+
+nmo_status_t nmo_engine_replace_path(nmo_engine_t *engine, int32_t category, const char *directory,
+                                     const char *old_path, const char *new_path)
+{
+    if (engine == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if (old_path == NULL || new_path == NULL || directory == NULL ||
+        category < 0 || category >= ENG_PATH_CATEGORIES) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    size_t directory_length = strlen(directory);
+    size_t old_length = strlen(old_path);
+    for (size_t i = 0; i < engine->host.paths[category].count; i++) {
+        const char *path = engine->host.paths[category].data[i];
+        if (strlen(path) != directory_length + old_length ||
+            memcmp(path, directory, directory_length) != 0 ||
+            memcmp(path + directory_length, old_path, old_length) != 0) {
+            continue;
+        }
+        size_t new_length = strlen(new_path);
+        char *renamed = eng_storage_calloc(engine->region_storage, 1, directory_length + new_length + 1u);
+        if (renamed == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        memcpy(renamed, directory, directory_length);
+        memcpy(renamed + directory_length, new_path, new_length + 1u);
+        eng_storage_free(engine->region_storage, engine->host.paths[category].data[i]);
+        engine->host.paths[category].data[i] = renamed;
+        return NMO_OK;
+    }
+    return NMO_ERR_NOT_FOUND;
+}
+
+unsigned char *nmo_engine_read_data_file(nmo_engine_t *engine, const char *name, size_t *size)
+{
+    return engine != NULL && name != NULL && size != NULL
+        ? eng_read_path_file(engine, name, 1, size) : NULL;
+}
+
+bool nmo_engine_load_text_file(nmo_engine_t *engine, const char *name, char **out)
+{
+    if (out == NULL) return false;
+    *out = NULL;
+    const char *path = engine != NULL ? eng_resolve_file(engine, name) : NULL;
+    FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
+    if (file == NULL) return false;
+
+    long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : 0;
+    char *text = size >= 0 && fseek(file, 0, SEEK_SET) == 0 ? malloc((size_t)size + 1u) : NULL;
+    if (text != NULL) {
+        size_t read = fread(text, 1, (size_t)size, file);
+        size_t length = 0;
+        for (size_t i = 0; i < read; i++) {
+            if (!(text[i] == '\r' && i + 1 < read && text[i + 1] == '\n')) {
+                text[length++] = text[i];
+            }
+        }
+        text[length] = '\0';
+        *out = text;
+    }
+    fclose(file);
+    return true;
+}

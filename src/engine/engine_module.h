@@ -80,7 +80,7 @@ struct eng_range {
     nmo_object_id_t first, last;
 };
 
-/* kernel/module.c */
+/* kernel/object/module.c */
 /*
  * Add a document the engine holds live: its ID range, script model, and
  * message and attribute types. Once added, the engine frees the document with
@@ -157,7 +157,7 @@ nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, eng_saved_refs
    destroyed object */
 nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,
                                const nmo_ref_t *ref);
-/* CKObject's CK_OBJECT_FLAGS visibility bits (kernel/object_visibility.c) */
+/* CKObject's CK_OBJECT_FLAGS visibility bits (kernel/object/object_visibility.c) */
 #define OBJECT_VISIBLE 0x40
 #define OBJECT_HIERARCHICAL_HIDE 0x200
 /* The flags now: CKObject::Show's, else the document's */
@@ -176,7 +176,7 @@ nmo_status_t eng_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_
 int32_t eng_module_message_type(const eng_module_t *module, int32_t type);
 int32_t eng_module_attribute_type(const eng_module_t *module, int32_t type);
 
-/* kernel/build.c */
+/* kernel/object/build.c */
 /* Build the behaviors, parameters and script owners of document `module`. */
 nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range);
 typedef struct nmo_parameter_state nmo_parameter_state_t;
@@ -191,5 +191,11 @@ bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *mod
 
 bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
                                   bool saved_ids, uint8_t **out_data, uint32_t *out_size);
+
+/* kernel/object/classes.c */
+/* The class of object `id` in the document; 0 when there is none. */
+nmo_class_id_t eng_object_class(nmo_engine_t *engine, nmo_object_id_t id);
+/* CKIsChildClassOf for class ids. */
+bool eng_is_child_class(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base);
 
 #endif /* ENG_MODULE_H */

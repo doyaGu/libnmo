@@ -1,0 +1,63 @@
+/* The engine's owner thread and its trace of events (nmo_engine_set_trace()) */
+#include "../../../platform/platform.h"
+#include "../../engine_internal.h"
+
+/* Each live thread has its own address. The engine never dereferences it. */
+static NMO_THREAD_LOCAL unsigned char engine_thread_token;
+
+bool eng_engine_on_owner_thread(const nmo_engine_t *engine)
+{
+    return engine->owner_thread == (uintptr_t)&engine_thread_token;
+}
+
+void eng_engine_take_thread(nmo_engine_t *engine)
+{
+    engine->owner_thread = (uintptr_t)&engine_thread_token;
+}
+
+void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
+              nmo_object_id_t object_id, int32_t result)
+{
+    if (engine->trace == NULL && engine->options.fail_on == 0) {
+        return;
+    }
+    nmo_engine_event_t event = {
+        .kind = kind,
+        .frame = engine->frame,
+        .time = engine->frame_start_time,
+        .behavior_id = node >= 0 ? engine->nodes.data[node].id : 0,
+        .object_id = object_id,
+        .result = result,
+        .depth = node >= 0 ? engine->nodes.data[node].depth : 0,
+    };
+    uint64_t fail_on = 0;
+    switch (kind) {
+    case NMO_ENGINE_EVENT_UNKNOWN_BLOCK:
+        fail_on = NMO_ENGINE_FAIL_UNKNOWN_BLOCK;
+        break;
+    case NMO_ENGINE_EVENT_INFINITE_LOOP:
+        fail_on = NMO_ENGINE_FAIL_INFINITE_LOOP;
+        break;
+    case NMO_ENGINE_EVENT_OPERATION:
+        fail_on = result != NMO_OK ? NMO_ENGINE_FAIL_OPERATION_ERROR : 0;
+        break;
+    case NMO_ENGINE_EVENT_EXECUTE:
+        if (result == NMO_ENGINE_BR_INFINITELOOP) {
+            fail_on = NMO_ENGINE_FAIL_INFINITE_LOOP;
+        } else if (result != NMO_ENGINE_BR_OK && result != NMO_ENGINE_BR_ACTIVATENEXTFRAME) {
+            fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
+        }
+        break;
+    default:
+        break;
+    }
+    if (!engine->failed && (engine->options.fail_on & fail_on) != 0) {
+        engine->failed = true;
+        engine->failure = event;
+    }
+    if (engine->trace != NULL) {
+        eng_enter_callback_scope(engine);
+        engine->trace(&event, engine->trace_user_data);
+        eng_leave_callback_scope(engine);
+    }
+}

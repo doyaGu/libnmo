@@ -2,10 +2,13 @@
 # document frame by frame. It builds on the core library (nmo); the core does
 # not depend on it. Consumers link nmo::engine (target nmo_engine).
 
-# kernel/: the CK2 runtime the graphs run in: the world and frame driver, the
-# behavior graph machine, parameters, modules and copies, checkpoints, scenes,
-# the scene graph and the managers (CKBaseManager) through which it reaches
-# everything else: the block packs (src/bb) add theirs, and modules.c, the
+# kernel/: the CK2 runtime the graphs run in, in layers (kernel_layers in
+# tests/layering_audit.cmake): base/ (containers, trace, text, colors),
+# object/ (modules, objects, classes, object kinds, attributes, arrays,
+# parameters, managers, host), spatial/ (the scene graph), graph/ (the
+# behavior graph machine: blocks, messages, scheduling, time) and world/ (the
+# engine, its frames, scenes, copies and checkpoints). It reaches everything
+# else through the managers (CKBaseManager) and object kinds: the block packs (src/bb) add theirs, and modules.c, the
 # engine's composition and the only file that names a module, adds the
 # modules'. What is not the kernel lives in a directory of its own beside it.
 # The engine registers no blocks.
@@ -51,14 +54,14 @@ set(NMO_ENGINE_SOURCES
     sprite3d/sprites3d.c
     texture/textures.c
     kernel/spatial/affine.c
-    kernel/array.c
-    kernel/array_ports.c
+    kernel/object/array.c
+    kernel/graph/array_ports.c
     kernel/spatial/group_queries.c
-    kernel/attributes.c
-    kernel/block.c
-    kernel/expression.c
-    kernel/block_ports.c
-    kernel/behavior_lifetime.c
+    kernel/object/attributes.c
+    kernel/graph/block.c
+    kernel/graph/expression.c
+    kernel/graph/block_ports.c
+    kernel/graph/behavior_lifetime.c
     view/billboard.c
     view/camera.c
     lighting/light.c
@@ -69,25 +72,25 @@ set(NMO_ENGINE_SOURCES
     scene_effects/sky_prism.c
     scene_effects/floor_projection.c
     scene_effects/toolbox_scene.c
-    kernel/build.c
-    kernel/copy.c
+    kernel/object/build.c
+    kernel/world/copy.c
     kernel/spatial/curve.c
     kernel/spatial/curve_properties.c
     kernel/spatial/curve_points.c
     kernel/spatial/curvepoint_properties.c
     database/manager.c
     database/tables.c
-    kernel/engine.c
+    kernel/world/engine.c
     kernel/spatial/entity_queries.c
-    kernel/files.c
-    kernel/host.c
+    kernel/object/files.c
+    kernel/object/host.c
     input/input.c
     input/text.c
     interface/manager.c
     interface/game_info.c
     interface/arrays.c
     interface/display.c
-    kernel/manager.c
+    kernel/object/manager.c
     animation/animation.c
     animation/keys.c
     animation/recording.c
@@ -97,7 +100,7 @@ set(NMO_ENGINE_SOURCES
     animation/control.c
     animation/blend.c
     animation/merge.c
-    kernel/checkpoint.c
+    kernel/world/checkpoint.c
     animation/character.c
     floor/character_floor.c
     floor/floor.c
@@ -114,7 +117,7 @@ set(NMO_ENGINE_SOURCES
     grid/storage.c
     kinematic/kinematic.c
     animation/keyed_animation.c
-    kernel/lifecycle.c
+    kernel/world/lifecycle.c
     animation/morph.c
     mesh_edit/edit.c
     mesh_edit/deform.c
@@ -132,17 +135,21 @@ set(NMO_ENGINE_SOURCES
     texture/texture_state.c
     audio/motor_sound.c
     texture/movie.c
-    kernel/message.c
-    kernel/module.c
-    kernel/module_cache.c
+    kernel/graph/message.c
+    kernel/object/module.c
+    kernel/object/module_cache.c
     kernel/spatial/object_hierarchy.c
-    kernel/object_visibility.c
-    kernel/object_kind.c
-    kernel/color.c
-    kernel/owner.c
-    kernel/param.c
-    kernel/param_text.c
-    kernel/parameter_sources.c
+    kernel/object/object_visibility.c
+    kernel/object/object_kind.c
+    kernel/object/classes.c
+    kernel/base/containers.c
+    kernel/base/trace.c
+    kernel/base/text.c
+    kernel/base/color.c
+    kernel/graph/owner.c
+    kernel/object/param.c
+    kernel/object/param_text.c
+    kernel/object/parameter_sources.c
     physics/runtime.c
     visibility/portal.c
     visibility/portal_visibility.c
@@ -154,7 +161,7 @@ set(NMO_ENGINE_SOURCES
     particles/deflectors.c
     particles/render.c
     view/projection.c
-    kernel/registry.c
+    kernel/object/registry.c
     render/overlay.c
     view/sprite_coordinates.c
     media/texture_files.c
@@ -171,13 +178,13 @@ set(NMO_ENGINE_SOURCES
     render_effects/scene_draw_queue.c
     render_effects/stencil_shadows.c
     media/font.c
-    kernel/run.c
-    kernel/scene.c
-    kernel/scene_membership.c
-    kernel/schedule.c
-    kernel/synchro.c
-    kernel/time.c
-    kernel/toolbox_state.c
+    kernel/world/run.c
+    kernel/world/scene.c
+    kernel/world/scene_membership.c
+    kernel/graph/schedule.c
+    kernel/graph/synchro.c
+    kernel/graph/time.c
+    kernel/graph/toolbox_state.c
     kernel/spatial/transform.c
     kernel/spatial/frustum.c
     animation/transition.c

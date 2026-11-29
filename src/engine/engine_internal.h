@@ -173,7 +173,7 @@ struct nmo_engine {
     ENG_VEC(eng_manager_t) managers;
     /* The object kinds the modules added, in order; fixed once the engine starts */
     ENG_VEC(const eng_object_kind_t *) object_kinds;
-    eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object_kind.c) */
+    eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object/object_kind.c) */
     /* The Parameter Operations the engine runs itself (engine_operations.h) */
     const struct eng_builtin_operations *builtin_operations;
     size_t *manager_buckets;
@@ -223,6 +223,8 @@ static inline char *eng_storage_strdup(nmo_allocator_t *storage, const char *tex
 }
 
 bool eng_engine_on_owner_thread(const nmo_engine_t *engine);
+/* The calling thread becomes the engine's owner (kernel/base/trace.c) */
+void eng_engine_take_thread(nmo_engine_t *engine);
 #ifdef NMO_HAS_CHECKPOINTS
 bool nmo_engine_at_checkpoint_boundary(const nmo_engine_t *engine);
 #endif
