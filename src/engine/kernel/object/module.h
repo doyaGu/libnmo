@@ -198,4 +198,25 @@ nmo_class_id_t eng_object_class(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKIsChildClassOf for class ids. */
 bool eng_is_child_class(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base);
 
+/* The description a module's document is made with (in the world region), holding it live (NULL,
+   the document released, on failure) and letting it go (kernel/object/module.c) */
+nmo_document_desc_t eng_module_document_desc(const nmo_engine_t *engine);
+nmo_document_live_t *eng_module_go_live(nmo_document_t *document);
+void eng_module_release_document(nmo_document_t *document, nmo_document_live_t *live);
+/* A message type appended under `name`, even if one has it; -1 out of memory */
+int32_t eng_message_type_append(nmo_engine_t *engine, const char *name);
+
+/* What the layers below the world ask of it (kernel/world/), which world/engine.c hands the
+   engine when it is made (engine->world): destroying an object now, or objects with their
+   dependencies; whether a destruction waits for the end of the frame; the check after an
+   attribute's parameter went; finishing a shutdown asked for during a callback */
+struct eng_world_services {
+    void (*destroy_object_now)(nmo_engine_t *engine, nmo_object_id_t id);
+    nmo_status_t (*destroy_objects)(nmo_engine_t *engine, const nmo_object_id_t *ids, int32_t count,
+                                    const eng_dependencies_t *deps);
+    bool (*should_defer_deletion)(const nmo_engine_t *engine);
+    void (*check_after_attribute_deletion)(nmo_engine_t *engine);
+    void (*finish_shutdown)(nmo_engine_t *engine);
+};
+
 #endif /* ENG_KERNEL_OBJECT_MODULE_H */

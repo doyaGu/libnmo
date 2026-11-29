@@ -6,20 +6,6 @@
 #include "type/nmo_type_query.h"
 #include <string.h>
 
-bool eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t owner)
-{
-    const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(
-        engine->types, eng_object_class(engine, owner));
-    if (type == NULL) {
-        type = nmo_type_registry_find_by_guid(engine->types, CKPGUID_BEOBJECT);
-    }
-    if (!eng_param_resize(param, sizeof(owner))) return false;
-    param->type = type != NULL ? type->guid : CKPGUID_BEOBJECT;
-    param->type_desc = type;
-    memcpy(param->data, &owner, sizeof(owner));
-    return true;
-}
-
 /* Ownership callbacks and their compensation need the same object ID storage. */
 static bool prepare_tree_myself(nmo_engine_t *engine, int32_t index)
 {

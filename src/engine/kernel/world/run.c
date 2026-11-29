@@ -576,19 +576,6 @@ static void eng_add_to_scene(nmo_engine_t *engine, nmo_object_id_t id, bool scri
     }
 }
 
-void eng_scene_script_stopped(nmo_engine_t *engine, int32_t index)
-{
-    eng_node_t *node = &engine->nodes.data[index];
-    if (!engine->has_level_scene || !eng_in_scene(engine, node->id)) {
-        return;
-    }
-    node->scene_active = false;
-    eng_scene_member_t *desc = eng_find_scene_member(eng_current_scene(engine), node->id);
-    if (desc != NULL) {
-        desc->flags &= ~(uint32_t)CK_SCENEOBJECT_ACTIVE;
-    }
-}
-
 bool nmo_engine_parent_script_is_active(const nmo_engine_t *engine, nmo_object_id_t behavior_id)
 {
     int32_t index = engine != NULL ? eng_map_get(&engine->node_map, behavior_id) : -1;

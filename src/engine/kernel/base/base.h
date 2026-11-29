@@ -27,6 +27,8 @@ typedef struct eng_copy eng_copy_t;
 typedef struct eng_manager_desc eng_manager_desc_t;
 typedef struct eng_object_kind eng_object_kind_t;
 typedef struct eng_scene eng_scene_t;
+typedef struct eng_dependencies eng_dependencies_t;
+typedef struct eng_world_services eng_world_services_t;
 
 #define ENG_VEC(type) struct { type *data; size_t count; size_t capacity; }
 
@@ -72,5 +74,8 @@ static inline char *eng_text_copy(const char *text, size_t length)
 /* An ARGB word as four floats in 0..1 (r, g, b, a), and back (kernel/base/color.c) */
 void eng_color_floats(uint32_t argb, float out[4]);
 uint32_t eng_color_argb(const float c[4]);
+
+/* kernel/base/vector.c */
+float eng_vector_magnitude(const nmo_vector_t *v);
 
 #endif /* ENG_KERNEL_BASE_BASE_H */

@@ -85,11 +85,6 @@ void eng_vector_rotate(eng_vector_t *result, const eng_matrix_t *m, const eng_ve
     nmo_vector_transform_direction(result, m, v);
 }
 
-float eng_vector_magnitude(const eng_vector_t *v)
-{
-    return nmo_vector_magnitude(v);
-}
-
 /* VxMath's free Magnitude stores the squared length before taking its root. */
 float eng_vector_magnitude_rounded_square(const eng_vector_t *v)
 {

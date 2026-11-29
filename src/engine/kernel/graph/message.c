@@ -45,27 +45,6 @@ int32_t nmo_engine_message_type_count(const nmo_engine_t *engine)
     return engine != NULL ? (int32_t)engine->messages.names.count : 0;
 }
 
-const char *nmo_engine_message_type_name(const nmo_engine_t *engine, int32_t type)
-{
-    if (engine == NULL || type < 0 || (size_t)type >= engine->messages.names.count) {
-        return NULL;
-    }
-    return engine->messages.names.data[type];
-}
-
-int32_t nmo_engine_message_type(const nmo_engine_t *engine, const char *name)
-{
-    if (engine == NULL || name == NULL) {
-        return -1;
-    }
-    for (size_t i = 0; i < engine->messages.names.count; i++) {
-        if (strcmp(engine->messages.names.data[i], name) == 0) {
-            return (int32_t)i;
-        }
-    }
-    return -1;
-}
-
 int32_t nmo_engine_register_message_type(nmo_engine_t *engine, const char *name)
 {
     if (engine == NULL || engine->ending || name == NULL || name[0] == '\0') {
@@ -155,7 +134,7 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
                recipient's destruction can retire its payload without a
                second sequence of deletion notifications. */
             if (!engine->dynamic.defer) {
-                eng_destroy_object_now(engine, id);
+                engine->world->destroy_object_now(engine, id);
             } else if (eng_reserve_parameter_retirements(engine, 1)) {
                 size_t index = engine->dynamic.retired_values.count++;
                 engine->dynamic.retired_values.data[index] =
@@ -167,7 +146,7 @@ void nmo_engine_message_release(nmo_engine_message_t *message)
     nmo_free(allocator, message->parameters);
     nmo_free(allocator, message);
     --engine->callback_depth;
-    eng_engine_finish_shutdown(engine);
+    engine->world->finish_shutdown(engine);
 }
 
 nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message)
@@ -184,7 +163,7 @@ nmo_status_t nmo_engine_message_send(nmo_engine_message_t *message)
     eng_emit(engine, NMO_ENGINE_EVENT_MESSAGE_SENT, header->sent_by,
              header->sending == ENG_MESSAGE_BROADCAST ? 0 : header->recipient, header->type);
     --engine->callback_depth;
-    eng_engine_finish_shutdown(engine);
+    engine->world->finish_shutdown(engine);
     return NMO_OK;
 }
 

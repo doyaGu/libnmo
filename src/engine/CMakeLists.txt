@@ -53,7 +53,7 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/block.c
     kernel/graph/expression.c
     kernel/graph/block_ports.c
-    kernel/graph/behavior_lifetime.c
+    kernel/world/behavior_lifetime.c
     render/view/billboard.c
     render/view/camera.c
     render/lighting/light.c
@@ -73,6 +73,7 @@ set(NMO_ENGINE_SOURCES
     services/database/manager.c
     services/database/tables.c
     kernel/world/engine.c
+    kernel/world/load.c
     kernel/entity3d/entity_queries.c
     kernel/object/files.c
     kernel/object/host.c
@@ -137,8 +138,11 @@ set(NMO_ENGINE_SOURCES
     kernel/base/containers.c
     kernel/base/trace.c
     kernel/base/text.c
+    kernel/base/vector.c
+    kernel/object/message_types.c
+    kernel/object/scenes.c
     kernel/base/color.c
-    kernel/graph/owner.c
+    kernel/world/owner.c
     kernel/object/param.c
     kernel/object/param_text.c
     kernel/object/parameter_sources.c

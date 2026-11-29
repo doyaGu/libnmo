@@ -108,4 +108,7 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
 void eng_retire_array_parameter_type(nmo_engine_t *engine, nmo_guid_t type);
 size_t eng_type_size(const nmo_engine_t *engine, nmo_guid_t type);
 
+/* The group `id` names; NULL for none */
+eng_group_t *eng_find_group(const nmo_engine_t *engine, nmo_object_id_t id);
+
 #endif /* ENG_KERNEL_OBJECT_ARRAY_H */

@@ -17,63 +17,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int compare_members(const void *a, const void *b)
-{
-    nmo_object_id_t x = ((const eng_scene_member_t *)a)->id;
-    nmo_object_id_t y = ((const eng_scene_member_t *)b)->id;
-    return x < y ? -1 : x > y;
-}
-
-eng_scene_member_t *eng_find_scene_member(const eng_scene_t *scene, nmo_object_id_t id)
-{
-    eng_scene_member_t key = {.id = id};
-    return scene->members.count != 0
-        ? bsearch(&key, scene->members.data, scene->members.count, sizeof(key), compare_members)
-        : NULL;
-}
-
-static const eng_scene_t *find_scene(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    if (id == 0 || id == engine->level_scene.id) return &engine->level_scene;
-    for (size_t i = 0; i < engine->additional_scenes.count; i++) {
-        if (engine->additional_scenes.data[i].id == id) return &engine->additional_scenes.data[i];
-    }
-    return NULL;
-}
-
-eng_scene_t *eng_scene_by_id(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    return (eng_scene_t *)find_scene(engine, id);
-}
-
-eng_scene_t *eng_current_scene(nmo_engine_t *engine)
-{
-    return eng_scene_by_id(engine, engine->current_scene);
-}
-
 nmo_object_id_t eng_current_scene_id(const nmo_engine_t *engine)
 {
-    return find_scene(engine, engine->current_scene)->id;
-}
-
-bool eng_current_scene_object_is_active(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    const eng_scene_t *scene = find_scene(engine, engine->current_scene);
-    if (scene == NULL || id == 0) return false;
-    if (id == scene->id) return true;
-    const eng_scene_member_t *member = eng_find_scene_member(scene, id);
-    return member != NULL && (member->flags & CK_SCENEOBJECT_ACTIVE) != 0;
-}
-
-bool eng_scene_contains(const eng_scene_t *scene, nmo_object_id_t id)
-{
-    return id != 0 && (id == scene->id || eng_map_get(&scene->objects, id) >= 0);
-}
-
-bool eng_in_scene(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    return (!engine->has_level_scene && engine->current_scene == 0) ||
-           eng_scene_contains(find_scene(engine, engine->current_scene), id);
+    return eng_find_scene(engine, engine->current_scene)->id;
 }
 
 void eng_free_scene(eng_scene_t *scene)
@@ -101,7 +47,7 @@ nmo_status_t eng_scene_import(eng_scene_t *scene, const nmo_scene_state_t *state
         };
     }
     if (scene->members.count > 1) {
-        qsort(scene->members.data, scene->members.count, sizeof(*scene->members.data), compare_members);
+        qsort(scene->members.data, scene->members.count, sizeof(*scene->members.data), eng_compare_scene_members);
     }
     scene->environment_settings = state->environment_settings;
     scene->background_color = state->background_color;
@@ -226,7 +172,7 @@ bool eng_scene_insert(eng_scene_t *scene, nmo_object_id_t id, uint32_t flags)
         return false;
     }
     *slot = (eng_scene_member_t){.id = id, .flags = flags};
-    qsort(scene->members.data, scene->members.count, sizeof(*slot), compare_members);
+    qsort(scene->members.data, scene->members.count, sizeof(*slot), eng_compare_scene_members);
     return true;
 }
 
@@ -612,7 +558,7 @@ nmo_object_id_t nmo_engine_current_scene(const nmo_engine_t *engine)
 
 bool nmo_engine_scene_exists(const nmo_engine_t *engine, nmo_object_id_t scene)
 {
-    return engine != NULL && find_scene(engine, scene != 0 ? scene : engine->current_scene) != NULL;
+    return engine != NULL && eng_find_scene(engine, scene != 0 ? scene : engine->current_scene) != NULL;
 }
 
 static void set_scene_member(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id,

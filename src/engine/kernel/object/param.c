@@ -4,6 +4,7 @@
  */
 
 #include "../../engine_internal.h"
+#include "type/nmo_type_query.h"
 #include "../../services/operations/operations.h"
 #include "../../../type/builtin_operation_table.h"
 
@@ -910,4 +911,18 @@ nmo_status_t eng_operation_run(nmo_engine_t *engine, eng_operation_t *op)
     op->running = false;
     eng_emit(engine, NMO_ENGINE_EVENT_OPERATION, -1, op->id, (int32_t)status);
     return status;
+}
+
+bool eng_set_myself(nmo_engine_t *engine, eng_param_t *param, nmo_object_id_t owner)
+{
+    const nmo_type_descriptor_t *type = nmo_type_query_find_by_class_id(
+        engine->types, eng_object_class(engine, owner));
+    if (type == NULL) {
+        type = nmo_type_registry_find_by_guid(engine->types, CKPGUID_BEOBJECT);
+    }
+    if (!eng_param_resize(param, sizeof(owner))) return false;
+    param->type = type != NULL ? type->guid : CKPGUID_BEOBJECT;
+    param->type_desc = type;
+    memcpy(param->data, &owner, sizeof(owner));
+    return true;
 }

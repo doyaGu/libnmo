@@ -68,10 +68,10 @@ struct eng_scene {
 
 #define ENG_DEPENDENCY_CLASSES 128
 /* A CKDependencies: flags and each class's dependency mask. */
-typedef struct eng_dependencies {
+struct eng_dependencies {
     uint32_t flags;
     uint32_t classes[ENG_DEPENDENCY_CLASSES];
-} eng_dependencies_t;
+};
 
 /* An object copy as the managers see it (kernel/world/copy.c): the originals and
    their copies in the same order, and the dependency options of the copy */
@@ -236,5 +236,11 @@ void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_
                           const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t copy_count);
 void eng_copy_group(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to,
                     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
+
+/* kernel/object/scenes.c: members sorted by ID */
+int eng_compare_scene_members(const void *a, const void *b);
+
+/* The scene `id` names (0: the level scene); NULL for none (kernel/object/scenes.c) */
+const eng_scene_t *eng_find_scene(const nmo_engine_t *engine, nmo_object_id_t id);
 
 #endif /* ENG_KERNEL_WORLD_SCENE_H */

@@ -176,6 +176,8 @@ struct nmo_engine {
     eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object/object_kind.c) */
     /* The Parameter Operations the engine runs itself (services/operations/operations.h) */
     const struct eng_builtin_operations *builtin_operations;
+    /* What the kernel's lower layers ask of its world layer (kernel/object/module.h) */
+    const eng_world_services_t *world;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;

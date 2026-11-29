@@ -18,12 +18,11 @@ of the kernel; engine_internal.h is the composition's (src/engine/modules.c).
 Each one's include guard is ENG_<NAME>_H.
 
 The kernel's layers (kernel_layers in layering_audit.cmake) call no later
-layer outside tests/kernel_layer_allowlist.txt.
+layer; what the lower layers ask of the world goes through the services it
+hands them (eng_world_services_t).
 
-The kernel names no module: it reaches them through the managers that
-src/engine/modules.c, the engine's composition, adds. The uses that predate the
-rule are listed in tests/engine_kernel_allowlist.txt; a new one fails, and so
-does an entry that is no longer needed.
+The kernel names no module: it reaches them through the managers and object
+kinds that src/engine/modules.c, the engine's composition, adds.
 
 Usage: layering_calls_audit.py [SOURCE_DIR]
 """
@@ -82,15 +81,6 @@ def kernel_layer(relative: str) -> str | None:
     return parts[3] if len(parts) > 4 and parts[:3] == ["src", "engine", "kernel"] else None
 
 
-def read_list(source_dir: Path, name: str) -> set[str]:
-    entries = set()
-    for line in (source_dir / "tests" / name).read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
-            entries.add(line)
-    return entries
-
-
 def engine_module(relative: str) -> str | None:
     """The engine part a source file is in: "kernel", a module's name
     (src/engine/<group>/<module>/), or None for the composition at src/engine/."""
@@ -146,16 +136,6 @@ def audit_engine_headers(source_dir: Path, owner: dict[str, str]) -> list[str]:
             if defining_part not in allowed:
                 violations.append(f"{relative} (the {part or 'root'}'s) declares {name}, defined in {defining_file}")
     return violations
-
-
-def read_kernel_allowlist(source_dir: Path) -> set[str]:
-    path = source_dir / "tests" / "engine_kernel_allowlist.txt"
-    entries = set()
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
-            entries.add(line)
-    return entries
 
 
 def strip_code(text: str) -> str:
@@ -262,8 +242,6 @@ def main() -> int:
                 owner.setdefault(name, relative)
 
     violations = []
-    kernel_uses: set[str] = set()
-    layer_uses: set[str] = set()
     for relative, (layer, text) in files.items():
         for name in sorted(set(IDENTIFIER_RE.findall(text)) - local[relative]):
             defining_file = owner.get(name)
@@ -277,11 +255,13 @@ def main() -> int:
                 continue
             user_module, defining_module = engine_module(relative), engine_module(defining_file)
             if user_module == "kernel" and defining_module in module_rank:
-                kernel_uses.add(f"{relative} {name}")
+                violations.append(f"{relative} (kernel) uses {name}, defined in {defining_file}: add a "
+                                  f"manager hook or object kind instead, or let src/engine/modules.c pass it in")
             user_layer, defining_layer_k = kernel_layer(relative), kernel_layer(defining_file)
             if (user_layer in layer_rank and defining_layer_k in layer_rank
                     and layer_rank[defining_layer_k] > layer_rank[user_layer]):
-                layer_uses.add(f"{relative} {name}")
+                violations.append(f"{relative} (kernel layer {user_layer}) uses {name}, defined in "
+                                  f"{defining_file} (kernel layer {defining_layer_k}, later in kernel_layers)")
             if (user_module in module_rank and defining_module in module_rank
                     and module_rank[defining_module] > module_rank[user_module]):
                 violations.append(
@@ -289,20 +269,6 @@ def main() -> int:
                     f"{defining_file} (engine module {defining_module}, later in engine_modules)"
                 )
 
-    allowed = read_kernel_allowlist(source_dir)
-    for entry in sorted(kernel_uses - allowed):
-        file_name, name = entry.split()
-        violations.append(f"{file_name} (kernel) uses {name}, defined in {owner[name]}: add a manager "
-                          f"hook instead, or let src/engine/modules.c pass it in")
-    for entry in sorted(allowed - kernel_uses):
-        violations.append(f"tests/engine_kernel_allowlist.txt: \"{entry}\" is no longer used; remove it")
-    allowed_layers = read_list(source_dir, "kernel_layer_allowlist.txt")
-    for entry in sorted(layer_uses - allowed_layers):
-        file_name, name = entry.split()
-        violations.append(f"{file_name} (kernel layer {kernel_layer(file_name)}) uses {name}, defined in "
-                          f"{owner[name]} (kernel layer {kernel_layer(owner[name])}, later in kernel_layers)")
-    for entry in sorted(allowed_layers - layer_uses):
-        violations.append(f"tests/kernel_layer_allowlist.txt: \"{entry}\" is no longer used; remove it")
     header_violations = audit_engine_headers(source_dir, owner)
     if header_violations:
         print("Layering audit failed: an engine-wide header declares another part's functions")
