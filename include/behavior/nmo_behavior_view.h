@@ -21,7 +21,6 @@
 extern "C" {
 #endif
 
-typedef struct nmo_workspace nmo_workspace_t;
 typedef struct nmo_document nmo_document_t;
 
 #define NMO_BEHAVIOR_VIEW_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER

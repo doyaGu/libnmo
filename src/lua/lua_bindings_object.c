@@ -738,7 +738,7 @@ static int nmo_lua_object_all_edges(lua_State *state)
 
 static int nmo_lua_object_create_object(lua_State *state)
 {
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *workspace = NULL;
     nmo_lua_handle_scope_t *document_scope = NULL;
     nmo_session_t *session = NULL;
     nmo_class_id_t class_id = 0;
@@ -752,7 +752,7 @@ static int nmo_lua_object_create_object(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
     }
 
-    session = nmo_workspace_internal_session(workspace);
+    session = nmo_document_internal_session(workspace);
     if (session == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
     }
@@ -778,7 +778,7 @@ static int nmo_lua_object_create_object(lua_State *state)
     }
 
     status = nmo_lua_push_object_handle(state,
-                                        nmo_workspace_get_document(workspace),
+                                        workspace,
                                         document_scope,
                                         created_id);
     if (status != NMO_OK) {
@@ -789,7 +789,7 @@ static int nmo_lua_object_create_object(lua_State *state)
 
 static int nmo_lua_object_copy_objects(lua_State *state)
 {
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *workspace = NULL;
     nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
@@ -802,7 +802,7 @@ static int nmo_lua_object_copy_objects(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
     }
 
-    session = nmo_workspace_internal_session(workspace);
+    session = nmo_document_internal_session(workspace);
     if (session == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
     }
@@ -829,7 +829,7 @@ static int nmo_lua_object_copy_objects(lua_State *state)
 
 static int nmo_lua_object_copy_objects_info(lua_State *state)
 {
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *workspace = NULL;
     nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
@@ -842,7 +842,7 @@ static int nmo_lua_object_copy_objects_info(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
     }
 
-    session = nmo_workspace_internal_session(workspace);
+    session = nmo_document_internal_session(workspace);
     if (session == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
     }
@@ -869,7 +869,7 @@ static int nmo_lua_object_copy_objects_info(lua_State *state)
 
 static int nmo_lua_object_destroy_objects(lua_State *state)
 {
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *workspace = NULL;
     nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
@@ -882,7 +882,7 @@ static int nmo_lua_object_destroy_objects(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
     }
 
-    session = nmo_workspace_internal_session(workspace);
+    session = nmo_document_internal_session(workspace);
     if (session == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
     }
@@ -909,7 +909,7 @@ static int nmo_lua_object_destroy_objects(lua_State *state)
 
 static int nmo_lua_object_destroy_objects_info(lua_State *state)
 {
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *workspace = NULL;
     nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
@@ -922,7 +922,7 @@ static int nmo_lua_object_destroy_objects_info(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
     }
 
-    session = nmo_workspace_internal_session(workspace);
+    session = nmo_document_internal_session(workspace);
     if (session == NULL) {
         return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
     }

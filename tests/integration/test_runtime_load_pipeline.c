@@ -24,7 +24,7 @@ TEST(runtime_load_pipeline, save_then_load_via_execute_path) {
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, writer_document, &writer_workspace));
     ASSERT_NOT_NULL(writer_workspace);
 
-    nmo_session_t *writer = nmo_workspace_internal_session(writer_workspace);
+    nmo_session_t *writer = nmo_document_internal_session(nmo_workspace_get_document(writer_workspace));
     ASSERT_NOT_NULL(writer);
 
     nmo_object_id_t id = 0;

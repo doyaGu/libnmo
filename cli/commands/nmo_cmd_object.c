@@ -293,13 +293,12 @@ static int object_list_single(const char *file_path,
 
     nmo_context_t *ctx = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     char *open_error = NULL;
 
     /* The list needs each object's id, class, name and chunk, not its state */
     nmo_load_options_t load_opts = nmo_load_options_default();
     load_opts.profile = NMO_LOAD_PROFILE_OBJECTS;
-    if (!nmo_tool_open_document_opts(file_path, &load_opts, &ctx, &document, &workspace,
+    if (!nmo_tool_open_document_opts(file_path, &load_opts, &ctx, &document,
                                      &open_error)) {
         fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
         free(open_error);
@@ -308,7 +307,7 @@ static int object_list_single(const char *file_path,
 
     /* Build a lightweight cmd_ctx for core helpers */
     nmo_cmd_ctx_t c;
-    nmo_cmd_ctx_init_from_repl_document(&c, ctx, document, workspace,
+    nmo_cmd_ctx_init_from_repl_document(&c, ctx, document,
                                         text_ctx ? text_ctx->colorize : false);
     c.global = global;
     c.is_json = (doc != NULL);
@@ -324,7 +323,7 @@ static int object_list_single(const char *file_path,
     };
     rc = nmo_core_query_build(&c, &query, &query_opts);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        nmo_tool_close_document(ctx, document, workspace);
+        nmo_tool_close_document(ctx, document);
         return rc;
     }
 
@@ -340,7 +339,7 @@ static int object_list_single(const char *file_path,
     }
     nmo_cli_record_free(rec);
 
-    nmo_tool_close_document(ctx, document, workspace);
+    nmo_tool_close_document(ctx, document);
     return rc;
 }
 
@@ -548,7 +547,7 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
     size_t object_count = col.count;
 
     nmo_object_hierarchy_t hierarchy;
-    if (!nmo_tool_owner_build_hierarchy(c.ctx, c.workspace, &hierarchy)) {
+    if (!nmo_tool_owner_build_hierarchy(c.ctx, c.document, &hierarchy)) {
         free(col.objects);
         fprintf(stderr, "Error: Failed to build object hierarchy\n");
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
@@ -566,7 +565,7 @@ int nmo_cmd_object_tree(int argc, char **argv, const nmo_cli_global_opts_t *glob
     }
 
     /* ---- Phase 2: Create tree nodes ---- */
-    nmo_arena_t *tree_arena = nmo_tool_owner_arena(c.workspace);
+    nmo_arena_t *tree_arena = nmo_tool_owner_arena(c.document);
     for (size_t i = 0; i < object_count; ++i) {
         nmo_object_id_t id = nmo_object_get_id(objects[i]);
         if (id > 0 && id < map_size) {
@@ -754,7 +753,7 @@ static bool object_show_summary_json(yyjson_mut_doc *doc, yyjson_mut_val *obj,
         .colorize = false,
         .ctx = sum->c->ctx,
     };
-    nmo_tool_owner_summary_output_bind(&sum_out, sum->c->workspace);
+    nmo_tool_owner_summary_output_bind(&sum_out, sum->c->document);
     bool ok = false;
     if (args->select_path_count > 0) {
         ok |= nmo_object_summary_select_with_config(sum->target, &sum_out, &cfg,
@@ -784,7 +783,7 @@ static void object_show_summary_text(FILE *out, bool colorize, const void *data)
         .colorize = colorize,
         .ctx = sum->c->ctx,
     };
-    nmo_tool_owner_summary_output_bind(&sum_out, sum->c->workspace);
+    nmo_tool_owner_summary_output_bind(&sum_out, sum->c->document);
     if (args->select_path_count > 0) {
         (void)nmo_object_summary_select_with_config(sum->target, &sum_out, &cfg,
                                                     args->select_paths,
@@ -1012,7 +1011,7 @@ static bool object_export_fields_json(yyjson_mut_doc *doc, yyjson_mut_val *obj,
         .colorize = false,
         .ctx = item->c->ctx,
     };
-    nmo_tool_owner_summary_output_bind(&sum_out, item->c->workspace);
+    nmo_tool_owner_summary_output_bind(&sum_out, item->c->document);
     if (nmo_object_summary_with_config(item->obj, &sum_out, item->cfg)) {
         yyjson_mut_val *fields = yyjson_mut_obj_get(fields_holder, "fields");
         yyjson_mut_obj_add_val(doc, obj, "fields",
@@ -1032,7 +1031,7 @@ static void object_export_summary_text(FILE *out, bool colorize, const void *dat
         .colorize = colorize,
         .ctx = item->c->ctx,
     };
-    nmo_tool_owner_summary_output_bind(&sum_out, item->c->workspace);
+    nmo_tool_owner_summary_output_bind(&sum_out, item->c->document);
     (void)nmo_object_summary_with_config(item->obj, &sum_out, item->cfg);
 }
 

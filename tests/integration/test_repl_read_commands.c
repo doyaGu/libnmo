@@ -171,11 +171,10 @@ static void close_repl(nmo_repl_context_t *repl) {
     if (!repl) {
         return;
     }
-    nmo_tool_close_document(repl->ctx, repl->document, repl->workspace);
+    nmo_tool_close_document(repl->ctx, repl->document);
     nmo_repl_session_cleanup(repl);
     repl->ctx = NULL;
     repl->document = NULL;
-    repl->workspace = NULL;
 }
 
 static void open_repl(nmo_repl_context_t *repl, const char *path) {
@@ -215,7 +214,6 @@ static void assert_in_session_ok(nmo_repl_context_t *repl,
     nmo_cmd_ctx_t cmd;
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS,
               nmo_cmd_ctx_init_with_document(&cmd, repl->ctx, repl->document,
-                                             repl->workspace,
                                              "(test document)", &global));
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, handler(&cmd, argc, argv));
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, nmo_cmd_ctx_done(&cmd, NMO_CLI_EXIT_SUCCESS));
@@ -241,7 +239,6 @@ static void assert_registry_in_session_ok(nmo_repl_context_t *repl,
     nmo_cmd_ctx_t cmd;
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS,
               nmo_cmd_ctx_init_with_document(&cmd, repl->ctx, repl->document,
-                                             repl->workspace,
                                              "(test document)", &global));
     ASSERT_EQ(NMO_CLI_EXIT_SUCCESS,
               nmo_command_registry_dispatch_read_in_session(group, action,
@@ -1274,7 +1271,7 @@ TEST(repl_read, parameter_set_uses_edit_executor) {
     assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_script_edit_set_parameter_bytes");
     assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
-                               "nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), \"parameter set\"");
+                               "nmo_document_edit_begin(c->document, \"parameter set\"");
     assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_object_edit_set_parameter_value");
     assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
@@ -1287,7 +1284,7 @@ TEST(repl_read, data_set_cell_uses_edit_executor) {
     assert_source_contains("cli/commands/nmo_cmd_data.c",
                            "nmo_cli_edit_report_add_schema_v2_json");
     assert_source_not_contains("cli/commands/nmo_cmd_data.c",
-                               "nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), \"data set-cell\"");
+                               "nmo_document_edit_begin(c->document, \"data set-cell\"");
     assert_source_not_contains("cli/commands/nmo_cmd_data.c",
                                "nmo_object_edit_set_dataarray_cell");
 }
@@ -1452,7 +1449,6 @@ TEST(repl_read, explicit_document_source_initializes_command_context) {
         .kind = NMO_CMD_SOURCE_DOCUMENT,
         .ctx = repl.ctx,
         .document = repl.document,
-        .workspace = repl.workspace,
         .source_label = "(test explicit document)",
     };
 

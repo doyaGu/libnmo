@@ -9,6 +9,7 @@
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_document_live.h"
 #include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "runtime_internal.h"
 #include "session/nmo_runtime_kernel.h"
 #include "extension/nmo_extension_registry.h"
@@ -409,14 +410,13 @@ nmo_document_t *nmo_workspace_get_document(const nmo_workspace_t *workspace)
     return workspace != NULL ? workspace->document : NULL;
 }
 
-nmo_status_t nmo_workspace_internal_acquire_edit(nmo_workspace_t *workspace)
+nmo_status_t nmo_document_internal_acquire_edit(nmo_document_t *document)
 {
-    if (workspace == NULL || workspace->document == NULL ||
-        workspace->document->session == NULL) {
+    if (document == NULL || document->session == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
-    nmo_session_t *session = workspace->document->session;
+    nmo_session_t *session = document->session;
     if (session->edit_active || session->live) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -424,13 +424,11 @@ nmo_status_t nmo_workspace_internal_acquire_edit(nmo_workspace_t *workspace)
     return NMO_OK;
 }
 
-void nmo_workspace_internal_release_edit(nmo_workspace_t *workspace)
+void nmo_document_internal_release_edit(nmo_document_t *document)
 {
-    if (workspace == NULL || workspace->document == NULL ||
-        workspace->document->session == NULL) {
-        return;
+    if (document != NULL && document->session != NULL) {
+        document->session->edit_active = false;
     }
-    workspace->document->session->edit_active = false;
 }
 
 nmo_context_t *nmo_document_internal_context(const nmo_document_t *document)
@@ -620,119 +618,6 @@ nmo_status_t nmo_document_internal_execute_runtime_request(
     return session != NULL
         ? nmo_session_execute(session, request, out_report)
         : NMO_ERR_INVALID_STATE;
-}
-
-nmo_context_t *nmo_workspace_internal_context(const nmo_workspace_t *workspace)
-{
-    return workspace != NULL ? nmo_document_get_context(workspace->document) : NULL;
-}
-
-nmo_object_repository_t *nmo_workspace_internal_repository(const nmo_workspace_t *workspace)
-{
-    return workspace != NULL ? nmo_document_get_repository(workspace->document) : NULL;
-}
-
-const nmo_type_registry_t *nmo_workspace_internal_type_registry(
-    const nmo_workspace_t *workspace)
-{
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
-    return ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
-}
-
-nmo_arena_t *nmo_workspace_internal_document_arena(const nmo_workspace_t *workspace)
-{
-    return workspace != NULL ? nmo_document_internal_arena(workspace->document) : NULL;
-}
-
-nmo_ref_graph_t *nmo_workspace_internal_ref_graph(nmo_workspace_t *workspace)
-{
-    return workspace != NULL
-        ? nmo_document_internal_ref_graph(workspace->document)
-        : NULL;
-}
-
-void nmo_workspace_internal_get_behavior_interface_diagnostics(
-    nmo_workspace_t *workspace,
-    nmo_session_behavior_interface_diagnostics_t *out_diag)
-{
-    if (workspace != NULL) {
-        nmo_document_internal_get_behavior_interface_diagnostics(
-            workspace->document,
-            out_diag);
-    } else if (out_diag != NULL) {
-        memset(out_diag, 0, sizeof(*out_diag));
-    }
-}
-
-nmo_status_t nmo_workspace_internal_create_object(
-    nmo_workspace_t *workspace,
-    nmo_class_id_t class_id,
-    const char *name,
-    nmo_guid_t type_guid,
-    nmo_object_id_t *out_created_id)
-{
-    return workspace != NULL
-        ? nmo_document_internal_create_object(
-              workspace->document,
-              class_id,
-              name,
-              type_guid,
-              out_created_id)
-        : NMO_ERR_INVALID_STATE;
-}
-
-nmo_status_t nmo_workspace_internal_preview_destroy(
-    nmo_workspace_t *workspace,
-    const nmo_object_id_t *object_ids,
-    size_t object_count,
-    uint32_t flags,
-    nmo_arena_t *arena,
-    nmo_object_id_t **out_destroy_ids,
-    size_t *out_destroy_count)
-{
-    return workspace != NULL
-        ? nmo_document_internal_preview_destroy(
-              workspace->document,
-              object_ids,
-              object_count,
-              flags,
-              arena,
-              out_destroy_ids,
-              out_destroy_count)
-        : NMO_ERR_INVALID_STATE;
-}
-
-nmo_status_t nmo_workspace_internal_destroy_objects(
-    nmo_workspace_t *workspace,
-    const nmo_object_id_t *object_ids,
-    size_t object_count,
-    uint32_t flags)
-{
-    return workspace != NULL
-        ? nmo_document_internal_destroy_objects(
-              workspace->document,
-              object_ids,
-              object_count,
-              flags)
-        : NMO_ERR_INVALID_STATE;
-}
-
-nmo_status_t nmo_workspace_internal_execute_runtime_request(
-    nmo_workspace_t *workspace,
-    const nmo_runtime_request_t *request,
-    nmo_runtime_report_t *out_report)
-{
-    return workspace != NULL
-        ? nmo_document_internal_execute_runtime_request(
-              workspace->document,
-              request,
-              out_report)
-        : NMO_ERR_INVALID_STATE;
-}
-
-nmo_session_t *nmo_workspace_internal_session(nmo_workspace_t *workspace)
-{
-    return workspace != NULL ? nmo_document_internal_session(workspace->document) : NULL;
 }
 
 static nmo_session_t *session_create(nmo_context_t *ctx, nmo_allocator_t allocator, size_t initial_arena_size)

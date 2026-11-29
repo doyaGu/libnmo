@@ -523,7 +523,7 @@ static nmo_status_t debug_probe_infer_removed_link_endpoints(
         return NMO_OK;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
     nmo_object_t *link_obj = repo != NULL
         ? nmo_object_repository_find_by_id(repo, args->remove_link_id)
         : NULL;
@@ -972,7 +972,7 @@ static nmo_status_t debug_probe_analyze_core_selector(
     request.delay = args->delay;
 
     nmo_status_t status =
-        nmo_probe_analyze_selector(ctx->workspace, &request, &result);
+        nmo_probe_analyze_selector(ctx->document, &request, &result);
     debug_probe_apply_selector_result(args, &result);
     if (status != NMO_OK) {
         char message[sizeof(result.message)];
@@ -1001,7 +1001,7 @@ static nmo_status_t debug_probe_validate_targets(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -1170,7 +1170,7 @@ static nmo_status_t debug_probe_select_data_write_link(
         return NMO_OK;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
     nmo_object_t *parent_obj = repo != NULL
         ? nmo_object_repository_find_by_id(repo, args->behavior_id)
         : NULL;
@@ -1244,7 +1244,7 @@ static nmo_status_t debug_probe_select_message_link(
         return NMO_OK;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
     nmo_object_t *parent_obj = repo != NULL
         ? nmo_object_repository_find_by_id(repo, args->behavior_id)
         : NULL;
@@ -1351,19 +1351,17 @@ static nmo_status_t debug_probe_reconcile_saved_link_ids(
 
     nmo_context_t *saved_ctx = NULL;
     nmo_document_t *saved_document = NULL;
-    nmo_workspace_t *saved_workspace = NULL;
     if (!nmo_tool_open_document(output_path,
                                 &saved_ctx,
                                 &saved_document,
-                                &saved_workspace,
                                 NULL)) {
         return NMO_ERR_CANT_OPEN_FILE;
     }
 
     nmo_object_repository_t *runtime_repo =
-        nmo_tool_owner_repository(ctx->workspace);
+        nmo_tool_owner_repository(ctx->document);
     nmo_object_repository_t *saved_repo =
-        nmo_tool_owner_repository(saved_workspace);
+        nmo_tool_owner_repository(saved_document);
     for (size_t i = 0; i < args->report.operation_count; ++i) {
         nmo_edit_operation_result_t *operation = &args->report.operations[i];
         if (operation->kind != NMO_EDIT_OP_ADD_BEHAVIOR_LINK ||
@@ -1388,7 +1386,7 @@ static nmo_status_t debug_probe_reconcile_saved_link_ids(
         }
     }
 
-    nmo_tool_close_document(saved_ctx, saved_document, saved_workspace);
+    nmo_tool_close_document(saved_ctx, saved_document);
     return NMO_OK;
 }
 
@@ -1516,7 +1514,7 @@ static int debug_probe_mutate(nmo_cmd_ctx_t *ctx,
             nmo_edit_executor_options_default();
         options.dry_run = dry_run;
         status = nmo_edit_executor_execute(
-            ctx->workspace, plan, &options, &args->report);
+            ctx->document, plan, &options, &args->report);
     }
     nmo_edit_plan_destroy(plan);
     free(data_cell_text);

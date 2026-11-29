@@ -132,10 +132,10 @@ static int open_document(nmo_cmd_ctx_t *c, const nmo_load_options_t *load_option
     char *open_error = NULL;
     bool opened = (load_options != NULL)
         ? nmo_tool_open_document_opts(c->file_path, load_options,
-                                      &c->ctx, &c->document, &c->workspace,
+                                      &c->ctx, &c->document,
                                       &open_error)
         : nmo_tool_open_document(c->file_path,
-                                 &c->ctx, &c->document, &c->workspace,
+                                 &c->ctx, &c->document,
                                  &open_error);
     if (!opened) {
         fprintf(stderr, "Error: Cannot load '%s': %s\n", c->file_path,
@@ -147,10 +147,9 @@ static int open_document(nmo_cmd_ctx_t *c, const nmo_load_options_t *load_option
 
     int plugin_rc = nmo_cmd_ctx_apply_plugins(c);
     if (plugin_rc != NMO_CLI_EXIT_SUCCESS) {
-        nmo_tool_close_document(c->ctx, c->document, c->workspace);
+        nmo_tool_close_document(c->ctx, c->document);
         c->ctx = NULL;
         c->document = NULL;
-        c->workspace = NULL;
         c->owns_document = false;
         return plugin_rc;
     }
@@ -159,10 +158,9 @@ static int open_document(nmo_cmd_ctx_t *c, const nmo_load_options_t *load_option
 
     int rc = init_output(c, global);
     if (rc != NMO_CLI_EXIT_SUCCESS) {
-        nmo_tool_close_document(c->ctx, c->document, c->workspace);
+        nmo_tool_close_document(c->ctx, c->document);
         c->ctx = NULL;
         c->document = NULL;
-        c->workspace = NULL;
         c->owns_document = false;
         return rc;
     }
@@ -192,7 +190,7 @@ int nmo_cmd_ctx_init_from_source(nmo_cmd_ctx_t *c,
 
     if (source->kind == NMO_CMD_SOURCE_DOCUMENT) {
         return nmo_cmd_ctx_init_with_document(
-            c, source->ctx, source->document, source->workspace,
+            c, source->ctx, source->document,
             source->source_label ? source->source_label : "(current document)",
             global);
     }
@@ -345,7 +343,6 @@ int nmo_cmd_ctx_init_with_file(nmo_cmd_ctx_t *c, const char *file_path,
 int nmo_cmd_ctx_init_with_document(nmo_cmd_ctx_t *c,
                                    nmo_context_t *ctx,
                                    nmo_document_t *document,
-                                   nmo_workspace_t *workspace,
                                    const char *source_label,
                                    const nmo_cli_global_opts_t *global)
 {
@@ -354,7 +351,6 @@ int nmo_cmd_ctx_init_with_document(nmo_cmd_ctx_t *c,
     c->file_path = source_label ? source_label : "(current document)";
     c->ctx = ctx;
     c->document = document;
-    c->workspace = workspace;
     c->owns_document = false;
     c->is_json = global && (global->format == NMO_CLI_FORMAT_JSON ||
                             global->format == NMO_CLI_FORMAT_JSON_PRETTY);
@@ -386,7 +382,6 @@ int nmo_cmd_ctx_init_no_file(nmo_cmd_ctx_t *c,
 void nmo_cmd_ctx_init_from_repl_document(nmo_cmd_ctx_t *c,
                                          nmo_context_t *ctx,
                                          nmo_document_t *document,
-                                         nmo_workspace_t *workspace,
                                          bool colorize)
 {
     memset(c, 0, sizeof(*c));
@@ -394,7 +389,6 @@ void nmo_cmd_ctx_init_from_repl_document(nmo_cmd_ctx_t *c,
     c->file_path = NULL;
     c->ctx = ctx;
     c->document = document;
-    c->workspace = workspace;
     c->owns_document = false;
     c->registry = ctx ? nmo_context_get_type_registry(ctx) : NULL;
     c->out = stdout;
@@ -411,10 +405,9 @@ int nmo_cmd_ctx_done(nmo_cmd_ctx_t *c, int exit_code)
         c->owns_output = false;
     }
     if (c->owns_document) {
-        nmo_tool_close_document(c->ctx, c->document, c->workspace);
+        nmo_tool_close_document(c->ctx, c->document);
         c->ctx = NULL;
         c->document = NULL;
-        c->workspace = NULL;
         c->owns_document = false;
     }
     return exit_code;

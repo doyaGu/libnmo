@@ -136,7 +136,7 @@ static nmo_status_t generate_all_classes(nmo_context_t *ctx, const char *path) {
             break;
         }
         nmo_object_id_t id = 0;
-        status = nmo_session_create_object(nmo_workspace_internal_session(workspace),
+        status = nmo_session_create_object(nmo_document_internal_session(nmo_workspace_get_document(workspace)),
                                            (nmo_class_id_t)class_id, name,
                                            (nmo_guid_t){0, 0}, &id, NULL);
         free(name);

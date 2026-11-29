@@ -1101,7 +1101,7 @@ static nmo_status_t import_snapshot_fields(void *state,
  * ============================================================================ */
 
 static nmo_status_t object_edit_import_json_impl(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_type_registry_t *registry,
     nmo_arena_t *scratch_arena,
     const char *json_data,
@@ -1114,12 +1114,11 @@ static nmo_status_t object_edit_import_json_impl(
     if (!result) result = &local_result;
     else memset(result, 0, sizeof(*result));
 
-    if (!workspace || !registry || !scratch_arena || !json_data) {
+    if (!document || !registry || !scratch_arena || !json_data) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "nmo_object_edit_import_json: NULL argument");
     }
 
-    nmo_document_t *document = nmo_workspace_get_document(workspace);
     if (document == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -1161,7 +1160,7 @@ static nmo_status_t object_edit_import_json_impl(
                          "JSON missing \"objects\" array");
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (!repo) {
         yyjson_doc_free(doc);
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
@@ -1250,7 +1249,7 @@ static nmo_status_t object_edit_import_json_impl(
                     memset(state, 0, type->size);
                 } else {
                     nmo_status_t edit_st =
-                        nmo_document_edit_begin(nmo_workspace_get_document(workspace), "object.import", &edit);
+                        nmo_document_edit_begin(document, "object.import", &edit);
                     if (edit_st != NMO_OK) {
                         result->errors++;
                         continue;
@@ -1309,7 +1308,7 @@ static nmo_status_t object_edit_import_json_impl(
 
         if ((flags & NMO_IMPORT_DRY_RUN) == 0u && edit == NULL) {
             nmo_status_t edit_st =
-                nmo_document_edit_begin(nmo_workspace_get_document(workspace), "object.import", &edit);
+                nmo_document_edit_begin(document, "object.import", &edit);
             if (edit_st != NMO_OK) {
                 result->errors++;
                 continue;
@@ -1369,17 +1368,16 @@ static nmo_status_t object_edit_import_json_impl(
 }
 
 nmo_status_t nmo_object_edit_import_json(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const char *json_data,
     size_t json_size,
     uint32_t flags,
     nmo_import_result_t *result)
 {
-    if (workspace == NULL || json_data == NULL) {
+    if (document == NULL || json_data == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_document_t *document = nmo_workspace_get_document(workspace);
     nmo_context_t *ctx = document != NULL ? nmo_document_get_context(document) : NULL;
     const nmo_type_registry_t *registry =
         ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
@@ -1393,7 +1391,7 @@ nmo_status_t nmo_object_edit_import_json(
     }
 
     nmo_status_t status = object_edit_import_json_impl(
-        workspace,
+        document,
         registry,
         scratch_arena,
         json_data,

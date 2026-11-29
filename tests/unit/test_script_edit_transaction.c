@@ -131,7 +131,7 @@ static nmo_status_t begin_test_script_edit(
         nmo_document_release(document);
         return rc;
     }
-    rc = nmo_script_edit_begin(workspace, label, out_tx);
+    rc = nmo_script_edit_begin(nmo_workspace_get_document(workspace), label, out_tx);
     nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     return rc;
@@ -422,20 +422,20 @@ TEST(script_edit_transaction, rollback_restores_original_state_after_validation_
     ASSERT_EQ(NMO_OK,
               begin_test_script_edit(ctx, session, "rollback-test", &tx));
     ASSERT_NOT_NULL(tx);
-    ASSERT_NOT_NULL(nmo_script_edit_workspace_edit(tx));
+    ASSERT_NOT_NULL(nmo_script_edit_document_edit(tx));
 
     snprintf(parent_text, sizeof(parent_text), "%u", parent_id);
     {
         nmo_session_field_edit_t field = {"parent", parent_text};
         ASSERT_EQ(NMO_OK,
                   nmo_object_edit_set_fields(
-                      nmo_script_edit_workspace_edit(tx), child_id, &field, 1, NULL));
+                      nmo_script_edit_document_edit(tx), child_id, &field, 1, NULL));
     }
     ASSERT_EQ(parent_id, nmo_ref_runtime_id(&child_state->parent));
 
     ASSERT_EQ(NMO_OK,
               nmo_document_edit_snapshot_bytes(
-                  nmo_script_edit_workspace_edit(tx),
+                  nmo_script_edit_document_edit(tx),
                   &child_state->parent,
                   sizeof(child_state->parent)));
     child_state->parent = nmo_ref_from_id(999999u);
@@ -502,7 +502,7 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_NOT_NULL(workspace);
-    session = nmo_workspace_internal_session(workspace);
+    session = nmo_document_internal_session(nmo_workspace_get_document(workspace));
     ASSERT_NOT_NULL(session);
 
     setup_script_control_fixture(session, &fixture);
@@ -1911,7 +1911,7 @@ TEST(script_edit_transaction, rollback_restores_interface_data_changed_in_place)
 
     nmo_script_edit_tx_t *tx = NULL;
     ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "interface-rollback", &tx));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_snapshot_behavior_state(nmo_script_edit_workspace_edit(tx), state));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_snapshot_behavior_state(nmo_script_edit_document_edit(tx), state));
 
     /* The edit changes the layout in place: a position, a graph IO entry, a flag. */
     state->interface_data->script.h_pos = 99.0f;
@@ -1951,7 +1951,7 @@ TEST(script_edit_transaction, commit_keeps_interface_data_changed_in_place)
 
     nmo_script_edit_tx_t *tx = NULL;
     ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "interface-commit", &tx));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_snapshot_behavior_state(nmo_script_edit_workspace_edit(tx), state));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_snapshot_behavior_state(nmo_script_edit_document_edit(tx), state));
     state->interface_data->script.h_pos = 99.0f;
     state->interface_data->script.body.graph_io->inward_inputs[1] = 77;
     nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);

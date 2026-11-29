@@ -2385,17 +2385,17 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         /* The parsed primary document is pinned through join. Its lazy indices
          * may be built during bootstrap; no task ever mutates the source. */
         nmo_platform_mutex_lock(&host->bootstrap);
-        status = nmo_engine_create_worker(nmo_workspace_get_document(host->source->workspace), ctx->ctx, &options,
+        status = nmo_engine_create_worker(host->source->document, ctx->ctx, &options,
                                           256u * 1024u * 1024u, &engine);
         nmo_platform_mutex_unlock(&host->bootstrap);
     } else
 #endif
 #ifdef NMO_HAS_CHECKPOINTS
     if (args->region_physics)
-        status = nmo_engine_create_with_region(nmo_workspace_get_document(ctx->workspace), &options, 256u * 1024u * 1024u, &engine);
+        status = nmo_engine_create_with_region(ctx->document, &options, 256u * 1024u * 1024u, &engine);
     else
 #endif
-        status = nmo_engine_create(nmo_workspace_get_document(ctx->workspace), &options, &engine);
+        status = nmo_engine_create(ctx->document, &options, &engine);
     /* The block packs, as a player loads the building block DLLs */
     if (status == NMO_OK) {
         status = nmo_bb_virtools_register(engine);

@@ -756,7 +756,7 @@ static nmo_object_id_t floor_object(engine_fixture_t *f, nmo_object_id_t *out_me
         .category = "Test", .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY,
         .has_flags = true, .flags = 0};
     uint32_t type = 0;
-    if (nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f->tx), "Floor",
+    if (nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_document_edit(f->tx), "Floor",
                                                        &options, &type) != NMO_OK) {
         return 0;
     }
@@ -1346,7 +1346,7 @@ static void struct_attribute(engine_fixture_t *f, nmo_object_id_t object, const 
         .category = "Test", .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY,
         .has_flags = true, .flags = 0};
     uint32_t type = 0;
-    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f->tx), name,
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_document_edit(f->tx), name,
                                                                      &options, &type));
     nmo_object_id_t parameter = fixture_create(f, NMO_CID_PARAMETEROUT, name);
     nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, parameter);
@@ -1664,7 +1664,7 @@ static void plain_attribute(engine_fixture_t *f, nmo_object_id_t object, const c
         .category = "Test", .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY,
         .has_flags = true, .flags = 0};
     uint32_t type = 0;
-    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f->tx), name,
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_document_edit(f->tx), name,
                                                                      &options, &type));
     nmo_object_id_t parameter = fixture_create(f, NMO_CID_PARAMETEROUT, name);
     nmo_parameter_state_t *value = (nmo_parameter_state_t *)fixture_state(f, parameter);

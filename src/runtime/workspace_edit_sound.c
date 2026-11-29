@@ -20,7 +20,7 @@ static nmo_status_t workspace_edit_copy_document_string(
     if (edit == NULL || src == NULL || out_copy == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     if (arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -43,7 +43,7 @@ nmo_status_t nmo_sound_edit_set_sound(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(edit->workspace);
+        nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }

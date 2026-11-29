@@ -85,21 +85,21 @@ int nmo_repl_parse_command(char *line, char **argv, int max_args) {
 }
 
 size_t nmo_repl_object_count(nmo_repl_context_t *repl) {
-    if (!repl || !repl->document || !repl->workspace) {
+    if (!repl || !repl->document) {
         return 0;
     }
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+        &c, repl->ctx, repl->document, repl->colorize);
     size_t count = 0;
     return nmo_core_object_count(&c, &count) == NMO_CLI_EXIT_SUCCESS ? count : 0;
 }
 
 nmo_object_t *nmo_repl_object_at(nmo_repl_context_t *repl, size_t index) {
-    if (!repl || !repl->workspace) {
+    if (!repl || !repl->document) {
         return NULL;
     }
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(repl->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(repl->document);
     return repo ? nmo_object_repository_get_by_index(repo, index) : NULL;
 }
 
@@ -110,7 +110,7 @@ void nmo_repl_print_object_summary(const nmo_repl_context_t *repl, size_t index,
 
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, false);
+        &c, repl->ctx, repl->document, false);
 
     char *class_name = nmo_core_class_name_dup(&c, class_id);
 
@@ -133,7 +133,7 @@ void nmo_repl_print_object_summary_marked(const nmo_repl_context_t *repl,
 
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, false);
+        &c, repl->ctx, repl->document, false);
 
     char *class_name = nmo_core_class_name_dup(&c, class_id);
 
@@ -236,7 +236,7 @@ int nmo_repl_resolve_object_index(nmo_repl_context_t *repl,
     if (selector_is_id(selector, &id)) {
         nmo_cmd_ctx_t c;
         nmo_cmd_ctx_init_from_repl_document(
-            &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+            &c, repl->ctx, repl->document, repl->colorize);
         nmo_object_query_t query = {0};
         nmo_core_query_set_object_id(&query, id);
         nmo_object_t *match = NULL;
@@ -252,7 +252,7 @@ int nmo_repl_resolve_object_index(nmo_repl_context_t *repl,
     if (selector_is_name(selector, &name)) {
         nmo_cmd_ctx_t c;
         nmo_cmd_ctx_init_from_repl_document(
-            &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+            &c, repl->ctx, repl->document, repl->colorize);
         nmo_object_query_t query = {0};
         nmo_object_t *match = NULL;
 

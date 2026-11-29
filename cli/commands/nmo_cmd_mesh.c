@@ -905,7 +905,7 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
     int rc = nmo_cli_write_init_ctx(&c, nmo_file_path, &local_global);
     if (rc) { free(obj_buf); return rc; }
 
-    nmo_arena_t *arena = nmo_tool_owner_arena(c.workspace);
+    nmo_arena_t *arena = nmo_tool_owner_arena(c.document);
 
     /* Parse OBJ */
     nmo_obj_data_t obj_data;
@@ -934,7 +934,7 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
 
-        nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+        nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
         for (size_t mi = 0; mi < obj_data.material_name_count; ++mi) {
             const char *material_name =
                 obj_data.material_names ? obj_data.material_names[mi] : NULL;
@@ -982,7 +982,7 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
     }
 
     nmo_document_edit_t *edit = NULL;
-    nmo_status_t edit_rc = nmo_document_edit_begin(nmo_workspace_get_document(c.workspace), "mesh.import", &edit);
+    nmo_status_t edit_rc = nmo_document_edit_begin(c.document, "mesh.import", &edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin mesh edit: %s\n",
                 nmo_error_string(edit_rc));

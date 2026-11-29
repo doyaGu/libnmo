@@ -1628,23 +1628,23 @@ static nmo_status_t probe_analyze_data_cell(
 }
 
 nmo_status_t nmo_probe_analyze_selector(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_probe_selector_request_t *request,
     nmo_probe_selector_result_t *result)
 {
     if (result != NULL) {
         nmo_probe_selector_result_init(result);
     }
-    if (workspace == NULL || request == NULL || result == NULL ||
+    if (document == NULL || request == NULL || result == NULL ||
         request->behavior_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     result->has_delay = request->has_delay;
     result->delay = request->delay;
 
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
+    nmo_context_t *ctx = nmo_document_internal_context(document);
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(workspace);
+        nmo_document_internal_repository(document);
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     const nmo_behavior_state_t *parent =
         probe_behavior_state_by_id(registry, repo, request->behavior_id);

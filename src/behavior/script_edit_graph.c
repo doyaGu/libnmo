@@ -11,7 +11,7 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "type/nmo_type_query.h"
 
 #include "../runtime/runtime_internal.h"

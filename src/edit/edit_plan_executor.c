@@ -428,7 +428,7 @@ static nmo_status_t edit_apply_add_node(const edit_apply_env_t *env)
     };
     /* the inputs later steps give a value: their defaults are not looked up */
     const nmo_behavior_proto_t *proto = nmo_behavior_registry_find(
-        nmo_context_get_bb_registry(nmo_workspace_internal_context(nmo_script_edit_workspace(tx))),
+        nmo_context_get_bb_registry(nmo_document_internal_context(nmo_script_edit_document(tx))),
         op->data.add_node.bb_guid);
     bool *given = NULL;
     if (proto != NULL && proto->input_param_count > 0u) {
@@ -1323,7 +1323,7 @@ static nmo_status_t edit_apply_fold(const edit_apply_env_t *env)
     nmo_behavior_fold_report_t fold_report = {0};
     nmo_status_t rc = dry_run
         ? nmo_behavior_edit_fold_analyze(
-              nmo_script_edit_workspace(tx),
+              nmo_script_edit_document(tx),
               &op->data.fold.desc,
               &fold_report)
         : nmo_behavior_edit_fold_in_script_tx(
@@ -1373,7 +1373,7 @@ static nmo_status_t edit_executor_apply_op(
     if (out_result_id != NULL) {
         *out_result_id = 0;
     }
-    edit = nmo_script_edit_workspace_edit(tx);
+    edit = nmo_script_edit_document_edit(tx);
     if (edit == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -1552,7 +1552,7 @@ static nmo_status_t edit_executor_validate_semantics(
     nmo_behavior_semantic_risk_t *risks = NULL;
     size_t risk_count = 0u;
     nmo_status_t rc = nmo_semantic_validate_edit_plan(
-        nmo_script_edit_workspace(tx), plan, &risks, &risk_count);
+        nmo_script_edit_document(tx), plan, &risks, &risk_count);
     if (rc != NMO_OK) {
         /* the report says why the plan was rejected */
         (void)nmo_edit_report_merge_semantic_risks(report, risks, risk_count);
@@ -1584,17 +1584,17 @@ static bool edit_plan_contains_rewrite_op(const nmo_edit_plan_t *plan)
 }
 
 nmo_status_t nmo_edit_executor_execute(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_edit_plan_t *plan,
     const nmo_edit_executor_options_t *options,
     nmo_edit_report_t *report)
 {
-    if (workspace == NULL || plan == NULL || report == NULL) {
+    if (document == NULL || plan == NULL || report == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     nmo_script_edit_tx_t *tx = NULL;
-    nmo_status_t rc = nmo_script_edit_begin(workspace, "edit plan", &tx);
+    nmo_status_t rc = nmo_script_edit_begin(document, "edit plan", &tx);
     if (rc != NMO_OK) {
         report->status = rc;
         return rc;
@@ -1657,7 +1657,7 @@ nmo_status_t nmo_edit_executor_execute_transaction(
         edit_plan_manager_snapshot_t manager_before = {0};
         edit_plan_manager_snapshot_t manager_after = {0};
         rc = edit_plan_read_manager_snapshot(
-            nmo_script_edit_workspace(tx), &manager_before);
+            nmo_script_edit_document(tx), &manager_before);
         if (rc != NMO_OK) {
             report->ok = false;
             report->status = rc;
@@ -1699,7 +1699,7 @@ nmo_status_t nmo_edit_executor_execute_transaction(
             return op_rc;
         }
         rc = edit_plan_read_manager_snapshot(
-            nmo_script_edit_workspace(tx), &manager_after);
+            nmo_script_edit_document(tx), &manager_after);
         if (rc != NMO_OK) {
             edit_plan_manager_snapshot_dispose(&manager_before);
             report->ok = false;

@@ -11,7 +11,6 @@
 #include "project/nmo_project_plan.h"
 #include "project/nmo_script_authoring.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -1528,18 +1527,9 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         return status;
     }
 
-    nmo_workspace_t *workspace = NULL;
-    status = nmo_workspace_create(ctx, document, &workspace);
-    if (status != NMO_OK) {
-        nmo_document_release(document);
-        nmo_context_release(ctx);
-        return status;
-    }
-
     nmo_document_edit_t *edit = NULL;
-    status = nmo_document_edit_begin(nmo_workspace_get_document(workspace), "project generation", &edit);
+    status = nmo_document_edit_begin(document, "project generation", &edit);
     if (status != NMO_OK) {
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_context_release(ctx);
         return status;
@@ -1558,7 +1548,6 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
         nmo_document_edit_rollback(edit);
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
@@ -1584,7 +1573,6 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
         nmo_document_edit_rollback(edit);
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
@@ -1600,7 +1588,6 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         nmo_last_error_saved_t *error = nmo_last_error_save();
         nmo_document_edit_rollback(edit);
         free(objects);
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
@@ -1609,18 +1596,16 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
 
     status = nmo_document_edit_commit(edit);
     if (status != NMO_OK) {
-        nmo_workspace_destroy(workspace);
         free(objects);
         nmo_document_release(document);
         nmo_context_release(ctx);
         return status;
     }
 
-    status = nmo_project_author_scripts(workspace, plan, objects, object_count);
+    status = nmo_project_author_scripts(document, plan, objects, object_count);
     free(objects);
     objects = NULL;
     if (status != NMO_OK) {
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_context_release(ctx);
         return status;
@@ -1629,7 +1614,6 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     size_t output_len = strlen(output_path);
     char *temp_path = (char *)malloc(output_len + 5u);
     if (!temp_path) {
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_context_release(ctx);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -1661,7 +1645,6 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         (void)nmo_platform_remove(temp_path);
     }
     free(temp_path);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_context_release(ctx);
     if (status != NMO_OK) {

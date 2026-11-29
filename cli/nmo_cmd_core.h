@@ -74,7 +74,7 @@ char *nmo_core_field_dup(const void *state,
  */
 char *nmo_core_param_value_dup(const nmo_parameter_state_t *param,
                                const nmo_type_registry_t *registry,
-                               const nmo_workspace_t *workspace);
+                               const nmo_document_t *document);
 
 /**
  * @brief malloc'd text form of a named field of a state struct (nmo_type_get_field)

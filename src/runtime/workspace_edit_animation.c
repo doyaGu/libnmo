@@ -22,7 +22,7 @@ nmo_status_t nmo_animation_edit_set_object_animation(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(edit->workspace);
+        nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -127,7 +127,7 @@ nmo_status_t nmo_animation_edit_set_object_animation(
     }
     if (settings->controller_count > 0u) {
         nmo_arena_t *arena =
-            nmo_workspace_internal_document_arena(edit->workspace);
+            nmo_document_internal_arena(edit->document);
         if (arena == NULL) {
             return NMO_ERR_INVALID_STATE;
         }
@@ -160,7 +160,7 @@ nmo_status_t nmo_animation_edit_set_object_animation(
     }
     if (settings->morph_key_count > 0u) {
         nmo_arena_t *arena =
-            nmo_workspace_internal_document_arena(edit->workspace);
+            nmo_document_internal_arena(edit->document);
         if (arena == NULL) {
             return NMO_ERR_INVALID_STATE;
         }

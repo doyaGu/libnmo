@@ -296,7 +296,7 @@ static int graph_boundary_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    if (!nmo_behavior_boundary_build(nmo_workspace_get_document(c.workspace),
+    if (!nmo_behavior_boundary_build(c.document,
                                      behavior_id, depth, &boundary)) {
         const char *detail = nmo_last_error_message();
         nmo_error_code_t code = nmo_last_error_code();
@@ -377,7 +377,7 @@ typedef struct fold_candidates_args {
  */
 typedef struct fold_candidate_group {
     const char *kind;
-    nmo_workspace_t *workspace;
+    nmo_document_t *document;
     nmo_object_id_t root_id;
     const nmo_behavior_state_t *root_state;
     const nmo_object_id_t *roots;
@@ -483,9 +483,9 @@ static bool fold_group_semantic_risks_json(yyjson_mut_doc *doc,
     const fold_candidate_group_t *group = (const fold_candidate_group_t *)data;
     nmo_behavior_semantic_risk_t *risks = NULL;
     size_t risk_count = 0;
-    if (group->workspace) {
+    if (group->document) {
         (void)nmo_behavior_edit_collect_semantic_risks(
-            group->workspace, group->boundary,
+            group->document, group->boundary,
             group->boundary->internal_nodes,
             group->boundary->internal_node_count,
             &risks, &risk_count);
@@ -594,7 +594,7 @@ static bool fold_group_list_push_owned(fold_candidate_group_list_t *list,
                                        nmo_behavior_boundary_t *boundary) {
     fold_candidate_group_t group = {
         .kind = kind,
-        .workspace = ctx->workspace,
+        .document = ctx->document,
         .root_id = root->root_id,
         .root_state = root->root_state,
         .roots = roots,
@@ -739,8 +739,8 @@ static void fold_candidates_union_connected_children(
     }
 
     const nmo_behavior_index_t *index =
-        nmo_tool_owner_behavior_index(ctx->workspace);
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->workspace);
+        nmo_tool_owner_behavior_index(ctx->document);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
     for (size_t i = 0; parent && i < parent->sub_behavior_links.count; ++i) {
         nmo_object_id_t link_id = nmo_behavior_ref_array_get_id(
             &parent->sub_behavior_links, i);
@@ -790,7 +790,7 @@ static nmo_behavior_boundary_t *fold_build_group_boundary(
         return NULL;
     }
     if (!nmo_behavior_boundary_build_for_nodes(
-            nmo_workspace_get_document(ctx->workspace), parent_id, nodes, node_count, boundary)) {
+            ctx->document, parent_id, nodes, node_count, boundary)) {
         const char *detail = nmo_last_error_message();
         fprintf(stderr, "Error: %s\n", detail[0] != '\0' ? detail : failure);
         free(boundary);
@@ -811,8 +811,8 @@ static int fold_candidates_collect_control_router_groups(
     }
 
     const nmo_behavior_index_t *index =
-        nmo_tool_owner_behavior_index(ctx->workspace);
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->workspace);
+        nmo_tool_owner_behavior_index(ctx->document);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
 
     for (size_t i = 0; i < child_count; ++i) {
         if (!fold_behavior_is_control_router_root(children[i].root_state)) {
@@ -1352,7 +1352,7 @@ static int fold_candidates_collect_groups(
     fold_candidate_group_list_t *groups) {
     fold_candidate_group_t parent_group = {
         .kind = "parent_recursive",
-        .workspace = ctx->workspace,
+        .document = ctx->document,
         .root_id = boundary->behavior_id,
         .root_state = parent,
         .roots = &boundary->behavior_id,
@@ -1374,7 +1374,7 @@ static int fold_candidates_collect_groups(
          ++i) {
         fold_candidate_group_t child_group = {
             .kind = "direct_child",
-            .workspace = ctx->workspace,
+            .document = ctx->document,
             .root_id = children[i].root_id,
             .root_state = children[i].root_state,
             .roots = &children[i].root_id,
@@ -1393,7 +1393,7 @@ static int fold_candidates_emit(nmo_cmd_ctx_t *ctx,
                                 const nmo_behavior_state_t *parent,
                                 const nmo_behavior_boundary_t *boundary,
                                 uint32_t depth) {
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
     size_t child_count = parent ? parent->sub_behaviors.count : 0u;
     fold_candidate_child_t *children = child_count > 0
         ? (fold_candidate_child_t *)calloc(child_count, sizeof(*children))
@@ -1410,7 +1410,7 @@ static int fold_candidates_emit(nmo_cmd_ctx_t *ctx,
             fold_find_behavior_state(repo, child_id);
         children[i].root_id = child_id;
         children[i].root_state = child_state;
-        if (!nmo_behavior_boundary_build(nmo_workspace_get_document(ctx->workspace),
+        if (!nmo_behavior_boundary_build(ctx->document,
                                          child_id, depth,
                                          &children[i].boundary)) {
             const char *detail = nmo_last_error_message();
@@ -1488,7 +1488,7 @@ static int fold_candidates_run(nmo_cmd_ctx_t *ctx,
     int exit_code = NMO_CLI_EXIT_SUCCESS;
     nmo_behavior_boundary_t boundary = {0};
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
     nmo_object_t *object = repo
         ? nmo_object_repository_find_by_id(repo, args->parent_id)
         : NULL;
@@ -1508,7 +1508,7 @@ static int fold_candidates_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    if (!nmo_behavior_boundary_build(nmo_workspace_get_document(c.workspace),
+    if (!nmo_behavior_boundary_build(c.document,
                                      args->parent_id,
                                      args->depth,
                                      &boundary)) {
@@ -1918,7 +1918,7 @@ int nmo_cmd_behavior_fold(int argc,
     nmo_edit_plan_t *edit_plan = NULL;
     nmo_edit_report_t edit_report = {0};
     bool edit_report_ready = false;
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
     const nmo_behavior_state_t *parent =
         fold_find_behavior_state(repo, args.parent_id);
     const nmo_behavior_state_t *representative =
@@ -1948,10 +1948,10 @@ int nmo_cmd_behavior_fold(int argc,
         .parameter_map_count = args.parameter_map_count,
         .interface_mode = args.interface_mode,
     };
-    nmo_workspace_t *workspace = c.workspace;
+    nmo_document_t *document = c.document;
     nmo_status_t fold_rc = NMO_OK;
     if (args.dry_run) {
-        fold_rc = nmo_behavior_edit_fold_analyze(workspace, &desc, &report);
+        fold_rc = nmo_behavior_edit_fold_analyze(document, &desc, &report);
         if (fold_rc == NMO_OK) {
             fold_rc = nmo_edit_report_init(&edit_report);
             if (fold_rc == NMO_OK) {
@@ -1967,7 +1967,7 @@ int nmo_cmd_behavior_fold(int argc,
                 nmo_edit_executor_options_default();
             options.dry_run = true;
             fold_rc = nmo_edit_executor_execute(
-                workspace, edit_plan, &options, &edit_report);
+                document, edit_plan, &options, &edit_report);
         }
     } else {
         fold_rc = nmo_edit_report_init(&edit_report);
@@ -1983,7 +1983,7 @@ int nmo_cmd_behavior_fold(int argc,
                 nmo_edit_executor_options_default();
             options.dry_run = false;
             fold_rc = nmo_edit_executor_execute(
-                workspace, edit_plan, &options, &edit_report);
+                document, edit_plan, &options, &edit_report);
         }
     }
     if (fold_rc != NMO_OK) {
@@ -2073,7 +2073,7 @@ static int replace_bb_mutate(nmo_cmd_ctx_t *c,
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    nmo_workspace_t *workspace = c->workspace;
+    nmo_document_t *document = c->document;
     nmo_status_t rc = nmo_edit_report_init(&args->edit_report);
     if (rc == NMO_OK) {
         args->edit_report_ready = true;
@@ -2087,7 +2087,7 @@ static int replace_bb_mutate(nmo_cmd_ctx_t *c,
             nmo_edit_executor_options_default();
         options.dry_run = dry_run;
         rc = nmo_edit_executor_execute(
-            workspace, args->edit_plan, &options, &args->edit_report);
+            document, args->edit_plan, &options, &args->edit_report);
     }
     if (rc != NMO_OK) {
         const nmo_edit_operation_result_t *failed_op =

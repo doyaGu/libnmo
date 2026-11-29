@@ -66,7 +66,7 @@ nmo_status_t nmo_scene_edit_add_object(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -161,8 +161,8 @@ nmo_status_t nmo_scene_edit_set_level_scene(
     if (edit == NULL || edit->finished || level_id == 0u || scene_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || arena == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -207,8 +207,8 @@ static nmo_status_t scene_edit_join_scenes_of(
     if (edit == NULL || edit->finished || object_id == 0u || of_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || arena == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -361,7 +361,7 @@ nmo_status_t nmo_scene_edit_set_environment(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(edit->workspace);
+        nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -429,7 +429,7 @@ nmo_status_t nmo_scene_edit_set_active_camera(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(edit->workspace);
+        nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }

@@ -15,12 +15,12 @@ nmo_status_t rewrite_fold_transform_anchor_in_tx(
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report,
     bool clear_graph_state) {
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
-    nmo_document_edit_t *edit = nmo_script_edit_workspace_edit(tx);
-    if (!workspace || !edit) {
+    nmo_document_t *document = nmo_script_edit_document(tx);
+    nmo_document_edit_t *edit = nmo_script_edit_document_edit(tx);
+    if (!document || !edit) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *anchor =
         repo ? nmo_object_repository_find_by_id(repo, report->anchor_id)
              : NULL;
@@ -77,8 +77,8 @@ nmo_status_t rewrite_fold_rewire_control_boundary_in_tx(
     nmo_script_edit_tx_t *tx,
     nmo_context_t *ctx,
     nmo_behavior_fold_report_t *report) {
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
-    if (!workspace || !report) {
+    nmo_document_t *document = nmo_script_edit_document(tx);
+    if (!document || !report) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (report->boundary.control_in_count == 0 &&
@@ -86,7 +86,7 @@ nmo_status_t rewrite_fold_rewire_control_boundary_in_tx(
         return NMO_OK;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (!repo) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -145,11 +145,11 @@ static nmo_status_t rewrite_fold_connect_parameter(
     nmo_object_id_t target_parameter_id) {
     /* Keep an unchanged connection as is: files may connect parameters
      * of different types, which connect_parameter rejects. */
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
+    nmo_document_t *document = nmo_script_edit_document(tx);
     const nmo_parameterin_state_t *target =
         script_edit_find_parameterin_state_in_repo(
-            nmo_workspace_internal_type_registry(workspace),
-            nmo_workspace_internal_repository(workspace),
+            nmo_document_internal_type_registry(document),
+            nmo_document_internal_repository(document),
             target_parameter_id, NULL);
     if (target && nmo_parameterin_source_id(target) == source_parameter_id) {
         return NMO_OK;
@@ -181,8 +181,8 @@ nmo_status_t rewrite_fold_rewire_parameter_boundary_in_tx(
     nmo_script_edit_tx_t *tx,
     nmo_context_t *ctx,
     nmo_behavior_fold_report_t *report) {
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
-    if (!workspace || !report) {
+    nmo_document_t *document = nmo_script_edit_document(tx);
+    if (!document || !report) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (report->boundary.parameter_in_count == 0 &&
@@ -190,7 +190,7 @@ nmo_status_t rewrite_fold_rewire_parameter_boundary_in_tx(
         return NMO_OK;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (!repo) {
         return NMO_ERR_INVALID_STATE;
     }

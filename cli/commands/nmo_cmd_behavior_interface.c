@@ -37,8 +37,8 @@ nmo_interface_data_t *iface_edit_get_data(
     nmo_cmd_ctx_t *c, uint32_t target_id,
     nmo_object_t **out_obj)
 {
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
-    if (nmo_tool_owner_ensure_behavior_acceleration(c->workspace) != NMO_OK) {
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
+    if (nmo_tool_owner_ensure_behavior_acceleration(c->document) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build behavior acceleration\n");
         return NULL;
     }
@@ -54,7 +54,7 @@ nmo_interface_data_t *iface_edit_get_data(
     nmo_behavior_state_t *bs = (nmo_behavior_state_t *)nmo_object_get_state(beh);
     if (!bs || !bs->interface_data) {
         fprintf(stderr, "Error: Behavior %u has no interface data\n", target_id);
-        nmo_cmd_behavior_print_interface_diagnostics(stderr, c->workspace);
+        nmo_cmd_behavior_print_interface_diagnostics(stderr, c->document);
         return NULL;
     }
     nmo_interface_data_t *data = NULL;
@@ -71,7 +71,7 @@ nmo_interface_data_t *iface_edit_get_data(
 }
 
 bool iface_validate_behavior_id(nmo_cmd_ctx_t *c, uint32_t beh_id) {
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     nmo_object_t *obj = nmo_object_repository_find_by_id(repo, beh_id);
     if (!obj) {
         fprintf(stderr, "Warning: Behavior %u not found in repository (may have been deleted)\n", beh_id);
@@ -220,11 +220,11 @@ int iface_resolve_then_mutate(
     (void)target;
     *args->target_id = (uint32_t)target_id;
 
-    if (nmo_tool_owner_ensure_behavior_acceleration(c->workspace) != NMO_OK) {
+    if (nmo_tool_owner_ensure_behavior_acceleration(c->document) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build behavior acceleration\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
-    nmo_status_t begin_status = nmo_script_edit_begin(c->workspace, "behavior interface edit",
+    nmo_status_t begin_status = nmo_script_edit_begin(c->document, "behavior interface edit",
                                                       &iface_edit_tx);
     if (begin_status != NMO_OK) {
         iface_edit_tx = NULL;

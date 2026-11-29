@@ -262,7 +262,7 @@ static const char *iface_flag_marks(uint32_t flags) {
 
 static bool iface_add_diagnostics_json(yyjson_mut_doc *doc, yyjson_mut_val *obj,
                                        const void *data) {
-    nmo_cmd_behavior_add_interface_diagnostics_json(doc, obj, (nmo_workspace_t *)data);
+    nmo_cmd_behavior_add_interface_diagnostics_json(doc, obj, (nmo_document_t *)data);
     return true;
 }
 
@@ -421,7 +421,7 @@ static bool iface_add_section_presence(nmo_cli_record_t *rec, const char *label,
 static nmo_cli_record_t *iface_show_record(const nmo_interface_data_t *idata,
                                            nmo_object_id_t target_id,
                                            const char *name,
-                                           nmo_workspace_t *workspace) {
+                                           nmo_document_t *document) {
     bool sectioned = iface_is_sectioned(idata);
     nmo_cli_record_t *rec = nmo_cli_record_new();
     bool ok = rec != NULL;
@@ -435,7 +435,7 @@ static nmo_cli_record_t *iface_show_record(const nmo_interface_data_t *idata,
                                    (idata->format_flags & NMO_INTERFACE_FORMAT_ROOT_GRAPH) != 0u);
     ok = ok && nmo_cli_record_str(rec, "root_kind", NULL, iface_root_kind_name(idata));
     ok = ok && nmo_cli_record_uint(rec, "sub_count", NULL, idata->sub_count);
-    ok = ok && nmo_cli_record_json(rec, iface_add_diagnostics_json, workspace);
+    ok = ok && nmo_cli_record_json(rec, iface_add_diagnostics_json, document);
 
     ok = ok && nmo_cli_record_title_fmt(rec, "Interface: Behavior #%u %s", target_id,
                                         (name && name[0]) ? name : "(unnamed)");
@@ -599,7 +599,7 @@ static int behavior_iface_show_run(nmo_cmd_ctx_t *ctx,
                                    const char *usage) {
     nmo_cmd_ctx_t c = *ctx;
 
-    if (nmo_tool_owner_ensure_behavior_acceleration(c.workspace) != NMO_OK) {
+    if (nmo_tool_owner_ensure_behavior_acceleration(c.document) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build behavior acceleration\n");
         return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR)
                          : NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -623,7 +623,7 @@ static int behavior_iface_show_run(nmo_cmd_ctx_t *ctx,
     const nmo_interface_data_t *idata = bs->interface_data;
     if (!idata) {
         fprintf(stderr, "Error: Behavior %u has no interface data\n", target_id);
-        nmo_cmd_behavior_print_interface_diagnostics(stderr, c.workspace);
+        nmo_cmd_behavior_print_interface_diagnostics(stderr, c.document);
         return close_ctx ? nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_ARG_ERROR)
                          : NMO_CLI_EXIT_ARG_ERROR;
     }
@@ -631,7 +631,7 @@ static int behavior_iface_show_run(nmo_cmd_ctx_t *ctx,
     const char *name = nmo_object_get_name(beh);
     nmo_cli_record_t *rec = args->brief && !c.is_json
         ? iface_brief_record(idata, target_id, name)
-        : iface_show_record(idata, target_id, name, c.workspace);
+        : iface_show_record(idata, target_id, name, c.document);
     rc = nmo_cmd_ctx_emit_record(&c, rec, "behavior.interface",
                                  args->brief ? 22 : 0, c.colorize);
     return close_ctx ? nmo_cmd_ctx_done(&c, rc) : rc;

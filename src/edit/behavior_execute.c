@@ -18,7 +18,6 @@ typedef struct behavior_execute_attachment {
 struct nmo_behavior_execution {
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     behavior_execute_attachment_t *attachments;
     size_t attachment_count;
     size_t attachment_capacity;
@@ -179,10 +178,6 @@ static void behavior_execute_destroy(nmo_behavior_execution_t *execution)
     }
     behavior_execute_dispose_plan_report(execution);
     behavior_execute_dispose_attachments(execution);
-    if (execution->workspace != NULL) {
-        nmo_workspace_destroy(execution->workspace);
-        execution->workspace = NULL;
-    }
     if (execution->document != NULL) {
         nmo_document_release(execution->document);
         execution->document = NULL;
@@ -292,10 +287,10 @@ NMO_API nmo_context_t *nmo_behavior_execution_context(
     return execution != NULL ? execution->ctx : NULL;
 }
 
-NMO_API nmo_workspace_t *nmo_behavior_execution_workspace(
+NMO_API nmo_document_t *nmo_behavior_execution_document(
     nmo_behavior_execution_t *execution)
 {
-    return execution != NULL ? execution->workspace : NULL;
+    return execution != NULL ? execution->document : NULL;
 }
 
 NMO_API void *nmo_behavior_execution_get_attachment(
@@ -483,18 +478,13 @@ static nmo_status_t nmo_behavior_execute_internal(
         return behavior_execute_destroy_preserving_error(execution, status);
     }
 
-    status = nmo_workspace_create(ctx, execution->document, &execution->workspace);
-    if (status != NMO_OK) {
-        return behavior_execute_destroy_preserving_error(execution, status);
-    }
-
-    status = nmo_workspace_internal_ensure_behavior_acceleration(execution->workspace);
+    status = nmo_document_internal_ensure_behavior_acceleration(execution->document);
     if (status != NMO_OK) {
         return behavior_execute_destroy_preserving_error(execution, status);
     }
 
     status = nmo_script_edit_begin(
-        execution->workspace, resolved_options.label, &execution->tx);
+        execution->document, resolved_options.label, &execution->tx);
     if (status != NMO_OK) {
         return behavior_execute_destroy_preserving_error(execution, status);
     }

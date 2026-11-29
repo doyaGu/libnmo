@@ -96,7 +96,7 @@ static bool int_attribute(engine_fixture_t *f, const char *name, nmo_object_id_t
         .has_compatible_class_id = true, .compatible_class_id = NMO_CID_BEOBJECT,
         .has_flags = true, .flags = 0u};
     uint32_t type = UINT32_MAX;
-    if (nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f->tx), name,
+    if (nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_document_edit(f->tx), name,
                                                        &create, &type) != NMO_OK) {
         return false;
     }

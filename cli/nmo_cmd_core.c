@@ -14,7 +14,7 @@
 #include "object/nmo_object_query.h"
 #include "object/nmo_object_refs.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "type/nmo_type_string.h"
 #include "object/nmo_object_repository.h"
 #include "core/nmo_guid.h"
@@ -77,9 +77,9 @@ char *nmo_core_field_dup(const void *state,
 
 char *nmo_core_param_value_dup(const nmo_parameter_state_t *param,
                                const nmo_type_registry_t *registry,
-                               const nmo_workspace_t *workspace) {
+                               const nmo_document_t *document) {
     char *text = NULL;
-    return nmo_behavior_param_value_dup(param, registry, nmo_workspace_get_document(workspace), &text) == NMO_OK ? text
+    return nmo_behavior_param_value_dup(param, registry, document, &text) == NMO_OK ? text
                                                                                    : NULL;
 }
 
@@ -97,7 +97,7 @@ bool nmo_core_class_derives(const nmo_cmd_ctx_t *c, nmo_class_id_t id,
  * ============================================================================ */
 
 nmo_object_t *nmo_core_find_by_id(const nmo_cmd_ctx_t *c, nmo_object_id_t id) {
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     return nmo_object_repository_find_by_id(repo, id);
 }
 
@@ -494,7 +494,7 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
     nmo_field_set_result_t result = {0};
 
     /* Resolve object -> state + type descriptor once */
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     if (!repo) {
         fprintf(stderr, "Error: No object repository\n");
         if (out_result) *out_result = result;
@@ -525,8 +525,8 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
     }
 
     nmo_document_edit_t *edit = NULL;
-    nmo_status_t begin_rc = c->workspace != NULL
-        ? nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "cli set fields", &edit)
+    nmo_status_t begin_rc = c->document != NULL
+        ? nmo_document_edit_begin(c->document, "cli set fields", &edit)
         : NMO_ERR_INVALID_ARGUMENT;
     if (begin_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin edit: %s\n",

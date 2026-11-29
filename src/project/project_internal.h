@@ -7,7 +7,7 @@
 #include <stddef.h>
 
 typedef struct nmo_project_plan nmo_project_plan_t;
-typedef struct nmo_workspace nmo_workspace_t;
+typedef struct nmo_document nmo_document_t;
 typedef struct nmo_document_edit nmo_document_edit_t;
 
 typedef struct nmo_project_runtime_object {
@@ -44,7 +44,7 @@ nmo_status_t nmo_project_author_groups(
     size_t object_count);
 
 nmo_status_t nmo_project_author_scripts(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count);

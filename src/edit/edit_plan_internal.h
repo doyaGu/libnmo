@@ -69,7 +69,7 @@ void edit_plan_manager_snapshot_dispose(
     edit_plan_manager_snapshot_t *snapshot);
 
 nmo_status_t edit_plan_read_manager_snapshot(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     edit_plan_manager_snapshot_t *snapshot);
 
 bool edit_plan_find_created_message_entry(

@@ -27,9 +27,8 @@ bool nmo_repl_load_file(nmo_repl_context_t *repl, const char *path, char **out_e
 
     nmo_context_t *new_ctx = NULL;
     nmo_document_t *new_document = NULL;
-    nmo_workspace_t *new_workspace = NULL;
     char *open_error = NULL;
-    if (!nmo_tool_open_document(path, &new_ctx, &new_document, &new_workspace,
+    if (!nmo_tool_open_document(path, &new_ctx, &new_document,
                                 &open_error)) {
         if (out_error) {
             *out_error = open_error ? open_error : nmo_tool_strdup("Failed to open file");
@@ -40,10 +39,9 @@ bool nmo_repl_load_file(nmo_repl_context_t *repl, const char *path, char **out_e
         return false;
     }
 
-    nmo_tool_close_document(repl->ctx, repl->document, repl->workspace);
+    nmo_tool_close_document(repl->ctx, repl->document);
     repl->ctx = new_ctx;
     repl->document = new_document;
-    repl->workspace = new_workspace;
 
     repl->has_selection = false;
     repl->selected_index = 0;

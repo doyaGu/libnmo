@@ -74,18 +74,18 @@ const nmo_interface_link_t *find_interface_link(
 void nmo_cmd_behavior_add_interface_diagnostics_json(
     yyjson_mut_doc *doc,
     yyjson_mut_val *data,
-    nmo_workspace_t *workspace);
+    nmo_document_t *document);
 
 void nmo_cmd_behavior_print_interface_diagnostics(
     FILE *out,
-    nmo_workspace_t *workspace);
+    nmo_document_t *document);
 
 /*
  * JSON: the interface_available / interface_parse fields. Text (when
  * `show_text`): the failed-parse summary line, if an interface parse failed.
  */
 bool nmo_cmd_behavior_add_interface_diagnostics(nmo_cli_record_t *rec,
-                                                nmo_workspace_t *workspace,
+                                                nmo_document_t *document,
                                                 bool show_text);
 
 /* What the behavior flow helpers read: the document's script model. */

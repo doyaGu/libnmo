@@ -53,7 +53,7 @@ static bool publish(pool_t *pool, uint32_t source, bool capture, yyjson_mut_doc 
                            m.image.handle_bytes + m.image.wave_bytes + m.image.geometry_bytes +
                            nmo_platform_heap_bytes(handle, sizeof(*handle));
             ok = yyjson_mut_obj_add_uint(doc, out, "bytes", bytes) &&
-                 yyjson_mut_obj_add_uint(doc, out, "workspace", m.workspace) &&
+                 yyjson_mut_obj_add_uint(doc, out, "workspace", m.document) &&
                  yyjson_mut_obj_add_uint(doc, out, "geometry_bytes", m.image.geometry_bytes) &&
                  yyjson_mut_obj_add_uint(doc, out, "wave_bytes", m.image.wave_bytes) &&
                  yyjson_mut_obj_add_uint(doc, out, "capture_ns", m.capture_ns);

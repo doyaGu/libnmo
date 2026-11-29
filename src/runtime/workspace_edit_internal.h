@@ -1,6 +1,6 @@
 /**
  * @file workspace_edit_internal.h
- * @brief Types and helpers shared by the workspace edit sources.
+ * @brief Types and helpers shared by the document edit sources.
  */
 
 #ifndef NMO_WORKSPACE_EDIT_INTERNAL_H
@@ -11,18 +11,17 @@
 #include "core/nmo_array.h"
 
 typedef struct workspace_edit_checkpoint {
-    nmo_workspace_edit_journal_checkpoint_t journal;
+    nmo_document_edit_journal_checkpoint_t journal;
     uint32_t flags;
 } workspace_edit_checkpoint_t;
 
 struct nmo_document_edit {
-    nmo_workspace_t *workspace;
-    nmo_workspace_edit_journal_t journal;
+    nmo_document_t *document;
+    nmo_document_edit_journal_t journal;
     char *label;
     uint32_t flags;
     bool finished;
     bool owns_active_edit;
-    bool owns_workspace; /* made by nmo_document_edit_begin over the document */
 };
 
 typedef struct array_id_action {
@@ -38,16 +37,16 @@ typedef struct object_id_action {
 /* Helpers in workspace_edit_common.c. */
 nmo_status_t workspace_edit_push_action(
     nmo_document_edit_t *edit,
-    nmo_workspace_edit_action_phase_t phase,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_phase_t phase,
+    nmo_document_edit_action_fn fn,
     void *payload);
 nmo_status_t workspace_edit_push_rollback(
     nmo_document_edit_t *edit,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_fn fn,
     void *payload);
 nmo_status_t workspace_edit_push_commit(
     nmo_document_edit_t *edit,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_fn fn,
     void *payload);
 workspace_edit_checkpoint_t workspace_edit_checkpoint(
     const nmo_document_edit_t *edit);
@@ -71,7 +70,7 @@ nmo_status_t workspace_edit_abort_arena_status(
 nmo_status_t workspace_edit_push_rollback_or_abort(
     nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_fn fn,
     void *payload);
 nmo_status_t workspace_edit_push_bytes_snapshot(
     nmo_document_edit_t *edit,

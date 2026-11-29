@@ -1,7 +1,7 @@
 #ifndef NMO_BEHAVIOR_LINK_EDIT_H
 #define NMO_BEHAVIOR_LINK_EDIT_H
 
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 
 #include <stdint.h>
 
@@ -13,8 +13,8 @@ extern "C" {
 #endif
 
 /*
- * Link and interface primitives that journal their changes in a workspace
- * edit. They live with the workspace edit machinery in the core library;
+ * Link and interface primitives that journal their changes in a document
+ * edit. They live with the document edit machinery in the core library;
  * script edits and behavior rewrites are built on them.
  */
 NMO_API nmo_status_t nmo_behavior_edit_add_link(

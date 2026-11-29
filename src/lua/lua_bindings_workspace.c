@@ -9,7 +9,6 @@ static int nmo_lua_workspace_create(lua_State *state)
     nmo_context_t *context = NULL;
     nmo_document_t *document = NULL;
     nmo_lua_handle_scope_t *document_scope = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_status_t status =
         nmo_lua_check_context_handle(state, 1, &context, NULL);
     if (status != NMO_OK) {
@@ -21,14 +20,8 @@ static int nmo_lua_workspace_create(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    status = nmo_workspace_create(context, document, &workspace);
+    status = nmo_lua_push_workspace_handle(state, document, document_scope);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Failed to create workspace");
-    }
-
-    status = nmo_lua_push_workspace_handle(state, workspace, document_scope);
-    if (status != NMO_OK) {
-        nmo_workspace_destroy(workspace);
         return nmo_lua_raise_last_error(state, status, "Failed to push workspace handle");
     }
 
@@ -37,7 +30,7 @@ static int nmo_lua_workspace_create(lua_State *state)
 
 static int nmo_lua_workspace_apply_edit_flags(lua_State *state)
 {
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *workspace = NULL;
     uint32_t flags = 0u;
     nmo_status_t status =
         nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
@@ -46,7 +39,7 @@ static int nmo_lua_workspace_apply_edit_flags(lua_State *state)
     }
 
     flags = (uint32_t)luaL_checkinteger(state, 2);
-    status = nmo_document_apply_edit_flags(nmo_workspace_get_document(workspace), flags);
+    status = nmo_document_apply_edit_flags(workspace, flags);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to apply workspace edit flags");
     }

@@ -37,7 +37,6 @@ extern "C" {
 #define NMO_SCRIPT_MODEL_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_SCRIPT_MODEL_API_TIER NMO_API_TIER_ADVANCED_C
 
-typedef struct nmo_workspace nmo_workspace_t;
 typedef struct nmo_document nmo_document_t;
 typedef struct nmo_allocator nmo_allocator_t;
 typedef struct nmo_script_model nmo_script_model_t;

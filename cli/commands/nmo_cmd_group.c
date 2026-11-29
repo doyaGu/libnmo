@@ -387,7 +387,7 @@ static int group_change_mutate(nmo_cmd_ctx_t *c, bool dry_run, const char *outpu
     group_change_args_t *args = (group_change_args_t *)user_data;
     nmo_document_edit_t *edit = NULL;
     nmo_status_t st = nmo_document_edit_begin(
-        nmo_workspace_get_document(c->workspace), args->remove ? "group remove" : "group add", &edit);
+        c->document, args->remove ? "group remove" : "group add", &edit);
     if (st != NMO_OK) {
         fprintf(stderr, "Error: Cannot begin edit: %s\n", nmo_error_string(st));
         return NMO_CLI_EXIT_INTERNAL_ERROR;

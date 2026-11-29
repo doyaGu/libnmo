@@ -61,8 +61,6 @@ typedef struct behavior_execute_cli_action_state {
     void *action_user_data;
 } behavior_execute_cli_action_state_t;
 
-nmo_workspace_t *script_execution_workspace(
-    nmo_behavior_execution_t *execution);
 nmo_status_t behavior_execute_cli_action_trampoline(
     nmo_behavior_execution_t *executor,
     void *user_data);
@@ -120,12 +118,12 @@ bool parse_script_interface_mode(
    because removing the node would leave them pointing at nothing. fix_hint says
    which interface modes avoid that. */
 nmo_status_t script_check_node_removal_preserves_interface(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t node_id,
     const char *fix_hint);
-nmo_object_id_t script_interface_root_for_object_workspace(
-    nmo_workspace_t *workspace,
+nmo_object_id_t script_interface_root_for_object(
+    nmo_document_t *document,
     nmo_object_id_t object_id);
 nmo_status_t script_execute_edit_plan(
     nmo_behavior_execution_t *executor,

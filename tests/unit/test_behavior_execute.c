@@ -78,9 +78,8 @@ static void remove_file_if_exists(const char *path)
 static nmo_session_t *behavior_execution_session(
     nmo_behavior_execution_t *execution)
 {
-    nmo_workspace_t *workspace =
-        nmo_behavior_execution_workspace(execution);
-    return workspace != NULL ? nmo_workspace_internal_session(workspace) : NULL;
+    nmo_document_t *document = nmo_behavior_execution_document(execution);
+    return document != NULL ? nmo_document_internal_session(document) : NULL;
 }
 
 static nmo_status_t query_first_script_from_session(

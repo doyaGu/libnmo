@@ -191,7 +191,7 @@ static inline void fixture_begin_edit(engine_fixture_t *f)
     nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f->session, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(f->ctx, document, &workspace));
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(workspace, "engine fixture", &f->tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(workspace), "engine fixture", &f->tx));
     nmo_workspace_destroy(workspace);
     nmo_document_release(document);
 }

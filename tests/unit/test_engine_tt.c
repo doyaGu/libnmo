@@ -2360,7 +2360,7 @@ static void floor_attribute(engine_fixture_t *f, nmo_object_id_t object)
         .category = "Floor Manager", .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY,
         .has_flags = true, .flags = 0};
     uint32_t attribute = 0;
-    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f->tx), "Floor",
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_document_edit(f->tx), "Floor",
                                                                      &options, &attribute));
     nmo_object_id_t parameter = fixture_create(f, NMO_CID_PARAMETEROUT, "Floor");
     nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, parameter);
@@ -2665,7 +2665,7 @@ static void stencil_shadow_attribute(engine_fixture_t *f, nmo_object_id_t object
         .category = "Visuals FX", .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY,
         .has_flags = true, .flags = 0};
     uint32_t attribute = 0;
-    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f->tx),
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_document_edit(f->tx),
                                                                      "StencilShadow", &options, &attribute));
     nmo_object_id_t parameter = fixture_create(f, NMO_CID_PARAMETEROUT, "StencilShadow");
     nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, parameter);

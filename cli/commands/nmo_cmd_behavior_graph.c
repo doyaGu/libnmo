@@ -381,7 +381,7 @@ static bool behavior_graph_add_summary(nmo_cli_record_t *rec,
                                      (behavior_name && behavior_name[0]) ? behavior_name : "(unnamed)",
                                      behavior_class ? behavior_class : "?") &&
               nmo_cli_record_uint(rec, "behavior_id", NULL, r->behavior_id) &&
-              nmo_cmd_behavior_add_interface_diagnostics(rec, r->c->workspace, false);
+              nmo_cmd_behavior_add_interface_diagnostics(rec, r->c->document, false);
     if (behavior_name && behavior_name[0]) {
         ok = ok && nmo_cli_record_str(rec, "behavior_name", NULL, behavior_name);
     }
@@ -890,7 +890,7 @@ static int behavior_graph_run(nmo_cmd_ctx_t *ctx,
     nmo_object_id_t *emit_node_ids = NULL;
     size_t *emit_edge_indices = NULL;
 
-    if (nmo_tool_owner_ensure_behavior_acceleration(c.workspace) != NMO_OK) {
+    if (nmo_tool_owner_ensure_behavior_acceleration(c.document) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build behavior acceleration\n");
         exit_code = NMO_CLI_EXIT_INTERNAL_ERROR;
         goto cleanup;
@@ -904,7 +904,7 @@ static int behavior_graph_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    if (!nmo_behavior_graph_build(nmo_workspace_get_document(c.workspace), behavior_id, depth, &graph)) {
+    if (!nmo_behavior_graph_build(c.document, behavior_id, depth, &graph)) {
         const char *detail = nmo_last_error_message();
         nmo_error_code_t code = nmo_last_error_code();
         if (detail && detail[0]) {
@@ -977,7 +977,7 @@ static int behavior_graph_run(nmo_cmd_ctx_t *ctx,
     bool edges_truncated = edges_limited || nodes_truncated;
     behavior_graph_report_t report = {
         .c = &c,
-        .repo = nmo_tool_owner_repository(c.workspace),
+        .repo = nmo_tool_owner_repository(c.document),
         .bb_reg = nmo_context_get_bb_registry(c.ctx),
         .graph = &graph,
         .behavior_id = behavior_id,
@@ -1061,7 +1061,7 @@ typedef struct behavior_dump {
     nmo_object_repository_t *repo;
     const nmo_type_registry_t *reg;
     const nmo_behavior_registry_t *bb_reg;
-    nmo_workspace_t *workspace;
+    nmo_document_t *document;
     nmo_cli_record_t *text;       /* text-only tree lines */
     nmo_cli_record_array_t *tree; /* JSON-only "tree" nodes */
     nmo_cmd_behavior_flow_ctx_t flow;
@@ -1115,7 +1115,7 @@ static bool dump_add_text_connector(nmo_cli_record_t *text, int depth, bool last
 static char *dump_param_decoded_value_dup(
     nmo_object_t *param_obj,
     const nmo_type_registry_t *reg,
-    const nmo_workspace_t *workspace)
+    const nmo_document_t *document)
 {
     if (!param_obj) {
         return NULL;
@@ -1134,7 +1134,7 @@ static char *dump_param_decoded_value_dup(
         return NULL;
     }
 
-    char *text = nmo_core_param_value_dup(param, reg, workspace);
+    char *text = nmo_core_param_value_dup(param, reg, document);
     if (text && text[0] == '\0') {
         free(text);
         return NULL;
@@ -1147,7 +1147,7 @@ static bool dump_has_decoded_value(const behavior_dump_t *d, const nmo_array_t *
     for (size_t i = 0; i < ids->count; i++) {
         nmo_object_id_t id = nmo_behavior_ref_array_get_id(ids, i);
         nmo_object_t *obj = nmo_object_repository_find_by_id(d->repo, id);
-        char *probe = dump_param_decoded_value_dup(obj, d->reg, d->workspace);
+        char *probe = dump_param_decoded_value_dup(obj, d->reg, d->document);
         free(probe);
         if (probe) {
             return true;
@@ -1178,7 +1178,7 @@ static bool dump_add_decoded_value_group(
     for (size_t i = 0; ok && i < ids->count; i++) {
         nmo_object_id_t id = nmo_behavior_ref_array_get_id(ids, i);
         nmo_object_t *param_obj = nmo_object_repository_find_by_id(d->repo, id);
-        char *value = dump_param_decoded_value_dup(param_obj, d->reg, d->workspace);
+        char *value = dump_param_decoded_value_dup(param_obj, d->reg, d->document);
         if (!value) {
             continue;
         }
@@ -1582,7 +1582,7 @@ int nmo_cmd_behavior_dump(int argc, char **argv, const nmo_cli_global_opts_t *gl
     rc = nmo_cmd_ctx_open(&c);
     if (rc) return nmo_cmd_ctx_done(&c, rc);
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
     nmo_cmd_behavior_flow_ctx_t flow;
     if (!nmo_cmd_behavior_flow_init(&flow, &c)) {
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
@@ -1592,7 +1592,7 @@ int nmo_cmd_behavior_dump(int argc, char **argv, const nmo_cli_global_opts_t *gl
         .repo = repo,
         .reg = c.registry,
         .bb_reg = nmo_context_get_bb_registry(c.ctx),
-        .workspace = c.workspace,
+        .document = c.document,
         .flow = flow,
         .include_values = include_values,
         .include_flows = include_flows,

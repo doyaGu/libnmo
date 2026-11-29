@@ -582,7 +582,7 @@ static int entity_set_position_mutate(
     matrix[13] = args->new_y;
     matrix[14] = args->new_z;
     nmo_document_edit_t *edit = NULL;
-    nmo_status_t rc = nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "entity set-position", &edit);
+    nmo_status_t rc = nmo_document_edit_begin(c->document, "entity set-position", &edit);
     if (rc == NMO_OK) {
         rc = nmo_entity_edit_set_world_matrix(edit, args->object_id, matrix);
     }
@@ -766,7 +766,7 @@ static int entity_set_parent_mutate(
     }
 
     nmo_document_edit_t *edit = NULL;
-    nmo_status_t rc = nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "entity set-parent", &edit);
+    nmo_status_t rc = nmo_document_edit_begin(c->document, "entity set-parent", &edit);
     if (rc == NMO_OK) {
         rc = nmo_entity_edit_set_parent(edit, args->object_id, args->parent_id);
     }
@@ -1076,7 +1076,7 @@ static int entity_set_fields_mutate(
 
     nmo_document_edit_t *edit = NULL;
     nmo_status_t status = nmo_document_edit_begin(
-        nmo_workspace_get_document(c->workspace),
+        c->document,
         args->target == ENTITY_FIELD_TARGET_CAMERA ? "entity set-camera"
                                                    : "entity set-light",
         &edit);

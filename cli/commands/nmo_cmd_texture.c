@@ -733,7 +733,7 @@ static int texture_extract_run(nmo_cmd_ctx_t *ctx,
                          : NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    nmo_arena_t *arena = nmo_tool_owner_arena(c.workspace);
+    nmo_arena_t *arena = nmo_tool_owner_arena(c.document);
 
     uint32_t extracted = 0;
     uint32_t skipped = 0;
@@ -1020,7 +1020,7 @@ int nmo_cmd_texture_replace(int argc, char **argv, const nmo_cli_global_opts_t *
     int rc = nmo_cli_write_init_ctx(&c, file_path, &local_global);
     if (rc) { free(img_data); return rc; }
 
-    nmo_arena_t *arena = nmo_tool_owner_arena(c.workspace);
+    nmo_arena_t *arena = nmo_tool_owner_arena(c.document);
 
     /* Decode image via stb_image (force RGBA) */
     int img_w = 0, img_h = 0, img_ch = 0;
@@ -1063,7 +1063,7 @@ int nmo_cmd_texture_replace(int argc, char **argv, const nmo_cli_global_opts_t *
     CKTEXTURE_BITMAP_KIND old_kind = ts->bitmap_kind;
 
     nmo_document_edit_t *edit = NULL;
-    nmo_status_t edit_rc = nmo_document_edit_begin(nmo_workspace_get_document(c.workspace), "texture.replace", &edit);
+    nmo_status_t edit_rc = nmo_document_edit_begin(c.document, "texture.replace", &edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin texture edit: %s\n",
                 nmo_error_string(edit_rc));

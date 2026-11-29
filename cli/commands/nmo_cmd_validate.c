@@ -393,14 +393,13 @@ static int validate_all_file(const char *file_path,
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     char *open_error = NULL;
 
     nmo_load_diagnostics_t diagnostics;
     nmo_load_diagnostics_init(&diagnostics);
     nmo_load_options_t options = nmo_load_options_default();
     options.diagnostics = &diagnostics;
-    if (!nmo_tool_open_document_opts(file_path, &options, &ctx, &document, &workspace,
+    if (!nmo_tool_open_document_opts(file_path, &options, &ctx, &document,
                                      &open_error)) {
         nmo_load_diagnostics_destroy(&diagnostics);
         fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
@@ -409,11 +408,11 @@ static int validate_all_file(const char *file_path,
     }
 
     nmo_cmd_ctx_t cmd;
-    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, workspace, false);
+    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, false);
     cmd.load_diagnostics = &diagnostics;
 
     int rc = validate_all_run(&cmd, global, rec);
-    nmo_tool_close_document(ctx, document, workspace);
+    nmo_tool_close_document(ctx, document);
     nmo_load_diagnostics_destroy(&diagnostics);
     return rc;
 }
@@ -1259,8 +1258,8 @@ static int nmo_cmd_validate_references_in_session(nmo_cmd_ctx_t *c, int argc, ch
     }
 
     /* Get reference graph from session cache */
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
-    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
+    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c->document);
     if (!graph) {
         fprintf(stderr, "Error: Failed to create reference graph\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -1757,7 +1756,7 @@ static int validate_orphans_run_in_ctx(nmo_cmd_ctx_t *c,
     size_t object_count = object_query_result.matched;
 
     /* Get reference graph from session cache */
-    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c->workspace);
+    nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c->document);
     if (!graph) {
         fprintf(stderr, "Error: Failed to create reference graph\n");
         return close_ctx ? nmo_cmd_ctx_done(c, NMO_CLI_EXIT_INTERNAL_ERROR)
@@ -1773,7 +1772,7 @@ static int validate_orphans_run_in_ctx(nmo_cmd_ctx_t *c,
     }
 
     /* Use library API for core orphan detection */
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     nmo_object_id_t *orphan_ids = NULL;
     size_t orphan_id_count = 0;
     {
@@ -1905,7 +1904,7 @@ static int validate_orphans_run_in_ctx(nmo_cmd_ctx_t *c,
 
             nmo_runtime_report_t report;
             memset(&report, 0, sizeof(report));
-            nmo_tool_owner_destroy_objects(c->workspace, strip_ids,
+            nmo_tool_owner_destroy_objects(c->document, strip_ids,
                                         orphan_data.likely_orphans, 0, &report);
             free(strip_ids);
 

@@ -861,9 +861,9 @@ nmo_status_t edit_report_note_io_detach_impacts(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(nmo_script_edit_workspace(tx));
+        nmo_document_internal_repository(nmo_script_edit_document(tx));
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(nmo_script_edit_workspace(tx));
+        nmo_document_internal_type_registry(nmo_script_edit_document(tx));
     if (repo == NULL || registry == NULL) {
         return NMO_OK;
     }
@@ -938,9 +938,9 @@ nmo_status_t edit_report_note_parameter_detach_impacts(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(nmo_script_edit_workspace(tx));
+        nmo_document_internal_repository(nmo_script_edit_document(tx));
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(nmo_script_edit_workspace(tx));
+        nmo_document_internal_type_registry(nmo_script_edit_document(tx));
     if (repo == NULL || registry == NULL) {
         return NMO_OK;
     }
@@ -1434,9 +1434,9 @@ nmo_status_t edit_report_add_node_child_handles(
     if (tx == NULL || report == NULL || node_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
+    nmo_document_t *document = nmo_script_edit_document(tx);
     nmo_object_repository_t *repo =
-        workspace != NULL ? nmo_workspace_internal_repository(workspace) : NULL;
+        document != NULL ? nmo_document_internal_repository(document) : NULL;
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -1476,9 +1476,9 @@ nmo_status_t edit_report_add_operation_slot_handles(
     if (tx == NULL || report == NULL || parameter_operation_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
+    nmo_document_t *document = nmo_script_edit_document(tx);
     nmo_object_repository_t *repo =
-        workspace != NULL ? nmo_workspace_internal_repository(workspace) : NULL;
+        document != NULL ? nmo_document_internal_repository(document) : NULL;
     nmo_object_t *object = repo != NULL
         ? nmo_object_repository_find_by_id(repo, parameter_operation_id)
         : NULL;

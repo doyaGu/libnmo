@@ -1679,14 +1679,14 @@ static nmo_status_t semantic_add_building_block_risk(
         parent_behavior_id);
 }
 
-static bool semantic_message_manager_has_name(nmo_workspace_t *workspace,
+static bool semantic_message_manager_has_name(nmo_document_t *document,
                                               const char *message_name)
 {
-    if (workspace == NULL || message_name == NULL ||
+    if (document == NULL || message_name == NULL ||
         message_name[0] == '\0') {
         return false;
     }
-    nmo_session_t *session = nmo_workspace_internal_session(workspace);
+    nmo_session_t *session = nmo_document_internal_session(document);
     const nmo_file_state_t *file_state =
         session != NULL ? nmo_session_get_file_state(session) : NULL;
     if (session == NULL || file_state == NULL ||
@@ -1737,14 +1737,14 @@ static bool semantic_message_manager_has_name(nmo_workspace_t *workspace,
     return false;
 }
 
-static bool semantic_attribute_manager_has_name(nmo_workspace_t *workspace,
+static bool semantic_attribute_manager_has_name(nmo_document_t *document,
                                                 const char *attribute_name)
 {
-    if (workspace == NULL || attribute_name == NULL ||
+    if (document == NULL || attribute_name == NULL ||
         attribute_name[0] == '\0') {
         return false;
     }
-    nmo_session_t *session = nmo_workspace_internal_session(workspace);
+    nmo_session_t *session = nmo_document_internal_session(document);
     const nmo_file_state_t *file_state =
         session != NULL ? nmo_session_get_file_state(session) : NULL;
     if (session == NULL || file_state == NULL ||
@@ -1930,7 +1930,7 @@ static nmo_status_t semantic_add_manager_guid_mismatch_risk(
 }
 
 static nmo_status_t semantic_add_manager_default_risks(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_context_t *ctx,
     const nmo_edit_plan_t *plan,
     size_t op_index,
@@ -2003,7 +2003,7 @@ static nmo_status_t semantic_add_manager_default_risks(
             continue;
         }
         if (!semantic_message_manager_has_name(
-                workspace, param->default_value)) {
+                document, param->default_value)) {
             NMO_RETURN_IF_ERROR(semantic_add_risk(
                 risks,
                 risk_count,
@@ -2039,7 +2039,7 @@ static bool semantic_manager_entry_attribute_create_valid(
 }
 
 static nmo_status_t semantic_add_manager_value_risk(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_behavior_semantic_risk_t **risks,
     size_t *risk_count,
     nmo_object_id_t object_id,
@@ -2113,7 +2113,7 @@ static nmo_status_t semantic_add_manager_value_risk(
             strchr(entry_value, '=') != NULL) {
             return NMO_OK;
         }
-        if (semantic_attribute_manager_has_name(workspace, entry_value)) {
+        if (semantic_attribute_manager_has_name(document, entry_value)) {
             return NMO_OK;
         }
         return semantic_add_risk(
@@ -2171,7 +2171,7 @@ static nmo_status_t semantic_add_manager_value_risk(
     }
     memcpy(name, begin, name_len);
     name[name_len] = '\0';
-    bool exists = semantic_message_manager_has_name(workspace, name);
+    bool exists = semantic_message_manager_has_name(document, name);
     if (name != local_name) {
         free(name);
     }
@@ -2189,7 +2189,7 @@ static nmo_status_t semantic_add_manager_value_risk(
 }
 
 typedef struct semantic_op_env_t {
-    nmo_workspace_t *workspace;
+    nmo_document_t *document;
     nmo_context_t *ctx;
     nmo_object_repository_t *repo;
     const nmo_edit_plan_t *plan;
@@ -2202,7 +2202,7 @@ typedef struct semantic_op_env_t {
 
 static nmo_status_t semantic_validate_set_parameter(const semantic_op_env_t *env)
 {
-    nmo_workspace_t *workspace = env->workspace;
+    nmo_document_t *document = env->document;
     nmo_context_t *ctx = env->ctx;
     nmo_object_repository_t *repo = env->repo;
     const nmo_edit_plan_t *plan = env->plan;
@@ -2241,7 +2241,7 @@ static nmo_status_t semantic_validate_set_parameter(const semantic_op_env_t *env
                 op->data.set_value.parameter_ref.operation_index,
                 op->data.set_value.parameter_ref.handle_name);
         return semantic_add_manager_value_risk(
-            workspace,
+            document,
             risks,
             risk_count,
             op->primary_id,
@@ -2274,7 +2274,7 @@ static nmo_status_t semantic_validate_set_parameter(const semantic_op_env_t *env
                 ? op->data.set_value.options.manager_entry
                 : nmo_manager_entry_options_default();
         NMO_RETURN_IF_ERROR(semantic_add_manager_value_risk(
-            workspace,
+            document,
             risks,
             risk_count,
             op->primary_id,
@@ -2334,7 +2334,7 @@ static nmo_status_t semantic_validate_add_graph(const semantic_op_env_t *env)
 
 static nmo_status_t semantic_validate_add_node(const semantic_op_env_t *env)
 {
-    nmo_workspace_t *workspace = env->workspace;
+    nmo_document_t *document = env->document;
     nmo_context_t *ctx = env->ctx;
     nmo_object_repository_t *repo = env->repo;
     const nmo_edit_op_t *op = env->op;
@@ -2356,7 +2356,7 @@ static nmo_status_t semantic_validate_add_node(const semantic_op_env_t *env)
         return NMO_OK; /* no default values to find in the managers */
     }
     return semantic_add_manager_default_risks(
-        workspace,
+        document,
         ctx,
         env->plan,
         env->op_index,
@@ -3298,14 +3298,14 @@ static nmo_status_t semantic_validate_interface_policy(const semantic_op_env_t *
 
 static nmo_status_t semantic_validate_set_data_cell(const semantic_op_env_t *env)
 {
-    nmo_workspace_t *workspace = env->workspace;
+    nmo_document_t *document = env->document;
     nmo_object_repository_t *repo = env->repo;
     const nmo_edit_op_t *op = env->op;
     nmo_behavior_semantic_risk_t **risks = env->risks;
     size_t *risk_count = env->risk_count;
 
     return semantic_add_data_cell_risk(
-        nmo_workspace_internal_type_registry(workspace),
+        nmo_document_internal_type_registry(document),
         repo,
         risks,
         risk_count,
@@ -3354,7 +3354,7 @@ static nmo_status_t semantic_validate_replace_bb(const semantic_op_env_t *env)
 }
 
 static nmo_status_t semantic_validate_basic_edit_op(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_context_t *ctx,
     nmo_object_repository_t *repo,
     const nmo_edit_plan_t *plan,
@@ -3367,9 +3367,9 @@ static nmo_status_t semantic_validate_basic_edit_op(
         return NMO_OK;
     }
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(workspace);
+        nmo_document_internal_type_registry(document);
     const semantic_op_env_t env = {
-        .workspace = workspace,
+        .document = document,
         .ctx = ctx,
         .repo = repo,
         .plan = plan,
@@ -3629,21 +3629,21 @@ static nmo_status_t semantic_add_probe_analysis_risks(
 }
 
 nmo_status_t nmo_semantic_validate_boundary(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_boundary_t *boundary,
     const nmo_object_id_t *node_ids,
     size_t node_count,
     nmo_behavior_semantic_risk_t **out_risks,
     size_t *out_risk_count)
 {
-    if (workspace == NULL || boundary == NULL ||
+    if (document == NULL || boundary == NULL ||
         out_risks == NULL || out_risk_count == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
+    nmo_context_t *ctx = nmo_document_internal_context(document);
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(workspace);
+        nmo_document_internal_repository(document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -3705,12 +3705,12 @@ fail:
 }
 
 nmo_status_t nmo_semantic_validate_edit_plan(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_edit_plan_t *plan,
     nmo_behavior_semantic_risk_t **out_risks,
     size_t *out_risk_count)
 {
-    if (workspace == NULL || plan == NULL ||
+    if (document == NULL || plan == NULL ||
         out_risks == NULL || out_risk_count == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
@@ -3718,11 +3718,11 @@ nmo_status_t nmo_semantic_validate_edit_plan(
     nmo_behavior_semantic_risk_t *risks = NULL;
     size_t risk_count = 0u;
     nmo_status_t rc = NMO_OK;
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
+    nmo_context_t *ctx = nmo_document_internal_context(document);
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(workspace);
+        nmo_document_internal_repository(document);
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(workspace);
+        nmo_document_internal_type_registry(document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -3733,14 +3733,14 @@ nmo_status_t nmo_semantic_validate_edit_plan(
             continue;
         }
         rc = semantic_validate_basic_edit_op(
-            workspace, ctx, repo, plan, i, op, &risks, &risk_count);
+            document, ctx, repo, plan, i, op, &risks, &risk_count);
         if (rc != NMO_OK) {
             goto fail;
         }
         if (op->kind == NMO_EDIT_OP_FOLD) {
             nmo_behavior_fold_report_t fold_report = {0};
             rc = nmo_behavior_edit_fold_analyze(
-                workspace, &op->data.fold.desc, &fold_report);
+                document, &op->data.fold.desc, &fold_report);
             if (rc == NMO_OK && fold_report.semantic_risk_count > 0u) {
                 size_t old_count = risk_count;
                 nmo_behavior_semantic_risk_t *next =
@@ -3774,14 +3774,14 @@ nmo_status_t nmo_semantic_validate_edit_plan(
                 continue;
             }
             if (!nmo_behavior_boundary_build(
-                    nmo_workspace_get_document(workspace), node_id, UINT32_MAX, &boundary)) {
+                    document, node_id, UINT32_MAX, &boundary)) {
                 rc = NMO_ERR_INVALID_STATE;
                 goto fail;
             }
             nmo_behavior_semantic_risk_t *op_risks = NULL;
             size_t op_risk_count = 0u;
             rc = nmo_semantic_validate_boundary(
-                workspace, &boundary, &node_id, 1u,
+                document, &boundary, &node_id, 1u,
                 &op_risks, &op_risk_count);
             nmo_behavior_boundary_free(&boundary);
             if (rc != NMO_OK) {
@@ -3832,7 +3832,7 @@ void nmo_semantic_risks_free(nmo_behavior_semantic_risk_t *risks)
 }
 
 nmo_status_t nmo_behavior_edit_collect_semantic_risks(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_boundary_t *boundary,
     const nmo_object_id_t *node_ids,
     size_t node_count,
@@ -3840,7 +3840,7 @@ nmo_status_t nmo_behavior_edit_collect_semantic_risks(
     size_t *out_risk_count)
 {
     return nmo_semantic_validate_boundary(
-        workspace, boundary, node_ids, node_count,
+        document, boundary, node_ids, node_count,
         out_risks, out_risk_count);
 }
 

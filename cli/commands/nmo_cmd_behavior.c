@@ -199,14 +199,14 @@ const nmo_interface_link_t *find_interface_link(
 void nmo_cmd_behavior_add_interface_diagnostics_json(
     yyjson_mut_doc *doc,
     yyjson_mut_val *data,
-    nmo_workspace_t *workspace)
+    nmo_document_t *document)
 {
-    if (!doc || !data || !workspace) {
+    if (!doc || !data || !document) {
         return;
     }
 
     nmo_tool_behavior_interface_diagnostics_t diag;
-    nmo_tool_owner_behavior_interface_diagnostics(workspace, &diag);
+    nmo_tool_owner_behavior_interface_diagnostics(document, &diag);
 
     yyjson_mut_obj_add_bool(doc, data, "interface_available",
                             diag.attempted ? diag.available : false);
@@ -246,10 +246,10 @@ void nmo_cmd_behavior_add_interface_diagnostics_json(
 
 /* Text: the failed-parse summary line, when an interface parse failed. */
 static bool behavior_add_interface_diagnostics_text(nmo_cli_record_t *rec,
-                                                    nmo_workspace_t *workspace)
+                                                    nmo_document_t *document)
 {
     nmo_tool_behavior_interface_diagnostics_t diag;
-    nmo_tool_owner_behavior_interface_diagnostics(workspace, &diag);
+    nmo_tool_owner_behavior_interface_diagnostics(document, &diag);
     if (!diag.attempted || diag.status == NMO_OK) {
         return true;
     }
@@ -279,31 +279,31 @@ static bool behavior_interface_diagnostics_json(yyjson_mut_doc *doc,
                                                 yyjson_mut_val *obj,
                                                 const void *data)
 {
-    nmo_cmd_behavior_add_interface_diagnostics_json(doc, obj, (nmo_workspace_t *)data);
+    nmo_cmd_behavior_add_interface_diagnostics_json(doc, obj, (nmo_document_t *)data);
     return true;
 }
 
 bool nmo_cmd_behavior_add_interface_diagnostics(nmo_cli_record_t *rec,
-                                                nmo_workspace_t *workspace,
+                                                nmo_document_t *document,
                                                 bool show_text)
 {
-    if (!rec || !workspace) {
+    if (!rec || !document) {
         return rec != NULL;
     }
-    bool ok = nmo_cli_record_json(rec, behavior_interface_diagnostics_json, workspace);
-    return ok && (!show_text || behavior_add_interface_diagnostics_text(rec, workspace));
+    bool ok = nmo_cli_record_json(rec, behavior_interface_diagnostics_json, document);
+    return ok && (!show_text || behavior_add_interface_diagnostics_text(rec, document));
 }
 
 void nmo_cmd_behavior_print_interface_diagnostics(
     FILE *out,
-    nmo_workspace_t *workspace)
+    nmo_document_t *document)
 {
-    if (!out || !workspace) {
+    if (!out || !document) {
         return;
     }
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
-    if (rec && behavior_add_interface_diagnostics_text(rec, workspace)) {
+    if (rec && behavior_add_interface_diagnostics_text(rec, document)) {
         nmo_cli_record_print_kv(rec, out, 0, false);
     }
     nmo_cli_record_free(rec);
@@ -423,10 +423,9 @@ static int behavior_list_single(const char *file_path,
 
     nmo_context_t *ctx = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     char *open_error = NULL;
 
-    if (!nmo_tool_open_document(file_path, &ctx, &document, &workspace, &open_error)) {
+    if (!nmo_tool_open_document(file_path, &ctx, &document, &open_error)) {
         fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
         free(open_error);
         return NMO_CLI_EXIT_IO_ERROR;
@@ -435,7 +434,7 @@ static int behavior_list_single(const char *file_path,
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     if (!registry) {
         fprintf(stderr, "Error: Type registry unavailable\n");
-        nmo_tool_close_document(ctx, document, workspace);
+        nmo_tool_close_document(ctx, document);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -445,7 +444,7 @@ static int behavior_list_single(const char *file_path,
     };
 
     nmo_cmd_ctx_t cmd;
-    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, workspace, false);
+    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, false);
 
     behavior_list_data_t list = {0};
     if (nmo_core_object_query_run(&cmd, &query,
@@ -454,7 +453,7 @@ static int behavior_list_single(const char *file_path,
         list.oom) {
         free(list.items);
         fprintf(stderr, "Error: Failed to query objects\n");
-        nmo_tool_close_document(ctx, document, workspace);
+        nmo_tool_close_document(ctx, document);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -471,7 +470,7 @@ static int behavior_list_single(const char *file_path,
     nmo_cli_record_free(rec);
 
     (void)global;
-    nmo_tool_close_document(ctx, document, workspace);
+    nmo_tool_close_document(ctx, document);
     if (!ok) {
         fprintf(stderr, "Error: Out of memory\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -1032,7 +1031,7 @@ static bool behavior_stats_build(nmo_cli_record_t *rec,
                                  const behavior_stats_data_t *stats,
                                  nmo_cli_u32_distribution_t tree_depth_dist,
                                  nmo_cli_u32_distribution_t script_sub_dist,
-                                 nmo_workspace_t *workspace)
+                                 nmo_document_t *document)
 {
     static const nmo_cli_table_col_t type_columns[] = {
         {"Type", NMO_CLI_ALIGN_LEFT, 28, 50},
@@ -1099,7 +1098,7 @@ static bool behavior_stats_build(nmo_cli_record_t *rec,
                              (uint64_t)stats->broken_behavior_links) &&
          nmo_cli_record_uint(broken, "sub_behaviors", "Sub behaviors",
                              (uint64_t)stats->broken_sub_behaviors) &&
-         nmo_cmd_behavior_add_interface_diagnostics(rec, workspace, false);
+         nmo_cmd_behavior_add_interface_diagnostics(rec, document, false);
 
     if (ok && stats->n_with_interface > 0) {
         ok = nmo_cli_record_heading(rec, "Interface Layout") &&
@@ -1132,12 +1131,12 @@ static int behavior_stats_run(nmo_cmd_ctx_t *c, nmo_cli_record_t **out_rec)
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     if (!repo) {
         fprintf(stderr, "Error: Failed to get object repository\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
-    if (nmo_tool_owner_ensure_behavior_acceleration(c->workspace) != NMO_OK) {
+    if (nmo_tool_owner_ensure_behavior_acceleration(c->document) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build behavior acceleration\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
@@ -1190,7 +1189,7 @@ static int behavior_stats_run(nmo_cmd_ctx_t *c, nmo_cli_record_t **out_rec)
     nmo_cli_record_t *rec = nmo_cli_record_new();
     bool ok = rec != NULL &&
               behavior_stats_build(rec, &stats, tree_depth_dist, script_sub_dist,
-                                   c->workspace);
+                                   c->document);
     free(tree_depths);
     behavior_stats_data_free(&stats);
     if (!ok) {
@@ -1213,17 +1212,16 @@ static int behavior_stats_single(const char *file_path,
 
     nmo_context_t *ctx = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     char *open_error = NULL;
 
-    if (!nmo_tool_open_document(file_path, &ctx, &document, &workspace, &open_error)) {
+    if (!nmo_tool_open_document(file_path, &ctx, &document, &open_error)) {
         fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
         free(open_error);
         return NMO_CLI_EXIT_IO_ERROR;
     }
 
     nmo_cmd_ctx_t cmd;
-    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, workspace, false);
+    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, false);
 
     nmo_cli_record_t *rec = NULL;
     int rc = behavior_stats_run(&cmd, &rec);
@@ -1242,7 +1240,7 @@ static int behavior_stats_single(const char *file_path,
     nmo_cli_record_free(rec);
 
     (void)global;
-    nmo_tool_close_document(ctx, document, workspace);
+    nmo_tool_close_document(ctx, document);
     return rc;
 }
 

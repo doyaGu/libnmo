@@ -420,8 +420,8 @@ NMO_API nmo_status_t nmo_script_edit_validate_interface_refs(
     }
 
     behavior = script_edit_find_behavior_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         behavior_id,
         NULL);
     if (!behavior) {
@@ -434,7 +434,7 @@ NMO_API nmo_status_t nmo_script_edit_validate_interface_refs(
     script_behavior_id = behavior->interface_data->script.behavior_id != 0u
         ? behavior->interface_data->script.behavior_id
         : behavior_id;
-    index = nmo_workspace_internal_behavior_index(tx->workspace);
+    index = nmo_document_internal_behavior_index(tx->document);
     script_behavior = script_edit_resolve_interface_behavior_state(
         tx->session,
         script_behavior_id,
@@ -894,15 +894,15 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
     }
 
     behavior = script_edit_find_behavior_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         behavior_id,
         NULL);
     if (!behavior) {
         return NMO_ERR_NOT_FOUND;
     }
 
-    rc = nmo_workspace_edit_snapshot_behavior_state(tx->edit, behavior);
+    rc = nmo_document_edit_snapshot_behavior_state(tx->edit, behavior);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -940,7 +940,7 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
     script_behavior_id = idata->script.behavior_id != 0u
         ? idata->script.behavior_id
         : behavior_id;
-    index = nmo_workspace_internal_behavior_index(tx->workspace);
+    index = nmo_document_internal_behavior_index(tx->document);
 
     for (size_t read_index = 0; read_index < idata->sub_count; ++read_index) {
         nmo_interface_behavior_t *sub = &idata->subs[read_index];
@@ -1001,8 +1001,8 @@ nmo_status_t nmo_script_edit_open_interface(nmo_script_edit_tx_t *tx,
 
     nmo_object_t *object = NULL;
     nmo_behavior_state_t *behavior = script_edit_find_behavior_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         behavior_id,
         &object);
     if (!behavior) {
@@ -1012,7 +1012,7 @@ nmo_status_t nmo_script_edit_open_interface(nmo_script_edit_tx_t *tx,
         return NMO_ERR_INVALID_STATE;
     }
 
-    nmo_status_t rc = nmo_workspace_edit_snapshot_behavior_state(tx->edit, behavior);
+    nmo_status_t rc = nmo_document_edit_snapshot_behavior_state(tx->edit, behavior);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -1131,7 +1131,7 @@ static void script_edit_collect_node_interface_refs(
 }
 
 NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t node_id,
     nmo_script_edit_interface_ref_t *out_refs,
@@ -1149,11 +1149,11 @@ NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
     if (out_count) {
         *out_count = 0u;
     }
-    if (!workspace || parent_behavior_id == 0u || node_id == 0u || !out_count ||
+    if (!document || parent_behavior_id == 0u || node_id == 0u || !out_count ||
         (capacity > 0u && !out_refs)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    session = nmo_workspace_internal_session(workspace);
+    session = nmo_document_internal_session(document);
     repo = session ? nmo_session_get_repository(session) : NULL;
     if (!repo) {
         return NMO_ERR_INVALID_STATE;

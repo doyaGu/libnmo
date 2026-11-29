@@ -75,11 +75,10 @@ static void close_repl(nmo_repl_context_t *repl) {
     if (!repl) {
         return;
     }
-    nmo_tool_close_document(repl->ctx, repl->document, repl->workspace);
+    nmo_tool_close_document(repl->ctx, repl->document);
     nmo_repl_session_cleanup(repl);
     repl->ctx = NULL;
     repl->document = NULL;
-    repl->workspace = NULL;
 }
 
 static void assert_probe_open(write_semantic_probe_t *probe, const char *path) {
@@ -100,13 +99,13 @@ static const nmo_parameter_state_t *repl_parameter_state(
     nmo_repl_context_t *repl,
     nmo_object_id_t id)
 {
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(repl->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(repl->document);
     nmo_object_t *obj = repo ? nmo_object_repository_find_by_id(repo, id) : NULL;
     return obj ? nmo_parameter_get_state(obj) : NULL;
 }
 
 static nmo_object_t *repl_object_by_id(nmo_repl_context_t *repl, nmo_object_id_t id) {
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(repl->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(repl->document);
     return repo ? nmo_object_repository_find_by_id(repo, id) : NULL;
 }
 

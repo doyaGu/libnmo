@@ -5,12 +5,12 @@
  * Every CLI command follows the same lifecycle:
  *   1. Parse argv against the command's option table (the file is the
  *      last positional argument)
- *   2. Open document/workspace
+ *   2. Open document
  *   3. Open output stream
  *   4. Determine colorize / JSON mode
  *   5. ... command logic ...
  *   6. Close output stream
- *   7. Close document/workspace
+ *   7. Close document
  *
  * nmo_cmd_ctx_begin() + nmo_cmd_ctx_parse() cover step 1,
  * nmo_cmd_ctx_open() steps 2-4, and nmo_cmd_ctx_done() steps 6-7.
@@ -55,10 +55,9 @@ typedef struct nmo_cmd_ctx {
     nmo_cli_global_opts_t global_opts; /**< Copy that trailing global options update */
     const nmo_load_options_t *load_options; /**< Used by nmo_cmd_ctx_open (may be NULL) */
 
-    /* Document/workspace (opened by init, closed by done) */
+    /* Document (opened by init, closed by done) */
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     bool owns_document;
 
     /* Output (opened by init, closed by done) */
@@ -91,7 +90,6 @@ typedef struct nmo_cmd_source {
     const char *file_path;
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     const char *source_label;
     const nmo_load_options_t *load_options;
 } nmo_cmd_source_t;
@@ -190,7 +188,7 @@ int nmo_cmd_ctx_init_with_file(nmo_cmd_ctx_t *c, const char *file_path,
                                const nmo_cli_global_opts_t *global);
 
 /**
- * @brief Initialize context from a borrowed, already-open document/workspace.
+ * @brief Initialize context from a borrowed, already-open document.
  *
  * Opens the output stream from global options, but does not own or close the
  * supplied owners. source_label is used in reports and JSON envelopes.
@@ -198,14 +196,13 @@ int nmo_cmd_ctx_init_with_file(nmo_cmd_ctx_t *c, const char *file_path,
 int nmo_cmd_ctx_init_with_document(nmo_cmd_ctx_t *c,
                                    nmo_context_t *ctx,
                                    nmo_document_t *document,
-                                   nmo_workspace_t *workspace,
                                    const char *source_label,
                                    const nmo_cli_global_opts_t *global);
 
 /**
  * @brief Initialize context for commands that don't need a file/session.
  *
- * Opens output stream only. c->ctx, c->document, c->workspace, c->registry are NULL.
+ * Opens output stream only. c->ctx, c->document, c->registry are NULL.
  *
  * @param c         Context to initialize
  * @param global    Parsed global options
@@ -217,24 +214,22 @@ int nmo_cmd_ctx_init_no_file(nmo_cmd_ctx_t *c,
 /**
  * @brief Initialize context from already-open document owners (for REPL use).
  *
- * Does NOT open or close the document/workspace. Output goes to stdout.
+ * Does NOT open or close the document. Output goes to stdout.
  * This allows REPL commands to build a nmo_cmd_ctx_t that can be passed
  * to nmo_cmd_core functions without duplicating logic.
  *
  * @param c         Context to initialize
  * @param ctx       Existing nmo_context_t (from REPL)
  * @param document  Existing document (from REPL)
- * @param workspace Existing workspace (from REPL)
  * @param colorize  Whether to use ANSI colors
  */
 void nmo_cmd_ctx_init_from_repl_document(nmo_cmd_ctx_t *c,
                                          nmo_context_t *ctx,
                                          nmo_document_t *document,
-                                         nmo_workspace_t *workspace,
                                          bool colorize);
 
 /**
- * @brief Finalize command context: close output stream, close document/workspace.
+ * @brief Finalize command context: close output stream, close document.
  *
  * Safe to call even if init failed (handles NULL document/output).
  * Does NOT close document/output for contexts created from REPL owners.

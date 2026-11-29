@@ -6,7 +6,7 @@
 #ifndef NMO_SCRIPT_EDIT_H
 #define NMO_SCRIPT_EDIT_H
 
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/nmo_object_edit.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"
@@ -92,14 +92,14 @@ typedef struct nmo_script_edit_add_node_options {
     bool exact_structure; /* create the catalog behavior shell only; caller declares every port */
 } nmo_script_edit_add_node_options_t;
 
-NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
+NMO_API nmo_status_t nmo_script_edit_begin(nmo_document_t *document,
                                            const char *label,
                                            nmo_script_edit_tx_t **out_tx);
 
-NMO_API nmo_workspace_t *nmo_script_edit_workspace(
+NMO_API nmo_document_t *nmo_script_edit_document(
     nmo_script_edit_tx_t *tx);
 
-NMO_API nmo_document_edit_t *nmo_script_edit_workspace_edit(
+NMO_API nmo_document_edit_t *nmo_script_edit_document_edit(
     nmo_script_edit_tx_t *tx);
 
 NMO_API nmo_status_t nmo_script_edit_defer_destroy_objects(
@@ -148,18 +148,18 @@ typedef struct nmo_script_edit_interface_ref {
  * above it are searched. An interface stores either runtime IDs or the IDs of the file
  * it was loaded from; both are resolved to runtime IDs before they are compared.
  *
- * @param workspace          Workspace
+ * @param document          Document
  * @param parent_behavior_id Behavior graph the node belongs to
  * @param node_id            Node (runtime ID)
  * @param out_refs           Receives the first capacity entries (may be NULL if capacity is 0)
  * @param capacity           Number of entries out_refs can hold
  * @param out_count          Receives the number of entries found, which may exceed capacity
- * @return NMO_OK, NMO_ERR_INVALID_ARGUMENT, NMO_ERR_INVALID_STATE if the workspace
+ * @return NMO_OK, NMO_ERR_INVALID_ARGUMENT, NMO_ERR_INVALID_STATE if the document
  *         has no objects loaded, or NMO_ERR_NOT_FOUND if parent_behavior_id is not
  *         a behavior
  */
 NMO_API nmo_status_t nmo_script_edit_find_node_interface_refs(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t node_id,
     nmo_script_edit_interface_ref_t *out_refs,
@@ -330,7 +330,7 @@ typedef struct nmo_script_edit_attributes {
 
 /** The attributes of behavior, IO or input `id`. */
 NMO_API nmo_status_t nmo_script_edit_get_attributes(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t id,
     nmo_script_edit_attributes_t *out_attributes);
 
@@ -374,7 +374,7 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface_ex(
  * them. Both are heap memory for free().
  */
 NMO_API nmo_status_t nmo_script_edit_export_layouts(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     uint8_t **out_layouts,
     size_t *out_size,

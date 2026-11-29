@@ -68,8 +68,8 @@ NMO_API nmo_status_t nmo_script_edit_add_behavior_link(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (!script_edit_find_behavior_state_in_repo(
-            nmo_workspace_internal_type_registry(tx->workspace),
-            nmo_workspace_internal_repository(tx->workspace),
+            nmo_document_internal_type_registry(tx->document),
+            nmo_document_internal_repository(tx->document),
             parent_behavior_id,
             NULL)) {
         return NMO_ERR_NOT_FOUND;
@@ -143,8 +143,8 @@ NMO_API nmo_status_t nmo_script_edit_rewire_behavior_link(
     }
 
     link_state = script_edit_find_link_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         link_id,
         NULL);
     if (!link_state) {
@@ -191,8 +191,8 @@ NMO_API nmo_status_t nmo_script_edit_set_behavior_link_delay(
     }
 
     link_state = script_edit_find_link_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         link_id,
         NULL);
     if (!link_state) {
@@ -228,8 +228,8 @@ NMO_API nmo_status_t nmo_script_edit_remove_behavior_link(
     }
 
     parent = script_edit_find_behavior_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         parent_behavior_id,
         NULL);
     if (!parent) {
@@ -240,7 +240,7 @@ NMO_API nmo_status_t nmo_script_edit_remove_behavior_link(
         return NMO_ERR_NOT_FOUND;
     }
 
-    rc = nmo_workspace_edit_snapshot_behavior_state(tx->edit, parent);
+    rc = nmo_document_edit_snapshot_behavior_state(tx->edit, parent);
     if (rc != NMO_OK) {
         return rc;
     }

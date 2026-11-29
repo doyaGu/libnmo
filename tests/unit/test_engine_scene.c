@@ -511,7 +511,7 @@ TEST(engine_scene, lod_callbacks_follow_play_pause_and_post_reset_without_a_step
     };
     uint32_t attribute = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
-        nmo_script_edit_workspace_edit(f.tx), "LOD Object", &options, &attribute));
+        nmo_script_edit_document_edit(f.tx), "LOD Object", &options, &attribute));
     const nmo_object_id_t ids[] = {f.owner_id, f.script_id};
     nmo_chunk_t *ics[] = {NULL, NULL};
     install_scene(&f, ids, ics, 2, NULL);
@@ -2094,7 +2094,7 @@ static void exercise_legacy_attribute_initial_values(bool rewind)
     };
     uint32_t other = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
-        nmo_script_edit_workspace_edit(f.tx), "Unrelated", &options, &other));
+        nmo_script_edit_document_edit(f.tx), "Unrelated", &options, &other));
 
     nmo_object_id_t backing = 0, destination = 0;
     ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_OUT,

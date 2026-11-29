@@ -664,7 +664,7 @@ TEST(engine_addons, shadow_stencil_draws_volumes_and_the_shadow)
         .category = "Visuals FX", .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DOBJECT,
         .has_flags = true, .flags = 0};
     uint32_t attribute = 0;
-    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f.tx),
+    ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_document_edit(f.tx),
                                                                      "Shadow Stencil Caster", &options, &attribute));
     ASSERT_EQ(NMO_OK, nmo_beobject_attribute_array_append(&((nmo_beobject_state_t *)fixture_state(&f, caster))->attributes,
                                                           0, attribute, NULL));

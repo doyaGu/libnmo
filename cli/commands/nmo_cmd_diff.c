@@ -119,11 +119,9 @@ static int class_entry_cmp(const void *a, const void *b) {
 static int open_two_documents(const char *path1, const char *path2,
                               nmo_context_t **ctx1,
                               nmo_document_t **doc1,
-                              nmo_workspace_t **ws1,
                               bool *owns1,
                               nmo_context_t **ctx2,
                               nmo_document_t **doc2,
-                              nmo_workspace_t **ws2,
                               bool *owns2)
 {
     char *open_error = NULL;
@@ -131,7 +129,7 @@ static int open_two_documents(const char *path1, const char *path2,
     *owns1 = true;
     *owns2 = true;
 
-    if (!nmo_tool_open_document(path1, ctx1, doc1, ws1, &open_error)) {
+    if (!nmo_tool_open_document(path1, ctx1, doc1, &open_error)) {
         fprintf(stderr, "Error opening '%s': %s\n", path1,
                 open_error ? open_error : "Failed to open file");
         free(open_error);
@@ -139,12 +137,12 @@ static int open_two_documents(const char *path1, const char *path2,
     }
 
     /* Open second file */
-    if (!nmo_tool_open_document(path2, ctx2, doc2, ws2, &open_error)) {
+    if (!nmo_tool_open_document(path2, ctx2, doc2, &open_error)) {
         fprintf(stderr, "Error opening '%s': %s\n", path2,
                 open_error ? open_error : "Failed to open file");
         free(open_error);
         if (*owns1) {
-            nmo_tool_close_document(*ctx1, *doc1, *ws1);
+            nmo_tool_close_document(*ctx1, *doc1);
         }
         return NMO_CLI_EXIT_IO_ERROR;
     }
@@ -154,43 +152,38 @@ static int open_two_documents(const char *path1, const char *path2,
 
 static void close_two_documents(nmo_context_t *ctx1,
                                 nmo_document_t *doc1,
-                                nmo_workspace_t *ws1,
                                 bool owns1,
                                 nmo_context_t *ctx2,
                                 nmo_document_t *doc2,
-                                nmo_workspace_t *ws2,
                                 bool owns2)
 {
     if (owns1) {
-        nmo_tool_close_document(ctx1, doc1, ws1);
+        nmo_tool_close_document(ctx1, doc1);
     }
     if (owns2) {
-        nmo_tool_close_document(ctx2, doc2, ws2);
+        nmo_tool_close_document(ctx2, doc2);
     }
 }
 
 static int open_current_left_document(nmo_cmd_ctx_t *left, const char *right_path,
                                       nmo_context_t **ctx1,
                                       nmo_document_t **doc1,
-                                      nmo_workspace_t **ws1,
                                       bool *owns1,
                                       nmo_context_t **ctx2,
                                       nmo_document_t **doc2,
-                                      nmo_workspace_t **ws2,
                                       bool *owns2)
 {
-    if (!left || !left->ctx || !left->document || !left->workspace || !right_path) {
+    if (!left || !left->ctx || !left->document || !right_path) {
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
     char *open_error = NULL;
     *ctx1 = left->ctx;
     *doc1 = left->document;
-    *ws1 = left->workspace;
     *owns1 = false;
     *owns2 = true;
 
-    if (!nmo_tool_open_document(right_path, ctx2, doc2, ws2, &open_error)) {
+    if (!nmo_tool_open_document(right_path, ctx2, doc2, &open_error)) {
         fprintf(stderr, "Error opening '%s': %s\n", right_path,
                 open_error ? open_error : "Failed to open file");
         free(open_error);
@@ -888,12 +881,11 @@ int nmo_cmd_diff_summary(int argc, char **argv, const nmo_cli_global_opts_t *glo
 
     /* Open both sessions */
     nmo_context_t *ctx1 = NULL, *ctx2 = NULL;
-    nmo_workspace_t *ws1 = NULL, *ws2 = NULL;
     nmo_document_t *doc1 = NULL, *doc2 = NULL;
     bool owns1 = true, owns2 = true;
     int open_result = open_two_documents(paths[0], paths[1],
-                                        &ctx1, &doc1, &ws1, &owns1,
-                                        &ctx2, &doc2, &ws2, &owns2);
+                                        &ctx1, &doc1, &owns1,
+                                        &ctx2, &doc2, &owns2);
     if (open_result != 0) {
         return open_result;
     }
@@ -912,7 +904,7 @@ int nmo_cmd_diff_summary(int argc, char **argv, const nmo_cli_global_opts_t *glo
 
     if (cmp_result != NMO_OK) {
         fprintf(stderr, "Error: Comparison failed with code %d\n", cmp_result);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -921,8 +913,8 @@ int nmo_cmd_diff_summary(int argc, char **argv, const nmo_cli_global_opts_t *glo
     nmo_file_info_t info2 = nmo_document_get_file_info(doc2);
 
     /* Build per-class breakdown */
-    nmo_object_repository_t *repo1 = nmo_tool_owner_repository(ws1);
-    nmo_object_repository_t *repo2 = nmo_tool_owner_repository(ws2);
+    nmo_object_repository_t *repo1 = nmo_tool_owner_repository(doc1);
+    nmo_object_repository_t *repo2 = nmo_tool_owner_repository(doc2);
     class_histogram_t hist;
     build_class_histogram(repo1, repo2, &hist);
     qsort(hist.entries, hist.count, sizeof(class_count_entry_t), class_entry_cmp);
@@ -930,7 +922,7 @@ int nmo_cmd_diff_summary(int argc, char **argv, const nmo_cli_global_opts_t *glo
     /* Output */
     int out_rc = nmo_cmd_ctx_open(&c);
     if (out_rc) {
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return out_rc;
     }
 
@@ -939,7 +931,7 @@ int nmo_cmd_diff_summary(int argc, char **argv, const nmo_cli_global_opts_t *glo
                                               verbose, c.colorize),
                        "diff.summary", paths[0]);
 
-    close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+    close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
 
     /* Return strict failure if requested and diffs found */
     if (rc == NMO_CLI_EXIT_SUCCESS && strict && !result.match) {
@@ -986,12 +978,11 @@ int nmo_cmd_diff_objects(int argc, char **argv, const nmo_cli_global_opts_t *glo
 
     /* Open both sessions */
     nmo_context_t *ctx1 = NULL, *ctx2 = NULL;
-    nmo_workspace_t *ws1 = NULL, *ws2 = NULL;
     nmo_document_t *doc1 = NULL, *doc2 = NULL;
     bool owns1 = true, owns2 = true;
     int open_result = open_two_documents(paths[0], paths[1],
-                                        &ctx1, &doc1, &ws1, &owns1,
-                                        &ctx2, &doc2, &ws2, &owns2);
+                                        &ctx1, &doc1, &owns1,
+                                        &ctx2, &doc2, &owns2);
     if (open_result != 0) return open_result;
     /* Run library-level diff engine */
     nmo_diff_config_t cfg = nmo_diff_config_default();
@@ -1004,7 +995,7 @@ int nmo_cmd_diff_objects(int argc, char **argv, const nmo_cli_global_opts_t *glo
     nmo_status_t st = nmo_diff_objects(doc1, doc2, &cfg, &diff);
     if (st != NMO_OK) {
         fprintf(stderr, "Error: Diff engine failed with code %d\n", st);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -1012,7 +1003,7 @@ int nmo_cmd_diff_objects(int argc, char **argv, const nmo_cli_global_opts_t *glo
     int out_rc = nmo_cmd_ctx_open(&c);
     if (out_rc) {
         nmo_diff_result_destroy(&diff);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return out_rc;
     }
 
@@ -1022,7 +1013,7 @@ int nmo_cmd_diff_objects(int argc, char **argv, const nmo_cli_global_opts_t *glo
 
     /* Cleanup */
     nmo_diff_result_destroy(&diff);
-    close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+    close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
 
     return nmo_cmd_ctx_done(&c, rc);
 }
@@ -1058,12 +1049,11 @@ int nmo_cmd_diff_chunks(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
     /* Open both sessions */
     nmo_context_t *ctx1 = NULL, *ctx2 = NULL;
-    nmo_workspace_t *ws1 = NULL, *ws2 = NULL;
     nmo_document_t *doc1 = NULL, *doc2 = NULL;
     bool owns1 = true, owns2 = true;
     int open_result = open_two_documents(paths[0], paths[1],
-                                        &ctx1, &doc1, &ws1, &owns1,
-                                        &ctx2, &doc2, &ws2, &owns2);
+                                        &ctx1, &doc1, &owns1,
+                                        &ctx2, &doc2, &owns2);
     if (open_result != 0) {
         return open_result;
     }
@@ -1080,14 +1070,14 @@ int nmo_cmd_diff_chunks(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
     if (cmp_result != NMO_OK) {
         fprintf(stderr, "Error: Comparison failed with code %d\n", cmp_result);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     /* Output */
     int out_rc = nmo_cmd_ctx_open(&c);
     if (out_rc) {
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return out_rc;
     }
 
@@ -1100,7 +1090,7 @@ int nmo_cmd_diff_chunks(int argc, char **argv, const nmo_cli_global_opts_t *glob
                                              c.colorize),
                        "diff.chunks", paths[0]);
 
-    close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+    close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
 
     return nmo_cmd_ctx_done(&c, rc);
 }
@@ -1135,12 +1125,11 @@ int nmo_cmd_diff_full(int argc, char **argv, const nmo_cli_global_opts_t *global
 
     /* Open both sessions */
     nmo_context_t *ctx1 = NULL, *ctx2 = NULL;
-    nmo_workspace_t *ws1 = NULL, *ws2 = NULL;
     nmo_document_t *doc1 = NULL, *doc2 = NULL;
     bool owns1 = true, owns2 = true;
     int open_result = open_two_documents(paths[0], paths[1],
-                                        &ctx1, &doc1, &ws1, &owns1,
-                                        &ctx2, &doc2, &ws2, &owns2);
+                                        &ctx1, &doc1, &owns1,
+                                        &ctx2, &doc2, &owns2);
     if (open_result != 0) {
         return open_result;
     }
@@ -1160,7 +1149,7 @@ int nmo_cmd_diff_full(int argc, char **argv, const nmo_cli_global_opts_t *global
 
     if (cmp_result != NMO_OK) {
         fprintf(stderr, "Error: Comparison failed with code %d\n", cmp_result);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -1170,14 +1159,14 @@ int nmo_cmd_diff_full(int argc, char **argv, const nmo_cli_global_opts_t *global
     /* Output */
     int out_rc = nmo_cmd_ctx_open(&c);
     if (out_rc) {
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return out_rc;
     }
 
     int rc = diff_emit(&c, diff_full_record(paths, &result, true, c.colorize),
                        "diff.full", paths[0]);
 
-    close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+    close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
 
     return nmo_cmd_ctx_done(&c, rc);
 }
@@ -1213,12 +1202,11 @@ static int nmo_cmd_diff_summary_in_session(nmo_cmd_ctx_t *ctx, int argc, char **
     bool strict       = nmo_opt_flag(&vals[OPT_STRICT]);
 
     nmo_context_t *ctx1 = NULL, *ctx2 = NULL;
-    nmo_workspace_t *ws1 = NULL, *ws2 = NULL;
     nmo_document_t *doc1 = NULL, *doc2 = NULL;
     bool owns1 = false, owns2 = true;
     int open_result = open_current_left_document(ctx, paths[1],
-                                                &ctx1, &doc1, &ws1, &owns1,
-                                        &ctx2, &doc2, &ws2, &owns2);
+                                                &ctx1, &doc1, &owns1,
+                                        &ctx2, &doc2, &owns2);
     if (open_result != 0) return open_result;
     nmo_compare_flags_t flags = NMO_COMPARE_STRUCTURE | NMO_COMPARE_FILE_INFO | NMO_COMPARE_CHUNKS;
     if (ignore_order) flags |= NMO_COMPARE_IGNORE_ORDER;
@@ -1229,15 +1217,15 @@ static int nmo_cmd_diff_summary_in_session(nmo_cmd_ctx_t *ctx, int argc, char **
     nmo_status_t cmp_result = nmo_document_compare(doc1, doc2, flags, &result);
     if (cmp_result != NMO_OK) {
         fprintf(stderr, "Error: Comparison failed with code %d\n", cmp_result);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     nmo_file_info_t info1 = nmo_document_get_file_info(doc1);
     nmo_file_info_t info2 = nmo_document_get_file_info(doc2);
 
-    nmo_object_repository_t *repo1 = nmo_tool_owner_repository(ws1);
-    nmo_object_repository_t *repo2 = nmo_tool_owner_repository(ws2);
+    nmo_object_repository_t *repo1 = nmo_tool_owner_repository(doc1);
+    nmo_object_repository_t *repo2 = nmo_tool_owner_repository(doc2);
     class_histogram_t hist;
     build_class_histogram(repo1, repo2, &hist);
     qsort(hist.entries, hist.count, sizeof(class_count_entry_t), class_entry_cmp);
@@ -1248,7 +1236,7 @@ static int nmo_cmd_diff_summary_in_session(nmo_cmd_ctx_t *ctx, int argc, char **
                                               verbose, c.colorize),
                        "diff.summary", paths[0]);
 
-    close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+    close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
     if (rc == NMO_CLI_EXIT_SUCCESS && strict && !result.match) {
         rc = NMO_CLI_EXIT_STRICT_FAILURE;
     }
@@ -1281,12 +1269,11 @@ static int nmo_cmd_diff_objects_in_session(nmo_cmd_ctx_t *ctx, int argc, char **
     float rename_similarity = nmo_opt_float_or(&vals[OPT_RENSIM], -1.0f);
 
     nmo_context_t *ctx1 = NULL, *ctx2 = NULL;
-    nmo_workspace_t *ws1 = NULL, *ws2 = NULL;
     nmo_document_t *doc1 = NULL, *doc2 = NULL;
     bool owns1 = false, owns2 = true;
     int open_result = open_current_left_document(ctx, paths[1],
-                                                &ctx1, &doc1, &ws1, &owns1,
-                                        &ctx2, &doc2, &ws2, &owns2);
+                                                &ctx1, &doc1, &owns1,
+                                        &ctx2, &doc2, &owns2);
     if (open_result != 0) return open_result;
     nmo_diff_config_t cfg = nmo_diff_config_default();
     cfg.max_objects = max_objects;
@@ -1298,7 +1285,7 @@ static int nmo_cmd_diff_objects_in_session(nmo_cmd_ctx_t *ctx, int argc, char **
     nmo_status_t st = nmo_diff_objects(doc1, doc2, &cfg, &diff);
     if (st != NMO_OK) {
         fprintf(stderr, "Error: Diff engine failed with code %d\n", st);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -1307,7 +1294,7 @@ static int nmo_cmd_diff_objects_in_session(nmo_cmd_ctx_t *ctx, int argc, char **
                        "diff.objects", paths[0]);
 
     nmo_diff_result_destroy(&diff);
-    close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+    close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
     return rc;
 }
 
@@ -1331,12 +1318,11 @@ static int nmo_cmd_diff_chunks_in_session(nmo_cmd_ctx_t *ctx, int argc, char **a
     bool specific_object = vals[0].present;
 
     nmo_context_t *ctx1 = NULL, *ctx2 = NULL;
-    nmo_workspace_t *ws1 = NULL, *ws2 = NULL;
     nmo_document_t *doc1 = NULL, *doc2 = NULL;
     bool owns1 = false, owns2 = true;
     int open_result = open_current_left_document(ctx, paths[1],
-                                                &ctx1, &doc1, &ws1, &owns1,
-                                        &ctx2, &doc2, &ws2, &owns2);
+                                                &ctx1, &doc1, &owns1,
+                                        &ctx2, &doc2, &owns2);
     if (open_result != 0) return open_result;
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
@@ -1344,7 +1330,7 @@ static int nmo_cmd_diff_chunks_in_session(nmo_cmd_ctx_t *ctx, int argc, char **a
         doc1, doc2, NMO_COMPARE_CHUNKS | NMO_COMPARE_IDS, &result);
     if (cmp_result != NMO_OK) {
         fprintf(stderr, "Error: Comparison failed with code %d\n", cmp_result);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -1358,7 +1344,7 @@ static int nmo_cmd_diff_chunks_in_session(nmo_cmd_ctx_t *ctx, int argc, char **a
     int rc = diff_emit(&c, diff_chunks_record(paths, &result, &filter, false,
                                              c.colorize),
                        "diff.chunks", paths[0]);
-    close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+    close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
     return rc;
 }
 
@@ -1381,12 +1367,11 @@ static int nmo_cmd_diff_full_in_session(nmo_cmd_ctx_t *ctx, int argc, char **arg
     bool ignore_order = nmo_opt_flag(&vals[0]);
 
     nmo_context_t *ctx1 = NULL, *ctx2 = NULL;
-    nmo_workspace_t *ws1 = NULL, *ws2 = NULL;
     nmo_document_t *doc1 = NULL, *doc2 = NULL;
     bool owns1 = false, owns2 = true;
     int open_result = open_current_left_document(ctx, paths[1],
-                                                &ctx1, &doc1, &ws1, &owns1,
-                                        &ctx2, &doc2, &ws2, &owns2);
+                                                &ctx1, &doc1, &owns1,
+                                        &ctx2, &doc2, &owns2);
     if (open_result != 0) return open_result;
     nmo_compare_flags_t flags = NMO_COMPARE_STRUCTURE | NMO_COMPARE_IDS |
                                 NMO_COMPARE_NAMES | NMO_COMPARE_CLASS_IDS |
@@ -1400,7 +1385,7 @@ static int nmo_cmd_diff_full_in_session(nmo_cmd_ctx_t *ctx, int argc, char **arg
     nmo_status_t cmp_result = nmo_document_compare(doc1, doc2, flags, &result);
     if (cmp_result != NMO_OK) {
         fprintf(stderr, "Error: Comparison failed with code %d\n", cmp_result);
-        close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+        close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
     nmo_comparison_result_format_report(&result);
@@ -1408,7 +1393,7 @@ static int nmo_cmd_diff_full_in_session(nmo_cmd_ctx_t *ctx, int argc, char **arg
     nmo_cmd_ctx_t c = *ctx;
     int rc = diff_emit(&c, diff_full_record(paths, &result, false, c.colorize),
                        "diff.full", paths[0]);
-    close_two_documents(ctx1, doc1, ws1, owns1, ctx2, doc2, ws2, owns2);
+    close_two_documents(ctx1, doc1, owns1, ctx2, doc2, owns2);
     return rc;
 }
 

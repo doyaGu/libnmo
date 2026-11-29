@@ -51,7 +51,7 @@ nmo_status_t nmo_entity_edit_set_camera_settings(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -147,7 +147,7 @@ nmo_status_t nmo_entity_edit_set_parent(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(edit->workspace);
+        nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -193,7 +193,7 @@ nmo_status_t nmo_entity_edit_set_visible(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(edit->workspace);
+        nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -253,7 +253,7 @@ nmo_status_t nmo_entity_edit_set_world_matrix(
     }
 
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(edit->workspace);
+        nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -324,7 +324,7 @@ nmo_status_t nmo_entity_edit_set_camera_target(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -416,7 +416,7 @@ nmo_status_t nmo_entity_edit_set_light_settings(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -461,7 +461,7 @@ nmo_status_t nmo_entity_edit_set_light_target(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }

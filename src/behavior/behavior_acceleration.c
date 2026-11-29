@@ -14,7 +14,6 @@
 #include "core/nmo_logger.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
 
 #include <string.h>
 
@@ -48,35 +47,6 @@ nmo_status_t nmo_document_internal_interface_view_from_behavior(
         : NMO_ERR_INVALID_STATE;
 }
 
-nmo_behavior_index_t *nmo_workspace_internal_behavior_index(
-    nmo_workspace_t *workspace)
-{
-    return workspace != NULL
-        ? nmo_document_internal_behavior_index(nmo_workspace_get_document(workspace))
-        : NULL;
-}
-
-nmo_status_t nmo_workspace_internal_ensure_behavior_acceleration(
-    nmo_workspace_t *workspace)
-{
-    return workspace != NULL
-        ? nmo_document_internal_ensure_behavior_acceleration(nmo_workspace_get_document(workspace))
-        : NMO_ERR_INVALID_STATE;
-}
-
-nmo_status_t nmo_workspace_internal_interface_view_from_behavior(
-    nmo_workspace_t *workspace,
-    nmo_object_id_t owner_behavior_id,
-    nmo_interface_view_t *out_view)
-{
-    return workspace != NULL
-        ? nmo_document_internal_interface_view_from_behavior(
-              nmo_workspace_get_document(workspace),
-              owner_behavior_id,
-              out_view)
-        : NMO_ERR_INVALID_STATE;
-}
-
 nmo_behavior_index_t *nmo_session_get_behavior_index(nmo_session_t *session) {
     if (session == NULL) return NULL;
     int index_result = nmo_session_ensure_behavior_index(session);
@@ -98,7 +68,6 @@ static int nmo_session_build_behavior_index(nmo_session_t *session) {
     session->behavior_index_destroy = nmo_behavior_index_destroy;
     if (session->behavior_index != NULL) {
         nmo_document_t *document = NULL;
-        nmo_workspace_t *workspace = NULL;
         int build_result = NMO_OK;
 
         build_result = nmo_session_borrow_document(session, &document);
@@ -107,11 +76,7 @@ static int nmo_session_build_behavior_index(nmo_session_t *session) {
             session->behavior_index = NULL;
             return build_result;
         }
-        build_result = nmo_workspace_create(session->context, document, &workspace);
-        if (build_result == NMO_OK) {
-            build_result = nmo_behavior_index_build(session->behavior_index, nmo_workspace_get_document(workspace));
-        }
-        nmo_workspace_destroy(workspace);
+        build_result = nmo_behavior_index_build(session->behavior_index, document);
         nmo_document_release(document);
         if (build_result != NMO_OK) {
             nmo_behavior_index_destroy(session->behavior_index);

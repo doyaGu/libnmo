@@ -204,8 +204,8 @@ static nmo_status_t nmo_cmd_object_rename_with_edit(
     const char *new_name)
 {
     nmo_document_edit_t *edit = NULL;
-    nmo_status_t rc = c->workspace != NULL
-        ? nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "cli object rename", &edit)
+    nmo_status_t rc = c->document != NULL
+        ? nmo_document_edit_begin(c->document, "cli object rename", &edit)
         : NMO_ERR_INVALID_ARGUMENT;
     if (rc != NMO_OK) {
         return rc;
@@ -263,7 +263,7 @@ static int object_rename_batch_mutate(
     const nmo_object_query_t *filter_query =
         args->class_filter != NULL ? &class_query : NULL;
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     rename_collect_data_t rename_data = {
         .repo = repo,
         .filter_query = filter_query,
@@ -462,7 +462,7 @@ static int object_rename_single_mutate(
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     nmo_object_t *obj = nmo_object_repository_find_by_id(repo, args->object_id);
     if (!obj) {
         fprintf(stderr, "Error: Object %u not found\n", args->object_id);
@@ -791,7 +791,7 @@ static int delete_batch_handler(
 
     nmo_runtime_report_t report;
     memset(&report, 0, sizeof(report));
-    int del_rc = nmo_tool_owner_destroy_objects(c.workspace, col.ids, col.count, flags, &report);
+    int del_rc = nmo_tool_owner_destroy_objects(c.document, col.ids, col.count, flags, &report);
     free(col.ids);
     if (del_rc != NMO_OK) {
         fprintf(stderr, "Error: Deletion failed: %s\n", nmo_error_string(del_rc));
@@ -960,7 +960,7 @@ static int object_delete_collect_preview(
 
     if (args->cascade) {
         int prev_rc = nmo_tool_owner_preview_destroy(
-            c->workspace,
+            c->document,
             args->target_ids,
             args->target_count,
             flags,
@@ -1057,7 +1057,7 @@ static int object_delete_mutate(
 
     memset(&args->report, 0, sizeof(args->report));
     int del_rc = nmo_tool_owner_destroy_objects(
-        c->workspace,
+        c->document,
         args->target_ids,
         args->target_count,
         flags,
@@ -1330,7 +1330,7 @@ static int object_create_mutate(
 
     nmo_document_edit_t *edit = NULL;
     nmo_status_t create_rc =
-        nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "object.create", &edit);
+        nmo_document_edit_begin(c->document, "object.create", &edit);
     if (create_rc == NMO_OK) {
         const nmo_object_create_desc_t desc = {
             .class_id = args->class_id,
@@ -1720,14 +1720,14 @@ static int object_copy_mutate(
         return NMO_CLI_EXIT_SUCCESS;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     args->count_before = nmo_object_repository_get_count(repo);
 
     uint32_t flags = args->cascade ? NMO_RUNTIME_REQUEST_CASCADE : NMO_RUNTIME_REQUEST_DEFAULT;
     memset(&args->report, 0, sizeof(args->report));
 
     int copy_rc = nmo_tool_owner_copy_objects(
-        c->workspace, args->target_ids, args->target_count, flags, &args->report);
+        c->document, args->target_ids, args->target_count, flags, &args->report);
     if (copy_rc != NMO_OK) {
         fprintf(stderr, "Error: Copy failed: %s\n", nmo_error_string(copy_rc));
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -1888,7 +1888,7 @@ int nmo_cmd_object_copy_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv,
     if (dry_run) {
         rc = object_copy_collect_targets(ctx, &args);
         if (rc == NMO_CLI_EXIT_SUCCESS) {
-            nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->workspace);
+            nmo_object_repository_t *repo = nmo_tool_owner_repository(ctx->document);
             args.count_before = repo ? nmo_object_repository_get_count(repo) : 0;
             args.count_after = args.count_before;
             rc = object_copy_report(ctx, true, NULL, &args);
@@ -1932,9 +1932,9 @@ static int object_import_mutate(
     }
 
     memset(&args->result, 0, sizeof(args->result));
-    nmo_status_t st = c->workspace != NULL
+    nmo_status_t st = c->document != NULL
         ? nmo_object_edit_import_json(
-              c->workspace,
+              c->document,
               args->json_data,
               args->json_size,
               args->import_flags,

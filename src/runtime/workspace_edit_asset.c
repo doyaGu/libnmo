@@ -176,7 +176,7 @@ static nmo_status_t workspace_edit_find_typed_object(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -444,7 +444,7 @@ nmo_status_t nmo_asset_edit_set_texture_rgba(
         return status;
     }
 
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     if (arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -509,7 +509,7 @@ nmo_status_t nmo_asset_edit_set_texture_external(
         return status;
     }
 
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     if (arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -600,7 +600,7 @@ nmo_status_t nmo_asset_edit_bind_entity_mesh(
         return status;
     }
 
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     if (arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -1115,7 +1115,7 @@ nmo_status_t nmo_asset_edit_set_obj_mesh(
     }
 
     nmo_arena_t *document_arena =
-        nmo_workspace_internal_document_arena(edit->workspace);
+        nmo_document_internal_arena(edit->document);
     if (document_arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -1166,7 +1166,7 @@ nmo_status_t nmo_asset_edit_set_obj_mesh(
     if (status == NMO_OK) {
         nmo_serialize_context_t ser_ctx = nmo_serialize_context_create(
             document_arena,
-            nmo_workspace_internal_repository(edit->workspace),
+            nmo_document_internal_repository(edit->document),
             NMO_SERIALIZE_FLAG_FILE_MODE,
             0);
         status = nmo_mesh_serialize(state, chunk, NULL, &ser_ctx);
@@ -1337,7 +1337,7 @@ nmo_status_t nmo_asset_edit_set_primitive_mesh(
         }
     }
 
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     if (arena == NULL) {
         return NMO_ERR_INVALID_STATE;
     }

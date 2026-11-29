@@ -35,11 +35,10 @@ static void workspace_edit_free(nmo_document_edit_t *edit)
         return;
     }
     if (edit->owns_active_edit) {
-        nmo_workspace_internal_release_edit(edit->workspace);
+        nmo_document_internal_release_edit(edit->document);
         edit->owns_active_edit = false;
     }
-    nmo_workspace_edit_journal_dispose(&edit->journal);
-    if (edit->owns_workspace) nmo_workspace_destroy(edit->workspace);
+    nmo_document_edit_journal_dispose(&edit->journal);
     free(edit->label);
     free(edit);
 }
@@ -50,7 +49,7 @@ static void workspace_edit_finish(nmo_document_edit_t *edit)
         return;
     }
     edit->finished = true;
-    nmo_workspace_edit_journal_cleanup_all(&edit->journal, edit);
+    nmo_document_edit_journal_cleanup_all(&edit->journal, edit);
     workspace_edit_free(edit);
 }
 
@@ -66,14 +65,14 @@ static nmo_status_t workspace_edit_finish_rollback_status(
     nmo_document_edit_t *edit,
     nmo_status_t status)
 {
-    nmo_workspace_edit_journal_rollback_all(&edit->journal, edit);
+    nmo_document_edit_journal_rollback_all(&edit->journal, edit);
     return workspace_edit_finish_status(edit, status);
 }
 
 static nmo_status_t workspace_edit_run_commit_actions(nmo_document_edit_t *edit)
 {
     return edit != NULL
-        ? nmo_workspace_edit_journal_run_commit(&edit->journal, edit)
+        ? nmo_document_edit_journal_run_commit(&edit->journal, edit)
         : NMO_ERR_INVALID_ARGUMENT;
 }
 
@@ -140,7 +139,7 @@ static nmo_status_t workspace_edit_clone_behavior_ref_array(
     const nmo_behavior_ref_t *source_refs =
         NMO_ARRAY_DATA(nmo_behavior_ref_t, source);
     nmo_arena_t *arena =
-        nmo_workspace_internal_document_arena(edit->workspace);
+        nmo_document_internal_arena(edit->document);
     if (arena == NULL) {
         nmo_array_dispose(destination);
         return NMO_ERR_INVALID_STATE;
@@ -235,7 +234,7 @@ static nmo_status_t rollback_behavior_state(
        and the interface keeps its edited form. */
     nmo_status_t status = NMO_OK;
     nmo_interface_data_t *restored_interface = NULL;
-    nmo_arena_t *document_arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_arena_t *document_arena = nmo_document_internal_arena(edit->document);
     if (snapshot->state.interface_data != NULL) {
         status = document_arena != NULL
             ? nmo_interface_data_copy(document_arena, &restored_interface,
@@ -281,8 +280,8 @@ static nmo_status_t commit_destroy_objects(
         action->count == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return nmo_workspace_internal_destroy_objects(
-        edit->workspace, action->ids, action->count, action->flags);
+    return nmo_document_internal_destroy_objects(
+        edit->document, action->ids, action->count, action->flags);
 }
 
 static nmo_status_t rollback_object_chunk(nmo_document_edit_t *edit, void *payload)
@@ -291,7 +290,7 @@ static nmo_status_t rollback_object_chunk(nmo_document_edit_t *edit, void *paylo
     if (edit == NULL || snapshot == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -302,16 +301,16 @@ static nmo_status_t rollback_object_chunk(nmo_document_edit_t *edit, void *paylo
     return nmo_object_set_chunk(object, snapshot->chunk);
 }
 
-static nmo_status_t workspace_edit_begin_for_workspace(
-    nmo_workspace_t *workspace,
+nmo_status_t nmo_document_edit_begin(
+    nmo_document_t *document,
     const char *label,
     nmo_document_edit_t **out_edit)
 {
-    if (workspace == NULL || out_edit == NULL) {
+    if (document == NULL || out_edit == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_edit = NULL;
-    if (nmo_document_internal_is_partial_load(nmo_workspace_get_document(workspace))) {
+    if (nmo_document_internal_is_partial_load(document)) {
         return NMO_ERR_INVALID_STATE;
     }
 
@@ -320,12 +319,12 @@ static nmo_status_t workspace_edit_begin_for_workspace(
         return NMO_ERR_NOMEM;
     }
     nmo_status_t journal_result =
-        nmo_workspace_edit_journal_init(&edit->journal);
+        nmo_document_edit_journal_init(&edit->journal);
     if (journal_result != NMO_OK) {
         free(edit);
         return journal_result;
     }
-    edit->workspace = workspace;
+    edit->document = document;
 
     if (label != NULL) {
         size_t len = strlen(label);
@@ -338,7 +337,7 @@ static nmo_status_t workspace_edit_begin_for_workspace(
     }
 
     nmo_status_t acquire_result =
-        nmo_workspace_internal_acquire_edit(workspace);
+        nmo_document_internal_acquire_edit(document);
     if (acquire_result != NMO_OK) {
         workspace_edit_free(edit);
         return acquire_result;
@@ -346,31 +345,6 @@ static nmo_status_t workspace_edit_begin_for_workspace(
     edit->owns_active_edit = true;
 
     *out_edit = edit;
-    return NMO_OK;
-}
-
-nmo_status_t nmo_document_edit_begin(
-    nmo_document_t *document,
-    const char *label,
-    nmo_document_edit_t **out_edit)
-{
-    if (document == NULL || out_edit == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    *out_edit = NULL;
-    /* The edit sources still work through a workspace: the edit keeps its own
-       over the document. */
-    nmo_workspace_t *workspace = NULL;
-    nmo_status_t status = nmo_workspace_create(nmo_document_get_context(document), document, &workspace);
-    if (status != NMO_OK) {
-        return status;
-    }
-    status = workspace_edit_begin_for_workspace(workspace, label, out_edit);
-    if (status != NMO_OK) {
-        nmo_workspace_destroy(workspace);
-        return status;
-    }
-    (*out_edit)->owns_workspace = true;
     return NMO_OK;
 }
 
@@ -391,7 +365,7 @@ nmo_status_t nmo_document_edit_commit(nmo_document_edit_t *edit)
     }
 
     nmo_status_t apply_result =
-        nmo_document_apply_edit_flags(nmo_workspace_get_document(edit->workspace), edit->flags);
+        nmo_document_apply_edit_flags(edit->document, edit->flags);
     return workspace_edit_finish_status(edit, apply_result);
 }
 
@@ -414,7 +388,7 @@ void *nmo_document_edit_alloc(
     if (edit == NULL || edit->finished || size == 0u) {
         return NULL;
     }
-    return nmo_workspace_edit_journal_alloc(&edit->journal, size, align);
+    return nmo_document_edit_journal_alloc(&edit->journal, size, align);
 }
 
 nmo_status_t nmo_document_edit_snapshot_bytes(
@@ -429,7 +403,7 @@ nmo_status_t nmo_document_edit_snapshot_bytes(
     return workspace_edit_push_bytes_snapshot(edit, target, size);
 }
 
-nmo_status_t nmo_workspace_edit_snapshot_behavior_state(
+nmo_status_t nmo_document_edit_snapshot_behavior_state(
     nmo_document_edit_t *edit,
     nmo_behavior_state_t *state)
 {
@@ -455,7 +429,7 @@ nmo_status_t nmo_workspace_edit_snapshot_behavior_state(
     }
     snapshot->owns_state = true;
 
-    return nmo_workspace_edit_journal_push_rollback_cleanup(
+    return nmo_document_edit_journal_push_rollback_cleanup(
         &edit->journal,
         edit,
         rollback_behavior_state,
@@ -471,7 +445,7 @@ nmo_status_t nmo_document_edit_track_created_object(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -499,7 +473,7 @@ nmo_status_t nmo_document_edit_track_created_object(
     return NMO_OK;
 }
 
-nmo_status_t nmo_workspace_edit_defer_destroy_objects(
+nmo_status_t nmo_document_edit_defer_destroy_objects(
     nmo_document_edit_t *edit,
     const nmo_object_id_t *object_ids,
     size_t object_count,
@@ -537,7 +511,7 @@ nmo_status_t nmo_document_edit_snapshot_object_chunk(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -550,7 +524,7 @@ nmo_status_t nmo_document_edit_snapshot_object_chunk(
     nmo_chunk_t *snapshot_chunk = NULL;
     if (current != NULL) {
         snapshot_chunk = nmo_chunk_clone(
-            current, nmo_workspace_internal_document_arena(edit->workspace));
+            current, nmo_document_internal_arena(edit->document));
         if (snapshot_chunk == NULL) {
             return NMO_ERR_NOMEM;
         }

@@ -407,7 +407,7 @@ static nmo_status_t workspace_edit_prepare_manager_parameter_value(
             return NMO_ERR_NOT_SUPPORTED;
         }
         nmo_session_t *session =
-            nmo_workspace_internal_session(edit->workspace);
+            nmo_document_internal_session(edit->document);
         nmo_status_t status = NMO_ERR_NOT_FOUND;
         if (manager_entry.policy == NMO_MANAGER_ENTRY_POLICY_CREATE_MISSING) {
             size_t name_len = (size_t)(name_end - name_begin);
@@ -448,7 +448,7 @@ static nmo_status_t workspace_edit_prepare_manager_parameter_value(
         return NMO_ERR_NOT_SUPPORTED;
     }
 
-    nmo_session_t *session = nmo_workspace_internal_session(edit->workspace);
+    nmo_session_t *session = nmo_document_internal_session(edit->document);
     nmo_status_t status = NMO_ERR_NOT_FOUND;
     if (manager_entry.policy == NMO_MANAGER_ENTRY_POLICY_CREATE_MISSING) {
         size_t name_len = (size_t)(name_end - name_begin);
@@ -561,7 +561,7 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -746,7 +746,7 @@ nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -806,7 +806,7 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -830,7 +830,7 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
     bool is_ref = false;
     nmo_status_t parse_result =
         parse_dataarray_cell(
-            state, nmo_workspace_internal_document_arena(edit->workspace),
+            state, nmo_document_internal_arena(edit->document),
             row, col, value_str, &new_cell, &is_ref);
     if (parse_result != NMO_OK) {
         return parse_result;
@@ -921,7 +921,7 @@ static nmo_status_t workspace_edit_dataarray_state(
     nmo_object_id_t dataarray_id,
     nmo_dataarray_state_t **out_state)
 {
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -986,7 +986,7 @@ nmo_status_t nmo_object_edit_add_dataarray_column(
         return status;
     }
 
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     uint32_t count = state->column_count;
     size_t name_size = strlen(name) + 1u;
     nmo_dataarray_column_format_t *formats = (nmo_dataarray_column_format_t *)
@@ -1057,7 +1057,7 @@ nmo_status_t nmo_object_edit_add_dataarray_row(
         return status;
     }
 
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(edit->workspace);
+    nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
     uint32_t count = state->row_count;
     nmo_dataarray_row_t *rows = (nmo_dataarray_row_t *)nmo_arena_alloc(
         arena, sizeof(*rows) * (count + 1u), _Alignof(nmo_dataarray_row_t));
@@ -1131,7 +1131,7 @@ nmo_status_t nmo_object_edit_create_parameter(
         return status;
     }
     nmo_object_t *object = nmo_object_repository_find_by_id(
-        nmo_workspace_internal_repository(edit->workspace), parameter_id);
+        nmo_document_internal_repository(edit->document), parameter_id);
     nmo_parameter_state_t *state = object != NULL
         ? workspace_edit_parameter_state(registry, object)
         : NULL;

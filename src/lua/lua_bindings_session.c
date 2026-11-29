@@ -71,7 +71,7 @@ static void nmo_lua_release_document_handle(void *resource, void *user_data)
 static void nmo_lua_release_workspace_handle(void *resource, void *user_data)
 {
     (void)user_data;
-    nmo_workspace_destroy((nmo_workspace_t *)resource);
+    nmo_document_release((nmo_document_t *)resource);
 }
 
 static void nmo_lua_release_object_handle(void *resource, void *user_data)
@@ -139,16 +139,17 @@ nmo_status_t nmo_lua_push_document_handle(lua_State *state, nmo_document_t *docu
                                      NULL);
 }
 
+/* A workspace handle holds a reference on the document it edits. */
 nmo_status_t nmo_lua_push_workspace_handle(lua_State *state,
-                                           nmo_workspace_t *workspace,
+                                           nmo_document_t *document,
                                            nmo_lua_handle_scope_t *document_scope)
 {
     nmo_lua_handle_scope_t *workspace_scope = NULL;
     nmo_status_t status = NMO_OK;
 
-    if (workspace == NULL || document_scope == NULL) {
+    if (document == NULL || document_scope == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "Workspace handles require workspace and document scope");
+                         "Workspace handles require a document and its scope");
     }
 
     workspace_scope = nmo_lua_handle_scope_create();
@@ -158,11 +159,14 @@ nmo_status_t nmo_lua_push_workspace_handle(lua_State *state,
 
     status = nmo_lua_push_scoped_handle(state,
                                         &NMO_LUA_WORKSPACE_HANDLE_DESCRIPTOR,
-                                        workspace,
+                                        nmo_document_retain(document),
                                         workspace_scope,
                                         document_scope,
                                         nmo_lua_release_workspace_handle,
                                         NULL);
+    if (status != NMO_OK) {
+        nmo_document_release(document);
+    }
     nmo_lua_handle_scope_release(workspace_scope);
     return status;
 }
@@ -229,7 +233,7 @@ nmo_status_t nmo_lua_push_object_handle(lua_State *state,
 }
 
 nmo_status_t nmo_lua_push_script_edit_tx_handle(lua_State *state,
-                                                nmo_workspace_t *workspace,
+                                                nmo_document_t *workspace,
                                                 nmo_edit_plan_t *plan,
                                                 nmo_lua_handle_scope_t *workspace_scope)
 {
@@ -327,7 +331,7 @@ nmo_status_t nmo_lua_check_document_handle(lua_State *state,
 
 nmo_status_t nmo_lua_check_workspace_handle(lua_State *state,
                                             int index,
-                                            nmo_workspace_t **out_workspace,
+                                            nmo_document_t **out_workspace,
                                             nmo_lua_handle_scope_t **out_scope,
                                             nmo_lua_handle_scope_t **out_document_scope)
 {
@@ -342,7 +346,7 @@ nmo_status_t nmo_lua_check_workspace_handle(lua_State *state,
     }
 
     if (out_workspace != NULL) {
-        *out_workspace = (nmo_workspace_t *)resource;
+        *out_workspace = (nmo_document_t *)resource;
     }
     if (out_scope != NULL) {
         status = nmo_lua_handle_get_scope(state,

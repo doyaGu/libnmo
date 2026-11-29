@@ -438,7 +438,7 @@ static void add_merge_attribute(engine_fixture_t *f, nmo_beobject_state_t *state
     };
     uint32_t type = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
-        nmo_script_edit_workspace_edit(f->tx), name, &options, &type));
+        nmo_script_edit_document_edit(f->tx), name, &options, &type));
     nmo_object_id_t parameter = 0;
     ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(f->tx, f->script_id, NMO_SCRIPT_EDIT_PARAM_OUT,
                                                    CKPGUID_INT, name, &parameter));

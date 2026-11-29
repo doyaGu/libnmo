@@ -12,7 +12,7 @@
 #include "lua/nmo_lua_module.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
 #include "../runtime/runtime_internal.h"
@@ -25,7 +25,7 @@ typedef struct nmo_lua_object_handle_data {
 } nmo_lua_object_handle_data_t;
 
 typedef struct nmo_lua_script_edit_tx_handle_data {
-    nmo_workspace_t *workspace;
+    nmo_document_t *workspace;
     nmo_script_edit_tx_t *tx;
     nmo_edit_plan_t *plan;
     nmo_edit_report_t report;
@@ -87,7 +87,7 @@ int nmo_lua_raise_last_error(lua_State *state,
 nmo_status_t nmo_lua_push_context_handle(lua_State *state, nmo_context_t *context);
 nmo_status_t nmo_lua_push_document_handle(lua_State *state, nmo_document_t *document);
 nmo_status_t nmo_lua_push_workspace_handle(lua_State *state,
-                                           nmo_workspace_t *workspace,
+                                           nmo_document_t *workspace,
                                            nmo_lua_handle_scope_t *document_scope);
 nmo_status_t nmo_lua_push_session_handle(lua_State *state, nmo_session_t *session);
 nmo_status_t nmo_lua_push_object_handle(lua_State *state,
@@ -95,7 +95,7 @@ nmo_status_t nmo_lua_push_object_handle(lua_State *state,
                                         nmo_lua_handle_scope_t *document_scope,
                                         nmo_object_id_t object_id);
 nmo_status_t nmo_lua_push_script_edit_tx_handle(lua_State *state,
-                                                nmo_workspace_t *workspace,
+                                                nmo_document_t *workspace,
                                                 nmo_edit_plan_t *plan,
                                                 nmo_lua_handle_scope_t *workspace_scope);
 
@@ -109,7 +109,7 @@ nmo_status_t nmo_lua_check_document_handle(lua_State *state,
                                            nmo_lua_handle_scope_t **out_scope);
 nmo_status_t nmo_lua_check_workspace_handle(lua_State *state,
                                             int index,
-                                            nmo_workspace_t **out_workspace,
+                                            nmo_document_t **out_workspace,
                                             nmo_lua_handle_scope_t **out_scope,
                                             nmo_lua_handle_scope_t **out_document_scope);
 nmo_status_t nmo_lua_check_session_handle(lua_State *state,

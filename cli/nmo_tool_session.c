@@ -113,28 +113,25 @@ bool nmo_tool_open_context(nmo_context_t **out_ctx, char **out_error) {
 bool nmo_tool_open_document(const char *path,
                             nmo_context_t **out_ctx,
                             nmo_document_t **out_document,
-                            nmo_workspace_t **out_workspace,
                             char **out_error)
 {
     return nmo_tool_open_document_opts(
-        path, NULL, out_ctx, out_document, out_workspace, out_error);
+        path, NULL, out_ctx, out_document, out_error);
 }
 
 bool nmo_tool_open_document_opts(const char *path,
                                  const nmo_load_options_t *opts,
                                  nmo_context_t **out_ctx,
                                  nmo_document_t **out_document,
-                                 nmo_workspace_t **out_workspace,
                                  char **out_error)
 {
-    if (!path || !out_ctx || !out_document || !out_workspace) {
+    if (!path || !out_ctx || !out_document) {
         nmo_tool_set_error(out_error, "Invalid arguments");
         return false;
     }
 
     *out_ctx = NULL;
     *out_document = NULL;
-    *out_workspace = NULL;
 
     nmo_context_t *ctx = NULL;
     if (!nmo_tool_open_context(&ctx, out_error)) {
@@ -151,28 +148,14 @@ bool nmo_tool_open_document_opts(const char *path,
         return false;
     }
 
-    nmo_workspace_t *workspace = NULL;
-    status = nmo_workspace_create(ctx, document, &workspace);
-    if (status != NMO_OK) {
-        nmo_tool_set_error(out_error, "Failed to create workspace");
-        nmo_document_release(document);
-        nmo_context_release(ctx);
-        return false;
-    }
-
     *out_ctx = ctx;
     *out_document = document;
-    *out_workspace = workspace;
     return true;
 }
 
 void nmo_tool_close_document(nmo_context_t *ctx,
-                             nmo_document_t *document,
-                             nmo_workspace_t *workspace)
+                             nmo_document_t *document)
 {
-    if (workspace) {
-        nmo_workspace_destroy(workspace);
-    }
     if (document) {
         nmo_document_release(document);
     }

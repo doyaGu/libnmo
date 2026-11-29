@@ -600,7 +600,7 @@ static int patch_apply_plan(patch_plan_t *plan,
         return rc;
     }
     /* A patch with anchors applies only to the file it was made for */
-    if (patch_path != NULL && !nmo_patch_anchors_check(patch_path, ctx.workspace)) {
+    if (patch_path != NULL && !nmo_patch_anchors_check(patch_path, ctx.document)) {
         return nmo_cmd_ctx_done(&ctx, NMO_CLI_EXIT_ARG_ERROR);
     }
 
@@ -616,7 +616,7 @@ static int patch_apply_plan(patch_plan_t *plan,
             nmo_edit_executor_options_default();
         options.dry_run = true;
         nmo_status_t st = nmo_edit_executor_execute(
-            ctx.workspace, plan->edit_plan, &options, &edit_report);
+            ctx.document, plan->edit_plan, &options, &edit_report);
         if (st != NMO_OK) {
             fprintf(stderr, "Error: patch diff failed: %s\n",
                     nmo_error_string(st));
@@ -632,7 +632,7 @@ static int patch_apply_plan(patch_plan_t *plan,
         /* The model of the input, to name the objects the patch touches: built
          * after the dry run (rolled back), as the model borrows object names
          * a step may have changed and restored meanwhile */
-        if (nmo_script_model_build(nmo_workspace_get_document(ctx.workspace), NULL, &model) != NMO_OK) {
+        if (nmo_script_model_build(ctx.document, NULL, &model) != NMO_OK) {
             model = NULL;
         }
         patch_edit_report_splice_t splice;
@@ -672,7 +672,7 @@ static int patch_apply_plan(patch_plan_t *plan,
         nmo_edit_executor_options_default();
     options.dry_run = dry_run;
     nmo_status_t st = nmo_edit_executor_execute(
-        ctx.workspace, plan->edit_plan, &options, &edit_report);
+        ctx.document, plan->edit_plan, &options, &edit_report);
     if (st != NMO_OK) {
         int exit_code = (st == NMO_ERR_INVALID_ARGUMENT ||
                          st == NMO_ERR_NOT_FOUND)

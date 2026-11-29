@@ -1,7 +1,7 @@
 #ifndef NMO_OBJECT_EDIT_H
 #define NMO_OBJECT_EDIT_H
 
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -208,7 +208,7 @@ NMO_API nmo_status_t nmo_object_edit_ensure_attribute_manager_entry(
     uint32_t *out_value);
 
 NMO_API nmo_status_t nmo_object_edit_import_json(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const char *json_data,
     size_t json_size,
     uint32_t flags,

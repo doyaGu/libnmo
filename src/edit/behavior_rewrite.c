@@ -29,13 +29,13 @@ nmo_behavior_state_t *rewrite_behavior_state(
 }
 
 static nmo_status_t rewrite_fold_add_semantic_risks(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_behavior_fold_report_t *report) {
     if (!report) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     return nmo_behavior_edit_collect_semantic_risks(
-        workspace, &report->boundary,
+        document, &report->boundary,
         report->selected_nodes, report->selected_node_count,
         &report->semantic_risks, &report->semantic_risk_count);
 }
@@ -215,17 +215,17 @@ static nmo_status_t rewrite_add_delete_control_link(
 
 static nmo_status_t rewrite_build_delete_control_links(
     nmo_context_t *ctx,
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
     nmo_behavior_graph_t graph = {0};
     nmo_status_t rc = NMO_OK;
 
-    if (!ctx || !workspace || !desc || !report) {
+    if (!ctx || !document || !desc || !report) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (!nmo_behavior_graph_build(nmo_workspace_get_document(workspace), desc->parent_id,
+    if (!nmo_behavior_graph_build(document, desc->parent_id,
                                   UINT32_MAX, &graph)) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -841,23 +841,23 @@ static nmo_status_t rewrite_fold_add_write_blocker(
     return NMO_OK;
 }
 
-static nmo_status_t rewrite_fold_analyze_workspace(
+static nmo_status_t rewrite_fold_analyze_document(
     nmo_context_t *ctx,
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
     nmo_object_repository_t *repo = NULL;
     if (report) {
         memset(report, 0, sizeof(*report));
     }
-    if (!ctx || !workspace || !desc || !report || desc->parent_id == 0 ||
+    if (!ctx || !document || !desc || !report || desc->parent_id == 0 ||
         !desc->node_ids || desc->node_count == 0 ||
         nmo_guid_is_null(desc->block_guid)) {
         rewrite_fold_report_reject(report, "invalid_argument",
                                    "Invalid behavior fold analysis arguments");
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    repo = nmo_workspace_internal_repository(workspace);
+    repo = nmo_document_internal_repository(document);
     if (!repo) {
         rewrite_fold_report_reject(report, "invalid_state",
                                    "Behavior fold repository is unavailable");
@@ -952,7 +952,7 @@ static nmo_status_t rewrite_fold_analyze_workspace(
         goto fail;
     }
 
-    if (!nmo_behavior_boundary_build_for_nodes(nmo_workspace_get_document(workspace),
+    if (!nmo_behavior_boundary_build_for_nodes(document,
                                                desc->parent_id,
                                                desc->node_ids,
                                                desc->node_count,
@@ -966,7 +966,7 @@ static nmo_status_t rewrite_fold_analyze_workspace(
         goto fail;
     }
 
-    rc = rewrite_fold_add_semantic_risks(workspace, report);
+    rc = rewrite_fold_add_semantic_risks(document, report);
     if (rc != NMO_OK) {
         rewrite_fold_report_reject(report, "out_of_memory",
                                    "Failed to build fold semantic risks");
@@ -978,7 +978,7 @@ static nmo_status_t rewrite_fold_analyze_workspace(
         return rc;
     }
 
-    rc = rewrite_build_delete_control_links(ctx, workspace, desc, report);
+    rc = rewrite_build_delete_control_links(ctx, document, desc, report);
     if (rc != NMO_OK) {
         rewrite_fold_report_reject(report, "control_plan_failed",
                                    "Failed to build fold control plan");
@@ -1007,20 +1007,20 @@ fail:
 static nmo_status_t rewrite_fold_apply_script_tx(
     nmo_script_edit_tx_t *tx,
     nmo_context_t *ctx,
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report);
 
-/* Workspace-level fold: one script edit transaction around the shared
+/* Document-level fold: one script edit transaction around the shared
  * transactional implementation, so every mutation path goes through
  * nmo_script_edit. */
-static nmo_status_t rewrite_fold_apply_workspace(
+static nmo_status_t rewrite_fold_apply_document(
     nmo_context_t *ctx,
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
     nmo_script_edit_tx_t *tx = NULL;
-    nmo_status_t rc = nmo_script_edit_begin(workspace, "behavior fold", &tx);
+    nmo_status_t rc = nmo_script_edit_begin(document, "behavior fold", &tx);
     if (rc != NMO_OK) {
         if (report) {
             memset(report, 0, sizeof(*report));
@@ -1030,7 +1030,7 @@ static nmo_status_t rewrite_fold_apply_workspace(
         return rc;
     }
     rc = rewrite_fold_apply_script_tx(
-        tx, ctx, nmo_script_edit_workspace(tx), desc, report);
+        tx, ctx, nmo_script_edit_document(tx), desc, report);
     if (rc != NMO_OK) {
         nmo_script_edit_rollback(tx);
         return rc;
@@ -1046,10 +1046,10 @@ static nmo_status_t rewrite_fold_apply_workspace(
 static nmo_status_t rewrite_fold_apply_script_tx(
     nmo_script_edit_tx_t *tx,
     nmo_context_t *ctx,
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
-    nmo_status_t rc = rewrite_fold_analyze_workspace(ctx, workspace, desc, report);
+    nmo_status_t rc = rewrite_fold_analyze_document(ctx, document, desc, report);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -1061,7 +1061,7 @@ static nmo_status_t rewrite_fold_apply_script_tx(
     }
     nmo_object_id_t missing_child_id = 0;
     if (rewrite_fold_selection_has_unselected_child(
-            ctx, nmo_workspace_internal_repository(workspace), report,
+            ctx, nmo_document_internal_repository(document), report,
             &missing_child_id)) {
         (void)missing_child_id;
         rewrite_fold_report_reject(
@@ -1072,7 +1072,7 @@ static nmo_status_t rewrite_fold_apply_script_tx(
     }
     if (rewrite_fold_report_is_single_anchor_only(report)) {
         nmo_object_repository_t *repo =
-            nmo_workspace_internal_repository(workspace);
+            nmo_document_internal_repository(document);
         nmo_object_t *anchor =
             repo ? nmo_object_repository_find_by_id(repo, report->anchor_id)
                  : NULL;
@@ -1112,7 +1112,7 @@ static nmo_status_t rewrite_fold_apply_script_tx(
         nmo_object_id_t *delete_ids = NULL;
         size_t delete_count = 0;
         rc = rewrite_fold_collect_delete_ids(
-            ctx, nmo_workspace_internal_repository(workspace), report,
+            ctx, nmo_document_internal_repository(document), report,
             &delete_ids, &delete_count);
         if (rc != NMO_OK) {
             rewrite_fold_report_reject(report, "delete_plan_failed",
@@ -1174,11 +1174,11 @@ void nmo_behavior_edit_fold_report_free(nmo_behavior_fold_report_t *report) {
 }
 
 NMO_API nmo_status_t nmo_behavior_edit_fold_analyze(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
-    if (!workspace || !ctx) {
+    nmo_context_t *ctx = nmo_document_internal_context(document);
+    if (!document || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
             rewrite_fold_report_reject(report, "invalid_argument",
@@ -1186,15 +1186,15 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_analyze(
         }
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return rewrite_fold_analyze_workspace(ctx, workspace, desc, report);
+    return rewrite_fold_analyze_document(ctx, document, desc, report);
 }
 
 NMO_API nmo_status_t nmo_behavior_edit_fold_apply(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
-    if (!workspace || !ctx) {
+    nmo_context_t *ctx = nmo_document_internal_context(document);
+    if (!document || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
             rewrite_fold_report_reject(report, "invalid_argument",
@@ -1202,15 +1202,15 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_apply(
         }
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return rewrite_fold_apply_workspace(ctx, workspace, desc, report);
+    return rewrite_fold_apply_document(ctx, document, desc, report);
 }
 
 NMO_API nmo_status_t nmo_behavior_edit_fold(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
-    if (!workspace || !ctx) {
+    nmo_context_t *ctx = nmo_document_internal_context(document);
+    if (!document || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
             rewrite_fold_report_reject(report, "invalid_argument",
@@ -1218,17 +1218,17 @@ NMO_API nmo_status_t nmo_behavior_edit_fold(
         }
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return rewrite_fold_apply_workspace(ctx, workspace, desc, report);
+    return rewrite_fold_apply_document(ctx, document, desc, report);
 }
 
 NMO_API nmo_status_t nmo_behavior_edit_fold_in_script_tx(
     nmo_script_edit_tx_t *tx,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
-    nmo_document_edit_t *edit = nmo_script_edit_workspace_edit(tx);
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
-    if (!tx || !workspace || !edit || !ctx) {
+    nmo_document_t *document = nmo_script_edit_document(tx);
+    nmo_document_edit_t *edit = nmo_script_edit_document_edit(tx);
+    nmo_context_t *ctx = nmo_document_internal_context(document);
+    if (!tx || !document || !edit || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
             rewrite_fold_report_reject(
@@ -1237,5 +1237,5 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_in_script_tx(
         }
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return rewrite_fold_apply_script_tx(tx, ctx, workspace, desc, report);
+    return rewrite_fold_apply_script_tx(tx, ctx, document, desc, report);
 }

@@ -16,7 +16,7 @@
 static nmo_status_t workspace_edit_push_commit_or_abort(
     nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_fn fn,
     void *payload)
 {
     nmo_status_t status = workspace_edit_push_commit(edit, fn, payload);
@@ -32,8 +32,8 @@ static nmo_status_t commit_destroy_object(nmo_document_edit_t *edit, void *paylo
     if (edit == NULL || action == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return nmo_workspace_internal_destroy_objects(
-        edit->workspace,
+    return nmo_document_internal_destroy_objects(
+        edit->document,
         &action->id,
         1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION);
@@ -55,7 +55,7 @@ nmo_status_t nmo_behavior_edit_add_link(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -87,7 +87,7 @@ nmo_status_t nmo_behavior_edit_add_link(
     request.payload.create.type_guid = (nmo_guid_t){0, 0};
     request.payload.create.out_created_id = &link_id;
     nmo_status_t create_result =
-        nmo_workspace_internal_execute_runtime_request(edit->workspace, &request, NULL);
+        nmo_document_internal_execute_runtime_request(edit->document, &request, NULL);
     if (create_result != NMO_OK) {
         return workspace_edit_abort_arena_status(
             edit, checkpoint, create_result);
@@ -183,7 +183,7 @@ nmo_status_t nmo_behavior_edit_remove_link(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -283,7 +283,7 @@ nmo_status_t nmo_behavior_edit_mark_interface(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;

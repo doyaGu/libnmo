@@ -1260,7 +1260,7 @@ static int nmo_lua_plan_interface_policy(lua_State *state)
 static int nmo_lua_plan_execute(lua_State *state)
 {
     nmo_edit_plan_t *plan = NULL;
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *workspace = NULL;
     nmo_edit_report_t report;
     nmo_edit_executor_options_t options = nmo_edit_executor_options_default();
     nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);

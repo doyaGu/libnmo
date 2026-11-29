@@ -1207,7 +1207,7 @@ TEST(engine_copy, external_parameter_is_shared_until_a_deletion_splits_array_cel
         .compatible_class_id = NMO_CID_BEOBJECT};
     uint32_t type;
     ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
-        nmo_script_edit_workspace_edit(f.tx), "Shared Value", &attribute, &type));
+        nmo_script_edit_document_edit(f.tx), "Shared Value", &attribute, &type));
     const nmo_object_id_t holders[] = {f.owner_id, other};
     for (size_t i = 0; i < sizeof(holders) / sizeof(holders[0]); i++) {
         nmo_group_state_t *group = fixture_state(&f, holders[i]);
@@ -1891,7 +1891,7 @@ TEST(engine_copy, checks_and_retires_projected_attribute_and_dataarray_parameter
         .compatible_class_id = NMO_CID_BEOBJECT};
     uint32_t attribute = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
-        nmo_script_edit_workspace_edit(f.tx), "Referenced Object", &options, &attribute));
+        nmo_script_edit_document_edit(f.tx), "Referenced Object", &options, &attribute));
 
     nmo_object_id_t remover = fixture_block(&f, GUID_NOP, "Remove Last Row");
     ASSERT_TRUE(remover != 0);

@@ -1,15 +1,9 @@
 /**
  * @file nmo_cmd_script.c
- * @brief Helpers the script commands share: workspaces, edit plans, reports, interface modes.
+ * @brief Helpers the script commands share: documents, edit plans, reports, interface modes.
  */
 
 #include "nmo_cmd_script_internal.h"
-
-nmo_workspace_t *script_execution_workspace(
-    nmo_behavior_execution_t *execution)
-{
-    return nmo_behavior_execution_workspace(execution);
-}
 
 nmo_status_t behavior_execute_cli_action_trampoline(
     nmo_behavior_execution_t *executor,
@@ -354,7 +348,7 @@ static char *script_append_interface_ref(
 }
 
 nmo_status_t script_check_node_removal_preserves_interface(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t node_id,
     const char *fix_hint)
@@ -364,7 +358,7 @@ nmo_status_t script_check_node_removal_preserves_interface(
     size_t named = 0u;
     char *entries = NULL;
     nmo_status_t rc = nmo_script_edit_find_node_interface_refs(
-        workspace, parent_behavior_id, node_id, NULL, 0u, &count);
+        document, parent_behavior_id, node_id, NULL, 0u, &count);
     if (rc == NMO_ERR_NOT_FOUND) {
         /* Not a behavior: the removal itself reports that. */
         return NMO_OK;
@@ -382,7 +376,7 @@ nmo_status_t script_check_node_removal_preserves_interface(
     refs = (nmo_script_edit_interface_ref_t *)calloc(named, sizeof(*refs));
     rc = refs != NULL
         ? nmo_script_edit_find_node_interface_refs(
-              workspace, parent_behavior_id, node_id, refs, named, &count)
+              document, parent_behavior_id, node_id, refs, named, &count)
         : NMO_ERR_NOMEM;
     entries = rc == NMO_OK ? nmo_tool_strdup("") : NULL;
     for (size_t i = 0; entries != NULL && i < named; ++i) {
@@ -415,8 +409,8 @@ nmo_status_t script_check_node_removal_preserves_interface(
     return NMO_ERR_VALIDATION_FAILED;
 }
 
-nmo_object_id_t script_interface_root_for_object_workspace(
-    nmo_workspace_t *workspace,
+nmo_object_id_t script_interface_root_for_object(
+    nmo_document_t *document,
     nmo_object_id_t object_id)
 {
     const nmo_behavior_index_t *index = NULL;
@@ -425,21 +419,21 @@ nmo_object_id_t script_interface_root_for_object_workspace(
     nmo_object_id_t behavior_id = 0u;
     bool found_parent = false;
 
-    if (!workspace || object_id == 0u) {
+    if (!document || object_id == 0u) {
         return 0u;
     }
-    if (nmo_tool_owner_ensure_behavior_acceleration(workspace) != NMO_OK) {
+    if (nmo_tool_owner_ensure_behavior_acceleration(document) != NMO_OK) {
         return 0u;
     }
 
-    index = nmo_tool_owner_behavior_index(workspace);
+    index = nmo_tool_owner_behavior_index(document);
     owner = index ? nmo_behavior_index_find(index, object_id) : NULL;
     if (!owner) {
         return 0u;
     }
 
     behavior_id = owner->owner_id;
-    repo = nmo_tool_owner_repository(workspace);
+    repo = nmo_tool_owner_repository(document);
     if (!repo) {
         return behavior_id;
     }

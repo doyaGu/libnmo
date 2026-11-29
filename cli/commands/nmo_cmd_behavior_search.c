@@ -262,7 +262,7 @@ int nmo_cmd_behavior_find(int argc, char **argv, const nmo_cli_global_opts_t *gl
     rc = nmo_cmd_ctx_open(&c);
     if (rc) return nmo_cmd_ctx_done(&c, rc);
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
 
     behavior_find_data_t find_data = {
         .repo = repo,

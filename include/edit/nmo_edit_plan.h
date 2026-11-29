@@ -9,7 +9,7 @@
 #include "edit/nmo_behavior_edit.h"
 #include "edit/nmo_probe_analyzer.h"
 #include "object/nmo_object_edit.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"
@@ -838,7 +838,7 @@ NMO_API nmo_status_t nmo_edit_report_add_changed_object(
     const char *role);
 
 NMO_API nmo_status_t nmo_edit_executor_execute(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_edit_plan_t *plan,
     const nmo_edit_executor_options_t *options,
     nmo_edit_report_t *report);

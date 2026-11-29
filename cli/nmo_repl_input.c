@@ -190,13 +190,13 @@ static void rebuild_name_cache(nmo_repl_context_t *repl) {
     repl->name_cache_count = 0;
     repl->name_cache_dirty = false;
 
-    if (!repl->document || !repl->workspace) {
+    if (!repl->document) {
         return;
     }
 
     nmo_cmd_ctx_t cmd;
     nmo_cmd_ctx_init_from_repl_document(
-        &cmd, repl->ctx, repl->document, repl->workspace, false);
+        &cmd, repl->ctx, repl->document, false);
 
     size_t obj_count = 0;
     if (nmo_core_object_count(&cmd, &obj_count) != NMO_CLI_EXIT_SUCCESS ||

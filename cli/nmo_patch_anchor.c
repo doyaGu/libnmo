@@ -74,7 +74,7 @@ struct nmo_patch_anchor_base {
     size_t id_count;
 };
 
-nmo_status_t nmo_patch_anchor_base_capture(nmo_workspace_t *workspace,
+nmo_status_t nmo_patch_anchor_base_capture(nmo_document_t *document,
                                            nmo_patch_anchor_base_t **out_base)
 {
     *out_base = NULL;
@@ -83,8 +83,8 @@ nmo_status_t nmo_patch_anchor_base_capture(nmo_workspace_t *workspace,
         return NMO_ERR_NOMEM;
     }
     nmo_script_model_t *model = NULL;
-    nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model);
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(workspace);
+    nmo_status_t status = nmo_script_model_build(document, NULL, &model);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(document);
     size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
     base->ids = status == NMO_OK && count > 0u ? malloc(count * sizeof(*base->ids)) : NULL;
     if (status == NMO_OK && count > 0u && base->ids == NULL) {
@@ -102,7 +102,7 @@ nmo_status_t nmo_patch_anchor_base_capture(nmo_workspace_t *workspace,
         status = base->paths != NULL ? NMO_OK : NMO_ERR_NOMEM;
     }
     for (size_t i = 0; status == NMO_OK && i < base->id_count; i++) {
-        base->paths[i] = nmo_script_model_path(model, nmo_workspace_get_document(workspace), base->ids[i]);
+        base->paths[i] = nmo_script_model_path(model, document, base->ids[i]);
     }
     nmo_script_model_destroy(model);
     if (status != NMO_OK) {
@@ -129,7 +129,7 @@ void nmo_patch_anchor_base_free(nmo_patch_anchor_base_t *base)
 static nmo_status_t anchors_add(yyjson_mut_doc *doc, yyjson_mut_val *root,
                                 const nmo_script_model_t *model,
                                 const nmo_patch_anchor_base_t *base,
-                                nmo_workspace_t *workspace)
+                                nmo_document_t *document)
 {
 
     anchor_ids_t list = {0};
@@ -167,7 +167,7 @@ static nmo_status_t anchors_add(yyjson_mut_doc *doc, yyjson_mut_val *root,
                 memcpy(path, base->paths[found - base->ids], length + 1u);
             }
         } else {
-            path = nmo_script_model_path(model, nmo_workspace_get_document(workspace), ids[i]);
+            path = nmo_script_model_path(model, document, ids[i]);
         }
         if (path == NULL) {
             continue; /* not an object of the input: an id the patch makes itself */
@@ -187,23 +187,23 @@ static nmo_status_t anchors_add(yyjson_mut_doc *doc, yyjson_mut_val *root,
 }
 
 nmo_status_t nmo_patch_anchors_add(yyjson_mut_doc *doc, yyjson_mut_val *root,
-                                   nmo_workspace_t *workspace)
+                                   nmo_document_t *document)
 {
     nmo_script_model_t *model = NULL;
-    NMO_RETURN_IF_ERROR(nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
-    nmo_status_t status = anchors_add(doc, root, model, NULL, workspace);
+    NMO_RETURN_IF_ERROR(nmo_script_model_build(document, NULL, &model));
+    nmo_status_t status = anchors_add(doc, root, model, NULL, document);
     nmo_script_model_destroy(model);
     return status;
 }
 
 nmo_status_t nmo_patch_anchors_add_from_base(yyjson_mut_doc *doc, yyjson_mut_val *root,
                                              const nmo_patch_anchor_base_t *base,
-                                             nmo_workspace_t *workspace)
+                                             nmo_document_t *document)
 {
-    return anchors_add(doc, root, NULL, base, workspace);
+    return anchors_add(doc, root, NULL, base, document);
 }
 
-bool nmo_patch_anchors_check(const char *patch_path, nmo_workspace_t *workspace)
+bool nmo_patch_anchors_check(const char *patch_path, nmo_document_t *document)
 {
     /* paths as the file names them */
     yyjson_doc *doc = nmo_json_doc_decode_lossless(
@@ -214,7 +214,7 @@ bool nmo_patch_anchors_check(const char *patch_path, nmo_workspace_t *workspace)
         return true;
     }
     nmo_script_model_t *model = NULL;
-    if (nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model) != NMO_OK) {
+    if (nmo_script_model_build(document, NULL, &model) != NMO_OK) {
         fprintf(stderr, "Error: cannot build the script model to check the patch's anchors\n");
         yyjson_doc_free(doc);
         return false;
@@ -225,7 +225,7 @@ bool nmo_patch_anchors_check(const char *patch_path, nmo_workspace_t *workspace)
     yyjson_arr_foreach(anchors, index, max, anchor) {
         nmo_object_id_t id = (nmo_object_id_t)yyjson_get_uint(yyjson_obj_get(anchor, "id"));
         const char *expected = yyjson_get_str(yyjson_obj_get(anchor, "path"));
-        char *actual = nmo_script_model_path(model, nmo_workspace_get_document(workspace), id);
+        char *actual = nmo_script_model_path(model, document, id);
         if (expected != NULL && (actual == NULL || strcmp(actual, expected) != 0)) {
             if (mismatches++ == 0) {
                 fprintf(stderr, "Error: the patch was made for another file: its objects are not "

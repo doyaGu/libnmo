@@ -134,12 +134,12 @@ static bool chunk_tree_build_node(const nmo_cmd_ctx_t *c,
     return ok;
 }
 
-static bool collect_all_chunk_entries(nmo_workspace_t *workspace,
+static bool collect_all_chunk_entries(nmo_document_t *document,
                                       nmo_cli_chunk_entry_t **out_entries,
                                       size_t *out_count,
                                       size_t *out_object_count)
 {
-    return nmo_tool_owner_chunk_entries(workspace, out_entries, out_count, out_object_count);
+    return nmo_tool_owner_chunk_entries(document, out_entries, out_count, out_object_count);
 }
 
 /* Emit a finished record, or report INTERNAL_ERROR when building it failed. */
@@ -334,7 +334,7 @@ static int chunk_list_run(nmo_cmd_ctx_t *ctx, uint32_t top_n)
     nmo_cli_chunk_entry_t *entries = NULL;
     size_t entry_count = 0;
     size_t object_count = 0;
-    if (!collect_all_chunk_entries(c.workspace, &entries, &entry_count, &object_count)) {
+    if (!collect_all_chunk_entries(c.document, &entries, &entry_count, &object_count)) {
         fprintf(stderr, "Error: Failed to collect chunks\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
@@ -416,7 +416,7 @@ static int chunk_tree_run(nmo_cmd_ctx_t *ctx)
     /* Pre-collect flat index map to attach stable indices in JSON */
     nmo_cli_chunk_entry_t *flat_entries = NULL;
     size_t flat_count = 0;
-    (void)collect_all_chunk_entries(c.workspace, &flat_entries, &flat_count, NULL);
+    (void)collect_all_chunk_entries(c.document, &flat_entries, &flat_count, NULL);
     nmo_cli_chunk_ptr_index_t *index_map = NULL;
     size_t index_map_count = 0;
     if (flat_entries) {
@@ -686,7 +686,7 @@ static int chunk_show_run(nmo_cmd_ctx_t *ctx, const chunk_show_args_t *args)
     if (args->use_index) {
         nmo_cli_chunk_entry_t *entries = NULL;
         size_t entry_count = 0;
-        if (!collect_all_chunk_entries(c.workspace, &entries, &entry_count, NULL)) {
+        if (!collect_all_chunk_entries(c.document, &entries, &entry_count, NULL)) {
             fprintf(stderr, "Error: Failed to collect chunks\n");
             return NMO_CLI_EXIT_INTERNAL_ERROR;
         }
@@ -724,7 +724,7 @@ static int chunk_show_run(nmo_cmd_ctx_t *ctx, const chunk_show_args_t *args)
         /* Provide stable index info when possible */
         nmo_cli_chunk_entry_t *entries = NULL;
         size_t entry_count = 0;
-        if (collect_all_chunk_entries(c.workspace, &entries, &entry_count, NULL) && entries) {
+        if (collect_all_chunk_entries(c.document, &entries, &entry_count, NULL) && entries) {
             nmo_cli_chunk_ptr_index_t *map = NULL;
             size_t map_count = 0;
             if (build_chunk_index_map(entries, entry_count, &map, &map_count) && map) {

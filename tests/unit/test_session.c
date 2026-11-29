@@ -201,7 +201,7 @@ TEST(session, stable_object_owner_facade) {
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_NOT_NULL(workspace);
 
-    nmo_session_t *session = nmo_workspace_internal_session(workspace);
+    nmo_session_t *session = nmo_document_internal_session(nmo_workspace_get_document(workspace));
     ASSERT_NOT_NULL(session);
 
     ASSERT_NOT_NULL(create_session_object(session, 31, 100, "Gamma"));

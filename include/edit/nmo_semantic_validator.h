@@ -7,7 +7,7 @@
 #define NMO_SEMANTIC_VALIDATOR_H
 
 #include "behavior/nmo_behavior_analyze.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 
 #include <stddef.h>
 
@@ -34,7 +34,7 @@ typedef struct nmo_behavior_semantic_risk {
 } nmo_behavior_semantic_risk_t;
 
 NMO_API nmo_status_t nmo_semantic_validate_boundary(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_boundary_t *boundary,
     const nmo_object_id_t *node_ids,
     size_t node_count,
@@ -42,7 +42,7 @@ NMO_API nmo_status_t nmo_semantic_validate_boundary(
     size_t *out_risk_count);
 
 NMO_API nmo_status_t nmo_semantic_validate_edit_plan(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_edit_plan_t *plan,
     nmo_behavior_semantic_risk_t **out_risks,
     size_t *out_risk_count);

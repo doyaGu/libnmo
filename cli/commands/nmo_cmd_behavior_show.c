@@ -133,7 +133,7 @@ static char *behavior_show_decoded_value(const behavior_show_t *s,
     if (!ps || !ps->has_state) {
         return NULL;
     }
-    return nmo_core_param_value_dup(ps, s->c->registry, s->c->workspace);
+    return nmo_core_param_value_dup(ps, s->c->registry, s->c->document);
 }
 
 /* JSON: "source_chain", the steps a ParameterIn's value is traced through. */
@@ -141,7 +141,7 @@ static bool behavior_show_add_source_chain(nmo_cli_record_t *item,
                                            const behavior_show_t *s,
                                            nmo_object_id_t param_id)
 {
-    if (!s->c->workspace || !s->repo || param_id == 0) {
+    if (!s->c->document || !s->repo || param_id == 0) {
         return true;
     }
 
@@ -151,7 +151,7 @@ static bool behavior_show_add_source_chain(nmo_cli_record_t *item,
     }
 
     bool ok = true;
-    if (nmo_behavior_analyze_trace_param_chain(nmo_workspace_get_document(s->c->workspace), param_id,
+    if (nmo_behavior_analyze_trace_param_chain(s->c->document, param_id,
                                                &chain, 32) == NMO_OK &&
         chain.count > 0) {
         nmo_cli_record_array_t *arr = behavior_show_array(item, "source_chain");
@@ -348,7 +348,7 @@ static bool behavior_show_add_header(nmo_cli_record_t *rec, const behavior_show_
     if (bs->interface_data && (bs->interface_data->script.flags & NMO_INTERFACE_FLAG_FOLDED)) {
         ok = ok && nmo_cli_record_raw(rec, "  Layout: Folded\n");
     }
-    ok = ok && nmo_cmd_behavior_add_interface_diagnostics(rec, c->workspace,
+    ok = ok && nmo_cmd_behavior_add_interface_diagnostics(rec, c->document,
                                                           !bs->interface_data);
 
     if (is_bb && !nmo_guid_is_null(bs->block_guid)) {
@@ -811,12 +811,12 @@ int nmo_cmd_behavior_show(int argc, char **argv, const nmo_cli_global_opts_t *gl
     rc = nmo_cmd_ctx_open(&c);
     if (rc) return nmo_cmd_ctx_done(&c, rc);
 
-    if (nmo_tool_owner_ensure_behavior_acceleration(c.workspace) != NMO_OK) {
+    if (nmo_tool_owner_ensure_behavior_acceleration(c.document) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build behavior acceleration\n");
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
     nmo_core_object_selector_t selector = {
         .has_id = vals[OPT_ID].present,
         .id = nmo_opt_uint_or(&vals[OPT_ID], 0),

@@ -127,7 +127,7 @@ static nmo_status_t script_node_remove_execute(
     void *user_data)
 {
     script_node_remove_args_t *args = (script_node_remove_args_t *)user_data;
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_edit_plan_t *plan = NULL;
     nmo_status_t rc = NMO_OK;
 
@@ -135,11 +135,11 @@ static nmo_status_t script_node_remove_execute(
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "Missing script node remove arguments");
     }
-    workspace = script_execution_workspace(executor);
+    document = nmo_behavior_execution_document(executor);
 
     if (args->interface_mode == NMO_SCRIPT_EDIT_INTERFACE_PRESERVE) {
         rc = script_check_node_removal_preserves_interface(
-            workspace, args->parent_id, args->node_id,
+            document, args->parent_id, args->node_id,
             "--interface canonicalize to drop them, or --interface remove to drop the interface");
         if (rc != NMO_OK) {
             return rc;
@@ -276,7 +276,7 @@ static nmo_status_t script_io_remove_execute(
     void *user_data)
 {
     script_io_remove_args_t *args = (script_io_remove_args_t *)user_data;
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_edit_plan_t *plan = NULL;
     nmo_status_t rc = NMO_OK;
     nmo_object_id_t interface_behavior_id = 0u;
@@ -285,8 +285,8 @@ static nmo_status_t script_io_remove_execute(
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "Missing script io remove arguments");
     }
-    workspace = script_execution_workspace(executor);
-    interface_behavior_id = script_interface_root_for_object_workspace(workspace,
+    document = nmo_behavior_execution_document(executor);
+    interface_behavior_id = script_interface_root_for_object(document,
                                                                        args->io_id);
     if (interface_behavior_id == 0u) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,

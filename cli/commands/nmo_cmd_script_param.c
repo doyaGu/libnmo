@@ -69,25 +69,25 @@ typedef struct script_op_remove_args {
 
 static char *script_format_parameter_value_with_registry(
     const nmo_type_registry_t *registry,
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t param_id)
 {
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *object = NULL;
     const nmo_parameter_state_t *state = NULL;
 
-    if (!workspace || !registry || param_id == 0u) {
+    if (!document || !registry || param_id == 0u) {
         return NULL;
     }
 
-    repo = nmo_tool_owner_repository(workspace);
+    repo = nmo_tool_owner_repository(document);
     object = repo ? nmo_object_repository_find_by_id(repo, param_id) : NULL;
     state = object ? nmo_parameter_get_state(object) : NULL;
     if (!state) {
         return NULL;
     }
 
-    return nmo_core_param_value_dup(state, registry, workspace);
+    return nmo_core_param_value_dup(state, registry, document);
 }
 
 static void script_param_set_args_cleanup(script_param_set_args_t *args)
@@ -241,7 +241,7 @@ static nmo_status_t script_param_set_execute(
 
     args->old_value =
         script_format_parameter_value_with_registry(
-            registry, nmo_behavior_execution_workspace(executor), args->param_id);
+            registry, nmo_behavior_execution_document(executor), args->param_id);
     nmo_edit_plan_t *plan = NULL;
     rc = nmo_edit_plan_create(&plan);
     if (rc == NMO_OK) {
@@ -265,7 +265,7 @@ static nmo_status_t script_param_set_execute(
 
     args->new_value =
         script_format_parameter_value_with_registry(
-            registry, nmo_behavior_execution_workspace(executor), args->param_id);
+            registry, nmo_behavior_execution_document(executor), args->param_id);
     return NMO_OK;
 }
 
@@ -393,7 +393,7 @@ static nmo_status_t script_param_remove_execute(
     void *user_data)
 {
     script_param_remove_args_t *args = (script_param_remove_args_t *)user_data;
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_edit_plan_t *plan = NULL;
     nmo_status_t rc = NMO_OK;
     nmo_object_id_t interface_behavior_id = 0u;
@@ -402,9 +402,9 @@ static nmo_status_t script_param_remove_execute(
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "Missing script param remove arguments");
     }
-    workspace = script_execution_workspace(executor);
+    document = nmo_behavior_execution_document(executor);
     interface_behavior_id =
-        script_interface_root_for_object_workspace(workspace, args->param_id);
+        script_interface_root_for_object(document, args->param_id);
     if (interface_behavior_id == 0u) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                          "Failed to resolve script interface root");
@@ -576,7 +576,7 @@ static nmo_status_t script_op_remove_execute(
     void *user_data)
 {
     script_op_remove_args_t *args = (script_op_remove_args_t *)user_data;
-    nmo_workspace_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_edit_plan_t *plan = NULL;
     nmo_status_t rc = NMO_OK;
     nmo_object_id_t interface_behavior_id = 0u;
@@ -585,8 +585,8 @@ static nmo_status_t script_op_remove_execute(
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "Missing script op remove arguments");
     }
-    workspace = script_execution_workspace(executor);
-    interface_behavior_id = script_interface_root_for_object_workspace(workspace, args->op_id);
+    document = nmo_behavior_execution_document(executor);
+    interface_behavior_id = script_interface_root_for_object(document, args->op_id);
     if (interface_behavior_id == 0u) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                          "Failed to resolve script interface root");

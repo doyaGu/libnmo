@@ -43,10 +43,9 @@ int nmo_cmd_repl_start(int argc, char **argv, const nmo_cli_global_opts_t *globa
     /* Open document */
     nmo_context_t *ctx = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     char *open_error = NULL;
 
-    if (!nmo_tool_open_document(file_path, &ctx, &document, &workspace, &open_error)) {
+    if (!nmo_tool_open_document(file_path, &ctx, &document, &open_error)) {
         fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
         free(open_error);
         return NMO_CLI_EXIT_IO_ERROR;
@@ -57,7 +56,6 @@ int nmo_cmd_repl_start(int argc, char **argv, const nmo_cli_global_opts_t *globa
     memset(&repl, 0, sizeof(repl));
     repl.ctx = ctx;
     repl.document = document;
-    repl.workspace = workspace;
     repl.filename = file_path;
     repl.colorize = nmo_cli_should_colorize(&local_global, stdout);
     repl.dump_level = NMO_DUMP_NORMAL;
@@ -68,7 +66,7 @@ int nmo_cmd_repl_start(int argc, char **argv, const nmo_cli_global_opts_t *globa
     nmo_repl_loop(&repl);
 
     /* Cleanup: the repl may have replaced the document via `open` */
-    nmo_tool_close_document(repl.ctx, repl.document, repl.workspace);
+    nmo_tool_close_document(repl.ctx, repl.document);
     nmo_repl_session_cleanup(&repl);
     return NMO_CLI_EXIT_SUCCESS;
 }

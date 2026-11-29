@@ -66,7 +66,7 @@ NMO_API nmo_status_t nmo_document_object_json(
  *
  * {"objects": [{"id", "fields": [{"name", "owner_type_guid", "value"}]}]},
  * the form nmo_document_object_json() gives an object in. The objects must
- * exist; the edit is one workspace edit, undone as a whole on failure. A
+ * exist; the edit is one document edit, undone as a whole on failure. A
  * document loaded with a partial profile gives NMO_ERR_INVALID_STATE.
  *
  * @param out_fields_written Optional

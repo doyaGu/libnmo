@@ -13,33 +13,33 @@
 extern "C" {
 #endif
 
-typedef struct nmo_workspace nmo_workspace_t;
+typedef struct nmo_document nmo_document_t;
 
 /**
- * @brief Push the script model of a workspace's document as a Lua table.
+ * @brief Push the script model of a document as a Lua table.
  *
  * The table is what the nmo.script module's model() returns: a snapshot of
  * the script model and the script index as plain tables that refer to each
  * other (nodes, IOs, parameters with their values, operations, links, data
  * edges, and message, array, and script uses), with the classes of
  * nmo.script as metatables. It copies everything it needs, so it outlives
- * the workspace.
+ * the document.
  *
  * @return NMO_OK with the table pushed; on failure nothing is pushed.
  */
-NMO_API nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_workspace_t *workspace);
+NMO_API nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_document_t *document);
 
 typedef struct nmo_edit_plan nmo_edit_plan_t;
 typedef struct nmo_lua_handle_scope nmo_lua_handle_scope_t;
 
 /**
  * @brief As nmo_lua_push_script_model(), the model also holding `m.file`, a
- * workspace handle to the workspace valid while `scope` is: what nmo.script's
+ * workspace handle on the document valid while `scope` is: what nmo.script's
  * readers (stored(), layouts(), paths(), ...) and e:copy() from another file
- * read. The caller keeps the workspace alive until it invalidates `scope`.
+ * read. The caller keeps the document alive until it invalidates `scope`.
  */
 NMO_API nmo_status_t nmo_lua_push_script_model_file(lua_State *state,
-                                                    nmo_workspace_t *workspace,
+                                                    nmo_document_t *document,
                                                     nmo_lua_handle_scope_t *scope);
 
 /**

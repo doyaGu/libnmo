@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-typedef struct nmo_workspace nmo_workspace_t;
+typedef struct nmo_document nmo_document_t;
 
 typedef enum nmo_probe_selector_kind {
     NMO_PROBE_SELECTOR_MESSAGE = 1,
@@ -149,7 +149,7 @@ NMO_API nmo_status_t nmo_probe_selector_result_add_candidate(
     const nmo_probe_selector_candidate_t *candidate);
 
 NMO_API nmo_status_t nmo_probe_analyze_selector(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_probe_selector_request_t *request,
     nmo_probe_selector_result_t *result);
 

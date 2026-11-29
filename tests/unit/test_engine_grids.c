@@ -547,7 +547,7 @@ static void add_door_attribute(engine_fixture_t *f, const char *name, uint32_t *
         .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY, .has_flags = true,
     };
     ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
-        nmo_script_edit_workspace_edit(f->tx), name, &door_type, attribute));
+        nmo_script_edit_document_edit(f->tx), name, &door_type, attribute));
 }
 
 static void exercise_path_registration(size_t existing, size_t fail_at, size_t *attempts, bool dispose_on_failure)
@@ -827,7 +827,7 @@ static void exercise_grid_follower(bool rewind)
             .has_compatible_class_id = true, .compatible_class_id = NMO_CID_3DENTITY, .has_flags = true,
         };
         ASSERT_EQ(NMO_OK, nmo_object_edit_ensure_attribute_manager_entry(
-            nmo_script_edit_workspace_edit(f.tx), "Path Finding Obstacle", &options, &obstacle_type));
+            nmo_script_edit_document_edit(f.tx), "Path Finding Obstacle", &options, &obstacle_type));
     }
     fixture_commit(&f, NULL);
     if (rewind) {

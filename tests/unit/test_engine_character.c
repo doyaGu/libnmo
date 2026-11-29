@@ -1715,7 +1715,7 @@ static void controller_floor_attribute(engine_fixture_t *f, nmo_object_id_t floo
     nmo_manager_entry_create_options_t options = {.enabled=true,.attribute_type_guid=CKPGUID_FLOAT,
         .category="Test",.has_compatible_class_id=true,.compatible_class_id=NMO_CID_3DENTITY,.has_flags=true,.flags=0};
     uint32_t type;
-    ASSERT_EQ(NMO_OK,nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_workspace_edit(f->tx),"Floor",&options,&type));
+    ASSERT_EQ(NMO_OK,nmo_object_edit_ensure_attribute_manager_entry(nmo_script_edit_document_edit(f->tx),"Floor",&options,&type));
     nmo_object_id_t parameter = fixture_create(f,NMO_CID_PARAMETEROUT,"Floor Attribute");
     nmo_parameter_state_t *state = fixture_state(f,parameter);
     state->has_state = true; state->mode = CKPARAM_MODE_BUFFER;

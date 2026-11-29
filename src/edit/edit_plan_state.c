@@ -31,14 +31,14 @@ void edit_plan_manager_snapshot_dispose(
 }
 
 nmo_status_t edit_plan_read_manager_snapshot(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     edit_plan_manager_snapshot_t *snapshot)
 {
     if (snapshot == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     memset(snapshot, 0, sizeof(*snapshot));
-    nmo_session_t *session = nmo_workspace_internal_session(workspace);
+    nmo_session_t *session = nmo_document_internal_session(document);
     const nmo_file_state_t *file_state =
         session != NULL ? nmo_session_get_file_state(session) : NULL;
     if (session == NULL || file_state == NULL ||
@@ -435,14 +435,14 @@ void *edit_plan_get_object_state(
     if (tx == NULL || object_id == 0u) {
         return NULL;
     }
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
+    nmo_document_t *document = nmo_script_edit_document(tx);
     nmo_object_repository_t *repo =
-        nmo_workspace_internal_repository(workspace);
+        nmo_document_internal_repository(document);
     nmo_object_t *object = repo != NULL
         ? nmo_object_repository_find_by_id(repo, object_id)
         : NULL;
     return edit_plan_get_typed_object_state(
-        nmo_workspace_internal_type_registry(workspace),
+        nmo_document_internal_type_registry(document),
         object,
         class_id,
         type_guid);

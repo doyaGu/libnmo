@@ -402,7 +402,7 @@ nmo_status_t script_edit_create_parameter_object(
         return rc;
     }
 
-    repo = nmo_workspace_internal_repository(tx->workspace);
+    repo = nmo_document_internal_repository(tx->document);
     object = repo ? nmo_object_repository_find_by_id(repo, *out_parameter_id) : NULL;
     if (!object) {
         return NMO_ERR_INVALID_STATE;
@@ -699,8 +699,8 @@ bool script_edit_resolve_parameter_owner(
         if (!tx || !index || parameter_id == 0u) {
             return false;
         }
-        registry = nmo_workspace_internal_type_registry(tx->workspace);
-        repo = nmo_workspace_internal_repository(tx->workspace);
+        registry = nmo_document_internal_type_registry(tx->document);
+        repo = nmo_document_internal_repository(tx->document);
         object = registry && repo
             ? nmo_object_repository_find_by_id(repo, parameter_id)
             : NULL;
@@ -826,7 +826,7 @@ bool script_edit_graph_can_read(nmo_script_edit_tx_t *tx,
     if (script_edit_resolve_common_parent_graph(tx->session, owner.owner_id, graph_id, NULL)) {
         return true;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
     nmo_object_t *object = repo != NULL ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
     return object != NULL && nmo_object_get_class_id(object) == NMO_CID_PARAMETERLOCAL;
 }
@@ -932,7 +932,7 @@ static nmo_status_t script_edit_parameterout_remove_destination(
     if (kept > 0u) {
         uint32_t out_index = 0u;
         new_ids = (nmo_ref_t *)nmo_arena_alloc(
-            nmo_workspace_internal_document_arena(tx->workspace),
+            nmo_document_internal_arena(tx->document),
             (size_t)kept * sizeof(*new_ids),
             _Alignof(nmo_ref_t));
         if (!new_ids) {
@@ -962,8 +962,8 @@ nmo_status_t script_edit_add_parameter_destination(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     state = script_edit_find_parameterout_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         source_parameter_id,
         NULL);
     if (!state || script_edit_parameterout_has_destination(state, destination_id)) {
@@ -994,8 +994,8 @@ nmo_status_t script_edit_remove_parameter_destination(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     state = script_edit_find_parameterout_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         source_parameter_id,
         NULL);
     if (!state || !script_edit_parameterout_has_destination(state, destination_id)) {
@@ -1080,8 +1080,8 @@ bool script_edit_parameter_has_live_connections(
         return false;
     }
 
-    repo = nmo_workspace_internal_repository(tx->workspace);
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    repo = nmo_document_internal_repository(tx->document);
+    registry = nmo_document_internal_type_registry(tx->document);
     if (!repo || !registry) {
         return false;
     }
@@ -1151,15 +1151,15 @@ nmo_status_t script_edit_drop_unused_value_local(
     nmo_object_id_t local_id)
 {
     nmo_behavior_state_t *holder = script_edit_find_behavior_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace), holder_id, NULL);
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document), holder_id, NULL);
     size_t index = 0;
     if (holder == NULL || local_id == 0u ||
         !nmo_behavior_ref_array_find(&holder->local_parameters, local_id, &index) ||
         script_edit_parameter_has_live_connections(tx, local_id)) {
         return NMO_OK;
     }
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_behavior_state(tx->edit, holder));
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_behavior_state(tx->edit, holder));
     NMO_RETURN_IF_ERROR(nmo_array_remove(&holder->local_parameters, index, NULL));
     script_edit_update_behavior_save_flags(holder);
     (void)nmo_behavior_edit_mark_interface(tx->edit, holder_id);
@@ -1170,8 +1170,8 @@ nmo_object_id_t script_edit_input_value_holder(
     nmo_script_edit_tx_t *tx,
     nmo_object_id_t input_owner_id)
 {
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
     nmo_object_id_t holder_id = 0u;
     if (script_edit_find_behavior_state_in_repo(registry, repo, input_owner_id, NULL) != NULL) {
         if (!script_edit_find_direct_parent_behavior(tx->session, input_owner_id, &holder_id)) {
@@ -1196,8 +1196,8 @@ static nmo_status_t script_edit_detach_parameter_references(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    repo = nmo_workspace_internal_repository(tx->workspace);
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    repo = nmo_document_internal_repository(tx->document);
+    registry = nmo_document_internal_type_registry(tx->document);
     object = repo ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
     if (!object || !registry) {
         return NMO_ERR_NOT_FOUND;
@@ -1325,8 +1325,8 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
     }
 
     behavior = script_edit_find_behavior_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         owner_behavior_id,
         NULL);
     if (!behavior) {
@@ -1360,7 +1360,7 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    rc = nmo_workspace_edit_snapshot_behavior_state(tx->edit, behavior);
+    rc = nmo_document_edit_snapshot_behavior_state(tx->edit, behavior);
     if (rc != NMO_OK) {
         return rc;
     }
@@ -1374,7 +1374,7 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
             return rc;
         }
         nmo_object_t *object = nmo_object_repository_find_by_id(
-            nmo_workspace_internal_repository(tx->workspace), parameter_id);
+            nmo_document_internal_repository(tx->document), parameter_id);
         nmo_parameterlocal_state_t *local =
             object != NULL ? (nmo_parameterlocal_state_t *)nmo_object_get_state(object) : NULL;
         if (!local) {
@@ -1400,8 +1400,8 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
     if (kind == NMO_SCRIPT_EDIT_PARAM_SHARED) {
         nmo_parameterin_state_t *state =
             script_edit_find_parameterin_state_in_repo(
-                nmo_workspace_internal_type_registry(tx->workspace),
-                nmo_workspace_internal_repository(tx->workspace),
+                nmo_document_internal_type_registry(tx->document),
+                nmo_document_internal_repository(tx->document),
                 parameter_id,
                 NULL);
         if (!state) {
@@ -1411,7 +1411,7 @@ NMO_API nmo_status_t nmo_script_edit_add_parameter(
     }
     if (kind == NMO_SCRIPT_EDIT_PARAM_SETTING) {
         nmo_object_t *object = nmo_object_repository_find_by_id(
-            nmo_workspace_internal_repository(tx->workspace), parameter_id);
+            nmo_document_internal_repository(tx->document), parameter_id);
         nmo_parameterlocal_state_t *state =
             object != NULL ? (nmo_parameterlocal_state_t *)nmo_object_get_state(object) : NULL;
         if (!state) {
@@ -1465,11 +1465,11 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_value(
         return NMO_ERR_NOT_FOUND;
     }
 
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    registry = nmo_document_internal_type_registry(tx->document);
     if (!registry) {
         return NMO_ERR_INVALID_STATE;
     }
-    object = nmo_object_repository_find_by_id(nmo_workspace_internal_repository(tx->workspace),
+    object = nmo_object_repository_find_by_id(nmo_document_internal_repository(tx->document),
                                               parameter_id);
     if (!object) {
         return NMO_ERR_NOT_FOUND;
@@ -1517,11 +1517,11 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_bytes(
         return NMO_ERR_NOT_FOUND;
     }
 
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    registry = nmo_document_internal_type_registry(tx->document);
     if (!registry) {
         return NMO_ERR_INVALID_STATE;
     }
-    object = nmo_object_repository_find_by_id(nmo_workspace_internal_repository(tx->workspace),
+    object = nmo_object_repository_find_by_id(nmo_document_internal_repository(tx->document),
                                               parameter_id);
     if (!object) {
         return NMO_ERR_NOT_FOUND;
@@ -1574,8 +1574,8 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
     if (tx == NULL || tx->edit == NULL || parameter_id == 0u || nmo_guid_is_null(type_guid)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
     nmo_object_t *object = repo != NULL ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
     if (object == NULL || registry == NULL) {
         return NMO_ERR_NOT_FOUND;
@@ -1676,8 +1676,8 @@ NMO_API nmo_status_t nmo_script_edit_copy_parameter_value(
     if (tx == NULL || tx->edit == NULL || target_id == 0u || source_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
     nmo_object_t *source = repo != NULL ? nmo_object_repository_find_by_id(repo, source_id) : NULL;
     nmo_object_t *target = repo != NULL ? nmo_object_repository_find_by_id(repo, target_id) : NULL;
     if (source == NULL || target == NULL || registry == NULL) {
@@ -1724,7 +1724,7 @@ NMO_API nmo_status_t nmo_script_edit_copy_parameter_value(
         to->subchunk = NULL;
         if (from->subchunk != NULL) {
             to->subchunk = nmo_chunk_clone(
-                from->subchunk, nmo_workspace_internal_document_arena(tx->workspace));
+                from->subchunk, nmo_document_internal_arena(tx->document));
             if (to->subchunk == NULL) {
                 return NMO_ERR_NOMEM;
             }
@@ -1744,8 +1744,8 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_subchunk(
         byte_count == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
     nmo_object_t *param = repo != NULL ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
     if (param == NULL || registry == NULL) {
         return NMO_ERR_NOT_FOUND;
@@ -1757,7 +1757,7 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_subchunk(
     }
     nmo_chunk_t *chunk = NULL;
     NMO_RETURN_IF_ERROR(nmo_chunk_deserialize(
-        bytes, byte_count, nmo_workspace_internal_document_arena(tx->workspace), &chunk));
+        bytes, byte_count, nmo_document_internal_arena(tx->document), &chunk));
     /* Keep file reference tokens when embedding a file-encoded value. */
     if (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) {
         chunk->chunk_options |= NMO_CHUNK_OPTION_FILE_KEPT;
@@ -1783,8 +1783,8 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_object(
     if (tx == NULL || tx->edit == NULL || parameter_id == 0u || object_id == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
     nmo_object_t *param = repo != NULL ? nmo_object_repository_find_by_id(repo, parameter_id) : NULL;
     nmo_object_t *object = repo != NULL ? nmo_object_repository_find_by_id(repo, object_id) : NULL;
     if (param == NULL || object == NULL || registry == NULL) {
@@ -1835,8 +1835,8 @@ NMO_API nmo_status_t nmo_script_edit_ensure_input_parameter_source(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    repo = nmo_workspace_internal_repository(tx->workspace);
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    repo = nmo_document_internal_repository(tx->document);
+    registry = nmo_document_internal_type_registry(tx->document);
     input_object = repo ? nmo_object_repository_find_by_id(repo, parameter_in_id) : NULL;
     if (input_object == NULL) {
         return NMO_ERR_NOT_FOUND;
@@ -1923,8 +1923,8 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
                                              &target_owner)) {
         return NMO_ERR_NOT_FOUND;
     }
-    repo = nmo_workspace_internal_repository(tx->workspace);
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    repo = nmo_document_internal_repository(tx->document);
+    registry = nmo_document_internal_type_registry(tx->document);
     source_object = repo ? nmo_object_repository_find_by_id(repo, source_parameter_id) : NULL;
     target_object = repo ? nmo_object_repository_find_by_id(repo, target_parameter_id) : NULL;
     /* An output writing into a local or another output: a destination of it */
@@ -1959,8 +1959,8 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
         return NMO_OK;
     }
 
-    repo = nmo_workspace_internal_repository(tx->workspace);
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    repo = nmo_document_internal_repository(tx->document);
+    registry = nmo_document_internal_type_registry(tx->document);
     source_object = repo ? nmo_object_repository_find_by_id(repo, source_parameter_id) : NULL;
     target_object = repo ? nmo_object_repository_find_by_id(repo, target_parameter_id) : NULL;
     if (!source_object || !target_object) {
@@ -2056,8 +2056,8 @@ NMO_API nmo_status_t nmo_script_edit_disconnect_parameter(
     }
 
     target_state = script_edit_find_parameterin_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         target_parameter_id,
         NULL);
     if (!target_state) {
@@ -2113,15 +2113,15 @@ NMO_API nmo_status_t nmo_script_edit_remove_parameter(
     }
 
     behavior = script_edit_find_behavior_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         owner->owner_id,
         NULL);
     if (!behavior) {
         return NMO_ERR_INVALID_STATE;
     }
 
-    rc = nmo_workspace_edit_snapshot_behavior_state(tx->edit, behavior);
+    rc = nmo_document_edit_snapshot_behavior_state(tx->edit, behavior);
     if (rc != NMO_OK) {
         return rc;
     }

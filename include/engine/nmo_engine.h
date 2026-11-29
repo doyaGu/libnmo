@@ -60,7 +60,6 @@ extern "C" {
 #endif
 
 typedef struct nmo_context nmo_context_t;
-typedef struct nmo_workspace nmo_workspace_t;
 typedef struct nmo_document nmo_document_t;
 typedef struct nmo_script_model nmo_script_model_t;
 typedef struct nmo_script_node nmo_script_node_t;
@@ -204,7 +203,7 @@ NMO_API bool nmo_engine_has_runtime_region(const nmo_engine_t *engine);
 /** @brief Immutable, process-local image of one engine and its physics provider. */
 typedef struct nmo_engine_checkpoint nmo_engine_checkpoint_t;
 /** The caller isolates external state, including custom blocks, clocks, callbacks,
- * and file effects. Callback contexts and borrowed workspace resources must remain
+ * and file effects. Callback contexts and borrowed document resources must remain
  * valid across restores. Keep borrowed documents and registry definitions immutable.
  * Custom type hooks and operation implementations must be pure or participate
  * in the caller's checkpoint. Externally allocated block data shares that contract. */
@@ -249,14 +248,14 @@ typedef struct nmo_engine_checkpoint_stats {
  * @brief Measure the allocations retained by an image and the sizes of its decoded regions.
  * @param image Checkpoint to measure, or NULL.
  * @return Byte counts for this image, or all zeros for NULL. Shared encoding roots and the
- *         world's decode workspace are accounted separately.
+ *         world's decode document are accounted separately.
  */
 NMO_API nmo_engine_checkpoint_stats_t nmo_engine_checkpoint_stats(
     const nmo_engine_checkpoint_t *image);
 /**
  * @brief Measure transient checkpoint storage shared by images of this world.
  * @param engine Engine on its owner thread, or NULL.
- * @return Current engine and provider workspace bytes, or zero without a region.
+ * @return Current engine and provider document bytes, or zero without a region.
  */
 NMO_API size_t nmo_engine_checkpoint_workspace_bytes(const nmo_engine_t *engine);
 /**

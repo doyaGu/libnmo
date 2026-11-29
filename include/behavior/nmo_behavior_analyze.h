@@ -30,7 +30,6 @@ extern "C" {
 #endif
 
 typedef struct nmo_arena nmo_arena_t;
-typedef struct nmo_workspace nmo_workspace_t;
 typedef struct nmo_document nmo_document_t;
 typedef struct nmo_behavior_state nmo_behavior_state_t;
 

@@ -10,7 +10,7 @@
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_object_summary.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "type/nmo_type_query.h"
 #include "yyjson.h"
 
@@ -145,13 +145,9 @@ nmo_status_t nmo_document_import_json(
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                          "A document loaded with a partial profile cannot be edited");
     }
-    nmo_workspace_t *workspace = NULL;
-    nmo_status_t status = nmo_workspace_create(nmo_document_get_context(document), document, &workspace);
-    if (status != NMO_OK) return status;
     nmo_import_result_t result;
     memset(&result, 0, sizeof(result));
-    status = nmo_object_edit_import_json(workspace, json, size, 0u, &result);
-    nmo_workspace_destroy(workspace);
+    nmo_status_t status = nmo_object_edit_import_json(document, json, size, 0u, &result);
     if (status == NMO_OK && result.errors > 0) status = NMO_ERR_VALIDATION_FAILED;
     if (out_fields_written != NULL) *out_fields_written = result.fields_written;
     return status;

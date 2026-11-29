@@ -10,7 +10,7 @@
 
 #include "core/nmo_error.h"
 #include "runtime/nmo_document.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "../session/session_internal.h"
 #include "object/nmo_context.h"
 #include "session/nmo_deserializer.h"
@@ -40,7 +40,7 @@ typedef struct nmo_ref_graph nmo_ref_graph_t;
 typedef struct nmo_behavior_index nmo_behavior_index_t;
 struct nmo_behavior_state;
 
-/* For a runtime world whose parent workspace already pins the context. All
+/* For a runtime world whose parent document already pins the context. All
  * session-owned objects, documents and workspaces inherit the supplied allocator. */
 nmo_session_t *nmo_session_create_borrowing_context(nmo_context_t *ctx, nmo_allocator_t *allocator);
 nmo_session_t *nmo_document_internal_session(nmo_document_t *document);
@@ -49,7 +49,6 @@ const nmo_session_t *nmo_document_internal_session_const(
 nmo_status_t nmo_document_internal_init_object_query_context(
     nmo_document_t *document,
     nmo_object_query_context_t *out_query_ctx);
-nmo_session_t *nmo_workspace_internal_session(nmo_workspace_t *workspace);
 /* Name of message type `index` in the file's Message Manager data. */
 nmo_status_t nmo_document_internal_message_name(
     const nmo_document_t *document,
@@ -175,51 +174,14 @@ nmo_status_t nmo_document_internal_execute_runtime_request(
     const nmo_runtime_request_t *request,
     nmo_runtime_report_t *out_report);
 
-nmo_context_t *nmo_workspace_internal_context(const nmo_workspace_t *workspace);
-nmo_object_repository_t *nmo_workspace_internal_repository(
-    const nmo_workspace_t *workspace);
-const nmo_type_registry_t *nmo_workspace_internal_type_registry(
-    const nmo_workspace_t *workspace);
-nmo_arena_t *nmo_workspace_internal_document_arena(
-    const nmo_workspace_t *workspace);
-nmo_ref_graph_t *nmo_workspace_internal_ref_graph(nmo_workspace_t *workspace);
-void nmo_workspace_internal_get_behavior_interface_diagnostics(
-    nmo_workspace_t *workspace,
-    nmo_session_behavior_interface_diagnostics_t *out_diag);
-nmo_status_t nmo_workspace_internal_create_object(
-    nmo_workspace_t *workspace,
-    nmo_class_id_t class_id,
-    const char *name,
-    nmo_guid_t type_guid,
-    nmo_object_id_t *out_created_id);
-nmo_status_t nmo_workspace_internal_preview_destroy(
-    nmo_workspace_t *workspace,
-    const nmo_object_id_t *object_ids,
-    size_t object_count,
-    uint32_t flags,
-    nmo_arena_t *arena,
-    nmo_object_id_t **out_destroy_ids,
-    size_t *out_destroy_count);
-nmo_status_t nmo_workspace_internal_acquire_edit(
-    nmo_workspace_t *workspace);
-void nmo_workspace_internal_release_edit(
-    nmo_workspace_t *workspace);
-nmo_status_t nmo_workspace_edit_defer_destroy_objects(
+nmo_status_t nmo_document_internal_acquire_edit(nmo_document_t *document);
+void nmo_document_internal_release_edit(nmo_document_t *document);
+nmo_status_t nmo_document_edit_defer_destroy_objects(
     nmo_document_edit_t *edit,
     const nmo_object_id_t *object_ids,
     size_t object_count,
     uint32_t flags);
-nmo_status_t nmo_workspace_internal_destroy_objects(
-    nmo_workspace_t *workspace,
-    const nmo_object_id_t *object_ids,
-    size_t object_count,
-    uint32_t flags);
-nmo_status_t nmo_workspace_internal_execute_runtime_request(
-    nmo_workspace_t *workspace,
-    const nmo_runtime_request_t *request,
-    nmo_runtime_report_t *out_report);
-
-nmo_status_t nmo_workspace_edit_snapshot_behavior_state(
+nmo_status_t nmo_document_edit_snapshot_behavior_state(
     nmo_document_edit_t *edit,
     struct nmo_behavior_state *state);
 

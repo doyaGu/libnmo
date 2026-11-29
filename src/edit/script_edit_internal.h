@@ -28,7 +28,6 @@ struct nmo_script_edit_tx {
     nmo_context_t *ctx;
     nmo_session_t *session;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     nmo_document_edit_t *edit;
     nmo_script_edit_report_t report;
     uint32_t workspace_edit_flags;
@@ -232,10 +231,10 @@ nmo_status_t script_edit_make_building_block(
     uint32_t block_version,
     bool clear_graph);
 
-/* Renames a behavior of the workspace through edit; nmo_script_edit_rename_node
- * and the rewrites that hold only a workspace edit share it. */
+/* Renames a behavior of the document through edit; nmo_script_edit_rename_node
+ * and the rewrites that hold only a document edit share it. */
 nmo_status_t script_edit_rename_behavior(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_document_edit_t *edit,
     nmo_object_id_t behavior_id,
     const char *name);

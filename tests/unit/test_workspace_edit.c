@@ -1817,7 +1817,7 @@ TEST(workspace_edit, deferred_destroy_failure_rolls_back_into_live_objects) {
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "destroy edited parameter", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_set_parameter_value(edit, param_id, "42"));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_defer_destroy_objects(
+    ASSERT_EQ(NMO_OK, nmo_document_edit_defer_destroy_objects(
         edit, &param_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH));
     ASSERT_NE(NMO_OK, commit_workspace_edit_scope(&edit_scope));

@@ -3,6 +3,7 @@
  * @brief Unit tests for behavior rewrite planning APIs
  */
 
+#include "runtime/nmo_workspace.h"
 #include "../test_framework.h"
 #include "../../src/behavior/behavior_internal.h"
 
@@ -115,7 +116,7 @@ static nmo_status_t test_behavior_fold_analyze(
     }
     rc = nmo_workspace_create(ctx, document, &workspace);
     if (rc == NMO_OK) {
-        rc = nmo_behavior_edit_fold_analyze(workspace, desc, report);
+        rc = nmo_behavior_edit_fold_analyze(nmo_workspace_get_document(workspace), desc, report);
     }
     if (workspace) {
         nmo_workspace_destroy(workspace);
@@ -138,7 +139,7 @@ static nmo_status_t test_behavior_fold_apply(
     }
     rc = nmo_workspace_create(ctx, document, &workspace);
     if (rc == NMO_OK) {
-        rc = nmo_behavior_edit_fold_apply(workspace, desc, report);
+        rc = nmo_behavior_edit_fold_apply(nmo_workspace_get_document(workspace), desc, report);
     }
     if (workspace) {
         nmo_workspace_destroy(workspace);
@@ -161,7 +162,7 @@ static nmo_status_t test_behavior_fold(
     }
     rc = nmo_workspace_create(ctx, document, &workspace);
     if (rc == NMO_OK) {
-        rc = nmo_behavior_edit_fold(workspace, desc, report);
+        rc = nmo_behavior_edit_fold(nmo_workspace_get_document(workspace), desc, report);
     }
     if (workspace) {
         nmo_workspace_destroy(workspace);
@@ -1294,7 +1295,7 @@ TEST(beh_rewrite, replace_bb_uses_explicit_behavior_type)
     };
     nmo_behavior_replace_report_t report = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_edit_replace_bb(
-        workspace, &desc, &report));
+        nmo_workspace_get_document(workspace), &desc, &report));
     ASSERT_TRUE(report.changed);
     ASSERT_TRUE(nmo_guid_equals(replacement, state->block_guid));
 
@@ -1344,7 +1345,7 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "replace-bb", &edit));
     nmo_behavior_replace_report_t report = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_edit_replace_bb_in_edit(
-        workspace, edit, &desc, &report));
+        nmo_workspace_get_document(workspace), edit, &desc, &report));
     ASSERT_TRUE(report.changed);
     ASSERT_STR_EQ("New BB", nmo_object_get_name(behavior));
     ASSERT_TRUE(nmo_guid_equals(replacement, state->block_guid));

@@ -22,9 +22,9 @@
 bool nmo_cmd_behavior_flow_init(nmo_cmd_behavior_flow_ctx_t *f, const nmo_cmd_ctx_t *c)
 {
     memset(f, 0, sizeof(*f));
-    f->repo = nmo_tool_owner_repository(c->workspace);
+    f->repo = nmo_tool_owner_repository(c->document);
     f->registry = c->registry;
-    if (nmo_script_model_build(nmo_workspace_get_document(c->workspace), NULL, &f->model) != NMO_OK) {
+    if (nmo_script_model_build(c->document, NULL, &f->model) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build the script model\n");
         return false;
     }

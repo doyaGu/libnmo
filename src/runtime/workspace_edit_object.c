@@ -30,7 +30,7 @@ static nmo_status_t rollback_rename_object(nmo_document_edit_t *edit, void *payl
     if (edit == NULL || action == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -45,9 +45,9 @@ static nmo_status_t workspace_edit_give_grid_its_attribute(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id)
 {
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(edit->workspace);
+        nmo_document_internal_type_registry(edit->document);
     nmo_object_t *object =
         repo != NULL ? nmo_object_repository_find_by_id(repo, object_id) : NULL;
     if (registry == NULL || object == NULL ||
@@ -88,8 +88,8 @@ nmo_status_t nmo_object_edit_create(
 
     nmo_object_id_t object_id = 0;
     nmo_status_t create_result =
-        nmo_workspace_internal_create_object(
-            edit->workspace,
+        nmo_document_internal_create_object(
+            edit->document,
             desc->class_id,
             desc->name,
             desc->type_guid,
@@ -101,8 +101,8 @@ nmo_status_t nmo_object_edit_create(
     nmo_status_t track_result =
         nmo_document_edit_track_created_object(edit, object_id);
     if (track_result != NMO_OK) {
-        (void)nmo_workspace_internal_destroy_objects(
-            edit->workspace,
+        (void)nmo_document_internal_destroy_objects(
+            edit->document,
             &object_id,
             1,
             NMO_RUNTIME_REQUEST_DEFAULT);
@@ -111,8 +111,8 @@ nmo_status_t nmo_object_edit_create(
 
     nmo_status_t attribute_result = workspace_edit_give_grid_its_attribute(edit, object_id);
     if (attribute_result != NMO_OK) {
-        (void)nmo_workspace_internal_destroy_objects(
-            edit->workspace,
+        (void)nmo_document_internal_destroy_objects(
+            edit->document,
             &object_id,
             1,
             NMO_RUNTIME_REQUEST_DEFAULT);
@@ -133,9 +133,9 @@ nmo_status_t nmo_object_edit_bind_script(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(edit->workspace);
+        nmo_document_internal_type_registry(edit->document);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -167,7 +167,7 @@ nmo_status_t nmo_object_edit_bind_script(
     }
 
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_behavior_state(edit, behavior_state);
+        nmo_document_edit_snapshot_behavior_state(edit, behavior_state);
     if (status != NMO_OK) {
         return workspace_edit_abort_arena_status(edit, checkpoint, status);
     }
@@ -238,7 +238,7 @@ nmo_status_t nmo_object_edit_add_group_member(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -316,7 +316,7 @@ nmo_status_t nmo_object_edit_remove_group_member(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -371,7 +371,7 @@ static nmo_status_t workspace_edit_owner_scripts(nmo_document_edit_t *edit,
                                                  nmo_object_id_t object_id,
                                                  nmo_array_t **out_scripts)
 {
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -484,7 +484,7 @@ nmo_status_t nmo_object_edit_find_script_owner(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_object_id = 0u;
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -524,7 +524,7 @@ nmo_status_t nmo_object_edit_set_fields(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -622,7 +622,7 @@ nmo_status_t nmo_object_edit_rename(
     }
 
     workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }

@@ -23,7 +23,7 @@
 #include "edit/nmo_edit_plan.h"
 #include "object/nmo_context.h"
 #include "behavior/nmo_behavior_view.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/nmo_object_types.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_parameter_schemas.h"
@@ -217,14 +217,14 @@ static int parameter_emit(nmo_cmd_ctx_t *c,
  */
 static char *format_parameter_value(const nmo_parameter_state_t *pstate,
                                      nmo_type_registry_t *registry,
-                                     const nmo_workspace_t *workspace,
+                                     const nmo_document_t *document,
                                      size_t *out_len) {
     if (!pstate) {
         return NULL;
     }
 
     char *buffer = NULL;
-    if (nmo_behavior_param_value_dup(pstate, registry, nmo_workspace_get_document(workspace), &buffer) != NMO_OK) {
+    if (nmo_behavior_param_value_dup(pstate, registry, document, &buffer) != NMO_OK) {
         return NULL;
     }
 
@@ -309,7 +309,7 @@ static bool parameter_add_resolved_source(nmo_cli_record_t *rec,
                                           nmo_object_repository_t *repo,
                                           nmo_object_t *resolved,
                                           const nmo_type_registry_t *registry,
-                                          const nmo_workspace_t *workspace)
+                                          const nmo_document_t *document)
 {
     nmo_object_id_t resolved_id = nmo_object_get_id(resolved);
     nmo_class_id_t resolved_class = nmo_object_get_class_id(resolved);
@@ -338,7 +338,7 @@ static bool parameter_add_resolved_source(nmo_cli_record_t *rec,
     ok = nmo_cli_record_str(rec, "resolved_mode", NULL,
                             nmo_behavior_param_mode_to_string(pstate->mode));
     char *value = format_parameter_value(
-        pstate, (nmo_type_registry_t *)registry, workspace, NULL);
+        pstate, (nmo_type_registry_t *)registry, document, NULL);
     if (value) {
         ok = ok && nmo_cli_record_str_opt(rec, "resolved_value", NULL, value, NULL) &&
              nmo_cli_record_raw_fmt(rec, "Resolved: #%u %s = %s\n", resolved_id,
@@ -449,12 +449,12 @@ static bool parameter_add_operation(nmo_cli_record_t *rec,
  */
 static bool parameter_add_parameterin_resolution(nmo_cli_record_t *rec,
                                                  nmo_context_t *ctx,
-                                                 nmo_workspace_t *workspace,
+                                                 nmo_document_t *document,
                                                  nmo_object_repository_t *repo,
                                                  const nmo_type_registry_t *registry,
                                                  nmo_object_id_t param_id)
 {
-    if (!workspace || !repo || param_id == 0) {
+    if (!document || !repo || param_id == 0) {
         return true;
     }
 
@@ -464,7 +464,7 @@ static bool parameter_add_parameterin_resolution(nmo_cli_record_t *rec,
     }
 
     bool ok = true;
-    if (nmo_behavior_analyze_trace_param_chain(nmo_workspace_get_document(workspace), param_id,
+    if (nmo_behavior_analyze_trace_param_chain(document, param_id,
                                                &chain, 32) == NMO_OK &&
         chain.count > 0) {
         ok = parameter_add_source_chain(rec, &chain, repo, registry);
@@ -475,7 +475,7 @@ static bool parameter_add_parameterin_resolution(nmo_cli_record_t *rec,
             nmo_object_repository_find_by_id(repo, steps[chain.count - 1].id);
         if (resolved && nmo_object_get_class_id(resolved) != NMO_CID_PARAMETERIN) {
             ok = ok && parameter_add_resolved_source(rec, ctx, repo, resolved,
-                                                     registry, workspace);
+                                                     registry, document);
         } else {
             const char *reason =
                 (chain.count == 1) ? "no_source" : "chain_ended_at_parameter_in";
@@ -500,10 +500,9 @@ static int parameter_list_single(const char *file_path,
 
     nmo_context_t *ctx = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     char *open_error = NULL;
 
-    if (!nmo_tool_open_document(file_path, &ctx, &document, &workspace, &open_error)) {
+    if (!nmo_tool_open_document(file_path, &ctx, &document, &open_error)) {
         fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
         free(open_error);
         return NMO_CLI_EXIT_IO_ERROR;
@@ -512,7 +511,7 @@ static int parameter_list_single(const char *file_path,
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     if (!registry) {
         fprintf(stderr, "Error: Type registry unavailable\n");
-        nmo_tool_close_document(ctx, document, workspace);
+        nmo_tool_close_document(ctx, document);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -522,7 +521,7 @@ static int parameter_list_single(const char *file_path,
     };
 
     nmo_cmd_ctx_t cmd;
-    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, workspace, false);
+    nmo_cmd_ctx_init_from_repl_document(&cmd, ctx, document, false);
 
     parameter_target_list_t list = {0};
     if (nmo_core_object_query_run(&cmd, &query, parameter_target_collect_visitor,
@@ -530,7 +529,7 @@ static int parameter_list_single(const char *file_path,
         list.oom) {
         free(list.items);
         fprintf(stderr, "Error: Failed to query objects\n");
-        nmo_tool_close_document(ctx, document, workspace);
+        nmo_tool_close_document(ctx, document);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -547,7 +546,7 @@ static int parameter_list_single(const char *file_path,
     nmo_cli_record_free(rec);
 
     (void)global;
-    nmo_tool_close_document(ctx, document, workspace);
+    nmo_tool_close_document(ctx, document);
     if (!ok) {
         fprintf(stderr, "Error: Out of memory\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -630,7 +629,7 @@ static int parameter_show_run(nmo_cmd_ctx_t *ctx, uint32_t object_id,
                               bool close_ctx)
 {
     nmo_cmd_ctx_t c = *ctx;
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
     nmo_object_t *obj = repo ? nmo_object_repository_find_by_id(repo, object_id) : NULL;
     if (!obj) {
         fprintf(stderr, "Error: Object #%u not found\n", object_id);
@@ -657,7 +656,7 @@ static int parameter_show_run(nmo_cmd_ctx_t *ctx, uint32_t object_id,
     char *value_buf = NULL;
     if (pstate && c.registry && cid != NMO_CID_PARAMETERIN) {
         value_buf = format_parameter_value(
-            pstate, (nmo_type_registry_t *)c.registry, c.workspace, NULL);
+            pstate, (nmo_type_registry_t *)c.registry, c.document, NULL);
     }
 
     /* Summary buffer with dynamic allocation */
@@ -672,7 +671,7 @@ static int parameter_show_run(nmo_cmd_ctx_t *ctx, uint32_t object_id,
     summary_buf[0] = '\0';
 
     if (pstate && c.registry && cid != NMO_CID_PARAMETERIN) {
-        nmo_behavior_param_format_summary(pstate, (nmo_type_registry_t *)c.registry, nmo_workspace_get_document(c.workspace),
+        nmo_behavior_param_format_summary(pstate, (nmo_type_registry_t *)c.registry, c.document,
                                        summary_buf, summary_size);
     }
 
@@ -779,7 +778,7 @@ static int parameter_show_run(nmo_cmd_ctx_t *ctx, uint32_t object_id,
     }
     if (cid == NMO_CID_PARAMETERIN) {
         ok = ok && parameter_add_parameterin_resolution(
-            rec, c.ctx, c.workspace, repo, c.registry, object_id);
+            rec, c.ctx, c.document, repo, c.registry, object_id);
     }
     if (op_state) {
         ok = ok && parameter_add_operation(rec, repo, c.registry, op_state);
@@ -954,7 +953,7 @@ static bool parameter_dump_build_record(const nmo_cmd_ctx_t *c,
     ok = ok && nmo_cli_record_raw_fmt(rec, "Mode:  %s\n", mode);
     char *value = NULL;
     if (pstate) {
-        value = format_parameter_value(pstate, registry, c->workspace, NULL);
+        value = format_parameter_value(pstate, registry, c->document, NULL);
         ok = ok && nmo_cli_record_str(rec, "mode", NULL, mode);
         if (value) {
             ok = ok && nmo_cli_record_str(rec, "value", NULL, value);
@@ -982,7 +981,7 @@ static bool parameter_dump_build_record(const nmo_cmd_ctx_t *c,
     }
     if (class_id == NMO_CID_PARAMETERIN) {
         ok = ok && parameter_add_parameterin_resolution(
-            rec, c->ctx, c->workspace, repo, registry, object_id);
+            rec, c->ctx, c->document, repo, registry, object_id);
     }
     if (class_id == NMO_CID_PARAMETEROPERATION) {
         ok = ok && parameter_add_operation(
@@ -1090,7 +1089,7 @@ static int parameter_dump_run(nmo_cmd_ctx_t *ctx, const parameter_dump_args_t *a
     nmo_guid_t filter_guid = args->filter_guid;
     uint32_t object_id = args->object_id;
     int rc = NMO_CLI_EXIT_SUCCESS;
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
 
     parameter_target_list_t all_targets = {0};
     nmo_object_t *single_target = NULL;
@@ -1384,7 +1383,7 @@ static int parameter_set_execute_plan(
     nmo_edit_executor_options_t options = nmo_edit_executor_options_default();
     options.dry_run = dry_run;
     rc = nmo_edit_executor_execute(
-        c->workspace, args->edit_plan, &options, &args->edit_report);
+        c->document, args->edit_plan, &options, &args->edit_report);
     if (rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to set parameter value: %s\n",
                 nmo_error_string(rc));
@@ -1410,7 +1409,7 @@ static int parameter_set_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     nmo_object_t *param_obj = NULL;
 
     if (args->owner_str != NULL) {
@@ -1481,7 +1480,7 @@ static int parameter_set_mutate(
 
     args->param_id = nmo_object_get_id(param_obj);
     args->old_value_str = format_parameter_value(
-        pstate, (nmo_type_registry_t *)c->registry, c->workspace, NULL);
+        pstate, (nmo_type_registry_t *)c->registry, c->document, NULL);
     args->param_name = nmo_object_get_name(param_obj);
     args->type_name = nmo_behavior_param_type_name(pstate, (nmo_type_registry_t *)c->registry);
     args->mode_name = nmo_behavior_param_mode_to_string(pstate->mode);
@@ -1591,7 +1590,7 @@ static int parameter_set_mutate(
         args->new_value_str = parameter_strdup_malloc(args->value_str);
     } else {
         args->new_value_str = format_parameter_value(
-            pstate, (nmo_type_registry_t *)c->registry, c->workspace, NULL);
+            pstate, (nmo_type_registry_t *)c->registry, c->document, NULL);
     }
     if (!args->new_value_str) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;

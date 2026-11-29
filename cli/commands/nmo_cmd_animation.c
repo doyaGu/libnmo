@@ -1244,7 +1244,7 @@ int nmo_cmd_animation_import(int argc, char **argv, const nmo_cli_global_opts_t 
         return rc;
     }
 
-    nmo_arena_t *arena = nmo_tool_owner_arena(c.workspace);
+    nmo_arena_t *arena = nmo_tool_owner_arena(c.document);
 
     /* Build controller array */
     nmo_objanim_controller_t *controllers = NULL;
@@ -1488,7 +1488,7 @@ int nmo_cmd_animation_import(int argc, char **argv, const nmo_cli_global_opts_t 
     }
 
     nmo_document_edit_t *edit = NULL;
-    nmo_status_t edit_rc = nmo_document_edit_begin(nmo_workspace_get_document(c.workspace), "animation.import", &edit);
+    nmo_status_t edit_rc = nmo_document_edit_begin(c.document, "animation.import", &edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin animation edit: %s\n",
                 nmo_error_string(edit_rc));

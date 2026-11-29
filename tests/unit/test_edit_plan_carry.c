@@ -70,7 +70,7 @@ static void carry_run(carry_fixture_t *f, nmo_edit_plan_t *plan, nmo_status_t ex
 {
     nmo_edit_report_t report;
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
-    ASSERT_EQ(expected, nmo_edit_executor_execute(f->workspace, plan, NULL, &report));
+    ASSERT_EQ(expected, nmo_edit_executor_execute(nmo_workspace_get_document(f->workspace), plan, NULL, &report));
     if (out_id != NULL) {
         *out_id = expected == NMO_OK && report.operation_count > 0u
             ? report.operations[0].result_id
@@ -183,7 +183,7 @@ TEST(edit_plan_carry, sets_a_parameter_subchunk_and_rolls_it_back)
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_subchunk(plan, param_id, NULL, junk, 3u));
     nmo_edit_report_t report;
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
-    ASSERT_NE(NMO_OK, nmo_edit_executor_execute(f.workspace, plan, NULL, &report));
+    ASSERT_NE(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(f.workspace), plan, NULL, &report));
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
 
@@ -260,7 +260,7 @@ TEST(edit_plan_carry, sets_attributes_as_copy_attributes_copies_them)
     carry_run(&f, plan, NMO_OK, NULL);
 
     nmo_script_edit_attributes_t read;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(f.workspace, a.graph, &read));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(nmo_workspace_get_document(f.workspace), a.graph, &read));
     ASSERT_EQ(NMO_SCRIPT_EDIT_ATTRIBUTES_BEHAVIOR, read.kind);
     ASSERT_EQ(behavior.flags, read.flags);
     ASSERT_EQ(-5, read.priority);
@@ -269,10 +269,10 @@ TEST(edit_plan_carry, sets_attributes_as_copy_attributes_copies_them)
     ASSERT_EQ(0x1u, read.runtime_flags);
     ASSERT_EQ(0x3u, read.single_activity_flags);
     ASSERT_TRUE(read.has_single_activity);
-    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(f.workspace, a.io, &read));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(nmo_workspace_get_document(f.workspace), a.io, &read));
     ASSERT_EQ(NMO_SCRIPT_EDIT_ATTRIBUTES_IO, read.kind);
     ASSERT_TRUE(read.active);
-    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(f.workspace, a.input, &read));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(nmo_workspace_get_document(f.workspace), a.input, &read));
     ASSERT_EQ(NMO_SCRIPT_EDIT_ATTRIBUTES_INPUT, read.kind);
     ASSERT_TRUE(read.disabled);
 
@@ -281,9 +281,9 @@ TEST(edit_plan_carry, sets_attributes_as_copy_attributes_copies_them)
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_copy_attributes(plan, b.io, NULL, a.io, NULL));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_copy_attributes(plan, b.input, NULL, a.input, NULL));
     carry_run(&f, plan, NMO_OK, NULL);
-    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(f.workspace, b.io, &read));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(nmo_workspace_get_document(f.workspace), b.io, &read));
     ASSERT_TRUE(read.active);
-    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(f.workspace, b.input, &read));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_get_attributes(nmo_workspace_get_document(f.workspace), b.input, &read));
     ASSERT_TRUE(read.disabled);
 
     /* a behavior's attributes are not an IO's */
@@ -328,7 +328,7 @@ static void carry_check_layout_route(carry_fixture_t *source, const carry_graph_
     size_t layout_size = 0u;
     nmo_object_id_t *labels = NULL;
     size_t label_count = 0u;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_export_layouts(source->workspace, original->graph,
+    ASSERT_EQ(NMO_OK, nmo_script_edit_export_layouts(nmo_workspace_get_document(source->workspace), original->graph,
                                                      &layouts, &layout_size, &labels,
                                                      &label_count));
     ASSERT_EQ(3u, label_count); /* the graph, its input, its input parameter */

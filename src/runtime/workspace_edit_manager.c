@@ -337,7 +337,7 @@ nmo_status_t nmo_object_edit_ensure_message_manager_entry(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_session_t *session = nmo_workspace_internal_session(edit->workspace);
+    nmo_session_t *session = nmo_document_internal_session(edit->document);
     const nmo_file_state_t *file_state =
         session ? nmo_session_get_file_state(session) : NULL;
     if (session == NULL || file_state == NULL) {
@@ -440,7 +440,7 @@ nmo_status_t nmo_object_edit_ensure_attribute_manager_entry(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_session_t *session = nmo_workspace_internal_session(edit->workspace);
+    nmo_session_t *session = nmo_document_internal_session(edit->document);
     const nmo_file_state_t *file_state =
         session != NULL ? nmo_session_get_file_state(session) : NULL;
     if (session == NULL || file_state == NULL) {

@@ -5,7 +5,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_edit.h"
 #include "project/nmo_script_authoring.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,7 +84,7 @@ static nmo_status_t project_script_link_start(
 }
 
 static nmo_status_t project_script_add_debug_output(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_id_t start_id,
     const char *script_name,
@@ -123,7 +123,7 @@ static nmo_status_t project_script_add_debug_output(
         status = project_script_link_start(edit_plan, behavior_id, start_id, 0u);
     }
     if (status == NMO_OK) {
-        status = nmo_edit_executor_execute(workspace, edit_plan, NULL, &edit_report);
+        status = nmo_edit_executor_execute(document, edit_plan, NULL, &edit_report);
     }
 
     nmo_edit_plan_destroy(edit_plan);
@@ -133,7 +133,7 @@ static nmo_status_t project_script_add_debug_output(
 }
 
 static nmo_status_t project_script_add_triggered_debug_output(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_id_t start_id,
     const char *script_name,
@@ -204,7 +204,7 @@ static nmo_status_t project_script_add_triggered_debug_output(
         status = project_script_link_start(edit_plan, behavior_id, start_id, 0u);
     }
     if (status == NMO_OK) {
-        status = nmo_edit_executor_execute(workspace, edit_plan, NULL, &edit_report);
+        status = nmo_edit_executor_execute(document, edit_plan, NULL, &edit_report);
     }
 
 cleanup:
@@ -220,14 +220,14 @@ cleanup:
 }
 
 static nmo_status_t project_script_add_timer_debug_output(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_id_t start_id,
     const char *script_name,
     const char *message)
 {
     return project_script_add_triggered_debug_output(
-        workspace,
+        document,
         behavior_id,
         start_id,
         script_name,
@@ -240,14 +240,14 @@ static nmo_status_t project_script_add_timer_debug_output(
 }
 
 static nmo_status_t project_script_add_input_key_debug_output(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_id_t start_id,
     const char *script_name,
     const char *message)
 {
     return project_script_add_triggered_debug_output(
-        workspace,
+        document,
         behavior_id,
         start_id,
         script_name,
@@ -260,14 +260,14 @@ static nmo_status_t project_script_add_input_key_debug_output(
 }
 
 static nmo_status_t project_script_add_object_trigger_debug_output(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_id_t start_id,
     const char *script_name,
     const char *message)
 {
     return project_script_add_triggered_debug_output(
-        workspace,
+        document,
         behavior_id,
         start_id,
         script_name,
@@ -283,7 +283,7 @@ static nmo_status_t project_script_add_object_trigger_debug_output(
  * add_graph step, then the input that starts it ("Start"), which the engine
  * activates when the script starts. */
 static nmo_status_t project_script_create_root(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t owner_id,
     const char *name,
     nmo_object_id_t *out_behavior_id,
@@ -305,7 +305,7 @@ static nmo_status_t project_script_create_root(
             edit_plan, 0u, &script_ref, NMO_SCRIPT_EDIT_IO_INPUT, "Start");
     }
     if (status == NMO_OK) {
-        status = nmo_edit_executor_execute(workspace, edit_plan, NULL, &edit_report);
+        status = nmo_edit_executor_execute(document, edit_plan, NULL, &edit_report);
     }
     if (status == NMO_OK && edit_report.operation_count < 2u) {
         status = NMO_ERR_INVALID_STATE;
@@ -320,12 +320,12 @@ static nmo_status_t project_script_create_root(
 }
 
 nmo_status_t nmo_project_author_scripts(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count)
 {
-    if (!workspace || !plan) {
+    if (!document || !plan) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "workspace and plan are required");
     }
@@ -343,7 +343,7 @@ nmo_status_t nmo_project_author_scripts(
             script.object_handle,
             &owner_id));
         NMO_RETURN_IF_ERROR(project_script_create_root(
-            workspace,
+            document,
             owner_id,
             script.name,
             &behavior_id,
@@ -361,7 +361,7 @@ nmo_status_t nmo_project_author_scripts(
             case NMO_PROJECT_SCRIPT_STEP_ON_START_DEBUG_OUTPUT:
             case NMO_PROJECT_SCRIPT_STEP_SCENE_ON_START_DEBUG_OUTPUT:
                 NMO_RETURN_IF_ERROR(project_script_add_debug_output(
-                    workspace,
+                    document,
                     behavior_id,
                     start_id,
                     script.name,
@@ -369,7 +369,7 @@ nmo_status_t nmo_project_author_scripts(
                 break;
             case NMO_PROJECT_SCRIPT_STEP_TIMER_DEBUG_OUTPUT:
                 NMO_RETURN_IF_ERROR(project_script_add_timer_debug_output(
-                    workspace,
+                    document,
                     behavior_id,
                     start_id,
                     script.name,
@@ -377,7 +377,7 @@ nmo_status_t nmo_project_author_scripts(
                 break;
             case NMO_PROJECT_SCRIPT_STEP_INPUT_KEY_DEBUG_OUTPUT:
                 NMO_RETURN_IF_ERROR(project_script_add_input_key_debug_output(
-                    workspace,
+                    document,
                     behavior_id,
                     start_id,
                     script.name,
@@ -385,7 +385,7 @@ nmo_status_t nmo_project_author_scripts(
                 break;
             case NMO_PROJECT_SCRIPT_STEP_OBJECT_TRIGGER_DEBUG_OUTPUT:
                 NMO_RETURN_IF_ERROR(project_script_add_object_trigger_debug_output(
-                    workspace,
+                    document,
                     behavior_id,
                     start_id,
                     script.name,
@@ -393,7 +393,7 @@ nmo_status_t nmo_project_author_scripts(
                 break;
             case NMO_PROJECT_SCRIPT_STEP_SCENE_START_THEN_TIMER_DEBUG_OUTPUT:
                 NMO_RETURN_IF_ERROR(project_script_add_timer_debug_output(
-                    workspace,
+                    document,
                     behavior_id,
                     start_id,
                     script.name,

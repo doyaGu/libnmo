@@ -761,7 +761,7 @@ static int data_set_cell_mutate(
         nmo_edit_executor_options_t options = nmo_edit_executor_options_default();
         options.dry_run = dry_run;
         set_rc = nmo_edit_executor_execute(
-            c->workspace, args->edit_plan, &options, &args->edit_report);
+            c->document, args->edit_plan, &options, &args->edit_report);
     }
     if (set_rc != NMO_OK) {
         fprintf(stderr, "Error: Cannot parse '%s' as %s\n",
@@ -1001,7 +1001,7 @@ static nmo_status_t data_fill_set_cell(
     char *cell_text = NULL;
     if (column->type == CKARRAYTYPE_OBJECT) {
         nmo_object_t *object = text[0] != '\0'
-            ? nmo_object_repository_find_by_name(nmo_tool_owner_repository(c->workspace), text)
+            ? nmo_object_repository_find_by_name(nmo_tool_owner_repository(c->document), text)
             : NULL;
         if (text[0] != '\0' && object == NULL) {
             fprintf(stderr, "Error: No object named '%s' for column '%s'\n", text,
@@ -1050,7 +1050,7 @@ static nmo_status_t data_fill_table(
     }
 
     nmo_object_t *array = nmo_object_repository_find_by_id(
-        nmo_tool_owner_repository(c->workspace), args->obj_id);
+        nmo_tool_owner_repository(c->document), args->obj_id);
     const nmo_dataarray_state_t *state = (const nmo_dataarray_state_t *)nmo_object_get_state(array);
     if (args->append && yyjson_arr_size(columns) != state->column_count) {
         fprintf(stderr, "Error: Append requires the existing column schema\n");
@@ -1147,7 +1147,7 @@ static int data_fill_mutate(nmo_cmd_ctx_t *c, bool dry_run, const char *output_p
     nmo_edit_plan_t *plan = NULL;
     nmo_status_t status = nmo_edit_plan_create(&plan);
     if (status == NMO_OK) {
-        status = nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "data fill layout", &edit);
+        status = nmo_document_edit_begin(c->document, "data fill layout", &edit);
     }
     if (status == NMO_OK) {
         status = data_fill_table(c, edit, plan, args, yyjson_doc_get_root(doc));
@@ -1163,7 +1163,7 @@ static int data_fill_mutate(nmo_cmd_ctx_t *c, bool dry_run, const char *output_p
         if (status == NMO_OK) {
             nmo_edit_executor_options_t options = nmo_edit_executor_options_default();
             options.dry_run = dry_run;
-            status = nmo_edit_executor_execute(c->workspace, plan, &options, &report);
+            status = nmo_edit_executor_execute(c->document, plan, &options, &report);
             if (status != NMO_OK) {
                 fprintf(stderr, "Error: Cannot set the table's cells: %s\n",
                         nmo_last_error_message());

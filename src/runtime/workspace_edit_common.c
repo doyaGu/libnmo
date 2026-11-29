@@ -1,6 +1,6 @@
 /**
  * @file workspace_edit_common.c
- * @brief Helpers shared by the workspace edit families.
+ * @brief Helpers shared by the document edit families.
  */
 
 #include "runtime_internal.h"
@@ -21,19 +21,19 @@
 
 nmo_status_t workspace_edit_push_action(
     nmo_document_edit_t *edit,
-    nmo_workspace_edit_action_phase_t phase,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_phase_t phase,
+    nmo_document_edit_action_fn fn,
     void *payload)
 {
     if (edit == NULL || edit->finished) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return nmo_workspace_edit_journal_push(&edit->journal, phase, fn, payload);
+    return nmo_document_edit_journal_push(&edit->journal, phase, fn, payload);
 }
 
 nmo_status_t workspace_edit_push_rollback(
     nmo_document_edit_t *edit,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_fn fn,
     void *payload)
 {
     return workspace_edit_push_action(
@@ -45,7 +45,7 @@ nmo_status_t workspace_edit_push_rollback(
 
 nmo_status_t workspace_edit_push_commit(
     nmo_document_edit_t *edit,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_fn fn,
     void *payload)
 {
     return workspace_edit_push_action(
@@ -59,7 +59,7 @@ workspace_edit_checkpoint_t workspace_edit_checkpoint(
     const nmo_document_edit_t *edit)
 {
     return (workspace_edit_checkpoint_t){
-        .journal = nmo_workspace_edit_journal_checkpoint(
+        .journal = nmo_document_edit_journal_checkpoint(
             edit != NULL ? &edit->journal : NULL),
         .flags = edit != NULL ? edit->flags : 0u,
     };
@@ -72,7 +72,7 @@ nmo_status_t workspace_edit_checkpoint_mark_arena(
     if (edit == NULL || checkpoint == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return nmo_workspace_edit_journal_mark_arena(
+    return nmo_document_edit_journal_mark_arena(
         &edit->journal, &checkpoint->journal);
 }
 
@@ -83,7 +83,7 @@ nmo_status_t workspace_edit_checkpoint_release_arena(
     if (edit == NULL || checkpoint == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return nmo_workspace_edit_journal_release_arena(
+    return nmo_document_edit_journal_release_arena(
         &edit->journal, &checkpoint->journal);
 }
 
@@ -94,7 +94,7 @@ void workspace_edit_abort_to(
     if (edit == NULL) {
         return;
     }
-    nmo_workspace_edit_journal_abort(
+    nmo_document_edit_journal_abort(
         &edit->journal, edit, checkpoint.journal);
     edit->flags = checkpoint.flags;
 }
@@ -118,7 +118,7 @@ nmo_status_t workspace_edit_abort_arena_status(
         return status;
     }
     nmo_status_t rewind_status =
-        nmo_workspace_edit_journal_rewind_arena(
+        nmo_document_edit_journal_rewind_arena(
             &edit->journal, &checkpoint.journal);
     return rewind_status == NMO_OK ? status : rewind_status;
 }
@@ -126,7 +126,7 @@ nmo_status_t workspace_edit_abort_arena_status(
 nmo_status_t workspace_edit_push_rollback_or_abort(
     nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
-    nmo_workspace_edit_action_fn fn,
+    nmo_document_edit_action_fn fn,
     void *payload)
 {
     nmo_status_t status = workspace_edit_push_rollback(edit, fn, payload);
@@ -144,7 +144,7 @@ nmo_status_t workspace_edit_push_bytes_snapshot(
     if (edit == NULL || edit->finished || target == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return nmo_workspace_edit_journal_snapshot_bytes(
+    return nmo_document_edit_journal_snapshot_bytes(
         &edit->journal, edit, target, size);
 }
 
@@ -223,7 +223,7 @@ nmo_status_t workspace_edit_array_reserve(
         return NMO_ERR_NOMEM;
     }
     *keep = (array_storage_keep_t){.allocator = array->allocator, .new_data = data};
-    nmo_status_t status = nmo_workspace_edit_journal_push_rollback_cleanup(
+    nmo_status_t status = nmo_document_edit_journal_push_rollback_cleanup(
         &edit->journal, edit, rollback_array_storage, cleanup_array_storage, keep);
     if (status != NMO_OK) {
         nmo_free(&array->allocator, data);
@@ -285,7 +285,7 @@ nmo_status_t workspace_edit_replace_array(
         return NMO_ERR_NOMEM;
     }
     memset(keep, 0, sizeof(*keep)); /* empty until pushed: a failed push disposes nothing */
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_journal_push_rollback_cleanup(
+    NMO_RETURN_IF_ERROR(nmo_document_edit_journal_push_rollback_cleanup(
         &edit->journal, edit, rollback_array_replace, cleanup_array_replace, keep));
     keep->replaced = *array;
     *array = *replacement;
@@ -363,7 +363,7 @@ nmo_status_t workspace_edit_action_remove_object(nmo_document_edit_t *edit, void
     if (edit == NULL || action == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -378,7 +378,7 @@ nmo_status_t workspace_edit_action_remove_object(nmo_document_edit_t *edit, void
         return status;
     }
     nmo_runtime_destroy_object_state(
-        nmo_workspace_internal_session(edit->workspace), object);
+        nmo_document_internal_session(edit->document), object);
     nmo_object_destroy(object);
     return NMO_OK;
 }
@@ -439,7 +439,7 @@ const nmo_type_registry_t *workspace_edit_type_registry(
     const nmo_document_edit_t *edit)
 {
     return edit != NULL
-        ? nmo_workspace_internal_type_registry(edit->workspace)
+        ? nmo_document_internal_type_registry(edit->document)
         : NULL;
 }
 

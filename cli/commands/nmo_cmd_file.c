@@ -98,12 +98,11 @@ static int file_info_single(const char *file_path,
 
     nmo_context_t *ctx = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     char *open_error = NULL;
 
     nmo_load_options_t opts = nmo_load_options_default();
     opts.profile = NMO_LOAD_PROFILE_METADATA;
-    if (!nmo_tool_open_document_opts(file_path, &opts, &ctx, &document, &workspace,
+    if (!nmo_tool_open_document_opts(file_path, &opts, &ctx, &document,
                                      &open_error)) {
         fprintf(stderr, "Error: %s\n", open_error ? open_error : "Failed to open file");
         free(open_error);
@@ -115,7 +114,7 @@ static int file_info_single(const char *file_path,
     nmo_cli_record_t *rec = nmo_cli_record_new();
     if (!rec || !file_info_build_record(&info, NULL, rec)) {
         nmo_cli_record_free(rec);
-        nmo_tool_close_document(ctx, document, workspace);
+        nmo_tool_close_document(ctx, document);
         fprintf(stderr, "Error: Out of memory\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
@@ -128,7 +127,7 @@ static int file_info_single(const char *file_path,
     }
     nmo_cli_record_free(rec);
 
-    nmo_tool_close_document(ctx, document, workspace);
+    nmo_tool_close_document(ctx, document);
     return NMO_CLI_EXIT_SUCCESS;
 }
 
@@ -265,7 +264,7 @@ static int nmo_cmd_file_stats_in_session(nmo_cmd_ctx_t *c, int argc, char **argv
     if (rc) return rc;
     /* Collect stats */
     nmo_file_stats_t stats;
-    if (nmo_tool_owner_stats_collect(c->workspace, &stats) != NMO_OK) {
+    if (nmo_tool_owner_stats_collect(c->document, &stats) != NMO_OK) {
         fprintf(stderr, "Error: Failed to collect statistics\n");
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }

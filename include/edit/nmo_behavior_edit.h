@@ -1,7 +1,7 @@
 #ifndef NMO_BEHAVIOR_EDIT_H
 #define NMO_BEHAVIOR_EDIT_H
 
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "behavior/nmo_behavior_analyze.h"
 #include "runtime/nmo_behavior_link_edit.h"
 #include "edit/nmo_semantic_validator.h"
@@ -138,12 +138,12 @@ typedef struct nmo_behavior_fold_report {
 } nmo_behavior_fold_report_t;
 
 NMO_API nmo_status_t nmo_behavior_edit_replace_bb(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report);
 
 NMO_API nmo_status_t nmo_behavior_edit_replace_bb_in_edit(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_document_edit_t *edit,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report);
@@ -155,17 +155,17 @@ NMO_API nmo_status_t nmo_behavior_edit_replace_bb_in_script_tx(
     nmo_behavior_replace_report_t *report);
 
 NMO_API nmo_status_t nmo_behavior_edit_fold_analyze(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report);
 
 NMO_API nmo_status_t nmo_behavior_edit_fold_apply(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report);
 
 NMO_API nmo_status_t nmo_behavior_edit_fold(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report);
 
@@ -175,7 +175,7 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_in_script_tx(
     nmo_behavior_fold_report_t *report);
 
 NMO_API nmo_status_t nmo_behavior_edit_collect_semantic_risks(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_boundary_t *boundary,
     const nmo_object_id_t *node_ids,
     size_t node_count,

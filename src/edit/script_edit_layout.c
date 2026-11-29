@@ -22,8 +22,8 @@
 static nmo_status_t script_edit_pair_copy(nmo_script_edit_tx_t *tx, nmo_object_id_t source_id,
                                           nmo_object_id_t target_id, nmo_id_remap_t *pairs)
 {
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
     const nmo_behavior_state_t *from = script_edit_find_behavior_state_in_repo(registry, repo,
                                                                                source_id, NULL);
     const nmo_behavior_state_t *to = script_edit_find_behavior_state_in_repo(registry, repo,
@@ -124,7 +124,7 @@ static nmo_object_id_t script_edit_layout_map_or_drop(nmo_object_id_t id, void *
 static nmo_status_t script_edit_put_layout(nmo_script_edit_tx_t *tx, nmo_behavior_state_t *to,
                                            nmo_chunk_t *chunk, nmo_interface_data_t *data)
 {
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_behavior_state(tx->edit, to));
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_behavior_state(tx->edit, to));
     to->has_interface = true;
     to->interface_chunk = data != NULL ? NULL : chunk;
     to->interface_data = data;
@@ -141,7 +141,7 @@ static nmo_status_t script_edit_put_layout_data(nmo_script_edit_tx_t *tx, nmo_be
 {
     nmo_interface_data_t *layout = NULL;
     NMO_RETURN_IF_ERROR(nmo_interface_data_copy(
-        nmo_workspace_internal_document_arena(tx->workspace), &layout, data));
+        nmo_document_internal_arena(tx->document), &layout, data));
     nmo_interface_data_map_ids(layout, map, (void *)remap);
     return script_edit_put_layout(tx, to, NULL, layout);
 }
@@ -155,7 +155,7 @@ static nmo_status_t script_edit_put_layout_chunk(nmo_script_edit_tx_t *tx, nmo_b
 {
     nmo_chunk_t *layout = NULL;
     if (chunk != NULL) {
-        layout = nmo_chunk_clone(chunk, nmo_workspace_internal_document_arena(tx->workspace));
+        layout = nmo_chunk_clone(chunk, nmo_document_internal_arena(tx->document));
         if (layout == NULL) {
             return NMO_ERR_NOMEM;
         }
@@ -184,8 +184,8 @@ static nmo_status_t script_edit_copy_layouts(nmo_script_edit_tx_t *tx, nmo_objec
                                              const nmo_id_remap_t *authored,
                                              const nmo_id_remap_t *pairs)
 {
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
     const nmo_behavior_state_t *from = script_edit_find_behavior_state_in_repo(registry, repo,
                                                                                source_id, NULL);
     nmo_behavior_state_t *to = script_edit_find_behavior_state_in_repo(registry, repo, target_id,
@@ -232,7 +232,7 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface_ex(
         (other_count > 0u && others == NULL)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(tx->workspace);
+    nmo_arena_t *arena = nmo_document_internal_arena(tx->document);
     nmo_id_remap_t *pairs = nmo_id_remap_create(arena);
     nmo_id_remap_t *authored = nmo_id_remap_create(arena);
     if (pairs == NULL || authored == NULL) {
@@ -245,7 +245,7 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface_ex(
     }
     NMO_RETURN_IF_ERROR(script_edit_pair_copy(tx, source_id, target_id, pairs));
     /* every authored id of the file -> the runtime id the copy's layout names */
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
     size_t count = nmo_object_repository_get_count(repo);
     for (size_t i = 0; i < count; ++i) {
         nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
@@ -451,13 +451,13 @@ static nmo_status_t script_edit_export_layout(const nmo_type_registry_t *registr
     return NMO_OK;
 }
 
-NMO_API nmo_status_t nmo_script_edit_export_layouts(nmo_workspace_t *workspace,
+NMO_API nmo_status_t nmo_script_edit_export_layouts(nmo_document_t *document,
                                                     nmo_object_id_t behavior_id,
                                                     uint8_t **out_layouts, size_t *out_size,
                                                     nmo_object_id_t **out_labels,
                                                     size_t *out_label_count)
 {
-    if (workspace == NULL || behavior_id == 0u || out_layouts == NULL || out_size == NULL ||
+    if (document == NULL || behavior_id == 0u || out_layouts == NULL || out_size == NULL ||
         out_labels == NULL || out_label_count == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
@@ -465,8 +465,8 @@ NMO_API nmo_status_t nmo_script_edit_export_layouts(nmo_workspace_t *workspace,
     *out_size = 0u;
     *out_labels = NULL;
     *out_label_count = 0u;
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(workspace);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (registry == NULL || repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -476,7 +476,7 @@ NMO_API nmo_status_t nmo_script_edit_export_layouts(nmo_workspace_t *workspace,
     }
     /* the layouts parsed, as the file's are once it is browsed: one without
        an id table (as libnmo saves one) is carried in its parsed form */
-    NMO_RETURN_IF_ERROR(nmo_workspace_internal_ensure_behavior_acceleration(workspace));
+    NMO_RETURN_IF_ERROR(nmo_document_internal_ensure_behavior_acceleration(document));
     nmo_arena_t *arena = nmo_arena_create(NULL, 64u * 1024u);
     if (arena == NULL) {
         return NMO_ERR_NOMEM;
@@ -575,9 +575,9 @@ static nmo_status_t script_edit_apply_layout(nmo_script_edit_tx_t *tx,
                                              script_edit_layout_reader_t *reader,
                                              const nmo_id_remap_t *pairs)
 {
-    const nmo_type_registry_t *registry = nmo_workspace_internal_type_registry(tx->workspace);
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(tx->workspace);
-    nmo_arena_t *arena = nmo_workspace_internal_document_arena(tx->workspace);
+    const nmo_type_registry_t *registry = nmo_document_internal_type_registry(tx->document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(tx->document);
+    nmo_arena_t *arena = nmo_document_internal_arena(tx->document);
     nmo_behavior_state_t *to =
         script_edit_find_behavior_state_in_repo(registry, repo, behavior_id, NULL);
     if (to == NULL) {
@@ -635,8 +635,8 @@ static nmo_status_t script_edit_pair_labels(nmo_script_edit_tx_t *tx, nmo_object
 {
     script_edit_id_list_t ids = {0};
     nmo_status_t status = script_edit_subtree_ids(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace), behavior_id, &ids);
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document), behavior_id, &ids);
     if (status == NMO_OK && ids.count != label_count) {
         free(ids.ids);
         NMO_RETURN_ERROR(NMO_ERR_VALIDATION_FAILED, NMO_SEVERITY_ERROR,
@@ -665,7 +665,7 @@ NMO_API nmo_status_t nmo_script_edit_set_interface(
         (label_count > 0u && labels == NULL) || (other_count > 0u && others == NULL)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    nmo_id_remap_t *pairs = nmo_id_remap_create(nmo_workspace_internal_document_arena(tx->workspace));
+    nmo_id_remap_t *pairs = nmo_id_remap_create(nmo_document_internal_arena(tx->document));
     if (pairs == NULL) {
         return NMO_ERR_NOMEM;
     }

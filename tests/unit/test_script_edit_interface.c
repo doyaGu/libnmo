@@ -62,7 +62,7 @@ static nmo_status_t begin_test_script_edit(
         nmo_document_release(document);
         return rc;
     }
-    rc = nmo_script_edit_begin(workspace, label, out_tx);
+    rc = nmo_script_edit_begin(nmo_workspace_get_document(workspace), label, out_tx);
     nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     return rc;

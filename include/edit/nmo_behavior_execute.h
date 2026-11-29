@@ -5,7 +5,7 @@
 #include "edit/nmo_script_edit.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 
 #include <stdbool.h>
 
@@ -36,13 +36,13 @@ NMO_API nmo_behavior_execute_options_t nmo_behavior_execute_options_default(void
 
 NMO_API nmo_context_t *nmo_behavior_execution_context(
     nmo_behavior_execution_t *execution);
-NMO_API nmo_workspace_t *nmo_behavior_execution_workspace(
+NMO_API nmo_document_t *nmo_behavior_execution_document(
     nmo_behavior_execution_t *execution);
 /*
  * Extension data owned by an execution. Optional components keep their
  * per-execution state here, keyed by the address of a static object of their
  * own. Attachments are disposed in reverse order of registration when the
- * execution ends, before its workspace and document are destroyed.
+ * execution ends, before its document is destroyed.
  * nmo_behavior_execution_set_attachment() takes ownership of data only when it
  * returns NMO_OK; a key can be attached once.
  */

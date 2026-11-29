@@ -17,7 +17,6 @@ extern "C" {
 typedef struct {
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     const char *filename;
     char *filename_storage;      /**< malloc'd copy backing `filename` when loaded via the repl */
     char *prompt;                /**< malloc'd prompt text rebuilt by nmo_repl_format_prompt */

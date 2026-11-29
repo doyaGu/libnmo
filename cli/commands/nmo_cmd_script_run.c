@@ -94,17 +94,17 @@ static script_run_args_t *script_run_current_args(lua_State *state)
 }
 
 static nmo_behavior_state_t *script_run_find_behavior_state(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id)
 {
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *object = NULL;
 
-    if (workspace == NULL || behavior_id == 0u) {
+    if (document == NULL || behavior_id == 0u) {
         return NULL;
     }
 
-    repo = nmo_tool_owner_repository(workspace);
+    repo = nmo_tool_owner_repository(document);
     object = repo ? nmo_object_repository_find_by_id(repo, behavior_id) : NULL;
     if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_BEHAVIOR) {
         return NULL;
@@ -116,8 +116,7 @@ static nmo_behavior_state_t *script_run_find_behavior_state(
 static int script_run_lua_root_script_id(lua_State *state)
 {
     script_run_args_t *args = script_run_current_args(state);
-    nmo_workspace_t *workspace = script_execution_workspace(args->execution);
-    nmo_document_t *document = nmo_workspace_get_document(workspace);
+    nmo_document_t *document = nmo_behavior_execution_document(args->execution);
     nmo_behavior_script_view_t view = {0};
     nmo_status_t status = NMO_OK;
 
@@ -175,7 +174,7 @@ static int script_run_lua_model(lua_State *state)
         return luaL_error(state, "out of memory");
     }
     nmo_status_t status = nmo_lua_push_script_model_file(
-        state, script_execution_workspace(args->execution), scope);
+        state, nmo_behavior_execution_document(args->execution), scope);
     if (status != NMO_OK) {
         return luaL_error(state, "%s",
                           nmo_last_error_message() != NULL
@@ -219,7 +218,7 @@ static int script_run_lua_open(lua_State *state)
         return luaL_error(state, "cannot open %s", path);
     }
     args->opened[args->opened_count++] = c;
-    nmo_status_t status = nmo_lua_push_script_model_file(state, c->workspace, scope);
+    nmo_status_t status = nmo_lua_push_script_model_file(state, c->document, scope);
     if (status != NMO_OK) {
         return luaL_error(state, "%s: %s", path,
                           nmo_last_error_message() != NULL ? nmo_last_error_message()
@@ -270,7 +269,7 @@ static int script_run_lua_edit(lua_State *state)
 static int script_run_lua_io_at(lua_State *state)
 {
     script_run_args_t *args = script_run_current_args(state);
-    nmo_workspace_t *workspace = script_execution_workspace(args->execution);
+    nmo_document_t *document = nmo_behavior_execution_document(args->execution);
     nmo_object_id_t behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 1);
     const char *kind_text = luaL_checkstring(state, 2);
     lua_Integer lua_index = luaL_checkinteger(state, 3);
@@ -281,7 +280,7 @@ static int script_run_lua_io_at(lua_State *state)
         return luaL_error(state, "io index must be 1-based");
     }
 
-    state_data = script_run_find_behavior_state(workspace, behavior_id);
+    state_data = script_run_find_behavior_state(document, behavior_id);
     if (state_data == NULL) {
         return luaL_error(state, "failed to resolve behavior state");
     }
@@ -309,7 +308,7 @@ static int script_run_lua_io_at(lua_State *state)
 static int script_run_lua_interface_sub_at(lua_State *state)
 {
     script_run_args_t *args = script_run_current_args(state);
-    nmo_workspace_t *workspace = script_execution_workspace(args->execution);
+    nmo_document_t *document = nmo_behavior_execution_document(args->execution);
     nmo_object_id_t behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 1);
     lua_Integer lua_index = luaL_checkinteger(state, 2);
     nmo_behavior_state_t *state_data = NULL;
@@ -318,7 +317,7 @@ static int script_run_lua_interface_sub_at(lua_State *state)
         return luaL_error(state, "sub-behavior index must be 1-based");
     }
 
-    state_data = script_run_find_behavior_state(workspace, behavior_id);
+    state_data = script_run_find_behavior_state(document, behavior_id);
     if (state_data == NULL || state_data->interface_data == NULL) {
         lua_pushnil(state);
         return 1;
@@ -335,7 +334,7 @@ static int script_run_lua_interface_sub_at(lua_State *state)
         state_data->interface_data->subs[(size_t)(lua_index - 1)].behavior_id;
     if (!state_data->interface_ids_are_runtime) {
         nmo_object_t *sub = nmo_object_repository_find_by_file_id(
-            nmo_tool_owner_repository(workspace), sub_id);
+            nmo_tool_owner_repository(document), sub_id);
         if (sub != NULL) {
             sub_id = nmo_object_get_id(sub);
         }
@@ -429,10 +428,10 @@ static nmo_status_t script_run_flush(script_run_args_t *args)
         return NMO_OK;
     }
 
-    nmo_workspace_t *workspace = script_execution_workspace(args->execution);
+    nmo_document_t *document = nmo_behavior_execution_document(args->execution);
     if (args->emit_patch_path != NULL) {
         if (args->anchor_base == NULL) {
-            status = nmo_patch_anchor_base_capture(workspace, &args->anchor_base);
+            status = nmo_patch_anchor_base_capture(document, &args->anchor_base);
         }
         if (status == NMO_OK) {
             status = script_run_patch_append(args);
@@ -519,7 +518,7 @@ static int script_run_lua_commit(lua_State *state)
 static int script_run_lua_remove_io(lua_State *state)
 {
     script_run_args_t *args = script_run_current_args(state);
-    nmo_workspace_t *workspace = script_execution_workspace(args->execution);
+    nmo_document_t *document = nmo_behavior_execution_document(args->execution);
     nmo_object_id_t io_id = (nmo_object_id_t)luaL_checkinteger(state, 1);
     const char *mode_text = luaL_optstring(state, 2, "preserve");
     nmo_script_edit_interface_mode_t mode = NMO_SCRIPT_EDIT_INTERFACE_PRESERVE;
@@ -537,7 +536,7 @@ static int script_run_lua_remove_io(lua_State *state)
                           "interface mode must be 'preserve', 'canonicalize', or 'remove'");
     }
 
-    interface_behavior_id = script_interface_root_for_object_workspace(workspace, io_id);
+    interface_behavior_id = script_interface_root_for_object(document, io_id);
     if (mode != NMO_SCRIPT_EDIT_INTERFACE_PRESERVE && interface_behavior_id == 0u) {
         return luaL_error(state, "failed to resolve script interface root");
     }
@@ -564,7 +563,7 @@ static int script_run_lua_remove_io(lua_State *state)
 static int script_run_lua_remove_node(lua_State *state)
 {
     script_run_args_t *args = script_run_current_args(state);
-    nmo_workspace_t *workspace = script_execution_workspace(args->execution);
+    nmo_document_t *document = nmo_behavior_execution_document(args->execution);
     nmo_object_id_t parent_id = (nmo_object_id_t)luaL_checkinteger(state, 1);
     nmo_object_id_t node_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
     const char *mode_text = luaL_optstring(state, 3, "preserve");
@@ -584,7 +583,7 @@ static int script_run_lua_remove_node(lua_State *state)
 
     if (mode == NMO_SCRIPT_EDIT_INTERFACE_PRESERVE &&
         script_check_node_removal_preserves_interface(
-            workspace, parent_id, node_id,
+            document, parent_id, node_id,
             "interface mode \"canonicalize\" to drop them, or \"remove\" to drop the interface") !=
             NMO_OK) {
         return luaL_error(state, "%s",
@@ -736,11 +735,11 @@ static nmo_status_t script_run_patch_json(script_run_args_t *args, char **out_js
             return NMO_ERR_NOMEM;
         }
     }
-    nmo_workspace_t *workspace = script_execution_workspace(args->execution);
+    nmo_document_t *document = nmo_behavior_execution_document(args->execution);
     yyjson_mut_val *root = yyjson_mut_doc_get_root(args->patch_doc);
     status = args->anchor_base != NULL
-        ? nmo_patch_anchors_add_from_base(args->patch_doc, root, args->anchor_base, workspace)
-        : nmo_patch_anchors_add(args->patch_doc, root, workspace);
+        ? nmo_patch_anchors_add_from_base(args->patch_doc, root, args->anchor_base, document)
+        : nmo_patch_anchors_add(args->patch_doc, root, document);
     if (status == NMO_OK) {
         /* strict JSON: names that are not UTF-8 are {"text", "raw_hex"} objects */
         *out_json = yyjson_mut_write(args->patch_doc, YYJSON_WRITE_PRETTY_TWO_SPACES, NULL);

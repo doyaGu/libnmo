@@ -16,7 +16,7 @@
 
 #include "edit/nmo_edit_plan.h"
 #include "nmo.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
@@ -154,7 +154,7 @@ static int behavior_add_link_mutate(
             nmo_edit_executor_options_default();
         options.dry_run = dry_run;
         add_rc = nmo_edit_executor_execute(
-            c->workspace, args->edit_plan, &options, &args->edit_report);
+            c->document, args->edit_plan, &options, &args->edit_report);
     }
     if (add_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to add link: %s\n",
@@ -218,7 +218,7 @@ static int behavior_remove_link_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c->document);
     nmo_object_t *link_obj = repo ? nmo_object_repository_find_by_id(repo, args->link_id) : NULL;
     if (link_obj != NULL) {
         const nmo_behaviorlink_state_t *link_state =
@@ -249,7 +249,7 @@ static int behavior_remove_link_mutate(
             nmo_edit_executor_options_default();
         options.dry_run = dry_run;
         rm_rc = nmo_edit_executor_execute(
-            c->workspace, args->edit_plan, &options, &args->edit_report);
+            c->document, args->edit_plan, &options, &args->edit_report);
     }
     if (rm_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to remove link: %s\n",

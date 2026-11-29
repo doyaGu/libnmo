@@ -95,21 +95,21 @@ static void rewrite_report_reject(nmo_behavior_replace_report_t *report,
 /* Runs replace-bb in edit, which a script edit transaction may own. */
 static nmo_status_t rewrite_replace_bb_in_edit(
     nmo_context_t *ctx,
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_document_edit_t *edit,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report) {
     if (report) {
         memset(report, 0, sizeof(*report));
     }
-    if (!ctx || !workspace || !desc || desc->behavior_id == 0 ||
+    if (!ctx || !document || !desc || desc->behavior_id == 0 ||
         nmo_guid_is_null(desc->block_guid) || !edit) {
         rewrite_report_reject(report, "invalid_argument",
                               "Invalid behavior replace-bb arguments");
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (!repo) {
         rewrite_report_reject(report, "invalid_state",
                               "Object repository is unavailable");
@@ -172,7 +172,7 @@ static nmo_status_t rewrite_replace_bb_in_edit(
     nmo_behavior_state_t before_state = *state;
     nmo_status_t rc = NMO_OK;
 
-    if (!nmo_behavior_boundary_build(nmo_workspace_get_document(workspace), desc->behavior_id,
+    if (!nmo_behavior_boundary_build(document, desc->behavior_id,
                                      UINT32_MAX, &before_boundary)) {
         rewrite_report_reject(report, "boundary_failed",
                               "Failed to build original behavior boundary");
@@ -182,7 +182,7 @@ static nmo_status_t rewrite_replace_bb_in_edit(
     if (report) {
         nmo_object_id_t node_id = desc->behavior_id;
         rc = nmo_behavior_edit_collect_semantic_risks(
-            workspace, &before_boundary, &node_id, 1u,
+            document, &before_boundary, &node_id, 1u,
             &report->semantic_risks, &report->semantic_risk_count);
         if (rc != NMO_OK) {
             rewrite_report_reject(report, "out_of_memory",
@@ -200,7 +200,7 @@ static nmo_status_t rewrite_replace_bb_in_edit(
     }
 
     if (desc->name && desc->name[0] != '\0') {
-        rc = script_edit_rename_behavior(workspace, edit, desc->behavior_id,
+        rc = script_edit_rename_behavior(document, edit, desc->behavior_id,
                                          desc->name);
         if (rc != NMO_OK) {
             rewrite_report_reject(report, "rename_failed",
@@ -223,7 +223,7 @@ static nmo_status_t rewrite_replace_bb_in_edit(
         goto cleanup;
     }
 
-    if (!nmo_behavior_boundary_build(nmo_workspace_get_document(workspace), desc->behavior_id,
+    if (!nmo_behavior_boundary_build(document, desc->behavior_id,
                                      UINT32_MAX, &after_boundary)) {
         rewrite_report_reject(report, "boundary_failed",
                               "Failed to build rewritten behavior boundary");
@@ -280,16 +280,16 @@ cleanup:
     return rc;
 }
 
-/* Workspace-level replace-bb: one script edit transaction around the shared
+/* Document-level replace-bb: one script edit transaction around the shared
  * in-edit implementation. */
-static nmo_status_t rewrite_replace_bb_workspace(
+static nmo_status_t rewrite_replace_bb_document(
     nmo_context_t *ctx,
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report) {
     nmo_script_edit_tx_t *tx = NULL;
     nmo_status_t rc = NMO_OK;
-    if (!ctx || !workspace) {
+    if (!ctx || !document) {
         if (report) {
             memset(report, 0, sizeof(*report));
         }
@@ -298,7 +298,7 @@ static nmo_status_t rewrite_replace_bb_workspace(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    rc = nmo_script_edit_begin(workspace, "behavior replace-bb", &tx);
+    rc = nmo_script_edit_begin(document, "behavior replace-bb", &tx);
     if (rc != NMO_OK) {
         if (report) {
             memset(report, 0, sizeof(*report));
@@ -308,8 +308,8 @@ static nmo_status_t rewrite_replace_bb_workspace(
         return rc;
     }
 
-    rc = rewrite_replace_bb_in_edit(ctx, nmo_script_edit_workspace(tx),
-                                    nmo_script_edit_workspace_edit(tx),
+    rc = rewrite_replace_bb_in_edit(ctx, nmo_script_edit_document(tx),
+                                    nmo_script_edit_document_edit(tx),
                                     desc, report);
     if (rc != NMO_OK) {
         nmo_script_edit_rollback(tx);
@@ -324,11 +324,11 @@ static nmo_status_t rewrite_replace_bb_workspace(
 }
 
 NMO_API nmo_status_t nmo_behavior_edit_replace_bb(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report) {
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
-    if (!workspace || !ctx) {
+    nmo_context_t *ctx = nmo_document_internal_context(document);
+    if (!document || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
             rewrite_report_reject(report, "invalid_argument",
@@ -336,16 +336,16 @@ NMO_API nmo_status_t nmo_behavior_edit_replace_bb(
         }
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return rewrite_replace_bb_workspace(ctx, workspace, desc, report);
+    return rewrite_replace_bb_document(ctx, document, desc, report);
 }
 
 NMO_API nmo_status_t nmo_behavior_edit_replace_bb_in_edit(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_document_edit_t *edit,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report) {
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
-    if (!workspace || !ctx || !edit) {
+    nmo_context_t *ctx = nmo_document_internal_context(document);
+    if (!document || !ctx || !edit) {
         if (report) {
             memset(report, 0, sizeof(*report));
             rewrite_report_reject(report, "invalid_argument",
@@ -353,17 +353,17 @@ NMO_API nmo_status_t nmo_behavior_edit_replace_bb_in_edit(
         }
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return rewrite_replace_bb_in_edit(ctx, workspace, edit, desc, report);
+    return rewrite_replace_bb_in_edit(ctx, document, edit, desc, report);
 }
 
 NMO_API nmo_status_t nmo_behavior_edit_replace_bb_in_script_tx(
     nmo_script_edit_tx_t *tx,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report) {
-    nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
-    nmo_document_edit_t *edit = nmo_script_edit_workspace_edit(tx);
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
-    if (!tx || !workspace || !edit || !ctx) {
+    nmo_document_t *document = nmo_script_edit_document(tx);
+    nmo_document_edit_t *edit = nmo_script_edit_document_edit(tx);
+    nmo_context_t *ctx = nmo_document_internal_context(document);
+    if (!tx || !document || !edit || !ctx) {
         if (report) {
             memset(report, 0, sizeof(*report));
             rewrite_report_reject(report, "invalid_argument",
@@ -371,5 +371,5 @@ NMO_API nmo_status_t nmo_behavior_edit_replace_bb_in_script_tx(
         }
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    return rewrite_replace_bb_in_edit(ctx, workspace, edit, desc, report);
+    return rewrite_replace_bb_in_edit(ctx, document, edit, desc, report);
 }

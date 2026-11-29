@@ -23,9 +23,6 @@ static void script_edit_tx_destroy(nmo_script_edit_tx_t *tx)
         nmo_array_dispose(&tx->created_object_ids);
         nmo_array_dispose(&tx->changed_object_ids);
         nmo_array_dispose(&tx->removed_io_refs);
-        if (tx->workspace) {
-            nmo_workspace_destroy(tx->workspace);
-        }
         if (tx->document) {
             nmo_document_release(tx->document);
         }
@@ -105,7 +102,7 @@ static nmo_status_t script_edit_capture_broken_ref_baseline(nmo_script_edit_tx_t
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    ref_graph = nmo_workspace_internal_ref_graph(tx->workspace);
+    ref_graph = nmo_document_internal_ref_graph(tx->document);
     if (!ref_graph) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -164,14 +161,14 @@ static nmo_status_t script_edit_capture_interface_diag_baseline(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    rc = nmo_workspace_internal_ensure_behavior_acceleration(tx->workspace);
+    rc = nmo_document_internal_ensure_behavior_acceleration(tx->document);
     if (rc != NMO_OK) {
         return rc;
     }
 
     memset(&tx->baseline_interface_diag, 0, sizeof(tx->baseline_interface_diag));
-    nmo_workspace_internal_get_behavior_interface_diagnostics(
-        tx->workspace, &tx->baseline_interface_diag);
+    nmo_document_internal_get_behavior_interface_diagnostics(
+        tx->document, &tx->baseline_interface_diag);
     return NMO_OK;
 }
 
@@ -555,8 +552,8 @@ nmo_status_t script_edit_create_io_object(
     }
 
     state = script_edit_find_io_state_in_repo(
-        nmo_workspace_internal_type_registry(tx->workspace),
-        nmo_workspace_internal_repository(tx->workspace),
+        nmo_document_internal_type_registry(tx->document),
+        nmo_document_internal_repository(tx->document),
         *out_io_id,
         NULL);
     if (!state) {
@@ -587,7 +584,7 @@ nmo_status_t script_edit_require_behavior_index(
           NMO_WORKSPACE_EDIT_NAMES |
           NMO_WORKSPACE_EDIT_RESOURCES)) != 0u) {
         rc = nmo_document_apply_edit_flags(
-            nmo_workspace_get_document(tx->workspace),
+            tx->document,
             tx->workspace_edit_flags &
                 (NMO_WORKSPACE_EDIT_REFERENCES |
                  NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
@@ -598,12 +595,12 @@ nmo_status_t script_edit_require_behavior_index(
         }
     }
 
-    rc = nmo_workspace_internal_ensure_behavior_acceleration(tx->workspace);
+    rc = nmo_document_internal_ensure_behavior_acceleration(tx->document);
     if (rc != NMO_OK) {
         return rc;
     }
 
-    index = nmo_workspace_internal_behavior_index(tx->workspace);
+    index = nmo_document_internal_behavior_index(tx->document);
     if (!index) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -769,7 +766,7 @@ static nmo_status_t validate_behavior_link_owners(
     if (!tx || !repo || !index) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    registry = nmo_document_internal_type_registry(tx->document);
     if (!registry) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -825,7 +822,7 @@ static nmo_status_t validate_parameter_links(
     if (!tx || !repo || !index) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    registry = nmo_document_internal_type_registry(tx->document);
     if (!registry) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -914,7 +911,7 @@ static nmo_status_t validate_parameter_operations(
     if (!tx || !repo || !index) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    registry = nmo_workspace_internal_type_registry(tx->workspace);
+    registry = nmo_document_internal_type_registry(tx->document);
     if (!registry) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -987,7 +984,7 @@ static nmo_status_t validate_parameter_operations(
     return NMO_OK;
 }
 
-NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
+NMO_API nmo_status_t nmo_script_edit_begin(nmo_document_t *document,
                                            const char *label,
                                            nmo_script_edit_tx_t **out_tx)
 {
@@ -996,7 +993,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
     nmo_session_t *seed_session = NULL;
     nmo_context_t *ctx = NULL;
 
-    if (!workspace || !out_tx) {
+    if (!document || !out_tx) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -1006,7 +1003,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
         return NMO_ERR_NOMEM;
     }
 
-    ctx = nmo_workspace_internal_context(workspace);
+    ctx = nmo_document_internal_context(document);
     if (!ctx) {
         script_edit_tx_destroy(tx);
         return NMO_ERR_INVALID_STATE;
@@ -1019,23 +1016,14 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
     nmo_array_init(&tx->changed_object_ids, sizeof(nmo_object_id_t), 0, allocator);
     nmo_array_init(&tx->removed_io_refs, sizeof(script_edit_removed_io_ref_t), 0, allocator);
 
-    seed_session = nmo_workspace_internal_session(workspace);
+    seed_session = nmo_document_internal_session(document);
     if (!seed_session) {
         script_edit_tx_destroy(tx);
         return NMO_ERR_INVALID_STATE;
     }
-    rc = nmo_session_borrow_document(seed_session, &tx->document);
-    if (rc != NMO_OK) {
-        script_edit_tx_destroy(tx);
-        return rc;
-    }
+    tx->document = nmo_document_retain(document);
     tx->session = seed_session;
-    rc = nmo_workspace_create(ctx, tx->document, &tx->workspace);
-    if (rc != NMO_OK) {
-        script_edit_tx_destroy(tx);
-        return rc;
-    }
-    rc = nmo_document_edit_begin(nmo_workspace_get_document(tx->workspace), label, &tx->edit);
+    rc = nmo_document_edit_begin(tx->document, label, &tx->edit);
     if (rc != NMO_OK) {
         script_edit_tx_destroy(tx);
         return rc;
@@ -1063,7 +1051,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
     return NMO_OK;
 }
 
-NMO_API nmo_document_edit_t *nmo_script_edit_workspace_edit(
+NMO_API nmo_document_edit_t *nmo_script_edit_document_edit(
     nmo_script_edit_tx_t *tx)
 {
     if (!tx || tx->finished) {
@@ -1072,13 +1060,13 @@ NMO_API nmo_document_edit_t *nmo_script_edit_workspace_edit(
     return tx->edit;
 }
 
-NMO_API nmo_workspace_t *nmo_script_edit_workspace(
+NMO_API nmo_document_t *nmo_script_edit_document(
     nmo_script_edit_tx_t *tx)
 {
     if (!tx || tx->finished) {
         return NULL;
     }
-    return tx->workspace;
+    return tx->document;
 }
 
 NMO_API nmo_status_t nmo_script_edit_defer_destroy_objects(
@@ -1161,7 +1149,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
     tx->report.moved_links = edit_report.moved_links;
     tx->report.rewired_parameters = edit_report.rewired_parameters;
     tx->report.interface_changes = edit_report.interface_changes;
-    repo = nmo_workspace_internal_repository(tx->workspace);
+    repo = nmo_document_internal_repository(tx->document);
     if (!repo) {
         script_edit_note_error(tx);
         return NMO_ERR_INVALID_STATE;
@@ -1171,7 +1159,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
      * does not expose them. Validation therefore uses a conservative cache
      * refresh so mixed direct and helper mutations are checked consistently.
      */
-    rc = nmo_document_apply_edit_flags(nmo_workspace_get_document(tx->workspace),
+    rc = nmo_document_apply_edit_flags(tx->document,
                                       tx->workspace_edit_flags |
                                           conservative_refresh_flags);
     if (rc != NMO_OK) {
@@ -1185,7 +1173,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
         return NMO_ERR_INVALID_STATE;
     }
 
-    rc = nmo_workspace_internal_ensure_behavior_acceleration(tx->workspace);
+    rc = nmo_document_internal_ensure_behavior_acceleration(tx->document);
     if (rc != NMO_OK) {
         script_edit_note_error(tx);
         return rc;
@@ -1193,7 +1181,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
 
     if ((validation_flags & NMO_SCRIPT_EDIT_VALIDATE_REFERENCES) != 0u) {
         nmo_ref_edge_t *broken_edges = NULL;
-        ref_graph = nmo_workspace_internal_ref_graph(tx->workspace);
+        ref_graph = nmo_document_internal_ref_graph(tx->document);
         if (!ref_graph) {
             script_edit_note_error(tx);
             return NMO_ERR_INVALID_STATE;
@@ -1217,7 +1205,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
     if ((validation_flags &
          (NMO_SCRIPT_EDIT_VALIDATE_REFERENCES |
           NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX)) != 0u) {
-        index = nmo_workspace_internal_behavior_index(tx->workspace);
+        index = nmo_document_internal_behavior_index(tx->document);
         if (!index) {
             script_edit_note_error(tx);
             return NMO_ERR_INVALID_STATE;
@@ -1244,8 +1232,8 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
 
     if ((validation_flags & NMO_SCRIPT_EDIT_VALIDATE_INTERFACE) != 0u) {
         memset(&interface_diag, 0, sizeof(interface_diag));
-        nmo_workspace_internal_get_behavior_interface_diagnostics(
-            tx->workspace, &interface_diag);
+        nmo_document_internal_get_behavior_interface_diagnostics(
+            tx->document, &interface_diag);
         if (interface_diag.attempted && interface_diag.status != NMO_OK) {
             if (script_edit_interface_diag_matches(&interface_diag,
                                                    &tx->baseline_interface_diag)) {
@@ -1268,7 +1256,7 @@ NMO_API nmo_status_t nmo_script_edit_commit(nmo_script_edit_tx_t *tx)
     }
 
     if (tx->deferred_destroy_ids.count > 0u) {
-        rc = nmo_workspace_edit_defer_destroy_objects(
+        rc = nmo_document_edit_defer_destroy_objects(
             tx->edit,
             tx->deferred_destroy_ids.data,
             tx->deferred_destroy_ids.count,

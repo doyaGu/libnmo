@@ -136,7 +136,7 @@ static int analyze_load_models(lua_State *L, const char *const *files, size_t fi
             lua_pop(L, 1);
             return rc;
         }
-        nmo_status_t status = nmo_lua_push_script_model(L, c.workspace);
+        nmo_status_t status = nmo_lua_push_script_model(L, c.document);
         nmo_cmd_ctx_done(&c, 0);
         if (status != NMO_OK) {
             const char *message = nmo_last_error_message();

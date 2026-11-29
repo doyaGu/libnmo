@@ -539,7 +539,7 @@ int nmo_cmd_convert_strip(int argc, char **argv, const nmo_cli_global_opts_t *gl
         name_filter = &name_query;
     }
 
-    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+    nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
     nmo_convert_strip_collect_t collect = {
         .class_filter = class_filter,
         .name_filter = name_filter,
@@ -566,7 +566,7 @@ int nmo_cmd_convert_strip(int argc, char **argv, const nmo_cli_global_opts_t *gl
 
         if (preview_arena && remove_count > 0) {
             int prev_rc = nmo_tool_owner_preview_destroy(
-                c.workspace, ids_to_remove, remove_count,
+                c.document, ids_to_remove, remove_count,
                 NMO_RUNTIME_REQUEST_CASCADE, preview_arena,
                 &expanded_ids, &expanded_count);
             have_cascade = (prev_rc == NMO_OK && expanded_ids != NULL);
@@ -654,7 +654,7 @@ int nmo_cmd_convert_strip(int argc, char **argv, const nmo_cli_global_opts_t *gl
     memset(&report, 0, sizeof(report));
 
     if (remove_count > 0) {
-        int result = nmo_tool_owner_destroy_objects(c.workspace, ids_to_remove, remove_count,
+        int result = nmo_tool_owner_destroy_objects(c.document, ids_to_remove, remove_count,
                                                  NMO_RUNTIME_REQUEST_CASCADE, &report);
         if (result != NMO_OK) {
             fprintf(stderr, "Error destroying objects: %s\n", nmo_error_string(result));
@@ -735,9 +735,8 @@ int nmo_cmd_convert_merge(int argc, char **argv, const nmo_cli_global_opts_t *gl
     /* Load source file */
     nmo_context_t *src_ctx = NULL;
     nmo_document_t *src_document = NULL;
-    nmo_workspace_t *src_workspace = NULL;
     char *open_error = NULL;
-    if (!nmo_tool_open_document(source_path, &src_ctx, &src_document, &src_workspace,
+    if (!nmo_tool_open_document(source_path, &src_ctx, &src_document,
                                 &open_error)) {
         fprintf(stderr, "Error loading source file: %s\n",
                 open_error ? open_error : "Failed to open file");
@@ -748,28 +747,27 @@ int nmo_cmd_convert_merge(int argc, char **argv, const nmo_cli_global_opts_t *gl
     /* Load target file */
     nmo_context_t *tgt_ctx = NULL;
     nmo_document_t *tgt_document = NULL;
-    nmo_workspace_t *tgt_workspace = NULL;
-    if (!nmo_tool_open_document(target_path, &tgt_ctx, &tgt_document, &tgt_workspace,
+    if (!nmo_tool_open_document(target_path, &tgt_ctx, &tgt_document,
                                 &open_error)) {
         fprintf(stderr, "Error loading target file: %s\n",
                 open_error ? open_error : "Failed to open file");
         free(open_error);
-        nmo_tool_close_document(src_ctx, src_document, src_workspace);
+        nmo_tool_close_document(src_ctx, src_document);
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_IO_ERROR);
     }
 
     /* Get all objects from source */
     nmo_cmd_ctx_t src_cmd;
     nmo_cmd_ctx_init_from_repl_document(
-        &src_cmd, src_ctx, src_document, src_workspace, false);
+        &src_cmd, src_ctx, src_document, false);
     nmo_convert_id_collect_t src_collect = {0};
     if (nmo_core_object_query_run(&src_cmd, NULL, convert_collect_id,
                                   &src_collect, NULL) != NMO_CLI_EXIT_SUCCESS ||
         src_collect.oom) {
         fprintf(stderr, "Error: Failed to collect source object IDs\n");
         free(src_collect.ids);
-        nmo_tool_close_document(src_ctx, src_document, src_workspace);
-        nmo_tool_close_document(tgt_ctx, tgt_document, tgt_workspace);
+        nmo_tool_close_document(src_ctx, src_document);
+        nmo_tool_close_document(tgt_ctx, tgt_document);
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
     }
     nmo_object_id_t *src_ids = src_collect.ids;
@@ -781,12 +779,12 @@ int nmo_cmd_convert_merge(int argc, char **argv, const nmo_cli_global_opts_t *gl
 
     if (src_count > 0) {
         int result = nmo_tool_owner_copy_objects(
-            tgt_workspace, src_ids, src_count, NMO_RUNTIME_REQUEST_DEFAULT, &report);
+            tgt_document, src_ids, src_count, NMO_RUNTIME_REQUEST_DEFAULT, &report);
         if (result != NMO_OK) {
             fprintf(stderr, "Error copying objects: %s\n", nmo_error_string(result));
             free(src_ids);
-            nmo_tool_close_document(src_ctx, src_document, src_workspace);
-            nmo_tool_close_document(tgt_ctx, tgt_document, tgt_workspace);
+            nmo_tool_close_document(src_ctx, src_document);
+            nmo_tool_close_document(tgt_ctx, tgt_document);
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_IO_ERROR);
         }
     }
@@ -800,8 +798,8 @@ int nmo_cmd_convert_merge(int argc, char **argv, const nmo_cli_global_opts_t *gl
     }
     int result = nmo_cli_save_document(tgt_document, output_path, &save_opts);
     if (result != NMO_CLI_EXIT_SUCCESS) {
-        nmo_tool_close_document(src_ctx, src_document, src_workspace);
-        nmo_tool_close_document(tgt_ctx, tgt_document, tgt_workspace);
+        nmo_tool_close_document(src_ctx, src_document);
+        nmo_tool_close_document(tgt_ctx, tgt_document);
         return nmo_cmd_ctx_done(&c, result);
     }
 
@@ -823,8 +821,8 @@ int nmo_cmd_convert_merge(int argc, char **argv, const nmo_cli_global_opts_t *gl
     c.file_path = source_path;
     rc = nmo_cmd_ctx_emit_record(&c, rec, "convert.merge", 0, false);
 
-    nmo_tool_close_document(src_ctx, src_document, src_workspace);
-    nmo_tool_close_document(tgt_ctx, tgt_document, tgt_workspace);
+    nmo_tool_close_document(src_ctx, src_document);
+    nmo_tool_close_document(tgt_ctx, tgt_document);
     return nmo_cmd_ctx_done(&c, rc);
 }
 
@@ -956,7 +954,7 @@ int nmo_cmd_convert_export(int argc, char **argv, const nmo_cli_global_opts_t *g
     size_t dep_count = 0;
 
     if (include_deps) {
-        nmo_object_repository_t *repo = nmo_tool_owner_repository(c.workspace);
+        nmo_object_repository_t *repo = nmo_tool_owner_repository(c.document);
 
         /* Extract and sort seed IDs for membership testing */
         nmo_object_id_t *seed_ids = (nmo_object_id_t *)malloc(seed_count * sizeof(nmo_object_id_t));
@@ -970,7 +968,7 @@ int nmo_cmd_convert_export(int argc, char **argv, const nmo_cli_global_opts_t *g
         qsort(seed_ids, seed_count, sizeof(nmo_object_id_t), id_cmp);
 
         /* Get reference graph from session cache and compute transitive closure */
-        nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c.workspace);
+        nmo_ref_graph_t *graph = nmo_tool_owner_ref_graph(c.document);
         if (!graph) {
             fprintf(stderr, "Error: Failed to build reference graph\n");
             free(seed_ids);

@@ -24,7 +24,7 @@ static uint32_t attribute_type(engine_fixture_t *f, const char *name, uint32_t c
     };
     uint32_t type = UINT32_MAX;
     nmo_status_t status = nmo_object_edit_ensure_attribute_manager_entry(
-        nmo_script_edit_workspace_edit(f->tx), name, &create, &type);
+        nmo_script_edit_document_edit(f->tx), name, &create, &type);
     return status == NMO_OK ? type : UINT32_MAX;
 }
 
@@ -194,7 +194,7 @@ TEST(engine_attributes, a_new_grid_takes_the_grid_attribute_when_registered)
     engine_fixture_t f;
     fixture_begin_document(&f);
     fixture_begin_edit(&f);
-    nmo_document_edit_t *edit = nmo_script_edit_workspace_edit(f.tx);
+    nmo_document_edit_t *edit = nmo_script_edit_document_edit(f.tx);
     nmo_object_id_t bare = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
         &(nmo_object_create_desc_t){.class_id = NMO_CID_GRID, .name = "Bare"}, &bare));

@@ -89,7 +89,7 @@ static int save_generated(nmo_context_t *ctx, const char *path)
     int status = nmo_workspace_create(ctx, document, &workspace);
     if (status == NMO_OK) {
         nmo_object_id_t id = 0;
-        status = nmo_session_create_object(nmo_workspace_internal_session(workspace), 1,
+        status = nmo_session_create_object(nmo_document_internal_session(nmo_workspace_get_document(workspace)), 1,
                                            "checksum-object", (nmo_guid_t){0, 0}, &id, NULL);
     }
     if (status == NMO_OK) {

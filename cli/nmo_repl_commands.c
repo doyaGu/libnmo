@@ -45,7 +45,7 @@
 #include "object/builtin/nmo_parameterout_schemas.h"
 #include "object/nmo_ref_graph.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "type/nmo_type_string.h"
 
 #include "nmo_cli_json.h"
@@ -274,10 +274,10 @@ void nmo_repl_print_banner(const nmo_repl_context_t *repl) {
     const char *label = path && *path ? path : "(no file)";
 
     size_t object_count = 0;
-    if (repl && repl->document && repl->workspace) {
+    if (repl && repl->document && repl->document) {
         nmo_cmd_ctx_t c;
         nmo_cmd_ctx_init_from_repl_document(
-            &c, repl->ctx, repl->document, repl->workspace, false);
+            &c, repl->ctx, repl->document, false);
         nmo_core_iter_result_t result = {0};
         if (nmo_core_object_query_run(&c, NULL, NULL, NULL, &result) == NMO_CLI_EXIT_SUCCESS) {
             object_count = result.matched;
@@ -373,7 +373,7 @@ static int cmd_info(nmo_repl_context_t *repl, int argc, char **argv) {
     (void)argc;
     (void)argv;
 
-    if (!repl || !repl->document || !repl->workspace) {
+    if (!repl || !repl->document) {
         fprintf(stderr, "No session loaded.\n");
         return -1;
     }
@@ -382,7 +382,7 @@ static int cmd_info(nmo_repl_context_t *repl, int argc, char **argv) {
     size_t object_count = 0;
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+        &c, repl->ctx, repl->document, repl->colorize);
     nmo_core_object_count(&c, &object_count);
 
     printf("\nSession:\n");
@@ -455,7 +455,7 @@ static int repl_query_set_exact_class(
 static int cmd_list(nmo_repl_context_t *repl, int argc, char **argv) {
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+        &c, repl->ctx, repl->document, repl->colorize);
 
     nmo_object_query_t query = {0};
     size_t limit = 0;
@@ -543,7 +543,7 @@ static int cmd_show(nmo_repl_context_t *repl, int argc, char **argv) {
 
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, false);
+        &c, repl->ctx, repl->document, false);
     char *class_name = nmo_core_class_name_dup(&c, class_id);
 
     printf("\nObject Details:\n");
@@ -686,7 +686,7 @@ static int cmd_find(nmo_repl_context_t *repl, int argc, char **argv) {
 
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+        &c, repl->ctx, repl->document, repl->colorize);
 
     nmo_object_query_t query = {0};
     char *owned_name = NULL;
@@ -753,7 +753,7 @@ static int cmd_trace(nmo_repl_context_t *repl, int argc, char **argv) {
 
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+        &c, repl->ctx, repl->document, repl->colorize);
 
     printf("\nReferences for [%zu] ID=%u %s:\n", index, obj_id,
            (obj_name && obj_name[0]) ? obj_name : "(unnamed)");
@@ -832,7 +832,7 @@ static int cmd_param(nmo_repl_context_t *repl, int argc, char **argv) {
     nmo_object_id_t obj_id = nmo_object_get_id(obj);
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, false);
+        &c, repl->ctx, repl->document, false);
     char *class_name = nmo_core_class_name_dup(&c, class_id);
 
     printf("\nParameter Details:\n");
@@ -898,7 +898,7 @@ static int cmd_refs(nmo_repl_context_t *repl, int argc, char **argv) {
 
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+        &c, repl->ctx, repl->document, repl->colorize);
     char *class_name = nmo_core_class_name_dup(&c, class_id);
 
     printf("\nReferences for [%zu] ID=%u %s (%s):\n", index, obj_id,
@@ -1477,7 +1477,7 @@ static int repl_dispatch_cli_read_group(nmo_repl_context_t *repl, int argc, char
         return -1;
     }
     bool needs_document = action->repl_policy == NMO_REPL_ACTION_READ_SESSION;
-    if (needs_document && (!repl || !repl->document || !repl->workspace)) {
+    if (needs_document && (!repl || !repl->document)) {
         fprintf(stderr, "No session loaded.\n");
         return -1;
     }
@@ -1500,7 +1500,7 @@ static int repl_dispatch_cli_read_group(nmo_repl_context_t *repl, int argc, char
     if (needs_document) {
         nmo_cmd_ctx_t cmd;
         int init_rc = nmo_cmd_ctx_init_with_document(
-            &cmd, repl->ctx, repl->document, repl->workspace,
+            &cmd, repl->ctx, repl->document,
             source_label, &local_global);
         if (init_rc != NMO_CLI_EXIT_SUCCESS) {
             return -1;
@@ -1587,14 +1587,14 @@ static int repl_dispatch_registry_grouped_command(nmo_repl_context_t *repl,
         return -1;
     }
 
-    if (!repl->document || !repl->workspace) {
+    if (!repl->document) {
         fprintf(stderr, "No session loaded.\n");
         return -1;
     }
 
     nmo_cmd_ctx_t c;
     nmo_cmd_ctx_init_from_repl_document(
-        &c, repl->ctx, repl->document, repl->workspace, repl->colorize);
+        &c, repl->ctx, repl->document, repl->colorize);
 
     nmo_cmd_in_session_result_t result = {0};
     bool clear_selection = false;

@@ -20,7 +20,7 @@ TEST(object_edit_api, rename_through_workspace_owner) {
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_NOT_NULL(workspace);
-    session = nmo_workspace_internal_session(workspace);
+    session = nmo_document_internal_session(nmo_workspace_get_document(workspace));
     ASSERT_NOT_NULL(session);
 
     nmo_object_id_t object_id = 0;
