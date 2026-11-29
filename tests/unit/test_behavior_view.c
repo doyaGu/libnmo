@@ -11,7 +11,7 @@
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
 #include "session/nmo_runtime_kernel.h"
@@ -122,34 +122,6 @@ static nmo_object_id_t test_create_behavior_link(
     return link_id;
 }
 
-static nmo_status_t test_create_workspace_from_session(
-    nmo_session_t *session,
-    nmo_document_t **out_document,
-    nmo_workspace_t **out_workspace)
-{
-    nmo_context_t *ctx = NULL;
-    nmo_status_t status = NMO_OK;
-
-    if (session == NULL || out_document == NULL || out_workspace == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    *out_document = NULL;
-    *out_workspace = NULL;
-
-    status = nmo_session_borrow_document(session, out_document);
-    if (status != NMO_OK) {
-        return status;
-    }
-    ctx = nmo_document_get_context(*out_document);
-    status = nmo_workspace_create(ctx, *out_document, out_workspace);
-    if (status != NMO_OK) {
-        nmo_document_release(*out_document);
-        *out_document = NULL;
-        return status;
-    }
-    return NMO_OK;
-}
-
 TEST(behavior_view, summarizes_behavior_without_exposing_state_layout) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
@@ -191,11 +163,10 @@ TEST(behavior_view, summarizes_behavior_without_exposing_state_layout) {
 
     nmo_behavior_view_t view;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, test_create_workspace_from_session(session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_NOT_NULL(document);
-    ASSERT_NOT_NULL(workspace);
-    ASSERT_EQ(NMO_OK, nmo_behavior_view_from_behavior(nmo_workspace_get_document(workspace), behavior_id, &view));
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_behavior_view_from_behavior(document, behavior_id, &view));
     ASSERT_EQ(behavior_id, view.behavior_id);
     ASSERT_EQ(NMO_CID_BEHAVIOR, view.class_id);
     ASSERT_STR_EQ("Graph", view.name);
@@ -218,7 +189,6 @@ TEST(behavior_view, summarizes_behavior_without_exposing_state_layout) {
     ASSERT_EQ(NMO_OK, view.interface_status);
     ASSERT_EQ(4u, view.interface_view.body.link_count);
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
@@ -272,12 +242,11 @@ TEST(behavior_view, summarizes_boundary_counts_without_exposing_graph_arrays) {
 
     nmo_behavior_boundary_view_t boundary;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, test_create_workspace_from_session(session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_NOT_NULL(document);
-    ASSERT_NOT_NULL(workspace);
+    ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK,
-        nmo_behavior_view_describe_boundary(nmo_workspace_get_document(workspace), anchor, UINT32_MAX, &boundary));
+        nmo_behavior_view_describe_boundary(document, anchor, UINT32_MAX, &boundary));
     ASSERT_EQ(anchor, boundary.behavior_id);
     ASSERT_TRUE(boundary.internal_node_count >= 2u);
     ASSERT_EQ(0u, boundary.control_in_count);
@@ -288,7 +257,6 @@ TEST(behavior_view, summarizes_boundary_counts_without_exposing_graph_arrays) {
     ASSERT_EQ(0u, boundary.broken_links);
     ASSERT_EQ(0u, boundary.missing_nodes);
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
@@ -307,20 +275,18 @@ TEST(behavior_view, accepts_explicit_behavior_type) {
         &behavior_id, NULL));
 
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, test_create_workspace_from_session(
-        session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(
+        session, &document));
 
     nmo_behavior_view_t view = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_view_from_behavior(
-        nmo_workspace_get_document(workspace), behavior_id, &view));
+        document, behavior_id, &view));
     ASSERT_EQ(behavior_id, view.behavior_id);
     ASSERT_EQ(0, view.class_id);
     ASSERT_STR_EQ("Typed behavior", view.name);
     ASSERT_EQ(0u, view.sub_behavior_count);
     ASSERT_EQ(NMO_OK, view.edit_graph_status);
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);

@@ -21,7 +21,7 @@ typedef struct nmo_arena nmo_arena_t;
 
 /*
  * This header is the advanced runtime/session layer:
- * - canonical consumer workflow lives in document/workspace/object/behavior
+ * - canonical consumer workflow lives in document/object/behavior
  * - raw session lifecycle and arena access stay here
  */
 #define NMO_SESSION_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_MIXED_TIER

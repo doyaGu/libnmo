@@ -301,7 +301,7 @@ nmo_status_t nmo_project_author_scenes(
 {
     if (!edit || !plan || !out_objects || !out_object_count) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "workspace edit, plan, and object map outputs are required");
+                         "document edit, plan, and object map outputs are required");
     }
     *out_objects = NULL;
     *out_object_count = 0u;
@@ -587,7 +587,7 @@ nmo_status_t nmo_project_author_groups(
 {
     if (!edit || !plan || (object_count > 0u && !objects)) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "workspace edit, plan, and object map are required");
+                         "document edit, plan, and object map are required");
     }
 
     size_t group_count = nmo_project_plan_group_count(plan);

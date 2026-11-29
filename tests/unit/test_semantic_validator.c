@@ -24,7 +24,7 @@
 #include "type/nmo_type_query.h"
 #include "type/nmo_type_guids.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_session.h"
 
 #include <string.h>
@@ -33,7 +33,6 @@ typedef struct semantic_fixture {
     nmo_context_t *ctx;
     nmo_session_t *session;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
 } semantic_fixture_t;
 
 static nmo_edit_handle_ref_t semantic_test_handle_ref(
@@ -58,8 +57,6 @@ static void semantic_fixture_init(semantic_fixture_t *fixture)
     ASSERT_NOT_NULL(fixture->session);
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(fixture->session,
                                                   &fixture->document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document,
-                                           &fixture->workspace));
 }
 
 static void semantic_fixture_init_path(semantic_fixture_t *fixture,
@@ -73,8 +70,6 @@ static void semantic_fixture_init_path(semantic_fixture_t *fixture,
     ASSERT_NOT_NULL(fixture->session);
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(fixture->session,
                                                   &fixture->document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document,
-                                           &fixture->workspace));
 }
 
 static void semantic_fixture_init_empty(semantic_fixture_t *fixture)
@@ -87,15 +82,10 @@ static void semantic_fixture_init_empty(semantic_fixture_t *fixture)
     ASSERT_NOT_NULL(fixture->session);
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(fixture->session,
                                                   &fixture->document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document,
-                                           &fixture->workspace));
 }
 
 static void semantic_fixture_dispose(semantic_fixture_t *fixture)
 {
-    if (fixture->workspace) {
-        nmo_workspace_destroy(fixture->workspace);
-    }
     if (fixture->document) {
         nmo_document_release(fixture->document);
     }
@@ -277,7 +267,7 @@ TEST(semantic_validator, boundary_reports_dangling_delay_and_shared_risks)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_boundary(
-                  nmo_workspace_get_document(fixture.workspace), &boundary, NULL, 0u, &risks, &risk_count));
+                  fixture.document, &boundary, NULL, 0u, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *dangling =
         find_risk(risks, risk_count, "dangling_boundary");
@@ -315,7 +305,7 @@ TEST(semantic_validator, detects_message_flow_by_signature_metadata)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_boundary(
-                  nmo_workspace_get_document(fixture.workspace),
+                  fixture.document,
                   &boundary,
                   selected_nodes,
                   sizeof(selected_nodes) / sizeof(selected_nodes[0]),
@@ -353,7 +343,7 @@ TEST(semantic_validator, detects_missing_symbolic_message_manager_entry)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "missing_manager_entry");
@@ -400,7 +390,7 @@ TEST(semantic_validator, detects_missing_symbolic_message_parameter_value)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "missing_manager_entry");
@@ -425,7 +415,7 @@ TEST(semantic_validator, detects_missing_symbolic_message_parameter_value)
     risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), create_plan, &risks, &risk_count));
+                  fixture.document, create_plan, &risks, &risk_count));
     ASSERT_TRUE(find_risk(risks, risk_count, "missing_manager_entry") == NULL);
 
     nmo_semantic_risks_free(risks);
@@ -468,7 +458,7 @@ TEST(semantic_validator, rejects_manager_entry_schema_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "manager_type_mismatch");
@@ -527,7 +517,7 @@ TEST(semantic_validator, accepts_attribute_manager_create_schema)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     ASSERT_TRUE(find_risk(risks, risk_count, "unsupported_manager_entry") == NULL);
     ASSERT_TRUE(find_risk(risks, risk_count, "manager_type_mismatch") == NULL);
@@ -580,7 +570,7 @@ TEST(semantic_validator, rejects_incomplete_attribute_manager_create_schema)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "invalid_manager_entry_schema");
@@ -631,7 +621,7 @@ TEST(semantic_validator, manager_entry_key_drives_attribute_lookup)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     ASSERT_TRUE(find_risk(risks, risk_count, "missing_manager_entry") == NULL);
 
@@ -675,7 +665,7 @@ TEST(semantic_validator, rejects_manager_entry_schema_guid_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "manager_type_mismatch");
@@ -723,7 +713,7 @@ TEST(semantic_validator, rejects_unknown_guid_manager_entry_creation)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "unknown_manager_create_forbidden");
@@ -774,7 +764,7 @@ TEST(semantic_validator, manager_entry_key_drives_message_lookup)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     ASSERT_TRUE(find_risk(risks, risk_count, "missing_manager_entry") == NULL);
 
@@ -814,7 +804,7 @@ TEST(semantic_validator, detects_missing_symbolic_message_handle_value)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "missing_manager_entry");
@@ -847,7 +837,7 @@ TEST(semantic_validator, edit_plan_rejects_missing_replace_target)
     size_t risk_count = 0u;
     ASSERT_NE(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
     ASSERT_EQ(0u, risk_count);
     ASSERT_TRUE(risks == NULL);
 
@@ -874,7 +864,7 @@ TEST(semantic_validator, edit_plan_reports_generic_op_risks)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     ASSERT_NOT_NULL(find_risk(risks, risk_count, "activation_delay"));
     const nmo_behavior_semantic_risk_t *dangling =
@@ -918,7 +908,7 @@ TEST(semantic_validator, edit_plan_reports_invalid_handle_reference)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *invalid =
         find_risk(risks, risk_count, "invalid_handle_reference");
@@ -959,7 +949,7 @@ TEST(semantic_validator, edit_plan_rejects_missing_add_node_child_handle)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *invalid =
         find_risk(risks, risk_count, "invalid_handle_reference");
@@ -1003,7 +993,7 @@ TEST(semantic_validator, edit_plan_rejects_parameter_handle_as_control_endpoint)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "control_endpoint_type_mismatch");
@@ -1043,7 +1033,7 @@ TEST(semantic_validator, edit_plan_rejects_control_handle_as_parameter_reference
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "parameter_object_type_mismatch");
@@ -1077,7 +1067,7 @@ TEST(semantic_validator, edit_plan_reports_behavior_owner_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "behavior_owner_type_mismatch");
@@ -1107,7 +1097,7 @@ TEST(semantic_validator, edit_plan_reports_behavior_io_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "behavior_io_type_mismatch");
@@ -1140,7 +1130,7 @@ TEST(semantic_validator, edit_plan_reports_behavior_node_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "behavior_node_type_mismatch");
@@ -1180,7 +1170,7 @@ TEST(semantic_validator, edit_plan_reports_control_endpoint_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "control_endpoint_type_mismatch");
@@ -1217,7 +1207,7 @@ TEST(semantic_validator, edit_plan_reports_control_link_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "control_link_type_mismatch");
@@ -1281,7 +1271,7 @@ TEST(semantic_validator, edit_plan_reports_nested_control_endpoint_scope)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *scope =
         find_risk(risks, risk_count, "control_endpoint_scope_mismatch");
@@ -1330,7 +1320,7 @@ TEST(semantic_validator, edit_plan_reports_unowned_control_endpoint)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *dangling =
         find_risk(risks, risk_count, "dangling_control_link");
@@ -1403,7 +1393,7 @@ TEST(semantic_validator, edit_plan_reports_rewire_control_endpoint_scope)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *scope =
         find_risk(risks, risk_count, "control_endpoint_scope_mismatch");
@@ -1430,7 +1420,7 @@ TEST(semantic_validator, edit_plan_reports_parameter_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "parameter_type_mismatch");
@@ -1490,7 +1480,7 @@ TEST(semantic_validator, cross_section_manager_names_are_missing)
         nmo_behavior_semantic_risk_t *risks = NULL;
         size_t risk_count = 0u;
         ASSERT_EQ(NMO_OK, nmo_semantic_validate_edit_plan(
-            nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+            fixture.document, plan, &risks, &risk_count));
         ASSERT_NOT_NULL(find_risk(
             risks, risk_count, "missing_manager_entry"));
 
@@ -1559,7 +1549,7 @@ TEST(semantic_validator, edit_plan_accepts_explicit_behavior_control_scope)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
     ASSERT_NULL(find_risk(
         risks, risk_count, "dangling_control_link"));
     ASSERT_NULL(find_risk(
@@ -1615,7 +1605,7 @@ TEST(semantic_validator, edit_plan_accepts_explicit_parameter_types)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
     ASSERT_NULL(find_risk(
         risks, risk_count, "parameter_object_type_mismatch"));
     ASSERT_NULL(find_risk(
@@ -1651,7 +1641,7 @@ TEST(semantic_validator, edit_plan_honors_explicit_parameter_type_precedence)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "parameter_object_type_mismatch");
     ASSERT_NOT_NULL(mismatch);
@@ -1689,7 +1679,7 @@ TEST(semantic_validator, edit_plan_reports_parameter_type_mismatch_with_target_h
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "parameter_type_mismatch");
@@ -1718,7 +1708,7 @@ TEST(semantic_validator, edit_plan_reports_parameter_object_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "parameter_object_type_mismatch");
@@ -1750,7 +1740,7 @@ TEST(semantic_validator, edit_plan_reports_parameter_target_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "parameter_target_type_mismatch");
@@ -1780,7 +1770,7 @@ TEST(semantic_validator, edit_plan_reports_disconnect_parameter_target_type_mism
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "parameter_target_type_mismatch");
@@ -1816,7 +1806,7 @@ TEST(semantic_validator, edit_plan_reports_value_parameter_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "parameter_object_type_mismatch");
@@ -1865,7 +1855,7 @@ TEST(semantic_validator, edit_plan_reports_scene_sensitive_parameter_ref)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *scene =
         find_risk(risks, risk_count, "scene_sensitive_reference");
@@ -1902,7 +1892,7 @@ TEST(semantic_validator, edit_plan_reports_operation_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "operation_type_mismatch");
@@ -1972,7 +1962,7 @@ TEST(semantic_validator, edit_plan_validates_explicit_operation_state)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
     ASSERT_NULL(find_risk(
         risks, risk_count, "operation_object_type_mismatch"));
     ASSERT_NOT_NULL(find_risk(
@@ -2016,7 +2006,7 @@ TEST(semantic_validator, edit_plan_reports_operation_type_mismatch_with_handle_r
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "operation_type_mismatch");
@@ -2061,7 +2051,7 @@ TEST(semantic_validator, edit_plan_reports_operation_type_mismatch_with_node_par
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "operation_type_mismatch");
@@ -2100,7 +2090,7 @@ TEST(semantic_validator, edit_plan_reports_operation_parent_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "behavior_owner_type_mismatch");
@@ -2130,7 +2120,7 @@ TEST(semantic_validator, edit_plan_reports_operation_object_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "operation_object_type_mismatch");
@@ -2193,7 +2183,7 @@ TEST(semantic_validator, edit_plan_reports_rewire_operation_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "operation_type_mismatch");
@@ -2251,7 +2241,7 @@ TEST(semantic_validator, edit_plan_reports_rewire_operation_existing_slot_dangli
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *dangling =
         find_risk(risks, risk_count, "operation_slot_dangling_reference");
@@ -2312,7 +2302,7 @@ TEST(semantic_validator, edit_plan_reports_rewire_operation_type_mismatch_with_h
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "operation_type_mismatch");
@@ -2340,7 +2330,7 @@ TEST(semantic_validator, edit_plan_reports_data_cell_bounds)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *bounds =
         find_risk(risks, risk_count, "data_cell_bounds");
@@ -2368,7 +2358,7 @@ TEST(semantic_validator, edit_plan_reports_data_cell_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "data_cell_type_mismatch");
@@ -2404,7 +2394,7 @@ TEST(semantic_validator, edit_plan_reports_write_site_dataarray_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "write_site_dataarray_mismatch");
@@ -2465,7 +2455,7 @@ TEST(semantic_validator, edit_plan_reports_dangling_data_cell_reference)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *dangling =
         find_risk(risks, risk_count, "dangling_data_cell_reference");
@@ -2497,7 +2487,7 @@ TEST(semantic_validator, edit_plan_reports_unknown_building_block)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *unknown =
         find_risk(risks, risk_count, "unknown_bb_signature");
@@ -2530,7 +2520,7 @@ TEST(semantic_validator, edit_plan_reports_unknown_replace_building_block)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *unknown =
         find_risk(risks, risk_count, "unknown_bb_signature");
@@ -2580,7 +2570,7 @@ TEST(semantic_validator, edit_plan_reports_targetable_behavior_missing_target)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *missing =
         find_risk(risks, risk_count, "target_parameter_missing");
@@ -2645,7 +2635,7 @@ TEST(semantic_validator, edit_plan_reports_target_parameter_class_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "target_parameter_class_mismatch");
@@ -2698,7 +2688,7 @@ TEST(semantic_validator, edit_plan_reports_prototype_save_flags_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "prototype_save_flags_mismatch");
@@ -2750,7 +2740,7 @@ TEST(semantic_validator, edit_plan_checks_explicit_behavior_prototype)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "prototype_save_flags_mismatch");
     ASSERT_NOT_NULL(mismatch);
@@ -2784,7 +2774,7 @@ TEST(semantic_validator, edit_plan_reports_replace_target_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *mismatch =
         find_risk(risks, risk_count, "behavior_owner_type_mismatch");
@@ -2817,7 +2807,7 @@ TEST(semantic_validator, edit_plan_reports_interface_policy_risk)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *interface_risk =
         find_risk(risks, risk_count, "interface_chunk_policy");
@@ -2864,7 +2854,7 @@ TEST(semantic_validator, edit_plan_reports_probe_analysis_safety_risk)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "probe_insertion_unsafe");
     ASSERT_NOT_NULL(risk);
@@ -2913,7 +2903,7 @@ TEST(semantic_validator, edit_plan_reports_probe_analysis_type_mismatch)
     size_t risk_count = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_semantic_validate_edit_plan(
-                  nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count));
+                  fixture.document, plan, &risks, &risk_count));
 
     const nmo_behavior_semantic_risk_t *risk =
         find_risk(risks, risk_count, "write_site_column_type_mismatch");
@@ -2949,7 +2939,7 @@ TEST(semantic_validator, edit_plan_rejects_conflicting_probe_safe_insertion)
     nmo_behavior_semantic_risk_t *risks = NULL;
     size_t risk_count = 0u;
     ASSERT_TRUE(nmo_semantic_validate_edit_plan(
-                    nmo_workspace_get_document(fixture.workspace), plan, &risks, &risk_count) != NMO_OK);
+                    fixture.document, plan, &risks, &risk_count) != NMO_OK);
     ASSERT_NULL(risks);
     ASSERT_EQ(0u, risk_count);
 

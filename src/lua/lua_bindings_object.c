@@ -738,7 +738,7 @@ static int nmo_lua_object_all_edges(lua_State *state)
 
 static int nmo_lua_object_create_object(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_lua_handle_scope_t *document_scope = NULL;
     nmo_session_t *session = NULL;
     nmo_class_id_t class_id = 0;
@@ -747,14 +747,14 @@ static int nmo_lua_object_create_object(lua_State *state)
     nmo_object_id_t created_id = 0u;
     nmo_runtime_report_t report = {0};
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, &document_scope);
+        nmo_lua_check_document_handle(state, 1, &document, &document_scope);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(workspace);
+    session = nmo_document_internal_session(document);
     if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
+        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
     }
 
     class_id = (nmo_class_id_t)luaL_checkinteger(state, 2);
@@ -778,7 +778,7 @@ static int nmo_lua_object_create_object(lua_State *state)
     }
 
     status = nmo_lua_push_object_handle(state,
-                                        workspace,
+                                        document,
                                         document_scope,
                                         created_id);
     if (status != NMO_OK) {
@@ -789,7 +789,7 @@ static int nmo_lua_object_create_object(lua_State *state)
 
 static int nmo_lua_object_copy_objects(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
@@ -797,14 +797,14 @@ static int nmo_lua_object_copy_objects(lua_State *state)
     uint32_t flags = 0u;
     nmo_runtime_report_t report = {0};
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(workspace);
+    session = nmo_document_internal_session(document);
     if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
+        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
     }
 
     arena = nmo_arena_create(NULL, 0);
@@ -829,7 +829,7 @@ static int nmo_lua_object_copy_objects(lua_State *state)
 
 static int nmo_lua_object_copy_objects_info(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
@@ -837,14 +837,14 @@ static int nmo_lua_object_copy_objects_info(lua_State *state)
     uint32_t flags = 0u;
     nmo_runtime_report_t result = {0};
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(workspace);
+    session = nmo_document_internal_session(document);
     if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
+        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
     }
 
     arena = nmo_arena_create(NULL, 0);
@@ -869,7 +869,7 @@ static int nmo_lua_object_copy_objects_info(lua_State *state)
 
 static int nmo_lua_object_destroy_objects(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
@@ -877,14 +877,14 @@ static int nmo_lua_object_destroy_objects(lua_State *state)
     uint32_t flags = 0u;
     nmo_runtime_report_t report = {0};
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(workspace);
+    session = nmo_document_internal_session(document);
     if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
+        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
     }
 
     arena = nmo_arena_create(NULL, 0);
@@ -909,7 +909,7 @@ static int nmo_lua_object_destroy_objects(lua_State *state)
 
 static int nmo_lua_object_destroy_objects_info(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_session_t *session = NULL;
     nmo_arena_t *arena = NULL;
     nmo_object_id_t *ids = NULL;
@@ -917,14 +917,14 @@ static int nmo_lua_object_destroy_objects_info(lua_State *state)
     uint32_t flags = 0u;
     nmo_runtime_report_t result = {0};
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
-    session = nmo_document_internal_session(workspace);
+    session = nmo_document_internal_session(document);
     if (session == NULL) {
-        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Workspace has no backing session");
+        return nmo_lua_raise_last_error(state, NMO_ERR_INVALID_STATE, "Document has no backing session");
     }
 
     arena = nmo_arena_create(NULL, 0);

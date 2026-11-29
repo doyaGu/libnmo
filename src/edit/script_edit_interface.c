@@ -919,7 +919,7 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
         behavior->interface_ids_are_runtime = false;
         (void)nmo_behavior_edit_mark_interface(tx->edit, behavior_id);
         tx->report.interface_changes++;
-        nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+        nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
         return NMO_OK;
     }
 
@@ -981,7 +981,7 @@ NMO_API nmo_status_t nmo_script_edit_apply_interface_policy(
 
     if (tx->report.interface_changes > 0u) {
         (void)nmo_behavior_edit_mark_interface(tx->edit, behavior_id);
-        nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+        nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     }
     return NMO_OK;
 }
@@ -1034,7 +1034,7 @@ nmo_status_t nmo_script_edit_interface_changed(nmo_script_edit_tx_t *tx,
         return rc;
     }
     tx->report.interface_changes++;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 

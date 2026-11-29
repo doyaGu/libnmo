@@ -20,11 +20,10 @@ static void assert_lua_ok(nmo_lua_runtime_t *runtime, const char *script)
 #define OPEN_GAMEPLAY_MODEL                                                         \
     "local context = require('nmo.context')\n"                                      \
     "local document = require('nmo.document')\n"                                    \
-    "local workspace_mod = require('nmo.workspace')\n"                              \
     "local script = require('nmo.script')\n"                                        \
     "local ctx = context.create()\n"                                                \
     "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo") "')\n" \
-    "local m = script.model(workspace_mod.create(ctx, doc))\n"
+    "local m = script.model(doc)\n"
 
 TEST(lua_bindings_script, model_tables_refer_to_each_other)
 {
@@ -138,7 +137,7 @@ TEST(lua_bindings_script, join_routes_messages_between_files)
         runtime,
         OPEN_GAMEPLAY_MODEL
         "local sound_doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Sound.nmo") "')\n"
-        "local sound = script.model(workspace_mod.create(ctx, sound_doc))\n"
+        "local sound = script.model(sound_doc)\n"
         "local set = script.join{m, sound}\n"
         "local function use_of(model, id) return model:get(id).uses[1] end\n"
         /* the uses know their model */

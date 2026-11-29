@@ -65,7 +65,7 @@ TEST(lua_bindings_object, object_module_exposes_document_scoped_queries_and_edge
     nmo_lua_runtime_destroy(runtime);
 }
 
-TEST(lua_bindings_object, object_module_exposes_workspace_scoped_mutations)
+TEST(lua_bindings_object, object_module_exposes_document_scoped_mutations)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Camera.nmo");
     nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
@@ -76,11 +76,10 @@ TEST(lua_bindings_object, object_module_exposes_workspace_scoped_mutations)
         runtime,
         "local context = require('nmo.context')\n"
         "local session = require('nmo.session')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local object = require('nmo.object')\n"
         "local ctx = context.create()\n"
         "local advanced = session.create(ctx)\n"
-        "local ws = workspace_mod.create(ctx, require('nmo.document').load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Camera.nmo") "'))\n"
+        "local ws = require('nmo.document').load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Camera.nmo") "')\n"
         "assert(ws ~= nil)\n"
         "local created = object.create_object(ws, 1, 'Lua Created Object')\n"
         "assert(created ~= nil)\n"
@@ -100,20 +99,19 @@ TEST(lua_bindings_object, object_module_reports_deterministic_errors)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local object = require('nmo.object')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Camera.nmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local ok, err = pcall(function() object.at(doc, 0) end)\n"
         "assert(ok == false)\n"
         "assert(string.find(err, '1-based', 1, true) ~= nil)\n"
         "ok, err = pcall(function() object.query_collect(doc, 'bad') end)\n"
         "assert(ok == false)\n"
         "assert(string.find(err, 'query', 1, true) ~= nil)\n"
-        "ok, err = pcall(function() object.create_object(doc, 1, 'Bad') end)\n"
+        "ok, err = pcall(function() object.create_object(ctx, 1, 'Bad') end)\n"
         "assert(ok == false)\n"
-        "assert(string.find(err, 'workspace', 1, true) ~= nil)\n"
+        "assert(string.find(err, 'document', 1, true) ~= nil)\n"
         "ok, err = pcall(function() object.copy_objects(ws, {}) end)\n"
         "assert(ok == false)\n"
         "assert(type(err) == 'string')\n");
@@ -121,7 +119,7 @@ TEST(lua_bindings_object, object_module_reports_deterministic_errors)
     nmo_lua_runtime_destroy(runtime);
 }
 
-/* Keep the actual Lua userdata alive across mutations through a workspace. */
+/* Keep the actual Lua userdata alive across mutations through a document. */
 TEST(lua_bindings_object, deleted_instance_cannot_write_or_destroy_reused_id)
 {
     nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
@@ -139,7 +137,7 @@ TEST(lua_bindings_object, deleted_instance_cannot_write_or_destroy_reused_id)
     lua_setglobal(state, "doc");
     assert_lua_ok(runtime,
         "o = require('nmo.object'); t = require('nmo.type')\n"
-        "ws = require('nmo.workspace').create(ctx, doc)\n"
+        "ws = doc\n"
         "old = o.create_object(ws, 30, 'First'); id = o.id(old)\n"
         "assert(o.destroy_objects(ws, {old}) == 1)\n"
         "function stale(fn, ...) local ok, err = pcall(fn, ...); "
@@ -177,13 +175,13 @@ TEST(lua_bindings_object, rollback_and_reload_preserve_document_and_instance_bou
     ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
     assert_lua_ok(runtime,
         "ctx = require('nmo.context').create(); d = require('nmo.document'); o = require('nmo.object')\n"
-        "workspace = require('nmo.workspace'); path = '" NMO_SOURCE_DIR "/tests/fixtures/player-render-size.nmo'\n"
-        "doc = d.load_file(ctx, path); ws = workspace.create(ctx, doc)\n"
+        "path = '" NMO_SOURCE_DIR "/tests/fixtures/player-render-size.nmo'\n"
+        "doc = d.load_file(ctx, path); ws = doc\n"
         "old = o.at(doc, 1); original = o.name(old); id = o.id(old)");
     lua_State *state = nmo_lua_runtime_state(runtime);
     lua_getglobal(state, "ws");
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_lua_check_workspace_handle(state, -1, &document, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_lua_check_document_handle(state, -1, &document, NULL));
     lua_pop(state, 1);
     lua_getglobal(state, "id");
     nmo_object_id_t id = (nmo_object_id_t)lua_tointeger(state, -1);
@@ -199,7 +197,7 @@ TEST(lua_bindings_object, rollback_and_reload_preserve_document_and_instance_bou
         "tmp = assert(o.find_object_by_name(doc, 'Transient')); assert(o.name(old) == 'OnlyOld')\n"
         "other = d.load_file(ctx, path); fresh = o.at(other, 1)\n"
         "assert(o.id(fresh) == id and o.name(fresh) == original)\n"
-        "local ok, err = pcall(o.copy_objects, workspace.create(ctx, other), {old})\n"
+        "local ok, err = pcall(o.copy_objects, other, {old})\n"
         "assert(not ok and err:find('different document', 1, true))");
     nmo_document_edit_rollback(edit);
     assert_lua_ok(runtime,
@@ -217,7 +215,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_object,
                   object_module_exposes_document_scoped_queries_and_edges);
     REGISTER_TEST(lua_bindings_object,
-                  object_module_exposes_workspace_scoped_mutations);
+                  object_module_exposes_document_scoped_mutations);
     REGISTER_TEST(lua_bindings_object,
                   object_module_reports_deterministic_errors);
 TEST_MAIN_END()

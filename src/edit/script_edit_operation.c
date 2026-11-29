@@ -190,7 +190,7 @@ static nmo_status_t script_edit_create_operation_input_slot(
     slot->is_disabled = 0u;
     slot->has_data = 1u;
     slot->has_source = 1u;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -614,10 +614,10 @@ NMO_API nmo_status_t nmo_script_edit_add_operation_ex(
     }
     script_edit_update_behavior_save_flags(behavior);
     (void)nmo_behavior_edit_mark_interface(tx->edit, parent_behavior_id);
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES |
-                               NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-                               NMO_WORKSPACE_EDIT_NAMES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES |
+                               NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+                               NMO_DOCUMENT_EDIT_NAMES);
 
     if (out_operation_id) {
         *out_operation_id = operation_id;
@@ -738,8 +738,8 @@ NMO_API nmo_status_t nmo_script_edit_rewire_operation(
             tx, out_slot, out_parameter_id));
     }
 
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES);
     tx->report.rewired_parameters++;
     return NMO_OK;
 }
@@ -802,8 +802,8 @@ NMO_API nmo_status_t nmo_script_edit_remove_operation(
     }
 
     (void)nmo_behavior_edit_mark_interface(tx->edit, owner->owner_id);
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES |
-                               NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES |
+                               NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return NMO_OK;
 }

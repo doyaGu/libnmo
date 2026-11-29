@@ -5,7 +5,7 @@
 #include "document/nmo_document_load.h"
 #include "behavior/nmo_behavior_view.h"
 #include "format/nmo_interface_view.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
 #include "session/nmo_runtime_kernel.h"
 #include "session/nmo_session.h"
@@ -275,14 +275,12 @@ static void load_root_behavior_counts(const char *path,
 
     nmo_behavior_script_view_t script = {0};
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_EQ(NMO_OK, nmo_behavior_query_script_at(document, 0u, &script));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_behavior_view_t behavior = {0};
     ASSERT_EQ(NMO_OK,
-              nmo_behavior_view_from_behavior(nmo_workspace_get_document(workspace), script.script_id, &behavior));
+              nmo_behavior_view_from_behavior(document, script.script_id, &behavior));
 
     if (out_behavior_id != NULL) {
         *out_behavior_id = script.script_id;
@@ -294,7 +292,6 @@ static void load_root_behavior_counts(const char *path,
         *out_outputs = (uint32_t)behavior.output_count;
     }
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);

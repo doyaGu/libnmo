@@ -7,7 +7,7 @@
 #include "../../src/behavior/behavior_internal.h"
 #include "behavior/nmo_behavior_analyze.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "session/nmo_runtime_kernel.h"
 #include "session/nmo_session.h"
 #include "object/nmo_class_ids.h"
@@ -67,7 +67,6 @@ TEST(beh_idx, build_from_file)
     ASSERT_TRUE(ctx != NULL);
     nmo_session_t *session = nmo_session_create(ctx);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_TRUE(session != NULL);
 
     int load_ok = nmo_session_load_file(session, "data/Ballance/Gameplay.nmo", NULL, NULL);
@@ -83,10 +82,9 @@ TEST(beh_idx, build_from_file)
     ASSERT_TRUE(idx != NULL);
 
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-    ASSERT_NOT_NULL(workspace);
+    ASSERT_NOT_NULL(document);
 
-    nmo_status_t st = nmo_behavior_index_build(idx, nmo_workspace_get_document(workspace));
+    nmo_status_t st = nmo_behavior_index_build(idx, document);
     ASSERT_EQ(st, NMO_OK);
 
     /* Should have indexed many entries */
@@ -96,7 +94,6 @@ TEST(beh_idx, build_from_file)
     /* Find a known IO port or parameter (we don't know exact IDs but
      * verify that at least some lookups succeed from the file's behaviors) */
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_behavior_index_destroy(idx);
     nmo_arena_destroy(arena);
@@ -111,7 +108,6 @@ TEST(beh_idx, build_reports_index_insert_oom)
     ASSERT_TRUE(ctx != NULL);
     nmo_session_t *session = nmo_session_create(ctx);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_TRUE(session != NULL);
 
     int load_ok = nmo_session_load_file(session, "data/Ballance/Gameplay.nmo", NULL, NULL);
@@ -131,13 +127,11 @@ TEST(beh_idx, build_reports_index_insert_oom)
     ASSERT_TRUE(idx != NULL);
 
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-    ASSERT_NOT_NULL(workspace);
+    ASSERT_NOT_NULL(document);
 
-    nmo_status_t st = nmo_behavior_index_build(idx, nmo_workspace_get_document(workspace));
+    nmo_status_t st = nmo_behavior_index_build(idx, document);
     ASSERT_EQ(NMO_ERR_NOMEM, st);
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_behavior_index_destroy(idx);
     nmo_arena_destroy(arena);

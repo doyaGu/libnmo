@@ -372,10 +372,10 @@ end
 -- any object, not only one the scripts use: the first in the file's order,
 -- or nil. What names an object to an edit: a script's owner (e:graph), a
 -- parameter's value (e:set). Needs a model of a file (exec.model(), exec.open(),
--- script.model(workspace)).
+-- script.model(document)).
 function Model:object(name, class)
     if self.file == nil then
-        error("m:object() needs a model of a file (exec.model(), script.model(workspace))", 2)
+        error("m:object() needs a model of a file (exec.model(), script.model(document))", 2)
     end
     for _, o in ipairs(require("nmo.script").objects_named(self.file, name)) do
         if class == nil or o.class == class then
@@ -1227,10 +1227,10 @@ end
 -- the run's transaction, and the edit moves on to the file they made: e.model is
 -- its model, found by name as before, and further steps build on it; the
 -- steps made so far are spent. Returns the new model.
--- Elsewhere, run the plan on `workspace` with nmo.plan.execute (options as it
+-- Elsewhere, run the plan on `document` with nmo.plan.execute (options as it
 -- takes them) and return its report.
-function Edit:commit(workspace, options)
-    if self.flush ~= nil and workspace == nil then
+function Edit:commit(document, options)
+    if self.flush ~= nil and document == nil then
         self.flush()
         local exec = require("nmo._executor")
         self.pass = self.pass + 1
@@ -1240,10 +1240,10 @@ function Edit:commit(workspace, options)
         self.steps = {}
         return self.model
     end
-    if workspace == nil then
+    if document == nil then
         return nil
     end
-    return self.lib.execute(self.plan, workspace, options)
+    return self.lib.execute(self.plan, document, options)
 end
 
 -- Note something an edit could not do as asked (a copy's input with nothing
@@ -1304,7 +1304,7 @@ function Edit:copy(nodes, graph, suffix)
         end
         if file == nil or self.model.file == nil then
             fail("e:copy() from another file reads both files: open the source with exec.open() " ..
-                 "(or nmo.script.model(workspace)), and edit a model that has its file too")
+                 "(or nmo.script.model(document)), and edit a model that has its file too")
         end
     end
     local made = {}     -- original node, IO, or parameter -> its copy (a step or a port)

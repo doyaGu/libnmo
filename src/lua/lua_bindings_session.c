@@ -25,11 +25,6 @@ const nmo_lua_handle_descriptor_t NMO_LUA_DOCUMENT_HANDLE_DESCRIPTOR = {
     .debug_name = "document"
 };
 
-const nmo_lua_handle_descriptor_t NMO_LUA_WORKSPACE_HANDLE_DESCRIPTOR = {
-    .metatable_name = "nmo.workspace",
-    .debug_name = "workspace"
-};
-
 const nmo_lua_handle_descriptor_t NMO_LUA_SESSION_HANDLE_DESCRIPTOR = {
     .metatable_name = "nmo.session",
     .debug_name = "session"
@@ -63,12 +58,6 @@ static void nmo_lua_release_session_handle(void *resource, void *user_data)
 }
 
 static void nmo_lua_release_document_handle(void *resource, void *user_data)
-{
-    (void)user_data;
-    nmo_document_release((nmo_document_t *)resource);
-}
-
-static void nmo_lua_release_workspace_handle(void *resource, void *user_data)
 {
     (void)user_data;
     nmo_document_release((nmo_document_t *)resource);
@@ -139,38 +128,6 @@ nmo_status_t nmo_lua_push_document_handle(lua_State *state, nmo_document_t *docu
                                      NULL);
 }
 
-/* A workspace handle holds a reference on the document it edits. */
-nmo_status_t nmo_lua_push_workspace_handle(lua_State *state,
-                                           nmo_document_t *document,
-                                           nmo_lua_handle_scope_t *document_scope)
-{
-    nmo_lua_handle_scope_t *workspace_scope = NULL;
-    nmo_status_t status = NMO_OK;
-
-    if (document == NULL || document_scope == NULL) {
-        NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "Workspace handles require a document and its scope");
-    }
-
-    workspace_scope = nmo_lua_handle_scope_create();
-    if (workspace_scope == NULL) {
-        return NMO_ERR_NOMEM;
-    }
-
-    status = nmo_lua_push_scoped_handle(state,
-                                        &NMO_LUA_WORKSPACE_HANDLE_DESCRIPTOR,
-                                        nmo_document_retain(document),
-                                        workspace_scope,
-                                        document_scope,
-                                        nmo_lua_release_workspace_handle,
-                                        NULL);
-    if (status != NMO_OK) {
-        nmo_document_release(document);
-    }
-    nmo_lua_handle_scope_release(workspace_scope);
-    return status;
-}
-
 nmo_status_t nmo_lua_push_session_handle(lua_State *state, nmo_session_t *session)
 {
     if (session == NULL) {
@@ -233,14 +190,14 @@ nmo_status_t nmo_lua_push_object_handle(lua_State *state,
 }
 
 nmo_status_t nmo_lua_push_script_edit_tx_handle(lua_State *state,
-                                                nmo_document_t *workspace,
+                                                nmo_document_t *document,
                                                 nmo_edit_plan_t *plan,
-                                                nmo_lua_handle_scope_t *workspace_scope)
+                                                nmo_lua_handle_scope_t *document_scope)
 {
-    if (state == NULL || workspace == NULL || plan == NULL ||
-        workspace_scope == NULL) {
+    if (state == NULL || document == NULL || plan == NULL ||
+        document_scope == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "Script edit transaction handles require state, workspace, plan, and workspace scope");
+                         "Script edit transaction handles require state, document, plan, and document scope");
     }
 
     nmo_lua_script_edit_tx_handle_data_t *data =
@@ -249,7 +206,7 @@ nmo_status_t nmo_lua_push_script_edit_tx_handle(lua_State *state,
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "Failed to allocate Lua script edit handle");
     }
-    data->workspace = workspace;
+    data->document = document;
     data->plan = plan;
     data->validation_flags = nmo_edit_executor_options_default().validation_flags;
 
@@ -263,7 +220,7 @@ nmo_status_t nmo_lua_push_script_edit_tx_handle(lua_State *state,
                                                      &NMO_LUA_SCRIPT_EDIT_TX_HANDLE_DESCRIPTOR,
                                                      data,
                                                      tx_scope,
-                                                     workspace_scope,
+                                                     document_scope,
                                                      nmo_lua_release_script_edit_tx_handle,
                                                      NULL);
     if (status != NMO_OK) {
@@ -324,47 +281,6 @@ nmo_status_t nmo_lua_check_document_handle(lua_State *state,
                                         index,
                                         &NMO_LUA_DOCUMENT_HANDLE_DESCRIPTOR,
                                         out_scope);
-    }
-
-    NMO_RETURN_OK();
-}
-
-nmo_status_t nmo_lua_check_workspace_handle(lua_State *state,
-                                            int index,
-                                            nmo_document_t **out_workspace,
-                                            nmo_lua_handle_scope_t **out_scope,
-                                            nmo_lua_handle_scope_t **out_document_scope)
-{
-    void *resource = NULL;
-    nmo_status_t status = nmo_lua_handle_check(state,
-                                               index,
-                                               &NMO_LUA_WORKSPACE_HANDLE_DESCRIPTOR,
-                                               NULL,
-                                               &resource);
-    if (status != NMO_OK) {
-        return status;
-    }
-
-    if (out_workspace != NULL) {
-        *out_workspace = (nmo_document_t *)resource;
-    }
-    if (out_scope != NULL) {
-        status = nmo_lua_handle_get_scope(state,
-                                          index,
-                                          &NMO_LUA_WORKSPACE_HANDLE_DESCRIPTOR,
-                                          out_scope);
-        if (status != NMO_OK) {
-            return status;
-        }
-    }
-    if (out_document_scope != NULL) {
-        status = nmo_lua_handle_get_owner_scope(state,
-                                                index,
-                                                &NMO_LUA_WORKSPACE_HANDLE_DESCRIPTOR,
-                                                out_document_scope);
-        if (status != NMO_OK) {
-            return status;
-        }
     }
 
     NMO_RETURN_OK();
@@ -460,7 +376,7 @@ nmo_status_t nmo_lua_check_script_edit_tx_handle(lua_State *state,
     nmo_lua_script_edit_tx_handle_data_t *handle =
         (nmo_lua_script_edit_tx_handle_data_t *)resource;
     if (handle == NULL || handle->finished ||
-        (handle->tx == NULL && handle->workspace == NULL)) {
+        (handle->tx == NULL && handle->document == NULL)) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                          "Lua script edit transaction handle is stale");
     }

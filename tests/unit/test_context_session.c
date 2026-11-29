@@ -6,7 +6,7 @@
 #include "test_framework.h"
 #include "runtime/nmo_document.h"
 #include "document/nmo_document_load.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
 #include "session/nmo_session_pipeline.h"
@@ -387,29 +387,6 @@ TEST(context_session, operation_registry_access) {
     nmo_context_release(ctx);
 }
 
-TEST(context_session, document_and_workspace_are_distinct_handles) {
-    TEST_REQUIRE_FIXTURE("Ballance/Camera.nmo");
-    const char *path = NMO_TEST_DATA_FILE("Ballance/Camera.nmo");
-    nmo_context_desc_t desc = {0};
-    nmo_context_t *ctx = nmo_context_create(&desc);
-    nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-
-    ASSERT_NOT_NULL(ctx);
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &document));
-    ASSERT_NOT_NULL(document);
-    ASSERT_EQ(ctx, nmo_document_get_context(document));
-    ASSERT_NOT_NULL(nmo_document_get_repository(document));
-
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-    ASSERT_NOT_NULL(workspace);
-    ASSERT_TRUE(document != (void *)workspace);
-
-    nmo_workspace_destroy(workspace);
-    nmo_document_release(document);
-    nmo_context_release(ctx);
-}
-
 /* A document lives until its last holder lets go */
 TEST(context_session, document_release_frees_after_last_holder) {
     nmo_allocator_stats_t stats = {0};
@@ -508,7 +485,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(context_session, null_inputs);
     REGISTER_TEST(context_session, type_registry_access);
     REGISTER_TEST(context_session, operation_registry_access);
-    REGISTER_TEST(context_session, document_and_workspace_are_distinct_handles);
     REGISTER_TEST(context_session, document_release_frees_after_last_holder);
     REGISTER_TEST(context_session, document_uses_its_descriptor_allocator);
     REGISTER_TEST(context_session, document_borrow_context_takes_no_reference);

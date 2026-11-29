@@ -3,7 +3,7 @@
 
 #include "behavior/nmo_behavior_analyze.h"
 #include "behavior/nmo_script_edit_graph.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
 #include "session/nmo_session_pipeline.h"
@@ -36,17 +36,15 @@ TEST(script_edit_graph, build_reports_edit_ready_graph_for_ballance_root)
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                         &ctx, &session)) {
         return;
     }
 
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_script_edit_graph_t *graph = NULL;
-    nmo_status_t rc = nmo_script_edit_graph_build(nmo_workspace_get_document(workspace), 237u,
+    nmo_status_t rc = nmo_script_edit_graph_build(document, 237u,
                                                   UINT32_MAX, &graph);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_NOT_NULL(graph);
@@ -87,7 +85,6 @@ TEST(script_edit_graph, build_reports_edit_ready_graph_for_ballance_root)
     ASSERT_EQ(0u, broken_ref_count);
 
     nmo_script_edit_graph_destroy(graph);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -157,11 +154,9 @@ TEST(script_edit_graph, preserves_explicit_parameter_types)
     ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(
         &behavior->out_parameters, output_id, NULL));
 
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     nmo_script_edit_graph_t *graph = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_edit_graph_build(
-        nmo_workspace_get_document(workspace), behavior_id, UINT32_MAX, &graph));
+        document, behavior_id, UINT32_MAX, &graph));
     ASSERT_NOT_NULL(graph);
 
     size_t edge_count = 0;
@@ -183,7 +178,6 @@ TEST(script_edit_graph, preserves_explicit_parameter_types)
     ASSERT_TRUE(found);
 
     nmo_script_edit_graph_destroy(graph);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
@@ -271,10 +265,8 @@ TEST(script_edit_graph, resolves_alias_and_query_handles_to_one_node)
         &behavior->out_parameters, output_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_beobject_script_array_append(&owner->scripts, behavior_id));
 
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     nmo_script_edit_graph_t *graph = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_graph_build(nmo_workspace_get_document(workspace), behavior_id, UINT32_MAX, &graph));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_graph_build(document, behavior_id, UINT32_MAX, &graph));
     ASSERT_NOT_NULL(graph);
 
     nmo_object_id_t id = 0;
@@ -341,7 +333,6 @@ TEST(script_edit_graph, resolves_alias_and_query_handles_to_one_node)
     ASSERT_EQ(NMO_OK, nmo_script_edit_graph_validate_operation(graph, &op));
 
     nmo_script_edit_graph_destroy(graph);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);

@@ -1,11 +1,11 @@
 /**
- * @file workspace_edit_entity.c
+ * @file document_edit_entity.c
  * @brief Entity edits: camera, light, parent, matrix, targets.
  */
 
 #include "object/nmo_entity_edit.h"
 #include "runtime_internal.h"
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_character_schemas.h"
@@ -15,9 +15,9 @@
 #include "object/builtin/nmo_targetcamera_schemas.h"
 #include "object/builtin/nmo_targetlight_schemas.h"
 
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 
-static nmo_camera_state_t *workspace_edit_camera_state_for_object(
+static nmo_camera_state_t *document_edit_camera_state_for_object(
     const nmo_type_registry_t *registry,
     nmo_object_t *object)
 {
@@ -60,11 +60,11 @@ nmo_status_t nmo_entity_edit_set_camera_settings(
         return NMO_ERR_NOT_FOUND;
     }
 
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     nmo_camera_state_t *camera =
-        workspace_edit_camera_state_for_object(registry, object);
+        document_edit_camera_state_for_object(registry, object);
     if (camera == NULL) {
-        return workspace_edit_session_object_derives(registry, object, NMO_CID_CAMERA)
+        return document_edit_session_object_derives(registry, object, NMO_CID_CAMERA)
             ? NMO_ERR_INVALID_STATE
             : NMO_ERR_INVALID_ARGUMENT;
     }
@@ -88,11 +88,11 @@ nmo_status_t nmo_entity_edit_set_camera_settings(
     } else {
         camera->has_cameraonly_chunk = 1;
     }
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
-static nmo_3dentity_state_t *workspace_edit_entity_state_for_object(
+static nmo_3dentity_state_t *document_edit_entity_state_for_object(
     const nmo_type_registry_t *registry,
     nmo_object_t *object)
 {
@@ -157,14 +157,14 @@ nmo_status_t nmo_entity_edit_set_parent(
     if (object == NULL || (parent_id != 0u && parent == NULL)) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
-    if (!workspace_edit_object_is_entity_target(registry, object) ||
-        (parent != NULL && !workspace_edit_object_is_entity_target(registry, parent))) {
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (!document_edit_object_is_entity_target(registry, object) ||
+        (parent != NULL && !document_edit_object_is_entity_target(registry, parent))) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     nmo_3dentity_state_t *state =
-        workspace_edit_entity_state_for_object(registry, object);
+        document_edit_entity_state_for_object(registry, object);
     if (state == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -179,7 +179,7 @@ nmo_status_t nmo_entity_edit_set_parent(
         ? nmo_ref_from_id(parent_id) : nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -201,13 +201,13 @@ nmo_status_t nmo_entity_edit_set_visible(
     if (object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
-    if (!workspace_edit_object_is_entity_target(registry, object)) {
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (!document_edit_object_is_entity_target(registry, object)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     nmo_3dentity_state_t *state =
-        workspace_edit_entity_state_for_object(registry, object);
+        document_edit_entity_state_for_object(registry, object);
     if (state == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -238,7 +238,7 @@ nmo_status_t nmo_entity_edit_set_visible(
         state->moveable_flags &= ~(uint32_t)VX_MOVEABLE_VISIBLE;
         object_state->visibility_flags = 0u;
     }
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -261,13 +261,13 @@ nmo_status_t nmo_entity_edit_set_world_matrix(
     if (object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
-    if (!workspace_edit_object_is_entity_target(registry, object)) {
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (!document_edit_object_is_entity_target(registry, object)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     nmo_3dentity_state_t *state =
-        workspace_edit_entity_state_for_object(registry, object);
+        document_edit_entity_state_for_object(registry, object);
     if (state == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -279,14 +279,14 @@ nmo_status_t nmo_entity_edit_set_world_matrix(
     }
 
     memcpy(state->world_matrix, matrix, sizeof(state->world_matrix));
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
 /* RCKTargetCamera::SetTarget and RCKTargetLight::SetTarget keep a flag on the
  * entities they aim at: the new target gets target_flag and loses
  * CK_3DENTITY_FRAME, the previous target gets the opposite. */
-static nmo_status_t workspace_edit_update_target_flags(
+static nmo_status_t document_edit_update_target_flags(
     nmo_document_edit_t *edit,
     const nmo_type_registry_t *registry,
     nmo_object_repository_t *repo,
@@ -296,7 +296,7 @@ static nmo_status_t workspace_edit_update_target_flags(
 {
     nmo_object_t *entity_object = nmo_object_repository_find_by_id(repo, entity_id);
     nmo_3dentity_state_t *entity =
-        workspace_edit_entity_state_for_object(registry, entity_object);
+        document_edit_entity_state_for_object(registry, entity_object);
     if (entity == NULL) {
         return NMO_OK;
     }
@@ -333,18 +333,18 @@ nmo_status_t nmo_entity_edit_set_camera_target(
     if (object == NULL || target == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
-    if (!workspace_edit_object_is_entity_target(registry, target)) {
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (!document_edit_object_is_entity_target(registry, target)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_targetcamera_state_t *state =
-        (nmo_targetcamera_state_t *)workspace_edit_object_state(
+        (nmo_targetcamera_state_t *)document_edit_object_state(
             registry,
             object,
             NMO_CID_TARGETCAMERA,
             CKPGUID_TARGETCAMERA);
     if (state == NULL) {
-        return workspace_edit_session_object_derives(registry, object, NMO_CID_TARGETCAMERA)
+        return document_edit_session_object_derives(registry, object, NMO_CID_TARGETCAMERA)
             ? NMO_ERR_INVALID_STATE
             : NMO_ERR_INVALID_ARGUMENT;
     }
@@ -357,13 +357,13 @@ nmo_status_t nmo_entity_edit_set_camera_target(
         state->has_target ? nmo_ref_runtime_id(&state->target) : 0u;
     if (previous_target_id != target_id) {
         if (previous_target_id != 0u) {
-            status = workspace_edit_update_target_flags(
+            status = document_edit_update_target_flags(
                 edit, registry, repo, previous_target_id, CK_3DENTITY_TARGETCAMERA, false);
             if (status != NMO_OK) {
                 return status;
             }
         }
-        status = workspace_edit_update_target_flags(
+        status = document_edit_update_target_flags(
             edit, registry, repo, target_id, CK_3DENTITY_TARGETCAMERA, true);
         if (status != NMO_OK) {
             return status;
@@ -373,11 +373,11 @@ nmo_status_t nmo_entity_edit_set_camera_target(
     state->target = nmo_ref_from_id(target_id);
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
-static nmo_light_state_t *workspace_edit_light_state_for_object(
+static nmo_light_state_t *document_edit_light_state_for_object(
     const nmo_type_registry_t *registry,
     nmo_object_t *object)
 {
@@ -425,11 +425,11 @@ nmo_status_t nmo_entity_edit_set_light_settings(
         return NMO_ERR_NOT_FOUND;
     }
 
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     nmo_light_state_t *light =
-        workspace_edit_light_state_for_object(registry, object);
+        document_edit_light_state_for_object(registry, object);
     if (light == NULL) {
-        return workspace_edit_session_object_derives(registry, object, NMO_CID_LIGHT)
+        return document_edit_session_object_derives(registry, object, NMO_CID_LIGHT)
             ? NMO_ERR_INVALID_STATE
             : NMO_ERR_INVALID_ARGUMENT;
     }
@@ -448,7 +448,7 @@ nmo_status_t nmo_entity_edit_set_light_settings(
     if (settings->type != VX_LIGHTSPOT) {
         nmo_light_apply_nonspot_defaults(light);
     }
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -470,18 +470,18 @@ nmo_status_t nmo_entity_edit_set_light_target(
     if (object == NULL || target == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
-    if (!workspace_edit_object_is_entity_target(registry, target)) {
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (!document_edit_object_is_entity_target(registry, target)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_targetlight_state_t *state =
-        (nmo_targetlight_state_t *)workspace_edit_object_state(
+        (nmo_targetlight_state_t *)document_edit_object_state(
             registry,
             object,
             NMO_CID_TARGETLIGHT,
             CKPGUID_TARGETLIGHT);
     if (state == NULL) {
-        return workspace_edit_session_object_derives(registry, object, NMO_CID_TARGETLIGHT)
+        return document_edit_session_object_derives(registry, object, NMO_CID_TARGETLIGHT)
             ? NMO_ERR_INVALID_STATE
             : NMO_ERR_INVALID_ARGUMENT;
     }
@@ -494,13 +494,13 @@ nmo_status_t nmo_entity_edit_set_light_target(
         state->has_target ? nmo_ref_runtime_id(&state->target) : 0u;
     if (previous_target_id != target_id) {
         if (previous_target_id != 0u) {
-            status = workspace_edit_update_target_flags(
+            status = document_edit_update_target_flags(
                 edit, registry, repo, previous_target_id, CK_3DENTITY_TARGETLIGHT, false);
             if (status != NMO_OK) {
                 return status;
             }
         }
-        status = workspace_edit_update_target_flags(
+        status = document_edit_update_target_flags(
             edit, registry, repo, target_id, CK_3DENTITY_TARGETLIGHT, true);
         if (status != NMO_OK) {
             return status;
@@ -510,6 +510,6 @@ nmo_status_t nmo_entity_edit_set_light_target(
     state->target = nmo_ref_from_id(target_id);
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }

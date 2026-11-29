@@ -1,15 +1,15 @@
 /**
- * @file workspace_edit_animation.c
+ * @file document_edit_animation.c
  * @brief Animation edits.
  */
 
 #include "object/nmo_animation_edit.h"
 #include "runtime_internal.h"
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 
 nmo_status_t nmo_animation_edit_set_object_animation(
     nmo_document_edit_t *edit,
@@ -33,20 +33,20 @@ nmo_status_t nmo_animation_edit_set_object_animation(
     if (animation == NULL || entity == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     nmo_objectanimation_state_t *state =
-        (nmo_objectanimation_state_t *)workspace_edit_object_state(
+        (nmo_objectanimation_state_t *)document_edit_object_state(
             registry,
             animation,
             NMO_CID_OBJECTANIMATION,
             CKPGUID_OBJECTANIMATION);
     if (state == NULL) {
-        return workspace_edit_session_object_derives(
+        return document_edit_session_object_derives(
                    registry, animation, NMO_CID_OBJECTANIMATION)
             ? NMO_ERR_INVALID_STATE
             : NMO_ERR_INVALID_ARGUMENT;
     }
-    if (!workspace_edit_object_is_entity_target(registry, entity)) {
+    if (!document_edit_object_is_entity_target(registry, entity)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (settings->controller_count > 0u) {
@@ -204,6 +204,6 @@ nmo_status_t nmo_animation_edit_set_object_animation(
 
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }

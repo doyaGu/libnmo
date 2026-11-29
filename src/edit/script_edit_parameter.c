@@ -538,7 +538,7 @@ nmo_status_t script_edit_create_parameter_object(
         }
     }
 
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -978,7 +978,7 @@ nmo_status_t script_edit_add_parameter_destination(
     if (rc != NMO_OK) {
         return rc;
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -1010,7 +1010,7 @@ nmo_status_t script_edit_remove_parameter_destination(
     if (rc != NMO_OK) {
         return rc;
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -1063,8 +1063,8 @@ static nmo_status_t script_edit_disconnect_parameter_internal(
     }
     nmo_parameterin_set_source_id(target_state, NMO_OBJECT_ID_NONE);
     target_state->is_shared = 0u;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -1297,8 +1297,8 @@ static nmo_status_t script_edit_detach_parameter_references(
         }
     }
 
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -1431,10 +1431,10 @@ listed:
     }
     script_edit_update_behavior_save_flags(behavior);
     (void)nmo_behavior_edit_mark_interface(tx->edit, owner_behavior_id);
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES |
-                               NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-                               NMO_WORKSPACE_EDIT_NAMES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES |
+                               NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+                               NMO_DOCUMENT_EDIT_NAMES);
 
     if (out_parameter_id) {
         *out_parameter_id = parameter_id;
@@ -1487,8 +1487,8 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_value(
     if (rc != NMO_OK) {
         return rc;
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -1540,8 +1540,8 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_bytes(
     if (rc != NMO_OK) {
         return rc;
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -1591,7 +1591,7 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
     if (input != NULL) {
         NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, input, sizeof(*input)));
         input->type_guid = type_guid;
-        nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
         /* its own value (the local of its graph named as it, as add_node and
          * Virtools Dev keep it) takes the type too, when no other input reads it */
         const nmo_object_id_t source_id = nmo_parameterin_source_id(input);
@@ -1664,7 +1664,7 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
     /* after the write: undo restores the type, then the buffer */
     NMO_RETURN_IF_ERROR(script_edit_snapshot_parameter_fields(tx, param));
     param->type_guid = type_guid;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -1730,7 +1730,7 @@ NMO_API nmo_status_t nmo_script_edit_copy_parameter_value(
             }
         }
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return script_edit_note_changed_id(tx, target_id);
 }
 
@@ -1771,7 +1771,7 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_subchunk(
     state->manager_guid = NMO_GUID_NULL;
     state->manager_value = 0;
     state->subchunk = chunk;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return script_edit_note_changed_id(tx, parameter_id);
 }
 
@@ -1812,7 +1812,7 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_object(
     NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &state->object_ref,
                                                           sizeof(state->object_ref)));
     state->object_ref = nmo_ref_from_id(object_id);
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return script_edit_note_changed_id(tx, parameter_id);
 }
 
@@ -1882,8 +1882,8 @@ NMO_API nmo_status_t nmo_script_edit_ensure_input_parameter_source(
 
     nmo_parameterin_set_source_id(input_state, source_id);
     input_state->is_shared = 0u;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES);
 
     if (out_source_parameter_id != NULL) {
         *out_source_parameter_id = source_id;
@@ -2017,8 +2017,8 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
         CKPGUID_PARAMETERIN) != NULL ? 1u : 0u;
 
     (void)common_parent_id;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES);
     tx->report.rewired_parameters++;
     /* The local that held the input's own value goes, as in Virtools Dev,
      * unless something else uses it. */
@@ -2158,8 +2158,8 @@ NMO_API nmo_status_t nmo_script_edit_remove_parameter(
     }
 
     (void)nmo_behavior_edit_mark_interface(tx->edit, owner->owner_id);
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                               NMO_WORKSPACE_EDIT_REFERENCES |
-                               NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                               NMO_DOCUMENT_EDIT_REFERENCES |
+                               NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return NMO_OK;
 }

@@ -1,11 +1,11 @@
 /**
- * @file workspace_edit_asset.c
+ * @file document_edit_asset.c
  * @brief Asset edits: materials, textures, meshes.
  */
 
 #include "object/nmo_asset_edit.h"
 #include "runtime_internal.h"
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -19,19 +19,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 #include "../platform/platform.h"
 
 /* RCKMesh constructor: a new mesh is visible and renders its channels. A
  * mesh without VXMESH_VISIBLE is skipped by RCK3dEntity::Render. */
-#define WORKSPACE_NEW_MESH_FLAGS ((uint32_t)(VXMESH_VISIBLE | VXMESH_RENDERCHANNELS))
+#define EDIT_NEW_MESH_FLAGS ((uint32_t)(VXMESH_VISIBLE | VXMESH_RENDERCHANNELS))
 /* RCKMesh::SetFaceCount gives every new face the channel mask 0xFFFF. */
-#define WORKSPACE_NEW_FACE_CHANNEL_MASK 0xFFFFu
+#define EDIT_NEW_FACE_CHANNEL_MASK 0xFFFFu
 
 /* The cube primitive: four corners for each of its six sides */
-#define WORKSPACE_CUBE_VERTEX_COUNT 24u
+#define EDIT_CUBE_VERTEX_COUNT 24u
 
-static nmo_status_t workspace_edit_alloc_cube_mesh(
+static nmo_status_t document_edit_alloc_cube_mesh(
     nmo_arena_t *arena,
     nmo_vertex_t **out_vertices,
     nmo_face_t **out_faces,
@@ -48,7 +48,7 @@ static nmo_status_t workspace_edit_alloc_cube_mesh(
 
     nmo_vertex_t *vertices = (nmo_vertex_t *)nmo_arena_alloc(
         arena,
-        sizeof(*vertices) * WORKSPACE_CUBE_VERTEX_COUNT,
+        sizeof(*vertices) * EDIT_CUBE_VERTEX_COUNT,
         _Alignof(nmo_vertex_t));
     nmo_face_t *faces = (nmo_face_t *)nmo_arena_alloc(
         arena,
@@ -60,11 +60,11 @@ static nmo_status_t workspace_edit_alloc_cube_mesh(
         _Alignof(uint16_t));
     uint32_t *vertex_colors = (uint32_t *)nmo_arena_alloc(
         arena,
-        sizeof(*vertex_colors) * WORKSPACE_CUBE_VERTEX_COUNT,
+        sizeof(*vertex_colors) * EDIT_CUBE_VERTEX_COUNT,
         _Alignof(uint32_t));
     uint32_t *vertex_specular = (uint32_t *)nmo_arena_alloc(
         arena,
-        sizeof(*vertex_specular) * WORKSPACE_CUBE_VERTEX_COUNT,
+        sizeof(*vertex_specular) * EDIT_CUBE_VERTEX_COUNT,
         _Alignof(uint32_t));
     nmo_material_group_t *groups = (nmo_material_group_t *)nmo_arena_alloc(
         arena,
@@ -119,7 +119,7 @@ static nmo_status_t workspace_edit_alloc_cube_mesh(
     for (size_t face_index = 0; face_index < 12u; ++face_index) {
         const float *n = sides[face_index / 2u][0];
         faces[face_index].normal = (nmo_vector_t){n[0], n[1], n[2]};
-        faces[face_index].channel_mask = WORKSPACE_NEW_FACE_CHANNEL_MASK;
+        faces[face_index].channel_mask = EDIT_NEW_FACE_CHANNEL_MASK;
     }
     memcpy(indices, cube_indices, sizeof(cube_indices));
     memset(groups, 0, sizeof(*groups));
@@ -133,14 +133,14 @@ static nmo_status_t workspace_edit_alloc_cube_mesh(
     return NMO_OK;
 }
 
-typedef struct workspace_obj_mesh_slot {
+typedef struct edit_obj_mesh_slot {
     int32_t pos_idx;
     int32_t uv_idx;
     int32_t normal_idx;
     uint16_t idx_plus1;
-} workspace_obj_mesh_slot_t;
+} edit_obj_mesh_slot_t;
 
-typedef struct workspace_obj_mesh_counts {
+typedef struct edit_obj_mesh_counts {
     size_t face_vertex_count;
     size_t line_vertex_count;
     size_t max_vertices;
@@ -152,14 +152,14 @@ typedef struct workspace_obj_mesh_counts {
     size_t line_index_bytes;
     size_t dedup_capacity;
     size_t dedup_bytes;
-} workspace_obj_mesh_counts_t;
+} edit_obj_mesh_counts_t;
 
-static nmo_status_t workspace_edit_require_object_class(
+static nmo_status_t document_edit_require_object_class(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_class_id_t class_id);
 
-static nmo_status_t workspace_edit_find_typed_object(
+static nmo_status_t document_edit_find_typed_object(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_class_id_t class_id,
@@ -191,8 +191,8 @@ static nmo_status_t workspace_edit_find_typed_object(
         nmo_object_get_class_id(object) == class_id) {
         state = nmo_object_get_state(object);
     } else {
-        const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
-        if (!workspace_edit_session_object_derives(registry, object, class_id)) {
+        const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+        if (!document_edit_session_object_derives(registry, object, class_id)) {
             return NMO_ERR_INVALID_ARGUMENT;
         }
         const nmo_type_descriptor_t *base_type =
@@ -213,13 +213,13 @@ static nmo_status_t workspace_edit_find_typed_object(
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_find_typed_state(
+static nmo_status_t document_edit_find_typed_state(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_class_id_t class_id,
     void **out_state)
 {
-    return workspace_edit_find_typed_object(
+    return document_edit_find_typed_object(
         edit,
         object_id,
         class_id,
@@ -227,7 +227,7 @@ static nmo_status_t workspace_edit_find_typed_state(
         out_state);
 }
 
-static nmo_status_t workspace_edit_snapshot_typed_state(
+static nmo_status_t document_edit_snapshot_typed_state(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_class_id_t class_id,
@@ -243,7 +243,7 @@ static nmo_status_t workspace_edit_snapshot_typed_state(
 
     void *state = NULL;
     nmo_status_t status =
-        workspace_edit_find_typed_state(edit, object_id, class_id, &state);
+        document_edit_find_typed_state(edit, object_id, class_id, &state);
     if (status != NMO_OK) {
         return status;
     }
@@ -266,7 +266,7 @@ nmo_status_t nmo_asset_edit_set_material_color(
     float a)
 {
     nmo_material_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_snapshot_typed_state(
+    nmo_status_t status = document_edit_snapshot_typed_state(
         edit,
         material_id,
         NMO_CID_MATERIAL,
@@ -276,14 +276,14 @@ nmo_status_t nmo_asset_edit_set_material_color(
         return status;
     }
 
-    uint32_t color = workspace_edit_pack_argb(r, g, b, a);
+    uint32_t color = document_edit_pack_argb(r, g, b, a);
     state->diffuse_color = color;
     state->ambient_color = color;
     state->specular_color = 0xFFFFFFFFu;
     state->emissive_color = 0xFF000000u;
     state->specular_power = 0.0f;
 
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -297,7 +297,7 @@ nmo_status_t nmo_asset_edit_set_material_channels(
     }
 
     nmo_material_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_snapshot_typed_state(
+    nmo_status_t status = document_edit_snapshot_typed_state(
         edit,
         material_id,
         NMO_CID_MATERIAL,
@@ -308,28 +308,28 @@ nmo_status_t nmo_asset_edit_set_material_channels(
     }
 
     if (channels->has_diffuse) {
-        state->diffuse_color = workspace_edit_pack_argb(
+        state->diffuse_color = document_edit_pack_argb(
             channels->diffuse[0],
             channels->diffuse[1],
             channels->diffuse[2],
             channels->diffuse[3]);
     }
     if (channels->has_ambient) {
-        state->ambient_color = workspace_edit_pack_argb(
+        state->ambient_color = document_edit_pack_argb(
             channels->ambient[0],
             channels->ambient[1],
             channels->ambient[2],
             channels->ambient[3]);
     }
     if (channels->has_specular) {
-        state->specular_color = workspace_edit_pack_argb(
+        state->specular_color = document_edit_pack_argb(
             channels->specular[0],
             channels->specular[1],
             channels->specular[2],
             channels->specular[3]);
     }
     if (channels->has_emissive) {
-        state->emissive_color = workspace_edit_pack_argb(
+        state->emissive_color = document_edit_pack_argb(
             channels->emissive[0],
             channels->emissive[1],
             channels->emissive[2],
@@ -339,7 +339,7 @@ nmo_status_t nmo_asset_edit_set_material_channels(
         state->specular_power = channels->specular_power;
     }
 
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -353,7 +353,7 @@ nmo_status_t nmo_asset_edit_set_material_render_flags(
     }
 
     nmo_material_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_snapshot_typed_state(
+    nmo_status_t status = document_edit_snapshot_typed_state(
         edit,
         material_id,
         NMO_CID_MATERIAL,
@@ -418,7 +418,7 @@ nmo_status_t nmo_asset_edit_set_material_render_flags(
 
     state->packed_modes = packed_modes;
     state->packed_flags = packed_flags;
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -435,7 +435,7 @@ nmo_status_t nmo_asset_edit_set_texture_rgba(
     }
 
     nmo_texture_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_find_typed_state(
+    nmo_status_t status = document_edit_find_typed_state(
         edit,
         texture_id,
         NMO_CID_TEXTURE,
@@ -461,7 +461,7 @@ nmo_status_t nmo_asset_edit_set_texture_rgba(
 
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_RESOURCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_RESOURCES);
     return NMO_OK;
 }
 
@@ -475,7 +475,7 @@ nmo_status_t nmo_asset_edit_set_texture_video_format(
     }
 
     nmo_texture_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_snapshot_typed_state(
+    nmo_status_t status = document_edit_snapshot_typed_state(
         edit,
         texture_id,
         NMO_CID_TEXTURE,
@@ -486,7 +486,7 @@ nmo_status_t nmo_asset_edit_set_texture_video_format(
     }
     state->has_desired_video_format = 1;
     state->desired_video_format = (uint32_t)format;
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -500,7 +500,7 @@ nmo_status_t nmo_asset_edit_set_texture_external(
     }
 
     nmo_texture_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_find_typed_state(
+    nmo_status_t status = document_edit_find_typed_state(
         edit,
         texture_id,
         NMO_CID_TEXTURE,
@@ -526,7 +526,7 @@ nmo_status_t nmo_asset_edit_set_texture_external(
 
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_RESOURCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_RESOURCES);
     return NMO_OK;
 }
 
@@ -541,7 +541,7 @@ nmo_status_t nmo_asset_edit_bind_material_texture(
     }
 
     nmo_material_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_find_typed_state(
+    nmo_status_t status = document_edit_find_typed_state(
         edit,
         material_id,
         NMO_CID_MATERIAL,
@@ -549,7 +549,7 @@ nmo_status_t nmo_asset_edit_bind_material_texture(
     if (status != NMO_OK) {
         return status;
     }
-    status = workspace_edit_require_object_class(edit, texture_id, NMO_CID_TEXTURE);
+    status = document_edit_require_object_class(edit, texture_id, NMO_CID_TEXTURE);
     if (status != NMO_OK) {
         return status;
     }
@@ -568,17 +568,17 @@ nmo_status_t nmo_asset_edit_bind_material_texture(
             : 0u;
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_require_object_class(
+static nmo_status_t document_edit_require_object_class(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_class_id_t class_id)
 {
     void *state = NULL;
-    return workspace_edit_find_typed_state(edit, object_id, class_id, &state);
+    return document_edit_find_typed_state(edit, object_id, class_id, &state);
 }
 
 nmo_status_t nmo_asset_edit_bind_entity_mesh(
@@ -587,7 +587,7 @@ nmo_status_t nmo_asset_edit_bind_entity_mesh(
     nmo_object_id_t mesh_id)
 {
     nmo_3dentity_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_find_typed_state(
+    nmo_status_t status = document_edit_find_typed_state(
         edit,
         entity_id,
         NMO_CID_3DENTITY,
@@ -595,7 +595,7 @@ nmo_status_t nmo_asset_edit_bind_entity_mesh(
     if (status != NMO_OK) {
         return status;
     }
-    status = workspace_edit_require_object_class(edit, mesh_id, NMO_CID_MESH);
+    status = document_edit_require_object_class(edit, mesh_id, NMO_CID_MESH);
     if (status != NMO_OK) {
         return status;
     }
@@ -625,11 +625,11 @@ nmo_status_t nmo_asset_edit_bind_entity_mesh(
 
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
-static bool workspace_obj_mesh_checked_mul(
+static bool edit_obj_mesh_checked_mul(
     size_t count,
     size_t elem_size,
     size_t *out_size)
@@ -644,15 +644,15 @@ static bool workspace_obj_mesh_checked_mul(
     return true;
 }
 
-static uint32_t workspace_obj_mesh_rgb_to_argb(const float *rgb)
+static uint32_t edit_obj_mesh_rgb_to_argb(const float *rgb)
 {
-    uint32_t r = workspace_edit_float_color_channel(rgb[0]);
-    uint32_t g = workspace_edit_float_color_channel(rgb[1]);
-    uint32_t b = workspace_edit_float_color_channel(rgb[2]);
+    uint32_t r = document_edit_float_color_channel(rgb[0]);
+    uint32_t g = document_edit_float_color_channel(rgb[1]);
+    uint32_t b = document_edit_float_color_channel(rgb[2]);
     return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
-static size_t workspace_obj_mesh_tuple_hash(
+static size_t edit_obj_mesh_tuple_hash(
     int32_t pos_idx,
     int32_t uv_idx,
     int32_t normal_idx,
@@ -668,38 +668,38 @@ static size_t workspace_obj_mesh_tuple_hash(
     return (size_t)(h % capacity);
 }
 
-static nmo_status_t workspace_obj_mesh_validate_material_id(
+static nmo_status_t edit_obj_mesh_validate_material_id(
     nmo_document_edit_t *edit,
     nmo_object_id_t material_id)
 {
     if (material_id == 0 || material_id == NMO_OBJECT_ID_NONE) {
         return NMO_OK;
     }
-    return workspace_edit_require_object_class(edit, material_id, NMO_CID_MATERIAL);
+    return document_edit_require_object_class(edit, material_id, NMO_CID_MATERIAL);
 }
 
-static nmo_status_t workspace_obj_mesh_validate_materials(
+static nmo_status_t edit_obj_mesh_validate_materials(
     nmo_document_edit_t *edit,
     const nmo_asset_mesh_import_options_t *options)
 {
     if (options == NULL) {
         return NMO_OK;
     }
-    NMO_RETURN_IF_ERROR(workspace_obj_mesh_validate_material_id(
+    NMO_RETURN_IF_ERROR(edit_obj_mesh_validate_material_id(
         edit,
         options->default_material_id));
     if (options->material_count > 0 && options->materials == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     for (size_t i = 0; i < options->material_count; ++i) {
-        NMO_RETURN_IF_ERROR(workspace_obj_mesh_validate_material_id(
+        NMO_RETURN_IF_ERROR(edit_obj_mesh_validate_material_id(
             edit,
             options->materials[i].material_id));
     }
     return NMO_OK;
 }
 
-static nmo_object_id_t workspace_obj_mesh_material_for_name(
+static nmo_object_id_t edit_obj_mesh_material_for_name(
     const nmo_asset_mesh_import_options_t *options,
     const char *name)
 {
@@ -717,13 +717,13 @@ static nmo_object_id_t workspace_obj_mesh_material_for_name(
     return options->default_material_id;
 }
 
-static nmo_status_t workspace_obj_mesh_get_or_add_vertex(
+static nmo_status_t edit_obj_mesh_get_or_add_vertex(
     const nmo_obj_data_t *obj_data,
     const nmo_obj_face_vertex_t *fv,
     nmo_vertex_t *vertices,
     uint32_t *vertex_colors,
     uint32_t *vertex_specular,
-    workspace_obj_mesh_slot_t *dedup_table,
+    edit_obj_mesh_slot_t *dedup_table,
     size_t dedup_capacity,
     uint32_t *unique_count,
     uint16_t *out_index)
@@ -731,10 +731,10 @@ static nmo_status_t workspace_obj_mesh_get_or_add_vertex(
     int32_t pi = fv->pos_idx;
     int32_t ui = fv->uv_idx;
     int32_t ni = fv->normal_idx;
-    size_t slot = workspace_obj_mesh_tuple_hash(pi, ui, ni, dedup_capacity);
+    size_t slot = edit_obj_mesh_tuple_hash(pi, ui, ni, dedup_capacity);
 
     for (;;) {
-        workspace_obj_mesh_slot_t *entry = &dedup_table[slot];
+        edit_obj_mesh_slot_t *entry = &dedup_table[slot];
         if (entry->idx_plus1 == 0) {
             if (*unique_count >= 65535u) {
                 NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
@@ -765,7 +765,7 @@ static nmo_status_t workspace_obj_mesh_get_or_add_vertex(
                 obj_data->colors != NULL &&
                 (size_t)pi < obj_data->pos_count &&
                 obj_data->position_has_color[pi]) {
-                color = workspace_obj_mesh_rgb_to_argb(
+                color = edit_obj_mesh_rgb_to_argb(
                     &obj_data->colors[(size_t)pi * 3u]);
             }
             vertex_colors[*unique_count] = color;
@@ -791,7 +791,7 @@ static nmo_status_t workspace_obj_mesh_get_or_add_vertex(
     }
 }
 
-static uint32_t workspace_obj_mesh_material_group_count(
+static uint32_t edit_obj_mesh_material_group_count(
     const nmo_obj_data_t *obj_data,
     uint32_t *out_material_offset)
 {
@@ -812,9 +812,9 @@ static uint32_t workspace_obj_mesh_material_group_count(
     return count;
 }
 
-static nmo_status_t workspace_obj_mesh_compute_counts(
+static nmo_status_t edit_obj_mesh_compute_counts(
     const nmo_obj_data_t *obj_data,
-    workspace_obj_mesh_counts_t *out_counts)
+    edit_obj_mesh_counts_t *out_counts)
 {
     if (obj_data == NULL || out_counts == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -824,7 +824,7 @@ static nmo_status_t workspace_obj_mesh_compute_counts(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    workspace_obj_mesh_counts_t counts = {0};
+    edit_obj_mesh_counts_t counts = {0};
     counts.face_vertex_count = obj_data->face_count * 3u;
     counts.line_vertex_count = obj_data->line_count * 2u;
     if (counts.face_vertex_count > SIZE_MAX - counts.line_vertex_count) {
@@ -832,34 +832,34 @@ static nmo_status_t workspace_obj_mesh_compute_counts(
     }
     /* The corners bound the vertices; the mesh's own limit, 65535 vertices
        (16-bit face indices), applies to the distinct corners, counted as
-       they are added (workspace_obj_mesh_get_or_add_vertex). */
+       they are added (edit_obj_mesh_get_or_add_vertex). */
     counts.max_vertices = counts.face_vertex_count + counts.line_vertex_count;
     if (counts.max_vertices == 0) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "OBJ mesh has no faces or lines");
     }
 
-    if (!workspace_obj_mesh_checked_mul(
+    if (!edit_obj_mesh_checked_mul(
             counts.max_vertices,
             sizeof(nmo_vertex_t),
             &counts.vertex_bytes) ||
-        !workspace_obj_mesh_checked_mul(
+        !edit_obj_mesh_checked_mul(
             counts.max_vertices,
             sizeof(uint32_t),
             &counts.vertex_color_bytes) ||
-        !workspace_obj_mesh_checked_mul(
+        !edit_obj_mesh_checked_mul(
             counts.max_vertices,
             sizeof(uint32_t),
             &counts.vertex_specular_bytes) ||
-        !workspace_obj_mesh_checked_mul(
+        !edit_obj_mesh_checked_mul(
             obj_data->face_count,
             sizeof(nmo_face_t),
             &counts.face_bytes) ||
-        !workspace_obj_mesh_checked_mul(
+        !edit_obj_mesh_checked_mul(
             counts.face_vertex_count,
             sizeof(uint16_t),
             &counts.face_index_bytes) ||
-        !workspace_obj_mesh_checked_mul(
+        !edit_obj_mesh_checked_mul(
             counts.line_vertex_count,
             sizeof(uint16_t),
             &counts.line_index_bytes)) {
@@ -873,9 +873,9 @@ static nmo_status_t workspace_obj_mesh_compute_counts(
     if (counts.dedup_capacity < 64u) {
         counts.dedup_capacity = 64u;
     }
-    if (!workspace_obj_mesh_checked_mul(
+    if (!edit_obj_mesh_checked_mul(
             counts.dedup_capacity,
-            sizeof(workspace_obj_mesh_slot_t),
+            sizeof(edit_obj_mesh_slot_t),
             &counts.dedup_bytes)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
@@ -884,7 +884,7 @@ static nmo_status_t workspace_obj_mesh_compute_counts(
     return NMO_OK;
 }
 
-static nmo_status_t workspace_obj_mesh_build(
+static nmo_status_t edit_obj_mesh_build(
     nmo_arena_t *scratch,
     nmo_arena_t *document_arena,
     const nmo_obj_data_t *obj_data,
@@ -909,12 +909,12 @@ static nmo_status_t workspace_obj_mesh_build(
                          obj_data->material_name_count);
     }
 
-    workspace_obj_mesh_counts_t counts = {0};
-    NMO_RETURN_IF_ERROR(workspace_obj_mesh_compute_counts(obj_data, &counts));
+    edit_obj_mesh_counts_t counts = {0};
+    NMO_RETURN_IF_ERROR(edit_obj_mesh_compute_counts(obj_data, &counts));
 
     uint32_t material_offset = 0;
     uint32_t material_group_count =
-        workspace_obj_mesh_material_group_count(obj_data, &material_offset);
+        edit_obj_mesh_material_group_count(obj_data, &material_offset);
     if (material_group_count > UINT16_MAX) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "OBJ mesh has %u material groups; a CKMesh holds at most 65535",
@@ -983,7 +983,7 @@ static nmo_status_t workspace_obj_mesh_build(
             uint32_t group_index = (uint32_t)i + material_offset;
             if (group_index < material_group_count) {
                 material_groups[group_index].material = nmo_ref_from_id(
-                    workspace_obj_mesh_material_for_name(
+                    edit_obj_mesh_material_for_name(
                         options,
                         obj_data->material_names != NULL
                             ? obj_data->material_names[i]
@@ -992,11 +992,11 @@ static nmo_status_t workspace_obj_mesh_build(
         }
     }
 
-    workspace_obj_mesh_slot_t *dedup_table =
-        (workspace_obj_mesh_slot_t *)nmo_arena_alloc(
+    edit_obj_mesh_slot_t *dedup_table =
+        (edit_obj_mesh_slot_t *)nmo_arena_alloc(
             scratch,
             counts.dedup_bytes,
-            _Alignof(workspace_obj_mesh_slot_t));
+            _Alignof(edit_obj_mesh_slot_t));
     if (dedup_table == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -1007,7 +1007,7 @@ static nmo_status_t workspace_obj_mesh_build(
         const nmo_obj_face_t *obj_face = &obj_data->faces[face_index];
         for (size_t vertex_index = 0; vertex_index < 3u; ++vertex_index) {
             uint16_t out_index = 0;
-            NMO_RETURN_IF_ERROR(workspace_obj_mesh_get_or_add_vertex(
+            NMO_RETURN_IF_ERROR(edit_obj_mesh_get_or_add_vertex(
                 obj_data,
                 &obj_face->verts[vertex_index],
                 vertices,
@@ -1044,14 +1044,14 @@ static nmo_status_t workspace_obj_mesh_build(
             obj_face->material_group == NMO_OBJ_NO_MATERIAL
                 ? 0u
                 : (uint16_t)(obj_face->material_group + material_offset);
-        faces[face_index].channel_mask = WORKSPACE_NEW_FACE_CHANNEL_MASK;
+        faces[face_index].channel_mask = EDIT_NEW_FACE_CHANNEL_MASK;
     }
 
     for (size_t line_index = 0; line_index < obj_data->line_count; ++line_index) {
         const nmo_obj_line_t *obj_line = &obj_data->lines[line_index];
         for (size_t vertex_index = 0; vertex_index < 2u; ++vertex_index) {
             uint16_t out_index = 0;
-            NMO_RETURN_IF_ERROR(workspace_obj_mesh_get_or_add_vertex(
+            NMO_RETURN_IF_ERROR(edit_obj_mesh_get_or_add_vertex(
                 obj_data,
                 &obj_line->verts[vertex_index],
                 vertices,
@@ -1066,7 +1066,7 @@ static nmo_status_t workspace_obj_mesh_build(
     }
 
     memset(out_state, 0, sizeof(*out_state));
-    out_state->flags = WORKSPACE_NEW_MESH_FLAGS;
+    out_state->flags = EDIT_NEW_MESH_FLAGS;
     out_state->face_count = (uint32_t)obj_data->face_count;
     out_state->faces = faces;
     out_state->face_vertex_indices = face_indices;
@@ -1099,7 +1099,7 @@ nmo_status_t nmo_asset_edit_set_obj_mesh(
 
     nmo_object_t *mesh_object = NULL;
     nmo_mesh_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_find_typed_object(
+    nmo_status_t status = document_edit_find_typed_object(
         edit,
         mesh_id,
         NMO_CID_MESH,
@@ -1109,7 +1109,7 @@ nmo_status_t nmo_asset_edit_set_obj_mesh(
         return status;
     }
 
-    status = workspace_obj_mesh_validate_materials(edit, options);
+    status = edit_obj_mesh_validate_materials(edit, options);
     if (status != NMO_OK) {
         return status;
     }
@@ -1126,7 +1126,7 @@ nmo_status_t nmo_asset_edit_set_obj_mesh(
     }
 
     nmo_mesh_state_t next = {0};
-    status = workspace_obj_mesh_build(
+    status = edit_obj_mesh_build(
         scratch,
         document_arena,
         obj_data,
@@ -1174,14 +1174,14 @@ nmo_status_t nmo_asset_edit_set_obj_mesh(
     if (status == NMO_OK) {
         nmo_document_edit_mark(
             edit,
-            NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+            NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     }
 
     nmo_arena_destroy(scratch);
     return status;
 }
 
-static uint8_t *workspace_edit_read_file_to_heap(
+static uint8_t *document_edit_read_file_to_heap(
     const char *path,
     size_t *out_size)
 {
@@ -1234,7 +1234,7 @@ nmo_status_t nmo_asset_edit_set_texture_from_file(
     }
 
     size_t size = 0u;
-    uint8_t *bytes = workspace_edit_read_file_to_heap(path, &size);
+    uint8_t *bytes = document_edit_read_file_to_heap(path, &size);
     if (bytes == NULL) {
         return NMO_ERR_CANT_OPEN_FILE;
     }
@@ -1287,7 +1287,7 @@ nmo_status_t nmo_asset_edit_set_obj_mesh_from_file(
     }
 
     size_t size = 0;
-    uint8_t *bytes = workspace_edit_read_file_to_heap(path, &size);
+    uint8_t *bytes = document_edit_read_file_to_heap(path, &size);
     if (bytes == NULL) {
         return NMO_ERR_CANT_OPEN_FILE;
     }
@@ -1321,7 +1321,7 @@ nmo_status_t nmo_asset_edit_set_primitive_mesh(
 
     nmo_object_t *mesh_object = NULL;
     nmo_mesh_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_find_typed_object(
+    nmo_status_t status = document_edit_find_typed_object(
         edit,
         mesh_id,
         NMO_CID_MESH,
@@ -1331,7 +1331,7 @@ nmo_status_t nmo_asset_edit_set_primitive_mesh(
         return status;
     }
     if (material_id != 0) {
-        status = workspace_edit_require_object_class(edit, material_id, NMO_CID_MATERIAL);
+        status = document_edit_require_object_class(edit, material_id, NMO_CID_MATERIAL);
         if (status != NMO_OK) {
             return status;
         }
@@ -1348,7 +1348,7 @@ nmo_status_t nmo_asset_edit_set_primitive_mesh(
     uint32_t *vertex_colors = NULL;
     uint32_t *vertex_specular = NULL;
     nmo_material_group_t *groups = NULL;
-    status = workspace_edit_alloc_cube_mesh(
+    status = document_edit_alloc_cube_mesh(
         arena,
         &vertices,
         &faces,
@@ -1383,7 +1383,7 @@ nmo_status_t nmo_asset_edit_set_primitive_mesh(
     }
     nmo_chunk_set_data_version(chunk, 9u);
 
-    state->flags = WORKSPACE_NEW_MESH_FLAGS;
+    state->flags = EDIT_NEW_MESH_FLAGS;
     state->bary_center = (nmo_vector_t){0.0f, 0.0f, 0.0f};
     state->radius = 0.8660254f;
     state->local_box_min = (nmo_vector_t){-0.5f, -0.5f, -0.5f};
@@ -1393,7 +1393,7 @@ nmo_status_t nmo_asset_edit_set_primitive_mesh(
     state->face_vertex_indices = indices;
     state->line_count = 0u;
     state->line_indices = NULL;
-    state->vertex_count = WORKSPACE_CUBE_VERTEX_COUNT;
+    state->vertex_count = EDIT_CUBE_VERTEX_COUNT;
     state->vertices = vertices;
     state->vertex_colors = vertex_colors;
     state->vertex_specular = vertex_specular;
@@ -1407,6 +1407,6 @@ nmo_status_t nmo_asset_edit_set_primitive_mesh(
 
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }

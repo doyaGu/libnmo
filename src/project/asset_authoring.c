@@ -554,7 +554,7 @@ static nmo_status_t project_authoring_assets(
 {
     if (!edit || !plan || (object_count > 0u && !objects)) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "workspace edit, plan, and object map are required");
+                         "document edit, plan, and object map are required");
     }
 
     size_t asset_count = nmo_project_plan_asset_count(plan);

@@ -1,11 +1,11 @@
 /**
- * @file workspace_edit_param.c
+ * @file document_edit_param.c
  * @brief Parameter and data array edits.
  */
 
 #include "object/nmo_object_edit.h"
 #include "runtime_internal.h"
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
@@ -18,7 +18,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 
 typedef struct parameter_buffer_snapshot {
     nmo_parameter_state_t *state;
@@ -91,10 +91,10 @@ static bool session_is_parameter_reference_object(
     const nmo_type_registry_t *registry,
     const nmo_object_t *object)
 {
-    return workspace_edit_session_object_derives(registry, object, NMO_CID_PARAMETER);
+    return document_edit_session_object_derives(registry, object, NMO_CID_PARAMETER);
 }
 
-static nmo_parameter_state_t *workspace_edit_parameter_state(
+static nmo_parameter_state_t *document_edit_parameter_state(
     const nmo_type_registry_t *registry,
     nmo_object_t *object)
 {
@@ -305,13 +305,13 @@ static nmo_status_t parse_manager_parameter_text(
     return NMO_OK;
 }
 
-static bool workspace_edit_has_manager_value_separator(const char *value_str)
+static bool document_edit_has_manager_value_separator(const char *value_str)
 {
     return value_str != NULL &&
            (strchr(value_str, ':') != NULL || strchr(value_str, '=') != NULL);
 }
 
-static nmo_status_t workspace_edit_find_message_manager_entry(
+static nmo_status_t document_edit_find_message_manager_entry(
     nmo_session_t *session,
     const char *name_begin,
     size_t name_len,
@@ -336,7 +336,7 @@ static nmo_status_t workspace_edit_find_message_manager_entry(
 
         const char **names = NULL;
         uint32_t name_count = 0u;
-        if (workspace_edit_read_message_manager_names(
+        if (document_edit_read_message_manager_names(
                 session, manager, &names, &name_count) != NMO_OK) {
             continue;
         }
@@ -354,7 +354,7 @@ static nmo_status_t workspace_edit_find_message_manager_entry(
     return NMO_ERR_NOT_FOUND;
 }
 
-static nmo_status_t workspace_edit_prepare_manager_parameter_value(
+static nmo_status_t document_edit_prepare_manager_parameter_value(
     nmo_document_edit_t *edit,
     const nmo_parameter_state_t *state,
     const char *value_str,
@@ -376,7 +376,7 @@ static nmo_status_t workspace_edit_prepare_manager_parameter_value(
     }
     if (explicit_result == NMO_OK ||
         (entry_text == value_str &&
-         workspace_edit_has_manager_value_separator(value_str)) ||
+         document_edit_has_manager_value_separator(value_str)) ||
         edit == NULL ||
         state == NULL ||
         (!nmo_guid_equals(state->manager_guid, NMO_MANAGER_GUID_MESSAGE) &&
@@ -462,7 +462,7 @@ static nmo_status_t workspace_edit_prepare_manager_parameter_value(
         status = nmo_object_edit_ensure_message_manager_entry(
             edit, name_copy, out_value);
     } else {
-        status = workspace_edit_find_message_manager_entry(
+        status = document_edit_find_message_manager_entry(
             session, name_begin, (size_t)(name_end - name_begin), out_value);
     }
     if (status != NMO_OK) {
@@ -492,10 +492,10 @@ nmo_status_t nmo_object_edit_set_parameter_bytes(
         edit, parameter_id, bytes, byte_count, NULL);
 }
 
-static nmo_status_t workspace_edit_snapshot_parameter_buffer(
+static nmo_status_t document_edit_snapshot_parameter_buffer(
     nmo_document_edit_t *edit,
     nmo_parameter_state_t *state,
-    workspace_edit_checkpoint_t checkpoint)
+    document_edit_checkpoint_t checkpoint)
 {
     if (edit == NULL || state == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -516,7 +516,7 @@ static nmo_status_t workspace_edit_snapshot_parameter_buffer(
     }
 
     nmo_status_t push_result =
-        workspace_edit_push_rollback_or_abort(
+        document_edit_push_rollback_or_abort(
             edit, checkpoint, rollback_parameter_buffer, snapshot);
     if (push_result != NMO_OK) {
         return push_result;
@@ -524,15 +524,15 @@ static nmo_status_t workspace_edit_snapshot_parameter_buffer(
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_prepare_parameter_buffer_write(
+static nmo_status_t document_edit_prepare_parameter_buffer_write(
     nmo_document_edit_t *edit,
     nmo_parameter_state_t *state,
-    workspace_edit_checkpoint_t checkpoint,
+    document_edit_checkpoint_t checkpoint,
     size_t target_size,
     bool resize)
 {
     nmo_status_t snapshot_result =
-        workspace_edit_snapshot_parameter_buffer(edit, state, checkpoint);
+        document_edit_snapshot_parameter_buffer(edit, state, checkpoint);
     if (snapshot_result != NMO_OK) {
         return snapshot_result;
     }
@@ -544,7 +544,7 @@ static nmo_status_t workspace_edit_prepare_parameter_buffer_write(
                 ? nmo_array_alloc(&state->buffer_data, sizeof(uint8_t), target_size, NULL)
                 : nmo_array_resize(&state->buffer_data, target_size);
         if (resize_result != NMO_OK) {
-            return workspace_edit_abort_status(edit, checkpoint, resize_result);
+            return document_edit_abort_status(edit, checkpoint, resize_result);
         }
     }
     return NMO_OK;
@@ -560,9 +560,9 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
+    document_edit_checkpoint_t checkpoint = document_edit_checkpoint(edit);
     nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -571,13 +571,13 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
     if (object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    nmo_parameter_state_t *state = workspace_edit_parameter_state(
+    nmo_parameter_state_t *state = document_edit_parameter_state(
         registry, object);
     if (state == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
     nmo_status_t arena_mark_result =
-        workspace_edit_checkpoint_mark_arena(edit, &checkpoint);
+        document_edit_checkpoint_mark_arena(edit, &checkpoint);
     if (arena_mark_result != NMO_OK) {
         return arena_mark_result;
     }
@@ -589,14 +589,14 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
     uint32_t explicit_value = 0u;
     if (state->mode == CKPARAM_MODE_BUFFER &&
         parse_manager_parameter_text(value_str, &explicit_guid, &explicit_value) == NMO_OK) {
-        nmo_status_t snapshot_result = workspace_edit_push_bytes_snapshot_or_abort(
+        nmo_status_t snapshot_result = document_edit_push_bytes_snapshot_or_abort(
             edit, checkpoint, &state->mode, sizeof(state->mode));
         if (snapshot_result == NMO_OK) {
-            snapshot_result = workspace_edit_push_bytes_snapshot_or_abort(
+            snapshot_result = document_edit_push_bytes_snapshot_or_abort(
                 edit, checkpoint, &state->has_state, sizeof(state->has_state));
         }
         if (snapshot_result != NMO_OK) {
-            return workspace_edit_abort_arena_status(edit, checkpoint, snapshot_result);
+            return document_edit_abort_arena_status(edit, checkpoint, snapshot_result);
         }
         state->mode = CKPARAM_MODE_MANAGER;
         state->has_state = true;
@@ -604,33 +604,33 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
 
     if (state->mode == CKPARAM_MODE_OBJECT) {
         nmo_status_t snapshot_result =
-            workspace_edit_push_bytes_snapshot_or_abort(
+            document_edit_push_bytes_snapshot_or_abort(
                 edit, checkpoint, &state->object_ref, sizeof(state->object_ref));
         if (snapshot_result != NMO_OK) {
-            return workspace_edit_abort_arena_status(
+            return document_edit_abort_arena_status(
                 edit, checkpoint, snapshot_result);
         }
 
         nmo_object_id_t new_id = 0;
         nmo_status_t parse_result = parse_object_id_text(value_str, &new_id);
         if (parse_result != NMO_OK) {
-            return workspace_edit_abort_arena_status(
+            return document_edit_abort_arena_status(
                 edit, checkpoint, parse_result);
         }
         state->object_ref = nmo_ref_from_id(new_id);
         nmo_document_edit_mark(
-            edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
-        return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+            edit, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
+        return document_edit_checkpoint_release_arena(edit, &checkpoint);
     }
 
     if (state->mode == CKPARAM_MODE_MANAGER) {
         nmo_guid_t new_guid = NMO_GUID_NULL;
         uint32_t new_value = 0u;
         nmo_status_t parse_result =
-            workspace_edit_prepare_manager_parameter_value(
+            document_edit_prepare_manager_parameter_value(
                 edit, state, value_str, options, &new_guid, &new_value);
         if (parse_result != NMO_OK) {
-            return workspace_edit_abort_arena_status(
+            return document_edit_abort_arena_status(
                 edit, checkpoint, parse_result);
         }
 
@@ -638,37 +638,37 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
             (parameter_manager_snapshot_t *)nmo_document_edit_alloc(
                 edit, sizeof(*snapshot), _Alignof(parameter_manager_snapshot_t));
         if (snapshot == NULL) {
-            return workspace_edit_abort_arena_status(
+            return document_edit_abort_arena_status(
                 edit, checkpoint, NMO_ERR_NOMEM);
         }
         snapshot->state = state;
         snapshot->manager_guid = state->manager_guid;
         snapshot->manager_value = state->manager_value;
         nmo_status_t push_result =
-            workspace_edit_push_rollback_or_abort(
+            document_edit_push_rollback_or_abort(
                 edit, checkpoint, rollback_parameter_manager, snapshot);
         if (push_result != NMO_OK) {
-            return workspace_edit_abort_arena_status(
+            return document_edit_abort_arena_status(
                 edit, checkpoint, push_result);
         }
 
         state->manager_guid = new_guid;
         state->manager_value = new_value;
         nmo_document_edit_mark(
-            edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                  NMO_WORKSPACE_EDIT_REFERENCES);
-        return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+            edit, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                  NMO_DOCUMENT_EDIT_REFERENCES);
+        return document_edit_checkpoint_release_arena(edit, &checkpoint);
     }
 
     if (state->buffer_data.data == NULL || state->buffer_data.count == 0) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, NMO_ERR_INVALID_STATE);
     }
 
     const nmo_type_descriptor_t *type =
         nmo_type_registry_find_by_guid(registry, state->type_guid);
     if (type == NULL) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, NMO_ERR_NOT_FOUND);
     }
 
@@ -676,40 +676,40 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
         size_t required_size = strlen(value_str) + 1u;
         bool allow_resize = (options == NULL) ? true : options->resize;
         if (required_size > state->buffer_data.count && !allow_resize) {
-            return workspace_edit_abort_arena_status(
+            return document_edit_abort_arena_status(
                 edit, checkpoint, NMO_ERR_OUT_OF_BOUNDS);
         }
 
         nmo_status_t prepare_result =
-            workspace_edit_prepare_parameter_buffer_write(
+            document_edit_prepare_parameter_buffer_write(
                 edit, state, checkpoint, required_size, true);
         if (prepare_result != NMO_OK) {
-            return workspace_edit_abort_arena_status(
+            return document_edit_abort_arena_status(
                 edit, checkpoint, prepare_result);
         }
         memcpy(state->buffer_data.data, value_str, required_size);
-        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
-        return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+        nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
+        return document_edit_checkpoint_release_arena(edit, &checkpoint);
     }
 
     size_t buffer_size = type->size > 0 ? type->size : state->buffer_data.count;
     bool allow_resize = options != NULL && options->resize;
     if (buffer_size > state->buffer_data.count && !allow_resize) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, NMO_ERR_OUT_OF_BOUNDS);
     }
 
     nmo_status_t prepare_result =
-        workspace_edit_prepare_parameter_buffer_write(
+        document_edit_prepare_parameter_buffer_write(
             edit, state, checkpoint, buffer_size, allow_resize);
     if (prepare_result != NMO_OK) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, prepare_result);
     }
 
     uint8_t *tmp = (uint8_t *)calloc(1, buffer_size);
     if (tmp == NULL) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, NMO_ERR_NOMEM);
     }
 
@@ -719,19 +719,19 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
         size_t copy_len =
             buffer_size < state->buffer_data.count ? buffer_size : state->buffer_data.count;
         memcpy(state->buffer_data.data, tmp, copy_len);
-        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+        nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
         if (nmo_guid_equals(state->type_guid, CKPGUID_ID) ||
             nmo_guid_equals(state->type_guid, CKPGUID_OBJECT)) {
-            nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_REFERENCES);
+            nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_REFERENCES);
         }
     }
     free(tmp);
 
     if (parse_result != NMO_OK) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, parse_result);
     }
-    return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+    return document_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
@@ -745,9 +745,9 @@ nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
+    document_edit_checkpoint_t checkpoint = document_edit_checkpoint(edit);
     nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -756,7 +756,7 @@ nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
     if (object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    nmo_parameter_state_t *state = workspace_edit_parameter_state(
+    nmo_parameter_state_t *state = document_edit_parameter_state(
         registry, object);
     if (state == NULL || state->mode != CKPARAM_MODE_BUFFER) {
         return NMO_ERR_INVALID_STATE;
@@ -769,16 +769,16 @@ nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
         return NMO_ERR_OUT_OF_BOUNDS;
     }
     nmo_status_t arena_mark_result =
-        workspace_edit_checkpoint_mark_arena(edit, &checkpoint);
+        document_edit_checkpoint_mark_arena(edit, &checkpoint);
     if (arena_mark_result != NMO_OK) {
         return arena_mark_result;
     }
 
     nmo_status_t prepare_result =
-        workspace_edit_prepare_parameter_buffer_write(
+        document_edit_prepare_parameter_buffer_write(
             edit, state, checkpoint, byte_count, allow_resize);
     if (prepare_result != NMO_OK) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, prepare_result);
     }
 
@@ -790,8 +790,8 @@ nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
                state->buffer_data.count - byte_count);
     }
 
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
-    return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
+    return document_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_object_edit_set_dataarray_cell(
@@ -805,7 +805,7 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
+    document_edit_checkpoint_t checkpoint = document_edit_checkpoint(edit);
     nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -815,8 +815,8 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
     if (object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
-    if (!workspace_edit_session_object_derives(registry, object, NMO_CID_DATAARRAY)) {
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (!document_edit_session_object_derives(registry, object, NMO_CID_DATAARRAY)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_dataarray_state_t *state = (nmo_dataarray_state_t *)
@@ -851,7 +851,7 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
                     return NMO_ERR_INVALID_ARGUMENT;
                 }
                 nmo_parameter_state_t *parameter_state =
-                    workspace_edit_parameter_state(registry, ref);
+                    document_edit_parameter_state(registry, ref);
                 if (parameter_state == NULL ||
                     (!nmo_guid_is_null(state->column_formats[col].parameter_type_guid) &&
                      !nmo_guid_equals(parameter_state->type_guid,
@@ -862,7 +862,7 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
         }
     }
     nmo_status_t arena_mark_result =
-        workspace_edit_checkpoint_mark_arena(edit, &checkpoint);
+        document_edit_checkpoint_mark_arena(edit, &checkpoint);
     if (arena_mark_result != NMO_OK) {
         return arena_mark_result;
     }
@@ -872,26 +872,26 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
         (dataarray_cell_snapshot_t *)nmo_document_edit_alloc(
             edit, sizeof(*snapshot), _Alignof(dataarray_cell_snapshot_t));
     if (snapshot == NULL) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, NMO_ERR_NOMEM);
     }
     snapshot->cell = target_cell;
     snapshot->old_cell = *target_cell;
 
     nmo_status_t push_result =
-        workspace_edit_push_rollback_or_abort(
+        document_edit_push_rollback_or_abort(
             edit, checkpoint, rollback_dataarray_cell, snapshot);
     if (push_result != NMO_OK) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, push_result);
     }
 
     *target_cell = new_cell;
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     if (is_ref) {
-        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_REFERENCES);
+        nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_REFERENCES);
     }
-    return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+    return document_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 typedef struct dataarray_layout_snapshot {
@@ -916,7 +916,7 @@ static nmo_status_t rollback_dataarray_layout(nmo_document_edit_t *edit, void *p
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_dataarray_state(
+static nmo_status_t document_edit_dataarray_state(
     nmo_document_edit_t *edit,
     nmo_object_id_t dataarray_id,
     nmo_dataarray_state_t **out_state)
@@ -929,8 +929,8 @@ static nmo_status_t workspace_edit_dataarray_state(
     if (object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
-    if (!workspace_edit_session_object_derives(registry, object, NMO_CID_DATAARRAY)) {
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
+    if (!document_edit_session_object_derives(registry, object, NMO_CID_DATAARRAY)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_state = (nmo_dataarray_state_t *)
@@ -940,9 +940,9 @@ static nmo_status_t workspace_edit_dataarray_state(
 }
 
 /* Remembers the state's layout, to put back if the edit rolls back. */
-static nmo_status_t workspace_edit_snapshot_dataarray_layout(
+static nmo_status_t document_edit_snapshot_dataarray_layout(
     nmo_document_edit_t *edit,
-    workspace_edit_checkpoint_t checkpoint,
+    document_edit_checkpoint_t checkpoint,
     nmo_dataarray_state_t *state)
 {
     dataarray_layout_snapshot_t *snapshot =
@@ -958,7 +958,7 @@ static nmo_status_t workspace_edit_snapshot_dataarray_layout(
         .row_count = state->row_count,
         .rows = state->rows,
     };
-    return workspace_edit_push_rollback_or_abort(
+    return document_edit_push_rollback_or_abort(
         edit, checkpoint, rollback_dataarray_layout, snapshot);
 }
 
@@ -976,12 +976,12 @@ nmo_status_t nmo_object_edit_add_dataarray_column(
     }
 
     nmo_dataarray_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_dataarray_state(edit, dataarray_id, &state);
+    nmo_status_t status = document_edit_dataarray_state(edit, dataarray_id, &state);
     if (status != NMO_OK) {
         return status;
     }
-    workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    status = workspace_edit_checkpoint_mark_arena(edit, &checkpoint);
+    document_edit_checkpoint_t checkpoint = document_edit_checkpoint(edit);
+    status = document_edit_checkpoint_mark_arena(edit, &checkpoint);
     if (status != NMO_OK) {
         return status;
     }
@@ -998,7 +998,7 @@ nmo_status_t nmo_object_edit_add_dataarray_column(
               arena, sizeof(*rows) * state->row_count, _Alignof(nmo_dataarray_row_t))
         : NULL;
     if (formats == NULL || name_copy == NULL || (state->row_count > 0u && rows == NULL)) {
-        return workspace_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
+        return document_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
     }
     if (count > 0u) {
         memcpy(formats, state->column_formats, sizeof(*formats) * count);
@@ -1015,7 +1015,7 @@ nmo_status_t nmo_object_edit_add_dataarray_column(
         nmo_dataarray_cell_t *cells = (nmo_dataarray_cell_t *)nmo_arena_alloc(
             arena, sizeof(*cells) * (count + 1u), _Alignof(nmo_dataarray_cell_t));
         if (cells == NULL) {
-            return workspace_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
+            return document_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
         }
         if (count > 0u) {
             memcpy(cells, state->rows[r].cells, sizeof(*cells) * count);
@@ -1024,17 +1024,17 @@ nmo_status_t nmo_object_edit_add_dataarray_column(
         rows[r] = (nmo_dataarray_row_t){.column_count = count + 1u, .cells = cells};
     }
 
-    status = workspace_edit_snapshot_dataarray_layout(edit, checkpoint, state);
+    status = document_edit_snapshot_dataarray_layout(edit, checkpoint, state);
     if (status != NMO_OK) {
-        return workspace_edit_abort_arena_status(edit, checkpoint, status);
+        return document_edit_abort_arena_status(edit, checkpoint, status);
     }
     state->column_formats = formats;
     state->column_count = count + 1u;
     if (state->row_count > 0u) {
         state->rows = rows;
     }
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
-    return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
+    return document_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_object_edit_add_dataarray_row(
@@ -1047,12 +1047,12 @@ nmo_status_t nmo_object_edit_add_dataarray_row(
     }
 
     nmo_dataarray_state_t *state = NULL;
-    nmo_status_t status = workspace_edit_dataarray_state(edit, dataarray_id, &state);
+    nmo_status_t status = document_edit_dataarray_state(edit, dataarray_id, &state);
     if (status != NMO_OK) {
         return status;
     }
-    workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
-    status = workspace_edit_checkpoint_mark_arena(edit, &checkpoint);
+    document_edit_checkpoint_t checkpoint = document_edit_checkpoint(edit);
+    status = document_edit_checkpoint_mark_arena(edit, &checkpoint);
     if (status != NMO_OK) {
         return status;
     }
@@ -1066,7 +1066,7 @@ nmo_status_t nmo_object_edit_add_dataarray_row(
               arena, sizeof(*cells) * state->column_count, _Alignof(nmo_dataarray_cell_t))
         : NULL;
     if (rows == NULL || (state->column_count > 0u && cells == NULL)) {
-        return workspace_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
+        return document_edit_abort_arena_status(edit, checkpoint, NMO_ERR_NOMEM);
     }
     if (count > 0u) {
         memcpy(rows, state->rows, sizeof(*rows) * count);
@@ -1076,17 +1076,17 @@ nmo_status_t nmo_object_edit_add_dataarray_row(
     }
     rows[count] = (nmo_dataarray_row_t){.column_count = state->column_count, .cells = cells};
 
-    status = workspace_edit_snapshot_dataarray_layout(edit, checkpoint, state);
+    status = document_edit_snapshot_dataarray_layout(edit, checkpoint, state);
     if (status != NMO_OK) {
-        return workspace_edit_abort_arena_status(edit, checkpoint, status);
+        return document_edit_abort_arena_status(edit, checkpoint, status);
     }
     state->rows = rows;
     state->row_count = count + 1u;
     if (out_row != NULL) {
         *out_row = count;
     }
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
-    return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
+    return document_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_object_edit_create_parameter(
@@ -1102,7 +1102,7 @@ nmo_status_t nmo_object_edit_create_parameter(
         nmo_guid_is_null(type_guid)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     const nmo_type_descriptor_t *type = registry != NULL
         ? nmo_type_registry_find_by_guid(registry, type_guid)
         : NULL;
@@ -1133,7 +1133,7 @@ nmo_status_t nmo_object_edit_create_parameter(
     nmo_object_t *object = nmo_object_repository_find_by_id(
         nmo_document_internal_repository(edit->document), parameter_id);
     nmo_parameter_state_t *state = object != NULL
-        ? workspace_edit_parameter_state(registry, object)
+        ? document_edit_parameter_state(registry, object)
         : NULL;
     if (state == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -1156,7 +1156,7 @@ nmo_status_t nmo_object_edit_create_parameter(
         }
         memset(state->buffer_data.data, 0, size);
     }
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     *out_parameter_id = parameter_id;
     return NMO_OK;
 }

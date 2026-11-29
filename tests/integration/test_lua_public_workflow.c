@@ -17,7 +17,7 @@ static void assert_lua_ok(nmo_lua_runtime_t *runtime, const char *script)
     ASSERT_EQ(NMO_OK, status);
 }
 
-TEST(lua_public_workflow, canonical_lua_workflow_uses_context_document_workspace)
+TEST(lua_public_workflow, canonical_lua_workflow_uses_context_and_document)
 {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
@@ -28,14 +28,13 @@ TEST(lua_public_workflow, canonical_lua_workflow_uses_context_document_workspace
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local object = require('nmo.object')\n"
         "local behavior = require('nmo.behavior')\n"
         "local format = require('nmo.format')\n"
         "local session = require('nmo.session')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local script = behavior.script_at(doc, 1)\n"
         "assert(script ~= nil)\n"
         "assert(object.count(doc) > 0)\n"
@@ -51,5 +50,5 @@ TEST(lua_public_workflow, canonical_lua_workflow_uses_context_document_workspace
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_public_workflow,
-                  canonical_lua_workflow_uses_context_document_workspace);
+                  canonical_lua_workflow_uses_context_and_document);
 TEST_MAIN_END()

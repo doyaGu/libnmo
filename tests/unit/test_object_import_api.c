@@ -10,7 +10,7 @@
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_sound_schemas.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_session.h"
 #include "session/nmo_session_pipeline.h"
 #include "../../src/runtime/runtime_internal.h"
@@ -46,7 +46,6 @@ typedef struct import_counted_array_state {
 typedef struct import_api_fixture {
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     nmo_session_t *session;
     nmo_type_registry_t *registry;
 } import_api_fixture_t;
@@ -85,17 +84,9 @@ static bool import_api_fixture_init(import_api_fixture_t *fixture)
         memset(fixture, 0, sizeof(*fixture));
         return false;
     }
-    if (nmo_workspace_create(fixture->ctx, fixture->document, &fixture->workspace) != NMO_OK ||
-        fixture->workspace == NULL) {
-        nmo_document_release(fixture->document);
-        nmo_context_release(fixture->ctx);
-        memset(fixture, 0, sizeof(*fixture));
-        return false;
-    }
-    fixture->session = nmo_document_internal_session(nmo_workspace_get_document(fixture->workspace));
+    fixture->session = nmo_document_internal_session(fixture->document);
     fixture->registry = nmo_context_get_type_registry(fixture->ctx);
     if (fixture->session == NULL || fixture->registry == NULL) {
-        nmo_workspace_destroy(fixture->workspace);
         nmo_document_release(fixture->document);
         nmo_context_release(fixture->ctx);
         memset(fixture, 0, sizeof(*fixture));
@@ -108,9 +99,6 @@ static void import_api_fixture_destroy(import_api_fixture_t *fixture)
 {
     if (fixture == NULL) {
         return;
-    }
-    if (fixture->workspace != NULL) {
-        nmo_workspace_destroy(fixture->workspace);
     }
     if (fixture->document != NULL) {
         nmo_document_release(fixture->document);
@@ -359,7 +347,7 @@ TEST(object_import_api, raw_pointer_array_missing_count_metadata_does_not_mutate
         "{\"name\":\"items\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
         "\"count\":2,\"value\":[1,2],\"items\":[1,2]}]}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_OK, status);
     ASSERT_EQ(1u, result.objects_updated);
@@ -385,7 +373,7 @@ TEST(object_import_api, old_flat_map_schema_is_rejected) {
     const char json[] =
         "{\"objects\":[{\"id\":9001,\"fields\":{\"items\":[1,2]}}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_ERR_INVALID_FORMAT, status);
 
@@ -407,7 +395,7 @@ TEST(object_import_api, old_value_str_bridge_schema_is_rejected) {
         "{\"objects\":[{\"id\":9001,\"fields\":{\"fields\":["
         "{\"name\":\"item_count\",\"value_str\":\"2\"}]}}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_ERR_INVALID_FORMAT, status);
 
@@ -434,7 +422,7 @@ TEST(object_import_api, snapshot_raw_pointer_array_imports_all_items) {
         "{\"name\":\"items\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
         "\"count\":3,\"value\":[11,22,33],\"items\":[11,22,33]}]}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_OK, status);
     ASSERT_EQ(1u, result.objects_updated);
@@ -471,7 +459,7 @@ TEST(object_import_api, counted_raw_pointer_array_imports_items_over_raw_hex) {
         "\"count\":6,\"value\":null,\"items\":[1,2,3,4,5,6],"
         "\"raw_hex\":\"090009000900090009000900\"}]}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_OK, status);
     ASSERT_EQ(1u, result.objects_updated);
@@ -511,7 +499,7 @@ TEST(object_import_api, raw_pointer_array_parse_failure_does_not_mutate) {
         "{\"name\":\"items\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
         "\"count\":2,\"value\":[1,\"bad\"],\"items\":[1,\"bad\"]}]}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_ERR_INVALID_FORMAT, status);
     ASSERT_EQ(0u, result.objects_updated);
@@ -547,7 +535,7 @@ TEST(object_import_api, inline_array_parse_failure_does_not_mutate) {
         "{\"name\":\"values\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
         "\"count\":2,\"value\":[1,\"bad\"],\"items\":[1,\"bad\"]}]}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_ERR_INVALID_FORMAT, status);
     ASSERT_EQ(0u, result.objects_updated);
@@ -586,7 +574,7 @@ TEST(object_import_api, failure_after_replacing_array_restores_it) {
         "{\"name\":\"values\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
         "\"count\":2,\"value\":[1,\"bad\"],\"items\":[1,\"bad\"]}]}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_ERR_INVALID_FORMAT, status);
     ASSERT_EQ(0u, result.objects_updated);
@@ -619,7 +607,7 @@ TEST(object_import_api, snapshot_inline_array_imports_all_items) {
         "{\"name\":\"values\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
         "\"count\":3,\"value\":[3,4,5],\"items\":[3,4,5]}]}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_OK, status);
     ASSERT_EQ(1u, result.objects_updated);
@@ -664,7 +652,7 @@ TEST(object_import_api, existing_object_import_uses_explicit_type) {
         "\"count\":2,\"value\":[41,42],\"items\":[41,42]}]}]}";
     nmo_import_result_t result = {0};
     ASSERT_EQ(NMO_OK, nmo_object_edit_import_json(
-        nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result));
+        fixture.document, json, 0, 0, &result));
     ASSERT_EQ(1u, result.objects_updated);
     ASSERT_EQ(1u, result.fields_written);
     ASSERT_EQ(0u, result.errors);
@@ -701,7 +689,7 @@ TEST(object_import_api, packed_color_array_import_uses_storage_element_size) {
         "\"items\":[\"(1, 0, 0, 1)\",\"(0, 1, 0, 1)\"]}]}]}";
     nmo_import_result_t result;
     status = nmo_object_edit_import_json(
-        nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+        fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_OK, status);
     ASSERT_EQ(1u, result.objects_updated);
@@ -736,7 +724,7 @@ TEST(object_import_api, counted_array_rejects_partial_group_without_mutation) {
         "\"items\":[1,2,3,4]}]}]}";
     nmo_import_result_t result;
     status = nmo_object_edit_import_json(
-        nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+        fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_ERR_INVALID_FORMAT, status);
     ASSERT_EQ(0u, state->face_count);
@@ -779,7 +767,7 @@ TEST(object_import_api, snapshot_disambiguates_inherited_fields) {
 
     nmo_import_result_t result;
     nmo_status_t status = nmo_object_edit_import_json(
-        nmo_workspace_get_document(fixture.workspace), json, (size_t)written, 0, &result);
+        fixture.document, json, (size_t)written, 0, &result);
 
     ASSERT_EQ(NMO_OK, status);
     ASSERT_EQ(1u, result.objects_updated);
@@ -811,7 +799,7 @@ TEST(object_import_api, object_owner_import_wrapper_imports_snapshot) {
         "{\"name\":\"values\",\"kind\":\"array\",\"type_guid\":\"{4E4D4F03-00200000}\","
         "\"count\":2,\"value\":[8,9],\"items\":[8,9]}]}]}";
     nmo_import_result_t result;
-    status = nmo_object_edit_import_json(nmo_workspace_get_document(fixture.workspace), json, 0, 0, &result);
+    status = nmo_object_edit_import_json(fixture.document, json, 0, 0, &result);
 
     ASSERT_EQ(NMO_OK, status);
     ASSERT_EQ(1u, result.objects_updated);
@@ -846,7 +834,7 @@ TEST(object_import_api, dry_run_create_missing_does_not_create_object_or_use_ses
         "\"count\":3,\"value\":[1,2,3],\"items\":[1,2,3]}]}]}";
     nmo_import_result_t result;
     status = nmo_object_edit_import_json(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         json,
         0,
         NMO_IMPORT_CREATE_MISSING | NMO_IMPORT_DRY_RUN,
@@ -884,7 +872,7 @@ TEST(object_import_api, create_missing_commits_through_object_edit) {
         "\"count\":3,\"value\":[11,22,33],\"items\":[11,22,33]}]}]}";
     nmo_import_result_t result = {0};
     ASSERT_EQ(NMO_OK, nmo_object_edit_import_json(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         json,
         0,
         NMO_IMPORT_CREATE_MISSING,
@@ -932,7 +920,7 @@ TEST(object_import_api, failed_create_missing_import_does_not_leave_object_or_us
         "\"count\":2,\"value\":[1,\"bad\"],\"items\":[1,\"bad\"]}]}]}";
     nmo_import_result_t result;
     status = nmo_object_edit_import_json(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         json,
         0,
         NMO_IMPORT_CREATE_MISSING,
@@ -974,7 +962,7 @@ TEST(object_import_api, dry_run_existing_pointer_array_does_not_use_session_aren
         "\"count\":3,\"value\":[11,22,33],\"items\":[11,22,33]}]}]}";
     nmo_import_result_t result;
     status = nmo_object_edit_import_json(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         json,
         0,
         NMO_IMPORT_DRY_RUN,

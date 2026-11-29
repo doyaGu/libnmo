@@ -9,31 +9,21 @@
 #include "object/nmo_object_query.h"
 #include "object/nmo_sound_edit.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "type/nmo_type_query.h"
 
-static void create_workspace(
-    nmo_context_t **out_ctx,
-    nmo_document_t **out_doc,
-    nmo_workspace_t **out_workspace)
+static void create_document(nmo_context_t **out_ctx, nmo_document_t **out_doc)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(doc);
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, doc, &workspace));
     *out_ctx = ctx;
     *out_doc = doc;
-    *out_workspace = workspace;
 }
 
-static void destroy_workspace(
-    nmo_context_t *ctx,
-    nmo_document_t *doc,
-    nmo_workspace_t *workspace)
+static void destroy_document(nmo_context_t *ctx, nmo_document_t *doc)
 {
-    nmo_workspace_destroy(workspace);
     nmo_document_release(doc);
     nmo_context_release(ctx);
 }
@@ -55,11 +45,10 @@ TEST(sound_edit, sets_sound_file)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "sound", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "sound", &edit));
     nmo_object_id_t sound_id = 0;
     nmo_object_id_t material_id = 0;
     ASSERT_EQ(NMO_OK,
@@ -105,18 +94,17 @@ TEST(sound_edit, sets_sound_file)
     ASSERT_EQ(CKSOUND_INCLUDEORIGINALFILE, sound->save_options);
     ASSERT_STR_EQ("assets/tone.wav", sound->file_name);
 
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(sound_edit, sets_wavesound_authoring)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "wavesound", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "wavesound", &edit));
     nmo_object_id_t sound_id = 0;
     nmo_object_id_t anchor_id = 0;
     nmo_object_id_t material_id = 0;
@@ -201,18 +189,17 @@ TEST(sound_edit, sets_wavesound_authoring)
     ASSERT_FLOAT_EQ(0.0f, sound->direction.y, 0.0001f);
     ASSERT_FLOAT_EQ(-1.0f, sound->direction.z, 0.0001f);
 
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(sound_edit, edits_explicit_sound_types)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "typed sound", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "typed sound", &edit));
     nmo_object_id_t sound_id = 0u;
     nmo_object_id_t wave_id = 0u;
     nmo_object_id_t anchor_id = 0u;
@@ -288,7 +275,7 @@ TEST(sound_edit, edits_explicit_sound_types)
     ASSERT_FLOAT_EQ(0.5f, wave->gain, 0.0001f);
     ASSERT_EQ(anchor_id, nmo_ref_runtime_id(&wave->attached_object));
 
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST_MAIN_BEGIN()

@@ -1,17 +1,17 @@
 /**
- * @file workspace_edit_manager.c
+ * @file document_edit_manager.c
  * @brief Message and attribute manager entry edits.
  */
 
 #include "object/nmo_object_edit.h"
 #include "runtime_internal.h"
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_manager_guids.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
 
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 
 typedef struct manager_data_snapshot {
     nmo_session_t *session;
@@ -33,7 +33,7 @@ static nmo_status_t rollback_manager_data(nmo_document_edit_t *edit, void *paylo
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_replace_manager_data(
+static nmo_status_t document_edit_replace_manager_data(
     nmo_document_edit_t *edit,
     nmo_session_t *session,
     nmo_manager_data_t *old_manager_data,
@@ -54,15 +54,15 @@ static nmo_status_t workspace_edit_replace_manager_data(
     snapshot->session = session;
     snapshot->manager_data = old_manager_data;
     snapshot->manager_data_count = old_manager_count;
-    NMO_RETURN_IF_ERROR(workspace_edit_push_rollback(
+    NMO_RETURN_IF_ERROR(document_edit_push_rollback(
         edit, rollback_manager_data, snapshot));
 
     nmo_session_set_manager_data(session, new_manager_data, new_manager_count);
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_RESOURCES);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_RESOURCES);
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_build_manager_data_update(
+static nmo_status_t document_edit_build_manager_data_update(
     nmo_arena_t *arena,
     const nmo_file_state_t *file_state,
     uint32_t *manager_index,
@@ -109,7 +109,7 @@ static nmo_status_t workspace_edit_build_manager_data_update(
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_seek_attribute_manager_identifier(
+static nmo_status_t document_edit_seek_attribute_manager_identifier(
     nmo_chunk_t *chunk,
     size_t *out_section_end)
 {
@@ -124,7 +124,7 @@ static nmo_status_t workspace_edit_seek_attribute_manager_identifier(
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_write_message_manager_chunk(
+static nmo_status_t document_edit_write_message_manager_chunk(
     nmo_session_t *session,
     const char *const *names,
     uint32_t count,
@@ -150,7 +150,7 @@ static nmo_status_t workspace_edit_write_message_manager_chunk(
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_read_attribute_manager_state(
+static nmo_status_t document_edit_read_attribute_manager_state(
     nmo_arena_t *arena,
     const nmo_manager_data_t *manager,
     nmo_attributemanager_state_t *out_state)
@@ -169,7 +169,7 @@ static nmo_status_t workspace_edit_read_attribute_manager_state(
     }
     size_t section_end = 0u;
     const nmo_status_t seek_status =
-        workspace_edit_seek_attribute_manager_identifier(chunk, &section_end);
+        document_edit_seek_attribute_manager_identifier(chunk, &section_end);
     if (seek_status == NMO_ERR_NOT_FOUND) {
         return NMO_OK;
     }
@@ -278,7 +278,7 @@ static nmo_status_t workspace_edit_read_attribute_manager_state(
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_write_attribute_manager_chunk(
+static nmo_status_t document_edit_write_attribute_manager_chunk(
     nmo_session_t *session,
     const nmo_attributemanager_state_t *state,
     nmo_chunk_t **out_chunk)
@@ -353,7 +353,7 @@ nmo_status_t nmo_object_edit_ensure_message_manager_entry(
             continue;
         }
         manager_index = i;
-        NMO_RETURN_IF_ERROR(workspace_edit_read_message_manager_names(
+        NMO_RETURN_IF_ERROR(document_edit_read_message_manager_names(
             session, manager, &names, &name_count));
         for (uint32_t j = 0; j < name_count; ++j) {
             if (names[j] != NULL && strcmp(names[j], name) == 0) {
@@ -381,14 +381,14 @@ nmo_status_t nmo_object_edit_ensure_message_manager_entry(
     }
 
     nmo_chunk_t *new_chunk = NULL;
-    NMO_RETURN_IF_ERROR(workspace_edit_write_message_manager_chunk(
+    NMO_RETURN_IF_ERROR(document_edit_write_message_manager_chunk(
         session, new_names, new_name_count, &new_chunk));
 
     uint32_t old_manager_count = file_state->manager_data_count;
     nmo_manager_data_t *old_manager_data = file_state->manager_data;
     uint32_t new_manager_count = 0u;
     nmo_manager_data_t *new_manager_data = NULL;
-    NMO_RETURN_IF_ERROR(workspace_edit_build_manager_data_update(
+    NMO_RETURN_IF_ERROR(document_edit_build_manager_data_update(
         arena,
         file_state,
         &manager_index,
@@ -397,7 +397,7 @@ nmo_status_t nmo_object_edit_ensure_message_manager_entry(
         &new_manager_data,
         &new_manager_count));
 
-    NMO_RETURN_IF_ERROR(workspace_edit_replace_manager_data(
+    NMO_RETURN_IF_ERROR(document_edit_replace_manager_data(
         edit,
         session,
         old_manager_data,
@@ -423,7 +423,7 @@ nmo_status_t nmo_document_attribute_types(
     for (uint32_t i = 0; file_state != NULL && i < file_state->manager_data_count; ++i) {
         const nmo_manager_data_t *manager = &file_state->manager_data[i];
         if (nmo_guid_equals(manager->guid, NMO_MANAGER_GUID_ATTRIBUTE)) {
-            return workspace_edit_read_attribute_manager_state(arena, manager, out_state);
+            return document_edit_read_attribute_manager_state(arena, manager, out_state);
         }
     }
     return NMO_OK;
@@ -455,7 +455,7 @@ nmo_status_t nmo_object_edit_ensure_attribute_manager_entry(
             continue;
         }
         manager_index = i;
-        NMO_RETURN_IF_ERROR(workspace_edit_read_attribute_manager_state(
+        NMO_RETURN_IF_ERROR(document_edit_read_attribute_manager_state(
             nmo_session_get_arena(session), manager, &state));
         break;
     }
@@ -549,14 +549,14 @@ nmo_status_t nmo_object_edit_ensure_attribute_manager_entry(
         .attributes = attributes,
     };
     nmo_chunk_t *new_chunk = NULL;
-    NMO_RETURN_IF_ERROR(workspace_edit_write_attribute_manager_chunk(
+    NMO_RETURN_IF_ERROR(document_edit_write_attribute_manager_chunk(
         session, &new_state, &new_chunk));
 
     uint32_t old_manager_count = file_state->manager_data_count;
     nmo_manager_data_t *old_manager_data = file_state->manager_data;
     uint32_t new_manager_count = 0u;
     nmo_manager_data_t *new_manager_data = NULL;
-    NMO_RETURN_IF_ERROR(workspace_edit_build_manager_data_update(
+    NMO_RETURN_IF_ERROR(document_edit_build_manager_data_update(
         arena,
         file_state,
         &manager_index,
@@ -565,7 +565,7 @@ nmo_status_t nmo_object_edit_ensure_attribute_manager_entry(
         &new_manager_data,
         &new_manager_count));
 
-    NMO_RETURN_IF_ERROR(workspace_edit_replace_manager_data(
+    NMO_RETURN_IF_ERROR(document_edit_replace_manager_data(
         edit,
         session,
         old_manager_data,

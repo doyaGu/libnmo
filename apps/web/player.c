@@ -106,7 +106,6 @@ typedef struct player {
     char **argv;
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     nmo_engine_t *engine;
 #ifdef NMO_HAS_PHYSICS_IVP
     nmo_physics_ivp_t *physics;
@@ -302,11 +301,8 @@ static nmo_status_t player_open(player_t *player)
                 message != NULL && message[0] != '\0' ? message : nmo_error_string(status));
         return status;
     }
-    status = nmo_workspace_create(player->ctx, player->document, &player->workspace);
     nmo_engine_options_t options = nmo_engine_options_default();
-    if (status == NMO_OK) {
-        status = nmo_engine_create(nmo_workspace_get_document(player->workspace), &options, &player->engine);
-    }
+    status = nmo_engine_create(player->document, &options, &player->engine);
     /* The block packs, as a player loads the building block DLLs */
     if (status == NMO_OK) {
         status = nmo_bb_virtools_register(player->engine);
@@ -407,10 +403,6 @@ static void player_close(player_t *player)
     }
     free(player->keys);
     player->keys = NULL;
-    if (player->workspace != NULL) {
-        nmo_workspace_destroy(player->workspace);
-        player->workspace = NULL;
-    }
     if (player->document != NULL) {
         nmo_document_release(player->document);
         player->document = NULL;

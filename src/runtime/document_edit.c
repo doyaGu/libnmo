@@ -1,16 +1,16 @@
 /**
- * @file workspace_edit.c
- * @brief Workspace edit transactions: begin, snapshots, journal actions.
+ * @file document_edit.c
+ * @brief Document edit transactions: begin, snapshots, journal actions.
  */
 
 #include "runtime_internal.h"
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "format/nmo_interface_chunk.h"
 
 #include <stdlib.h>
 
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 
 typedef struct destroy_objects_action {
     nmo_object_id_t *ids;
@@ -29,7 +29,7 @@ typedef struct behavior_state_snapshot {
     bool owns_state;
 } behavior_state_snapshot_t;
 
-static void workspace_edit_free(nmo_document_edit_t *edit)
+static void document_edit_free(nmo_document_edit_t *edit)
 {
     if (edit == NULL) {
         return;
@@ -43,40 +43,40 @@ static void workspace_edit_free(nmo_document_edit_t *edit)
     free(edit);
 }
 
-static void workspace_edit_finish(nmo_document_edit_t *edit)
+static void document_edit_finish(nmo_document_edit_t *edit)
 {
     if (edit == NULL) {
         return;
     }
     edit->finished = true;
     nmo_document_edit_journal_cleanup_all(&edit->journal, edit);
-    workspace_edit_free(edit);
+    document_edit_free(edit);
 }
 
-static nmo_status_t workspace_edit_finish_status(
+static nmo_status_t document_edit_finish_status(
     nmo_document_edit_t *edit,
     nmo_status_t status)
 {
-    workspace_edit_finish(edit);
+    document_edit_finish(edit);
     return status;
 }
 
-static nmo_status_t workspace_edit_finish_rollback_status(
+static nmo_status_t document_edit_finish_rollback_status(
     nmo_document_edit_t *edit,
     nmo_status_t status)
 {
     nmo_document_edit_journal_rollback_all(&edit->journal, edit);
-    return workspace_edit_finish_status(edit, status);
+    return document_edit_finish_status(edit, status);
 }
 
-static nmo_status_t workspace_edit_run_commit_actions(nmo_document_edit_t *edit)
+static nmo_status_t document_edit_run_commit_actions(nmo_document_edit_t *edit)
 {
     return edit != NULL
         ? nmo_document_edit_journal_run_commit(&edit->journal, edit)
         : NMO_ERR_INVALID_ARGUMENT;
 }
 
-static void workspace_edit_zero_behavior_arrays(nmo_behavior_state_t *state)
+static void document_edit_zero_behavior_arrays(nmo_behavior_state_t *state)
 {
     if (state == NULL) {
         return;
@@ -91,7 +91,7 @@ static void workspace_edit_zero_behavior_arrays(nmo_behavior_state_t *state)
     memset(&state->outputs, 0, sizeof(state->outputs));
 }
 
-static void workspace_edit_dispose_behavior_arrays(nmo_behavior_state_t *state)
+static void document_edit_dispose_behavior_arrays(nmo_behavior_state_t *state)
 {
     if (state == NULL) {
         return;
@@ -106,7 +106,7 @@ static void workspace_edit_dispose_behavior_arrays(nmo_behavior_state_t *state)
     nmo_array_dispose(&state->outputs);
 }
 
-static nmo_status_t workspace_edit_clone_behavior_ref_array(
+static nmo_status_t document_edit_clone_behavior_ref_array(
     nmo_document_edit_t *edit,
     const nmo_array_t *source,
     nmo_array_t *destination)
@@ -158,7 +158,7 @@ static nmo_status_t workspace_edit_clone_behavior_ref_array(
     return NMO_OK;
 }
 
-static nmo_status_t workspace_edit_clone_behavior_state(
+static nmo_status_t document_edit_clone_behavior_state(
     nmo_document_edit_t *edit,
     const nmo_behavior_state_t *source,
     nmo_behavior_state_t *destination)
@@ -168,7 +168,7 @@ static nmo_status_t workspace_edit_clone_behavior_state(
     }
 
     *destination = *source;
-    workspace_edit_zero_behavior_arrays(destination);
+    document_edit_zero_behavior_arrays(destination);
 
     const nmo_array_t *source_arrays[] = {
         &source->sub_behaviors,
@@ -194,10 +194,10 @@ static nmo_status_t workspace_edit_clone_behavior_state(
     for (size_t i = 0u;
          i < sizeof(source_arrays) / sizeof(source_arrays[0]);
          ++i) {
-        nmo_status_t status = workspace_edit_clone_behavior_ref_array(
+        nmo_status_t status = document_edit_clone_behavior_ref_array(
             edit, source_arrays[i], destination_arrays[i]);
         if (status != NMO_OK) {
-            workspace_edit_dispose_behavior_arrays(destination);
+            document_edit_dispose_behavior_arrays(destination);
             return status;
         }
     }
@@ -211,7 +211,7 @@ static nmo_status_t workspace_edit_clone_behavior_state(
         nmo_status_t status = nmo_interface_data_copy(
             edit->journal.arena, &destination->interface_data, source->interface_data);
         if (status != NMO_OK) {
-            workspace_edit_dispose_behavior_arrays(destination);
+            document_edit_dispose_behavior_arrays(destination);
             return status;
         }
     }
@@ -245,7 +245,7 @@ static nmo_status_t rollback_behavior_state(
         }
     }
 
-    workspace_edit_dispose_behavior_arrays(snapshot->target);
+    document_edit_dispose_behavior_arrays(snapshot->target);
     *snapshot->target = snapshot->state;
     snapshot->target->interface_data = snapshot->state.interface_data != NULL
         ? restored_interface : NULL;
@@ -265,7 +265,7 @@ static nmo_status_t cleanup_behavior_state_snapshot(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (snapshot->owns_state) {
-        workspace_edit_dispose_behavior_arrays(&snapshot->state);
+        document_edit_dispose_behavior_arrays(&snapshot->state);
         snapshot->owns_state = false;
     }
     return NMO_OK;
@@ -330,7 +330,7 @@ nmo_status_t nmo_document_edit_begin(
         size_t len = strlen(label);
         edit->label = (char *)malloc(len + 1u);
         if (edit->label == NULL) {
-            workspace_edit_free(edit);
+            document_edit_free(edit);
             return NMO_ERR_NOMEM;
         }
         memcpy(edit->label, label, len + 1u);
@@ -339,7 +339,7 @@ nmo_status_t nmo_document_edit_begin(
     nmo_status_t acquire_result =
         nmo_document_internal_acquire_edit(document);
     if (acquire_result != NMO_OK) {
-        workspace_edit_free(edit);
+        document_edit_free(edit);
         return acquire_result;
     }
     edit->owns_active_edit = true;
@@ -354,19 +354,19 @@ nmo_status_t nmo_document_edit_commit(nmo_document_edit_t *edit)
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if ((edit->flags & ~NMO_WORKSPACE_EDIT_KNOWN_FLAGS) != 0u) {
-        return workspace_edit_finish_rollback_status(
+    if ((edit->flags & ~NMO_DOCUMENT_EDIT_KNOWN_FLAGS) != 0u) {
+        return document_edit_finish_rollback_status(
             edit, NMO_ERR_INVALID_ARGUMENT);
     }
 
-    nmo_status_t action_result = workspace_edit_run_commit_actions(edit);
+    nmo_status_t action_result = document_edit_run_commit_actions(edit);
     if (action_result != NMO_OK) {
-        return workspace_edit_finish_rollback_status(edit, action_result);
+        return document_edit_finish_rollback_status(edit, action_result);
     }
 
     nmo_status_t apply_result =
         nmo_document_apply_edit_flags(edit->document, edit->flags);
-    return workspace_edit_finish_status(edit, apply_result);
+    return document_edit_finish_status(edit, apply_result);
 }
 
 void nmo_document_edit_rollback(nmo_document_edit_t *edit)
@@ -376,7 +376,7 @@ void nmo_document_edit_rollback(nmo_document_edit_t *edit)
     }
     /* A rollback is cleanup after a failure: it keeps that failure's error. */
     nmo_last_error_saved_t *error = nmo_last_error_save();
-    (void)workspace_edit_finish_rollback_status(edit, NMO_OK);
+    (void)document_edit_finish_rollback_status(edit, NMO_OK);
     nmo_last_error_restore(error);
 }
 
@@ -400,7 +400,7 @@ nmo_status_t nmo_document_edit_snapshot_bytes(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    return workspace_edit_push_bytes_snapshot(edit, target, size);
+    return document_edit_push_bytes_snapshot(edit, target, size);
 }
 
 nmo_status_t nmo_document_edit_snapshot_behavior_state(
@@ -422,7 +422,7 @@ nmo_status_t nmo_document_edit_snapshot_behavior_state(
     memset(snapshot, 0, sizeof(*snapshot));
     snapshot->target = state;
 
-    nmo_status_t status = workspace_edit_clone_behavior_state(
+    nmo_status_t status = document_edit_clone_behavior_state(
         edit, state, &snapshot->state);
     if (status != NMO_OK) {
         return status;
@@ -455,21 +455,21 @@ nmo_status_t nmo_document_edit_track_created_object(
 
     object_id_action_t *rollback = NULL;
     nmo_status_t action_result =
-        workspace_edit_make_object_id_action(edit, object_id, &rollback);
+        document_edit_make_object_id_action(edit, object_id, &rollback);
     if (action_result != NMO_OK) {
         return action_result;
     }
 
     nmo_status_t push_result =
-        workspace_edit_push_rollback(edit, workspace_edit_action_remove_object, rollback);
+        document_edit_push_rollback(edit, document_edit_action_remove_object, rollback);
     if (push_result != NMO_OK) {
         return push_result;
     }
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-        NMO_WORKSPACE_EDIT_REFERENCES |
-        NMO_WORKSPACE_EDIT_NAMES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+        NMO_DOCUMENT_EDIT_REFERENCES |
+        NMO_DOCUMENT_EDIT_NAMES);
     return NMO_OK;
 }
 
@@ -500,7 +500,7 @@ nmo_status_t nmo_document_edit_defer_destroy_objects(
     memcpy(action->ids, object_ids, object_count * sizeof(*action->ids));
     action->count = object_count;
     action->flags = flags;
-    return workspace_edit_push_commit(edit, commit_destroy_objects, action);
+    return document_edit_push_commit(edit, commit_destroy_objects, action);
 }
 
 nmo_status_t nmo_document_edit_snapshot_object_chunk(
@@ -540,15 +540,15 @@ nmo_status_t nmo_document_edit_snapshot_object_chunk(
     snapshot->chunk = snapshot_chunk;
 
     nmo_status_t push_result =
-        workspace_edit_push_rollback(edit, rollback_object_chunk, snapshot);
+        document_edit_push_rollback(edit, rollback_object_chunk, snapshot);
     if (push_result != NMO_OK) {
         return push_result;
     }
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-        NMO_WORKSPACE_EDIT_REFERENCES |
-        NMO_WORKSPACE_EDIT_RESOURCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+        NMO_DOCUMENT_EDIT_REFERENCES |
+        NMO_DOCUMENT_EDIT_RESOURCES);
     return NMO_OK;
 }
 

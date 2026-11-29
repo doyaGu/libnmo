@@ -11,22 +11,18 @@
 #include "object/nmo_object_query.h"
 #include "object/nmo_scene_edit.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "type/nmo_type_query.h"
 
 typedef struct scene_edit_fixture {
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
 } scene_edit_fixture_t;
 
 static void scene_edit_fixture_destroy(scene_edit_fixture_t *fixture)
 {
     if (fixture == NULL) {
         return;
-    }
-    if (fixture->workspace != NULL) {
-        nmo_workspace_destroy(fixture->workspace);
     }
     if (fixture->document != NULL) {
         nmo_document_release(fixture->document);
@@ -42,8 +38,7 @@ static void scene_edit_fixture_create(scene_edit_fixture_t *fixture)
     ASSERT_NOT_NULL(fixture->ctx);
     fixture->document = nmo_document_create(fixture->ctx, NULL);
     ASSERT_NOT_NULL(fixture->document);
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document, &fixture->workspace));
-    ASSERT_NOT_NULL(fixture->workspace);
+    ASSERT_NOT_NULL(fixture->document);
 }
 
 static nmo_object_t *find_one_or_null(nmo_document_t *document, nmo_object_id_t object_id)
@@ -65,7 +60,7 @@ static void create_committed_scene_and_object(
     nmo_object_id_t *out_object_id)
 {
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture->workspace), "create scene objects", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture->document, "create scene objects", &edit));
 
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -97,7 +92,7 @@ static void create_committed_scene_camera_and_object(
     nmo_object_id_t *out_object_id)
 {
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture->workspace), "create scene camera", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture->document, "create scene camera", &edit));
 
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -141,7 +136,7 @@ TEST(scene_edit, adds_object_to_scene_membership) {
     create_committed_scene_and_object(&fixture, &scene_id, &object_id);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "add scene object", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "add scene object", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_scene_edit_add_object(
                   edit,
@@ -175,7 +170,7 @@ TEST(scene_edit, rollback_removes_scene_membership) {
     create_committed_scene_and_object(&fixture, &scene_id, &object_id);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "rollback scene object", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "rollback scene object", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_scene_edit_add_object(
                   edit,
@@ -204,7 +199,7 @@ TEST(scene_edit, rejects_invalid_membership) {
     create_committed_scene_and_object(&fixture, &scene_id, &object_id);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "invalid scene object", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "invalid scene object", &edit));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               nmo_scene_edit_add_object(NULL, scene_id, object_id, NMO_SCENE_MEMBERSHIP_ACTIVE));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
@@ -227,7 +222,7 @@ TEST(scene_edit, sets_environment_preserving_unset_fields) {
     create_committed_scene_and_object(&fixture, &scene_id, &object_id);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "scene environment", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "scene environment", &edit));
     nmo_session_field_edit_result_t field_result = {0};
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_fields(
@@ -297,7 +292,7 @@ TEST(scene_edit, sets_active_camera)
         &object_id);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "active camera", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "active camera", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_scene_edit_set_active_camera(edit, scene_id, camera_id));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
@@ -337,12 +332,12 @@ TEST(scene_edit, rollback_after_settings_and_members_keeps_scene_intact)
 
     /* a member already: the list has storage an add can move */
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "first member", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "first member", &edit));
     ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(edit, scene_id, object_id,
                                                 NMO_SCENE_MEMBERSHIP_ACTIVE));
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "settings then members", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "settings then members", &edit));
     ASSERT_EQ(NMO_OK, nmo_scene_edit_set_environment(
                           edit, scene_id,
                           &(nmo_scene_environment_settings_t){
@@ -376,7 +371,7 @@ TEST(scene_edit, rollback_after_settings_and_members_keeps_scene_intact)
 
     /* the list is whole: an edit after it adds to it */
     nmo_object_id_t later_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "add after rollback", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "add after rollback", &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(
                           edit,
                           &(nmo_object_create_desc_t){
@@ -405,7 +400,7 @@ TEST(scene_edit, copies_scene_membership)
     create_committed_scene_and_object(&fixture, &scene_id, &original_id);
     nmo_object_id_t copy_id = 0;
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "original in scene", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "original in scene", &edit));
     ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(
                           edit, scene_id, original_id,
                           NMO_SCENE_MEMBERSHIP_ACTIVE | NMO_SCENE_MEMBERSHIP_START_ACTIVE));
@@ -424,13 +419,13 @@ TEST(scene_edit, copies_scene_membership)
     ASSERT_EQ(1u, nmo_array_size(&scene_state->object_descs));
 
     /* rolled back: no trace */
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "copy rolled back", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "copy rolled back", &edit));
     ASSERT_EQ(NMO_OK, nmo_scene_edit_copy_membership(edit, copy_id, original_id));
     ASSERT_EQ(2u, nmo_array_size(&scene_state->object_descs));
     nmo_document_edit_rollback(edit);
     ASSERT_EQ(1u, nmo_array_size(&scene_state->object_descs));
 
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "copy membership", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "copy membership", &edit));
     ASSERT_EQ(NMO_OK, nmo_scene_edit_copy_membership(edit, copy_id, original_id));
     /* twice changes nothing */
     ASSERT_EQ(NMO_OK, nmo_scene_edit_copy_membership(edit, copy_id, original_id));
@@ -457,7 +452,7 @@ TEST(scene_edit, edits_explicit_scene_types)
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK,
               nmo_document_edit_begin(
-                  nmo_workspace_get_document(fixture.workspace), "create typed scene", &edit));
+                  fixture.document, "create typed scene", &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(
         edit,
         &(nmo_object_create_desc_t){
@@ -493,7 +488,7 @@ TEST(scene_edit, edits_explicit_scene_types)
 
     ASSERT_EQ(NMO_OK,
               nmo_document_edit_begin(
-                  nmo_workspace_get_document(fixture.workspace), "edit typed scene", &edit));
+                  fixture.document, "edit typed scene", &edit));
     ASSERT_EQ(NMO_OK, nmo_scene_edit_add_object(
         edit, scene_id, object_id, NMO_SCENE_MEMBERSHIP_ACTIVE));
     ASSERT_EQ(NMO_OK, nmo_scene_edit_set_environment(

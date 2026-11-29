@@ -996,7 +996,7 @@ nmo_status_t nmo_runtime_kernel_execute(
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
                 (void)nmo_runtime_apply_edit_flags(
                     session,
-                    NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
+                    NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }
             break;
         case NMO_RUNTIME_OP_COPY:
@@ -1008,7 +1008,7 @@ nmo_status_t nmo_runtime_kernel_execute(
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
                 (void)nmo_runtime_apply_edit_flags(
                     session,
-                    NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
+                    NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }
             (void)runtime_dispatch_manager_event(
                 session, NMO_RUNTIME_EVENT_POST_COPY, NULL,
@@ -1023,7 +1023,7 @@ nmo_status_t nmo_runtime_kernel_execute(
                 (request->flags & NMO_RUNTIME_REQUEST_DEFER_CACHE_INVALIDATION) == 0u) {
                 (void)nmo_runtime_apply_edit_flags(
                     session,
-                    NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
+                    NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
             }
             (void)runtime_dispatch_manager_event(
                 session, NMO_RUNTIME_EVENT_POST_DELETE, NULL,

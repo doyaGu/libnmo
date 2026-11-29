@@ -254,11 +254,9 @@ TEST(engine_scaleaxis, saved_playback_supports_controller_and_legacy_axis_layout
         if (status != NMO_OK) fprintf(stderr, "Scale-axis format %zu save: %s\n", c, nmo_last_error_message());
         ASSERT_EQ(NMO_OK, status);
         nmo_document_t *document = NULL;
-        nmo_workspace_t *workspace = NULL;
         nmo_engine_t *engine = NULL;
         ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));
-        ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, document, &workspace));
-        ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create(document, NULL, &engine));
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
         ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(engine, 4));
@@ -286,7 +284,6 @@ TEST(engine_scaleaxis, saved_playback_supports_controller_and_legacy_axis_layout
         }
         ASSERT_TRUE(found);
         nmo_engine_destroy(engine);
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         fixture_end(&f);
         remove(path);

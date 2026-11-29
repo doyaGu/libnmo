@@ -260,7 +260,7 @@ NMO_API nmo_status_t nmo_script_edit_copy_interface_ex(
         NMO_RETURN_IF_ERROR(nmo_id_remap_add(authored, object->file_id, runtime_id));
     }
     NMO_RETURN_IF_ERROR(script_edit_copy_layouts(tx, source_id, target_id, authored, pairs));
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return script_edit_note_changed_id(tx, target_id);
 }
 
@@ -682,6 +682,6 @@ NMO_API nmo_status_t nmo_script_edit_set_interface(
                          "#%u has fewer behaviors than the original its layouts are of",
                          target_id);
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return script_edit_note_changed_id(tx, target_id);
 }

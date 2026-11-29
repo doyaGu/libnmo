@@ -108,7 +108,7 @@ NMO_API nmo_status_t nmo_script_edit_defer_destroy_objects(
     size_t object_count);
 
 NMO_API void nmo_script_edit_mark(nmo_script_edit_tx_t *tx,
-                                  uint32_t workspace_edit_flags);
+                                  uint32_t document_edit_flags);
 
 NMO_API const nmo_script_edit_report_t *nmo_script_edit_report(
     const nmo_script_edit_tx_t *tx);

@@ -35,7 +35,7 @@ int main(int argc, char *argv[]) {
 
     // Step 2: Create an empty document
     printf("Creating document...\n");
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     if (document == NULL) {
         fprintf(stderr, "Error: Failed to create document\n");
         nmo_context_release(ctx);
@@ -43,16 +43,12 @@ int main(int argc, char *argv[]) {
     }
     printf("Document created successfully\n\n");
 
-    // Step 3: Add an object through a workspace edit (an empty document
+    // Step 3: Add an object through a document edit (an empty document
     // cannot be saved)
     printf("Setting up objects...\n");
-    nmo_workspace_t *workspace = NULL;
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     nmo_object_id_t camera_id = 0;
-    nmo_status_t result = nmo_workspace_create(ctx, document, &workspace);
-    if (result == NMO_OK) {
-        result = nmo_workspace_edit_begin(workspace, "create camera", &edit);
-    }
+    nmo_status_t result = nmo_document_edit_begin(document, "create camera", &edit);
     if (result == NMO_OK) {
         nmo_object_create_desc_t desc = {
             .class_id = NMO_CID_CAMERA,
@@ -61,16 +57,15 @@ int main(int argc, char *argv[]) {
         };
         result = nmo_object_edit_create(edit, &desc, &camera_id);
         if (result == NMO_OK) {
-            result = nmo_workspace_edit_commit(edit);
+            result = nmo_document_edit_commit(edit);
         } else {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
         }
     }
     if (result != NMO_OK) {
         fprintf(stderr, "Error: Failed to create an object (%s)\n",
                 nmo_error_string(result));
-        nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return 1;
     }
@@ -83,8 +78,7 @@ int main(int argc, char *argv[]) {
     if (result != NMO_OK) {
         fprintf(stderr, "Error: Failed to save file (%s)\n",
                 nmo_error_string(result));
-        nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return 1;
     }
@@ -92,8 +86,7 @@ int main(int argc, char *argv[]) {
 
     // Step 5: Clean up
     printf("Cleaning up...\n");
-    nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     printf("Done.\n");
 

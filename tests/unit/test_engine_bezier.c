@@ -209,11 +209,9 @@ TEST(engine_bezier, saved_global_animation_plays_variable_size_keys_without_chan
     const char *path = NMO_TEST_SCRATCH_FILE("engine_animation_bezier.cmo");
     ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_engine_t *engine = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, document, &workspace));
-    ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(document, NULL, &engine));
     ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
     nmo_object_id_t owner = nmo_engine_object_named(engine, "Owner", NMO_CID_3DENTITY);
     nmo_object_id_t loaded_part = nmo_engine_object_named(engine, "Part", NMO_CID_OBJECTANIMATION);
@@ -249,7 +247,6 @@ TEST(engine_bezier, saved_global_animation_plays_variable_size_keys_without_chan
     ASSERT_NOT_NULL(saved_entity);
     ASSERT_FLOAT_EQ(0, saved_entity->world_matrix[12], 0.0001f);
     nmo_engine_destroy(engine);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     fixture_end(&f);
     remove(path);

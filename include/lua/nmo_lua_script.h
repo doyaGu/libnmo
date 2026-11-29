@@ -34,7 +34,7 @@ typedef struct nmo_lua_handle_scope nmo_lua_handle_scope_t;
 
 /**
  * @brief As nmo_lua_push_script_model(), the model also holding `m.file`, a
- * workspace handle on the document valid while `scope` is: what nmo.script's
+ * document handle on the document valid while `scope` is: what nmo.script's
  * readers (stored(), layouts(), paths(), ...) and e:copy() from another file
  * read. The caller keeps the document alive until it invalidates `scope`.
  */

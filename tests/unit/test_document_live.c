@@ -12,7 +12,7 @@
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_document_live.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_runtime_kernel.h"
 #include "../../src/behavior/behavior_internal.h"
 #include "../../src/runtime/runtime_internal.h"
@@ -40,8 +40,6 @@ TEST(document_live, excludes_edits_and_a_second_holder)
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_document_live_t *live = NULL, *second = (nmo_document_live_t *)document;
     ASSERT_EQ(NMO_OK, nmo_document_live_begin(document, &live));
@@ -49,10 +47,10 @@ TEST(document_live, excludes_edits_and_a_second_holder)
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_live_begin(document, &second));
     ASSERT_NULL(second);
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "while live", &edit));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_edit_begin(document, "while live", &edit));
     nmo_document_live_end(live);
 
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "after live", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "after live", &edit));
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_live_begin(document, &live));
     nmo_document_edit_rollback(edit);
     ASSERT_EQ(NMO_OK, nmo_document_live_begin(document, &live));
@@ -61,7 +59,6 @@ TEST(document_live, excludes_edits_and_a_second_holder)
 
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_live_begin(NULL, &live));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_live_begin(document, NULL));
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_context_release(ctx);
 }

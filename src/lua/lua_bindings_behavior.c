@@ -29,10 +29,9 @@ typedef struct nmo_lua_behavior_execute_action {
     uint32_t validation_flags;
 } nmo_lua_behavior_execute_action_t;
 
-typedef struct nmo_lua_behavior_workspace_scope {
+typedef struct nmo_lua_behavior_document_scope {
     nmo_document_t *document;
-    nmo_document_t *workspace;
-} nmo_lua_behavior_workspace_scope_t;
+} nmo_lua_behavior_document_scope_t;
 
 static nmo_status_t nmo_lua_behavior_query_count_scripts(
     nmo_document_t *document,
@@ -66,9 +65,9 @@ static nmo_status_t nmo_lua_behavior_query_script_from_id(
 static nmo_session_t *nmo_lua_behavior_execution_session(
     nmo_behavior_execution_t *execution)
 {
-    nmo_document_t *workspace =
+    nmo_document_t *document =
         nmo_behavior_execution_document(execution);
-    return workspace != NULL ? nmo_document_internal_session(workspace) : NULL;
+    return document != NULL ? nmo_document_internal_session(document) : NULL;
 }
 
 static void nmo_lua_behavior_push_guid_string(lua_State *state, nmo_guid_t guid)
@@ -223,16 +222,16 @@ static void nmo_lua_behavior_push_ref_edge_array(lua_State *state,
 
 static nmo_status_t nmo_lua_behavior_build_graph_from_args(
     lua_State *state,
-    int workspace_index,
+    int document_index,
     int root_index,
     int depth_index,
     nmo_script_edit_graph_t **out_graph)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_id_t root_behavior_id = 0u;
     uint32_t max_depth = UINT32_MAX;
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, workspace_index, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, document_index, &document, NULL);
     if (status != NMO_OK) {
         return status;
     }
@@ -245,7 +244,7 @@ static nmo_status_t nmo_lua_behavior_build_graph_from_args(
         max_depth = (uint32_t)luaL_checkinteger(state, depth_index);
     }
 
-    return nmo_script_edit_graph_build(workspace,
+    return nmo_script_edit_graph_build(document,
                                        root_behavior_id,
                                        max_depth,
                                        out_graph);
@@ -423,7 +422,7 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
     nmo_context_t *context = NULL;
     nmo_session_t *session = NULL;
     nmo_lua_runtime_t *runtime = NULL;
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_lua_handle_scope_t *context_scope = NULL;
     nmo_lua_handle_scope_t *session_scope = NULL;
@@ -447,10 +446,10 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
     context = nmo_behavior_execution_context(executor);
     session = nmo_lua_behavior_execution_session(executor);
     runtime = nmo_behavior_execution_lua_runtime(executor);
-    workspace = nmo_behavior_execution_document(executor);
+    document = nmo_behavior_execution_document(executor);
     tx = nmo_behavior_execution_transaction(executor);
     if (context == NULL || session == NULL || runtime == NULL ||
-        workspace == NULL || tx == NULL) {
+        document == NULL || tx == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                          "Script executor callback is missing active state");
     }
@@ -513,7 +512,7 @@ static nmo_status_t nmo_lua_behavior_execute_lua_callback(
         goto cleanup;
     }
     tx_data.tx = tx;
-    tx_data.workspace = workspace;
+    tx_data.document = document;
     tx_data.plan = callback_plan;
     tx_data.finished = false;
     tx_data.dry_run_report = action->dry_run;
@@ -1052,16 +1051,16 @@ static int nmo_lua_behavior_script_from_id(lua_State *state)
 
 static int nmo_lua_behavior_view(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
     nmo_object_id_t behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
     nmo_behavior_view_t view = {0};
-    status = nmo_behavior_view_from_behavior(workspace, behavior_id, &view);
+    status = nmo_behavior_view_from_behavior(document, behavior_id, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1076,7 +1075,7 @@ static int nmo_lua_behavior_view(lua_State *state)
 
 static int nmo_lua_behavior_inspect(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_id_t behavior_id = 0u;
     uint32_t boundary_depth = UINT32_MAX;
     uint32_t tree_depth = UINT32_MAX;
@@ -1084,9 +1083,9 @@ static int nmo_lua_behavior_inspect(lua_State *state)
     nmo_behavior_boundary_view_t boundary_view = {0};
     nmo_behavior_tree_view_t tree_view = {0};
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
     behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
@@ -1097,7 +1096,7 @@ static int nmo_lua_behavior_inspect(lua_State *state)
         tree_depth = (uint32_t)luaL_checkinteger(state, 4);
     }
 
-    status = nmo_behavior_view_from_behavior(workspace, behavior_id, &behavior_view);
+    status = nmo_behavior_view_from_behavior(document, behavior_id, &behavior_view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1106,7 +1105,7 @@ static int nmo_lua_behavior_inspect(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to inspect behavior");
     }
 
-    status = nmo_behavior_view_describe_boundary(workspace,
+    status = nmo_behavior_view_describe_boundary(document,
                                                  behavior_id,
                                                  boundary_depth,
                                                  &boundary_view);
@@ -1116,7 +1115,7 @@ static int nmo_lua_behavior_inspect(lua_State *state)
 
     memset(&tree_view, 0, sizeof(tree_view));
     status = nmo_behavior_trace_script_tree(
-        workspace, behavior_id, tree_depth, &tree_view);
+        document, behavior_id, tree_depth, &tree_view);
     if (status != NMO_OK) {
         nmo_behavior_tree_view_destroy(&tree_view);
         return nmo_lua_raise_last_error(state, status, "Failed to inspect script tree");
@@ -1908,11 +1907,11 @@ static int nmo_lua_behavior_execute(lua_State *state)
 
 static int nmo_lua_behavior_describe_boundary(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
     nmo_object_id_t behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
@@ -1922,7 +1921,7 @@ static int nmo_lua_behavior_describe_boundary(lua_State *state)
     }
 
     nmo_behavior_boundary_view_t view = {0};
-    status = nmo_behavior_view_describe_boundary(workspace, behavior_id, max_depth, &view);
+    status = nmo_behavior_view_describe_boundary(document, behavior_id, max_depth, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1937,14 +1936,14 @@ static int nmo_lua_behavior_describe_boundary(lua_State *state)
 
 static int nmo_lua_behavior_trace_parameter_chain(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_id_t parameter_id = 0u;
     uint32_t max_depth = 32u;
     nmo_behavior_trace_chain_view_t view;
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
     parameter_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
@@ -1953,7 +1952,7 @@ static int nmo_lua_behavior_trace_parameter_chain(lua_State *state)
     }
 
     memset(&view, 0, sizeof(view));
-    status = nmo_behavior_trace_parameter_chain(workspace, parameter_id, max_depth, &view);
+    status = nmo_behavior_trace_parameter_chain(document, parameter_id, max_depth, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1970,14 +1969,14 @@ static int nmo_lua_behavior_trace_parameter_chain(lua_State *state)
 
 static int nmo_lua_behavior_script_tree(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_id_t root_behavior_id = 0u;
     uint32_t max_depth = UINT32_MAX;
     nmo_behavior_tree_view_t view;
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, NULL, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
     root_behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
@@ -1986,7 +1985,7 @@ static int nmo_lua_behavior_script_tree(lua_State *state)
     }
 
     memset(&view, 0, sizeof(view));
-    status = nmo_behavior_trace_script_tree(workspace, root_behavior_id, max_depth, &view);
+    status = nmo_behavior_trace_script_tree(document, root_behavior_id, max_depth, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -2003,12 +2002,12 @@ static int nmo_lua_behavior_script_tree(lua_State *state)
 
 static int nmo_lua_behavior_begin_edit(lua_State *state)
 {
-    nmo_document_t *workspace = NULL;
-    nmo_lua_handle_scope_t *workspace_scope = NULL;
+    nmo_document_t *document = NULL;
+    nmo_lua_handle_scope_t *document_scope = NULL;
     nmo_status_t status =
-        nmo_lua_check_workspace_handle(state, 1, &workspace, &workspace_scope, NULL);
+        nmo_lua_check_document_handle(state, 1, &document, &document_scope);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
 
     const char *label = luaL_optstring(state, 2, "lua-script-edit");
@@ -2019,7 +2018,7 @@ static int nmo_lua_behavior_begin_edit(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to begin script edit");
     }
 
-    status = nmo_lua_push_script_edit_tx_handle(state, workspace, plan, workspace_scope);
+    status = nmo_lua_push_script_edit_tx_handle(state, document, plan, document_scope);
     if (status != NMO_OK) {
         nmo_edit_plan_destroy(plan);
         return nmo_lua_raise_last_error(state, status, "Failed to push script edit handle");
@@ -2088,7 +2087,7 @@ static int nmo_lua_behavior_validate(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to create validation report");
     }
-    status = nmo_edit_executor_execute(handle->workspace, handle->plan, &options, &report);
+    status = nmo_edit_executor_execute(handle->document, handle->plan, &options, &report);
     nmo_edit_report_dispose(&report);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Script validation failed");
@@ -2130,7 +2129,7 @@ static int nmo_lua_behavior_validate_interface_refs(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to create validation report");
     }
-    status = nmo_edit_executor_execute(handle->workspace, handle->plan, &options, &report);
+    status = nmo_edit_executor_execute(handle->document, handle->plan, &options, &report);
     nmo_edit_report_dispose(&report);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Interface reference validation failed");
@@ -2188,7 +2187,7 @@ static int nmo_lua_behavior_commit(lua_State *state)
             handle->tx, handle->plan, &options, &handle->report);
     } else {
         status = nmo_edit_executor_execute(
-            handle->workspace, handle->plan, &options, &handle->report);
+            handle->document, handle->plan, &options, &handle->report);
     }
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to commit script edit");

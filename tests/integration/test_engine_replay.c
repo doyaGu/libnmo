@@ -274,13 +274,13 @@ typedef struct replay_result {
     bool complete;
 } replay_result_t;
 
-static void run_replay(nmo_workspace_t *workspace, uint32_t seed, bool render, replay_result_t *result)
+static void run_replay(nmo_document_t *document, uint32_t seed, bool render, replay_result_t *result)
 {
     nmo_engine_options_t options = nmo_engine_options_default();
     options.random_seed = seed;
     options.fail_on = NMO_ENGINE_FAIL_ALL;
     nmo_engine_t *engine = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(workspace), &options, &engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(document, &options, &engine));
     ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
     nmo_object_id_t owner = nmo_engine_object_named(engine, "Owner", NMO_CID_3DENTITY);
     nmo_object_id_t table = nmo_engine_object_named(engine, "Table", NMO_CID_DATAARRAY);
@@ -370,21 +370,18 @@ TEST(engine_replay, saved_graph_replays_with_fixed_inputs_and_isolated_engine_st
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     replay_result_t first = {0}, second = {0}, other_seed = {0};
-    run_replay(workspace, 7, false, &first);
+    run_replay(document, 7, false, &first);
     if (!first.complete) goto cleanup;
-    run_replay(workspace, 7, true, &second);
+    run_replay(document, 7, true, &second);
     if (!second.complete) goto cleanup;
-    run_replay(workspace, 8, false, &other_seed);
+    run_replay(document, 8, false, &other_seed);
     if (!other_seed.complete) goto cleanup;
     ASSERT_TRUE(first.samples[0] == second.samples[0] && first.samples[1] == second.samples[1]);
     ASSERT_TRUE(first.samples[0] != other_seed.samples[0] || first.samples[1] != other_seed.samples[1]);
     ASSERT_TRUE(first.samples[0] != first.samples[1]);
 cleanup:
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_context_release(ctx);
     remove(path);

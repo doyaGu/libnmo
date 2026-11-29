@@ -29,7 +29,7 @@
 #include "../src/edit/edit_plan_internal.h"
 #include "../src/runtime/runtime_internal.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_session.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_param_guids.h"
@@ -65,7 +65,6 @@ typedef struct edit_plan_fixture {
     nmo_context_t *ctx;
     nmo_session_t *session;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     nmo_object_repository_t *repo;
 } edit_plan_fixture_t;
 
@@ -80,14 +79,10 @@ static void edit_plan_fixture_init(edit_plan_fixture_t *fixture)
     fixture->repo = nmo_session_get_repository(fixture->session);
     ASSERT_NOT_NULL(fixture->repo);
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(fixture->session, &fixture->document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document, &fixture->workspace));
 }
 
 static void edit_plan_fixture_dispose(edit_plan_fixture_t *fixture)
 {
-    if (fixture->workspace != NULL) {
-        nmo_workspace_destroy(fixture->workspace);
-    }
     if (fixture->document != NULL) {
         nmo_document_release(fixture->document);
     }
@@ -751,7 +746,7 @@ TEST(edit_plan, executor_commits_parameter_value_plan) {
     ASSERT_EQ(NMO_OK,
               nmo_edit_plan_add_set_parameter_value(plan, param_id, NULL, "new value", NULL));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_FALSE(report.dry_run);
     ASSERT_EQ(1u, report.operation_count);
@@ -804,7 +799,7 @@ TEST(edit_plan, executor_report_carries_probe_selector_analysis) {
               nmo_edit_plan_set_probe_selector_analysis(plan, &analysis));
 
     ASSERT_EQ(NMO_OK,
-              nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+              nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_TRUE(report.has_probe_selector_analysis);
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_AUTO, report.probe_selector_analysis.mode);
@@ -838,7 +833,7 @@ TEST(edit_plan, executor_rolls_back_failed_plan) {
               nmo_edit_plan_add_set_parameter_value(plan, 999999u, NULL, "bad", NULL));
 
     ASSERT_EQ(NMO_ERR_NOT_FOUND,
-              nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+              nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_FALSE(report.ok);
     ASSERT_EQ(2u, report.operation_count);
     ASSERT_EQ(NMO_OK, report.operations[0].status);
@@ -879,7 +874,7 @@ TEST(edit_plan, executor_rolls_back_created_handle_chain_failure) {
                   NULL));
 
     ASSERT_EQ(NMO_ERR_NOT_FOUND,
-              nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+              nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_FALSE(report.ok);
     ASSERT_EQ(2u, report.operation_count);
     ASSERT_EQ(NMO_OK, report.operations[0].status);
@@ -925,7 +920,7 @@ TEST(edit_plan, executor_rolls_back_output_destination_and_grown_value) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_value(plan, 999999u, NULL, "bad", NULL));
 
     ASSERT_EQ(NMO_ERR_NOT_FOUND,
-              nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+              nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_FALSE(report.ok);
     ASSERT_EQ(6u, report.operation_count);
     for (size_t i = 0; i < 5u; ++i) {
@@ -973,7 +968,7 @@ TEST(edit_plan, executor_adds_moves_and_removes_scripts) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, group_id, NULL, "First"));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, group_id, NULL, "Second"));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_move_node(plan, 0u, &second, 0u, &first));
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     nmo_object_id_t first_id = report.operations[0].result_id;
     nmo_object_id_t second_id = report.operations[1].result_id;
     ASSERT_TRUE(first_id != 0u && second_id != 0u);
@@ -997,7 +992,7 @@ TEST(edit_plan, executor_adds_moves_and_removes_scripts) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_node(plan, group_id, first_id, 0u));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_parameter_value(plan, 999999u, NULL, "bad", NULL));
     ASSERT_EQ(NMO_ERR_NOT_FOUND,
-              nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+              nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_EQ(2u, scripts->count);
     ASSERT_EQ(first_id, nmo_beobject_script_array_get_id(scripts, 1));
     nmo_edit_report_dispose(&report);
@@ -1006,7 +1001,7 @@ TEST(edit_plan, executor_adds_moves_and_removes_scripts) {
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_node(plan, group_id, first_id, 0u));
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_EQ(1u, scripts->count);
     ASSERT_EQ(second_id, nmo_beobject_script_array_get_id(scripts, 0));
     ASSERT_TRUE(nmo_object_repository_find_by_id(fixture.repo, first_id) == NULL);
@@ -1018,7 +1013,7 @@ TEST(edit_plan, executor_adds_moves_and_removes_scripts) {
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_graph(plan, 0u, NULL, "Free"));
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     nmo_object_id_t free_id = report.operations[0].result_id;
     nmo_object_t *free_script = nmo_object_repository_find_by_id(fixture.repo, free_id);
     ASSERT_NOT_NULL(free_script);
@@ -1032,7 +1027,7 @@ TEST(edit_plan, executor_adds_moves_and_removes_scripts) {
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_node(plan, 0u, free_id, 0u));
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(nmo_object_repository_find_by_id(fixture.repo, free_id) == NULL);
 
     nmo_edit_report_dispose(&report);
@@ -1058,7 +1053,7 @@ TEST(edit_plan, executor_dry_run_reports_without_persisting) {
     options.dry_run = true;
 
     ASSERT_EQ(NMO_OK,
-              nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, &options, &report));
+              nmo_edit_executor_execute(fixture.document, plan, &options, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_TRUE(report.dry_run);
     ASSERT_EQ(1u, report.changed_object_count);
@@ -1085,7 +1080,7 @@ TEST(edit_plan, executor_writes_manager_parameter_values) {
               nmo_edit_plan_add_set_parameter_value(
                   plan, param_id, NULL, "12345678-9ABCDEF0:77", NULL));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(NMO_OK, report.operations[0].status);
     ASSERT_TRUE(nmo_guid_equals(
@@ -1115,7 +1110,7 @@ TEST(edit_plan, executor_writes_display_formatted_manager_parameter_values) {
               nmo_edit_plan_add_set_parameter_value(
                   plan, param_id, NULL, "manager{12345678-9ABCDEF0} = 99", NULL));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(nmo_guid_equals(
         nmo_guid_parse("12345678-9ABCDEF0"), state->manager_guid));
     ASSERT_EQ(99u, state->manager_value);
@@ -1145,7 +1140,7 @@ TEST(edit_plan, executor_resizes_typed_parameter_values_when_requested) {
               nmo_edit_plan_add_set_parameter_value(
                   plan, param_id, NULL, "123", &options));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_TRUE(state->buffer_data.count >= sizeof(value));
     memcpy(&value, state->buffer_data.data, sizeof(value));
@@ -1173,7 +1168,7 @@ TEST(edit_plan, executor_rejects_truncated_typed_parameter_values_without_resize
                   plan, param_id, NULL, "123", NULL));
 
     ASSERT_EQ(NMO_ERR_OUT_OF_BOUNDS,
-              nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+              nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_FALSE(report.ok);
     ASSERT_EQ(1u, state->buffer_data.count);
     ASSERT_EQ(0, ((uint8_t *)state->buffer_data.data)[0]);
@@ -1206,7 +1201,7 @@ TEST(edit_plan, executor_writes_object_reference_display_values) {
               nmo_edit_plan_add_set_parameter_value(
                   plan, param_id, NULL, object_ref, NULL));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(target_id, nmo_parameter_object_id(state));
 
@@ -1221,7 +1216,7 @@ TEST(edit_plan, executor_writes_object_reference_display_values) {
               nmo_edit_plan_add_set_parameter_value(
                   plan, param_id, NULL, hash_ref, NULL));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(target_id, nmo_parameter_object_id(state));
 
@@ -1248,7 +1243,7 @@ TEST(edit_plan, executor_adds_node_with_created_object_report) {
                   nmo_guid_parse("055B29FE-662D5CA0"),
                   "Plan 2D Text"));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_OK, report.operations[0].status);
@@ -1321,7 +1316,7 @@ TEST(edit_plan, executor_adds_node_with_created_object_report) {
                   created_node_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_NODE, report.operations[0].kind);
@@ -1361,7 +1356,7 @@ TEST(edit_plan, executor_materializes_building_block_defaults) {
                   nmo_guid_parse("055B29FE-662D5CA0"),
                   "Defaulted 2D Text"));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
 
     nmo_object_t *node_obj =
@@ -1428,7 +1423,7 @@ TEST(edit_plan, executor_materializes_targetable_beobject_target) {
                   nmo_guid_parse("18655B3F-68291DC3"),
                   "Plan Output To Console"));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
 
     nmo_object_t *node_obj =
@@ -1516,7 +1511,7 @@ TEST(edit_plan, executor_materializes_common_building_block_prototypes) {
                   nmo_edit_plan_add_node(plan, root_id, cases[c].guid, proto->name));
 
         ASSERT_EQ(NMO_OK,
-                  nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+                  nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
         ASSERT_TRUE(report.ok);
         ASSERT_EQ(1u, report.operation_count);
         ASSERT_TRUE(report.operations[0].result_id != 0u);
@@ -1640,7 +1635,7 @@ TEST(edit_plan, executor_matches_authored_2d_text_golden_shape) {
                   text_guid,
                   "Golden 2D Text"));
     ASSERT_EQ(NMO_OK,
-              nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+              nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
 
     nmo_object_t *actual_obj = nmo_object_repository_find_by_id(
@@ -1723,7 +1718,7 @@ TEST(edit_plan, executor_resolves_symbolic_message_default_from_manager_data) {
                       cases[i].name));
 
         ASSERT_EQ(NMO_OK,
-                  nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+                  nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
         ASSERT_TRUE(report.ok);
 
         nmo_object_repository_t *repo = fixture.repo;
@@ -1784,7 +1779,7 @@ TEST(edit_plan, executor_creates_missing_symbolic_message_default_when_opted_in)
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&strict_report));
     ASSERT_NE(NMO_OK,
               nmo_edit_executor_execute(
-                  nmo_workspace_get_document(fixture.workspace), strict_plan,
+                  fixture.document, strict_plan,
                   &(nmo_edit_executor_options_t){0}, &strict_report));
     ASSERT_EQ(0u, strict_report.operations[0].result_id);
     uint32_t missing_value = 0;
@@ -1810,7 +1805,7 @@ TEST(edit_plan, executor_creates_missing_symbolic_message_default_when_opted_in)
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
     ASSERT_EQ(NMO_OK,
               nmo_edit_executor_execute(
-                  nmo_workspace_get_document(fixture.workspace), plan,
+                  fixture.document, plan,
                   &(nmo_edit_executor_options_t){0}, &report));
 
     uint32_t onclick_value = UINT32_MAX;
@@ -1849,7 +1844,7 @@ TEST(edit_plan, executor_resolves_parameter_value_from_prior_handle) {
               nmo_edit_plan_add_set_parameter_value(
                   plan, 0u, &alignment_ref, "Top-Left", NULL));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(2u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_SET_PARAMETER_VALUE, report.operations[1].kind);
@@ -1885,7 +1880,7 @@ TEST(edit_plan, executor_materializes_input_source_for_handle_value) {
               nmo_edit_plan_add_set_parameter_value(
                   plan, 0u, &text_ref, "loading trace", NULL));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(NMO_OK, report.operations[1].status);
     ASSERT_TRUE(report.operations[1].result_id != 0u);
@@ -1966,7 +1961,7 @@ TEST(edit_plan, executor_materializes_input_source_for_handle_bytes) {
                   sizeof(trace_bytes),
                   &options));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(NMO_OK, report.operations[1].status);
     ASSERT_TRUE(report.operations[1].result_id != 0u);
@@ -2034,7 +2029,7 @@ TEST(edit_plan, executor_connects_parameter_to_prior_node_handle) {
     nmo_behavior_set_owner_id(root_state, owner_id);
 
     nmo_script_edit_tx_t *seed_tx = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed source", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed source", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx,
@@ -2044,11 +2039,6 @@ TEST(edit_plan, executor_connects_parameter_to_prior_node_handle) {
                   "Trace Source",
                   &source_parameter_id));
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(seed_tx));
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -2066,7 +2056,7 @@ TEST(edit_plan, executor_connects_parameter_to_prior_node_handle) {
               nmo_edit_plan_add_connect_parameter(
                   plan, source_parameter_id, 0u, &target_ref));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(2u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_CONNECT_PARAMETER, report.operations[1].kind);
@@ -2104,7 +2094,7 @@ TEST(edit_plan, executor_connects_parameter_to_prior_node_handle) {
                   plan,
                   target_parameter_id));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_DISCONNECT_PARAMETER, report.operations[0].kind);
@@ -2182,7 +2172,7 @@ TEST(edit_plan, executor_wires_graph_through_handles_only) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_connect_parameter_ex(
         plan, 0u, &out_ref, 0u, &script_ref));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(6u, report.operation_count);
 
@@ -2241,11 +2231,6 @@ TEST(edit_plan, executor_resolves_behavior_link_io_handles) {
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -2275,7 +2260,7 @@ TEST(edit_plan, executor_resolves_behavior_link_io_handles) {
                   &to_ref,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(3u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_ADD_BEHAVIOR_LINK, report.operations[2].kind);
@@ -2321,7 +2306,7 @@ TEST(edit_plan, executor_resolves_behavior_link_io_handles) {
                   from_io_id,
                   to_io_id));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REWIRE_BEHAVIOR_LINK, report.operations[0].kind);
@@ -2352,7 +2337,7 @@ TEST(edit_plan, executor_resolves_behavior_link_io_handles) {
                   root_id,
                   link_id));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_BEHAVIOR_LINK, report.operations[0].kind);
@@ -2387,7 +2372,7 @@ TEST(edit_plan, executor_resolves_behavior_link_io_handles) {
                   NULL,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     const nmo_object_id_t detach_link_id = report.operations[0].result_id;
@@ -2403,7 +2388,7 @@ TEST(edit_plan, executor_resolves_behavior_link_io_handles) {
                   from_io_id,
                   true));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_IO, report.operations[0].kind);
@@ -2456,11 +2441,6 @@ TEST(edit_plan, executor_reports_remove_node_detached_link_impact) {
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -2490,7 +2470,7 @@ TEST(edit_plan, executor_reports_remove_node_detached_link_impact) {
                   &to_ref,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(3u, report.operation_count);
     const nmo_object_id_t linked_child_io_id = report.operations[1].result_id;
@@ -2508,7 +2488,7 @@ TEST(edit_plan, executor_reports_remove_node_detached_link_impact) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_NODE, report.operations[0].kind);
@@ -2566,16 +2546,11 @@ TEST(edit_plan, executor_reports_remove_node_parameter_edge_impact) {
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t source_id = 0;
     nmo_object_id_t target_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed param edge", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed param edge", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, root_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
@@ -2599,7 +2574,7 @@ TEST(edit_plan, executor_reports_remove_node_parameter_edge_impact) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_NODE, report.operations[0].kind);
@@ -2660,16 +2635,11 @@ TEST(edit_plan, executor_detaches_removed_node_parameter_edges) {
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t source_id = 0;
     nmo_object_id_t target_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed param edge", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed param edge", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, root_id, NMO_SCRIPT_EDIT_PARAM_OUT,
@@ -2701,7 +2671,7 @@ TEST(edit_plan, executor_detaches_removed_node_parameter_edges) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
 
     source_obj = nmo_object_repository_find_by_id(fixture.repo, source_id);
@@ -2763,15 +2733,10 @@ TEST(edit_plan, executor_reports_nested_removed_node_impact) {
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
     nmo_behavior_set_owner_id(grandchild_state, child_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t grandchild_param_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed nested param", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed nested param", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, grandchild_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
@@ -2789,7 +2754,7 @@ TEST(edit_plan, executor_reports_nested_removed_node_impact) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
 
     bool reported_grandchild = false;
@@ -2855,16 +2820,11 @@ TEST(edit_plan, executor_reports_nested_removed_node_parameter_impact) {
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
     nmo_behavior_set_owner_id(grandchild_state, child_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t source_id = 0;
     nmo_object_id_t target_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed nested edge", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed nested edge", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, child_id, NMO_SCRIPT_EDIT_PARAM_OUT,
@@ -2888,7 +2848,7 @@ TEST(edit_plan, executor_reports_nested_removed_node_parameter_impact) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
 
     bool reported_target = false;
@@ -2940,18 +2900,13 @@ TEST(edit_plan, executor_reports_removed_node_operation_impact) {
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t in1_id = 0;
     nmo_object_id_t in2_id = 0;
     nmo_object_id_t out_id = 0;
     nmo_object_id_t operation_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed child op", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed child op", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, child_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
@@ -2999,7 +2954,7 @@ TEST(edit_plan, executor_reports_removed_node_operation_impact) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_NULL(nmo_object_repository_find_by_id(fixture.repo, operation_id));
     ASSERT_NULL(nmo_object_repository_find_by_id(fixture.repo, in1_slot_id));
@@ -3081,17 +3036,12 @@ TEST(edit_plan, executor_reports_removed_node_control_link_impact) {
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
     nmo_behavior_set_owner_id(grandchild_state, child_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t out_io_id = 0;
     nmo_object_id_t in_io_id = 0;
     nmo_object_id_t link_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed nested link", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed nested link", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_io(
                   seed_tx, grandchild_id, NMO_SCRIPT_EDIT_IO_OUTPUT, "Out", &out_io_id));
@@ -3114,7 +3064,7 @@ TEST(edit_plan, executor_reports_removed_node_control_link_impact) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_NULL(nmo_object_repository_find_by_id(fixture.repo, link_id));
 
@@ -3178,18 +3128,13 @@ TEST(edit_plan, executor_deletes_nested_removed_node_operations) {
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
     nmo_behavior_set_owner_id(grandchild_state, child_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t in1_id = 0;
     nmo_object_id_t in2_id = 0;
     nmo_object_id_t out_id = 0;
     nmo_object_id_t operation_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed nested op", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed nested op", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, grandchild_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
@@ -3237,7 +3182,7 @@ TEST(edit_plan, executor_deletes_nested_removed_node_operations) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_NULL(nmo_object_repository_find_by_id(fixture.repo, operation_id));
     ASSERT_NULL(nmo_object_repository_find_by_id(fixture.repo, in1_slot_id));
@@ -3319,17 +3264,12 @@ TEST(edit_plan, executor_detaches_nested_removed_node_control_links) {
     nmo_behavior_set_owner_id(root_state, owner_id);
     nmo_behavior_set_owner_id(child_state, root_id);
     nmo_behavior_set_owner_id(grandchild_state, child_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t root_io_id = 0;
     nmo_object_id_t grandchild_io_id = 0;
     nmo_object_id_t link_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed nested external link", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed nested external link", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_io(
                   seed_tx, root_id, NMO_SCRIPT_EDIT_IO_INPUT, "Enter", &root_io_id));
@@ -3339,7 +3279,7 @@ TEST(edit_plan, executor_detaches_nested_removed_node_control_links) {
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(seed_tx));
 
     nmo_document_edit_t *raw_edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed external nested link", &raw_edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "seed external nested link", &raw_edit));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_add_link(
                   raw_edit,
@@ -3361,7 +3301,7 @@ TEST(edit_plan, executor_detaches_nested_removed_node_control_links) {
                   child_id,
                   0u));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
 
     root_obj = nmo_object_repository_find_by_id(fixture.repo, root_id);
@@ -3382,7 +3322,7 @@ TEST(edit_plan, executor_detaches_nested_removed_node_control_links) {
     nmo_object_id_t follow_in2 = 0;
     nmo_object_id_t follow_out = 0;
     nmo_object_id_t follow_operation = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "followup create", &follow_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "followup create", &follow_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   follow_tx,
@@ -3446,18 +3386,13 @@ TEST(edit_plan, executor_reports_rewire_operation_slot_parameter_impact) {
         &owner_state->scripts, root_id));
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t in1_id = 0;
     nmo_object_id_t in2_id = 0;
     nmo_object_id_t out_id = 0;
     nmo_object_id_t operation_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed op", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed op", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, root_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
@@ -3506,7 +3441,7 @@ TEST(edit_plan, executor_reports_rewire_operation_slot_parameter_impact) {
                   0u,
                   NULL));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(NMO_OK, report.operations[1].status);
     ASSERT_TRUE(report.operations[0].result_id != 0u);
@@ -3550,11 +3485,6 @@ TEST(edit_plan, executor_reports_add_operation_slot_parameter_impact) {
         &owner_state->scripts, root_id));
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -3590,7 +3520,7 @@ TEST(edit_plan, executor_reports_add_operation_slot_parameter_impact) {
                   0u,
                   &out_ref));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(NMO_OK, report.operations[3].status);
 
@@ -3673,7 +3603,7 @@ TEST(edit_plan, executor_reports_add_operation_slot_parameter_impact) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_operation(plan, operation_id));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_OPERATION, report.operations[0].kind);
@@ -3729,18 +3659,13 @@ TEST(edit_plan, executor_reports_remove_parameter_operation_slot_impact) {
         &owner_state->scripts, root_id));
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t in1_id = 0;
     nmo_object_id_t in2_id = 0;
     nmo_object_id_t out_id = 0;
     nmo_object_id_t operation_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed op", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed op", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, root_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
@@ -3786,7 +3711,7 @@ TEST(edit_plan, executor_reports_remove_parameter_operation_slot_impact) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_parameter(plan, in1_id, true));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_PARAMETER, report.operations[0].kind);
@@ -3832,16 +3757,11 @@ TEST(edit_plan, executor_reports_remove_parameter_edge_impact) {
         &owner_state->scripts, root_id));
     root_state->flags |= 0x00000002u;
     nmo_behavior_set_owner_id(root_state, owner_id);
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(
-                  fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_script_edit_tx_t *seed_tx = NULL;
     nmo_object_id_t source_id = 0;
     nmo_object_id_t target_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed edge", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed edge", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, root_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
@@ -3860,7 +3780,7 @@ TEST(edit_plan, executor_reports_remove_parameter_edge_impact) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_parameter(plan, source_id, true));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_PARAMETER, report.operations[0].kind);
@@ -3880,7 +3800,7 @@ TEST(edit_plan, executor_reports_remove_parameter_edge_impact) {
 
     nmo_object_id_t source2_id = 0;
     nmo_object_id_t target2_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed target edge", &seed_tx));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(fixture.document, "seed target edge", &seed_tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   seed_tx, root_id, NMO_SCRIPT_EDIT_PARAM_LOCAL,
@@ -3898,7 +3818,7 @@ TEST(edit_plan, executor_reports_remove_parameter_edge_impact) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_parameter(plan, target2_id, true));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_EDIT_OP_REMOVE_PARAMETER, report.operations[0].kind);
@@ -3934,7 +3854,7 @@ TEST(edit_plan, executor_runs_script_ops_and_records_validation) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_parameter(
         plan, root_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_STRING, "Local"));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(fixture.document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(NMO_OK, report.validation.final_status);
     ASSERT_EQ(NMO_OK, report.validation.reference_status);
@@ -4009,7 +3929,7 @@ TEST(edit_plan, executor_reports_explicit_dataarray_cell_values) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_data_cell(
         plan, dataarray_id, 0u, 0u, "11"));
     ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         plan,
         &(nmo_edit_executor_options_t){0},
         &report));
@@ -4061,7 +3981,7 @@ TEST(edit_plan, executor_rejects_truncated_manager_counts) {
 
         ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK,
                   nmo_edit_executor_execute(
-                      nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+                      fixture.document, plan, NULL, &report));
         ASSERT_FALSE(report.ok);
         ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, report.status);
         ASSERT_EQ(0,
@@ -4093,7 +4013,7 @@ TEST(edit_plan, executor_rejects_invalid_manager_identifier_links) {
             plan, param_id, NULL, "new value", NULL));
 
         ASSERT_EQ(NMO_ERR_INVALID_FORMAT, nmo_edit_executor_execute(
-            nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+            fixture.document, plan, NULL, &report));
         ASSERT_FALSE(report.ok);
         ASSERT_EQ(NMO_ERR_INVALID_FORMAT, report.status);
         ASSERT_EQ(0,
@@ -4125,7 +4045,7 @@ TEST(edit_plan, executor_rejects_cross_section_manager_strings) {
             plan, param_id, NULL, "new value", NULL));
 
         ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, nmo_edit_executor_execute(
-            nmo_workspace_get_document(fixture.workspace), plan, NULL, &report));
+            fixture.document, plan, NULL, &report));
         ASSERT_FALSE(report.ok);
         ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, report.status);
         ASSERT_EQ(0,
@@ -4166,7 +4086,7 @@ TEST(edit_plan, executor_reports_explicit_behavior_interface_policy) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_interface_policy(
         plan, behavior_id, NMO_SCRIPT_EDIT_INTERFACE_REMOVE));
     ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         plan,
         &(nmo_edit_executor_options_t){0},
         &report));
@@ -4224,7 +4144,7 @@ TEST(edit_plan, executor_reports_explicit_behavior_link_delay) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_set_behavior_link_delay(
         plan, link_id, 5u));
     ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         plan,
         &(nmo_edit_executor_options_t){0},
         &report));
@@ -4311,10 +4231,6 @@ TEST(edit_plan, executor_reports_explicit_parameter_operation_removal) {
     operation_state->has_owner = 1u;
     ASSERT_EQ(0, nmo_object_get_class_id(behavior_object));
     ASSERT_EQ(0, nmo_object_get_class_id(operation_object));
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(
-        fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -4322,7 +4238,7 @@ TEST(edit_plan, executor_reports_explicit_parameter_operation_removal) {
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_remove_operation(plan, operation_id));
     ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         plan,
         &(nmo_edit_executor_options_t){0},
         &report));
@@ -4445,10 +4361,6 @@ TEST(edit_plan, executor_detaches_explicit_parameter_connections) {
     ASSERT_EQ(0, nmo_object_get_class_id(target_object));
     ASSERT_EQ(0, nmo_object_get_class_id(operation_object));
 
-    nmo_workspace_destroy(fixture.workspace);
-    fixture.workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(
-        fixture.ctx, fixture.document, &fixture.workspace));
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -4458,7 +4370,7 @@ TEST(edit_plan, executor_detaches_explicit_parameter_connections) {
               nmo_edit_plan_add_connect_parameter(
                   plan, source_id, target_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         plan,
         &(nmo_edit_executor_options_t){0},
         &report));
@@ -4475,7 +4387,7 @@ TEST(edit_plan, executor_detaches_explicit_parameter_connections) {
     ASSERT_EQ(NMO_OK,
               nmo_edit_plan_add_remove_parameter(plan, source_id, false));
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_edit_executor_execute(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         plan,
         &(nmo_edit_executor_options_t){0},
         &report));
@@ -4491,7 +4403,7 @@ TEST(edit_plan, executor_detaches_explicit_parameter_connections) {
     ASSERT_EQ(NMO_OK,
               nmo_edit_plan_add_remove_parameter(plan, source_id, true));
     ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(
-        nmo_workspace_get_document(fixture.workspace),
+        fixture.document,
         plan,
         &(nmo_edit_executor_options_t){0},
         &report));
@@ -4531,9 +4443,7 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
         nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -4551,7 +4461,7 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_replace_bb(plan, &replace));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_OK, report.operations[0].status);
@@ -4569,7 +4479,6 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -4583,9 +4492,7 @@ TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
         nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_object_repository_t *repo = nmo_session_get_repository(session);
     nmo_object_t *object = nmo_object_repository_find_by_id(repo, 343u);
@@ -4615,7 +4522,7 @@ TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_replace_bb(plan, &replace));
 
     ASSERT_EQ(NMO_OK,
-              nmo_edit_executor_execute(nmo_workspace_get_document(workspace), plan, &options, &report));
+              nmo_edit_executor_execute(document, plan, &options, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_TRUE(report.dry_run);
     ASSERT_EQ(NMO_OK, report.operations[0].status);
@@ -4624,7 +4531,6 @@ TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -4638,9 +4544,7 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
         nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_object_id_t fold_nodes[] = {
         4166u, 4140u, 4147u, 4157u, 4165u,
@@ -4665,7 +4569,7 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_fold(plan, &fold));
 
-    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(workspace), plan, NULL, &report));
+    ASSERT_EQ(NMO_OK, nmo_edit_executor_execute(document, plan, NULL, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_EQ(NMO_OK, report.operations[0].status);
@@ -4682,7 +4586,6 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -4696,9 +4599,7 @@ TEST(edit_plan, executor_fold_dry_run_rolls_back) {
         nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_object_repository_t *repo = nmo_session_get_repository(session);
     nmo_object_t *anchor = nmo_object_repository_find_by_id(repo, 4166u);
@@ -4734,7 +4635,7 @@ TEST(edit_plan, executor_fold_dry_run_rolls_back) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_fold(plan, &fold));
 
     ASSERT_EQ(NMO_OK,
-              nmo_edit_executor_execute(nmo_workspace_get_document(workspace), plan, &options, &report));
+              nmo_edit_executor_execute(document, plan, &options, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_TRUE(report.dry_run);
     ASSERT_EQ(NMO_OK, report.operations[0].status);
@@ -4744,7 +4645,6 @@ TEST(edit_plan, executor_fold_dry_run_rolls_back) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -4758,9 +4658,7 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
         nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_object_id_t fold_nodes[] = {237u, 358u};
     nmo_behavior_fold_desc_t fold = {
@@ -4785,7 +4683,7 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_fold(plan, &fold));
 
     ASSERT_EQ(NMO_OK,
-              nmo_edit_executor_execute(nmo_workspace_get_document(workspace), plan, &options, &report));
+              nmo_edit_executor_execute(document, plan, &options, &report));
     ASSERT_TRUE(report.ok);
     ASSERT_TRUE(report.semantic_risk_count > 0u);
     bool found_shared = false;
@@ -4799,7 +4697,6 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -5039,9 +4936,7 @@ TEST(edit_plan, executor_merges_edit_plan_semantic_validation) {
         nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_edit_plan_t *plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
@@ -5060,7 +4955,7 @@ TEST(edit_plan, executor_merges_edit_plan_semantic_validation) {
     nmo_edit_report_t report;
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
     ASSERT_EQ(NMO_OK,
-              nmo_edit_executor_execute(nmo_workspace_get_document(workspace), plan, &options, &report));
+              nmo_edit_executor_execute(document, plan, &options, &report));
 
     bool saw_message_risk = false;
     for (size_t i = 0; i < report.semantic_risk_count; ++i) {
@@ -5074,7 +4969,6 @@ TEST(edit_plan, executor_merges_edit_plan_semantic_validation) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -5087,9 +4981,7 @@ TEST(edit_plan, executor_reports_generic_activation_delay_risk) {
         nmo_session_load(ctx, NMO_TEST_DATA_FILE("Nop.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_edit_plan_t *plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
@@ -5102,7 +4994,7 @@ TEST(edit_plan, executor_reports_generic_activation_delay_risk) {
     nmo_edit_report_t report;
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
     ASSERT_EQ(NMO_OK,
-              nmo_edit_executor_execute(nmo_workspace_get_document(workspace), plan, &options, &report));
+              nmo_edit_executor_execute(document, plan, &options, &report));
 
     bool saw_delay_risk = false;
     for (size_t i = 0; i < report.semantic_risk_count; ++i) {
@@ -5115,7 +5007,6 @@ TEST(edit_plan, executor_reports_generic_activation_delay_risk) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -5129,9 +5020,7 @@ TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
         nmo_session_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
     ASSERT_NOT_NULL(session);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_object_id_t fold_nodes[] = {2364u, 2208u};
     nmo_behavior_fold_map_t input_maps[] = {
@@ -5166,7 +5055,7 @@ TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_edit_plan_add_fold(plan, &fold));
 
-    ASSERT_NE(NMO_OK, nmo_edit_executor_execute(nmo_workspace_get_document(workspace), plan, NULL, &report));
+    ASSERT_NE(NMO_OK, nmo_edit_executor_execute(document, plan, NULL, &report));
     ASSERT_FALSE(report.ok);
     ASSERT_EQ(1u, report.operation_count);
     ASSERT_STR_EQ("selection_not_closed", report.operations[0].diagnostic_code);
@@ -5175,7 +5064,6 @@ TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }

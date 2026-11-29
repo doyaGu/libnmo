@@ -101,7 +101,7 @@ typedef struct nmo_runtime_report {
 /**
  * @brief Execute an advanced runtime-kernel request against the session.
  *
- * Ordinary consumers should prefer owner-led document/workspace APIs.
+ * Ordinary consumers should prefer owner-led document APIs.
  * This header keeps advanced runtime-kernel entry points and session-shaped
  * workflow wrappers for low-level callers.
  */

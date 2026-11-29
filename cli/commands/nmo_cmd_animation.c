@@ -1559,7 +1559,7 @@ int nmo_cmd_animation_import(int argc, char **argv, const nmo_cli_global_opts_t 
     st->controller_count = ctrl_count;
     st->controllers = controllers;
     nmo_document_edit_mark(
-        edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        edit, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     edit_rc = nmo_document_edit_commit(edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to commit animation edit: %s\n",

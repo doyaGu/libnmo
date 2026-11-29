@@ -10,7 +10,7 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_chunk_residue.h"
@@ -45,7 +45,6 @@ static nmo_status_t begin_test_script_edit(
     nmo_script_edit_tx_t **out_tx)
 {
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_status_t rc = NMO_OK;
 
     if (!ctx || !session || !label || !out_tx) {
@@ -57,13 +56,7 @@ static nmo_status_t begin_test_script_edit(
     if (rc != NMO_OK) {
         return rc;
     }
-    rc = nmo_workspace_create(ctx, document, &workspace);
-    if (rc != NMO_OK) {
-        nmo_document_release(document);
-        return rc;
-    }
-    rc = nmo_script_edit_begin(nmo_workspace_get_document(workspace), label, out_tx);
-    nmo_workspace_destroy(workspace);
+    rc = nmo_script_edit_begin(document, label, out_tx);
     nmo_document_release(document);
     return rc;
 }

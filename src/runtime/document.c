@@ -8,7 +8,6 @@
 #include "object/nmo_context.h"
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_document_live.h"
-#include "runtime/nmo_workspace.h"
 #include "runtime/nmo_document_edit.h"
 #include "runtime_internal.h"
 #include "session/nmo_runtime_kernel.h"
@@ -42,11 +41,6 @@ struct nmo_document {
     /* Holders of this document. Kept in its own allocator, so a document in a
      * runtime world's region rolls back with it. Not thread-safe. */
     uint32_t refs;
-};
-
-struct nmo_workspace {
-    nmo_allocator_t allocator;
-    nmo_document_t *document;
 };
 
 
@@ -177,7 +171,7 @@ struct nmo_document_live {
 static void drop_derived_caches(nmo_session_t *session)
 {
     (void)nmo_runtime_apply_edit_flags(
-        session, NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
+        session, NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_REFERENCES);
 }
 
 nmo_status_t nmo_document_live_begin(nmo_document_t *document, nmo_document_live_t **out_live)
@@ -362,52 +356,6 @@ nmo_status_t nmo_document_internal_init_object_query_context(
         ? nmo_context_get_type_registry(session->context)
         : NULL;
     return NMO_OK;
-}
-
-nmo_status_t nmo_workspace_create(
-    nmo_context_t *ctx,
-    nmo_document_t *document,
-    nmo_workspace_t **out_workspace)
-{
-    nmo_workspace_t *workspace = NULL;
-    nmo_context_t *document_ctx = NULL;
-    nmo_allocator_t allocator;
-
-    if (ctx == NULL || document == NULL || out_workspace == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    *out_workspace = NULL;
-
-    document_ctx = nmo_document_get_context(document);
-    if (document_ctx == NULL || document_ctx != ctx) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-
-    allocator = document->allocator;
-    workspace = (nmo_workspace_t *)nmo_alloc(
-        &allocator, sizeof(*workspace), _Alignof(nmo_workspace_t));
-    if (workspace == NULL) {
-        return NMO_ERR_NOMEM;
-    }
-
-    memset(workspace, 0, sizeof(*workspace));
-    workspace->allocator = allocator;
-    workspace->document = document;
-    *out_workspace = workspace;
-    return NMO_OK;
-}
-
-void nmo_workspace_destroy(nmo_workspace_t *workspace)
-{
-    if (workspace == NULL) {
-        return;
-    }
-    nmo_free(&workspace->allocator, workspace);
-}
-
-nmo_document_t *nmo_workspace_get_document(const nmo_workspace_t *workspace)
-{
-    return workspace != NULL ? workspace->document : NULL;
 }
 
 nmo_status_t nmo_document_internal_acquire_edit(nmo_document_t *document)
@@ -629,7 +577,7 @@ static nmo_session_t *session_create(nmo_context_t *ctx, nmo_allocator_t allocat
 
     memset(session, 0, sizeof(*session));
 
-    /* The owning workspace keeps a borrowed context alive. */
+    /* The caller keeps a borrowed context alive. */
     session->context = ctx;
 
     /* Snapshot allocator for consistent frees */

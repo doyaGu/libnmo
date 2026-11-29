@@ -170,9 +170,9 @@ NMO_API nmo_status_t nmo_script_edit_rewire_behavior_link(
     (void)nmo_behavior_edit_mark_interface(tx->edit, owner->owner_id);
     nmo_script_edit_mark(
         tx,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-            NMO_WORKSPACE_EDIT_REFERENCES |
-            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+            NMO_DOCUMENT_EDIT_REFERENCES |
+            NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     tx->report.moved_links++;
     return NMO_OK;
 }
@@ -209,8 +209,8 @@ NMO_API nmo_status_t nmo_script_edit_set_behavior_link_delay(
     link_state->initial_activation_delay = (int16_t)activation_delay;
     nmo_script_edit_mark(
         tx,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+            NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return NMO_OK;
 }
 
@@ -259,8 +259,8 @@ NMO_API nmo_status_t nmo_script_edit_remove_behavior_link(
     (void)nmo_behavior_edit_mark_interface(tx->edit, parent_behavior_id);
     nmo_script_edit_mark(
         tx,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-            NMO_WORKSPACE_EDIT_REFERENCES |
-            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+            NMO_DOCUMENT_EDIT_REFERENCES |
+            NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return NMO_OK;
 }

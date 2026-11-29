@@ -180,8 +180,8 @@ static nmo_status_t edit_apply_set_parameter_value(const edit_apply_env_t *env)
         op->data.set_value.value,
         op->data.set_value.has_options ? &op->data.set_value.options : NULL);
     if (write_rc == NMO_OK) {
-        nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                                 NMO_WORKSPACE_EDIT_REFERENCES);
+        nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                                 NMO_DOCUMENT_EDIT_REFERENCES);
     }
     return write_rc;
 }

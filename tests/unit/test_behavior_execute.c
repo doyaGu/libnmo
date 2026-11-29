@@ -13,7 +13,7 @@
 #include "object/nmo_manager_guids.h"
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_behavior_schemas.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
 #include "session/nmo_runtime_kernel.h"
 #include "session/nmo_session.h"
@@ -94,34 +94,6 @@ static nmo_status_t query_first_script_from_session(
     status = nmo_behavior_query_script_at(document, 0u, out_view);
     nmo_document_release(document);
     return status;
-}
-
-static nmo_status_t create_workspace_from_session(
-    nmo_session_t *session,
-    nmo_document_t **out_document,
-    nmo_workspace_t **out_workspace)
-{
-    nmo_context_t *ctx = NULL;
-    nmo_status_t status = NMO_OK;
-
-    if (session == NULL || out_document == NULL || out_workspace == NULL) {
-        return NMO_ERR_INVALID_ARGUMENT;
-    }
-    *out_document = NULL;
-    *out_workspace = NULL;
-
-    status = nmo_session_borrow_document(session, out_document);
-    if (status != NMO_OK) {
-        return status;
-    }
-    ctx = nmo_session_get_context(session);
-    status = nmo_workspace_create(ctx, *out_document, out_workspace);
-    if (status != NMO_OK) {
-        nmo_document_release(*out_document);
-        *out_document = NULL;
-        return status;
-    }
-    return NMO_OK;
 }
 
 static bool save_session_to_path(nmo_session_t *session, const char *path)
@@ -394,18 +366,17 @@ static void load_root_behavior_counts(const char *path,
     nmo_behavior_script_view_t script_view = {0};
     nmo_behavior_view_t behavior_view = {0};
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
 
     ASSERT_NOT_NULL(ctx);
     session = nmo_session_load(ctx, path);
     ASSERT_NOT_NULL(session);
     ASSERT_EQ(NMO_OK, query_first_script_from_session(session, &script_view));
-    ASSERT_EQ(NMO_OK, create_workspace_from_session(session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_NOT_NULL(document);
-    ASSERT_NOT_NULL(workspace);
+    ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK,
               nmo_behavior_view_from_behavior(
-                  nmo_workspace_get_document(workspace), script_view.script_id, &behavior_view));
+                  document, script_view.script_id, &behavior_view));
 
     if (out_behavior_id != NULL) {
         *out_behavior_id = script_view.script_id;
@@ -417,7 +388,6 @@ static void load_root_behavior_counts(const char *path,
         *out_outputs = behavior_view.output_count;
     }
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);

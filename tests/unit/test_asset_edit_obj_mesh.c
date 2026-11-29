@@ -14,7 +14,7 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "type/nmo_type_query.h"
 
 #include <stdio.h>
@@ -23,28 +23,18 @@
 #include <math.h>
 #include <string.h>
 
-static void create_workspace(
-    nmo_context_t **out_ctx,
-    nmo_document_t **out_doc,
-    nmo_workspace_t **out_workspace)
+static void create_document(nmo_context_t **out_ctx, nmo_document_t **out_doc)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(doc);
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, doc, &workspace));
     *out_ctx = ctx;
     *out_doc = doc;
-    *out_workspace = workspace;
 }
 
-static void destroy_workspace(
-    nmo_context_t *ctx,
-    nmo_document_t *doc,
-    nmo_workspace_t *workspace)
+static void destroy_document(nmo_context_t *ctx, nmo_document_t *doc)
 {
-    nmo_workspace_destroy(workspace);
     nmo_document_release(doc);
     nmo_context_release(ctx);
 }
@@ -74,11 +64,10 @@ TEST(asset_edit_obj_mesh, imports_triangle_from_parsed_obj)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj mesh", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj mesh", &edit));
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -134,18 +123,17 @@ TEST(asset_edit_obj_mesh, imports_triangle_from_parsed_obj)
     ASSERT_EQ(0xFFFFu, mesh->faces[0].channel_mask);
 
     nmo_arena_destroy(parse_arena);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, binds_named_obj_materials)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj material", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj material", &edit));
     nmo_object_id_t material_id = 0;
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
@@ -202,18 +190,17 @@ TEST(asset_edit_obj_mesh, binds_named_obj_materials)
         &mesh->material_groups[0].material));
 
     nmo_arena_destroy(parse_arena);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, rejects_wrong_class_material_binding)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj bad material", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj bad material", &edit));
     nmo_object_id_t wrong_id = 0;
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
@@ -241,18 +228,17 @@ TEST(asset_edit_obj_mesh, rejects_wrong_class_material_binding)
 
     nmo_document_edit_rollback(edit);
     nmo_arena_destroy(parse_arena);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, rejects_missing_face_array)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj missing faces", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj missing faces", &edit));
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -268,18 +254,17 @@ TEST(asset_edit_obj_mesh, rejects_missing_face_array)
               nmo_asset_edit_set_obj_mesh(edit, mesh_id, &obj, NULL));
 
     nmo_document_edit_rollback(edit);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, rejects_missing_line_array)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj missing lines", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj missing lines", &edit));
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -295,18 +280,17 @@ TEST(asset_edit_obj_mesh, rejects_missing_line_array)
               nmo_asset_edit_set_obj_mesh(edit, mesh_id, &obj, NULL));
 
     nmo_document_edit_rollback(edit);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, rejects_overflowing_line_count)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj overflow", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj overflow", &edit));
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -323,18 +307,17 @@ TEST(asset_edit_obj_mesh, rejects_overflowing_line_count)
               nmo_asset_edit_set_obj_mesh(edit, mesh_id, &obj, NULL));
 
     nmo_document_edit_rollback(edit);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, rejects_overflowing_face_count)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj face overflow", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj face overflow", &edit));
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -351,18 +334,17 @@ TEST(asset_edit_obj_mesh, rejects_overflowing_face_count)
               nmo_asset_edit_set_obj_mesh(edit, mesh_id, &obj, NULL));
 
     nmo_document_edit_rollback(edit);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, rejects_overflowing_combined_vertex_count)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj combined overflow", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj combined overflow", &edit));
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -382,7 +364,7 @@ TEST(asset_edit_obj_mesh, rejects_overflowing_combined_vertex_count)
               nmo_asset_edit_set_obj_mesh(edit, mesh_id, &obj, NULL));
 
     nmo_document_edit_rollback(edit);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, imports_obj_from_file)
@@ -396,11 +378,10 @@ TEST(asset_edit_obj_mesh, imports_obj_from_file)
 
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj file", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj file", &edit));
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -419,7 +400,7 @@ TEST(asset_edit_obj_mesh, imports_obj_from_file)
     ASSERT_EQ(3u, mesh->vertex_count);
     ASSERT_EQ(1u, mesh->face_count);
 
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
     remove(path);
 }
 
@@ -427,11 +408,10 @@ TEST(asset_edit_obj_mesh, binds_derived_entity_to_explicit_mesh)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "typed mesh", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "typed mesh", &edit));
     nmo_object_id_t camera_id = 0u;
     nmo_object_id_t mesh_id = 0u;
     nmo_object_id_t conflicting_id = 0u;
@@ -476,18 +456,17 @@ TEST(asset_edit_obj_mesh, binds_derived_entity_to_explicit_mesh)
     ASSERT_EQ(1u, entity->mesh_count);
     ASSERT_EQ(mesh_id, nmo_ref_runtime_id(&entity->mesh_ids[0]));
 
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, reimport_keeps_the_scripts_and_visibility_of_the_mesh)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "obj mesh", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "obj mesh", &edit));
     nmo_object_id_t mesh_id = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(
         edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = "Mesh"}, &mesh_id));
@@ -518,7 +497,7 @@ TEST(asset_edit_obj_mesh, reimport_keeps_the_scripts_and_visibility_of_the_mesh)
     ASSERT_EQ(visibility, mesh->beobject.base.base.visibility_flags);
 
     nmo_arena_destroy(parse_arena);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST(asset_edit_obj_mesh, imported_normals_survive_finite_geometry_scales)
@@ -529,10 +508,9 @@ TEST(asset_edit_obj_mesh, imported_normals_survive_finite_geometry_scales)
     for (size_t i = 0u; i < sizeof(sources) / sizeof(sources[0]); ++i) {
         nmo_context_t *ctx = NULL;
         nmo_document_t *doc = NULL;
-        nmo_workspace_t *workspace = NULL;
-        create_workspace(&ctx, &doc, &workspace);
+        create_document(&ctx, &doc);
         nmo_document_edit_t *edit = NULL;
-        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "scaled normals", &edit));
+        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "scaled normals", &edit));
         nmo_object_id_t mesh_id = 0u;
         ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
             &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = "Scaled"}, &mesh_id));
@@ -551,7 +529,7 @@ TEST(asset_edit_obj_mesh, imported_normals_survive_finite_geometry_scales)
         ASSERT_FLOAT_EQ(1.0f, mesh->faces[0].normal.z, 1.0e-6f);
         ASSERT_TRUE(isfinite(mesh->radius) && mesh->radius > 0.0f);
         nmo_arena_destroy(arena);
-        destroy_workspace(ctx, doc, workspace);
+        destroy_document(ctx, doc);
     }
 }
 
@@ -573,10 +551,9 @@ TEST(asset_edit_obj_mesh, imports_more_corners_than_vertices_allow)
 
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "shared corners", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "shared corners", &edit));
     nmo_object_id_t mesh_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
         &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = "Shared"}, &mesh_id));
@@ -593,7 +570,7 @@ TEST(asset_edit_obj_mesh, imports_more_corners_than_vertices_allow)
     ASSERT_EQ(4u, mesh->vertex_count);
     ASSERT_EQ(22000u, mesh->face_count);
     nmo_arena_destroy(arena);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
     free(text);
 }
 
@@ -602,10 +579,9 @@ TEST(asset_edit_obj_mesh, rejects_a_mesh_with_no_faces_saying_so)
 {
     nmo_context_t *ctx = NULL;
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
-    create_workspace(&ctx, &doc, &workspace);
+    create_document(&ctx, &doc);
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "no faces", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(doc, "no faces", &edit));
     nmo_object_id_t mesh_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
         &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = "Empty"}, &mesh_id));
@@ -620,7 +596,7 @@ TEST(asset_edit_obj_mesh, rejects_a_mesh_with_no_faces_saying_so)
     ASSERT_TRUE(strstr(message, "no faces or lines") != NULL);
     nmo_arena_destroy(arena);
     nmo_document_edit_rollback(edit);
-    destroy_workspace(ctx, doc, workspace);
+    destroy_document(ctx, doc);
 }
 
 TEST_MAIN_BEGIN()

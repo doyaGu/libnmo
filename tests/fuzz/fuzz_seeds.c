@@ -32,7 +32,7 @@
 #include "project/nmo_scene_authoring.h"
 #include "project/nmo_script_authoring.h"
 #include "runtime/nmo_document.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_serializer.h"
 #include "../../src/runtime/runtime_internal.h"
 #include "../../src/session/session_internal.h"
@@ -124,8 +124,7 @@ static nmo_status_t generate_all_classes(nmo_context_t *ctx, const char *path) {
     if (document == NULL) {
         return NMO_ERR_NOMEM;
     }
-    nmo_workspace_t *workspace = NULL;
-    nmo_status_t status = nmo_workspace_create(ctx, document, &workspace);
+    nmo_status_t status = NMO_OK;
     for (int class_id = FIRST_CLASS_ID; status == NMO_OK && class_id <= LAST_CLASS_ID; class_id++) {
         if (class_id == 7 || class_id == 14 || class_id == 17 || class_id == 44) {
             continue;
@@ -136,7 +135,7 @@ static nmo_status_t generate_all_classes(nmo_context_t *ctx, const char *path) {
             break;
         }
         nmo_object_id_t id = 0;
-        status = nmo_session_create_object(nmo_document_internal_session(nmo_workspace_get_document(workspace)),
+        status = nmo_session_create_object(nmo_document_internal_session(document),
                                            (nmo_class_id_t)class_id, name,
                                            (nmo_guid_t){0, 0}, &id, NULL);
         free(name);
@@ -145,7 +144,6 @@ static nmo_status_t generate_all_classes(nmo_context_t *ctx, const char *path) {
     if (status == NMO_OK) {
         status = nmo_document_save_file(document, path, &options);
     }
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     return status;
 }

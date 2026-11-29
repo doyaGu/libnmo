@@ -87,7 +87,7 @@ TEST(engine_fov, runtime_fov_updates_render_projection_and_screen_coordinates_wi
     ASSERT_FLOAT_EQ((float)view.viewport[1]+.5f*(float)view.viewport[3],screen.y,2e-4f);
     ASSERT_FLOAT_EQ(PI_F/2,((nmo_camera_state_t *)fixture_state(&g.f,g.camera))->fov,0);
     nmo_engine_t *other = NULL;
-    ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&other));
+    ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&other));
     ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL));
     other->render.camera = g.camera;
     ASSERT_EQ(NMO_OK,nmo_engine_render_frame(other,&view));
@@ -621,7 +621,7 @@ TEST(engine_fov, runtime_orthographic_zoom_updates_render_projection_and_screen_
     nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g.f.engine,&view));
     ASSERT_FLOAT_EQ((float)view.viewport[0]+.75f*(float)view.viewport[2],screen.x,2e-4f); ASSERT_FLOAT_EQ((float)view.viewport[1]+.5f*(float)view.viewport[3],screen.y,2e-4f);
     ASSERT_FLOAT_EQ(1,((nmo_camera_state_t *)fixture_state(&g.f,g.camera))->orthographic_zoom,0);
-    nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&other));
+    nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&other));
     ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL)); other->render.camera = g.camera;
     ASSERT_EQ(NMO_OK,nmo_engine_render_frame(other,&view)); ASSERT_FLOAT_EQ(1,view.zoom,0);
     nmo_engine_destroy(other); fixture_end(&g.f);
@@ -932,7 +932,7 @@ TEST(engine_fov, runtime_projection_switches_update_render_box_projection_and_sc
         nmo_engine_frame_t view; ASSERT_EQ(NMO_OK,nmo_engine_render_frame(g.f.engine,&view)); ASSERT_FLOAT_EQ((float)view.viewport[0]+right*(float)view.viewport[2],screen.x,2e-4f);
     }
     ASSERT_EQ(CK_PERSPECTIVEPROJECTION,((nmo_camera_state_t *)fixture_state(&g.f,g.camera))->projection_type);
-    nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&other)); ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL));
+    nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&other)); ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL));
     uint32_t mode = 0; ASSERT_TRUE(eng_camera_projection_type(other,g.camera,&mode)); ASSERT_EQ(CK_PERSPECTIVEPROJECTION,mode);
     nmo_engine_destroy(other); fixture_end(&g.f);
 }
@@ -1235,7 +1235,7 @@ TEST(engine_fov, current_camera_outputs_are_private_to_engines_sharing_the_same_
 {
     fov_fixture_t g; current_camera_begin(&g); ready(&g);
     nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
-    nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),&options,&other));
+    nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,&options,&other));
     ASSERT_EQ(NMO_OK,nmo_bb_virtools_register(other)); ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL)); other->render.camera = g.second;
     ASSERT_EQ(NMO_OK,nmo_engine_step(g.f.engine,0)); ASSERT_EQ(NMO_OK,nmo_engine_step(other,0)); current_camera_value(&g,g.camera);
     const void *data = NULL; size_t size = 0; ASSERT_EQ(NMO_OK,nmo_engine_param_value(other,BLOCK_POUT(&g.f,g.block,0),&data,&size,NULL));

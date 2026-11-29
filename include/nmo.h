@@ -12,7 +12,7 @@
  * - Core Layer: allocator, arena, error, logger, GUID, math, color, refcount, containers
  * - IO Layer: file, memory, mmap, transactional IO
  * - Format Layer: headers, chunks, objects, managers, data, chunk pool, image
- * - Canonical Model: context -> document -> workspace -> object/behavior/chunk -> export
+ * - Canonical Model: context -> document -> object/behavior/chunk -> export
  * - Type/Extension Layers: type system, plugins
  * - Optional components (own headers and libraries): nmo_edit.h for edit plans,
  *   script edits and behavior rewrites, nmo_project.h for project authoring,
@@ -36,14 +36,13 @@
  *     fprintf(stderr, "Error: failed to load file\n");
  * }
  *
- * // Create a workspace when you need mutation/runtime services
- * nmo_workspace_t *workspace = NULL;
- * if (nmo_workspace_create(ctx, document, &workspace) != NMO_OK) {
- *     fprintf(stderr, "Error: failed to create workspace\n");
+ * // Change it inside an edit transaction (rolled back unless committed)
+ * nmo_document_edit_t *edit = NULL;
+ * if (nmo_document_edit_begin(document, "rename", &edit) == NMO_OK) {
+ *     nmo_document_edit_commit(edit);
  * }
  *
  * // Clean up
- * nmo_workspace_destroy(workspace);
  * nmo_document_release(document);
  * nmo_context_release(ctx);
  * @endcode
@@ -128,8 +127,8 @@
 
 // Reorganization owner headers
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
 #include "runtime/nmo_document.h"
+#include "runtime/nmo_document_edit.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_save.h"

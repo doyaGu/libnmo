@@ -6,21 +6,17 @@
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 
 typedef struct object_edit_fixture {
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
 } object_edit_fixture_t;
 
 static void object_edit_fixture_destroy(object_edit_fixture_t *fixture)
 {
     if (fixture == NULL) {
         return;
-    }
-    if (fixture->workspace != NULL) {
-        nmo_workspace_destroy(fixture->workspace);
     }
     if (fixture->document != NULL) {
         nmo_document_release(fixture->document);
@@ -36,8 +32,7 @@ static void object_edit_fixture_create(object_edit_fixture_t *fixture)
     ASSERT_NOT_NULL(fixture->ctx);
     fixture->document = nmo_document_create(fixture->ctx, NULL);
     ASSERT_NOT_NULL(fixture->document);
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document, &fixture->workspace));
-    ASSERT_NOT_NULL(fixture->workspace);
+    ASSERT_NOT_NULL(fixture->document);
 }
 
 TEST(object_edit_create, commit_keeps_created_object) {
@@ -45,7 +40,7 @@ TEST(object_edit_create, commit_keeps_created_object) {
     object_edit_fixture_create(&fixture);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "create camera", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "create camera", &edit));
 
     nmo_object_create_desc_t desc = {
         .class_id = NMO_CID_CAMERA,
@@ -75,7 +70,7 @@ TEST(object_edit_create, rollback_removes_created_object) {
     object_edit_fixture_create(&fixture);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "create rollback", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "create rollback", &edit));
 
     nmo_object_create_desc_t desc = {
         .class_id = NMO_CID_LIGHT,
@@ -103,7 +98,7 @@ TEST(object_edit_create, rejects_invalid_arguments) {
     object_edit_fixture_create(&fixture);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "create invalid", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "create invalid", &edit));
 
     nmo_object_id_t object_id = 99;
     nmo_object_create_desc_t valid_desc = {

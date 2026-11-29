@@ -4,7 +4,6 @@
 #include "engine/nmo_engine.h"
 #include "extension/nmo_ck2_bridge.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -50,11 +49,8 @@ static void exchange_arrays(nmo_ck2_bridge_t *bridge, const char *path) {
     nmo_document_t *loaded = nullptr;
     require(nmo_document_load_file(context.get(), path, nullptr, NULL, &loaded) == NMO_OK, "libnmo opens native fixture");
     std::unique_ptr<nmo_document_t, decltype(&nmo_document_release)> document(loaded, nmo_document_release);
-    nmo_workspace_t *created = nullptr;
-    require(nmo_workspace_create(context.get(), document.get(), &created) == NMO_OK, "libnmo workspace");
-    std::unique_ptr<nmo_workspace_t, decltype(&nmo_workspace_destroy)> workspace(created, nmo_workspace_destroy);
     nmo_engine_t *built = nullptr;
-    require(nmo_engine_create(nmo_workspace_get_document(workspace.get()), nullptr, &built) == NMO_OK, "libnmo engine");
+    require(nmo_engine_create(document.get(), nullptr, &built) == NMO_OK, "libnmo engine");
     std::unique_ptr<nmo_engine_t, decltype(&nmo_engine_destroy)> engine(built, nmo_engine_destroy);
     require(nmo_engine_start(engine.get(), NMO_ENGINE_START_NONE) == NMO_OK, "start libnmo engine");
     auto id = nmo_engine_object_named(engine.get(), "Bridge Values", CKCID_DATAARRAY);

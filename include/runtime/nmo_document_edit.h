@@ -51,7 +51,7 @@ NMO_API void nmo_document_edit_mark(
     nmo_document_edit_t *edit,
     uint32_t flags);
 
-/** Invalidate what an edit outside a transaction changed (NMO_WORKSPACE_EDIT_* flags). */
+/** Invalidate what an edit outside a transaction changed (NMO_DOCUMENT_EDIT_* flags). */
 NMO_API nmo_status_t nmo_document_apply_edit_flags(
     nmo_document_t *document,
     uint32_t flags);

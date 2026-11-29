@@ -1260,16 +1260,16 @@ static int nmo_lua_plan_interface_policy(lua_State *state)
 static int nmo_lua_plan_execute(lua_State *state)
 {
     nmo_edit_plan_t *plan = NULL;
-    nmo_document_t *workspace = NULL;
+    nmo_document_t *document = NULL;
     nmo_edit_report_t report;
     nmo_edit_executor_options_t options = nmo_edit_executor_options_default();
     nmo_status_t status = nmo_lua_check_edit_plan_handle(state, 1, &plan);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Invalid edit plan handle");
     }
-    status = nmo_lua_check_workspace_handle(state, 2, &workspace, NULL, NULL);
+    status = nmo_lua_check_document_handle(state, 2, &document, NULL);
     if (status != NMO_OK) {
-        return nmo_lua_raise_last_error(state, status, "Invalid workspace handle");
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
     }
     if (lua_istable(state, 3)) {
         lua_getfield(state, 3, "dry_run");
@@ -1283,7 +1283,7 @@ static int nmo_lua_plan_execute(lua_State *state)
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to create edit report");
     }
-    status = nmo_edit_executor_execute(workspace, plan, &options, &report);
+    status = nmo_edit_executor_execute(document, plan, &options, &report);
     if (status != NMO_OK) {
         nmo_edit_report_dispose(&report);
         return nmo_lua_raise_last_error(state, status, "Failed to execute edit plan");

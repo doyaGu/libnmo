@@ -594,6 +594,24 @@ static int nmo_lua_document_remove_included_file(lua_State *state)
     return 0;
 }
 
+static int nmo_lua_document_apply_edit_flags(lua_State *state)
+{
+    nmo_document_t *document = NULL;
+    nmo_status_t status =
+        nmo_lua_check_document_handle(state, 1, &document, NULL);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Invalid document handle");
+    }
+
+    uint32_t flags = (uint32_t)luaL_checkinteger(state, 2);
+    status = nmo_document_apply_edit_flags(document, flags);
+    if (status != NMO_OK) {
+        return nmo_lua_raise_last_error(state, status, "Failed to apply document edit flags");
+    }
+
+    return 0;
+}
+
 static int nmo_lua_open_document_module(lua_State *state)
 {
     static const nmo_lua_function_entry_t functions[] = {
@@ -611,6 +629,7 @@ static int nmo_lua_open_document_module(lua_State *state)
         { "replace_included_file", nmo_lua_document_replace_included_file },
         { "set_included_file_owners", nmo_lua_document_set_included_file_owners },
         { "remove_included_file", nmo_lua_document_remove_included_file },
+        { "apply_edit_flags", nmo_lua_document_apply_edit_flags },
     };
     static const nmo_lua_integer_entry_t compare_flags[] = {
         { "default", (lua_Integer)NMO_COMPARE_DEFAULT },
@@ -618,14 +637,24 @@ static int nmo_lua_open_document_module(lua_State *state)
         { "names", (lua_Integer)NMO_COMPARE_NAMES },
         { "strict", (lua_Integer)NMO_COMPARE_STRICT },
     };
+    static const nmo_lua_integer_entry_t edit_flags[] = {
+        { "object_state", (lua_Integer)NMO_DOCUMENT_EDIT_OBJECT_STATE },
+        { "references", (lua_Integer)NMO_DOCUMENT_EDIT_REFERENCES },
+        { "behavior_graph", (lua_Integer)NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH },
+        { "names", (lua_Integer)NMO_DOCUMENT_EDIT_NAMES },
+        { "resources", (lua_Integer)NMO_DOCUMENT_EDIT_RESOURCES },
+    };
     const size_t function_count = sizeof(functions) / sizeof(functions[0]);
 
-    lua_createtable(state, 0, (int)(function_count + 1u));
+    lua_createtable(state, 0, (int)(function_count + 2u));
     nmo_lua_set_functions(state, functions, function_count);
 
     nmo_lua_push_integer_table(
         state, compare_flags, sizeof(compare_flags) / sizeof(compare_flags[0]));
     lua_setfield(state, -2, "compare_flags");
+    nmo_lua_push_integer_table(
+        state, edit_flags, sizeof(edit_flags) / sizeof(edit_flags[0]));
+    lua_setfield(state, -2, "edit_flags");
 
     return 1;
 }

@@ -80,12 +80,11 @@ TEST(lua_bindings_plan, plan_module_executes_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local script = behavior.script_at(doc, 1)\n"
         "local p = plan.new()\n"
         "plan.add_io(p, script.script_id, 'input', 'Lua Plan Execute In')\n"
@@ -122,11 +121,10 @@ TEST(lua_bindings_plan, plan_module_executes_rename_io_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("BBSamples/Collisions/Prevent Collision.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.rename_io(p, 2, 'Lua Plan Start')\n"
         "local report = plan.execute(p, ws, { dry_run = true })\n"
@@ -153,11 +151,10 @@ TEST(lua_bindings_plan, plan_execute_reports_probe_selector_analysis)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.set_probe_selector_analysis(p, {\n"
         "  mode = 'explicit_link', status = 'unsafe',\n"
@@ -188,11 +185,10 @@ TEST(lua_bindings_plan, plan_module_executes_behavior_link_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.add_behavior_link(p, 6, 5, 2, 3)\n"
         "local report = plan.execute(p, ws, { dry_run = true })\n"
@@ -230,11 +226,10 @@ TEST(lua_bindings_plan, plan_module_executes_add_parameter_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.add_parameter(p, 6, 'local', '5A5716FD-44E276D7', 'Lua Local Int')\n"
         "local report = plan.execute(p, ws, { dry_run = true })\n"
@@ -267,11 +262,10 @@ TEST(lua_bindings_plan, plan_module_executes_add_operation_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.add_operation(p, 6, '33CC6B49-3589282B')\n"
         "local report = plan.execute(p, ws, { dry_run = true })\n"
@@ -304,11 +298,10 @@ TEST(lua_bindings_plan, plan_module_executes_parameter_value_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/MenuLevel.nmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.set_parameter_value(p, 5, '1.25')\n"
         "local report = plan.execute(p, ws, { dry_run = true })\n"
@@ -335,11 +328,10 @@ TEST(lua_bindings_plan, plan_module_executes_connect_parameter_to_handle_dry_run
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.add_node(p, 237, '18655B3F-68291DC3', 'Lua Parameter Logger')\n"
         "plan.connect_parameter_to_handle(p, 234, 1, 'input_param:String')\n"
@@ -367,11 +359,10 @@ TEST(lua_bindings_plan, plan_module_executes_parameter_writes_to_handle_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.add_node(p, 237, '055B29FE-662D5CA0', 'Lua Plan 2D Text Logger')\n"
         "plan.set_parameter_value_from_handle(p, 1, 'input_param:Text', 'lua trace')\n"
@@ -402,12 +393,11 @@ TEST(lua_bindings_plan, plan_parameter_value_accepts_manager_entry_policy)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local script = behavior.script_at(doc, 1)\n"
         "local p = plan.new()\n"
         "plan.add_node(p, script.script_id, 'A20E8D5B-DF002150', 'Lua Plan Send Message', { manager_entry = { policy = 'create_missing', schema = 'message', manager_guid = '{466A0FAC-00000000}', key = 'LuaPlanNodeMessage' } })\n"
@@ -464,11 +454,10 @@ TEST(lua_bindings_plan, plan_module_executes_fold_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.fold(p, 4692, { 2367 }, '42414C07-10000007', 'Lua Fold BB', { anchor = 2367, preserve_boundary = true })\n"
         "local report = plan.execute(p, ws, { dry_run = true })\n"
@@ -495,11 +484,10 @@ TEST(lua_bindings_plan, plan_module_executes_fold_with_maps_dry_run)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.fold(p, 4692, { 2364, 2208 }, '42414C07-10000007', 'Lua Fold Mapped BB', {\n"
         "    anchor = 2364,\n"
@@ -532,11 +520,10 @@ TEST(lua_bindings_plan, plan_steps_reference_what_earlier_steps_make)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local plan = require('nmo.plan')\n"
         "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local p = plan.new()\n"
         "plan.add_node(p, 4969, '33B99F51-07D95C45', 'Lua Get Points')\n"
         "plan.add_node(p, 4969, '30ED1C6D-4A3B7067', 'Lua Set Points')\n"
@@ -566,7 +553,7 @@ TEST(lua_bindings_plan, plan_steps_reference_what_earlier_steps_make)
 }
 
 /* Model:edit() outside nmo script run: a plan of its own, run by commit(). */
-TEST(lua_bindings_plan, model_edit_commits_on_a_workspace)
+TEST(lua_bindings_plan, model_edit_commits_on_a_document)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
@@ -577,11 +564,10 @@ TEST(lua_bindings_plan, model_edit_commits_on_a_workspace)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local script = require('nmo.script')\n"
         "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local m = script.model(ws)\n"
         "assert(m.catalog:block('Get Cell').pins[1].name == 'Row Index')\n"
         "assert(m.catalog:type('Integer') == m.catalog:type('int'))\n"
@@ -613,11 +599,10 @@ TEST(lua_bindings_plan, plan_retypes_and_names_ports_by_position)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local script = require('nmo.script')\n"
         "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local m = script.model(ws)\n"
         "local energy = m:find{ kind = 'Script', name = 'Gameplay_Energy' }[1]\n"
         "local e = m:edit()\n"
@@ -650,6 +635,6 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_plan, plan_module_executes_fold_dry_run);
     REGISTER_TEST(lua_bindings_plan, plan_module_executes_fold_with_maps_dry_run);
     REGISTER_TEST(lua_bindings_plan, plan_steps_reference_what_earlier_steps_make);
-    REGISTER_TEST(lua_bindings_plan, model_edit_commits_on_a_workspace);
+    REGISTER_TEST(lua_bindings_plan, model_edit_commits_on_a_document);
     REGISTER_TEST(lua_bindings_plan, plan_retypes_and_names_ports_by_position);
 TEST_MAIN_END()

@@ -84,7 +84,7 @@ int main(int argc, char *argv[]) {
 
     nmo_document_t *document = NULL;
     nmo_status_t load_result =
-        nmo_document_load_file(ctx, input_file, &load_opts, &document);
+        nmo_document_load_file(ctx, input_file, &load_opts, NULL, &document);
 
     if (load_result != NMO_OK) {
         fprintf(stderr, "Error loading file (%s)\n",
@@ -112,7 +112,7 @@ int main(int argc, char *argv[]) {
     if (save_result != NMO_OK) {
         fprintf(stderr, "Error saving file (%s)\n",
                 nmo_error_string(save_result));
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return 1;
     }
@@ -120,7 +120,7 @@ int main(int argc, char *argv[]) {
     printf("Output file saved successfully\n\n");
 
     // Clean up
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 
     printf("Conversion complete.\n");

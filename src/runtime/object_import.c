@@ -25,7 +25,7 @@
 #include "core/nmo_utils.h"
 
 #include "runtime_internal.h"
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 
 #include "yyjson.h"
 
@@ -311,7 +311,7 @@ static nmo_status_t import_put_array(nmo_document_edit_t *edit, nmo_array_t *arr
                                      nmo_array_t *temp)
 {
     if (edit != NULL) {
-        return workspace_edit_replace_array(edit, arr, temp);
+        return document_edit_replace_array(edit, arr, temp);
     }
     if (arr->element_size == 0) {
         *arr = *temp;
@@ -1164,7 +1164,7 @@ static nmo_status_t object_edit_import_json_impl(
     if (!repo) {
         yyjson_doc_free(doc);
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
-                         "Workspace has no object repository");
+                         "Document has no object repository");
     }
 
     /* Iterate each object entry */
@@ -1348,11 +1348,11 @@ static nmo_status_t object_edit_import_json_impl(
             if (result->fields_written > fields_before) {
                 nmo_document_edit_mark(
                     edit,
-                    NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                    NMO_WORKSPACE_EDIT_REFERENCES |
-                    NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-                    NMO_WORKSPACE_EDIT_NAMES |
-                    NMO_WORKSPACE_EDIT_RESOURCES);
+                    NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                    NMO_DOCUMENT_EDIT_REFERENCES |
+                    NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+                    NMO_DOCUMENT_EDIT_NAMES |
+                    NMO_DOCUMENT_EDIT_RESOURCES);
             }
             nmo_status_t edit_st = nmo_document_edit_commit(edit);
             if (edit_st != NMO_OK) {

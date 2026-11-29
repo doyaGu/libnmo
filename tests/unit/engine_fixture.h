@@ -33,7 +33,7 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_statesave_ids.h"
 #include "runtime/nmo_document.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_session.h"
 
 #include <string.h>
@@ -58,7 +58,6 @@ typedef struct engine_fixture {
     nmo_object_id_t script_in;
     nmo_script_edit_tx_t *tx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     nmo_engine_t *engine;
     /* Values the engine gets once it exists (any parameter mode) */
     engine_fixture_value_t values[ENGINE_FIXTURE_MAX_VALUES];
@@ -188,11 +187,8 @@ static inline void fixture_begin_document(engine_fixture_t *f)
 static inline void fixture_begin_edit(engine_fixture_t *f)
 {
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f->session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(f->ctx, document, &workspace));
-    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(nmo_workspace_get_document(workspace), "engine fixture", &f->tx));
-    nmo_workspace_destroy(workspace);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_begin(document, "engine fixture", &f->tx));
     nmo_document_release(document);
 }
 
@@ -288,14 +284,13 @@ static inline void fixture_make_engine(engine_fixture_t *f, const nmo_engine_opt
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(f->tx));
     f->tx = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f->session, &f->document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(f->ctx, f->document, &f->workspace));
 #ifdef NMO_HAS_CHECKPOINTS
     if (f->region_capacity) {
-        ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(nmo_workspace_get_document(f->workspace), options, f->region_capacity, &f->engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f->document, options, f->region_capacity, &f->engine));
     } else
 #endif
     {
-        ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(f->workspace), options, &f->engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create(f->document, options, &f->engine));
     }
     if (packs) {
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f->engine));
@@ -324,9 +319,6 @@ static inline void fixture_end(engine_fixture_t *f)
         nmo_script_edit_rollback(f->tx);
     }
     nmo_engine_destroy(f->engine);
-    if (f->workspace != NULL) {
-        nmo_workspace_destroy(f->workspace);
-    }
     if (f->document != NULL) {
         nmo_document_release(f->document);
     }

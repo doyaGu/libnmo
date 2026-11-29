@@ -37,7 +37,7 @@ int main(int argc, char *argv[]) {
     // Step 2: Load the NMO file
     printf("Loading file: %s\n", filename);
     nmo_document_t *document = NULL;
-    int result = nmo_document_load_file(ctx, filename, NULL, &document);
+    int result = nmo_document_load_file(ctx, filename, NULL, NULL, &document);
 
     if (result != NMO_OK) {
         fprintf(stderr, "Error: Failed to load file (%s)\n",
@@ -59,7 +59,7 @@ int main(int argc, char *argv[]) {
 
     // Step 4: Clean up
     printf("Cleaning up...\n");
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     printf("Done.\n");
 

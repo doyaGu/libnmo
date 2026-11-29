@@ -153,7 +153,7 @@ TEST(engine_morph, controller_positions_and_packed_normals_match_reference_sampl
         ASSERT_EQ(0, memcmp(saved, original->vertices, input->vertices * sizeof(*saved)));
         ASSERT_EQ(0, memcmp(bytes + 1, input->words, input->bytes));
         nmo_engine_t *other = NULL;
-        ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(f.workspace), NULL, &other));
+        ASSERT_EQ(NMO_OK, nmo_engine_create(f.document, NULL, &other));
         nmo_engine_mesh_t untouched;
         ASSERT_TRUE(nmo_engine_mesh(other, mesh, &untouched));
         ASSERT_FLOAT_EQ(123, untouched.vertices[0].position.x, 0);
@@ -378,11 +378,9 @@ TEST(engine_morph, saved_global_playback_supports_all_morph_storage_formats)
         if (status != NMO_OK) fprintf(stderr, "Morph format %zu save: %s\n", c, nmo_last_error_message());
         ASSERT_EQ(NMO_OK, status);
         nmo_document_t *document = NULL;
-        nmo_workspace_t *workspace = NULL;
         nmo_engine_t *engine = NULL;
         ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));
-        ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, document, &workspace));
-        ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create(document, NULL, &engine));
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
         ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
         nmo_object_id_t loaded_mesh = nmo_engine_object_named(engine, "Mesh", NMO_CID_MESH);
@@ -427,7 +425,6 @@ TEST(engine_morph, saved_global_playback_supports_all_morph_storage_formats)
             }
         }
         nmo_engine_destroy(engine);
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         fixture_end(&f);
         remove(path);
@@ -694,11 +691,9 @@ TEST(engine_morph, loaded_global_composition_blends_pose_and_mesh_in_all_formats
         const char *path = NMO_TEST_SCRATCH_FILE("engine_composition.cmo");
         ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
         nmo_document_t *document = NULL;
-        nmo_workspace_t *workspace = NULL;
         nmo_engine_t *engine = NULL;
         ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));
-        ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, document, &workspace));
-        ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create(document, NULL, &engine));
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
         ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(engine, 2));
@@ -739,7 +734,6 @@ TEST(engine_morph, loaded_global_composition_blends_pose_and_mesh_in_all_formats
         ASSERT_EQ(sizeof(blobs[0]), saved_first->controllers[1].data_size);
         ASSERT_EQ(0, memcmp(&blobs[0], saved_first->controllers[1].data, sizeof(blobs[0])));
         nmo_engine_destroy(engine);
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         fixture_end(&f);
         remove(path);

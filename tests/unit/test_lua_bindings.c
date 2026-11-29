@@ -28,7 +28,7 @@ TEST(lua_bindings, platform_modules_register_canonical_surface)
         "assert(require('nmo.core') ~= nil)\n"
         "assert(require('nmo.context') ~= nil)\n"
         "assert(require('nmo.document') ~= nil)\n"
-        "assert(require('nmo.workspace') ~= nil)\n"
+        "assert(pcall(require, 'nmo.workspace') == false)\n"
         "assert(require('nmo.object') ~= nil)\n"
         "assert(require('nmo.behavior') ~= nil)\n"
         "assert(require('nmo.session') ~= nil)\n"
@@ -41,7 +41,7 @@ TEST(lua_bindings, platform_modules_register_canonical_surface)
     nmo_lua_runtime_destroy(runtime);
 }
 
-TEST(lua_bindings, canonical_workflow_roundtrips_context_document_workspace_object)
+TEST(lua_bindings, canonical_workflow_roundtrips_context_document_object)
 {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
@@ -52,13 +52,12 @@ TEST(lua_bindings, canonical_workflow_roundtrips_context_document_workspace_obje
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local object = require('nmo.object')\n"
         "local behavior = require('nmo.behavior')\n"
         "local format = require('nmo.format')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local script = behavior.script_at(doc, 1)\n"
         "local iface = format.interface_view(doc, script.script_id)\n"
         "assert(iface ~= nil)\n"
@@ -71,5 +70,5 @@ TEST(lua_bindings, canonical_workflow_roundtrips_context_document_workspace_obje
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings, platform_modules_register_canonical_surface);
-    REGISTER_TEST(lua_bindings, canonical_workflow_roundtrips_context_document_workspace_object);
+    REGISTER_TEST(lua_bindings, canonical_workflow_roundtrips_context_document_object);
 TEST_MAIN_END()

@@ -13,7 +13,7 @@
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_deserializer.h"
 #include "session/nmo_runtime_kernel.h"
 #include "session/nmo_serializer.h"
@@ -85,17 +85,15 @@ static int save_generated(nmo_context_t *ctx, const char *path)
 {
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     if (document == NULL) return NMO_ERR_NOMEM;
-    nmo_workspace_t *workspace = NULL;
-    int status = nmo_workspace_create(ctx, document, &workspace);
+    int status = NMO_OK;
     if (status == NMO_OK) {
         nmo_object_id_t id = 0;
-        status = nmo_session_create_object(nmo_document_internal_session(nmo_workspace_get_document(workspace)), 1,
+        status = nmo_session_create_object(nmo_document_internal_session(document), 1,
                                            "checksum-object", (nmo_guid_t){0, 0}, &id, NULL);
     }
     if (status == NMO_OK) {
         status = nmo_document_save_file(document, path, NULL);
     }
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     return status;
 }

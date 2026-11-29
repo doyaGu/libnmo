@@ -80,7 +80,7 @@ int main(int argc, char *argv[]) {
 
     // Step 5: Create a document
     printf("Creating document...\n");
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     if (document == NULL) {
         fprintf(stderr, "Error: Failed to create document\n");
         nmo_manager_destroy(custom_manager);
@@ -118,7 +118,7 @@ int main(int argc, char *argv[]) {
     if (obj != NULL && !obj_added_to_repo) {
         nmo_object_destroy(obj);
     }
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_manager_destroy(custom_manager);
     nmo_context_release(ctx);
 

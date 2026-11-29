@@ -546,10 +546,10 @@ NMO_API nmo_status_t nmo_script_edit_add_node_ex(
 
     nmo_script_edit_mark(
         tx,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-            NMO_WORKSPACE_EDIT_REFERENCES |
-            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-            NMO_WORKSPACE_EDIT_NAMES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+            NMO_DOCUMENT_EDIT_REFERENCES |
+            NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+            NMO_DOCUMENT_EDIT_NAMES);
 
     if (out_node_id) {
         *out_node_id = node_id;
@@ -597,8 +597,8 @@ static nmo_status_t script_edit_add_script(nmo_script_edit_tx_t *tx, nmo_object_
         state->compatible_class_id = (int32_t)NMO_CID_BEOBJECT;
     }
     script_edit_update_behavior_save_flags(state);
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
-                                 NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_NAMES);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES |
+                                 NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH | NMO_DOCUMENT_EDIT_NAMES);
     if (out_script_id) {
         *out_script_id = script_id;
     }
@@ -667,10 +667,10 @@ NMO_API nmo_status_t nmo_script_edit_add_graph(
     script_edit_update_behavior_save_flags(parent_state);
     nmo_script_edit_mark(
         tx,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-            NMO_WORKSPACE_EDIT_REFERENCES |
-            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-            NMO_WORKSPACE_EDIT_NAMES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+            NMO_DOCUMENT_EDIT_REFERENCES |
+            NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+            NMO_DOCUMENT_EDIT_NAMES);
     if (out_graph_id) {
         *out_graph_id = graph_id;
     }
@@ -760,7 +760,7 @@ static nmo_status_t script_edit_write_attributes(nmo_script_edit_tx_t *tx,
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "attributes are copied between behaviors, IOs or inputs");
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -834,7 +834,7 @@ NMO_API nmo_status_t nmo_script_edit_move_node(
         if (node_owned && before_owned && owner_id == before_owner_id) {
             NMO_RETURN_IF_ERROR(nmo_object_edit_move_script(tx->edit, owner_id, node_id,
                                                             before_id));
-            nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+            nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
             return NMO_OK;
         }
         if (!node_owned && !before_owned) {
@@ -868,7 +868,7 @@ NMO_API nmo_status_t nmo_script_edit_move_node(
         items[to] = moved;
     }
     (void)nmo_behavior_edit_mark_interface(tx->edit, parent_id);
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return script_edit_note_changed_id(tx, parent_id);
 }
 
@@ -907,8 +907,8 @@ NMO_API nmo_status_t nmo_script_edit_list_parameter(
     NMO_RETURN_IF_ERROR(nmo_behavior_ref_array_append(list, parameter_id, NULL));
     script_edit_update_behavior_save_flags(behavior);
     (void)nmo_behavior_edit_mark_interface(tx->edit, behavior_id);
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
-                                 NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES |
+                                 NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return script_edit_note_changed_id(tx, behavior_id);
 }
 
@@ -940,8 +940,8 @@ static nmo_status_t script_edit_remove_script(nmo_script_edit_tx_t *tx, nmo_obje
     for (size_t i = 0u; i < expanded_count; ++i) {
         NMO_RETURN_IF_ERROR(script_edit_append_deferred_destroy(tx, expanded_ids[i]));
     }
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
-                                 NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES |
+                                 NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return NMO_OK;
 }
 
@@ -1046,9 +1046,9 @@ NMO_API nmo_status_t nmo_script_edit_remove_node(
 
     nmo_script_edit_mark(
         tx,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-            NMO_WORKSPACE_EDIT_REFERENCES |
-            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+            NMO_DOCUMENT_EDIT_REFERENCES |
+            NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return NMO_OK;
 }
 
@@ -1097,10 +1097,10 @@ NMO_API nmo_status_t nmo_script_edit_add_io(
     nmo_behavior_edit_mark_interface(tx->edit, behavior_id);
     nmo_script_edit_mark(
         tx,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-            NMO_WORKSPACE_EDIT_REFERENCES |
-            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-            NMO_WORKSPACE_EDIT_NAMES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+            NMO_DOCUMENT_EDIT_REFERENCES |
+            NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+            NMO_DOCUMENT_EDIT_NAMES);
     rc = script_edit_note_changed_id(tx, behavior_id);
     if (rc != NMO_OK) {
         return rc;
@@ -1247,9 +1247,9 @@ NMO_API nmo_status_t nmo_script_edit_remove_io(
     (void)nmo_behavior_edit_mark_interface(tx->edit, owner->owner_id);
     nmo_script_edit_mark(
         tx,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-            NMO_WORKSPACE_EDIT_REFERENCES |
-            NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+            NMO_DOCUMENT_EDIT_REFERENCES |
+            NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     return NMO_OK;
 }
 
@@ -1289,9 +1289,9 @@ nmo_status_t script_edit_make_building_block(
     }
 
     nmo_document_edit_mark(
-        edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-              (clear_graph ? (NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-                              NMO_WORKSPACE_EDIT_REFERENCES)
+        edit, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+              (clear_graph ? (NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+                              NMO_DOCUMENT_EDIT_REFERENCES)
                            : 0u));
     return NMO_OK;
 }

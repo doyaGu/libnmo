@@ -327,7 +327,7 @@ nmo_status_t nmo_project_author_scripts(
 {
     if (!document || !plan) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
-                         "workspace and plan are required");
+                         "document and plan are required");
     }
 
     size_t script_count = nmo_project_plan_script_count(plan);

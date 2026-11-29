@@ -5,7 +5,7 @@
 #include "extension/nmo_behavior_registry.h"
 #include "edit/nmo_script_edit.h"
 #include "behavior/nmo_behavior_analyze.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
 #include "../../src/edit/script_edit_internal.h"
@@ -55,20 +55,16 @@ static void create_object_or_fail(nmo_session_t *session,
     ASSERT_TRUE(*out_id != 0);
 }
 
-typedef struct test_workspace_seed_scope {
+typedef struct test_document_seed_scope {
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
     nmo_document_edit_t *edit;
-} test_workspace_seed_scope_t;
+} test_document_seed_scope_t;
 
-static void destroy_test_workspace_seed_scope(
-    test_workspace_seed_scope_t *scope)
+static void destroy_test_document_seed_scope(
+    test_document_seed_scope_t *scope)
 {
     if (!scope) {
         return;
-    }
-    if (scope->workspace) {
-        nmo_workspace_destroy(scope->workspace);
     }
     if (scope->document) {
         nmo_document_release(scope->document);
@@ -76,11 +72,11 @@ static void destroy_test_workspace_seed_scope(
     memset(scope, 0, sizeof(*scope));
 }
 
-static nmo_status_t begin_test_workspace_seed_edit(
+static nmo_status_t begin_test_document_seed_edit(
     nmo_context_t *ctx,
     nmo_session_t *session,
     const char *label,
-    test_workspace_seed_scope_t *scope)
+    test_document_seed_scope_t *scope)
 {
     nmo_status_t rc = NMO_OK;
 
@@ -91,17 +87,12 @@ static nmo_status_t begin_test_workspace_seed_edit(
     memset(scope, 0, sizeof(*scope));
     rc = nmo_session_borrow_document(session, &scope->document);
     if (rc != NMO_OK) {
-        destroy_test_workspace_seed_scope(scope);
+        destroy_test_document_seed_scope(scope);
         return rc;
     }
-    rc = nmo_workspace_create(ctx, scope->document, &scope->workspace);
+    rc = nmo_document_edit_begin(scope->document, label, &scope->edit);
     if (rc != NMO_OK) {
-        destroy_test_workspace_seed_scope(scope);
-        return rc;
-    }
-    rc = nmo_document_edit_begin(nmo_workspace_get_document(scope->workspace), label, &scope->edit);
-    if (rc != NMO_OK) {
-        destroy_test_workspace_seed_scope(scope);
+        destroy_test_document_seed_scope(scope);
         return rc;
     }
     return NMO_OK;
@@ -114,7 +105,6 @@ static nmo_status_t begin_test_script_edit(
     nmo_script_edit_tx_t **out_tx)
 {
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_status_t rc = NMO_OK;
 
     if (!ctx || !session || !label || !out_tx) {
@@ -126,13 +116,7 @@ static nmo_status_t begin_test_script_edit(
     if (rc != NMO_OK) {
         return rc;
     }
-    rc = nmo_workspace_create(ctx, document, &workspace);
-    if (rc != NMO_OK) {
-        nmo_document_release(document);
-        return rc;
-    }
-    rc = nmo_script_edit_begin(nmo_workspace_get_document(workspace), label, out_tx);
-    nmo_workspace_destroy(workspace);
+    rc = nmo_script_edit_begin(document, label, out_tx);
     nmo_document_release(document);
     return rc;
 }
@@ -440,7 +424,7 @@ TEST(script_edit_transaction, rollback_restores_original_state_after_validation_
                   sizeof(child_state->parent)));
     child_state->parent = nmo_ref_from_id(999999u);
     nmo_script_edit_mark(
-        tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        tx, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
 
     ASSERT_NE(NMO_OK,
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_REFERENCES));
@@ -487,11 +471,10 @@ TEST(script_edit_transaction, rename_node_renames_a_behavior_and_rolls_back)
     nmo_context_release(ctx);
 }
 
-TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
+TEST(script_edit_transaction, behavior_edit_add_link_through_document_owner)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_session_t *session = NULL;
     nmo_document_edit_t *edit = NULL;
     script_control_fixture_t fixture;
@@ -500,14 +483,13 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
     ASSERT_NOT_NULL(ctx);
     document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-    ASSERT_NOT_NULL(workspace);
-    session = nmo_document_internal_session(nmo_workspace_get_document(workspace));
+    ASSERT_NOT_NULL(document);
+    session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
 
     setup_script_control_fixture(session, &fixture);
 
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "seed-link", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "seed-link", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_add_link(edit,
                                          fixture.root_behavior_id,
@@ -518,7 +500,6 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
     ASSERT_TRUE(link_id != 0u);
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_context_release(ctx);
 }
@@ -529,7 +510,6 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *node_obj = NULL;
@@ -653,15 +633,14 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_ROUNDTRIP_READY));
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_EQ(NMO_OK,
               nmo_document_apply_edit_flags(
-                  nmo_workspace_get_document(workspace),
-                  NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                      NMO_WORKSPACE_EDIT_REFERENCES |
-                      NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-                      NMO_WORKSPACE_EDIT_NAMES |
-                      NMO_WORKSPACE_EDIT_RESOURCES));
+                  document,
+                  NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                      NMO_DOCUMENT_EDIT_REFERENCES |
+                      NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+                      NMO_DOCUMENT_EDIT_NAMES |
+                      NMO_DOCUMENT_EDIT_RESOURCES));
     ASSERT_EQ(NMO_OK, nmo_session_ensure_behavior_acceleration(session));
     index = nmo_session_get_behavior_index(session);
     ASSERT_NOT_NULL(index);
@@ -726,7 +705,6 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_INTERFACE));
 
     nmo_script_edit_rollback(tx);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -1023,7 +1001,7 @@ TEST(script_edit_transaction,
     nmo_session_t *session = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
-    test_workspace_seed_scope_t seed_scope = {0};
+    test_document_seed_scope_t seed_scope = {0};
     nmo_object_id_t original_link_id = 0;
     nmo_object_id_t new_link_id = 0;
 
@@ -1034,7 +1012,7 @@ TEST(script_edit_transaction,
     setup_script_control_fixture(session, &fixture);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_workspace_seed_edit(
+              begin_test_document_seed_edit(
                   ctx, session, "seed-link", &seed_scope));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_add_link(seed_scope.edit,
@@ -1045,7 +1023,7 @@ TEST(script_edit_transaction,
                                          &original_link_id));
     ASSERT_TRUE(original_link_id != 0u);
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(seed_scope.edit));
-    destroy_test_workspace_seed_scope(&seed_scope);
+    destroy_test_document_seed_scope(&seed_scope);
 
     ASSERT_EQ(NMO_OK,
               begin_test_script_edit(ctx, session, "remove-add-link", &tx));
@@ -1107,7 +1085,7 @@ TEST(script_edit_transaction,
     nmo_session_t *session = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
-    test_workspace_seed_scope_t seed_scope = {0};
+    test_document_seed_scope_t seed_scope = {0};
     nmo_object_id_t link_id = 0;
 
     ASSERT_NOT_NULL(ctx);
@@ -1117,7 +1095,7 @@ TEST(script_edit_transaction,
     setup_script_control_fixture(session, &fixture);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_workspace_seed_edit(
+              begin_test_document_seed_edit(
                   ctx, session, "seed-link", &seed_scope));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_add_link(seed_scope.edit,
@@ -1128,7 +1106,7 @@ TEST(script_edit_transaction,
                                          &link_id));
     ASSERT_TRUE(link_id != 0u);
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(seed_scope.edit));
-    destroy_test_workspace_seed_scope(&seed_scope);
+    destroy_test_document_seed_scope(&seed_scope);
 
     ASSERT_EQ(NMO_OK,
               begin_test_script_edit(ctx, session, "reject-reversed-rewire", &tx));
@@ -1917,7 +1895,7 @@ TEST(script_edit_transaction, rollback_restores_interface_data_changed_in_place)
     state->interface_data->script.h_pos = 99.0f;
     state->interface_data->script.flags |= NMO_INTERFACE_FLAG_FOLDED;
     state->interface_data->script.body.graph_io->inward_inputs[1] = 77;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
 
     nmo_script_edit_rollback(tx);
 
@@ -1954,7 +1932,7 @@ TEST(script_edit_transaction, commit_keeps_interface_data_changed_in_place)
     ASSERT_EQ(NMO_OK, nmo_document_edit_snapshot_behavior_state(nmo_script_edit_document_edit(tx), state));
     state->interface_data->script.h_pos = 99.0f;
     state->interface_data->script.body.graph_io->inward_inputs[1] = 77;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
 
     ASSERT_TRUE(state->interface_data->script.h_pos == 99.0f);
@@ -2068,7 +2046,7 @@ TEST(script_edit_transaction, report_lists_survive_failed_growth_and_retry_in_or
     ASSERT_NOT_NULL(session);
     nmo_script_edit_tx_t *tx = NULL;
     ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "report growth", &tx));
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     const nmo_script_edit_report_t *report = nmo_script_edit_report(tx);
     size_t count = 0;
     do {
@@ -2132,7 +2110,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(script_edit_transaction, add_node_keeps_native_quaternion_constructor_defaults);
     REGISTER_TEST(script_edit_transaction, rename_node_renames_a_behavior_and_rolls_back);
     REGISTER_TEST(script_edit_transaction,
-                  behavior_edit_add_link_through_workspace_owner);
+                  behavior_edit_add_link_through_document_owner);
     REGISTER_TEST(script_edit_transaction,
                   rollback_restores_interface_data_changed_in_place);
     REGISTER_TEST(script_edit_transaction,

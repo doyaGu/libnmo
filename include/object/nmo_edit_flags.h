@@ -14,11 +14,11 @@ extern "C" {
 #endif
 
 typedef enum nmo_document_edit_flags {
-    NMO_WORKSPACE_EDIT_OBJECT_STATE   = 1u << 0,
-    NMO_WORKSPACE_EDIT_REFERENCES     = 1u << 1,
-    NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH = 1u << 2,
-    NMO_WORKSPACE_EDIT_NAMES          = 1u << 3,
-    NMO_WORKSPACE_EDIT_RESOURCES      = 1u << 4
+    NMO_DOCUMENT_EDIT_OBJECT_STATE   = 1u << 0,
+    NMO_DOCUMENT_EDIT_REFERENCES     = 1u << 1,
+    NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH = 1u << 2,
+    NMO_DOCUMENT_EDIT_NAMES          = 1u << 3,
+    NMO_DOCUMENT_EDIT_RESOURCES      = 1u << 4
 } nmo_document_edit_flags_t;
 
 #ifdef __cplusplus

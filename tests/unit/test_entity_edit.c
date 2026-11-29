@@ -16,13 +16,12 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "type/nmo_type_query.h"
 
 typedef struct entity_edit_fixture {
     nmo_context_t *ctx;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
 } entity_edit_fixture_t;
 
 static void entity_edit_fixture_destroy(entity_edit_fixture_t *fixture)
@@ -30,7 +29,6 @@ static void entity_edit_fixture_destroy(entity_edit_fixture_t *fixture)
     if (!fixture) {
         return;
     }
-    nmo_workspace_destroy(fixture->workspace);
     nmo_document_release(fixture->document);
     nmo_context_release(fixture->ctx);
 }
@@ -41,10 +39,6 @@ static void entity_edit_fixture_create(entity_edit_fixture_t *fixture)
     ASSERT_NOT_NULL(fixture->ctx);
     fixture->document = nmo_document_create(fixture->ctx, NULL);
     ASSERT_NOT_NULL(fixture->document);
-    ASSERT_EQ(NMO_OK,
-              nmo_workspace_create(fixture->ctx,
-                                   fixture->document,
-                                   &fixture->workspace));
 }
 
 static nmo_object_t *find_object(nmo_document_t *document, nmo_object_id_t id)
@@ -66,7 +60,7 @@ TEST(entity_edit, sets_parent)
     entity_edit_fixture_create(&fixture);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "parent", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "parent", &edit));
 
     nmo_object_id_t parent_id = 0;
     nmo_object_id_t child_id = 0;
@@ -123,7 +117,7 @@ TEST(entity_edit, character_without_root_takes_its_first_child)
     entity_edit_fixture_create(&fixture);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "character", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "character", &edit));
     nmo_object_id_t character_id = 0;
     nmo_object_id_t first_id = 0;
     nmo_object_id_t second_id = 0;
@@ -165,7 +159,7 @@ TEST(entity_edit, sets_world_matrix)
     entity_edit_fixture_create(&fixture);
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "matrix", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "matrix", &edit));
 
     nmo_object_id_t entity_id = 0;
     nmo_object_id_t material_id = 0;
@@ -223,7 +217,7 @@ TEST(entity_edit, edits_explicit_entity_types)
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK,
               nmo_document_edit_begin(
-                  nmo_workspace_get_document(fixture.workspace), "typed entities", &edit));
+                  fixture.document, "typed entities", &edit));
 
     nmo_object_id_t parent_id = 0u;
     nmo_object_id_t child_id = 0u;
@@ -372,7 +366,7 @@ TEST(entity_edit, light_leaving_spot_resets_cones)
 
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK,
-              nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "light type", &edit));
+              nmo_document_edit_begin(fixture.document, "light type", &edit));
     nmo_object_id_t light_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(
         edit,
@@ -403,7 +397,7 @@ TEST(entity_edit, light_leaving_spot_resets_cones)
     light->light_data.falloff = 3.0f;
 
     ASSERT_EQ(NMO_OK,
-              nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "to point", &edit));
+              nmo_document_edit_begin(fixture.document, "to point", &edit));
     ASSERT_EQ(NMO_OK, nmo_entity_edit_set_light_settings(
         edit,
         light_id,
@@ -431,7 +425,7 @@ TEST(entity_edit, setting_a_target_maintains_the_entity_target_flags)
 
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK,
-              nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "targets", &edit));
+              nmo_document_edit_begin(fixture.document, "targets", &edit));
     nmo_object_id_t first_id = 0u;
     nmo_object_id_t second_id = 0u;
     nmo_object_id_t camera_id = 0u;
@@ -480,7 +474,7 @@ TEST(entity_edit, setting_a_target_maintains_the_entity_target_flags)
     second->entity_flags |= CK_3DENTITY_FRAME;
 
     ASSERT_EQ(NMO_OK,
-              nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "aim", &edit));
+              nmo_document_edit_begin(fixture.document, "aim", &edit));
     ASSERT_EQ(NMO_OK, nmo_entity_edit_set_camera_target(edit, camera_id, first_id));
     ASSERT_EQ(NMO_OK, nmo_entity_edit_set_light_target(edit, light_id, first_id));
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
@@ -491,7 +485,7 @@ TEST(entity_edit, setting_a_target_maintains_the_entity_target_flags)
     /* Re-aiming the camera moves its flag. Like the engine, the previous
      * target gets FRAME back even though the light still aims at it. */
     ASSERT_EQ(NMO_OK,
-              nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "reaim", &edit));
+              nmo_document_edit_begin(fixture.document, "reaim", &edit));
     ASSERT_EQ(NMO_OK, nmo_entity_edit_set_camera_target(edit, camera_id, second_id));
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     ASSERT_EQ(CK_3DENTITY_TARGETLIGHT | CK_3DENTITY_FRAME,
@@ -528,7 +522,7 @@ TEST(entity_edit, sets_visible)
     nmo_document_edit_t *edit = NULL;
     nmo_object_id_t entity_id = 0;
     nmo_object_id_t material_id = 0;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "hide", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "hide", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
                   edit,
@@ -544,13 +538,13 @@ TEST(entity_edit, sets_visible)
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     assert_entity_visible(&fixture, entity_id, false);
 
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "show rollback", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "show rollback", &edit));
     ASSERT_EQ(NMO_OK, nmo_entity_edit_set_visible(edit, entity_id, true));
     assert_entity_visible(&fixture, entity_id, true);
     nmo_document_edit_rollback(edit);
     assert_entity_visible(&fixture, entity_id, false);
 
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "show", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "show", &edit));
     ASSERT_EQ(NMO_OK, nmo_entity_edit_set_visible(edit, entity_id, true));
     ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     assert_entity_visible(&fixture, entity_id, true);

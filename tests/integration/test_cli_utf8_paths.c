@@ -15,7 +15,7 @@
 #include "document/nmo_document_save.h"
 #include "object/nmo_context.h"
 #include "runtime/nmo_document.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_session.h"
 #include "../../src/platform/platform.h"
 
@@ -98,17 +98,15 @@ static nmo_status_t save_document(const char *path) {
         return NMO_ERR_NOMEM;
     }
     nmo_document_t *document = nmo_document_create(ctx, NULL);
-    nmo_workspace_t *workspace = NULL;
-    nmo_status_t status = document != NULL ? nmo_workspace_create(ctx, document, &workspace) : NMO_ERR_NOMEM;
+    nmo_status_t status = document != NULL ? NMO_OK : NMO_ERR_NOMEM;
     nmo_object_id_t id = 0;
     if (status == NMO_OK) {
-        status = nmo_session_create_object(nmo_document_internal_session(nmo_workspace_get_document(workspace)), 1, "utf8-object",
+        status = nmo_session_create_object(nmo_document_internal_session(document), 1, "utf8-object",
                                            (nmo_guid_t){0, 0}, &id, NULL);
     }
     if (status == NMO_OK) {
         status = nmo_document_save_file(document, path, NULL);
     }
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_context_release(ctx);
     return status;

@@ -3,7 +3,7 @@
  * @brief Unit tests for behavior rewrite planning APIs
  */
 
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "../test_framework.h"
 #include "../../src/behavior/behavior_internal.h"
 
@@ -103,70 +103,46 @@ static void test_append_id(nmo_array_t *array, nmo_object_id_t id)
 }
 
 static nmo_status_t test_behavior_fold_analyze(
-    nmo_context_t *ctx,
     nmo_session_t *session,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report)
 {
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_status_t rc = nmo_session_borrow_document(session, &document);
     if (rc != NMO_OK) {
         return rc;
     }
-    rc = nmo_workspace_create(ctx, document, &workspace);
-    if (rc == NMO_OK) {
-        rc = nmo_behavior_edit_fold_analyze(nmo_workspace_get_document(workspace), desc, report);
-    }
-    if (workspace) {
-        nmo_workspace_destroy(workspace);
-    }
+    rc = nmo_behavior_edit_fold_analyze(document, desc, report);
     nmo_document_release(document);
     return rc;
 }
 
 static nmo_status_t test_behavior_fold_apply(
-    nmo_context_t *ctx,
     nmo_session_t *session,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report)
 {
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_status_t rc = nmo_session_borrow_document(session, &document);
     if (rc != NMO_OK) {
         return rc;
     }
-    rc = nmo_workspace_create(ctx, document, &workspace);
-    if (rc == NMO_OK) {
-        rc = nmo_behavior_edit_fold_apply(nmo_workspace_get_document(workspace), desc, report);
-    }
-    if (workspace) {
-        nmo_workspace_destroy(workspace);
-    }
+    rc = nmo_behavior_edit_fold_apply(document, desc, report);
     nmo_document_release(document);
     return rc;
 }
 
 static nmo_status_t test_behavior_fold(
-    nmo_context_t *ctx,
     nmo_session_t *session,
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report)
 {
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_status_t rc = nmo_session_borrow_document(session, &document);
     if (rc != NMO_OK) {
         return rc;
     }
-    rc = nmo_workspace_create(ctx, document, &workspace);
-    if (rc == NMO_OK) {
-        rc = nmo_behavior_edit_fold(nmo_workspace_get_document(workspace), desc, report);
-    }
-    if (workspace) {
-        nmo_workspace_destroy(workspace);
-    }
+    rc = nmo_behavior_edit_fold(document, desc, report);
     nmo_document_release(document);
     return rc;
 }
@@ -541,7 +517,7 @@ TEST(beh_rewrite, fold_analyze_reports_selected_boundary_plan)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_TRUE(report.analysis_only);
@@ -591,7 +567,7 @@ TEST(beh_rewrite, fold_apply_retargets_control_out_to_anchor_output)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_apply(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_apply(session, &desc,
                                               &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_EQ(1u, report.boundary.control_out_count);
@@ -635,7 +611,7 @@ TEST(beh_rewrite, fold_apply_retargets_parameter_out_to_anchor_output_parameter)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_apply(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_apply(session, &desc,
                                               &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_EQ(1u, report.boundary.parameter_out_count);
@@ -683,7 +659,7 @@ TEST(beh_rewrite, fold_apply_retargets_parameter_in_to_anchor_input_parameter)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_apply(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_apply(session, &desc,
                                               &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_EQ(1u, report.boundary.parameter_in_count);
@@ -740,7 +716,7 @@ TEST(beh_rewrite, fold_analyze_blocks_write_for_missing_control_output_target)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_FALSE(report.rejected);
@@ -802,7 +778,7 @@ TEST(beh_rewrite, fold_write_rejects_until_supported)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold(ctx, session, &desc, &report);
+    nmo_status_t rc = test_behavior_fold(session, &desc, &report);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, rc);
     ASSERT_FALSE(report.can_write);
     ASSERT_EQ(1u, report.write_blocker_count);
@@ -864,7 +840,7 @@ TEST(beh_rewrite, fold_apply_rejects_until_supported)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_apply(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_apply(session, &desc,
                                               &report);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, rc);
     ASSERT_FALSE(report.can_write);
@@ -901,7 +877,7 @@ TEST(beh_rewrite, fold_apply_requires_preserve_boundary)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_apply(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_apply(session, &desc,
                                               &report);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, rc);
     ASSERT_TRUE(report.rejected);
@@ -935,7 +911,7 @@ TEST(beh_rewrite, fold_analyze_uses_explicit_anchor)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_EQ(2208u, report.anchor_id);
@@ -984,7 +960,7 @@ TEST(beh_rewrite, fold_analyze_preserve_boundary_enables_edges)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_TRUE(report.preserve_boundary);
@@ -1018,7 +994,7 @@ TEST(beh_rewrite, fold_analyze_rejects_ambiguous_input_without_map)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, rc);
     ASSERT_TRUE(report.rejected);
@@ -1077,7 +1053,7 @@ TEST(beh_rewrite, fold_analyze_reports_maps)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_EQ(2u, report.input_map_count);
@@ -1133,7 +1109,7 @@ TEST(beh_rewrite, fold_analyze_rejects_duplicate_input_map_target)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, rc);
     ASSERT_TRUE(report.rejected);
@@ -1181,7 +1157,7 @@ TEST(beh_rewrite, fold_analyze_reports_interface_mode)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_EQ(NMO_BEHAVIOR_FOLD_INTERFACE_CANONICALIZE,
@@ -1215,7 +1191,7 @@ TEST(beh_rewrite, fold_analyze_rejects_anchor_outside_selection)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, rc);
     ASSERT_TRUE(report.rejected);
@@ -1249,7 +1225,7 @@ TEST(beh_rewrite, fold_analyze_rejects_parent_in_selected_nodes)
     };
     nmo_behavior_fold_report_t report = {0};
 
-    nmo_status_t rc = test_behavior_fold_analyze(ctx, session, &desc,
+    nmo_status_t rc = test_behavior_fold_analyze(session, &desc,
                                                 &report);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, rc);
     ASSERT_TRUE(report.rejected);
@@ -1282,9 +1258,7 @@ TEST(beh_rewrite, replace_bb_uses_explicit_behavior_type)
         (nmo_guid_t)NMO_GUID_INIT(0x11111111u, 0x22222222u);
 
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     const nmo_guid_t replacement =
         NMO_GUID_INIT(0x33333333u, 0x44444444u);
     nmo_behavior_replace_bb_desc_t desc = {
@@ -1295,12 +1269,11 @@ TEST(beh_rewrite, replace_bb_uses_explicit_behavior_type)
     };
     nmo_behavior_replace_report_t report = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_edit_replace_bb(
-        nmo_workspace_get_document(workspace), &desc, &report));
+        document, &desc, &report));
     ASSERT_TRUE(report.changed);
     ASSERT_TRUE(nmo_guid_equals(replacement, state->block_guid));
 
     nmo_behavior_edit_semantic_risks_free(report.semantic_risks);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
@@ -1328,9 +1301,7 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
     state->block_guid = original;
 
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     const nmo_guid_t replacement =
         NMO_GUID_INIT(0x33333333u, 0x44444444u);
     nmo_behavior_replace_bb_desc_t desc = {
@@ -1342,10 +1313,10 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
     };
 
     nmo_document_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "replace-bb", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "replace-bb", &edit));
     nmo_behavior_replace_report_t report = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_edit_replace_bb_in_edit(
-        nmo_workspace_get_document(workspace), edit, &desc, &report));
+        document, edit, &desc, &report));
     ASSERT_TRUE(report.changed);
     ASSERT_STR_EQ("New BB", nmo_object_get_name(behavior));
     ASSERT_TRUE(nmo_guid_equals(replacement, state->block_guid));
@@ -1361,7 +1332,6 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
     ASSERT_TRUE(nmo_guid_equals(original, state->block_guid));
 
     nmo_behavior_edit_semantic_risks_free(report.semantic_risks);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);

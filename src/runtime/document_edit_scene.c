@@ -1,18 +1,18 @@
 /**
- * @file workspace_edit_scene.c
+ * @file document_edit_scene.c
  * @brief Scene edits.
  */
 
 #include "object/nmo_scene_edit.h"
 #include "runtime_internal.h"
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/builtin/nmo_level_schemas.h"
 #include "format/nmo_chunk_api.h"
 
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 
 typedef struct scene_object_descs_snapshot {
     nmo_array_t *object_descs;
@@ -65,7 +65,7 @@ nmo_status_t nmo_scene_edit_add_object(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    workspace_edit_checkpoint_t checkpoint = workspace_edit_checkpoint(edit);
+    document_edit_checkpoint_t checkpoint = document_edit_checkpoint(edit);
     nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
@@ -75,12 +75,12 @@ nmo_status_t nmo_scene_edit_add_object(
     if (scene_object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     nmo_scene_state_t *scene_state =
-        (nmo_scene_state_t *)workspace_edit_object_state(
+        (nmo_scene_state_t *)document_edit_object_state(
             registry, scene_object, NMO_CID_SCENE, CKPGUID_SCENE);
     if (scene_state == NULL) {
-        return workspace_edit_session_object_derives(registry, scene_object, NMO_CID_SCENE)
+        return document_edit_session_object_derives(registry, scene_object, NMO_CID_SCENE)
             ? NMO_ERR_INVALID_STATE
             : NMO_ERR_INVALID_ARGUMENT;
     }
@@ -98,7 +98,7 @@ nmo_status_t nmo_scene_edit_add_object(
         }
     }
     nmo_status_t arena_mark_result =
-        workspace_edit_checkpoint_mark_arena(edit, &checkpoint);
+        document_edit_checkpoint_mark_arena(edit, &checkpoint);
     if (arena_mark_result != NMO_OK) {
         return arena_mark_result;
     }
@@ -107,7 +107,7 @@ nmo_status_t nmo_scene_edit_add_object(
         (scene_object_descs_snapshot_t *)nmo_document_edit_alloc(
             edit, sizeof(*snapshot), _Alignof(scene_object_descs_snapshot_t));
     if (snapshot == NULL) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, NMO_ERR_NOMEM);
     }
     snapshot->object_descs = &scene_state->object_descs;
@@ -115,10 +115,10 @@ nmo_status_t nmo_scene_edit_add_object(
     snapshot->object_id = object_id;
 
     nmo_status_t push_result =
-        workspace_edit_push_rollback_or_abort(
+        document_edit_push_rollback_or_abort(
             edit, checkpoint, rollback_scene_object_desc_append, snapshot);
     if (push_result != NMO_OK) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, push_result);
     }
 
@@ -131,9 +131,9 @@ nmo_status_t nmo_scene_edit_add_object(
     }
 
     nmo_status_t reserve_result =
-        workspace_edit_array_reserve(edit, &scene_state->object_descs, 1u);
+        document_edit_array_reserve(edit, &scene_state->object_descs, 1u);
     if (reserve_result != NMO_OK) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, reserve_result);
     }
 
@@ -143,14 +143,14 @@ nmo_status_t nmo_scene_edit_add_object(
     nmo_status_t append_result =
         nmo_array_append(&scene_state->object_descs, &scene_desc);
     if (append_result != NMO_OK) {
-        return workspace_edit_abort_arena_status(
+        return document_edit_abort_arena_status(
             edit, checkpoint, append_result);
     }
 
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
-    return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
+    return document_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_scene_edit_set_level_scene(
@@ -163,18 +163,18 @@ nmo_status_t nmo_scene_edit_set_level_scene(
     }
     nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     if (repo == NULL || arena == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
     nmo_object_t *level_object = nmo_object_repository_find_by_id(repo, level_id);
     nmo_object_t *scene_object = nmo_object_repository_find_by_id(repo, scene_id);
     nmo_level_state_t *level = level_object != NULL
-        ? (nmo_level_state_t *)workspace_edit_object_state(
+        ? (nmo_level_state_t *)document_edit_object_state(
               registry, level_object, NMO_CID_LEVEL, CKPGUID_LEVEL)
         : NULL;
     const nmo_scene_state_t *scene = scene_object != NULL
-        ? (const nmo_scene_state_t *)workspace_edit_object_state(
+        ? (const nmo_scene_state_t *)document_edit_object_state(
               registry, scene_object, NMO_CID_SCENE, CKPGUID_SCENE)
         : NULL;
     if (level == NULL || scene == NULL) {
@@ -188,7 +188,7 @@ nmo_status_t nmo_scene_edit_set_level_scene(
     NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
         edit, &level->level_scene_id_count, sizeof(level->level_scene_id_count)));
     NMO_RETURN_IF_ERROR(nmo_level_scene_set(level, arena, scene));
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -209,7 +209,7 @@ static nmo_status_t scene_edit_join_scenes_of(
     }
     nmo_object_repository_t *repo = nmo_document_internal_repository(edit->document);
     nmo_arena_t *arena = nmo_document_internal_arena(edit->document);
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     if (repo == NULL || arena == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -221,7 +221,7 @@ static nmo_status_t scene_edit_join_scenes_of(
         }
         if (nmo_object_get_class_id(object) == NMO_CID_LEVEL) {
             /* the level's own scene, a chunk: replaced, its old one kept for the undo */
-            nmo_level_state_t *level = (nmo_level_state_t *)workspace_edit_object_state(
+            nmo_level_state_t *level = (nmo_level_state_t *)document_edit_object_state(
                 registry, object, NMO_CID_LEVEL, CKPGUID_LEVEL);
             if (level == NULL) {
                 continue;
@@ -238,12 +238,12 @@ static nmo_status_t scene_edit_join_scenes_of(
                 return status;
             }
             if (status == NMO_OK) {
-                nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                                                  NMO_WORKSPACE_EDIT_REFERENCES);
+                nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                                                  NMO_DOCUMENT_EDIT_REFERENCES);
             }
             continue;
         }
-        nmo_scene_state_t *scene = (nmo_scene_state_t *)workspace_edit_object_state(
+        nmo_scene_state_t *scene = (nmo_scene_state_t *)document_edit_object_state(
             registry, object, NMO_CID_SCENE, CKPGUID_SCENE);
         if (scene == NULL) {
             continue;
@@ -282,8 +282,8 @@ static nmo_status_t scene_edit_join_scenes_of(
             /* the old entry comes back on undo; its chunks stay until then */
             NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(edit, present, sizeof(*present)));
             *present = entry;
-            nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                                              NMO_WORKSPACE_EDIT_REFERENCES);
+            nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                                              NMO_DOCUMENT_EDIT_REFERENCES);
             continue;
         }
         scene_object_descs_snapshot_t *snapshot =
@@ -296,12 +296,12 @@ static nmo_status_t scene_edit_join_scenes_of(
         snapshot->previous_count = existing;
         snapshot->object_id = object_id;
         /* storage the append may outgrow stays until the edit ends */
-        NMO_RETURN_IF_ERROR(workspace_edit_array_reserve(edit, &scene->object_descs, 1u));
-        NMO_RETURN_IF_ERROR(workspace_edit_push_rollback(
+        NMO_RETURN_IF_ERROR(document_edit_array_reserve(edit, &scene->object_descs, 1u));
+        NMO_RETURN_IF_ERROR(document_edit_push_rollback(
             edit, rollback_scene_object_desc_append, snapshot));
         NMO_RETURN_IF_ERROR(nmo_array_append(&scene->object_descs, &entry));
-        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                                          NMO_WORKSPACE_EDIT_REFERENCES);
+        nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                                          NMO_DOCUMENT_EDIT_REFERENCES);
     }
     return NMO_OK;
 }
@@ -325,7 +325,7 @@ nmo_status_t nmo_scene_edit_add_to_scenes_of(
 }
 
 /* Undo for the environment fields of a scene */
-static nmo_status_t workspace_edit_snapshot_scene_environment(
+static nmo_status_t document_edit_snapshot_scene_environment(
     nmo_document_edit_t *edit,
     nmo_scene_state_t *scene_state)
 {
@@ -371,32 +371,32 @@ nmo_status_t nmo_scene_edit_set_environment(
         return NMO_ERR_NOT_FOUND;
     }
 
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     nmo_scene_state_t *scene_state =
-        (nmo_scene_state_t *)workspace_edit_object_state(
+        (nmo_scene_state_t *)document_edit_object_state(
             registry, scene_object, NMO_CID_SCENE, CKPGUID_SCENE);
     if (scene_state == NULL) {
-        return workspace_edit_session_object_derives(registry, scene_object, NMO_CID_SCENE)
+        return document_edit_session_object_derives(registry, scene_object, NMO_CID_SCENE)
             ? NMO_ERR_INVALID_STATE
             : NMO_ERR_INVALID_ARGUMENT;
     }
 
     /* the fields set, not the whole state: its list of objects moves when an
        add grows it, and that add keeps its own undo */
-    nmo_status_t status = workspace_edit_snapshot_scene_environment(edit, scene_state);
+    nmo_status_t status = document_edit_snapshot_scene_environment(edit, scene_state);
     if (status != NMO_OK) {
         return status;
     }
 
     if (settings->has_background_color) {
-        scene_state->background_color = workspace_edit_pack_argb(
+        scene_state->background_color = document_edit_pack_argb(
             settings->background_color[0],
             settings->background_color[1],
             settings->background_color[2],
             settings->background_color[3]);
     }
     if (settings->has_ambient_light) {
-        scene_state->ambient_light_color = workspace_edit_pack_argb(
+        scene_state->ambient_light_color = document_edit_pack_argb(
             settings->ambient_light[0],
             settings->ambient_light[1],
             settings->ambient_light[2],
@@ -404,7 +404,7 @@ nmo_status_t nmo_scene_edit_set_environment(
     }
     if (settings->has_fog) {
         scene_state->fog_mode = settings->fog_mode;
-        scene_state->fog_color = workspace_edit_pack_argb(
+        scene_state->fog_color = document_edit_pack_argb(
             settings->fog_color[0],
             settings->fog_color[1],
             settings->fog_color[2],
@@ -414,7 +414,7 @@ nmo_status_t nmo_scene_edit_set_environment(
         scene_state->fog_density = settings->fog_density;
     }
 
-    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -438,12 +438,12 @@ nmo_status_t nmo_scene_edit_set_active_camera(
     if (scene_object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     nmo_scene_state_t *scene_state =
-        (nmo_scene_state_t *)workspace_edit_object_state(
+        (nmo_scene_state_t *)document_edit_object_state(
             registry, scene_object, NMO_CID_SCENE, CKPGUID_SCENE);
     if (scene_state == NULL) {
-        return workspace_edit_session_object_derives(registry, scene_object, NMO_CID_SCENE)
+        return document_edit_session_object_derives(registry, scene_object, NMO_CID_SCENE)
             ? NMO_ERR_INVALID_STATE
             : NMO_ERR_INVALID_ARGUMENT;
     }
@@ -452,7 +452,7 @@ nmo_status_t nmo_scene_edit_set_active_camera(
     if (camera_object == NULL) {
         return NMO_ERR_NOT_FOUND;
     }
-    if (!workspace_edit_session_object_derives(registry, camera_object, NMO_CID_CAMERA)) {
+    if (!document_edit_session_object_derives(registry, camera_object, NMO_CID_CAMERA)) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -465,6 +465,6 @@ nmo_status_t nmo_scene_edit_set_active_camera(
     scene_state->starting_camera = nmo_ref_from_id(camera_id);
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }

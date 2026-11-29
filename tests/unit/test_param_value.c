@@ -6,7 +6,7 @@
 #include "test_framework.h"
 #include "nmo.h"
 #include "behavior/nmo_behavior_view.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
 #include "session/nmo_session.h"
 #include "type/nmo_type_system.h"
@@ -124,11 +124,10 @@ TEST(param_value, mode_object) {
 
 }
 
-TEST(param_value, mode_object_resolves_name_with_workspace) {
+TEST(param_value, mode_object_resolves_name_with_document) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_type_registry_t *reg = NULL;
     nmo_object_id_t target_id = 0;
     nmo_parameter_state_t p;
@@ -146,8 +145,7 @@ TEST(param_value, mode_object_resolves_name_with_workspace) {
 
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_NOT_NULL(document);
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-    ASSERT_NOT_NULL(workspace);
+    ASSERT_NOT_NULL(document);
 
     memset(&p, 0, sizeof(p));
     p.has_state = true;
@@ -156,10 +154,9 @@ TEST(param_value, mode_object_resolves_name_with_workspace) {
 
     snprintf(expected, sizeof(expected), "#%u (TargetObject)", target_id);
     ASSERT_EQ(NMO_OK,
-              nmo_behavior_param_value_to_string(&p, reg, nmo_workspace_get_document(workspace), buf, sizeof(buf)));
+              nmo_behavior_param_value_to_string(&p, reg, document, buf, sizeof(buf)));
     ASSERT_STR_EQ(expected, buf);
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
@@ -448,7 +445,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(param_value, mode_none);
     REGISTER_TEST(param_value, remap_preserves_serialized_none_state_marker);
     REGISTER_TEST(param_value, mode_object);
-    REGISTER_TEST(param_value, mode_object_resolves_name_with_workspace);
+    REGISTER_TEST(param_value, mode_object_resolves_name_with_document);
     REGISTER_TEST(param_value, mode_object_null_id);
     REGISTER_TEST(param_value, empty_buffer);
     REGISTER_TEST(param_value, decode_float);

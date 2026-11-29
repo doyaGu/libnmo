@@ -31,8 +31,8 @@ typedef struct nmo_bb_registry nmo_behavior_registry_t;
  *
  * Retain and release are thread-safe. Callers serialize all other access to
  * the same context, including engine creation, execution, checkpoint restore
- * and destruction through workspaces that borrow its registries. Concurrent
- * simulation workers use separate contexts, workspaces and engines.
+ * and destruction through documents that borrow its registries. Concurrent
+ * simulation workers use separate contexts, documents and engines.
  */
 typedef struct nmo_context nmo_context_t;
 

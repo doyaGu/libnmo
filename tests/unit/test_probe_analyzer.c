@@ -4,7 +4,7 @@
 #include "core/nmo_array.h"
 #include "runtime/nmo_document.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"
@@ -27,7 +27,6 @@ typedef struct probe_fixture {
     nmo_context_t *ctx;
     nmo_session_t *session;
     nmo_document_t *document;
-    nmo_workspace_t *workspace;
 } probe_fixture_t;
 
 static void probe_fixture_init(probe_fixture_t *fixture)
@@ -41,8 +40,6 @@ static void probe_fixture_init(probe_fixture_t *fixture)
     ASSERT_NOT_NULL(fixture->session);
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(fixture->session,
                                                   &fixture->document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document,
-                                           &fixture->workspace));
 }
 
 static void probe_fixture_init_empty(probe_fixture_t *fixture)
@@ -55,15 +52,10 @@ static void probe_fixture_init_empty(probe_fixture_t *fixture)
     ASSERT_NOT_NULL(fixture->session);
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(fixture->session,
                                                   &fixture->document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document,
-                                           &fixture->workspace));
 }
 
 static void probe_fixture_dispose(probe_fixture_t *fixture)
 {
-    if (fixture->workspace) {
-        nmo_workspace_destroy(fixture->workspace);
-    }
     if (fixture->document) {
         nmo_document_release(fixture->document);
     }
@@ -122,7 +114,7 @@ TEST(probe_analyzer, selects_unique_message_candidate_and_link)
     nmo_probe_selector_result_t result;
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_OK,
-              nmo_probe_analyze_selector(nmo_workspace_get_document(fixture.workspace), &request, &result));
+              nmo_probe_analyze_selector(fixture.document, &request, &result));
 
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_AUTO, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_SELECTED, result.status);
@@ -217,7 +209,7 @@ TEST(probe_analyzer, selects_explicit_message_graph_types)
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_OK,
               nmo_probe_analyze_selector(
-                  nmo_workspace_get_document(fixture.workspace), &request, &result));
+                  fixture.document, &request, &result));
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_AUTO, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_SELECTED, result.status);
     ASSERT_EQ(child_id, result.selected_node_id);
@@ -251,7 +243,7 @@ TEST(probe_analyzer, honors_explicit_behavior_type_precedence)
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               nmo_probe_analyze_selector(
-                  nmo_workspace_get_document(fixture.workspace), &request, &result));
+                  fixture.document, &request, &result));
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_NONE, result.status);
     ASSERT_STR_EQ("behavior_not_found", result.rejection_code);
 
@@ -279,7 +271,7 @@ TEST(probe_analyzer, resolves_explicit_operation_write_site)
     nmo_probe_selector_result_t result;
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_OK,
-              nmo_probe_analyze_selector(nmo_workspace_get_document(fixture.workspace), &request, &result));
+              nmo_probe_analyze_selector(fixture.document, &request, &result));
 
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_EXPLICIT_OPERATION, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_SELECTED, result.status);
@@ -319,7 +311,7 @@ TEST(probe_analyzer, reports_operation_write_site_candidates)
     nmo_probe_selector_result_t result;
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
-              nmo_probe_analyze_selector(nmo_workspace_get_document(fixture.workspace), &request, &result));
+              nmo_probe_analyze_selector(fixture.document, &request, &result));
 
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_AUTO, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_AMBIGUOUS, result.status);
@@ -365,7 +357,7 @@ TEST(probe_analyzer, infers_auto_data_writer_cell_metadata)
     nmo_probe_selector_result_t result;
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_OK,
-              nmo_probe_analyze_selector(nmo_workspace_get_document(fixture.workspace), &request, &result));
+              nmo_probe_analyze_selector(fixture.document, &request, &result));
 
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_AUTO, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_SELECTED, result.status);
@@ -401,7 +393,7 @@ TEST(probe_analyzer, rejects_operation_data_writer_column_type_mismatch)
     nmo_probe_selector_result_t result;
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
-              nmo_probe_analyze_selector(nmo_workspace_get_document(fixture.workspace), &request, &result));
+              nmo_probe_analyze_selector(fixture.document, &request, &result));
 
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_EXPLICIT_OPERATION, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_UNSAFE, result.status);
@@ -541,7 +533,7 @@ TEST(probe_analyzer, analyzes_explicit_operation_value_flow)
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               nmo_probe_analyze_selector(
-                  nmo_workspace_get_document(fixture.workspace), &request, &result));
+                  fixture.document, &request, &result));
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_EXPLICIT_OPERATION, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_UNSAFE, result.status);
     ASSERT_STR_EQ("type_mismatch", result.rejection_code);
@@ -576,7 +568,7 @@ TEST(probe_analyzer, rejects_operation_write_site_outside_boundary)
     nmo_probe_selector_result_t result;
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
-              nmo_probe_analyze_selector(nmo_workspace_get_document(fixture.workspace), &request, &result));
+              nmo_probe_analyze_selector(fixture.document, &request, &result));
 
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_EXPLICIT_OPERATION, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_UNSAFE, result.status);
@@ -605,7 +597,7 @@ TEST(probe_analyzer, rejects_operation_write_site_unrelated_io_endpoints)
     nmo_probe_selector_result_t result;
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
-              nmo_probe_analyze_selector(nmo_workspace_get_document(fixture.workspace), &request, &result));
+              nmo_probe_analyze_selector(fixture.document, &request, &result));
 
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_EXPLICIT_OPERATION, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_UNSAFE, result.status);
@@ -645,7 +637,7 @@ TEST(probe_analyzer, dynamic_candidates_are_not_truncated_at_64)
     nmo_probe_selector_result_t result;
     nmo_probe_selector_result_init(&result);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
-              nmo_probe_analyze_selector(nmo_workspace_get_document(fixture.workspace), &request, &result));
+              nmo_probe_analyze_selector(fixture.document, &request, &result));
 
     ASSERT_EQ(NMO_PROBE_SELECTOR_MODE_AUTO, result.mode);
     ASSERT_EQ(NMO_PROBE_SELECTOR_STATUS_AMBIGUOUS, result.status);

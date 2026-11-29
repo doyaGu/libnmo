@@ -6,7 +6,7 @@
 #include "engine/nmo_engine_render.h"
 #include "object/nmo_context.h"
 #include "object/nmo_class_ids.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #ifdef NMO_HAS_VIEW
 #include "engine/nmo_view.h"
 #endif
@@ -89,11 +89,9 @@ int main(int argc, char **argv)
     if (argc != 2 && argc != 3) return 2;
     nmo_context_t *context = nmo_context_create(NULL);
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_engine_t *engine = NULL;
     bool ok = context && nmo_document_load_file(context, argv[1], NULL, NULL, &doc) == NMO_OK &&
-              nmo_workspace_create(context, doc, &workspace) == NMO_OK &&
-              nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine) == NMO_OK &&
+              nmo_engine_create(doc, NULL, &engine) == NMO_OK &&
               nmo_engine_start(engine, NMO_ENGINE_START_NONE) == NMO_OK;
     if (argc == 2) ok = ok && replay(engine);
 #ifdef NMO_HAS_VIEW
@@ -102,7 +100,6 @@ int main(int argc, char **argv)
     else ok = false;
 #endif
     if (engine) nmo_engine_destroy(engine);
-    if (workspace) nmo_workspace_destroy(workspace);
     if (doc) nmo_document_release(doc);
     if (context) nmo_context_release(context);
     return ok ? 0 : 1;

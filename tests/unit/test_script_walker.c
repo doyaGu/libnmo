@@ -11,7 +11,7 @@
 #include "nmo.h"
 #include "behavior/nmo_behavior_analyze.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "session/nmo_session.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_array.h"
@@ -57,24 +57,6 @@ static nmo_status_t collect_scripts_from_session(
     }
     st = nmo_behavior_query_collect_scripts(document, scripts);
     nmo_document_release(document);
-    return st;
-}
-
-static nmo_status_t open_workspace_from_session(
-    nmo_context_t *ctx,
-    nmo_session_t *session,
-    nmo_document_t **out_document,
-    nmo_workspace_t **out_workspace)
-{
-    nmo_status_t st = nmo_session_borrow_document(session, out_document);
-    if (st != NMO_OK) {
-        return st;
-    }
-    st = nmo_workspace_create(ctx, *out_document, out_workspace);
-    if (st != NMO_OK) {
-        nmo_document_release(*out_document);
-        *out_document = NULL;
-    }
     return st;
 }
 
@@ -226,16 +208,14 @@ TEST(script_walker, walk_with_file) {
         (const nmo_behavior_script_view_t *)nmo_array_get(&scripts, 0);
 
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, open_workspace_from_session(ctx, session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
 
     /* Walk the first script; NULL visitor should fail */
     nmo_status_t st = nmo_behavior_walk(
-        nmo_workspace_get_document(workspace), entry->script_id, NULL, NULL);
+        document, entry->script_id, NULL, NULL);
     /* NULL visitor should be caught */
     ASSERT_NE(NMO_OK, st);
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_array_dispose(&scripts);
     nmo_session_close_with_context(ctx, session);
@@ -262,19 +242,17 @@ TEST(script_walker, dump_text_with_file) {
             (const nmo_behavior_script_view_t *)nmo_array_get(&scripts, 0);
 
         nmo_document_t *document = NULL;
-        nmo_workspace_t *workspace = NULL;
-        ASSERT_EQ(NMO_OK, open_workspace_from_session(ctx, session, &document, &workspace));
+        ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
 
         /* Dump to /dev/null to verify no crashes */
         FILE *devnull = fopen("/dev/null", "w");
         if (devnull) {
             nmo_status_t st = nmo_behavior_analyze_dump_text(
-                nmo_workspace_get_document(workspace), entry->script_id, devnull);
+                document, entry->script_id, devnull);
             ASSERT_EQ(NMO_OK, st);
             fclose(devnull);
         }
 
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
     }
 
@@ -294,18 +272,15 @@ TEST(script_walker, walks_explicit_behavior_type) {
         &behavior_id, NULL));
 
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, open_workspace_from_session(
-        ctx, session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
 
     walk_capture_t capture = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_walk(
-        nmo_workspace_get_document(workspace), behavior_id, capture_behavior, &capture));
+        document, behavior_id, capture_behavior, &capture));
     ASSERT_EQ(1u, capture.count);
     ASSERT_EQ(behavior_id, capture.id);
     ASSERT_NOT_NULL(capture.state);
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
@@ -327,9 +302,7 @@ TEST(script_walker, traces_explicit_parameter_input_type) {
         &source_id, NULL));
 
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, open_workspace_from_session(
-        ctx, session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
 
     nmo_object_t *input = nmo_object_repository_find_by_id(
         nmo_document_get_repository(document), input_id);
@@ -344,7 +317,7 @@ TEST(script_walker, traces_explicit_parameter_input_type) {
     ASSERT_EQ(NMO_OK, nmo_array_init(
         &chain, sizeof(nmo_behavior_trace_step_t), 2, NULL));
     ASSERT_EQ(NMO_OK, nmo_behavior_analyze_trace_param_chain(
-        nmo_workspace_get_document(workspace), input_id, &chain, 8));
+        document, input_id, &chain, 8));
     ASSERT_EQ(2u, chain.count);
     const nmo_behavior_trace_step_t *steps =
         (const nmo_behavior_trace_step_t *)chain.data;
@@ -354,7 +327,6 @@ TEST(script_walker, traces_explicit_parameter_input_type) {
     ASSERT_EQ(NMO_BEHAVIOR_TRACE_STEP_DIRECT_SOURCE, steps[1].type);
 
     nmo_array_dispose(&chain);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);

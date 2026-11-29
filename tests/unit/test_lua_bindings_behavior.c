@@ -28,7 +28,7 @@ static void assert_lua_error_contains(nmo_lua_runtime_t *runtime,
     ASSERT_STR_CONTAINS(message, expected);
 }
 
-TEST(lua_bindings_behavior, behavior_module_uses_document_and_workspace_handles)
+TEST(lua_bindings_behavior, behavior_module_uses_document_handles)
 {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
@@ -39,11 +39,10 @@ TEST(lua_bindings_behavior, behavior_module_uses_document_and_workspace_handles)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "assert(behavior.script_count(doc) > 0)\n"
         "local script = behavior.script_at(doc, 1)\n"
         "assert(script ~= nil)\n"
@@ -75,11 +74,10 @@ TEST(lua_bindings_behavior, behavior_module_exposes_nested_graph_helpers_and_no_
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "assert(type(behavior.graph) == 'table')\n"
         "assert(behavior.raw_graph == nil)\n"
         "local graph = behavior.graph.build(ws, 237)\n"
@@ -99,7 +97,7 @@ TEST(lua_bindings_behavior, behavior_module_exposes_nested_graph_helpers_and_no_
     nmo_lua_runtime_destroy(runtime);
 }
 
-TEST(lua_bindings_behavior, begin_edit_requires_workspace_and_returns_tx)
+TEST(lua_bindings_behavior, begin_edit_requires_document_and_returns_tx)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_lua_runtime_t *runtime = nmo_lua_runtime_create();
@@ -110,20 +108,19 @@ TEST(lua_bindings_behavior, begin_edit_requires_workspace_and_returns_tx)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local tx = behavior.begin_edit(ws, 'lua behavior tx')\n"
         "assert(tx ~= nil)\n"
         "local report = behavior.report(tx)\n"
         "assert(type(report.operations) == 'table')\n"
         "assert(#report.operations == 0)\n"
         "behavior.rollback(tx)\n"
-        "local ok, err = pcall(function() behavior.begin_edit(doc, 'bad') end)\n"
+        "local ok, err = pcall(function() behavior.begin_edit(ctx, 'bad') end)\n"
         "assert(ok == false)\n"
-        "assert(string.find(err, 'workspace', 1, true) ~= nil)\n");
+        "assert(string.find(err, 'document', 1, true) ~= nil)\n");
 
     nmo_lua_runtime_destroy(runtime);
 }
@@ -139,11 +136,10 @@ TEST(lua_bindings_behavior, behavior_edit_reports_pending_plan_and_commit_schema
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local root = assert(behavior.script_at(doc, 1)).script_id\n"
         "local before = behavior.view(ws, root).input_count\n"
         "local tx = behavior.begin_edit(ws, 'lua behavior plan tx')\n"
@@ -201,11 +197,10 @@ TEST(lua_bindings_behavior, behavior_edit_rollback_discards_pending_plan)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Ballance/base.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local root = assert(behavior.script_at(doc, 1)).script_id\n"
         "local before = behavior.view(ws, root).input_count\n"
         "local tx = behavior.begin_edit(ws, 'lua behavior rollback tx')\n"
@@ -231,11 +226,10 @@ TEST(lua_bindings_behavior, behavior_edit_chains_pending_parameter_handles)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local root = assert(behavior.script_at(doc, 1)).script_id\n"
         "local tx = behavior.begin_edit(ws, 'lua behavior chained handles')\n"
         "local p1 = assert(behavior.add_parameter(tx, root, 'local', '47884C3F-432C2C20', 'Lua Param A'))\n"
@@ -300,11 +294,10 @@ TEST(lua_bindings_behavior, behavior_add_node_accepts_manager_entry_policy)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local tx = behavior.begin_edit(ws, 'lua behavior add node policy')\n"
         "assert(behavior.add_node(tx, 6, 'A20E8D5B-DF002150', 'Lua Behavior Send Message', { manager_entry = { policy = 'create_missing', schema = 'message', manager_guid = '{466A0FAC-00000000}', key = 'LuaBehaviorNodeMessage' } }))\n"
         "local report = behavior.report(tx)\n"
@@ -327,11 +320,10 @@ TEST(lua_bindings_behavior, behavior_set_parameter_value_accepts_manager_entry_p
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create({ data_dir = '" NMO_TEST_DATA_DIR "' })\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local script = behavior.script_at(doc, 1)\n"
         "local tx = behavior.begin_edit(ws, 'lua behavior message value policy')\n"
         "assert(behavior.add_node(tx, script.script_id, 'A20E8D5B-DF002150', 'Lua Behavior Send Message', { manager_entry = { policy = 'create_missing', schema = 'message', manager_guid = '{466A0FAC-00000000}', key = 'LuaBehaviorNodeMessage' } }))\n"
@@ -356,11 +348,10 @@ TEST(lua_bindings_behavior, behavior_manager_entry_reports_policy_path)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local tx = behavior.begin_edit(ws, 'bad manager entry')\n"
         "behavior.set_parameter_value(tx, 5, 'hello', { manager_entry = { policy = 'bad' } })\n",
         "manager_entry.policy");
@@ -379,11 +370,10 @@ TEST(lua_bindings_behavior, behavior_manager_entry_rejects_unknown_fields)
         runtime,
         "local context = require('nmo.context')\n"
         "local document = require('nmo.document')\n"
-        "local workspace_mod = require('nmo.workspace')\n"
         "local behavior = require('nmo.behavior')\n"
         "local ctx = context.create()\n"
         "local doc = document.load_file(ctx, '" NMO_TEST_DATA_FILE("Nop.cmo") "')\n"
-        "local ws = workspace_mod.create(ctx, doc)\n"
+        "local ws = doc\n"
         "local tx = behavior.begin_edit(ws, 'unknown manager entry')\n"
         "behavior.add_node(tx, 6, 'A20E8D5B-DF002150', 'Send Message', { manager_entry = { manager = 'message' } })\n",
         "Unknown manager_entry field 'manager'");
@@ -419,11 +409,11 @@ TEST(lua_bindings_behavior, behavior_execute_rollback_discards_queued_plan)
 
 TEST_MAIN_BEGIN()
     REGISTER_TEST(lua_bindings_behavior,
-                  behavior_module_uses_document_and_workspace_handles);
+                  behavior_module_uses_document_handles);
     REGISTER_TEST(lua_bindings_behavior,
                   behavior_module_exposes_nested_graph_helpers_and_no_raw_graph);
     REGISTER_TEST(lua_bindings_behavior,
-                  begin_edit_requires_workspace_and_returns_tx);
+                  begin_edit_requires_document_and_returns_tx);
     REGISTER_TEST(lua_bindings_behavior,
                   behavior_edit_reports_pending_plan_and_commit_schema_v2);
     REGISTER_TEST(lua_bindings_behavior,

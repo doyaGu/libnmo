@@ -12,7 +12,7 @@
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_document.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "session/nmo_session.h"
 #include "type/nmo_param_guids.h"
 #include "../../src/runtime/runtime_internal.h"
@@ -43,11 +43,10 @@ static void test_append_id(nmo_array_t *array, nmo_object_id_t id)
     ASSERT_EQ(NMO_OK, nmo_behavior_ref_array_append(array, id, NULL));
 }
 
-static nmo_status_t test_open_workspace(const char *path,
+static nmo_status_t test_open_document(const char *path,
                                         nmo_context_t **out_ctx,
                                         nmo_session_t **out_session,
-                                        nmo_document_t **out_document,
-                                        nmo_workspace_t **out_workspace)
+                                        nmo_document_t **out_document)
 {
     char errbuf[256] = {0};
     if (!nmo_session_open_file_with_context(path, out_ctx, out_session, errbuf,
@@ -55,16 +54,12 @@ static nmo_status_t test_open_workspace(const char *path,
         return NMO_ERR_CANT_OPEN_FILE;
     }
     nmo_status_t st = nmo_session_borrow_document(*out_session, out_document);
-    if (st == NMO_OK) {
-        st = nmo_workspace_create(*out_ctx, *out_document, out_workspace);
-    }
     return st;
 }
 
-static void test_close_workspace(nmo_context_t *ctx, nmo_session_t *session,
-                                 nmo_document_t *document, nmo_workspace_t *workspace)
+static void test_close_document(nmo_context_t *ctx, nmo_session_t *session,
+                                 nmo_document_t *document)
 {
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -126,12 +121,10 @@ TEST(script_model, models_a_graph_no_script_holds) {
     link_state->activation_delay = 2;
 
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
 
     /* The graph is a root although no object holds it as a script */
     size_t root_count = 0;
@@ -194,7 +187,6 @@ TEST(script_model, models_a_graph_no_script_holds) {
     ASSERT_STR_EQ("local", nmo_script_reach_name(read->source_reach));
 
     nmo_script_model_destroy(model);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
@@ -223,11 +215,9 @@ TEST(script_model, separates_role_from_function_metadata) {
         state->block_version = 0x00010000u;
 
         nmo_document_t *document = NULL;
-        nmo_workspace_t *workspace = NULL;
         nmo_script_model_t *model = NULL;
         ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-        ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-        ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
+        ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
         const nmo_script_node_t *node = nmo_script_model_find_node(model, id);
         ASSERT_NOT_NULL(node);
         ASSERT_EQ(roles[i], node->kind);
@@ -238,7 +228,7 @@ TEST(script_model, separates_role_from_function_metadata) {
             ASSERT_TRUE(nmo_guid_is_null(node->prototype_guid));
         }
         nmo_script_model_destroy(model);
-        test_close_workspace(ctx, session, document, workspace);
+        test_close_document(ctx, session, document);
     }
 }
 
@@ -262,13 +252,11 @@ TEST(script_model, rejects_cyclic_and_multiple_parent_hierarchies) {
             test_append_id(&sc->sub_behaviors, b);
         }
         nmo_document_t *document = NULL;
-        nmo_workspace_t *workspace = NULL;
         nmo_script_model_t *model = NULL;
         ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-        ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_model_build(document, NULL, &model));
         ASSERT_NULL(model);
-        test_close_workspace(ctx, session, document, workspace);
+        test_close_document(ctx, session, document);
     }
 }
 
@@ -277,11 +265,10 @@ TEST(script_model, models_ballance_base_scripts) {
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, test_open_workspace(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-                                          &ctx, &session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, test_open_document(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
+                                          &ctx, &session, &document));
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
 
     /* Loading_Manager #363 is a script; Register & Activate Init_Script #237 a graph in it */
     const nmo_script_node_t *script = nmo_script_model_find_node(model, 363);
@@ -347,7 +334,7 @@ TEST(script_model, models_ballance_base_scripts) {
     ASSERT_EQ(0u, writer_count);
 
     nmo_script_model_destroy(model);
-    test_close_workspace(ctx, session, document, workspace);
+    test_close_document(ctx, session, document);
 }
 
 TEST(script_model, names_the_holder_of_an_exported_input) {
@@ -355,11 +342,10 @@ TEST(script_model, names_the_holder_of_an_exported_input) {
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, test_open_workspace(NMO_TEST_DATA_FILE("Ballance/Menu.nmo"),
-                                          &ctx, &session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, test_open_document(NMO_TEST_DATA_FILE("Ballance/Menu.nmo"),
+                                          &ctx, &session, &document));
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
 
     /*
      * Folded graph Secure Key #464 lists Key Event #434's input #432 as its own.
@@ -377,7 +363,7 @@ TEST(script_model, names_the_holder_of_an_exported_input) {
     ASSERT_EQ(NMO_SCRIPT_REACH_ANCESTOR_LOCAL, inner->source_reach);
 
     nmo_script_model_destroy(model);
-    test_close_workspace(ctx, session, document, workspace);
+    test_close_document(ctx, session, document);
 }
 
 /* The use of building block `node_id`, or NULL. */
@@ -399,13 +385,12 @@ TEST(script_index, indexes_messages_arrays_and_scripts) {
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, test_open_workspace(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                                          &ctx, &session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, test_open_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
+                                          &ctx, &session, &document));
     nmo_script_model_t *model = NULL;
     nmo_script_index_t *index = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
-    ASSERT_EQ(NMO_OK, nmo_script_index_build(nmo_workspace_get_document(workspace), model, &index));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_index_build(document, model, &index));
 
     /* Send Message #495 sends "BallNav deactivate" to All_Gameplay #10713 */
     const nmo_script_use_t *send = test_find_use(index, 495);
@@ -462,7 +447,7 @@ TEST(script_index, indexes_messages_arrays_and_scripts) {
 
     nmo_script_index_destroy(index);
     nmo_script_model_destroy(model);
-    test_close_workspace(ctx, session, document, workspace);
+    test_close_document(ctx, session, document);
 }
 
 TEST(script_index, indexes_function_scripts_without_changing_their_role) {
@@ -482,14 +467,12 @@ TEST(script_index, indexes_function_scripts_without_changing_their_role) {
     nmo_parameterin_set_owner_id(pin, id);
     test_append_id(&state->in_parameters, input);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_script_model_t *model = NULL;
     nmo_script_index_t *index = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
     ASSERT_EQ(NMO_SCRIPT_NODE_SCRIPT, nmo_script_model_find_node(model, id)->kind);
-    ASSERT_EQ(NMO_OK, nmo_script_index_build(nmo_workspace_get_document(workspace), model, &index));
+    ASSERT_EQ(NMO_OK, nmo_script_index_build(document, model, &index));
     const nmo_script_use_t *use = test_find_use(index, id);
     ASSERT_NOT_NULL(use);
     ASSERT_EQ(NMO_SCRIPT_USE_MESSAGE_OTHER, use->kind);
@@ -497,7 +480,7 @@ TEST(script_index, indexes_function_scripts_without_changing_their_role) {
     ASSERT_EQ(input, use->key_param_id);
     nmo_script_index_destroy(index);
     nmo_script_model_destroy(model);
-    test_close_workspace(ctx, session, document, workspace);
+    test_close_document(ctx, session, document);
 }
 
 TEST(script_model, decodes_saved_values_as_data) {
@@ -505,11 +488,10 @@ TEST(script_model, decodes_saved_values_as_data) {
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, test_open_workspace(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                                          &ctx, &session, &document, &workspace));
+    ASSERT_EQ(NMO_OK, test_open_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
+                                          &ctx, &session, &document));
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
 
     /* Every kind of value a script saves turns up */
     size_t kinds[NMO_SCRIPT_DATUM_OTHER + 1] = {0};
@@ -549,7 +531,7 @@ TEST(script_model, decodes_saved_values_as_data) {
     ASSERT_EQ(NMO_SCRIPT_DATUM_NONE, datum.kind);
 
     nmo_script_model_destroy(model);
-    test_close_workspace(ctx, session, document, workspace);
+    test_close_document(ctx, session, document);
 }
 
 TEST_MAIN_BEGIN()

@@ -7,7 +7,7 @@
 #include "nmo.h"
 #include "nmo_project.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_document_live.h"
 #include "document/nmo_document_load.h"
@@ -228,13 +228,7 @@ TEST(public_api_smoke, canonical_umbrella_and_headers_exclude_legacy_worldview) 
     ASSERT_NULL(strstr(document_header, "nmo_document_session_const("));
     free(document_header);
 
-    char *workspace_header = read_source_text("include/runtime/nmo_workspace.h");
-    ASSERT_NOT_NULL(workspace_header);
-    ASSERT_NULL(strstr(workspace_header, "nmo_workspace_session("));
-    ASSERT_NULL(strstr(workspace_header, "nmo_workspace_session_const("));
-    ASSERT_NULL(strstr(workspace_header, "nmo_session_edit_flags_t"));
-    ASSERT_NULL(strstr(workspace_header, "nmo_session_apply_edit_flags("));
-    free(workspace_header);
+    ASSERT_NULL(read_source_text("include/runtime/nmo_workspace.h"));
 
     char *session_bridge = read_source_text("include/session/nmo_session_bridge.h");
     ASSERT_NULL(session_bridge);
@@ -273,8 +267,6 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_SESSION_PIPELINE_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_SESSION_PIPELINE_API_TIER);
 
-    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_WORKSPACE_PUBLIC_HEADER_KIND);
-    ASSERT_EQ(NMO_API_TIER_STABLE_CONSUMER, NMO_WORKSPACE_LIFECYCLE_API_TIER);
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_EDIT_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_STABLE_CONSUMER, NMO_DOCUMENT_EDIT_API_TIER);
 

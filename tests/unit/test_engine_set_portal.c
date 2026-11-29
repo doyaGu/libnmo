@@ -63,7 +63,7 @@ TEST(engine_set_portal, runtime_flags_and_bidirectional_links_preserve_document_
     ASSERT_TRUE(eng_place_add_portal(g.f.engine,g.places[0],g.places[1],g.other)); links(g.f.engine,g.places[0],(eng_portal_link_t[]){{g.places[1],g.portal},{g.places[1],g.other}},2); links(g.f.engine,g.places[1],(eng_portal_link_t[]){{g.places[0],g.portal},{g.places[0],g.other}},2);
     ASSERT_FALSE(eng_place_add_portal(g.f.engine,0,g.places[1],g.portal)); ASSERT_FALSE(eng_place_add_portal(g.f.engine,g.places[0],g.places[0],g.portal)); ASSERT_FALSE(eng_place_add_portal(g.f.engine,g.portal,g.places[1],g.portal));
     const nmo_place_state_t *place = fixture_state(&g.f,g.places[0]); ASSERT_EQ(0u,place->portals.count); ASSERT_EQ(CK_3DENTITY_DUMMY,((nmo_3dentity_state_t *)fixture_state(&g.f,g.portal))->entity_flags);
-    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&second)); links(second,g.places[0],NULL,0); ASSERT_EQ(CK_3DENTITY_DUMMY,flags(second,g.portal)); nmo_engine_destroy(second); fixture_end(&g.f);
+    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&second)); links(second,g.places[0],NULL,0); ASSERT_EQ(CK_3DENTITY_DUMMY,flags(second,g.portal)); nmo_engine_destroy(second); fixture_end(&g.f);
 }
 
 TEST(engine_set_portal, loaded_wildcards_suppress_new_links_and_asymmetric_reverse_lists_keep_native_duplicates)

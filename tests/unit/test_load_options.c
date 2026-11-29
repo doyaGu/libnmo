@@ -27,7 +27,7 @@
 #include "session/nmo_session.h"
 #include "session/nmo_session_pipeline.h"
 #include "object/nmo_shadow_storage.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "type/nmo_type_system.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_utils.h"
@@ -136,14 +136,11 @@ TEST(load_options, metadata_profile_stops_after_header_and_rejects_mutation)
                                         NULL));
 
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_document_edit_begin(nmo_workspace_get_document(workspace), "blocked", &edit));
+              nmo_document_edit_begin(document, "blocked", &edit));
     ASSERT_NULL(edit);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
 
     destroy_ctx_session(ctx, session);

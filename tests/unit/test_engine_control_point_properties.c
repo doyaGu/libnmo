@@ -95,7 +95,7 @@ TEST(engine_control_point_properties, runtime_values_keep_defaults_document_matr
     set(g.f.engine,g.points[1],3,-2,4,-7); properties(g.f.engine,g.points[1],3,-2,4,-7);
     ASSERT_TRUE(nmo_engine_entity_world_matrix(g.f.engine,g.points[1],after)); ASSERT_EQ(0,memcmp(before,after,sizeof(after)));
     const nmo_curvepoint_state_t *state = fixture_state(&g.f,g.points[1]); ASSERT_FLOAT_EQ(0,state->bias,0); ASSERT_FLOAT_EQ(0,state->tension,0); ASSERT_FLOAT_EQ(0,state->continuity,0); ASSERT_EQ(0,state->linear);
-    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&second)); properties(second,g.points[1],0,0,0,0); nmo_engine_destroy(second); fixture_end(&g.f);
+    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.document,NULL,&second)); properties(second,g.points[1],0,0,0,0); nmo_engine_destroy(second); fixture_end(&g.f);
 }
 
 TEST(engine_control_point_properties, live_tcb_and_linear_changes_match_independently_specified_explicit_tangents)

@@ -8,7 +8,7 @@
 #include "engine/nmo_engine_block.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -283,12 +283,10 @@ int main(int argc, char **argv)
         return 2;
     nmo_context_t *context = nmo_context_create(NULL);
     nmo_document_t *doc = NULL;
-    nmo_workspace_t *workspace = NULL;
     nmo_engine_t *engine = NULL;
     int status = 1;
     if (context && nmo_document_load_file(context, argv[file], NULL, NULL, &doc) == NMO_OK &&
-        nmo_workspace_create(context, doc, &workspace) == NMO_OK &&
-        nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine) == NMO_OK &&
+        nmo_engine_create(doc, NULL, &engine) == NMO_OK &&
         (!parameters || nmo_bb_virtools_register(engine) == NMO_OK) &&
         nmo_engine_start(engine, NMO_ENGINE_START_NONE) == NMO_OK)
         status = visits(engine, argc - file - 1, argv + file + 1);
@@ -297,7 +295,6 @@ int main(int argc, char **argv)
         nmo_engine_set_trace(engine, NULL, NULL);
         nmo_engine_destroy(engine);
     }
-    if (workspace) nmo_workspace_destroy(workspace);
     if (doc) nmo_document_release(doc);
     if (context) nmo_context_release(context);
     if (status) fprintf(stderr, "kernel fixture load or execution failed\n");

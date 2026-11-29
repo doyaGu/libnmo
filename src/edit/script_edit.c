@@ -563,7 +563,7 @@ nmo_status_t script_edit_create_io_object(
         ? NMO_BEHAVIORIO_OLD_IN
         : NMO_BEHAVIORIO_OLD_OUT;
     state->has_flags = true;
-    nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -578,18 +578,18 @@ nmo_status_t script_edit_require_behavior_index(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if ((tx->workspace_edit_flags &
-         (NMO_WORKSPACE_EDIT_REFERENCES |
-          NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-          NMO_WORKSPACE_EDIT_NAMES |
-          NMO_WORKSPACE_EDIT_RESOURCES)) != 0u) {
+    if ((tx->document_edit_flags &
+         (NMO_DOCUMENT_EDIT_REFERENCES |
+          NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+          NMO_DOCUMENT_EDIT_NAMES |
+          NMO_DOCUMENT_EDIT_RESOURCES)) != 0u) {
         rc = nmo_document_apply_edit_flags(
             tx->document,
-            tx->workspace_edit_flags &
-                (NMO_WORKSPACE_EDIT_REFERENCES |
-                 NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-                 NMO_WORKSPACE_EDIT_NAMES |
-                 NMO_WORKSPACE_EDIT_RESOURCES));
+            tx->document_edit_flags &
+                (NMO_DOCUMENT_EDIT_REFERENCES |
+                 NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+                 NMO_DOCUMENT_EDIT_NAMES |
+                 NMO_DOCUMENT_EDIT_RESOURCES));
         if (rc != NMO_OK) {
             return rc;
         }
@@ -1087,25 +1087,25 @@ NMO_API nmo_status_t nmo_script_edit_defer_destroy_objects(
     if (object_count > 0u) {
         nmo_script_edit_mark(
             tx,
-            NMO_WORKSPACE_EDIT_OBJECT_STATE |
-                NMO_WORKSPACE_EDIT_REFERENCES |
-                NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
+            NMO_DOCUMENT_EDIT_OBJECT_STATE |
+                NMO_DOCUMENT_EDIT_REFERENCES |
+                NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH);
     }
     return NMO_OK;
 }
 
 NMO_API void nmo_script_edit_mark(nmo_script_edit_tx_t *tx,
-                                  uint32_t workspace_edit_flags)
+                                  uint32_t document_edit_flags)
 {
     if (!tx || tx->finished) {
         return;
     }
 
-    tx->workspace_edit_flags |= workspace_edit_flags;
+    tx->document_edit_flags |= document_edit_flags;
     if (tx->edit) {
-        nmo_document_edit_mark(tx->edit, workspace_edit_flags);
+        nmo_document_edit_mark(tx->edit, document_edit_flags);
     }
-    if (workspace_edit_flags != 0u) {
+    if (document_edit_flags != 0u) {
         script_edit_note_change(tx);
     }
 }
@@ -1120,11 +1120,11 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
                                               uint32_t validation_flags)
 {
     static const uint32_t conservative_refresh_flags =
-        NMO_WORKSPACE_EDIT_OBJECT_STATE |
-        NMO_WORKSPACE_EDIT_REFERENCES |
-        NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
-        NMO_WORKSPACE_EDIT_NAMES |
-        NMO_WORKSPACE_EDIT_RESOURCES;
+        NMO_DOCUMENT_EDIT_OBJECT_STATE |
+        NMO_DOCUMENT_EDIT_REFERENCES |
+        NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
+        NMO_DOCUMENT_EDIT_NAMES |
+        NMO_DOCUMENT_EDIT_RESOURCES;
     nmo_object_repository_t *repo = NULL;
     nmo_behavior_index_t *index = NULL;
     nmo_ref_graph_t *ref_graph = NULL;
@@ -1160,7 +1160,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
      * refresh so mixed direct and helper mutations are checked consistently.
      */
     rc = nmo_document_apply_edit_flags(tx->document,
-                                      tx->workspace_edit_flags |
+                                      tx->document_edit_flags |
                                           conservative_refresh_flags);
     if (rc != NMO_OK) {
         script_edit_note_error(tx);

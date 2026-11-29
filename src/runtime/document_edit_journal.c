@@ -1,9 +1,9 @@
 /**
- * @file workspace_edit_journal.c
- * @brief Workspace edit journal Implementation.
+ * @file document_edit_journal.c
+ * @brief Document edit journal Implementation.
  */
 
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -23,11 +23,11 @@ static nmo_document_edit_action_list_t *journal_action_list(
         return NULL;
     }
     switch (phase) {
-        case NMO_WORKSPACE_EDIT_ACTION_ROLLBACK:
+        case NMO_DOCUMENT_EDIT_ACTION_ROLLBACK:
             return &journal->rollback;
-        case NMO_WORKSPACE_EDIT_ACTION_COMMIT:
+        case NMO_DOCUMENT_EDIT_ACTION_COMMIT:
             return &journal->commit;
-        case NMO_WORKSPACE_EDIT_ACTION_CLEANUP:
+        case NMO_DOCUMENT_EDIT_ACTION_CLEANUP:
             return &journal->cleanup;
         default:
             return NULL;
@@ -130,13 +130,13 @@ nmo_status_t nmo_document_edit_journal_push_rollback_cleanup(
     void *payload)
 {
     nmo_status_t status = nmo_document_edit_journal_push(
-        journal, NMO_WORKSPACE_EDIT_ACTION_CLEANUP, cleanup_fn, payload);
+        journal, NMO_DOCUMENT_EDIT_ACTION_CLEANUP, cleanup_fn, payload);
     if (status != NMO_OK) {
         return status;
     }
 
     status = nmo_document_edit_journal_push(
-        journal, NMO_WORKSPACE_EDIT_ACTION_ROLLBACK, rollback_fn, payload);
+        journal, NMO_DOCUMENT_EDIT_ACTION_ROLLBACK, rollback_fn, payload);
     if (status != NMO_OK) {
         journal->cleanup.count--;
         (void)cleanup_fn(edit, payload);
@@ -283,7 +283,7 @@ nmo_status_t nmo_document_edit_journal_snapshot_bytes(
 
     return nmo_document_edit_journal_push(
         journal,
-        NMO_WORKSPACE_EDIT_ACTION_ROLLBACK,
+        NMO_DOCUMENT_EDIT_ACTION_ROLLBACK,
         rollback_field_bytes,
         snapshot);
 }

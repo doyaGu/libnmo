@@ -7,7 +7,7 @@
 #include "behavior/nmo_behavior_analyze.h"
 #include "behavior/nmo_behavior_query.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document_edit.h"
 #include "session/nmo_session.h"
 #include "core/nmo_array.h"
 #include "format/nmo_object.h"
@@ -27,7 +27,7 @@ static bool open_test_file(const char *path,
 
 /* Walk behaviors looking for a pIn with source, optionally shared */
 typedef struct {
-    nmo_workspace_t *workspace;
+    nmo_document_t *document;
     nmo_object_id_t found_shared;
     nmo_object_id_t found_direct;
 } find_pin_ctx_t;
@@ -40,7 +40,7 @@ static bool find_pin_visitor(nmo_object_id_t behavior_id,
     find_pin_ctx_t *fctx = (find_pin_ctx_t *)user_data;
     if (!state) return true;
 
-    nmo_document_t *document = nmo_workspace_get_document(fctx->workspace);
+    nmo_document_t *document = fctx->document;
     nmo_object_repository_t *repo = nmo_document_get_repository(document);
     for (size_t i = 0; i < state->in_parameters.count; ++i) {
         nmo_object_id_t pin_id = nmo_behavior_ref_array_get_id(
@@ -64,12 +64,11 @@ static bool find_pin_visitor(nmo_object_id_t behavior_id,
     return true;
 }
 
-static nmo_status_t open_test_workspace(
+static nmo_status_t open_test_document(
     const char *path,
     nmo_context_t **out_ctx,
     nmo_session_t **out_session,
-    nmo_document_t **out_document,
-    nmo_workspace_t **out_workspace)
+    nmo_document_t **out_document)
 {
     if (!open_test_file(path, out_ctx, out_session)) {
         return NMO_ERR_CANT_OPEN_FILE;
@@ -81,21 +80,13 @@ static nmo_status_t open_test_workspace(
         *out_session = NULL;
         return st;
     }
-    st = nmo_workspace_create(*out_ctx, *out_document, out_workspace);
-    if (st != NMO_OK) {
-        nmo_document_release(*out_document);
-        nmo_session_close_with_context(*out_ctx, *out_session);
-        *out_document = NULL;
-        *out_ctx = NULL;
-        *out_session = NULL;
-    }
     return st;
 }
 
-static void find_pins(nmo_document_t *document, nmo_workspace_t *workspace,
+static void find_pins(nmo_document_t *document,
                       find_pin_ctx_t *fctx)
 {
-    fctx->workspace = workspace;
+    fctx->document = document;
     fctx->found_shared = 0;
     fctx->found_direct = 0;
 
@@ -108,7 +99,7 @@ static void find_pins(nmo_document_t *document, nmo_workspace_t *workspace,
     for (size_t i = 0; i < scripts.count; ++i) {
         ASSERT_EQ(
             NMO_OK,
-            nmo_behavior_walk(nmo_workspace_get_document(workspace), entries[i].script_id, find_pin_visitor, fctx));
+            nmo_behavior_walk(document, entries[i].script_id, find_pin_visitor, fctx));
         if (fctx->found_shared != 0 && fctx->found_direct != 0) break;
     }
     nmo_array_dispose(&scripts);
@@ -122,15 +113,13 @@ TEST(param_chain, basic_chain_has_steps)
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    if (open_test_workspace(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                            &ctx, &session, &document, &workspace) != NMO_OK)
+    if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
+                            &ctx, &session, &document) != NMO_OK)
         return;
 
     find_pin_ctx_t fctx = {0};
-    find_pins(document, workspace, &fctx);
+    find_pins(document, &fctx);
     if (fctx.found_direct == 0) {
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
@@ -139,7 +128,7 @@ TEST(param_chain, basic_chain_has_steps)
     nmo_array_t chain;
     nmo_array_init(&chain, sizeof(nmo_behavior_trace_step_t), 16, NULL);
     nmo_status_t st = nmo_behavior_analyze_trace_param_chain(
-        nmo_workspace_get_document(workspace), fctx.found_direct, &chain, 32);
+        document, fctx.found_direct, &chain, 32);
     ASSERT_EQ(NMO_OK, st);
     ASSERT_TRUE(chain.count >= 2);
 
@@ -153,7 +142,6 @@ TEST(param_chain, basic_chain_has_steps)
                 steps[chain.count - 1].type == NMO_BEHAVIOR_TRACE_STEP_START);
 
     nmo_array_dispose(&chain);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -164,15 +152,13 @@ TEST(param_chain, shared_source_detected)
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    if (open_test_workspace(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                            &ctx, &session, &document, &workspace) != NMO_OK)
+    if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
+                            &ctx, &session, &document) != NMO_OK)
         return;
 
     find_pin_ctx_t fctx = {0};
-    find_pins(document, workspace, &fctx);
+    find_pins(document, &fctx);
     if (fctx.found_shared == 0) {
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
@@ -183,7 +169,7 @@ TEST(param_chain, shared_source_detected)
     ASSERT_EQ(
         NMO_OK,
         nmo_behavior_analyze_trace_param_chain(
-            nmo_workspace_get_document(workspace), fctx.found_shared, &chain, 32));
+            document, fctx.found_shared, &chain, 32));
     ASSERT_TRUE(chain.count >= 2);
 
     /* The starting pIn has is_shared=true. When the chain continues through
@@ -202,7 +188,6 @@ TEST(param_chain, shared_source_detected)
     ASSERT_TRUE(has_shared_or_direct);
 
     nmo_array_dispose(&chain);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -213,15 +198,13 @@ TEST(param_chain, owner_id_populated)
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    if (open_test_workspace(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                            &ctx, &session, &document, &workspace) != NMO_OK)
+    if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
+                            &ctx, &session, &document) != NMO_OK)
         return;
 
     find_pin_ctx_t fctx = {0};
-    find_pins(document, workspace, &fctx);
+    find_pins(document, &fctx);
     if (fctx.found_direct == 0) {
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
@@ -232,7 +215,7 @@ TEST(param_chain, owner_id_populated)
     ASSERT_EQ(
         NMO_OK,
         nmo_behavior_analyze_trace_param_chain(
-            nmo_workspace_get_document(workspace), fctx.found_direct, &chain, 32));
+            document, fctx.found_direct, &chain, 32));
 
     const nmo_behavior_trace_step_t *steps =
         (const nmo_behavior_trace_step_t *)chain.data;
@@ -243,7 +226,6 @@ TEST(param_chain, owner_id_populated)
     ASSERT_TRUE(any_owner);
 
     nmo_array_dispose(&chain);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
@@ -254,15 +236,13 @@ TEST(param_chain, max_depth_respected)
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    if (open_test_workspace(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                            &ctx, &session, &document, &workspace) != NMO_OK)
+    if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
+                            &ctx, &session, &document) != NMO_OK)
         return;
 
     find_pin_ctx_t fctx = {0};
-    find_pins(document, workspace, &fctx);
+    find_pins(document, &fctx);
     if (fctx.found_direct == 0) {
-        nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
@@ -273,11 +253,10 @@ TEST(param_chain, max_depth_respected)
     ASSERT_EQ(
         NMO_OK,
         nmo_behavior_analyze_trace_param_chain(
-            nmo_workspace_get_document(workspace), fctx.found_direct, &chain, 1));
+            document, fctx.found_direct, &chain, 1));
     ASSERT_TRUE(chain.count <= 1);
 
     nmo_array_dispose(&chain);
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }

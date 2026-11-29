@@ -6,7 +6,7 @@
 #include "test_framework.h"
 #include "nmo.h"
 #include "runtime/nmo_document.h"
-#include "runtime/nmo_workspace.h"
+#include "runtime/nmo_document.h"
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_object_query.h"
@@ -197,11 +197,9 @@ TEST(session, stable_object_owner_facade) {
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-    ASSERT_NOT_NULL(workspace);
+    ASSERT_NOT_NULL(document);
 
-    nmo_session_t *session = nmo_document_internal_session(nmo_workspace_get_document(workspace));
+    nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
 
     ASSERT_NOT_NULL(create_session_object(session, 31, 100, "Gamma"));
@@ -219,7 +217,6 @@ TEST(session, stable_object_owner_facade) {
     ASSERT_NOT_NULL(found);
     ASSERT_EQ(32u, found->id);
 
-    nmo_workspace_destroy(workspace);
     nmo_document_release(document);
     nmo_context_release(ctx);
 }

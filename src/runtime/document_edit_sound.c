@@ -1,18 +1,18 @@
 /**
- * @file workspace_edit_sound.c
+ * @file document_edit_sound.c
  * @brief Sound edits.
  */
 
 #include "object/nmo_sound_edit.h"
 #include "runtime_internal.h"
-#include "workspace_edit_journal_internal.h"
+#include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/builtin/nmo_sound_schemas.h"
 
-#include "workspace_edit_internal.h"
+#include "document_edit_internal.h"
 
-static nmo_status_t workspace_edit_copy_document_string(
+static nmo_status_t document_edit_copy_document_string(
     nmo_document_edit_t *edit,
     const char *src,
     char **out_copy)
@@ -52,7 +52,7 @@ nmo_status_t nmo_sound_edit_set_sound(
         return NMO_ERR_NOT_FOUND;
     }
 
-    const nmo_type_registry_t *registry = workspace_edit_type_registry(edit);
+    const nmo_type_registry_t *registry = document_edit_type_registry(edit);
     nmo_sound_state_t *sound_state = NULL;
     nmo_wavesound_state_t *wave_state = NULL;
     if (nmo_guid_is_null(nmo_object_get_type_guid(sound))) {
@@ -68,12 +68,12 @@ nmo_status_t nmo_sound_edit_set_sound(
         default:
             return NMO_ERR_INVALID_ARGUMENT;
         }
-    } else if (workspace_edit_session_object_derives(registry, sound, NMO_CID_WAVESOUND)) {
+    } else if (document_edit_session_object_derives(registry, sound, NMO_CID_WAVESOUND)) {
         wave_state = (nmo_wavesound_state_t *)
             nmo_type_query_object_get_ancestor_state_by_guid(
                 registry, sound, CKPGUID_WAVESOUND);
         sound_state = wave_state != NULL ? &wave_state->base : NULL;
-    } else if (workspace_edit_session_object_derives(registry, sound, NMO_CID_SOUND)) {
+    } else if (document_edit_session_object_derives(registry, sound, NMO_CID_SOUND)) {
         sound_state = (nmo_sound_state_t *)
             nmo_type_query_object_get_ancestor_state_by_guid(
                 registry, sound, CKPGUID_SOUND);
@@ -93,7 +93,7 @@ nmo_status_t nmo_sound_edit_set_sound(
         if (attached == NULL) {
             return NMO_ERR_NOT_FOUND;
         }
-        if (!workspace_edit_object_is_entity_target(registry, attached)) {
+        if (!document_edit_object_is_entity_target(registry, attached)) {
             return NMO_ERR_INVALID_ARGUMENT;
         }
     }
@@ -113,7 +113,7 @@ nmo_status_t nmo_sound_edit_set_sound(
             return status;
         }
         if (settings->file_path != NULL) {
-            status = workspace_edit_copy_document_string(
+            status = document_edit_copy_document_string(
                 edit,
                 settings->file_path,
                 &sound_state->file_name);
@@ -122,7 +122,7 @@ nmo_status_t nmo_sound_edit_set_sound(
             }
             sound_state->save_options = CKSOUND_INCLUDEORIGINALFILE;
         }
-        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+        nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_OBJECT_STATE);
         return NMO_OK;
     }
 
@@ -131,7 +131,7 @@ nmo_status_t nmo_sound_edit_set_sound(
         return status;
     }
     if (settings->file_path != NULL) {
-        status = workspace_edit_copy_document_string(
+        status = document_edit_copy_document_string(
             edit,
             settings->file_path,
             &wave_state->wave_file_name);
@@ -165,6 +165,6 @@ nmo_status_t nmo_sound_edit_set_sound(
 
     nmo_document_edit_mark(
         edit,
-        NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+        NMO_DOCUMENT_EDIT_OBJECT_STATE | NMO_DOCUMENT_EDIT_REFERENCES);
     return NMO_OK;
 }

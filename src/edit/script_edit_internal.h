@@ -30,7 +30,7 @@ struct nmo_script_edit_tx {
     nmo_document_t *document;
     nmo_document_edit_t *edit;
     nmo_script_edit_report_t report;
-    uint32_t workspace_edit_flags;
+    uint32_t document_edit_flags;
     nmo_array_t deferred_destroy_ids;
     nmo_array_t created_object_ids;
     nmo_array_t changed_object_ids;

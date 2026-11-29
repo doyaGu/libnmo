@@ -1,10 +1,10 @@
 /**
- * @file workspace_edit_journal_internal.h
+ * @file document_edit_journal_internal.h
  * @brief Private journal Interface for document edit transactions.
  */
 
-#ifndef NMO_RUNTIME_WORKSPACE_EDIT_JOURNAL_INTERNAL_H
-#define NMO_RUNTIME_WORKSPACE_EDIT_JOURNAL_INTERNAL_H
+#ifndef NMO_RUNTIME_DOCUMENT_EDIT_JOURNAL_INTERNAL_H
+#define NMO_RUNTIME_DOCUMENT_EDIT_JOURNAL_INTERNAL_H
 
 #include "core/nmo_arena.h"
 #include "runtime/nmo_document_edit.h"
@@ -17,9 +17,9 @@ typedef nmo_status_t (*nmo_document_edit_action_fn)(
     void *payload);
 
 typedef enum nmo_document_edit_action_phase {
-    NMO_WORKSPACE_EDIT_ACTION_ROLLBACK = 0,
-    NMO_WORKSPACE_EDIT_ACTION_COMMIT,
-    NMO_WORKSPACE_EDIT_ACTION_CLEANUP
+    NMO_DOCUMENT_EDIT_ACTION_ROLLBACK = 0,
+    NMO_DOCUMENT_EDIT_ACTION_COMMIT,
+    NMO_DOCUMENT_EDIT_ACTION_CLEANUP
 } nmo_document_edit_action_phase_t;
 
 typedef struct nmo_document_edit_action {
@@ -101,4 +101,4 @@ nmo_status_t nmo_document_edit_journal_snapshot_bytes(
     void *target,
     size_t size);
 
-#endif /* NMO_RUNTIME_WORKSPACE_EDIT_JOURNAL_INTERNAL_H */
+#endif /* NMO_RUNTIME_DOCUMENT_EDIT_JOURNAL_INTERNAL_H */
