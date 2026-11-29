@@ -202,6 +202,10 @@ and sessions are internal. Code written against earlier versions changes as foll
 
 ### Changed
 
+- The checkpoint region (`NMO_ENABLE_CHECKPOINTS`) is part of the engine library: its header is
+  `region/nmo_memory_region.h`, formerly `core/nmo_memory_region.h`, which `nmo_engine.h`
+  includes and `nmo.h` no longer does; link `nmo::engine`. Checkpoints require
+  `NMO_BUILD_ENGINE`.
 - `nmo._executor`'s step functions are `nmo.plan`'s on the run's plan.
 - A parameter connection may read a parameter of any graph holding the input, or a local of any
   behavior, as Virtools allows; before, only the input's own graph and its parent's.
