@@ -370,3 +370,35 @@ const eng_manager_desc_t eng_materials_desc = {
     .name = "materials",
     .forget_object = material_forget_texture,
 };
+
+/* A material's members in a saved object state */
+static nmo_status_t material_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
+{
+    const eng_material_t *material = eng_material(engine, id);
+    if (material == NULL) return NMO_ERR_NOT_FOUND;
+    *(nmo_engine_material_t *)saved = material->desc;
+    return NMO_OK;
+}
+
+static nmo_status_t material_read(nmo_engine_t *engine, const eng_state_source_t *source, void *saved)
+{
+    const nmo_material_state_t *material = source->decoded->state;
+    if (source->decoded->class_id != NMO_CID_MATERIAL || !material->has_material_data) return NMO_ERR_NOT_FOUND;
+    eng_material_from_state(engine, source->id, material, saved);
+    return NMO_OK;
+}
+
+static void material_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *saved)
+{
+    eng_material_t *material = eng_material(engine, id);
+    if (material != NULL) material->desc = *(const nmo_engine_material_t *)saved;
+}
+
+const eng_object_kind_t eng_material_kind = {
+    .name = "material",
+    .class_id = NMO_CID_MATERIAL,
+    .saved_size = sizeof(nmo_engine_material_t),
+    .capture = material_capture,
+    .read = material_read,
+    .apply = material_apply,
+};

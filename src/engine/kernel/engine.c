@@ -445,6 +445,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     }
     eng_storage_free(engine->region_storage, engine->nodes.data);
     eng_free_managers(engine);
+    eng_free_object_kinds(engine);
     eng_storage_free(engine->region_storage, engine->missing_operations.data);
     eng_storage_free(engine->region_storage, engine->op_lookups.data);
     eng_storage_free(engine->region_storage, engine->ios.data);

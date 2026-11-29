@@ -1,0 +1,80 @@
+/**
+ * @file engine_object_kind.h
+ * @brief Object kinds: what a class of objects does at run time beyond its
+ *        document state (CKObject's virtual Save and Load in their non-file
+ *        form), registered per class (kernel/object_kind.c).
+ *
+ * A kind belongs to the module that keeps the class's run time state. The
+ * kernel walks the kinds that apply to an object, by its class, instead of
+ * naming the classes: src/engine/modules.c adds them before the engine starts.
+ */
+
+#ifndef ENG_OBJECT_KIND_H
+#define ENG_OBJECT_KIND_H
+
+#include "engine_base.h"
+#include "engine_module.h"
+#include "format/nmo_chunk.h"
+#include "format/nmo_object.h"
+
+/* Where a saved object state is read from (CKReadObjectState of a chunk, such as a scene's
+   initial conditions in a file): the object, its state decoded from the chunk, the chunk, and
+   how the chunk names objects */
+typedef struct eng_state_source {
+    nmo_object_id_t id;
+    nmo_object_t *decoded;
+    nmo_chunk_t *chunk;
+    const eng_module_t *module;
+    bool own_ids; /* the chunk names objects by the IDs it was saved with, not the document's */
+} eng_state_source_t;
+
+/* The engine ID of an object the source names by `ref` */
+nmo_object_id_t eng_state_source_ref(const eng_state_source_t *source, const nmo_ref_t *ref);
+/* The decoded state of the class `guid` names, when the object is of that class or derives
+   from it; NULL otherwise */
+const void *eng_state_source_ancestor(nmo_engine_t *engine, const eng_state_source_t *source,
+                                      nmo_guid_t guid);
+
+struct eng_object_kind {
+    const char *name;
+    nmo_class_id_t class_id; /* objects of this class and the classes derived from it */
+    size_t saved_size;       /* the kind's part of a saved object state; it starts zeroed */
+    /* CKSaveObjectState: the object's run time members into `saved`. NMO_ERR_NOT_FOUND keeps no
+       part (nothing to save); another failure fails the save. NULL saves none. */
+    nmo_status_t (*capture)(nmo_engine_t *engine, nmo_object_id_t id, void *saved);
+    /* The same from a state saved in a chunk */
+    nmo_status_t (*read)(nmo_engine_t *engine, const eng_state_source_t *source, void *saved);
+    /* CKReadObjectState: the object takes the part back. The kernel's own members (visibility,
+       a 3D entity's flags, parent and matrix) are back already; its curves come after. */
+    void (*apply)(nmo_engine_t *engine, nmo_object_id_t id, const void *saved);
+    /* Free what the part owns (not the part); NULL for nothing */
+    void (*release)(void *saved);
+};
+
+/* One kind's part of a saved object state, and the parts of one state in the order the
+   kinds were added */
+typedef struct eng_saved_part {
+    const eng_object_kind_t *kind;
+    void *data;
+} eng_saved_part_t;
+
+typedef struct eng_saved_parts {
+    eng_saved_part_t *data;
+    uint32_t count;
+} eng_saved_parts_t;
+
+/* Add a kind; only before the engine starts (NMO_ERR_INVALID_STATE after) */
+nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *kind);
+/* Every kind of the class's capture, or read, into `out` (empty); on failure the parts made so
+   far stay in `out` for eng_saved_parts_release() */
+nmo_status_t eng_object_kinds_capture(nmo_engine_t *engine, nmo_object_id_t id,
+                                      nmo_class_id_t class_id, eng_saved_parts_t *out);
+nmo_status_t eng_object_kinds_read(nmo_engine_t *engine, const eng_state_source_t *source,
+                                   eng_saved_parts_t *out);
+/* Each part back onto the object, in order */
+void eng_saved_parts_apply(nmo_engine_t *engine, nmo_object_id_t id, const eng_saved_parts_t *parts);
+void eng_saved_parts_release(nmo_allocator_t *storage, eng_saved_parts_t *parts);
+/* The engine is destroyed */
+void eng_free_object_kinds(nmo_engine_t *engine);
+
+#endif /* ENG_OBJECT_KIND_H */

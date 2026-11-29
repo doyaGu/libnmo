@@ -9,7 +9,6 @@
 #include "engine/nmo_engine_scene.h"
 #include "format/nmo_chunk.h"
 
-#include "object/builtin/nmo_targetlight_schemas.h"
 
 #include "format/nmo_object.h"
 #include "format/nmo_chunk_api.h"
@@ -17,15 +16,10 @@
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"
-#include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_curve_schemas.h"
 #include "object/builtin/nmo_dataarray_schemas.h"
-#include "object/builtin/nmo_light_schemas.h"
-#include "object/builtin/nmo_material_schemas.h"
 #include "object/builtin/nmo_object_schemas.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
-#include "object/builtin/nmo_sprite3d_schemas.h"
-#include "object/builtin/nmo_targetcamera_schemas.h"
 #include "object/nmo_deserialize_context.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_statesave_ids.h"
@@ -237,7 +231,7 @@ static void eng_release_ic(nmo_allocator_t *storage, eng_ic_t *ic)
         nmo_arena_destroy(attributes->arena);
     }
     if (ic->has_array) eng_array_release(&ic->array);
-    eng_grid_release_snapshot(ic->grid);
+    eng_saved_parts_release(storage, &ic->parts);
     eng_storage_free(storage, ic->curve_points.ids);
 }
 
@@ -566,13 +560,6 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
         }
     }
     if (status == NMO_OK && !attributes_only) {
-        const nmo_sprite3d_state_t *sprite = nmo_type_query_object_get_ancestor_state_by_guid(engine->types,&decoded,CKPGUID_SPRITE3D);
-        if (sprite != NULL && nmo_chunk_seek_identifier(saved,CK_STATESAVE_SPRITE3DDATA) == NMO_OK) {
-            ic.has_sprite3d = true;
-            eng_sprite3d_from_state(engine,id,sprite,&ic.sprite3d);
-        }
-    }
-    if (status == NMO_OK && !attributes_only) {
         const nmo_object_state_t *base = nmo_type_query_object_get_ancestor_state_by_guid(
             engine->types, &decoded, CKPGUID_OBJECT);
         ic.visibility = base != NULL && (base->visibility_flags & NMO_CKOBJECT_VISIBLE) ? 0x40 : 0;
@@ -588,61 +575,17 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
             ic.has_parent = entity->has_entityndata_chunk || entity->has_parent_chunk;
             ic.parent = eng_ic_ref(module, own_ids, &entity->parent);
         }
-        const nmo_targetcamera_state_t *target_camera = nmo_type_query_object_get_ancestor_state_by_guid(engine->types,&decoded,CKPGUID_TARGETCAMERA);
-        if (target_camera != NULL && nmo_chunk_seek_identifier(saved,CK_STATESAVE_TCAMERATARGET) == NMO_OK) {
-            ic.has_camera_target = true;
-            ic.camera_target = eng_ic_ref(module, own_ids, &target_camera->target);
-        }
-        const nmo_camera_state_t *camera = nmo_type_query_object_get_ancestor_state_by_guid(
-            engine->types, &decoded, CKPGUID_CAMERA);
-        if (camera != NULL) {
-            ic.has_projection_type = camera->has_cameraonly_chunk || camera->has_proj_chunk;
-            ic.projection_type = camera->projection_type;
-            ic.has_orthographic_zoom = camera->has_cameraonly_chunk || camera->has_ortho_chunk;
-            ic.orthographic_zoom = camera->orthographic_zoom;
-            ic.has_fov = camera->has_cameraonly_chunk || camera->has_fov_chunk;
-            ic.fov = camera->fov;
-            ic.has_planes = camera->has_cameraonly_chunk || camera->has_planes_chunk;
-            ic.near_plane = camera->near_plane;
-            ic.far_plane = camera->far_plane;
-        }
-        const nmo_light_state_t *light = nmo_type_query_object_get_ancestor_state_by_guid(
-            engine->types, &decoded, CKPGUID_LIGHT);
-        if (light != NULL && light->has_light_data_chunk) {
-            ic.has_light = true;
-            eng_light_t *l = &ic.light;
-            memset(l, 0, sizeof(*l));
-            l->id = id;
-            l->color[0] = light->light_data.diffuse.r;
-            l->color[1] = light->light_data.diffuse.g;
-            l->color[2] = light->light_data.diffuse.b;
-            l->color[3] = light->light_data.diffuse.a;
-            l->active = (light->flags & NMO_LIGHT_FLAG_ACTIVE) != 0;
-            l->type = (int32_t)light->light_data.type;
-            l->range = light->light_data.range;
-            l->attenuation[0] = light->light_data.attenuation0;
-            l->attenuation[1] = light->light_data.attenuation1;
-            l->attenuation[2] = light->light_data.attenuation2;
-            l->hot_spot = light->light_data.inner_spot_cone;
-            l->fall_off = light->light_data.outer_spot_cone;
-            l->fall_off_shape = light->light_data.falloff;
-            l->specular = (light->flags & NMO_LIGHT_FLAG_SPECULAR) != 0;
-            const nmo_targetlight_state_t *target_light = nmo_type_query_object_get_ancestor_state_by_guid(
-                engine->types, &decoded, CKPGUID_TARGETLIGHT);
-            if (target_light != NULL && target_light->has_target) {
-                l->target = eng_ic_ref(module, own_ids, &target_light->target);
-            }
-        }
-        if (object->class_id == NMO_CID_MATERIAL) {
-            const nmo_material_state_t *material = decoded.state;
-            ic.has_material = material->has_material_data != 0;
-            if (ic.has_material) eng_material_from_state(engine, id, material, &ic.material);
-        }
         if (object->class_id == NMO_CID_DATAARRAY &&
             nmo_chunk_seek_identifier(saved, CK_STATESAVE_DATAARRAYFORMAT) == NMO_OK) {
             ic.has_array = true;
             status = eng_array_from_state(engine, module, id, decoded.state, &ic.array);
         }
+    }
+    if (status == NMO_OK && !attributes_only) {
+        /* The modules' members: cameras, materials, lights, 3D sprites (engine_object_kind.h) */
+        const eng_state_source_t source = {.id = id, .decoded = &decoded, .chunk = saved,
+                                           .module = module, .own_ids = own_ids};
+        status = eng_object_kinds_read(engine, &source, &ic.parts);
     }
     if (status == NMO_OK && (!attributes_only || ic.legacy_attributes != NULL)) status = eng_store_ic(ics, &ic);
     if (created && type->vtable->destroy != NULL) type->vtable->destroy(decoded.state, type, &context);
@@ -671,32 +614,14 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
     const eng_array_t *array = eng_find_array(engine, id);
     float world[16];
     bool has_matrix = nmo_engine_entity_world_matrix(engine, id, world);
-    uint32_t projection_type = 0;
-    bool has_projection_type = eng_camera_projection_type(engine,id,&projection_type);
-    float orthographic_zoom = 0.0f;
-    bool has_orthographic_zoom = eng_camera_orthographic_zoom(engine,id,&orthographic_zoom);
-    float fov = 0.0f;
-    bool has_fov = eng_camera_fov(engine,id,&fov);
-    float near_plane = 0.0f, far_plane = 0.0f;
-    bool has_planes = eng_camera_planes(engine, id, &near_plane, &far_plane);
     nmo_object_t *object = eng_find_object(engine, id);
     uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0u;
-    const eng_material_t *material = class_id == NMO_CID_MATERIAL ? eng_material(engine, id) : NULL;
-    const eng_light_t *light = has_matrix ? eng_light(engine, id) : NULL;
-    const eng_sprite3d_t *sprite = has_matrix ? eng_sprite3d(engine,id) : NULL;
     if (object == NULL && array == NULL && !has_matrix) return false;
     memset(out, 0, sizeof(*out));
     eng_ic_t *ic = out;
     ic->id = id;
     ic->has_array = array != NULL && eng_array_clone(engine, &ic->array, array, false);
     if (array != NULL && !ic->has_array) return false;
-    if (class_id == NMO_CID_GRID) {
-        ic->grid = eng_grid_capture(engine, id);
-        if (ic->grid == NULL) {
-            eng_release_ic(engine->region_storage, ic);
-            return false;
-        }
-    }
     ic->has_matrix = has_matrix;
     ic->has_parent = has_matrix;
     if (has_matrix) {
@@ -707,32 +632,6 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
         int32_t parent = entity >= 0 ? engine->entities.data[entity].parent : -1;
         ic->parent = parent >= 0 ? engine->entities.data[parent].id : 0;
     }
-    ic->has_camera_target = has_matrix && nmo_type_registry_is_class_derived_from(engine->types,class_id,NMO_CID_TARGETCAMERA);
-    if (ic->has_camera_target) ic->camera_target = eng_camera_target(engine,id);
-    ic->has_projection_type = has_projection_type;
-    ic->projection_type = projection_type;
-    ic->has_orthographic_zoom = has_orthographic_zoom;
-    ic->orthographic_zoom = orthographic_zoom;
-    ic->has_fov = has_fov;
-    ic->fov = fov;
-    ic->has_planes = has_planes;
-    ic->near_plane = near_plane;
-    ic->far_plane = far_plane;
-    if (material != NULL) {
-        ic->has_material = true;
-        ic->material = material->desc;
-    }
-    if (light != NULL) {
-        ic->has_light = true;
-        ic->light = *light;
-    }
-    if (sprite != NULL) { ic->has_sprite3d = true; ic->sprite3d = *sprite; }
-    const eng_2d_t *entity_2d = eng_2d_entity(engine, id);
-    if (entity_2d != NULL) {
-        ic->has_entity_2d = true;
-        ic->entity_2d = *entity_2d;
-    }
-    ic->has_animation_step = eng_animation_current_step(engine, id, &ic->animation_step);
     ic->visibility = eng_object_visibility(engine, id);
     if (eng_curve_get_properties(engine,id,&ic->curve_properties)) ic->curve_mask = ENG_CURVE_PROPERTIES_ALL;
     if (ic->curve_mask != 0) {
@@ -741,6 +640,12 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
         ic->has_curve_points = true;
     }
     if (eng_curvepoint_get_properties(engine,id,&ic->curvepoint_properties)) ic->curvepoint_mask = ENG_CURVEPOINT_PROPERTIES_ALL;
+    /* The modules' members: cameras, materials, lights, 3D sprites, 2D entities, animations,
+       grids (engine_object_kind.h) */
+    if (eng_object_kinds_capture(engine, id, class_id, &ic->parts) != NMO_OK) {
+        eng_release_ic(engine->region_storage, ic);
+        return false;
+    }
     return true;
 }
 
@@ -803,7 +708,6 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
         }
     }
     eng_set_object_visibility(engine, id, ic->visibility);
-    if (ic->grid != NULL) eng_grid_restore(engine, id, ic->grid);
     int32_t entity_flags_index = ic->has_entity_flags ? eng_entity_index(engine,id) : -1;
     if (entity_flags_index >= 0) engine->entities.data[entity_flags_index].entity_flags = ic->entity_flags;
     if (ic->has_parent) {
@@ -815,41 +719,8 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
         }
     }
     if (ic->has_matrix) nmo_engine_set_entity_world_matrix(engine, id, ic->world, true);
-    /* CKCamera, CKMaterial and CKLight's own members */
-    if (ic->has_camera_target) eng_restore_camera_target(engine,id,ic->camera_target);
-    if (ic->has_projection_type) eng_set_camera_projection_type(engine,id,ic->projection_type);
-    if (ic->has_orthographic_zoom) eng_set_camera_orthographic_zoom(engine,id,ic->orthographic_zoom);
-    if (ic->has_fov) eng_set_camera_fov(engine,id,ic->fov);
-    if (ic->has_planes) {
-        eng_set_camera_planes(engine, id, ic->near_plane, ic->far_plane);
-    }
-    eng_material_t *material = ic->has_material ? eng_material(engine, id) : NULL;
-    if (material != NULL) {
-        material->desc = ic->material;
-    }
-    eng_light_t *light = ic->has_light ? eng_light(engine, id) : NULL;
-    if (light != NULL) {
-        nmo_object_id_t target = ic->light.target;
-        *light = ic->light;
-        light->target = 0;
-        eng_set_light_target(engine, id, target); /* the IC's target, with its flags */
-    }
-    eng_sprite3d_t *sprite = ic->has_sprite3d ? eng_sprite3d(engine,id) : NULL;
-    if (sprite != NULL) *sprite = ic->sprite3d;
-    if (ic->has_entity_2d) {
-        eng_2d_t *entity_2d = eng_2d_entity(engine, id);
-        if (entity_2d != NULL) {
-            nmo_object_id_t old_parent = entity_2d->parent;
-            *entity_2d = ic->entity_2d;
-            entity_2d->id = id;
-            nmo_object_id_t parent = eng_find_object(engine, entity_2d->parent) != NULL
-                ? entity_2d->parent : 0;
-            entity_2d->parent = old_parent;
-            if (eng_find_object(engine, entity_2d->material) == NULL) entity_2d->material = 0;
-            eng_2d_set_parent(engine, id, parent);
-        }
-    }
-    if (ic->has_animation_step) eng_animation_set_current_step(engine, id, ic->animation_step);
+    /* The modules' members (engine_object_kind.h) */
+    eng_saved_parts_apply(engine, id, &ic->parts);
     eng_curve_properties_t curve;
     if (ic->has_curve_points) eng_curve_set_points(engine,id,&ic->curve_points);
     if (ic->curve_mask != 0 && eng_curve_get_properties(engine,id,&curve)) {

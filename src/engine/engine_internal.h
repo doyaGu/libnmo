@@ -30,6 +30,7 @@
 #include "engine_manager.h"
 #include "engine_message.h"
 #include "engine_module.h"
+#include "engine_object_kind.h"
 #include "engine_render.h"
 #include "engine_render_2d.h"
 #include "engine_render_effects.h"
@@ -161,8 +162,11 @@ struct nmo_engine {
     ENG_VEC(nmo_engine_missing_operation_t) missing_operations;
     eng_render_t render;
     eng_host_t host;
-    /* The managers the block packs added, in the order they were added */
+    /* The managers, in the order they were added: the engine's modules' (src/engine/modules.c),
+       the kernel's and the block packs' */
     ENG_VEC(eng_manager_t) managers;
+    /* The object kinds the modules added, in order; fixed once the engine starts */
+    ENG_VEC(const eng_object_kind_t *) object_kinds;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;

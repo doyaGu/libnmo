@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "object/nmo_class_ids.h"
 #include "engine/nmo_engine_light.h"
 
 #include "object/builtin/nmo_light_schemas.h"
@@ -178,3 +179,59 @@ void eng_frame_lights(nmo_engine_t *engine)
         out->specular = light->specular;
     }
 }
+
+/* A light's run time state in a saved object state, with a target light's target */
+static nmo_status_t light_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
+{
+    const eng_light_t *light = eng_light(engine, id);
+    if (light == NULL) return NMO_ERR_NOT_FOUND;
+    *(eng_light_t *)saved = *light;
+    return NMO_OK;
+}
+
+static nmo_status_t light_read(nmo_engine_t *engine, const eng_state_source_t *source, void *saved)
+{
+    const nmo_light_state_t *light = eng_state_source_ancestor(engine, source, CKPGUID_LIGHT);
+    if (light == NULL || !light->has_light_data_chunk) return NMO_ERR_NOT_FOUND;
+    eng_light_t *l = saved;
+    l->id = source->id;
+    l->color[0] = light->light_data.diffuse.r;
+    l->color[1] = light->light_data.diffuse.g;
+    l->color[2] = light->light_data.diffuse.b;
+    l->color[3] = light->light_data.diffuse.a;
+    l->active = (light->flags & NMO_LIGHT_FLAG_ACTIVE) != 0;
+    l->type = (int32_t)light->light_data.type;
+    l->range = light->light_data.range;
+    l->attenuation[0] = light->light_data.attenuation0;
+    l->attenuation[1] = light->light_data.attenuation1;
+    l->attenuation[2] = light->light_data.attenuation2;
+    l->hot_spot = light->light_data.inner_spot_cone;
+    l->fall_off = light->light_data.outer_spot_cone;
+    l->fall_off_shape = light->light_data.falloff;
+    l->specular = (light->flags & NMO_LIGHT_FLAG_SPECULAR) != 0;
+    const nmo_targetlight_state_t *target_light =
+        eng_state_source_ancestor(engine, source, CKPGUID_TARGETLIGHT);
+    if (target_light != NULL && target_light->has_target) {
+        l->target = eng_state_source_ref(source, &target_light->target);
+    }
+    return NMO_OK;
+}
+
+static void light_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *data)
+{
+    const eng_light_t *saved = data;
+    eng_light_t *light = eng_light(engine, id);
+    if (light == NULL) return;
+    *light = *saved;
+    light->target = 0;
+    eng_set_light_target(engine, id, saved->target); /* the saved target, with its flags */
+}
+
+const eng_object_kind_t eng_light_kind = {
+    .name = "light",
+    .class_id = NMO_CID_LIGHT,
+    .saved_size = sizeof(eng_light_t),
+    .capture = light_capture,
+    .read = light_read,
+    .apply = light_apply,
+};

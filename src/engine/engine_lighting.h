@@ -29,4 +29,7 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
 /* The channel off every floor it is on (the list stays) */
 void eng_floor_shadow_remove(nmo_engine_t *engine, eng_floor_shadow_t *shadow);
 
+/* The module's object kind, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_light_kind;
+
 #endif /* ENG_LIGHTING_H */

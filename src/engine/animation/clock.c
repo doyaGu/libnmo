@@ -110,3 +110,22 @@ bool eng_animation_next_frame(nmo_engine_t *engine, nmo_object_id_t animation, f
     } else *out = current + 1;
     return isfinite(*out);
 }
+
+/* An animation's current step in a saved object state */
+static nmo_status_t animation_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
+{
+    return eng_animation_current_step(engine, id, saved) ? NMO_OK : NMO_ERR_NOT_FOUND;
+}
+
+static void animation_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *saved)
+{
+    eng_animation_set_current_step(engine, id, *(const float *)saved);
+}
+
+const eng_object_kind_t eng_animation_kind = {
+    .name = "animation",
+    .class_id = NMO_CID_ANIMATION,
+    .saved_size = sizeof(float),
+    .capture = animation_capture,
+    .apply = animation_apply,
+};

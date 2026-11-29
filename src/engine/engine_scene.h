@@ -10,6 +10,7 @@
 #include "engine_array.h"
 #include "engine_curve.h"
 #include "engine_module.h"
+#include "engine_object_kind.h"
 #include "engine_render.h"
 #include "object/builtin/nmo_level_schemas.h"
 #include "object/builtin/nmo_scene_schemas.h"
@@ -26,33 +27,12 @@ typedef struct eng_ic {
     bool attributes_only;
     bool has_array;
     eng_array_t array;
-    struct eng_grid_snapshot *grid;
     bool has_matrix;
     bool has_entity_flags;
     uint32_t entity_flags;
     float world[16];
     bool has_parent;
     nmo_object_id_t parent; /* a 3D entity's parent then (0 for none), which CK3dEntity::Load sets */
-    bool has_camera_target;
-    nmo_object_id_t camera_target;
-    bool has_projection_type;
-    uint32_t projection_type;
-    bool has_orthographic_zoom;
-    float orthographic_zoom;
-    bool has_fov;
-    float fov;
-    bool has_planes;        /* a camera's front and back planes */
-    float near_plane, far_plane;
-    bool has_material;      /* a material's members */
-    nmo_engine_material_t material;
-    bool has_light;         /* a light's run-time state */
-    eng_light_t light;
-    bool has_sprite3d;
-    eng_sprite3d_t sprite3d;
-    bool has_entity_2d;
-    eng_2d_t entity_2d;
-    bool has_animation_step;
-    float animation_step;
     uint32_t curve_mask;
     eng_curve_properties_t curve_properties;
     bool has_curve_points;
@@ -60,6 +40,7 @@ typedef struct eng_ic {
     uint32_t curvepoint_mask;
     eng_curvepoint_properties_t curvepoint_properties;
     int32_t visibility; /* CK_OBJECT_VISIBLE and HIERACHICALHIDE, which CKObject::Load restores */
+    eng_saved_parts_t parts; /* the modules' members, by object kind (engine_object_kind.h) */
 } eng_ic_t;
 
 /* A scene's initial conditions, independent of Save State handles. */

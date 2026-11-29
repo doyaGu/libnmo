@@ -4,6 +4,9 @@
  */
 
 #include "../engine_internal.h"
+#include "format/nmo_chunk_api.h"
+#include "object/nmo_statesave_ids.h"
+#include "object/nmo_class_ids.h"
 #include "engine/nmo_engine_camera.h"
 
 #include "object/builtin/nmo_camera_schemas.h"
@@ -303,4 +306,76 @@ const eng_manager_desc_t eng_cameras_desc = {
     .name = "cameras",
     .forget_object = camera_forget_object,
     .copy_state = cameras_copy_state,
+};
+
+/* A camera's members in a saved object state, and a target camera's target */
+typedef struct camera_saved {
+    bool has_target;
+    nmo_object_id_t target;
+    bool has_projection_type;
+    uint32_t projection_type;
+    bool has_orthographic_zoom;
+    float orthographic_zoom;
+    bool has_fov;
+    float fov;
+    bool has_planes; /* the front and back planes */
+    float near_plane, far_plane;
+} camera_saved_t;
+
+static nmo_status_t camera_capture(nmo_engine_t *engine, nmo_object_id_t id, void *data)
+{
+    camera_saved_t *saved = data;
+    float world[16];
+    saved->has_target = nmo_engine_entity_world_matrix(engine, id, world) &&
+                        eng_is_child_class(engine, nmo_engine_object_class(engine, id), NMO_CID_TARGETCAMERA);
+    if (saved->has_target) saved->target = eng_camera_target(engine, id);
+    saved->has_projection_type = eng_camera_projection_type(engine, id, &saved->projection_type);
+    saved->has_orthographic_zoom = eng_camera_orthographic_zoom(engine, id, &saved->orthographic_zoom);
+    saved->has_fov = eng_camera_fov(engine, id, &saved->fov);
+    saved->has_planes = eng_camera_planes(engine, id, &saved->near_plane, &saved->far_plane);
+    return NMO_OK;
+}
+
+static nmo_status_t camera_read(nmo_engine_t *engine, const eng_state_source_t *source, void *data)
+{
+    camera_saved_t *saved = data;
+    const nmo_targetcamera_state_t *target_camera =
+        eng_state_source_ancestor(engine, source, CKPGUID_TARGETCAMERA);
+    if (target_camera != NULL &&
+        nmo_chunk_seek_identifier(source->chunk, CK_STATESAVE_TCAMERATARGET) == NMO_OK) {
+        saved->has_target = true;
+        saved->target = eng_state_source_ref(source, &target_camera->target);
+    }
+    const nmo_camera_state_t *camera = eng_state_source_ancestor(engine, source, CKPGUID_CAMERA);
+    if (camera != NULL) {
+        saved->has_projection_type = camera->has_cameraonly_chunk || camera->has_proj_chunk;
+        saved->projection_type = camera->projection_type;
+        saved->has_orthographic_zoom = camera->has_cameraonly_chunk || camera->has_ortho_chunk;
+        saved->orthographic_zoom = camera->orthographic_zoom;
+        saved->has_fov = camera->has_cameraonly_chunk || camera->has_fov_chunk;
+        saved->fov = camera->fov;
+        saved->has_planes = camera->has_cameraonly_chunk || camera->has_planes_chunk;
+        saved->near_plane = camera->near_plane;
+        saved->far_plane = camera->far_plane;
+    }
+    return NMO_OK;
+}
+
+static void camera_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *data)
+{
+    const camera_saved_t *saved = data;
+    if (saved->has_target) eng_restore_camera_target(engine, id, saved->target);
+    if (saved->has_projection_type) eng_set_camera_projection_type(engine, id, saved->projection_type);
+    if (saved->has_orthographic_zoom) eng_set_camera_orthographic_zoom(engine, id, saved->orthographic_zoom);
+    if (saved->has_fov) eng_set_camera_fov(engine, id, saved->fov);
+    if (saved->has_planes) eng_set_camera_planes(engine, id, saved->near_plane, saved->far_plane);
+}
+
+const eng_object_kind_t eng_camera_kind = {
+    .name = "camera",
+    .class_id = NMO_CID_CAMERA,
+    .saved_size = sizeof(camera_saved_t),
+    .capture = camera_capture,
+    .read = camera_read,
+    .apply = camera_apply,
 };

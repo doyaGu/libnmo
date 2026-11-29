@@ -1,8 +1,8 @@
 /**
  * @file modules.c
  * @brief The engine's composition: the only file that names the modules
- *        (engine_modules.h). The kernel reaches them through the managers this
- *        adds and never by name (tests/layering_calls_audit.py).
+ *        (engine_modules.h). The kernel reaches them through the managers and
+ *        object kinds this adds and never by name (tests/layering_calls_audit.py).
  */
 
 #include "engine_internal.h"
@@ -40,6 +40,17 @@ static const eng_manager_desc_t *const builtin_managers[] = {
     &eng_render_desc,
 };
 
+/* The object kinds, in the order a saved object state's parts are taken and put back */
+static const eng_object_kind_t *const builtin_kinds[] = {
+    &eng_camera_kind,
+    &eng_material_kind,
+    &eng_light_kind,
+    &eng_sprite3d_kind,
+    &eng_entity_2d_kind,
+    &eng_animation_kind,
+    &eng_grid_kind,
+};
+
 nmo_status_t eng_modules_register(nmo_engine_t *engine)
 {
     eng_floors_init(engine);
@@ -47,6 +58,10 @@ nmo_status_t eng_modules_register(nmo_engine_t *engine)
     /* Added before the CK managers, so they are destroyed after them */
     for (size_t i = 0; i < sizeof(builtin_managers) / sizeof(*builtin_managers); i++) {
         nmo_status_t status = eng_add_manager(engine, builtin_managers[i], NULL);
+        if (status != NMO_OK) return status;
+    }
+    for (size_t i = 0; i < sizeof(builtin_kinds) / sizeof(*builtin_kinds); i++) {
+        nmo_status_t status = eng_add_object_kind(engine, builtin_kinds[i]);
         if (status != NMO_OK) return status;
     }
     nmo_status_t status = eng_register_lifecycle_managers(engine);

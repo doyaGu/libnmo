@@ -132,6 +132,7 @@ set(NMO_ENGINE_SOURCES
     kernel/module_cache.c
     kernel/spatial/object_hierarchy.c
     kernel/object_visibility.c
+    kernel/object_kind.c
     kernel/owner.c
     kernel/param.c
     kernel/param_text.c

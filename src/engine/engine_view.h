@@ -55,4 +55,7 @@ void eng_entity_billboard_matrix(nmo_engine_t *engine, int32_t entity,
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_cameras_desc;
 
+/* The module's object kind, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_camera_kind;
+
 #endif /* ENG_VIEW_H */

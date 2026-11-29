@@ -481,3 +481,34 @@ const eng_manager_desc_t eng_grids_desc = {
     .destroy = free_grids,
     .copy_values = grids_copy_values,
 };
+
+/* A grid's layers in a saved object state */
+typedef struct grid_saved {
+    eng_grid_snapshot_t *snapshot;
+} grid_saved_t;
+
+static nmo_status_t grid_capture(nmo_engine_t *engine, nmo_object_id_t id, void *data)
+{
+    grid_saved_t *saved = data;
+    saved->snapshot = eng_grid_capture(engine, id);
+    return saved->snapshot != NULL ? NMO_OK : NMO_ERR_NOMEM;
+}
+
+static void grid_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *data)
+{
+    eng_grid_restore(engine, id, ((const grid_saved_t *)data)->snapshot);
+}
+
+static void grid_release(void *data)
+{
+    eng_grid_release_snapshot(((grid_saved_t *)data)->snapshot);
+}
+
+const eng_object_kind_t eng_grid_kind = {
+    .name = "grid",
+    .class_id = NMO_CID_GRID,
+    .saved_size = sizeof(grid_saved_t),
+    .capture = grid_capture,
+    .apply = grid_apply,
+    .release = grid_release,
+};

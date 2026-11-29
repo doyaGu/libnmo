@@ -5,6 +5,8 @@
  */
 
 #include "render_internal.h"
+#include "format/nmo_chunk_api.h"
+#include "object/nmo_statesave_ids.h"
 
 #include "object/builtin/nmo_sprite3d_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -216,3 +218,37 @@ bool nmo_engine_sprite3d_exists(nmo_engine_t *engine, nmo_object_id_t id)
 {
     return eng_sprite3d(engine, id) != NULL;
 }
+
+/* A 3D sprite's members in a saved object state */
+static nmo_status_t sprite3d_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
+{
+    const eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
+    if (sprite == NULL) return NMO_ERR_NOT_FOUND;
+    *(eng_sprite3d_t *)saved = *sprite;
+    return NMO_OK;
+}
+
+static nmo_status_t sprite3d_read(nmo_engine_t *engine, const eng_state_source_t *source, void *saved)
+{
+    const nmo_sprite3d_state_t *sprite = eng_state_source_ancestor(engine, source, CKPGUID_SPRITE3D);
+    if (sprite == NULL || nmo_chunk_seek_identifier(source->chunk, CK_STATESAVE_SPRITE3DDATA) != NMO_OK) {
+        return NMO_ERR_NOT_FOUND;
+    }
+    eng_sprite3d_from_state(engine, source->id, sprite, saved);
+    return NMO_OK;
+}
+
+static void sprite3d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *saved)
+{
+    eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
+    if (sprite != NULL) *sprite = *(const eng_sprite3d_t *)saved;
+}
+
+const eng_object_kind_t eng_sprite3d_kind = {
+    .name = "3d sprite",
+    .class_id = NMO_CID_SPRITE3D,
+    .saved_size = sizeof(eng_sprite3d_t),
+    .capture = sprite3d_capture,
+    .read = sprite3d_read,
+    .apply = sprite3d_apply,
+};

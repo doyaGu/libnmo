@@ -18,4 +18,7 @@ bool eng_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t id, nmo_vecto
 void eng_copy_sprite3d(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
 
+/* The module's object kind, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_sprite3d_kind;
+
 #endif /* ENG_RENDER_SPRITE3D_H */

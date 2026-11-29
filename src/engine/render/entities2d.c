@@ -668,3 +668,33 @@ const eng_manager_desc_t eng_entities_2d_desc = {
     .name = "2d entities",
     .forget_object = entity_2d_forget_object,
 };
+
+/* A 2D entity's run time state in a saved object state */
+static nmo_status_t entity_2d_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
+{
+    const eng_2d_t *entity = eng_2d_entity(engine, id);
+    if (entity == NULL) return NMO_ERR_NOT_FOUND;
+    *(eng_2d_t *)saved = *entity;
+    return NMO_OK;
+}
+
+static void entity_2d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *saved)
+{
+    eng_2d_t *entity = eng_2d_entity(engine, id);
+    if (entity == NULL) return;
+    nmo_object_id_t old_parent = entity->parent;
+    *entity = *(const eng_2d_t *)saved;
+    entity->id = id;
+    nmo_object_id_t parent = eng_find_object(engine, entity->parent) != NULL ? entity->parent : 0;
+    entity->parent = old_parent;
+    if (eng_find_object(engine, entity->material) == NULL) entity->material = 0;
+    eng_2d_set_parent(engine, id, parent);
+}
+
+const eng_object_kind_t eng_entity_2d_kind = {
+    .name = "2d entity",
+    .class_id = NMO_CID_2DENTITY,
+    .saved_size = sizeof(eng_2d_t),
+    .capture = entity_2d_capture,
+    .apply = entity_2d_apply,
+};

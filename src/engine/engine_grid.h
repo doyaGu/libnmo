@@ -80,4 +80,7 @@ void eng_layer_set_value(const eng_grid_t *grid, eng_layer_t *layer, int32_t x, 
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_grids_desc;
 
+/* The module's object kind, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_grid_kind;
+
 #endif /* ENG_GRID_H */
