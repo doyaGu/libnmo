@@ -3,8 +3,8 @@
 #ifndef NMO_ENGINE_OPERATIONS_INTERNAL_H
 #define NMO_ENGINE_OPERATIONS_INTERNAL_H
 
-#include "../../engine_internal.h"
-#include "../../engine_operations.h"
+#include "../engine_internal.h"
+#include "../engine_operations.h"
 
 /* query.c: the operations that read objects' state (the getters) */
 eng_builtin_op_fn eng_operation_builtin_query(nmo_guid_t operation, nmo_guid_t result,

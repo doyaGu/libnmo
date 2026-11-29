@@ -155,7 +155,7 @@ struct nmo_engine_block {
     int32_t node;
 };
 
-/* An operation function the engine runs itself (core/operations/). */
+/* An operation function the engine runs itself (src/engine/operations/). */
 typedef nmo_status_t (*eng_builtin_op_fn)(nmo_engine_t *engine, eng_param_t *src1,
                                           eng_param_t *src2, eng_param_t *out);
 

@@ -2,7 +2,7 @@
  * @file engine_render_2d.h
  * @brief 2D entities as blocks change them: their rects, parents and Z order,
  *        sprite texts, the stencil bits, and the 2D draws a frame makes
- *        (core/render/entities2d.c).
+ *        (render/entities2d.c).
  */
 
 #ifndef NMO_ENGINE_RENDER_2D_H

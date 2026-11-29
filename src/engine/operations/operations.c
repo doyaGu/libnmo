@@ -22,8 +22,8 @@
  */
 
 #include "operations_internal.h"
-#include "../../../type/scalar_words.h"
-#include "../../../type/parameter_math.h"
+#include "../../type/scalar_words.h"
+#include "../../type/parameter_math.h"
 
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_object.h"

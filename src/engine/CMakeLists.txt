@@ -6,10 +6,24 @@
 # the block packs (src/bb) add theirs through. The engine registers no blocks.
 # audio/: the sound and MIDI managers, which the core reaches through the
 # subsystem table and engine_audio.h / engine_midi.h.
+# operations/: the Parameter Operations the engine runs itself, which the
+# parameter code reaches through engine_operations.h.
+# render/: the render state blocks change (materials, meshes, 2D entities, 3D
+# sprites, texture images) and the frame a host draws (engine_render*.h).
 set(NMO_ENGINE_SOURCES
     audio/midi.c
     audio/sound.c
     audio/sound_control.c
+    operations/dispatch.c
+    operations/operations.c
+    operations/query.c
+    operations/values.c
+    render/entities2d.c
+    render/frame.c
+    render/materials.c
+    render/meshes.c
+    render/sprites3d.c
+    render/textures.c
     core/affine.c
     core/array.c
     core/array_ports.c
@@ -96,10 +110,6 @@ set(NMO_ENGINE_SOURCES
     core/message.c
     core/module.c
     core/object_hierarchy.c
-    core/operations/dispatch.c
-    core/operations/operations.c
-    core/operations/query.c
-    core/operations/values.c
     core/owner.c
     core/param.c
     core/param_text.c
@@ -116,12 +126,6 @@ set(NMO_ENGINE_SOURCES
     core/particles/render.c
     core/projection.c
     core/registry.c
-    core/render/entities2d.c
-    core/render/frame.c
-    core/render/materials.c
-    core/render/meshes.c
-    core/render/sprites3d.c
-    core/render/textures.c
     core/render_overlay.c
     core/sprite_coordinates.c
     core/subsystems.c

@@ -1,6 +1,6 @@
 /**
  * @file engine_render_sprite3d.h
- * @brief 3D sprites in their run time state (core/render/sprites3d.c).
+ * @brief 3D sprites in their run time state (render/sprites3d.c).
  */
 
 #ifndef NMO_ENGINE_RENDER_SPRITE3D_H

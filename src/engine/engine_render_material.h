@@ -1,7 +1,7 @@
 /**
  * @file engine_render_material.h
  * @brief Materials in their run time state: the file's, then the changes
- *        blocks make, and the material effect ports (core/render/materials.c).
+ *        blocks make, and the material effect ports (render/materials.c).
  */
 
 #ifndef NMO_ENGINE_RENDER_MATERIAL_H

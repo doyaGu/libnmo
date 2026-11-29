@@ -1,7 +1,7 @@
 /**
  * @file engine_operations.h
  * @brief The Parameter Operations the engine runs itself, as the parameter
- *        code finds and runs them (core/operations/).
+ *        code finds and runs them (src/engine/operations/).
  *
  * Only the parameter code includes this header (tests/layering_audit.cmake
  * checks it): the rest of the engine runs operations through

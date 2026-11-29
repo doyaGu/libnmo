@@ -3,7 +3,7 @@
 #ifndef NMO_ENGINE_RENDER_INTERNAL_H
 #define NMO_ENGINE_RENDER_INTERNAL_H
 
-#include "../../engine_block_util.h"
+#include "../engine_block_util.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
 /* CK_OBJECT_FLAGS the render state keeps */

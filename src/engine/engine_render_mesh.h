@@ -2,7 +2,7 @@
  * @file engine_render_mesh.h
  * @brief Meshes as blocks change them: the run time copies of file meshes,
  *        their channels, material groups and normals, meshes made at run
- *        time, and the meshes of a 3D entity (core/render/meshes.c).
+ *        time, and the meshes of a 3D entity (render/meshes.c).
  */
 
 #ifndef NMO_ENGINE_RENDER_MESH_H
