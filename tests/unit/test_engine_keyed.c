@@ -240,10 +240,12 @@ TEST(engine_keyed, centering_revalidates_membership_and_rebound_channels)
     nmo_object_id_t b = part(&f, "B", f.owner_id, kb, sizeof(kb));
     nmo_ref_t parts[] = {nmo_ref_from_id(a),nmo_ref_from_id(b)};
     nmo_object_id_t keyed = group(&f, "Global", parts, COUNT(parts), f.owner_id);
-    nmo_keyedanimation_state_t *state = fixture_state(&f, keyed);
-    nmo_objectanimation_state_t *first = fixture_state(&f, a);
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    /* Changed below while the engine runs: the engine's own copies */
+    nmo_keyedanimation_state_t *state = fixture_engine_state(&f, keyed);
+    nmo_objectanimation_state_t *first = fixture_engine_state(&f, a);
+    ASSERT_TRUE(state != NULL && first != NULL);
     ASSERT_TRUE(eng_keyed_animation_center(f.engine, keyed, 2));
     ASSERT_TRUE(eng_object_animation_set_step(f.engine, a, 0.5f));
     position(f.engine, f.owner_id, 2,0,0);

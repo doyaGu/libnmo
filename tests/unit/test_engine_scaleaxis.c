@@ -70,6 +70,8 @@ TEST(engine_scaleaxis, linear_and_tcb_axes_match_native_samples_before_object_ro
         state->controller_count = COUNT(controllers);
         fixture_begin_edit(&f);
         fixture_commit(&f, NULL);
+        state = fixture_engine_state(&f, animation); /* the engine's copy */
+        ASSERT_NOT_NULL(state);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         for (size_t i = 0; i < input->sample_count; i++) {
             const axis_sample_t *sample = &input->samples[i];
@@ -116,6 +118,9 @@ TEST(engine_scaleaxis, missing_or_ignored_channels_are_recovered_from_the_curren
     state->controllers = selected;
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    state = fixture_engine_state(&f, animation); /* the engine's copy */
+    ASSERT_NOT_NULL(state);
+    state->controllers = selected; /* filled below for each case */
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     const float old_axis[] = {0, 0, 0.173648178f, 0.984807753f}; /* Z 20 degrees */
     float old_scale[] = {2, 4, 6};

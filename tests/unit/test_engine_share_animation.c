@@ -75,7 +75,7 @@ TEST(engine_share_animation, key_comparison_is_directional_and_ignores_targets_f
 {
     engine_fixture_t f; fixture_begin_document(&f); nmo_object_id_t a = position(&f,"First Name",f.owner_id,10), b = position(&f,"Different Name",f.owner_id,10), empty = channel(&f,"Empty",0,0,NULL,0,0,10), defaults = fixture_create(&f,NMO_CID_OBJECTANIMATION,"Constructor Defaults"), hundred = channel(&f,"Empty Hundred",0,0,NULL,0,0,100); ASSERT_TRUE(a != 0 && b != 0 && empty != 0 && defaults != 0 && hundred != 0); ((nmo_objectanimation_state_t *)fixture_state(&f,b))->flags = CK_OBJECTANIMATION_IGNOREPOS | CK_OBJECTANIMATION_MERGED; commit(&f);
     ASSERT_TRUE(eng_object_animation_compare(f.engine,a,b)); ASSERT_TRUE(eng_object_animation_compare(f.engine,empty,a)); ASSERT_FALSE(eng_object_animation_compare(f.engine,a,empty)); ASSERT_TRUE(eng_object_animation_compare(f.engine,a,a)); ASSERT_FALSE(eng_object_animation_compare(f.engine,a,0));
-    ASSERT_TRUE(eng_object_animation_compare(f.engine,defaults,hundred)); ASSERT_TRUE(eng_object_animation_compare(f.engine,hundred,defaults)); ((nmo_objectanimation_state_t *)fixture_state(&f,b))->length = 11; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); fixture_end(&f);
+    ASSERT_TRUE(eng_object_animation_compare(f.engine,defaults,hundred)); ASSERT_TRUE(eng_object_animation_compare(f.engine,hundred,defaults)); ((nmo_objectanimation_state_t *)fixture_engine_state(&f,b))->length = 11; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); fixture_end(&f);
 }
 
 TEST(engine_share_animation, fixed_controller_comparisons_use_values_types_counts_and_tcb_metadata)
@@ -83,7 +83,7 @@ TEST(engine_share_animation, fixed_controller_comparisons_use_values_types_count
     const uint32_t types[] = {0x637c4301u,0x49ed4002u,0x654a3a04u,0x2f200b08u,0x347e4a01u,0x45b52a02u,0x1b545904u,0x32595908u};
     for (size_t i = 0; i < sizeof(types)/sizeof(types[0]); i++) {
         engine_fixture_t f; fixture_begin_document(&f); float values[10] = {0,1,2,3,4,5,6,7,8,9}; uint32_t bytes = nmo_objanim_controller_key_size(types[i]); nmo_object_id_t a = channel(&f,"A",f.owner_id,types[i],values,bytes,1,10), b = channel(&f,"B",f.owner_id,types[i],values,bytes,1,10); commit(&f); ASSERT_TRUE(eng_object_animation_compare(f.engine,a,b));
-        nmo_objanim_controller_t *c = ((nmo_objectanimation_state_t *)fixture_state(&f,b))->controllers; ((float *)c->data)[0] = -0.0f; ASSERT_TRUE(eng_object_animation_compare(f.engine,a,b)); ((float *)c->data)[1] = 9; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); ((float *)c->data)[1] = 1; ((float *)c->data)[0] = NAN; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); ((float *)c->data)[0] = 0;
+        nmo_objanim_controller_t *c = ((nmo_objectanimation_state_t *)fixture_engine_state(&f,b))->controllers; ((float *)c->data)[0] = -0.0f; ASSERT_TRUE(eng_object_animation_compare(f.engine,a,b)); ((float *)c->data)[1] = 9; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); ((float *)c->data)[1] = 1; ((float *)c->data)[0] = NAN; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); ((float *)c->data)[0] = 0;
         c->key_count = 0; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); c->key_count = 1;
         if (bytes >= 36) { ((float *)c->data)[bytes/4-1] = 99; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); ((float *)c->data)[bytes/4-1] = values[bytes/4-1]; }
         c->data_size--; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); fixture_end(&f);
@@ -95,7 +95,7 @@ TEST(engine_share_animation, bezier_and_legacy_scale_axis_keys_compare_their_nat
     engine_fixture_t f; fixture_begin_document(&f); uint8_t bezier[44] = {0}; float point[] = {0,1,2,3}; uint32_t flags = 0x00200020u; memcpy(bezier,point,sizeof(point)); memcpy(bezier+16,&flags,4); const float tangents[] = {1,2,3,4,5,6}; memcpy(bezier+20,tangents,sizeof(tangents));
     nmo_object_id_t a = channel(&f,"Bezier A",f.owner_id,0x921ab801u,bezier,sizeof(bezier),1,10), b = channel(&f,"Bezier B",f.owner_id,0x921ab801u,bezier,sizeof(bezier),1,10);
     float modern[] = {0,0,0,0,1}, legacy[] = {0,NAN,0,0,0,1}; nmo_object_id_t axis = channel(&f,"Modern Axis",0,0x2f200b08u,modern,sizeof(modern),1,10), old = channel(&f,"Old Axis",0,0x2f200b08u,legacy,sizeof(legacy),1,10); ((nmo_objectanimation_state_t *)fixture_state(&f,old))->format = CKOBJANIM_FORMAT_NEWDATA; commit(&f);
-    ASSERT_TRUE(eng_object_animation_compare(f.engine,a,b)); ASSERT_TRUE(eng_object_animation_compare(f.engine,axis,old)); ASSERT_TRUE(eng_object_animation_compare(f.engine,old,axis)); ((float *)((nmo_objectanimation_state_t *)fixture_state(&f,b))->controllers[0].data)[5] = 99; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); fixture_end(&f);
+    ASSERT_TRUE(eng_object_animation_compare(f.engine,a,b)); ASSERT_TRUE(eng_object_animation_compare(f.engine,axis,old)); ASSERT_TRUE(eng_object_animation_compare(f.engine,old,axis)); ((float *)((nmo_objectanimation_state_t *)fixture_engine_state(&f,b))->controllers[0].data)[5] = 99; ASSERT_FALSE(eng_object_animation_compare(f.engine,a,b)); fixture_end(&f);
 }
 
 TEST(engine_share_animation, sharing_keeps_old_aliases_alive_when_the_owner_switches_data_or_is_deleted)
@@ -109,7 +109,7 @@ TEST(engine_share_animation, copied_keys_obey_character_sharing_dependencies_and
 {
     engine_fixture_t f; fixture_begin_document(&f); nmo_object_id_t a = position(&f,"Owner",f.owner_id,10), b = position(&f,"Receiver",f.owner_id,20); commit(&f); ASSERT_TRUE(eng_object_animation_share(f.engine,b,a)); eng_dependencies_t deps; eng_default_copy_dependencies(&deps); nmo_object_id_t shared = 0, deep = 0;
     deps.classes[NMO_CID_CHARACTER] |= 1u; ASSERT_EQ(NMO_OK,eng_copy_objects(f.engine,&b,1,&deps,false,false,&shared)); deps.classes[NMO_CID_CHARACTER] &= ~1u; ASSERT_EQ(NMO_OK,eng_copy_objects(f.engine,&b,1,&deps,false,false,&deep)); ASSERT_TRUE(eng_animation_shared_keys(f.engine,shared) == eng_animation_shared_keys(f.engine,b)); ASSERT_TRUE(eng_animation_shared_keys(f.engine,deep) != eng_animation_shared_keys(f.engine,b));
-    ((float *)((nmo_objectanimation_state_t *)fixture_state(&f,a))->controllers[0].data)[5] = 100; ASSERT_TRUE(eng_object_animation_set_step(f.engine,shared,.5f)); ASSERT_FLOAT_EQ(50,x(f.engine,f.owner_id),1e-6f); ASSERT_TRUE(eng_object_animation_set_step(f.engine,deep,.5f)); ASSERT_FLOAT_EQ(5,x(f.engine,f.owner_id),1e-6f); fixture_end(&f);
+    ((float *)((nmo_objectanimation_state_t *)fixture_engine_state(&f,a))->controllers[0].data)[5] = 100; ASSERT_TRUE(eng_object_animation_set_step(f.engine,shared,.5f)); ASSERT_FLOAT_EQ(50,x(f.engine,f.owner_id),1e-6f); ASSERT_TRUE(eng_object_animation_set_step(f.engine,deep,.5f)); ASSERT_FLOAT_EQ(5,x(f.engine,f.owner_id),1e-6f); fixture_end(&f);
 }
 
 TEST(engine_share_animation, generated_transitions_update_shared_payloads_without_rebinding_other_animation_targets)
@@ -122,6 +122,7 @@ TEST(engine_share_animation, morph_comparison_preserves_native_directional_optio
 {
     engine_fixture_t f; fixture_begin_document(&f); uint8_t blob[32] = {0}; const uint32_t header[] = {1,1,1}; memcpy(blob,header,sizeof(header)); const float positions[] = {0,1,2,3}; memcpy(blob+12,positions,sizeof(positions)); uint32_t normal = 0x00100020u; memcpy(blob+28,&normal,4);
     nmo_object_id_t full = channel(&f,"Morph Full",f.owner_id,NMO_OBJANIM_CONTROLLER_MORPH,blob,sizeof(blob),0,10), optional = channel(&f,"Morph Optional",f.owner_id,0,NULL,0,0,10); nmo_objectanimation_state_t *state = fixture_state(&f,optional); state->format = CKOBJANIM_FORMAT_NEWDATA; state->has_morph_counts = 1; state->morph_vertex_count = state->morph_key_count = state->morph_key_parsed_count = 1; state->morph_keys = nmo_arena_alloc(nmo_session_get_arena(f.session),sizeof(*state->morph_keys),_Alignof(nmo_objanim_morph_key_t)); ASSERT_NOT_NULL(state->morph_keys); memset(state->morph_keys,0,sizeof(*state->morph_keys)); commit(&f);
+    state = fixture_engine_state(&f,optional); ASSERT_NOT_NULL(state); /* the engine's copy */
     ASSERT_TRUE(eng_object_animation_compare(f.engine,optional,full)); ASSERT_FALSE(eng_object_animation_compare(f.engine,full,optional)); state->morph_keys[0].time_step = 1; ASSERT_FALSE(eng_object_animation_compare(f.engine,optional,full)); fixture_end(&f);
 }
 

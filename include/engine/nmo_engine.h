@@ -161,8 +161,8 @@ typedef void (*nmo_engine_trace_fn)(const nmo_engine_event_t *event, void *user_
 
 /**
  * Create an engine for the document. The engine borrows the document, which
- * must outlive it; its objects are read here. Register the block packs
- * before the engine starts.
+ * must outlive it, and never changes it: it runs on a copy of its objects
+ * made here. Register the block packs before the engine starts.
  */
 NMO_API nmo_status_t nmo_engine_create(nmo_document_t *document,
                                        const nmo_engine_options_t *options,

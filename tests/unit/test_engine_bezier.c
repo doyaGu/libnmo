@@ -114,6 +114,10 @@ TEST(engine_bezier, invalid_packed_keys_preserve_the_pose_and_unaligned_keys_are
     state->controllers = &controller;
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    /* The engine runs on its own copy: drive its animation from `controller`. */
+    nmo_objectanimation_state_t *live = fixture_engine_state(&f, animation);
+    ASSERT_NOT_NULL(live);
+    live->controllers = &controller;
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     float initial[16];
     ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, initial));

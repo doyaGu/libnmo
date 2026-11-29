@@ -179,6 +179,9 @@ TEST(engine_morph, invalid_or_ignored_morphs_leave_the_mesh_unchanged)
     state->controllers = &controller;
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    state = fixture_engine_state(&f, animation); /* the engine's copy */
+    ASSERT_NOT_NULL(state);
+    state->controllers = &controller; /* its words change below */
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     nmo_engine_mesh_t runtime;
     ASSERT_TRUE(nmo_engine_mesh(f.engine, mesh, &runtime));
@@ -291,6 +294,8 @@ TEST(engine_morph, separate_keys_convert_legacy_normals_and_replace_optional_sec
         ASSERT_TRUE(separate_morph(&f, state, mode));
         fixture_begin_edit(&f);
         fixture_commit(&f, NULL);
+        state = fixture_engine_state(&f, animation); /* the engine's copy */
+        ASSERT_NOT_NULL(state);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_TRUE(eng_object_animation_set_step(f.engine, animation, 6));
         nmo_engine_mesh_t runtime;
@@ -451,6 +456,8 @@ TEST(engine_morph, shared_morph_data_uses_the_alias_target_and_ignore_flag)
         state->entity = nmo_ref_from_id(f.owner_id);
         fixture_begin_edit(&f);
         fixture_commit(&f, NULL);
+        state = fixture_engine_state(&f, alias); /* the engine's copy */
+        ASSERT_NOT_NULL(state);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_TRUE(eng_object_animation_set_step(f.engine, alias, 0.25f));
         nmo_engine_mesh_t runtime;
@@ -515,6 +522,10 @@ TEST(engine_morph, merged_vertices_map_time_and_normals_blend_in_packed_angle_sp
     first->controllers = &ca; second->controllers = &cb;
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    second = fixture_engine_state(&f, b); /* the engine's copy */
+    ASSERT_NOT_NULL(second);
+    blend = fixture_engine_state(&f, merged); /* the engine's copy */
+    ASSERT_NOT_NULL(blend);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     const float factors[] = {-0.5f,0,0.25f,0.5f,1,1.5f};
     for (size_t i = 0; i < COUNT(factors); i++) {
@@ -569,6 +580,8 @@ TEST(engine_morph, unequal_vertex_counts_prefer_the_first_source_at_unscaled_tim
         blend->merge_factor = 1;
         fixture_begin_edit(&f);
         fixture_commit(&f, NULL);
+        blend = fixture_engine_state(&f, merged); /* the engine's copy */
+        ASSERT_NOT_NULL(blend);
         ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
         ASSERT_TRUE(eng_object_animation_set_step(f.engine, merged, 0.25f));
         nmo_engine_mesh_t runtime;

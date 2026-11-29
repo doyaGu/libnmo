@@ -1,4 +1,5 @@
 #include "engine_fixture.h"
+#include "engine/nmo_engine_mesh_edit.h"
 #include "../../src/engine/engine_internal.h"
 
 #ifdef NMO_TEST_PARAM_PLUGIN
@@ -354,7 +355,9 @@ TEST(engine_copy, copy_remaps_live_mesh_material_channels_when_requested)
 static void save_dependencies(engine_fixture_t *f, nmo_object_id_t param, const uint32_t *pairs,
                               size_t count)
 {
-    nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, param);
+    /* Once the engine exists it runs on its own copy: that is what it reads. */
+    nmo_parameter_state_t *state = (nmo_parameter_state_t *)(f->engine != NULL ? fixture_engine_state(f, param)
+                                                                                : fixture_state(f, param));
     ASSERT_NOT_NULL(state);
     nmo_chunk_t *chunk = nmo_chunk_create(nmo_session_get_arena(f->session));
     ASSERT_NOT_NULL(chunk);
@@ -2120,6 +2123,40 @@ TEST(engine_copy, unloading_a_parameter_plugin_retires_live_type_callbacks)
 }
 #endif
 
+/* The engine runs on its own copy of the document: what blocks write to a
+ * mesh never reaches the document the host gave it. */
+TEST(engine_copy, mesh_edits_leave_the_host_document_unchanged)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t mesh = fixture_create(&f, NMO_CID_MESH, "Mesh");
+    nmo_mesh_state_t *state = fixture_state(&f, mesh);
+    ASSERT_NOT_NULL(state);
+    nmo_arena_t *arena = nmo_session_get_arena(f.session);
+    state->vertex_count = 1;
+    state->vertices = nmo_arena_alloc(arena, sizeof(*state->vertices), _Alignof(nmo_vertex_t));
+    state->vertex_colors = nmo_arena_alloc(arena, sizeof(uint32_t), 4);
+    state->vertex_specular = nmo_arena_alloc(arena, sizeof(uint32_t), 4);
+    ASSERT_TRUE(state->vertices != NULL && state->vertex_colors != NULL && state->vertex_specular != NULL);
+    memset(state->vertices, 0, sizeof(*state->vertices));
+    state->vertices[0].position = (nmo_vector_t){123, 234, 345};
+    state->vertex_colors[0] = 0xffffffffu;
+    state->vertex_specular[0] = 0;
+    fixture_begin_edit(&f);
+    fixture_commit(&f, NULL);
+
+    /* CKMesh::SetVertexCount rewrites the mesh's own state */
+    ASSERT_TRUE(nmo_engine_mesh_set_vertex_count(f.engine, mesh, 3));
+    const nmo_mesh_state_t *live = fixture_engine_state(&f, mesh);
+    ASSERT_NOT_NULL(live);
+    ASSERT_EQ(3u, live->vertex_count);
+    ASSERT_EQ(3, nmo_engine_mesh_vertex_count(f.engine, mesh));
+    ASSERT_EQ(1u, state->vertex_count);
+    ASSERT_FLOAT_EQ(123, state->vertices[0].position.x, 0);
+    ASSERT_FLOAT_EQ(345, state->vertices[0].position.z, 0);
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_copy, custom_parameter_copy_runs_for_output_writes_and_dataarray_separation);
 REGISTER_TEST(engine_copy, compatible_parameter_copy_uses_destination_hook);
@@ -2140,6 +2177,7 @@ REGISTER_TEST(engine_copy, deletion_notifies_owned_blocks_before_the_batch_disap
 REGISTER_TEST(engine_copy, copies_take_scripts_children_and_the_original_state);
 REGISTER_TEST(engine_copy, copied_block_preserves_its_selected_function_and_notifies_attach);
 REGISTER_TEST(engine_copy, primary_document_copies_keep_runtime_state_and_leave_the_document_unchanged);
+REGISTER_TEST(engine_copy, mesh_edits_leave_the_host_document_unchanged);
 REGISTER_TEST(engine_copy, copies_of_primary_copies_keep_shared_dependencies);
 #ifdef NMO_HAS_CHECKPOINTS
 REGISTER_TEST(engine_copy, rollback_restores_mesh_channels_materials_and_topology);

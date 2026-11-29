@@ -685,22 +685,32 @@ TEST(engine_transition, generated_warps_and_their_channels_follow_dynamic_charac
     fixture_end(&f);
 }
 
-static void secondary_rig_begin(warp_rig_t *r, float rate, bool linked)
+/* The secondary rig's lengths, keys, rates and members, set through `state_of` */
+static void secondary_rig_shape(warp_rig_t *r, void *(*state_of)(engine_fixture_t *, nmo_object_id_t),
+                                float rate, bool linked)
 {
-    warp_rig_begin(r,1000,true,1000,true);
-    nmo_keyedanimation_state_t *main = fixture_state(&r->f,r->from);
+    nmo_keyedanimation_state_t *main = state_of(&r->f,r->from);
+    ASSERT_NOT_NULL(main);
     main->base.length = 100;
     for (uint32_t i = 0; i < main->animation_count; i++) {
-        nmo_objectanimation_state_t *part = fixture_state(&r->f,nmo_ref_runtime_id(&main->animation_ids[i]));
+        nmo_objectanimation_state_t *part = state_of(&r->f,nmo_ref_runtime_id(&main->animation_ids[i]));
         part->length = 100;
         float *keys = part->controllers[0].data;
         keys[4] = 100; keys[5] = keys[1]+100;
     }
-    nmo_keyedanimation_state_t *overlay = fixture_state(&r->f,r->secondary);
+    nmo_keyedanimation_state_t *overlay = state_of(&r->f,r->secondary);
     overlay->base.frame_rate = rate;
     if (!linked) overlay->base.flags &= ~CKANIMATION_LINKTOFRAMERATE;
-    nmo_keyedanimation_state_t *other = fixture_state(&r->f,r->third);
+    nmo_keyedanimation_state_t *other = state_of(&r->f,r->third);
     other->animation_ids++; other->animation_count = 1;
+}
+
+static void secondary_rig_begin(warp_rig_t *r, float rate, bool linked)
+{
+    warp_rig_begin(r,1000,true,1000,true);
+    /* The engine runs on its own copy; tests that save the document read the host's */
+    secondary_rig_shape(r,fixture_state,rate,linked);
+    secondary_rig_shape(r,fixture_engine_state,rate,linked);
     warp_tick(r,2);
 }
 
@@ -998,7 +1008,7 @@ TEST(engine_transition, secondary_stop_presets_and_unavailable_return_sources_re
 {
     warp_rig_t r;
     secondary_rig_begin(&r,1000,true);
-    ((nmo_keyedanimation_state_t *)fixture_state(&r.f,r.secondary))->base.flags |= CKSECONDARYANIMATION_DOWARP<<16;
+    ((nmo_keyedanimation_state_t *)fixture_engine_state(&r.f,r.secondary))->base.flags |= CKSECONDARYANIMATION_DOWARP<<16;
     ASSERT_EQ(NMO_OK,eng_character_play_secondary(r.f.engine,r.actor,r.secondary,3,CKSECONDARYANIMATION_LOOP,0));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,eng_character_stop_secondary_warp(r.f.engine,r.actor,r.secondary,true,NAN));
     warp_pose(&r,102,130);

@@ -42,6 +42,27 @@ static nmo_object_id_t animation(engine_fixture_t *f, const char *name,
     return id;
 }
 
+/* The engine runs on its own copy of the document. Point its animation `id`
+   back at the controllers the test keeps changing while the engine runs. */
+static void share_controllers(engine_fixture_t *f, nmo_object_id_t id)
+{
+    const nmo_objectanimation_state_t *authored = fixture_state(f, id);
+    nmo_objectanimation_state_t *live = fixture_engine_state(f, id);
+    ASSERT_TRUE(authored != NULL && live != NULL);
+    live->controllers = authored->controllers;
+    live->controller_count = authored->controller_count;
+}
+
+/* The same for a keyed animation's members */
+static void share_members(engine_fixture_t *f, nmo_object_id_t id)
+{
+    const nmo_keyedanimation_state_t *authored = fixture_state(f, id);
+    nmo_keyedanimation_state_t *live = fixture_engine_state(f, id);
+    ASSERT_TRUE(authored != NULL && live != NULL);
+    live->animation_ids = authored->animation_ids;
+    live->animation_count = authored->animation_count;
+}
+
 static nmo_object_id_t entity(engine_fixture_t *f, const char *name, nmo_object_id_t parent)
 {
     nmo_object_id_t id = fixture_create(f, NMO_CID_3DENTITY, name);
@@ -145,6 +166,7 @@ TEST(engine_animation_lod, contribution_reads_all_vector_layouts_and_ignores_tan
             CK_OBJECTANIMATION_IGNOREROT | CK_OBJECTANIMATION_IGNOREMORPH | CK_OBJECTANIMATION_IGNORESCALEROT;
         fixture_begin_edit(&f);
         fixture_commit_bare(&f, NULL);
+        share_controllers(&f, id);
         ASSERT_FLOAT_EQ(2014, eng_animation_contribution(f.engine, id), 0);
         controllers[0].data_size--;
         ASSERT_FLOAT_EQ(2009, eng_animation_contribution(f.engine, id), 0);
@@ -163,6 +185,7 @@ TEST(engine_animation_lod, contribution_preserves_wide_cancellation_and_small_ra
     nmo_object_id_t id = animation(&f, "Small rotation", controllers, COUNT(controllers));
     fixture_begin_edit(&f);
     fixture_commit_bare(&f, NULL);
+    share_controllers(&f, id);
     ASSERT_FLOAT_EQ(ldexpf(125,-23), eng_animation_contribution(f.engine, id), 0);
     rotation[6] = -rotation[1]; rotation[9] = -rotation[4];
     ASSERT_FLOAT_EQ(0, eng_animation_contribution(f.engine, id), 0); /* Opposite quaternion signs. */
@@ -187,6 +210,10 @@ TEST(engine_animation_lod, merged_contribution_averages_sources_independently_of
     blend->anim2 = nmo_ref_from_id(shared);
     fixture_begin_edit(&f);
     fixture_commit_bare(&f, NULL);
+    share_controllers(&f, a);
+    share_controllers(&f, b);
+    blend = fixture_engine_state(&f, merged); /* the engine's copy */
+    ASSERT_NOT_NULL(blend);
     const float factors[] = {-1,0,0.75f,1,2,NAN};
     for (size_t i = 0; i < COUNT(factors); i++) {
         blend->merge_factor = factors[i];
@@ -332,6 +359,7 @@ TEST(engine_animation_lod, membership_target_and_floor_changes_rebuild_the_priva
     nmo_object_id_t keyed = group(&f, character, root, members, COUNT(members));
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    share_members(&f, keyed);
     ASSERT_TRUE(eng_character_set_animation_lod(f.engine, character, 0.5f));
     ASSERT_TRUE(eng_animation_set_step(f.engine, keyed, 1));
     ASSERT_FLOAT_EQ(10, x(f.engine, high), 0);
@@ -339,7 +367,7 @@ TEST(engine_animation_lod, membership_target_and_floor_changes_rebuild_the_priva
     members[1] = nmo_ref_from_id(c);
     ASSERT_TRUE(eng_animation_set_step(f.engine, keyed, 0.5f));
     ASSERT_FLOAT_EQ(10, x(f.engine, added), 0);
-    nmo_objectanimation_state_t *changed = fixture_state(&f, c);
+    nmo_objectanimation_state_t *changed = fixture_engine_state(&f, c);
     changed->entity = nmo_ref_from_id(root);
     ASSERT_TRUE(eng_animation_set_step(f.engine, keyed, 0.5f));
     /* Both root channels now tie. C precedes R in source order, so R writes last. */

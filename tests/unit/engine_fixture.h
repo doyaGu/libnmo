@@ -14,6 +14,7 @@
 #include "test_framework.h"
 
 #include "nmo_engine.h"
+#include "../../src/engine/engine_internal.h"
 #include "bb/nmo_bb_physics.h"
 #include "bb/nmo_bb_terratools.h"
 #include "bb/nmo_bb_virtools.h"
@@ -80,6 +81,14 @@ static inline void *fixture_state(engine_fixture_t *f, nmo_object_id_t id)
     /* NULL for a missing object; nmo_object_get_state checks, so no inlined NULL branch
        leaves GCC's fortified memset and memcpy a zero-size destination */
     return nmo_object_get_state(nmo_object_repository_find_by_id(f->repo, id));
+}
+
+/* The engine's state of object `id`: the engine runs on its own copy of the
+   document, so changes made after fixture_commit() go here, not to
+   fixture_state(). NULL before the engine exists or for a missing object. */
+static inline void *fixture_engine_state(engine_fixture_t *f, nmo_object_id_t id)
+{
+    return f->engine != NULL ? nmo_object_get_state(eng_find_object(f->engine, id)) : NULL;
 }
 
 /* A script of the owner with one input; 0 on failure. Before fixture_begin_edit(). */

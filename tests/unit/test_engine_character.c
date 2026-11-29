@@ -138,6 +138,8 @@ TEST(engine_character, linked_unlinked_paused_and_reverse_clocks_follow_native_f
     state->flags = CKANIMATION_LINKTOFRAMERATE;
     fixture_begin_edit(&f);
     fixture_commit_bare(&f, NULL);
+    state = fixture_engine_state(&f, id); /* the engine's copy */
+    ASSERT_NOT_NULL(state);
     ASSERT_TRUE(eng_animation_set_frame(f.engine, id, 5));
     float next;
     state->frame_rate = 30;
@@ -254,6 +256,8 @@ TEST(engine_character, queued_self_is_consumed_once_and_reverse_playback_finishe
         nmo_keyedanimation_state_t *state = fixture_state(&f,a);
         fixture_begin_edit(&f);
         fixture_commit_bare(&f,NULL);
+        state = fixture_engine_state(&f, a); /* the engine's copy */
+        ASSERT_NOT_NULL(state);
         prepare(f.engine,a);
         if (reverse) prepare(f.engine,b);
         ASSERT_EQ(NMO_OK,eng_character_set_active_animation(f.engine,actor,a));

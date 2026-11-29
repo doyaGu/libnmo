@@ -388,7 +388,6 @@ static nmo_arena_t *eng_module_arena(nmo_engine_t *engine, const eng_module_t *m
  * the private document before resolving pointers into a checkpointable world. */
 static bool prepare_mesh_edit(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    if (!engine->region_storage) return true;
     const eng_module_t *module = eng_module_of(engine, id, NULL);
     return module && eng_own_module(engine, eng_module_owner_index(engine, module)) == NMO_OK;
 }

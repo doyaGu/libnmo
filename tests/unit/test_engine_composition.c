@@ -69,6 +69,10 @@ TEST(engine_composition, shared_keys_keep_the_alias_target_flags_and_owner_layou
     copy->length = 999; /* The alias's serialized layout has no length field. */
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    keys = fixture_engine_state(&f, owner); /* the engine's copy */
+    ASSERT_NOT_NULL(keys);
+    copy = fixture_engine_state(&f, chain); /* the engine's copy */
+    ASSERT_NOT_NULL(copy);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_TRUE(eng_object_animation_set_step(f.engine, chain, 0.5f));
     float matrix[16];
@@ -181,6 +185,12 @@ TEST(engine_composition, merged_channels_map_source_times_and_blend_before_compo
     second->controllers = cb; second->controller_count = COUNT(cb);
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    first = fixture_engine_state(&f, a); /* the engine's copy */
+    ASSERT_NOT_NULL(first);
+    second = fixture_engine_state(&f, b); /* the engine's copy */
+    ASSERT_NOT_NULL(second);
+    blend = fixture_engine_state(&f, merged); /* the engine's copy */
+    ASSERT_NOT_NULL(blend);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     const float factors[] = {-0.5f, 0, 0.25f, 0.5f, 1, 1.5f};
     for (size_t i = 0; i < COUNT(factors); i++) {
@@ -216,6 +226,8 @@ TEST(engine_composition, merged_scale_axes_use_slerp_before_noncommuting_object_
     second->controllers = cb; second->controller_count = COUNT(cb);
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    blend = fixture_engine_state(&f, merged); /* the engine's copy */
+    ASSERT_NOT_NULL(blend);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     for (int i = 0; i <= 8; i++) {
         float t = blend->merge_factor = (float)i / 8;
@@ -245,6 +257,8 @@ TEST(engine_composition, missing_channels_and_cycles_fall_back_per_channel)
     source->controller_count = COUNT(controllers);
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    blend = fixture_engine_state(&f, merged); /* the engine's copy */
+    ASSERT_NOT_NULL(blend);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     for (int cycle = 0; cycle < 2; cycle++) {
         if (cycle) blend->anim1 = nmo_ref_from_id(merged);
@@ -290,6 +304,11 @@ TEST(engine_composition, merged_time_mapping_handles_zero_and_extreme_finite_len
     source->controllers = &controller;
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
+    source = fixture_engine_state(&f, child); /* the engine's copy */
+    ASSERT_NOT_NULL(source);
+    blend = fixture_engine_state(&f, merged); /* the engine's copy */
+    ASSERT_NOT_NULL(blend);
+    source->controllers = &controller; /* its keys change below */
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     const float cases[][3] = {{0,8,0}, {1e30f,1e-30f,25}, {1e-30f,1e30f,25},
                               {8,0,0}, {8,INFINITY,7}, {INFINITY,8,7}};

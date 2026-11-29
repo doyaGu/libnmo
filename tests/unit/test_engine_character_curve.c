@@ -70,6 +70,8 @@ TEST(engine_character_curve, curve_length_uses_fitted_local_points_and_live_geom
     nmo_curve_state_t *state = fixture_state(&f,path);
     nmo_object_id_t empty = curve(&f,NULL,0,NULL,NULL);
     fixture_begin_edit(&f); fixture_commit_bare(&f,NULL);
+ state = fixture_engine_state(&f, path); /* the engine's copy */
+ ASSERT_NOT_NULL(state);
     float length = -1; ASSERT_TRUE(eng_curve_length(f.engine,path,&length)); ASSERT_FLOAT_EQ(17,length,1e-5f);
     eng_vector_t point; ASSERT_TRUE(eng_curve_position(f.engine,path,5.0f/17,&point));
     ASSERT_FLOAT_EQ(16,point.x,1e-5f); ASSERT_FLOAT_EQ(32,point.y,1e-5f); ASSERT_FLOAT_EQ(30,point.z,1e-5f);

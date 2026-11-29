@@ -341,9 +341,10 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     if (status == NMO_OK) {
         status = eng_module_open(engine, document, NULL, NULL);
     }
-    /* Blocks can edit document-backed object state. Give each checkpoint world a
-     * private primary module before building runtime views into that state. */
-    if (status == NMO_OK && engine->region_storage) status = eng_own_module(engine, 0);
+    /* Blocks edit document-backed object state in place. Give every engine a
+     * private live clone of the host document before building runtime views
+     * into that state, so the host document is only ever read. */
+    if (status == NMO_OK) status = eng_own_module(engine, 0);
     if (status == NMO_OK) {
         status = eng_load_range(engine, 0, 0u, 0u);
     }
