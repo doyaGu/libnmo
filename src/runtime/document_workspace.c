@@ -103,6 +103,69 @@ nmo_document_t *nmo_document_create(nmo_context_t *ctx, const nmo_document_desc_
     return document;
 }
 
+/* One object of a clone: the same identity, name, flags, chunk and state. */
+static nmo_status_t clone_object(nmo_session_t *session, const nmo_type_registry_t *types,
+                                 const nmo_object_t *source)
+{
+    nmo_object_t *copy = nmo_object_create(&session->allocator, source->id, source->class_id);
+    if (copy == NULL) return NMO_ERR_NOMEM;
+    copy->flags = source->flags;
+    copy->creation_flags = source->creation_flags;
+    copy->save_flags = source->save_flags;
+    copy->type_guid = source->type_guid;
+    copy->file_id = source->file_id;
+    copy->file_index = source->file_index;
+    nmo_status_t status = source->name != NULL ? nmo_object_set_name(copy, source->name) : NMO_OK;
+    if (status == NMO_OK && source->chunk != NULL) {
+        copy->chunk = nmo_chunk_clone(source->chunk, session->arena);
+        if (copy->chunk == NULL) status = NMO_ERR_NOMEM;
+    }
+    const nmo_type_descriptor_t *type = nmo_type_query_find_for_object(types, source);
+    bool copied = false;
+    if (status == NMO_OK && source->state != NULL && source->state_size > 0) {
+        status = nmo_object_alloc_state(copy, source->state_size);
+        if (status == NMO_OK) {
+            if (type != NULL && type->vtable != NULL && type->vtable->copy != NULL) {
+                status = type->vtable->copy(source->state, copy->state, type, session->arena);
+                copied = status == NMO_OK;
+            } else {
+                memcpy(copy->state, source->state, source->state_size);
+            }
+        }
+    }
+    if (status == NMO_OK) status = nmo_object_repository_add(session->repository, &copy);
+    if (copy != NULL) {
+        if (copied && type->vtable->destroy != NULL) type->vtable->destroy(copy->state, type, session);
+        nmo_object_destroy(copy);
+    }
+    return status;
+}
+
+nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source,
+                                const nmo_document_desc_t *desc, nmo_document_t **out_document)
+{
+    if (out_document == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    *out_document = NULL;
+    if (ctx == NULL || source == NULL || source->session == NULL) return NMO_ERR_INVALID_ARGUMENT;
+
+    nmo_document_t *document = nmo_document_create(ctx, desc);
+    if (document == NULL) return NMO_ERR_NOMEM;
+    const nmo_object_repository_t *from = source->session->repository;
+    const nmo_type_registry_t *types = nmo_context_get_type_registry(ctx);
+    nmo_status_t status = NMO_OK;
+    const size_t count = nmo_object_repository_get_count(from);
+    for (size_t i = 0; i < count && status == NMO_OK; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(from, i);
+        if (object != NULL) status = clone_object(document->session, types, object);
+    }
+    if (status != NMO_OK) {
+        nmo_document_release(document);
+        return status;
+    }
+    *out_document = document;
+    return NMO_OK;
+}
+
 nmo_document_t *nmo_document_retain(nmo_document_t *document)
 {
     if (document != NULL) document->refs++;

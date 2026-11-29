@@ -35,6 +35,15 @@ typedef struct nmo_document_desc {
 /** A new empty document with one holder. NULL on failure. */
 NMO_API nmo_document_t *nmo_document_create(nmo_context_t *ctx, const nmo_document_desc_t *desc);
 /**
+ * A new document holding a copy of every object of `source`, in its order:
+ * the same IDs, file IDs and file indices, names, flags, chunks and states
+ * (deep-copied through each type's copy). The file state (header, included
+ * files, manager data) is not copied. `ctx` may differ from the source's; the
+ * types are looked up in `ctx`. `source` is only read.
+ */
+NMO_API nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source,
+                                        const nmo_document_desc_t *desc, nmo_document_t **out_document);
+/**
  * Add a holder. The count lives in the document's own allocator and is not
  * thread-safe: retain only documents in your own allocator, from the thread that
  * owns them.
