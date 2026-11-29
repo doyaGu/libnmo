@@ -127,11 +127,18 @@ static void portals_copy_state(nmo_engine_t *engine, void *manager_state, nmo_ob
                            (eng_copy_class_dependencies(set, NMO_CID_PLACE) & 1u) != 0);
 }
 
+static void portals_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->portals.map.allocator = engine->region_storage;
+}
+
 const eng_manager_desc_t eng_portals_desc = {
     .name = "portals",
     .forget_object = portals_forget_object,
     .destroy = free_portals,
     .copy_state = portals_copy_state,
+    .init = portals_init,
 };
 
 /* RCKPlace::PrepareDependencies: its portals */

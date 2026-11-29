@@ -182,8 +182,7 @@ bool nmo_engine_pick(nmo_engine_t *engine, int32_t x, int32_t y, nmo_engine_pick
 {
     if (engine == NULL || out == NULL) return false;
     memset(out, 0, sizeof(*out));
-    return engine->input.pick != NULL &&
-        engine->input.pick(engine->input.pick_user_data, x, y, out);
+    return engine->host.pick != NULL && engine->host.pick(engine->host.pick_user_data, x, y, out);
 }
 
 void nmo_engine_set_entity_under_mouse(nmo_engine_t *engine, nmo_object_id_t entity)
@@ -196,8 +195,8 @@ void nmo_engine_set_entity_under_mouse(nmo_engine_t *engine, nmo_object_id_t ent
 void nmo_engine_set_picker(nmo_engine_t *engine, nmo_engine_pick_fn pick, void *user_data)
 {
     if (engine != NULL) {
-        engine->input.pick = pick;
-        engine->input.pick_user_data = user_data;
+        engine->host.pick = pick;
+        engine->host.pick_user_data = user_data;
     }
 }
 

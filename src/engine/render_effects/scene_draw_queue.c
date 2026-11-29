@@ -211,8 +211,7 @@ static void lens_flare_render(nmo_engine_t *engine, int32_t node)
     eng_render_project(engine, &world, &screen);
     nmo_engine_pick_t pick;
     memset(&pick, 0, sizeof(pick));
-    bool hit = engine->input.pick != NULL &&
-               engine->input.pick(engine->input.pick_user_data, (int32_t)(int64_t)screen.x, (int32_t)(int64_t)screen.y, &pick);
+    bool hit = nmo_engine_pick(engine, (int32_t)(int64_t)screen.x, (int32_t)(int64_t)screen.y, &pick);
     eng_vector_t eye = eng_entity_position(engine, camera, -1);
     double apart = sqrt((double)((eye.x - world.x) * (eye.x - world.x) + (eye.y - world.y) * (eye.y - world.y) +
                                  (eye.z - world.z) * (eye.z - world.z)));

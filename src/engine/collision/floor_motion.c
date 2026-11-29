@@ -607,20 +607,6 @@ void nmo_engine_floor_set_limit_angle(nmo_engine_t *engine, float angle)
     }
 }
 
-void nmo_engine_floor_set_cache_size(nmo_engine_t *engine, int32_t size)
-{
-    if (engine != NULL) {
-        engine->floors.cache_size = size;
-    }
-}
-
-void nmo_engine_floor_set_cache_threshold(nmo_engine_t *engine, float threshold)
-{
-    if (engine != NULL) {
-        engine->floors.cache_threshold = threshold;
-    }
-}
-
 bool nmo_engine_floor_settings(nmo_engine_t *engine, nmo_object_id_t floor,
                                nmo_engine_floor_settings_t *settings)
 {

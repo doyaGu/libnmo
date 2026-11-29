@@ -41,8 +41,6 @@ typedef struct eng_input {
     bool has_played; /* startup also accepts input supplied by the host before start */
     bool attached; /* the built-in input provider is active */
     int32_t system_cursor; /* SetSystemCursor (VXCURSOR_POINTER); 0 until a block sets one */
-    nmo_engine_pick_fn pick; /* the host's CKRenderContext::Pick; NULL for none */
-    void *pick_user_data;
 } eng_input_t;
 
 nmo_status_t eng_register_input_lifecycle(nmo_engine_t *engine);

@@ -1227,20 +1227,6 @@ static nmo_status_t op_get_curve_point(nmo_engine_t *engine, eng_param_t *src1, 
  * Characters and places
  * ============================================================================ */
 
-/* The character a body part is of, 0 for none */
-static nmo_object_id_t character_of_bodypart(nmo_engine_t *engine, nmo_object_id_t bodypart)
-{
-    for (size_t i = 0; i < engine->characters.entries.count; i++) {
-        nmo_object_id_t character = engine->characters.entries.data[i].id;
-        size_t count = eng_character_bodypart_count(engine, character);
-        for (size_t j = 0; j < count; j++) {
-            if (eng_character_bodypart(engine, character, j) == bodypart) {
-                return character;
-            }
-        }
-    }
-    return 0;
-}
 
 /* CKCharacterGetCharacter3dEntity: a body part's character, a character itself, else 0 */
 static nmo_status_t op_get_character(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
@@ -1250,7 +1236,7 @@ static nmo_status_t op_get_character(nmo_engine_t *engine, eng_param_t *src1, en
     nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
     nmo_object_id_t character = 0;
     if (object_is_of_class(engine, id, NMO_CID_BODYPART)) {
-        character = character_of_bodypart(engine, id);
+        character = eng_character_of_bodypart(engine, id);
     } else if (object_is_of_class(engine, id, NMO_CID_CHARACTER)) {
         character = id;
     }
@@ -1318,7 +1304,7 @@ static nmo_status_t op_is_bodypart_of(nmo_engine_t *engine, eng_param_t *src1, e
     if (bodypart == 0 || character == 0) {
         return NMO_OK;
     }
-    return write_u32(engine, out, character_of_bodypart(engine, bodypart) == character ? 1u : 0u);
+    return write_u32(engine, out, eng_character_of_bodypart(engine, bodypart) == character ? 1u : 0u);
 }
 
 /* CKObjectArrayGetAnimationsCharacter */
@@ -1419,8 +1405,7 @@ static nmo_status_t op_pick_at(nmo_engine_t *engine, int32_t x, int32_t y, eng_p
 {
     nmo_engine_pick_t pick;
     memset(&pick, 0, sizeof(pick));
-    const bool hit = engine->input.pick != NULL &&
-                     engine->input.pick(engine->input.pick_user_data, x, y, &pick);
+    const bool hit = nmo_engine_pick(engine, x, y, &pick);
     nmo_object_id_t picked = hit ? (pick.object != 0 ? pick.object : pick.sprite) : 0;
     const int32_t wanted = result_class(out);
     nmo_object_id_t result = 0;
@@ -1456,7 +1441,8 @@ static nmo_status_t op_get_mouse_position(nmo_engine_t *engine, eng_param_t *src
                                           eng_param_t *src2, eng_param_t *out)
 {
     (void)src2;
-    float pos[2] = {engine->input.mouse[0], engine->input.mouse[1]};
+    float pos[2];
+    nmo_engine_mouse_position(engine, &pos[0], &pos[1]);
     if (src1 != NULL && param_u32(src1) != 0) {
         const eng_screen_mode_t *mode = screen_mode(engine);
         pos[0] = pos[0] < 0.0f ? 0.0f : pos[0] >= (float)mode->width ? (float)(mode->width - 1) : pos[0];
@@ -1471,7 +1457,9 @@ static nmo_status_t op_get_mouse_x(nmo_engine_t *engine, eng_param_t *src1, eng_
 {
     (void)src1;
     (void)src2;
-    return write_u32(engine, out, (uint32_t)(int32_t)(int64_t)engine->input.mouse[0]);
+    float x = 0.0f;
+    nmo_engine_mouse_position(engine, &x, NULL);
+    return write_u32(engine, out, (uint32_t)(int32_t)(int64_t)x);
 }
 
 static nmo_status_t op_get_mouse_y(nmo_engine_t *engine, eng_param_t *src1, eng_param_t *src2,
@@ -1479,7 +1467,9 @@ static nmo_status_t op_get_mouse_y(nmo_engine_t *engine, eng_param_t *src1, eng_
 {
     (void)src1;
     (void)src2;
-    return write_u32(engine, out, (uint32_t)(int32_t)(int64_t)engine->input.mouse[1]);
+    float y = 0.0f;
+    nmo_engine_mouse_position(engine, NULL, &y);
+    return write_u32(engine, out, (uint32_t)(int32_t)(int64_t)y);
 }
 
 /* ============================================================================

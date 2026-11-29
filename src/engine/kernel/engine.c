@@ -289,17 +289,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->entity_map.allocator = engine->region_storage;
     engine->array_map.allocator = engine->region_storage;
     engine->group_map.allocator = engine->region_storage;
-    engine->animations.keyed_map.allocator = engine->region_storage;
-    engine->animations.parents.allocator = engine->region_storage;
-    engine->animations.consumed.allocator = engine->region_storage;
-    engine->animations.clock_map.allocator = engine->region_storage;
-    engine->animations.binding_map.allocator = engine->region_storage;
-    engine->animations.blend_map.allocator = engine->region_storage;
-    engine->animations.key_map.allocator = engine->region_storage;
     engine->synchros.map.allocator = engine->region_storage;
-    engine->portals.map.allocator = engine->region_storage;
-    engine->characters.map.allocator = engine->region_storage;
-    engine->kinematics.map.allocator = engine->region_storage;
     engine->curves.map.allocator = engine->region_storage;
     engine->curves.point_map.allocator = engine->region_storage;
     engine->curves.topology_map.allocator = engine->region_storage;

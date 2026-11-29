@@ -21,7 +21,7 @@ static bool has_external_state(const nmo_engine_t *engine) {
     const eng_host_t *host = &engine->host;
     const nmo_engine_file_system_t *files = &host->files;
     if (nmo_type_registry_get_plugin_type_count(engine->types) || engine->trace ||
-        engine->input.pick || engine->monotonic.read || engine->host_world_write_observer.write ||
+        engine->host.pick || engine->monotonic.read || engine->host_world_write_observer.write ||
         engine->param_delete_hooks.count || host->resolve_file || host->write_file ||
         host->player_command || files->exists || files->copy || files->remove_file ||
         files->create_directory || files->remove_directory || files->set_current_directory ||

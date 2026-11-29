@@ -355,8 +355,7 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
     eng_render_project(engine, &world, &screen);
     nmo_engine_pick_t pick;
     memset(&pick, 0, sizeof(pick));
-    bool hit = engine->input.pick != NULL &&
-               engine->input.pick(engine->input.pick_user_data, (int32_t)screen.x, (int32_t)screen.y, &pick);
+    bool hit = nmo_engine_pick(engine, (int32_t)screen.x, (int32_t)screen.y, &pick);
     const eng_screen_mode_t *mode =
         &eng_screen_modes[engine->render.screen_mode >= 0 && engine->render.screen_mode < ENG_SCREEN_MODE_COUNT
                               ? engine->render.screen_mode

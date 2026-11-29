@@ -960,12 +960,34 @@ static void characters_reset_level(nmo_engine_t *engine, void *manager_state)
     }
 }
 
+/* The character a body part is of, 0 for none */
+nmo_object_id_t eng_character_of_bodypart(nmo_engine_t *engine, nmo_object_id_t bodypart)
+{
+    for (size_t i = 0; i < engine->characters.entries.count; i++) {
+        nmo_object_id_t character = engine->characters.entries.data[i].id;
+        size_t count = eng_character_bodypart_count(engine, character);
+        for (size_t j = 0; j < count; j++) {
+            if (eng_character_bodypart(engine, character, j) == bodypart) {
+                return character;
+            }
+        }
+    }
+    return 0;
+}
+
+static void characters_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->characters.map.allocator = engine->region_storage;
+}
+
 const eng_manager_desc_t eng_characters_desc = {
     .name = "characters",
     .destroy = free_characters,
     .objects_loaded = load_characters,
     .copy_state = characters_copy_state,
     .reset_level = characters_reset_level,
+    .init = characters_init,
 };
 
 /* A character brings the floor it stands on */

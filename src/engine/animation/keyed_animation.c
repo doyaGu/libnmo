@@ -403,10 +403,23 @@ static void animations_end_frame(nmo_engine_t *engine, void *manager_state)
     eng_animations_end_frame(engine);
 }
 
+static void animations_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->animations.keyed_map.allocator = engine->region_storage;
+    engine->animations.parents.allocator = engine->region_storage;
+    engine->animations.consumed.allocator = engine->region_storage;
+    engine->animations.clock_map.allocator = engine->region_storage;
+    engine->animations.binding_map.allocator = engine->region_storage;
+    engine->animations.blend_map.allocator = engine->region_storage;
+    engine->animations.key_map.allocator = engine->region_storage;
+}
+
 const eng_manager_desc_t eng_animations_desc = {
     .name = "animations",
     .destroy = free_animations,
     .objects_loaded = load_animations,
     .copy_state = animations_copy_state,
     .end_frame = animations_end_frame,
+    .init = animations_init,
 };

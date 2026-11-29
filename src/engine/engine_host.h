@@ -23,6 +23,8 @@ typedef struct eng_registry_value {
 } eng_registry_value_t;
 
 typedef struct eng_host {
+    nmo_engine_pick_fn pick; /* the host's CKRenderContext::Pick (nmo_engine_set_picker()); NULL for none */
+    void *pick_user_data;
     nmo_engine_resolve_file_fn resolve_file;
     void *resolve_file_user_data;
     nmo_engine_write_file_fn write_file;

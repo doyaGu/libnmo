@@ -697,6 +697,20 @@ bool eng_floor_constrain(nmo_engine_t *engine, const eng_vector_t *old, const en
     return constrain_point(engine, position, radius, out, exclude_attribute);
 }
 
+void nmo_engine_floor_set_cache_size(nmo_engine_t *engine, int32_t size)
+{
+    if (engine != NULL) {
+        engine->floors.cache_size = size;
+    }
+}
+
+void nmo_engine_floor_set_cache_threshold(nmo_engine_t *engine, float threshold)
+{
+    if (engine != NULL) {
+        engine->floors.cache_threshold = threshold;
+    }
+}
+
 const eng_manager_desc_t eng_floors_desc = {
     .name = "floors",
     .destroy = free_floors,

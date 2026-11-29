@@ -593,8 +593,15 @@ static void kinematics_copy_state(nmo_engine_t *engine, void *manager_state, nmo
     eng_copy_kinematic_chain(engine, original, copy, set->originals, set->copies, set->count);
 }
 
+static void kinematics_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->kinematics.map.allocator = engine->region_storage;
+}
+
 const eng_manager_desc_t eng_kinematics_desc = {
     .name = "kinematics",
     .destroy = free_kinematics,
     .copy_state = kinematics_copy_state,
+    .init = kinematics_init,
 };

@@ -209,7 +209,8 @@ endif()
 # through the module's functions (engine_<module>*.h) and its managers.
 set(engine_state_owners
     audio:audio midi:audio textures:texture materials:material meshes:mesh
-    sprites3d:sprite3d entities2d:entity2d lights:lighting cameras:view)
+    sprites3d:sprite3d entities2d:entity2d lights:lighting cameras:view portals:visibility
+    animations:animation characters:animation kinematics:kinematic floors:floor grids:grid input:input)
 set(state_boundary_violations "")
 foreach(entry IN LISTS engine_state_owners)
     string(REPLACE ":" ";" pair "${entry}")
