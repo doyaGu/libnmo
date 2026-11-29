@@ -4,6 +4,10 @@
  *        what is shown, the attached camera, materials, 2D entities and
  *        lights in their run time state, the background, the fog, the
  *        screen mode. The host draws (nmo_engine_render.h).
+ *
+ *        The functions of materials, meshes, 2D entities, 3D sprites and
+ *        cameras are in engine_render_material.h, engine_render_mesh.h,
+ *        engine_render_2d.h, engine_render_sprite3d.h and engine_camera.h.
  */
 
 #ifndef NMO_ENGINE_RENDER_H_INTERNAL
@@ -15,10 +19,6 @@
 #include "core/nmo_math.h"
 #include "engine/nmo_engine_render.h"
 #include "engine/nmo_engine_block.h"
-
-struct nmo_material_state;
-struct nmo_sprite3d_state;
-struct nmo_mesh_state;
 
 /* A mesh made at run time (TT Sky's), with what CKMesh would hold */
 typedef struct eng_mesh {
@@ -292,14 +292,12 @@ typedef struct eng_render {
     ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
 } eng_render_t;
 
-/* core/render.c */
 /* The render context as the level scene sets it up (CKScene::ApplyEnvironmentSettings) */
 void eng_render_apply_scene(nmo_engine_t *engine, uint32_t background_color,
                             nmo_object_id_t background_texture, uint32_t ambient_light,
                             int32_t fog_mode, uint32_t fog_color, float fog_start,
                             float fog_end, float fog_density, nmo_object_id_t camera);
 void eng_free_render(nmo_engine_t *engine);
-const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, int32_t index);
 /* The render context's render options and global render mode, CK's defaults the first time
    (CK_RENDER_DEFAULTSETTINGS, Gouraud shading, textures, no wireframe) */
 eng_render_t *eng_render_settings(nmo_engine_t *engine);
@@ -340,142 +338,14 @@ void eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show);
 /* The object's CK_OBJECT_VISIBLE and HIERACHICALHIDE flags, and setting them on it alone */
 int32_t eng_object_visibility(const nmo_engine_t *engine, nmo_object_id_t id);
 void eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags);
-/* The material as it is now, made from the file's the first time; NULL for no CKMaterial */
-eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id);
-/* Decode a material's saved members, including references in its module. */
-void eng_material_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
-                              const struct nmo_material_state *state, nmo_engine_material_t *out);
-/* A material made at run time (CreateObject(CKCID_MATERIAL)), with CKMaterial's defaults */
-eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id);
-/* CKSpriteText::SetText: the text its state holds from now on (copied); false for no sprite text */
-bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *text);
-/* The 2D entity drawn no more: the object was destroyed */
-void eng_2d_destroy(nmo_engine_t *engine, nmo_object_id_t id);
-/* The 2D entity's run time state; NULL for no CK2dEntity */
-eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id);
-/* CK2dEntity::Render in a render callback: the entity's draws (when it is shown and in the
-   scene), then its children's, pushed onto the frame being made */
-void eng_render_2d_entity(nmo_engine_t *engine, nmo_object_id_t id, float width, float height);
-/* Every 2D entity of the files loaded so far in render.entities_2d (their children found there) */
-void eng_load_2d_entities(nmo_engine_t *engine);
-/* CK2dEntity::SetRect: the rect, the homogeneous one with it, and unless `keep_children`
-   the children moved along (their STICK flags, or their homogeneous rects); false for no
-   2D entity */
-bool eng_2d_set_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect, bool keep_children);
-/* CK2dEntity::SetHomogeneousRect: the rect in fractions of the parent's (the render context's) */
-bool eng_2d_set_homogeneous_rect(nmo_engine_t *engine, nmo_object_id_t id, nmo_rect_t rect, bool keep_children);
-/* CK2dEntity::SetPosition: the top left corner, in homogeneous coordinates or in pixels
-   from `ref`'s (0: the render context's) */
-bool eng_2d_set_position(nmo_engine_t *engine, nmo_object_id_t id, float x, float y, bool homogeneous,
-                         bool keep_children, nmo_object_id_t ref);
-/* CK2dEntity::SetSize, the same way */
-bool eng_2d_set_size(nmo_engine_t *engine, nmo_object_id_t id, float width, float height, bool homogeneous,
-                     bool keep_children);
-/* CK2dEntity::SetBackground: a root entity moves to the background or foreground root,
-   its children with it; a child stays as its parent has it */
-bool eng_2d_set_background(nmo_engine_t *engine, nmo_object_id_t id, bool back);
-/* CK2dEntity::SetParent: 0 for none; a background parent makes the entity background,
-   another foreground. False for no 2D entity or a parent among its children. */
-bool eng_2d_set_parent(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t parent);
 eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKTargetLight::SetTarget: the light points at `target` (0 for none), its flags moved over; false for no target light */
 bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t light, nmo_object_id_t target);
 void eng_frame_lights(nmo_engine_t *engine);
-eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id);
-void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
-    const struct nmo_sprite3d_state *state, eng_sprite3d_t *out);
-bool eng_sprite3d_set_size(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2_t size);
-bool eng_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector2_t offset);
-void eng_copy_sprite3d(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-    const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
-/* CKTargetCamera's live attachment; writes do not modify the document. */
-nmo_object_id_t eng_camera_target(nmo_engine_t *engine, nmo_object_id_t camera);
-bool eng_set_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target);
-/* RCKTargetCamera::Load stores the reference directly, leaving target flags alone. */
-bool eng_restore_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target);
-void eng_camera_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
-void eng_copy_camera_target(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
-    const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
-/* Camera projection members now; reads fall back to the file without allocating. */
-bool eng_camera_projection_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *projection);
-bool eng_set_camera_projection_type(nmo_engine_t *engine, nmo_object_id_t id, uint32_t projection);
-bool eng_camera_fov(nmo_engine_t *engine, nmo_object_id_t id, float *fov);
-bool eng_set_camera_fov(nmo_engine_t *engine, nmo_object_id_t id, float fov);
-bool eng_camera_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t id, float *zoom);
-bool eng_set_camera_orthographic_zoom(nmo_engine_t *engine, nmo_object_id_t id, float zoom);
-void eng_copy_camera_state(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target);
-/* A camera's front and back planes now (Set Clipping Planes', else the file's); false for none */
-bool eng_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float *near_plane,
-                       float *far_plane);
-void eng_set_camera_planes(nmo_engine_t *engine, nmo_object_id_t id, float near_plane,
-                           float far_plane);
 /* A texture's image changed (Texture Load, a slot change): decode it again */
 void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture);
 
 eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id);
-/* A file mesh's run time copy, made the first time a block changes it; NULL for no CKMesh */
-eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh);
-/* Look up a mesh copy without allocating one. */
-eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t mesh);
-bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
-/* CKMesh::GetChannelByMaterial; -1 for none */
-int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material);
-/* CKMesh::AddChannel(material, FALSE): UVs of its own, every face; -1 out of memory */
-int32_t eng_mesh_add_channel(eng_mesh_copy_t *copy, nmo_object_id_t material);
-/* UV storage owned by a mutable mesh channel, two floats per vertex. */
-float *eng_mesh_alloc_uvs(const eng_mesh_copy_t *copy, size_t vertices);
-void eng_mesh_remove_channel(eng_mesh_copy_t *copy, int32_t channel);
-/* CKMesh::ApplyGlobalMaterial: every face in the group of `material`, made when missing.
-   False when `mesh` is none. */
-bool eng_mesh_apply_material(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_object_id_t material);
-/* CKMesh::SetFaceMaterial: face `face` in the group of `material`, made when missing. False when
-   `mesh` is none or has no such face. */
-bool eng_mesh_set_face_material(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t face,
-                                nmo_object_id_t material);
-/* CKMesh::ReplaceMaterial: the group of `old_material` takes `new_material` (its faces move
-   to that group when it is the first, and to the first when there is no new material). */
-bool eng_mesh_replace_material(nmo_engine_t *engine, nmo_object_id_t mesh,
-                               nmo_object_id_t old_material, nmo_object_id_t new_material);
-/* The copy's faces, copied from the file the first time; NULL for a mesh without faces. */
-nmo_face_t *eng_mesh_copy_faces(nmo_engine_t *engine, eng_mesh_copy_t *copy);
-/* CKMesh::ModifierVertexMove(rebuild_normals, TRUE) once a block moved the copy's vertices: the
-   vertex and face normals from the faces when `rebuild_normals`, the bounding sphere, a new version */
-void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_copy_t *copy, bool rebuild_normals);
-/* CKMesh::BuildFaceNormals of the copy's vertices */
-void eng_mesh_build_face_normals(nmo_engine_t *engine, eng_mesh_copy_t *copy);
-/* CKMesh::LoadVertices of the mesh's initial value: the file's vertices and colors back in the
-   copy (the vertex normals built when the file has none); the caller then calls
-   eng_mesh_vertices_moved() */
-void eng_mesh_reset_vertices(nmo_engine_t *engine, eng_mesh_copy_t *copy);
-/* The copy's vertex colors, copied from the file the first time; NULL for no vertices */
-uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy);
-/* The copy's vertex specular colors (CKMesh::GetSpecularColorsPtr), copied from the file the
-   first time; NULL for no vertices */
-uint32_t *eng_mesh_copy_speculars(nmo_engine_t *engine, eng_mesh_copy_t *copy);
-/* The mesh's vertices become `count` taken from `sources` (vertex i from sources[i], a new zeroed
-   white one for -1; sources NULL: vertex i from vertex i): positions, normals, UVs (the
-   channels' too), colors and weights, in the state and its copy. Faces are left alone. False on
-   failure (nothing changed). */
-bool eng_mesh_remap_vertices(nmo_engine_t *engine, nmo_object_id_t mesh, const int32_t *sources, int32_t count);
-/* CKMesh::SetVertexCount: the vertices kept, new ones zeroed and white; fewer drop the faces and
-   lines that lose a vertex */
-bool eng_mesh_set_vertex_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t count);
-/* CKMesh::SetFaceCount: the faces kept, new ones of vertex 0 in material group 0 on every
-   channel, with no normal */
-bool eng_mesh_set_face_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t count);
-/* CKMesh::DissociateAllFaces: each face corner a vertex of its own (lines keep their ends);
-   nothing past 65536 corners */
-bool eng_mesh_dissociate_faces(nmo_engine_t *engine, nmo_object_id_t mesh);
-/* CKContext::CopyObject of a mesh, made in `model`'s document so `model` can take it: the
-   source's vertices, colors, faces and material groups as they are now (a material of another
-   document left out; no channels). 0 on failure */
-nmo_object_id_t eng_mesh_duplicate(nmo_engine_t *engine, nmo_object_id_t model, nmo_object_id_t source,
-                                   const char *name);
-/* CKMesh::GetTextureCoordinatesPtr: the UVs of `channel` (-1 the mesh's own, which a channel
-   without UVs of its own shares), two floats every `*stride` bytes for `*count` vertices;
-   NULL for no such channel or no vertices. */
-float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, size_t *stride,
-                    int32_t *count);
 /* CK3dEntity::AddPreRenderCallBack of Environment Mapping, once per block and entity */
 bool eng_add_env_map(nmo_engine_t *engine, const eng_env_map_t *map);
 /* Add an entity's render callback: a render one takes the place of the entity's other, a pre
@@ -488,12 +358,6 @@ void eng_remove_entity_callback(nmo_engine_t *engine, nmo_object_id_t entity, en
    moveable flags; drawn with the transparent ones when `transparent`. NULL out of memory. */
 nmo_engine_draw_t *eng_render_entity_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh,
                                           const eng_matrix_t *world, bool transparent);
-/* CKRenderContext::GetFirstFreeStencilBits: the first of the 8 stencil bits unused since the
-   last stencil clear; with none left the blocks clear the stencil (Clear(CK_RENDER_CLEARSTENCIL)):
-   the engine starts over at bit 0 */
-int32_t eng_render_first_free_stencil_bit(nmo_engine_t *engine);
-/* CKRenderContext::UsedStencilBits */
-void eng_render_use_stencil_bits(nmo_engine_t *engine, uint32_t bits);
 /* CK3dEntity::IsHiddenByParent: a parent hides its children (CKHIERARCHICALHIDE) */
 bool eng_render_hidden_by_parent(const nmo_engine_t *engine, int32_t index);
 /* What a render pass of the scene looks through (Texture Render): `camera`'s projection and
@@ -519,8 +383,6 @@ nmo_status_t eng_render_scene_pass(nmo_engine_t *engine, nmo_object_id_t texture
    image */
 nmo_engine_frame_t *eng_render_begin_pass(nmo_engine_t *engine, nmo_object_id_t texture, int32_t slot);
 void eng_render_end_pass(nmo_engine_t *engine);
-/* CKMesh::SetLitMode (VX_PRELITMESH 0, VX_LITMESH 1). False when `mesh` is none. */
-bool eng_mesh_set_lit_mode(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t mode);
 /* A soft shadow on the floors under a 3D entity (Simple Shadow, TT Simple Shadow): the floors
    its material's channel is on */
 #define ENG_SHADOW_FLOORS 50
@@ -539,35 +401,10 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
                             float zoom, float max_height);
 /* The channel off every floor it is on (the list stays) */
 void eng_floor_shadow_remove(nmo_engine_t *engine, eng_floor_shadow_t *shadow);
-/* Quads in world space (four corners, UVs each, a color each) as one transparent triangle
-   draw of `object`: `texture`, blended source_blend/dest_blend, without the depth test or write */
-void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const nmo_vector_t *corners,
-                           const float (*uvs)[2], const uint32_t *colors, int32_t quads,
-                           nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend);
 /* Add a draw to the frame being made; NULL out of memory */
 nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine);
-/* CKContext::CreateObject(CKCID_MESH) then SetVertexCount and SetFaceCount: zeroed vertices,
-   white vertex colors, no specular, faces of vertex 0 in no material group; the state is the
-   caller's to fill before the mesh renders. 0 out of memory */
-nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t vertex_count,
-                                int32_t face_count, struct nmo_mesh_state **out_state);
-/* CK3dEntity::SetCurrentMesh, for a mesh of the entity's own document or of objects made in it
-   at run time (a created entity takes a created mesh); 0 for none. False when it cannot refer
-   to it. */
-bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
-/* CK3dEntity::GetMeshCount and GetMesh: the entity's meshes (its file's, then blocks') */
-int32_t eng_entity_mesh_count(nmo_engine_t *engine, nmo_object_id_t entity);
-nmo_object_id_t eng_entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity, int32_t index);
-/* CK3dEntity::AddMesh (once; a mesh it can refer to) and RemoveMesh (when it was the current
-   one, the first left is, none without one); false when nothing was done */
-bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
-bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
-/* CKMesh::GetBaryCenter and GetRadius, in the mesh's space; false for no mesh */
-bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t *center, float *radius);
 /* Whether the scene traversal renders the 3D entity: in the scene, shown, and no parent hiding
    its children (its render callbacks run) */
 bool eng_render_entity_drawn(nmo_engine_t *engine, nmo_object_id_t id);
-/* A texture with a transparent color: RCKTexture::SetAsCurrent tests alpha > 0 with it */
-bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture);
 
 #endif /* NMO_ENGINE_RENDER_H_INTERNAL */
