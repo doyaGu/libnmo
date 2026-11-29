@@ -98,6 +98,8 @@ struct nmo_engine {
     eng_kinematics_t kinematics;
     eng_map_t array_map, group_map, entity_map;
     eng_map_t destroyed; /* the objects nmo_engine_destroy_object() deleted */
+    /* CKObject::Show at run time: object -> its CK_OBJECT_VISIBLE and HIERACHICALHIDE flags */
+    eng_map_t shown;
     /* Runtime name overrides for objects in read-only shared modules. */
     eng_map_t object_name_map;
     ENG_VEC(char *) object_names;

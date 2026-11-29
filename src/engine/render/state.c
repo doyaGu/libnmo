@@ -21,8 +21,6 @@
 #include <string.h>
 
 /* CK_OBJECT_SHOWOPTION */
-#define SHOW_SHOW 1
-#define SHOW_HIERARCHICAL_HIDE 2
 
 void eng_free_render(nmo_engine_t *engine)
 {
@@ -31,7 +29,6 @@ void eng_free_render(nmo_engine_t *engine)
         eng_storage_free(engine->region_storage, (char *)render->custom_effect_ports.data[i].name);
     }
     eng_storage_free(engine->region_storage, render->custom_effect_ports.data);
-    eng_map_release(&render->shown);
     eng_storage_free(engine->region_storage, render->materials.data);
     eng_map_release(&render->material_map);
     eng_storage_free(engine->region_storage, render->entities_2d.data);
@@ -144,60 +141,6 @@ uint32_t eng_color_argb(const float c[4])
  * ============================================================================ */
 
 /* CKObject's VISIBLE and HIERACHICALHIDE flags, as Show left them or the file has them */
-int32_t eng_object_flags(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    int32_t shown = eng_map_get(&engine->render.shown, id);
-    if (shown >= 0) {
-        return shown;
-    }
-    nmo_object_t *object = eng_find_object(engine, id);
-    const nmo_object_state_t *state =
-        object != NULL ? (const nmo_object_state_t *)nmo_object_get_state(object) : NULL;
-    if (state == NULL) {
-        return OBJECT_VISIBLE;
-    }
-    if (state->visibility_flags & NMO_CKOBJECT_HIERARCHICAL) {
-        return OBJECT_HIERARCHICAL_HIDE;
-    }
-    return (state->visibility_flags & NMO_CKOBJECT_VISIBLE) ? OBJECT_VISIBLE : 0;
-}
-
-void eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show)
-{
-    if (id == 0) {
-        return;
-    }
-    int32_t flags = show == SHOW_SHOW ? OBJECT_VISIBLE
-                    : show == SHOW_HIERARCHICAL_HIDE ? OBJECT_HIERARCHICAL_HIDE
-                                                     : 0;
-    eng_map_put(&engine->render.shown, id, flags);
-    nmo_object_t *object = eng_find_object(engine, id);
-    if (object != NULL && nmo_object_get_class_id(object) == NMO_CID_GROUP) {
-        int32_t count = nmo_engine_group_count(engine, id);
-        for (int32_t i = 0; i < count; i++) {
-            nmo_object_id_t member = nmo_engine_group_object(engine, id, i);
-            if (member != id) {
-                eng_show(engine, member, show);
-            }
-        }
-    }
-}
-
-int32_t eng_object_visibility(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    return eng_object_flags(engine, id);
-}
-
-void eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags)
-{
-    eng_map_put(&engine->render.shown, id, flags & (OBJECT_VISIBLE | OBJECT_HIERARCHICAL_HIDE));
-}
-
-bool nmo_engine_object_is_visible(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    return engine != NULL && (eng_object_flags(engine, id) & OBJECT_VISIBLE) != 0;
-}
-
 int32_t nmo_engine_screen_mode_count(void)
 {
     return ENG_SCREEN_MODE_COUNT;

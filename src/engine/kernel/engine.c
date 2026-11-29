@@ -305,7 +305,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->curves.topology_map.allocator = engine->region_storage;
     engine->level_scene.ics.map.allocator = engine->region_storage;
     engine->level_scene.objects.allocator = engine->region_storage;
-    engine->render.shown.allocator = engine->region_storage;
+    engine->shown.allocator = engine->region_storage;
     engine->render.material_map.allocator = engine->region_storage;
     engine->render.entity_2d_map.allocator = engine->region_storage;
     engine->render.light_map.allocator = engine->region_storage;
@@ -469,6 +469,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_free_saved_states(engine);
     eng_free_arrays(engine);
     eng_free_attributes(engine);
+    eng_map_release(&engine->shown);
     eng_map_release(&engine->node_map);
     eng_map_release(&engine->io_map);
     eng_map_release(&engine->param_map);

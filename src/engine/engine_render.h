@@ -237,8 +237,6 @@ typedef struct eng_render {
     bool pass_eye_set;
     float pass_eye[16];
 
-    /* CKObject::Show at run time: object -> its CK_OBJECT_VISIBLE and HIERACHICALHIDE flags */
-    eng_map_t shown;
     ENG_VEC(eng_material_t) materials;
     eng_map_t material_map;
     ENG_VEC(eng_2d_t) entities_2d;
@@ -313,11 +311,6 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
 /* CKTexture::CopyContext into `face`: the next frame's buffer copies get it */
 void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
                             const float dest[4]);
-/* CKObject::Show (CKSHOW, CKHIDE or CKHIERARCHICALHIDE); a group shows its objects too. */
-void eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show);
-/* The object's CK_OBJECT_VISIBLE and HIERACHICALHIDE flags, and setting them on it alone */
-int32_t eng_object_visibility(const nmo_engine_t *engine, nmo_object_id_t id);
-void eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags);
 /* A texture's image changed (Texture Load, a slot change): decode it again */
 void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture);
 
@@ -343,10 +336,6 @@ nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine);
 bool eng_render_entity_drawn(nmo_engine_t *engine, nmo_object_id_t id);
 
 /* The render state (render/) as the frame (frame/frame.c) reads it */
-/* CK_OBJECT_FLAGS the render state keeps */
-#define OBJECT_VISIBLE 0x40
-#define OBJECT_HIERARCHICAL_HIDE 0x200
-int32_t eng_object_flags(const nmo_engine_t *engine, nmo_object_id_t id);
 eng_render_size_t eng_render_frame_size(const nmo_engine_t *engine);
 void eng_color_floats(uint32_t argb, float out[4]);
 uint32_t eng_color_argb(const float c[4]);
