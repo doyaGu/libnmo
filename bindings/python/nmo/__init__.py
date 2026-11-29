@@ -150,14 +150,14 @@ class Document:
         options.profile = PROFILES[profile]
         handle = ctypes.c_void_p()
         _check(lib.nmo_document_load_file(context._handle, os.fsencode(self.path),
-                                          ctypes.byref(options), ctypes.byref(handle)),
+                                          ctypes.byref(options), None, ctypes.byref(handle)),
                f"Cannot load {self.path}")
         self._handle = handle.value
         return self
 
     def close(self) -> None:
         if getattr(self, "_handle", None):
-            lib.nmo_document_destroy(self._handle)
+            lib.nmo_document_release(self._handle)
             self._handle = None
 
     def __del__(self):

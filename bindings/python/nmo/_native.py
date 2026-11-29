@@ -35,7 +35,6 @@ class ContextDesc(ctypes.Structure):
 class LoadOptions(ctypes.Structure):
     """nmo_load_options_t"""
     _fields_ = [
-        ("allocator", c_void_p),
         ("flags", c_int),
         ("profile", c_int),
         ("max_included_name_len", c_uint32),
@@ -92,8 +91,8 @@ PROTOTYPES = {
     "nmo_context_create": (c_void_p, [POINTER(ContextDesc)]),
     "nmo_context_release": (None, [c_void_p]),
     "nmo_load_options_default": (LoadOptions, []),
-    "nmo_document_load_file": (c_int32, [c_void_p, c_char_p, POINTER(LoadOptions), POINTER(c_void_p)]),
-    "nmo_document_destroy": (None, [c_void_p]),
+    "nmo_document_load_file": (c_int32, [c_void_p, c_char_p, POINTER(LoadOptions), c_void_p, POINTER(c_void_p)]),
+    "nmo_document_release": (None, [c_void_p]),
     "nmo_document_save_file": (c_int32, [c_void_p, c_char_p, c_void_p]),
     "nmo_document_get_file_info": (FileInfo, [c_void_p]),
     "nmo_document_is_partial_load": (c_int, [c_void_p]),
