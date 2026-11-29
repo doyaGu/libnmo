@@ -1,7 +1,7 @@
 /**
  * @file engine_camera.h
  * @brief Cameras' live projection members and target attachments; writes do
- *        not modify the document (kernel/camera.c).
+ *        not modify the document (view/camera.c).
  */
 
 #ifndef NMO_ENGINE_CAMERA_H

@@ -12,7 +12,16 @@
 # operations/: the Parameter Operations the engine runs itself, which the
 # parameter code reaches through engine_operations.h.
 # render/: the render state blocks change (materials, meshes, 2D entities, 3D
-# sprites, texture images) and the frame a host draws (engine_render*.h).
+# sprites, texture images, billboards, overlays) and the frame a host draws
+# (engine_render*.h).
+# The other modules, one directory each: animation/ (animations, keyed
+# animations, morphs, characters), kinematic/, collision/, physics/, grid/,
+# floor/, lighting/ (lights, lightmaps, floor shadows), visibility/ (portals,
+# LOD), view/ (cameras, projection, screen mapping), mesh/, media/ (fonts,
+# bitmaps, movies, texture files), particles/, render_effects/,
+# scene_effects/ (sky, environment), input/, database/, interface/.
+# A part reaches another through the engine-wide headers here (engine_*.h)
+# and the kernel's subsystem table, never through a header in its directory.
 set(NMO_ENGINE_SOURCES
     audio/midi.c
     audio/sound.c
@@ -36,22 +45,22 @@ set(NMO_ENGINE_SOURCES
     kernel/expression.c
     kernel/block_ports.c
     kernel/behavior_lifetime.c
-    kernel/billboard.c
-    kernel/camera.c
-    kernel/light.c
-    kernel/lightmap.c
-    kernel/environment.c
-    kernel/sky.c
+    render/billboard.c
+    view/camera.c
+    lighting/light.c
+    lighting/lightmap.c
+    scene_effects/environment.c
+    scene_effects/sky.c
     scene_effects/manager.c
     scene_effects/sky_prism.c
     scene_effects/floor_projection.c
     scene_effects/toolbox_scene.c
     kernel/build.c
     kernel/copy.c
-    kernel/curve.c
-    kernel/curve_properties.c
-    kernel/curve_points.c
-    kernel/curvepoint_properties.c
+    kernel/spatial/curve.c
+    kernel/spatial/curve_properties.c
+    kernel/spatial/curve_points.c
+    kernel/spatial/curvepoint_properties.c
     database/manager.c
     database/tables.c
     kernel/engine.c
@@ -65,20 +74,20 @@ set(NMO_ENGINE_SOURCES
     interface/arrays.c
     interface/display.c
     kernel/manager.c
-    kernel/animation.c
-    kernel/animation_keys.c
-    kernel/animation_recording.c
-    kernel/animation_clock.c
-    kernel/animation_binding.c
-    kernel/animation_share.c
-    kernel/animation_control.c
-    kernel/animation_blend.c
-    kernel/animation_merge.c
+    animation/animation.c
+    animation/keys.c
+    animation/recording.c
+    animation/clock.c
+    animation/binding.c
+    animation/share.c
+    animation/control.c
+    animation/blend.c
+    animation/merge.c
     kernel/checkpoint.c
-    kernel/character.c
-    kernel/character_floor.c
-    kernel/floor.c
-    kernel/floor_shadow.c
+    animation/character.c
+    floor/character_floor.c
+    floor/floor.c
+    lighting/floor_shadow.c
     collision/geometry.c
     collision/ray_query.c
     collision/floor_motion.c
@@ -89,22 +98,22 @@ set(NMO_ENGINE_SOURCES
     grid/path.c
     grid/slide.c
     grid/storage.c
-    kernel/kinematic.c
-    kernel/keyed_animation.c
+    kinematic/kinematic.c
+    animation/keyed_animation.c
     kernel/lifecycle.c
-    kernel/morph.c
+    animation/morph.c
     kernel/material.c
     mesh/edit.c
     mesh/deform.c
     mesh/morph.c
     mesh/join.c
     mesh/lighting.c
-    kernel/lod.c
+    visibility/lod.c
     mesh/material.c
     mesh/mapping.c
     mesh/shading.c
     mesh/waves.c
-    kernel/screen_mapping.c
+    view/screen_mapping.c
     media/bitmap_edit.c
     media/bitmap_effects.c
     media/media.c
@@ -119,8 +128,8 @@ set(NMO_ENGINE_SOURCES
     kernel/param_text.c
     kernel/parameter_sources.c
     physics/runtime.c
-    kernel/portal.c
-    kernel/portal_visibility.c
+    visibility/portal.c
+    visibility/portal_visibility.c
     kernel/spatial/place_fit.c
     particles/manager.c
     particles/emission.c
@@ -128,10 +137,10 @@ set(NMO_ENGINE_SOURCES
     particles/interactors.c
     particles/deflectors.c
     particles/render.c
-    kernel/projection.c
+    view/projection.c
     kernel/registry.c
-    kernel/render_overlay.c
-    kernel/sprite_coordinates.c
+    render/overlay.c
+    view/sprite_coordinates.c
     kernel/subsystems.c
     media/texture_files.c
     render_effects/manager.c

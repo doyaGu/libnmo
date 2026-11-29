@@ -9,7 +9,7 @@
  * along links and shared inputs. nmo_engine_curve_y() is CK2dCurve::GetY.
  */
 
-#include "../engine_internal.h"
+#include "../../engine_internal.h"
 
 #include "core/nmo_arena.h"
 #include "format/nmo_chunk_api.h"

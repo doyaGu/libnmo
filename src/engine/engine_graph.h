@@ -263,7 +263,7 @@ void eng_param_read_floats(const eng_param_t *param, float *out, size_t count);
 /* A parameter's value as a 32-bit integer, 0 when it is shorter */
 int32_t eng_param_read_int(const eng_param_t *param);
 
-/* kernel/curve.c */
+/* kernel/spatial/curve.c */
 typedef struct nmo_parameter_state nmo_parameter_state_t;
 /* A 2D curve parameter's value (CK2dCurve::Read): a sorted curve, or (0,0)-(1,1) when none is saved. */
 bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *state, uint8_t **out_data, uint32_t *out_size);
