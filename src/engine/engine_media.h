@@ -57,7 +57,7 @@ void eng_texture_use_mipmap(nmo_engine_t *engine, nmo_object_id_t id, int32_t us
  * GetMovieFrameCount, from the main header); -1 when it is none.
  */
 int32_t eng_movie_frame_count(nmo_engine_t *engine, const char *name);
-/* core/movie.c */
+/* kernel/movie.c */
 /* The movie file `name` names, read whole; NULL when it is no AVI of MS Video 1 at 16 bits. */
 eng_movie_t *eng_movie_open(nmo_engine_t *engine, const char *name);
 void eng_movie_close(eng_movie_t *movie);

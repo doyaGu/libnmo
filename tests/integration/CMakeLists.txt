@@ -111,7 +111,7 @@ if(TARGET nmo_engine AND TARGET nmo_bb_virtools AND Python3_Interpreter_FOUND AN
    NOT NMO_BUILD_SHARED AND NOT CMAKE_CROSSCOMPILING)
     add_executable(behavior_kernel_libnmo_probe
         "${PROJECT_SOURCE_DIR}/tools/probes/behavior_kernel_libnmo_probe.c"
-        "${PROJECT_SOURCE_DIR}/src/engine/core/param.c")
+        "${PROJECT_SOURCE_DIR}/src/engine/kernel/param.c")
     target_compile_definitions(behavior_kernel_libnmo_probe PRIVATE NMO_KERNEL_PROBE_COPIES)
     target_include_directories(behavior_kernel_libnmo_probe PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(behavior_kernel_libnmo_probe PRIVATE nmo_bb_virtools nmo_engine)

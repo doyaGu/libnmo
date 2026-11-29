@@ -22,7 +22,7 @@
 #include "object/nmo_ref.h"
 #include "type/nmo_operations.h"
 #include "../../src/engine/engine_internal.h"
-#include "../../src/engine/core/time_internal.h"
+#include "../../src/engine/kernel/time_internal.h"
 
 #include <math.h>
 #include <stdio.h>

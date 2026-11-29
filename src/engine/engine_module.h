@@ -80,7 +80,7 @@ typedef struct eng_range {
     nmo_object_id_t first, last;
 } eng_range_t;
 
-/* core/module.c */
+/* kernel/module.c */
 /*
  * Add a document the engine holds live: its ID range, script model, and
  * message and attribute types. Once added, the engine frees the document with
@@ -162,7 +162,7 @@ nmo_status_t eng_load_range(nmo_engine_t *engine, int32_t module, nmo_object_id_
 int32_t eng_module_message_type(const eng_module_t *module, int32_t type);
 int32_t eng_module_attribute_type(const eng_module_t *module, int32_t type);
 
-/* core/build.c */
+/* kernel/build.c */
 /* Build the behaviors, parameters and script owners of document `module`. */
 nmo_status_t eng_build_module(nmo_engine_t *engine, const eng_range_t *range);
 typedef struct nmo_parameter_state nmo_parameter_state_t;

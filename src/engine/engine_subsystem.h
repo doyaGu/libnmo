@@ -4,7 +4,7 @@
  *        drops when an object is destroyed, does at the points of a frame
  *        and frees with the engine.
  *
- * The core's frame and destroy paths walk the table in core/subsystems.c
+ * The kernel's frame and destroy paths walk the table in kernel/subsystems.c
  * instead of naming each subsystem. The behavior graphs, parameters, attributes, data
  * arrays, groups, scenes, messages, managers and loaded modules are the
  * core's own and stay out of it.

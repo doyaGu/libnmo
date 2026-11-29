@@ -193,7 +193,7 @@ int eng_point_in_face(const float *p, const float *a, const float *b, const floa
 bool eng_entity_floor_height(nmo_engine_t *engine, int32_t index, const eng_vector_t *position,
     bool box, bool first, float *height);
 
-/* core/animation.c */
+/* kernel/animation.c */
 /* CKObjectAnimation::SetStep: its entity's local pose at `step` (0..1);
  * false when no target or a missing transform channel cannot be recovered. */
 bool eng_object_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step);

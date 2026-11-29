@@ -2,9 +2,12 @@
 # document frame by frame. It builds on the core library (nmo); the core does
 # not depend on it. Consumers link nmo::engine (target nmo_engine).
 
-# core/: the CK2 runtime the graphs run in, its managers and the manager hooks
-# the block packs (src/bb) add theirs through. The engine registers no blocks.
-# audio/: the sound and MIDI managers, which the core reaches through the
+# kernel/: the CK2 runtime the graphs run in: the world and frame driver, the
+# behavior graph machine, parameters, modules and copies, checkpoints, scenes,
+# the scene graph, the subsystem table and the manager hooks the block packs
+# (src/bb) add theirs through. Subsystems that are not this live in their own
+# directories beside it. The engine registers no blocks.
+# audio/: the sound and MIDI managers, which the kernel reaches through the
 # subsystem table and engine_audio.h / engine_midi.h.
 # operations/: the Parameter Operations the engine runs itself, which the
 # parameter code reaches through engine_operations.h.
@@ -24,135 +27,135 @@ set(NMO_ENGINE_SOURCES
     render/meshes.c
     render/sprites3d.c
     render/textures.c
-    core/affine.c
-    core/array.c
-    core/array_ports.c
-    core/group_queries.c
-    core/attributes.c
-    core/block.c
-    core/expression.c
-    core/block_ports.c
-    core/behavior_lifetime.c
-    core/billboard.c
-    core/camera.c
-    core/light.c
-    core/lightmap.c
-    core/environment.c
-    core/sky.c
-    core/scene_effects/manager.c
-    core/scene_effects/sky_prism.c
-    core/scene_effects/floor_projection.c
-    core/scene_effects/toolbox_scene.c
-    core/build.c
-    core/copy.c
-    core/curve.c
-    core/curve_properties.c
-    core/curve_points.c
-    core/curvepoint_properties.c
-    core/database/manager.c
-    core/database/tables.c
-    core/engine.c
-    core/entity_queries.c
-    core/files.c
-    core/host.c
-    core/input.c
-    core/input_text.c
-    core/interface/manager.c
-    core/interface/game_info.c
-    core/interface/arrays.c
-    core/interface/display.c
-    core/manager.c
-    core/animation.c
-    core/animation_keys.c
-    core/animation_recording.c
-    core/animation_clock.c
-    core/animation_binding.c
-    core/animation_share.c
-    core/animation_control.c
-    core/animation_blend.c
-    core/animation_merge.c
-    core/checkpoint.c
-    core/character.c
-    core/character_floor.c
-    core/floor.c
-    core/floor_shadow.c
-    core/collision/geometry.c
-    core/collision/ray_query.c
-    core/collision/floor_motion.c
-    core/collision/manager.c
-    core/collision/motion.c
-    core/collision/nodal_path.c
-    core/grid/layers.c
-    core/grid/path.c
-    core/grid/slide.c
-    core/grid/storage.c
-    core/kinematic.c
-    core/keyed_animation.c
-    core/lifecycle.c
-    core/morph.c
-    core/material.c
-    core/mesh_edit.c
-    core/mesh_deform.c
-    core/mesh_morph.c
-    core/mesh_join.c
-    core/mesh_lighting.c
-    core/lod.c
-    core/mesh_material.c
-    core/mesh_mapping.c
-    core/mesh_shading.c
-    core/mesh_waves.c
-    core/screen_mapping.c
-    core/bitmap_edit.c
-    core/bitmap_effects.c
-    core/media.c
-    core/motor_sound.c
-    core/movie.c
-    core/message.c
-    core/module.c
-    core/module_cache.c
-    core/object_hierarchy.c
-    core/owner.c
-    core/param.c
-    core/param_text.c
-    core/parameter_sources.c
-    core/physics/runtime.c
-    core/portal.c
-    core/portal_visibility.c
-    core/place_fit.c
-    core/particles/manager.c
-    core/particles/emission.c
-    core/particles/evolution.c
-    core/particles/interactors.c
-    core/particles/deflectors.c
-    core/particles/render.c
-    core/projection.c
-    core/registry.c
-    core/render_overlay.c
-    core/sprite_coordinates.c
-    core/subsystems.c
-    core/texture_files.c
-    core/render_effects/manager.c
-    core/render_effects/entities.c
-    core/render_effects/overlays.c
-    core/render_effects/geometry.c
-    core/render_effects/marks.c
-    core/render_effects/mesh_effects.c
-    core/render_effects/planes.c
-    core/render_effects/passes.c
-    core/render_effects/projected_decal.c
-    core/render_effects/projected_shadows.c
-    core/render_effects/scene_draw_queue.c
-    core/render_effects/stencil_shadows.c
-    core/font.c
-    core/run.c
-    core/scene.c
-    core/scene_membership.c
-    core/schedule.c
-    core/synchro.c
-    core/time.c
-    core/toolbox_state.c
-    core/transform.c
-    core/transition.c
+    kernel/affine.c
+    kernel/array.c
+    kernel/array_ports.c
+    kernel/group_queries.c
+    kernel/attributes.c
+    kernel/block.c
+    kernel/expression.c
+    kernel/block_ports.c
+    kernel/behavior_lifetime.c
+    kernel/billboard.c
+    kernel/camera.c
+    kernel/light.c
+    kernel/lightmap.c
+    kernel/environment.c
+    kernel/sky.c
+    kernel/scene_effects/manager.c
+    kernel/scene_effects/sky_prism.c
+    kernel/scene_effects/floor_projection.c
+    kernel/scene_effects/toolbox_scene.c
+    kernel/build.c
+    kernel/copy.c
+    kernel/curve.c
+    kernel/curve_properties.c
+    kernel/curve_points.c
+    kernel/curvepoint_properties.c
+    kernel/database/manager.c
+    kernel/database/tables.c
+    kernel/engine.c
+    kernel/entity_queries.c
+    kernel/files.c
+    kernel/host.c
+    kernel/input.c
+    kernel/input_text.c
+    kernel/interface/manager.c
+    kernel/interface/game_info.c
+    kernel/interface/arrays.c
+    kernel/interface/display.c
+    kernel/manager.c
+    kernel/animation.c
+    kernel/animation_keys.c
+    kernel/animation_recording.c
+    kernel/animation_clock.c
+    kernel/animation_binding.c
+    kernel/animation_share.c
+    kernel/animation_control.c
+    kernel/animation_blend.c
+    kernel/animation_merge.c
+    kernel/checkpoint.c
+    kernel/character.c
+    kernel/character_floor.c
+    kernel/floor.c
+    kernel/floor_shadow.c
+    kernel/collision/geometry.c
+    kernel/collision/ray_query.c
+    kernel/collision/floor_motion.c
+    kernel/collision/manager.c
+    kernel/collision/motion.c
+    kernel/collision/nodal_path.c
+    kernel/grid/layers.c
+    kernel/grid/path.c
+    kernel/grid/slide.c
+    kernel/grid/storage.c
+    kernel/kinematic.c
+    kernel/keyed_animation.c
+    kernel/lifecycle.c
+    kernel/morph.c
+    kernel/material.c
+    kernel/mesh_edit.c
+    kernel/mesh_deform.c
+    kernel/mesh_morph.c
+    kernel/mesh_join.c
+    kernel/mesh_lighting.c
+    kernel/lod.c
+    kernel/mesh_material.c
+    kernel/mesh_mapping.c
+    kernel/mesh_shading.c
+    kernel/mesh_waves.c
+    kernel/screen_mapping.c
+    kernel/bitmap_edit.c
+    kernel/bitmap_effects.c
+    kernel/media.c
+    kernel/motor_sound.c
+    kernel/movie.c
+    kernel/message.c
+    kernel/module.c
+    kernel/module_cache.c
+    kernel/object_hierarchy.c
+    kernel/owner.c
+    kernel/param.c
+    kernel/param_text.c
+    kernel/parameter_sources.c
+    kernel/physics/runtime.c
+    kernel/portal.c
+    kernel/portal_visibility.c
+    kernel/place_fit.c
+    kernel/particles/manager.c
+    kernel/particles/emission.c
+    kernel/particles/evolution.c
+    kernel/particles/interactors.c
+    kernel/particles/deflectors.c
+    kernel/particles/render.c
+    kernel/projection.c
+    kernel/registry.c
+    kernel/render_overlay.c
+    kernel/sprite_coordinates.c
+    kernel/subsystems.c
+    kernel/texture_files.c
+    kernel/render_effects/manager.c
+    kernel/render_effects/entities.c
+    kernel/render_effects/overlays.c
+    kernel/render_effects/geometry.c
+    kernel/render_effects/marks.c
+    kernel/render_effects/mesh_effects.c
+    kernel/render_effects/planes.c
+    kernel/render_effects/passes.c
+    kernel/render_effects/projected_decal.c
+    kernel/render_effects/projected_shadows.c
+    kernel/render_effects/scene_draw_queue.c
+    kernel/render_effects/stencil_shadows.c
+    kernel/font.c
+    kernel/run.c
+    kernel/scene.c
+    kernel/scene_membership.c
+    kernel/schedule.c
+    kernel/synchro.c
+    kernel/time.c
+    kernel/toolbox_state.c
+    kernel/transform.c
+    kernel/transition.c
 )
 list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 
@@ -170,8 +173,8 @@ else()
 endif()
 # Curve and pose results are exposed directly to scripts. Keep the same
 # rounding boundaries as NeMo2's Hermite and quaternion calculations.
-set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/core/curve.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/animation.c"
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/kernel/curve.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/kernel/animation.c"
     TARGET_DIRECTORY nmo nmo_engine
     PROPERTIES COMPILE_OPTIONS "$<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
 add_library(nmo::engine ALIAS nmo_engine)

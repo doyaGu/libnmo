@@ -44,7 +44,7 @@ typedef struct eng_host {
     ENG_VEC(nmo_engine_console_line_t) console;    /* written this frame; texts are owned */
 } eng_host_t;
 
-/* core/host.c */
+/* kernel/host.c */
 void eng_free_host(nmo_engine_t *engine);
 const char *eng_resolve_file(nmo_engine_t *engine, const char *name);
 /* The whole file a name resolves to; NULL when it is not there. */

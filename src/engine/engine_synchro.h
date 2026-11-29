@@ -25,7 +25,7 @@ typedef struct eng_synchros {
     eng_map_t map;
 } eng_synchros_t;
 
-/* core/synchro.c */
+/* kernel/synchro.c */
 /* The synchro, critical section or state object `id` now; NULL when it is none of them. */
 eng_synchro_t *eng_synchro(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKSynchroObject::CanIPassRendezVous: `asker` arrives; true once all the waiters have. */

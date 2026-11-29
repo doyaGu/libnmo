@@ -127,7 +127,7 @@ void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *de
 const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *engine,
                                                            nmo_guid_t guid, void **out_state);
 
-/* core/manager.c: the hooks, for the core */
+/* kernel/manager.c: the hooks, for the core */
 void eng_managers_pre_process(nmo_engine_t *engine);
 void eng_managers_reset(nmo_engine_t *engine);
 void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
@@ -141,7 +141,7 @@ bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6])
 /* Destroy the managers, the last added first */
 void eng_free_managers(nmo_engine_t *engine);
 
-/* core/lifecycle.c: engine-owned lifecycle hooks. */
+/* kernel/lifecycle.c: engine-owned lifecycle hooks. */
 nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine);
 
 #endif /* NMO_ENGINE_MANAGER_H */

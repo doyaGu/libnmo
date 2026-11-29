@@ -188,7 +188,7 @@ typedef struct eng_profile {
 void eng_emit(nmo_engine_t *engine, nmo_engine_event_kind_t kind, int32_t node,
               nmo_object_id_t object_id, int32_t result);
 
-/* core/param.c */
+/* kernel/param.c */
 /* The parameter holding the value an input reads (GetRealSource); NULL when none. */
 eng_param_t *eng_param_real_source(nmo_engine_t *engine, eng_param_t *param);
 /* The BOOL parameter operations test the low byte of the stored word. */
@@ -253,7 +253,7 @@ void eng_param_copy_bytes(nmo_engine_t *engine, nmo_object_id_t destination,
 nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_param_t *in1,
                                    eng_param_t *in2, eng_param_t *out, bool parameter_operation);
 
-/* core/param_text.c */
+/* kernel/param_text.c */
 /* CKParameter::GetStringValue: a new heap string, NULL when the type has no text. */
 char *eng_param_text(nmo_engine_t *engine, const eng_param_t *param);
 /* CKParameter::SetStringValue: the value read from text, written as an output writes it. */
@@ -263,12 +263,12 @@ void eng_param_read_floats(const eng_param_t *param, float *out, size_t count);
 /* A parameter's value as a 32-bit integer, 0 when it is shorter */
 int32_t eng_param_read_int(const eng_param_t *param);
 
-/* core/curve.c */
+/* kernel/curve.c */
 typedef struct nmo_parameter_state nmo_parameter_state_t;
 /* A 2D curve parameter's value (CK2dCurve::Read): a sorted curve, or (0,0)-(1,1) when none is saved. */
 bool eng_curve_value(nmo_allocator_t *storage, const nmo_parameter_state_t *state, uint8_t **out_data, uint32_t *out_size);
 
-/* core/schedule.c */
+/* kernel/schedule.c */
 void eng_behavior_activate(nmo_engine_t *engine, int32_t node, bool active, bool reset);
 void eng_behavior_reset(nmo_engine_t *engine, int32_t node);
 bool eng_append_delayed_link(nmo_engine_t *engine, eng_node_t *graph, int32_t link);
@@ -282,7 +282,7 @@ int eng_block_callback(nmo_engine_t *engine, int32_t node, uint32_t message);
 /* CKBehavior::CallSubBehaviorsCallbackFunction: every block of the graph, depth first */
 void eng_graph_callback(nmo_engine_t *engine, int32_t node, uint32_t message);
 
-/* core/block.c */
+/* kernel/block.c */
 /* Find the function of every building block from node `first_node` on */
 void eng_bind_blocks(nmo_engine_t *engine, size_t first_node);
 

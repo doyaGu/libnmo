@@ -122,7 +122,7 @@ typedef struct eng_dynamic {
     ENG_VEC(eng_retired_parameter_value_t) retired_values;
 } eng_dynamic_t;
 
-/* core/run.c */
+/* kernel/run.c */
 /* CKLevel::AddObject for every object of document `module` (Object Load) */
 void eng_add_module_to_level(nmo_engine_t *engine, int32_t module);
 /* Object Loader's scene placement after the file has been read. */
@@ -144,7 +144,7 @@ nmo_status_t eng_activate_level_scripts(nmo_engine_t *engine);
 void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags);
 
-/* core/scene_membership.c */
+/* kernel/scene_membership.c */
 struct eng_range;
 struct nmo_level_state;
 struct nmo_scene_state;
@@ -178,7 +178,7 @@ void eng_attach_copied_script(nmo_engine_t *engine, nmo_object_id_t script, nmo_
 void eng_retire_behavior(nmo_engine_t *engine, int32_t node);
 int eng_set_behavior_owner(nmo_engine_t *engine, int32_t node, nmo_object_id_t owner);
 
-/* core/scene.c */
+/* kernel/scene.c */
 /* CKScene::SetObjectInitialValue: what the engine models of the object */
 void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_capture_scene_ic(nmo_engine_t *engine, eng_scene_t *scene, nmo_object_id_t id);
@@ -205,12 +205,12 @@ bool eng_read_state(nmo_engine_t *engine, nmo_object_id_t id, uint32_t handle);
 void eng_free_ics(eng_ics_t *ics);
 void eng_free_saved_states(nmo_engine_t *engine);
 
-/* core/module.c */
+/* kernel/module.c */
 /* Count `id` among the dynamic objects (CK_OBJECTCREATION_DYNAMIC) */
 void eng_mark_dynamic(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_is_dynamic(const nmo_engine_t *engine, nmo_object_id_t id);
 
-/* core/copy.c */
+/* kernel/copy.c */
 void eng_default_copy_dependencies(eng_dependencies_t *deps);
 void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id, bool deleting,
                                  eng_dependencies_t *deps);

@@ -45,7 +45,7 @@ typedef struct eng_midi {
     ENG_VEC(nmo_engine_midi_voice_t) voices;
 } eng_midi_t;
 
-/* core/midi.c */
+/* kernel/midi.c */
 void eng_free_midi(nmo_engine_t *engine);
 /* MidiManager::PreProcess: this frame's messages are those received since the last */
 void eng_midi_pre_process(nmo_engine_t *engine);
