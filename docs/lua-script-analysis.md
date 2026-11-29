@@ -46,7 +46,7 @@ Send Message#584 in Gameplay_Ingame#3128 / Trafo Manager#877	BallNav activate
 ### Bundled analyses
 
 Name one of these instead of a script file. Their sources are in
-[`tools/lua/analyze/`](../tools/lua/analyze/) and make good starting points for your own.
+[`cli/lua/analyze/`](../cli/lua/analyze/) and make good starting points for your own.
 
 | Analysis       | What it reports                                                         |
 |----------------|-------------------------------------------------------------------------|

@@ -223,14 +223,18 @@ steer command sequences.
 Use `--control --pool 4` or `--control --pool 8` for an in-process pool with a
 dedicated thread and private world per worker. The default child-cache capacity
 is 64 per worker. Set `--pool-cache N` to a positive number to change it.
-Each worker keeps its sector root until shutdown. The pool broadcasts setup and
-verifies that the workers agree on the root before issuing its handle.
+The pool broadcasts setup and verifies that the workers agree on the root before
+issuing its handle. A later `root` request with a `node` moves the encoding root, as
+described below; otherwise each worker keeps its sector root until shutdown.
 
 The pool accepts the operations above. On `advance`, `probe` and `restore`, an
 optional zero-based `worker` selects the destination. By default the scheduler
-chooses an available worker with the smallest assigned load and favors the
-source worker on ties. A cache miss replays recorded commands from the nearest
-verified local ancestor. Each replayed edge must reproduce its saved observation.
+chooses the worker expected to finish first: its queued work, estimated from the
+commands' frame budgets, plus the frames it would replay to rebuild the source.
+Workers report which children they hold; ties favor the source worker. A cache
+miss replays recorded commands from the nearest verified local ancestor or root.
+Each replayed edge must reproduce its saved observation. Placement never changes
+a result.
 
 | Operation | Reply and lifetime |
 | --- | --- |
@@ -238,13 +242,21 @@ verified local ancestor. Each replayed edge must reproduce its saved observation
 | `start` | Allows a job submitted with `"held":true` to run. |
 | `wait` | Consumes a job and returns the action result and executing worker. Start a held job before waiting. |
 | `cancel` | Invalidates the job ID. Discards the result of an already running job when it finishes. |
-| `stats` | Reports handle and logical-node counts, pending reclamation, job states and cancellations. Per-worker and aggregate counters cover local hits, ancestor hits, replayed edges and frames, queue wait, evictions, resident children and root/cache bytes. `shared_geometry_bytes` counts shared compiled surfaces and their index once per pool. |
+| `root` with `node` | Moves the encoding root to a published node that descends from the current root. Every worker rebuilds and verifies the node, then captures it as its only full image and drops its cached children. A node elsewhere leaves the roots unchanged. Returns `rebased` and the number of installed `roots`. |
+| `stats` | Reports handle and logical-node counts, installed roots, pending reclamation, job states and cancellations. Per-worker and aggregate counters cover local hits, ancestor hits, replayed edges and frames, queue wait, busy time, evictions, resident children and root/cache bytes. `shared_geometry_bytes` counts shared compiled surfaces and their index once per pool. |
 | `close` | Cancels held jobs, drains runnable jobs and joins all threads before acknowledging. |
 
 For a parallel `advance`, `bytes` includes the new handle, the logical node's
 command and observation records, and the publishing worker's local checkpoint.
 Additional copies on other workers are charged to their respective caches.
 Use process peak RSS or working set to measure the whole pool.
+
+When nothing else reaches the previous root, the workers release it before the
+capture. Otherwise it stays installed, re-encoded against the new root, while any
+handle, job or child that does not descend from the new root can still reach it.
+The pool drops it after the last such reference is released, cancelled or waited.
+Older nodes thus remain restorable after a move. If some workers fail to move the
+root, they retire and the others continue; if all fail, the earlier roots remain.
 
 Client code can release its source handle immediately after `submit`. Each child
 returned by `wait` has its own lifetime. Submit a search round's candidates in
@@ -549,7 +561,7 @@ grouped command path.
 
 ## Shell Completions
 
-Completions are provided in `completions/` for Bash, Fish, Zsh, and PowerShell.
+Completions are provided in `cli/completions/` for Bash, Fish, Zsh, and PowerShell.
 They can also be emitted by the CLI:
 
 ```sh
