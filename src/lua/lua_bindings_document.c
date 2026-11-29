@@ -198,7 +198,7 @@ static int nmo_lua_document_load_file(lua_State *state)
     }
 
     path = luaL_checkstring(state, 2);
-    status = nmo_document_load_file(context, path, NULL, &document);
+    status = nmo_document_load_file(context, path, NULL, NULL, &document);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to load document");
     }

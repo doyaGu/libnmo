@@ -450,7 +450,6 @@ cleanup:
 nmo_load_options_t nmo_load_options_default(void) {
     nmo_load_options_t opts;
     memset(&opts, 0, sizeof(opts));
-    opts.allocator = NULL;
     opts.flags = NMO_LOAD_DEFAULT;
     opts.profile = NMO_LOAD_PROFILE_FULL;
     opts.max_included_name_len = NMO_LOAD_DEFAULT_MAX_INCLUDED_NAME_LEN;
@@ -1347,9 +1346,8 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
     }
 
     {
-        const nmo_allocator_t *obj_allocator = ds->options.allocator != NULL
-            ? ds->options.allocator
-            : nmo_context_get_allocator(ds->ctx);
+        /* Objects live in the allocator of the document they load into. */
+        const nmo_allocator_t *obj_allocator = &ds->session->allocator;
         uint64_t object_create_start = load_perf_begin(ds);
         int prep_result = nmo_object_system_prepare_loaded_objects(
             obj_allocator,

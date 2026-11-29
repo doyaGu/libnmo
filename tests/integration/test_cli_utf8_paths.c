@@ -121,7 +121,7 @@ static nmo_status_t load_document(const char *path) {
         return NMO_ERR_NOMEM;
     }
     nmo_document_t *document = NULL;
-    nmo_status_t status = nmo_document_load_file(ctx, path, NULL, &document);
+    nmo_status_t status = nmo_document_load_file(ctx, path, NULL, NULL, &document);
     nmo_document_release(document);
     nmo_context_release(ctx);
     return status;

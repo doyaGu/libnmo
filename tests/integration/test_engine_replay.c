@@ -371,7 +371,7 @@ TEST(engine_replay, saved_graph_replays_with_fixed_inputs_and_isolated_engine_st
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
     nmo_workspace_t *workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     replay_result_t first = {0}, second = {0}, other_seed = {0};
     run_replay(workspace, 7, false, &first);

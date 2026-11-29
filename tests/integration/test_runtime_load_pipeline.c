@@ -37,7 +37,7 @@ TEST(runtime_load_pipeline, save_then_load_via_execute_path) {
 
     nmo_document_t *reader_document = NULL;
     nmo_workspace_t *reader_workspace = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, temp_file, NULL, &reader_document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, temp_file, NULL, NULL, &reader_document));
     ASSERT_NOT_NULL(reader_document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, reader_document, &reader_workspace));
     ASSERT_NOT_NULL(reader_workspace);

@@ -396,7 +396,7 @@ TEST(context_session, document_and_workspace_are_distinct_handles) {
     nmo_workspace_t *workspace = NULL;
 
     ASSERT_NOT_NULL(ctx);
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, NULL, &document));
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(ctx, nmo_document_get_context(document));
     ASSERT_NOT_NULL(nmo_document_get_repository(document));

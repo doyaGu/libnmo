@@ -684,7 +684,6 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     nmo_context_t *ctx = engine->context;
     nmo_session_t *session = ctx ? module_create_session(engine, ctx) : NULL;
     nmo_load_options_t options = nmo_load_options_default();
-    options.allocator = engine->runtime_allocator;
     if (!session || eng_store_load_file(session, path, &options) != NMO_OK) {
         nmo_session_destroy(session);
         return NMO_ERR_CANT_READ_FILE;

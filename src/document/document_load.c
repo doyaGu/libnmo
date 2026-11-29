@@ -13,6 +13,7 @@ nmo_status_t nmo_document_load_file(
     nmo_context_t *ctx,
     const char *path,
     const nmo_load_options_t *options,
+    const nmo_document_desc_t *desc,
     nmo_document_t **out_document)
 {
     nmo_document_t *document = NULL;
@@ -23,7 +24,7 @@ nmo_status_t nmo_document_load_file(
     }
     *out_document = NULL;
 
-    document = nmo_document_create(ctx, NULL);
+    document = nmo_document_create(ctx, desc);
     if (document == NULL) {
         return NMO_ERR_NOMEM;
     }

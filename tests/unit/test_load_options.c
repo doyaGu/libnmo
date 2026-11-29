@@ -757,29 +757,49 @@ TEST(load_options, diagnostics_capture_current_chunk_section)
     nmo_arena_destroy(arena);
 }
 
-TEST(load_options, custom_allocator_controls_object_and_schema_storage)
+TEST(load_options, failing_document_allocator_fails_the_load)
 {
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_session_t *session = nmo_session_create(ctx);
-    ASSERT_NOT_NULL(session);
-
     rejecting_allocator_context_t reject_ctx = {0};
-    nmo_allocator_t rejecting = nmo_allocator_custom(
-        rejecting_alloc, rejecting_free, &reject_ctx);
-    nmo_load_options_t options = nmo_load_options_default();
-    options.allocator = &rejecting;
+    nmo_allocator_t rejecting = nmo_allocator_custom(rejecting_alloc, rejecting_free, &reject_ctx);
 
-    ASSERT_EQ(NMO_ERR_NOMEM,
-              nmo_session_load_file(
-                  session, "data/Ballance/Gameplay.nmo", &options, NULL));
+    nmo_document_t *document = NULL;
+    ASSERT_EQ(NMO_ERR_NOMEM, nmo_document_load_file(ctx, "data/Ballance/Gameplay.nmo", NULL,
+                                                    &(nmo_document_desc_t){.allocator = &rejecting},
+                                                    &document));
+    ASSERT_NULL(document);
     ASSERT_TRUE(reject_ctx.allocation_calls > 0);
-    ASSERT_EQ((size_t)0,
-              nmo_object_repository_get_count(
-                  nmo_session_get_repository(session)));
+    nmo_context_release(ctx);
+}
 
-    destroy_ctx_session(ctx, session);
+TEST(load_options, document_allocator_holds_loaded_objects)
+{
+    TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
+    nmo_allocator_stats_t ctx_stats = {0}, doc_stats = {0};
+    nmo_allocator_tracking_t ctx_tracking, doc_tracking;
+    nmo_allocator_t ctx_allocator =
+        nmo_allocator_tracking_init(&ctx_tracking, nmo_allocator_default(), &ctx_stats);
+    nmo_allocator_t doc_allocator =
+        nmo_allocator_tracking_init(&doc_tracking, nmo_allocator_default(), &doc_stats);
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.allocator = &ctx_allocator});
+    ASSERT_NOT_NULL(ctx);
+    const size_t ctx_before = ctx_stats.current_bytes;
+
+    nmo_document_t *document = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, "data/Ballance/Gameplay.nmo", NULL,
+                                             &(nmo_document_desc_t){.allocator = &doc_allocator},
+                                             &document));
+    ASSERT_TRUE(nmo_object_repository_get_count(nmo_document_get_repository(document)) > 0);
+    const size_t ctx_kept = ctx_stats.current_bytes - ctx_before;
+    /* The objects are the document's: the context keeps next to nothing from the load. */
+    ASSERT_TRUE(doc_stats.current_bytes > 1024u * 1024u);
+    ASSERT_TRUE(ctx_kept < doc_stats.current_bytes / 100u);
+
+    nmo_document_release(document);
+    ASSERT_EQ((size_t)0, doc_stats.current_bytes);
+    nmo_context_release(ctx);
 }
 
 TEST(load_options, changed_object_save_preserves_unlisted_chunks)
@@ -1523,7 +1543,8 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(load_options, objects_profile_builds_the_table_and_parses_states_on_request);
     REGISTER_TEST(load_options, diagnostics_lifecycle_is_caller_owned);
     REGISTER_TEST(load_options, diagnostics_capture_current_chunk_section);
-    REGISTER_TEST(load_options, custom_allocator_controls_object_and_schema_storage);
+    REGISTER_TEST(load_options, failing_document_allocator_fails_the_load);
+    REGISTER_TEST(load_options, document_allocator_holds_loaded_objects);
     REGISTER_TEST(load_options, phased_header_parse_preserves_format_errors);
     REGISTER_TEST(load_options, phased_header1_classifies_payload_failures);
     REGISTER_TEST(load_options, section_extents_are_checked_before_header_publication);

@@ -284,7 +284,7 @@ TEST(generated_project_acceptance, c_api_minimal_usage_fixture_generates_level)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
     ASSERT_NOT_NULL(document);
     assert_named_class_exists(document, "Level", NMO_CID_SCENE);
     assert_named_class_exists(document, "Cube", NMO_CID_3DENTITY);
@@ -347,7 +347,7 @@ TEST(generated_project_acceptance, cli_minimal_manifest_usage_fixture_dry_run_an
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
     ASSERT_NOT_NULL(document);
     assert_named_class_exists(document, "Cube", NMO_CID_3DENTITY);
     assert_named_class_exists(document, "Cube_Mesh", NMO_CID_MESH);
@@ -466,7 +466,7 @@ TEST(generated_project_acceptance, cli_generates_valid_cmo_from_manifest)
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &document));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &document));
     ASSERT_NOT_NULL(document);
 
     assert_named_class_exists(document, "Level", NMO_CID_SCENE);

@@ -295,7 +295,7 @@ static nmo_status_t player_open(player_t *player)
         fprintf(stderr, "Error: Could not create the libnmo context\n");
         return NMO_ERR_NOMEM;
     }
-    nmo_status_t status = nmo_document_load_file(player->ctx, args->file, NULL, &player->document);
+    nmo_status_t status = nmo_document_load_file(player->ctx, args->file, NULL, NULL, &player->document);
     if (status != NMO_OK) {
         const char *message = nmo_last_error_message();
         fprintf(stderr, "Error: Could not load %s (%s)\n", args->file,

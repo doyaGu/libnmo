@@ -19,10 +19,15 @@ typedef struct nmo_plugin_dep nmo_plugin_dep_t;
 typedef struct nmo_header nmo_header_t;
 typedef struct nmo_manager_data nmo_manager_data_t;
 
+/**
+ * Load the file at `path` into a new document made as `desc` says (NULL: the
+ * defaults). The loaded objects live in the document's allocator.
+ */
 NMO_API nmo_status_t nmo_document_load_file(
     nmo_context_t *ctx,
     const char *path,
     const nmo_load_options_t *options,
+    const nmo_document_desc_t *desc,
     nmo_document_t **out_document);
 NMO_API const nmo_file_state_t *nmo_document_get_file_state(
     const nmo_document_t *document);

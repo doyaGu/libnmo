@@ -521,7 +521,7 @@ TEST(asset_authoring, executor_shares_external_textures) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
     ASSERT_NOT_NULL(doc);
 
     size_t texture_count = 0u;
@@ -597,7 +597,7 @@ TEST(asset_authoring, executor_shares_a_mesh_between_objects) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
     size_t mesh_count = 0u;
     ASSERT_EQ(NMO_OK, nmo_object_query_count(
                           doc, &(nmo_object_query_t){.class_id = NMO_CID_MESH}, &mesh_count));
@@ -725,7 +725,7 @@ TEST(asset_authoring, executor_binds_shared_materials) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
     ASSERT_NOT_NULL(doc);
 
     /* Three shared materials and nothing per object. */

@@ -137,7 +137,6 @@ typedef enum nmo_load_profile {
  * @brief Load pipeline options
  */
 typedef struct nmo_load_options {
-    nmo_allocator_t *allocator;      /**< Object/schema allocator (NULL uses context allocator) */
     nmo_load_flags_t flags;          /**< Standard load flags */
     nmo_load_profile_t profile;      /**< Load depth profile */
     uint32_t max_included_name_len;  /**< Max included filename length */

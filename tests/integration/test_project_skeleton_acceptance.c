@@ -38,7 +38,7 @@ TEST(project_skeleton_acceptance, generates_empty_loadable_cmo)
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *doc = NULL;
-    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, &doc));
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, output_path, NULL, NULL, &doc));
     ASSERT_NOT_NULL(doc);
     ASSERT_EQ(NMO_OK, validate_document_skeleton(doc));
 
