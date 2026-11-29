@@ -823,6 +823,41 @@ static nmo_status_t sounds_copy_values(nmo_engine_t *engine, void *manager_state
            eng_copy_sound_manager(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
 
+#ifdef NMO_HAS_CHECKPOINTS
+/* The wave cache: the PCM data of every wave file read, shared, unchanged, with the checkpoints */
+static void *sounds_checkpoint_shared(const nmo_engine_t *engine, const void *manager_state)
+{
+    (void)manager_state;
+    return eng_audio_wave_cache(engine);
+}
+
+static bool sounds_retain_shared(void *data)
+{
+    return eng_wave_cache_retain(data);
+}
+
+static void sounds_release_shared(void *data)
+{
+    eng_wave_cache_release(data);
+}
+
+/* The bytes of the waves read since the root image's */
+static void sounds_shared_stats(const void *data, const void *root, nmo_engine_checkpoint_stats_t *stats)
+{
+    size_t bytes = 0;
+    for (const eng_wave_cache_t *cache = data; cache && cache != root; cache = cache->parent) {
+        bytes += nmo_platform_heap_bytes(cache, sizeof(*cache));
+        bytes += nmo_platform_heap_bytes(cache->entries.data, cache->entries.capacity * sizeof(eng_wave_t));
+        for (size_t i = 0; i < cache->entries.count; ++i) {
+            const eng_wave_t *wave = &cache->entries.data[i];
+            bytes += nmo_platform_heap_bytes(wave->name, strlen(wave->name) + 1);
+            bytes += nmo_platform_heap_bytes(wave->data, wave->size);
+        }
+    }
+    stats->wave_bytes += bytes;
+}
+#endif
+
 const eng_manager_desc_t eng_sounds_desc = {
     .name = "sounds",
     .destroy = free_sounds,
@@ -830,6 +865,12 @@ const eng_manager_desc_t eng_sounds_desc = {
     .after_post_process = sounds_end_frame,
     .objects_loaded = load_sounds,
     .copy_values = sounds_copy_values,
+#ifdef NMO_HAS_CHECKPOINTS
+    .checkpoint_shared = sounds_checkpoint_shared,
+    .retain_shared = sounds_retain_shared,
+    .release_shared = sounds_release_shared,
+    .shared_stats = sounds_shared_stats,
+#endif
 };
 
 /* A wave sound made at run time gets its runtime sound at once */

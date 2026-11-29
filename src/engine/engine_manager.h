@@ -110,6 +110,14 @@ struct eng_manager_desc {
 #ifdef NMO_HAS_CHECKPOINTS
     /* Read the active checkpoint provider from this manager's registration. */
     nmo_engine_checkpoint_binding_t (*checkpoint_binding)(const void *state);
+    /* Immutable data the manager shares between a world and its checkpoints (the wave cache):
+       the data in use now; a checkpoint retains it while it lives and puts it back on restore,
+       retain failing out of memory. shared_stats adds the data's part of a checkpoint's stats,
+       `root` the data of the image it was captured relative to (NULL for none). */
+    void *(*checkpoint_shared)(const nmo_engine_t *engine, const void *state);
+    bool (*retain_shared)(void *data);
+    void (*release_shared)(void *data);
+    void (*shared_stats)(const void *data, const void *root, nmo_engine_checkpoint_stats_t *stats);
 #endif
 
     /* The engine hooks, in the order the managers were added. NULL for none. */

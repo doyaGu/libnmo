@@ -11,7 +11,9 @@ struct nmo_engine_checkpoint {
     nmo_engine_checkpoint_t *root;
     uint32_t flags, type_version, operation_version;
     const nmo_engine_checkpoint_provider_t *ops;
-    eng_wave_cache_t *waves;
+    /* The managers' shared data (checkpoint_shared), retained */
+    struct eng_checkpoint_share { const eng_manager_desc_t *desc; void *data; } *shares;
+    size_t share_count;
     nmo_engine_module_cache_t *module_cache;
     nmo_region_image_t *engine;
     void *physics;
@@ -68,6 +70,53 @@ nmo_status_t nmo_engine_checkpoint_status(const nmo_engine_t *engine, uint32_t f
     return checkpoint_status(engine, flags, true, &binding);
 }
 
+/* The managers' data a checkpoint keeps (eng_manager_desc_t::checkpoint_shared), retained;
+   false out of memory, with what was retained in `image` for nmo_engine_checkpoint_destroy() */
+static bool retain_shares(const nmo_engine_t *engine, nmo_engine_checkpoint_t *image) {
+    size_t count = 0;
+    for (size_t i = 0; i < engine->managers.count; ++i)
+        if (engine->managers.data[i].active && engine->managers.data[i].desc->checkpoint_shared)
+            ++count;
+    if (count == 0)
+        return true;
+    image->shares = calloc(count, sizeof(*image->shares));
+    if (!image->shares)
+        return false;
+    for (size_t i = 0; i < engine->managers.count; ++i) {
+        const eng_manager_t *manager = &engine->managers.data[i];
+        if (!manager->active || !manager->desc->checkpoint_shared)
+            continue;
+        void *data = manager->desc->checkpoint_shared(engine, manager->state);
+        if (!manager->desc->retain_shared(data))
+            return false;
+        image->shares[image->share_count++] = (struct eng_checkpoint_share){manager->desc, data};
+    }
+    return true;
+}
+
+static void release_shares(struct eng_checkpoint_share *shares, size_t count) {
+    for (size_t i = 0; i < count; ++i)
+        shares[i].desc->release_shared(shares[i].data);
+}
+
+/* Retain the image's shares again for a restore; false (nothing retained) out of memory */
+static bool reretain_shares(const nmo_engine_checkpoint_t *image) {
+    for (size_t i = 0; i < image->share_count; ++i) {
+        if (!image->shares[i].desc->retain_shared(image->shares[i].data)) {
+            release_shares(image->shares, i);
+            return false;
+        }
+    }
+    return true;
+}
+
+static const void *share_of(const nmo_engine_checkpoint_t *image, const eng_manager_desc_t *desc) {
+    for (size_t i = 0; image && i < image->share_count; ++i)
+        if (image->shares[i].desc == desc)
+            return image->shares[i].data;
+    return NULL;
+}
+
 static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_checkpoint_t *root,
                             nmo_engine_checkpoint_t **out) {
     if (!out)
@@ -99,11 +148,10 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
     if (image->engine)
         image->physics =
             image->ops->capture(binding.provider, root ? root->physics : NULL);
-    if (!image->physics || !eng_wave_cache_retain(eng_audio_wave_cache(engine))) {
+    if (!image->physics || !retain_shares(engine, image)) {
         nmo_engine_checkpoint_destroy(image);
         return NMO_ERR_NOMEM;
     }
-    image->waves = eng_audio_wave_cache(engine);
     if (!eng_module_cache_retain(engine->module_cache)) {
         nmo_engine_checkpoint_destroy(image);
         return NMO_ERR_NOMEM;
@@ -137,28 +185,16 @@ nmo_status_t nmo_engine_checkpoint_capture_relative(nmo_engine_t *engine,
     return capture(engine, root->flags, root, out);
 }
 
-static size_t wave_bytes(const eng_wave_cache_t *cache, const eng_wave_cache_t *until) {
-    size_t bytes = 0;
-    for (; cache && cache != until; cache = cache->parent) {
-        bytes += nmo_platform_heap_bytes(cache, sizeof(*cache));
-        bytes += nmo_platform_heap_bytes(cache->entries.data,
-                                         cache->entries.capacity * sizeof(eng_wave_t));
-        for (size_t i = 0; i < cache->entries.count; ++i) {
-            const eng_wave_t *wave = &cache->entries.data[i];
-            bytes += nmo_platform_heap_bytes(wave->name, strlen(wave->name) + 1);
-            bytes += nmo_platform_heap_bytes(wave->data, wave->size);
-        }
-    }
-    return bytes;
-}
-
 nmo_engine_checkpoint_stats_t nmo_engine_checkpoint_stats(const nmo_engine_checkpoint_t *image) {
     nmo_engine_checkpoint_stats_t stats = {0};
     if (image) {
         stats.engine_bytes = nmo_region_image_bytes(image->engine);
         stats.engine_raw_bytes = nmo_region_image_size(image->engine);
         stats.physics_bytes = image->ops->bytes(image->physics, &stats);
-        stats.wave_bytes = wave_bytes(image->waves, image->root ? image->root->waves : NULL);
+        for (size_t i = 0; i < image->share_count; ++i)
+            if (image->shares[i].desc->shared_stats)
+                image->shares[i].desc->shared_stats(image->shares[i].data,
+                                                    share_of(image->root, image->shares[i].desc), &stats);
         stats.handle_bytes = nmo_platform_heap_bytes(image, sizeof(*image));
     }
     return stats;
@@ -212,18 +248,32 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     status = nmo_memory_region_prepare(region, image->engine);
     if (status != NMO_OK)
         return status;
-    if (!eng_wave_cache_retain(image->waves))
-        return NMO_ERR_NOMEM;
-    if (!eng_module_cache_retain(image->module_cache)) {
-        eng_wave_cache_release(image->waves);
+    struct eng_checkpoint_share *previous = NULL;
+    if (image->share_count != 0) {
+        previous = calloc(image->share_count, sizeof(*previous));
+        if (!previous)
+            return NMO_ERR_NOMEM;
+    }
+    if (!reretain_shares(image)) {
+        free(previous);
         return NMO_ERR_NOMEM;
     }
-    eng_wave_cache_t *previous = eng_audio_wave_cache(engine);
+    if (!eng_module_cache_retain(image->module_cache)) {
+        release_shares(image->shares, image->share_count);
+        free(previous);
+        return NMO_ERR_NOMEM;
+    }
+    for (size_t i = 0; i < image->share_count; ++i) {
+        const eng_manager_desc_t *desc = image->shares[i].desc;
+        previous[i] = (struct eng_checkpoint_share){
+            desc, desc->checkpoint_shared(engine, eng_manager_state(engine, desc))};
+    }
     nmo_engine_module_cache_t *previous_modules = engine->module_cache;
     measured = measured && nmo_platform_monotonic_ns(&prepared);
     if (!image->ops->restore(binding.provider, image->physics)) {
         eng_module_cache_release(image->module_cache);
-        eng_wave_cache_release(image->waves);
+        release_shares(image->shares, image->share_count);
+        free(previous);
         return NMO_ERR_INVALID_STATE;
     }
     /* The registry owns this intrusive link. Destroying a sibling world can
@@ -232,7 +282,8 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     nmo_type_retirement_listener_t *next = engine->type_retirement.next;
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
     engine->type_retirement.next = next;
-    eng_wave_cache_release(previous);
+    release_shares(previous, image->share_count);
+    free(previous);
     eng_module_cache_release(previous_modules);
     if (measured && nmo_platform_monotonic_ns(&end) &&
         begin <= prepared && prepared <= imported && imported <= end) {
@@ -250,7 +301,8 @@ void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
     if (!image || --image->refs)
         return;
     eng_module_cache_release(image->module_cache);
-    eng_wave_cache_release(image->waves);
+    release_shares(image->shares, image->share_count);
+    free(image->shares);
     image->ops->destroy(image->physics);
     nmo_region_image_destroy(image->engine);
     nmo_engine_checkpoint_destroy(image->root);

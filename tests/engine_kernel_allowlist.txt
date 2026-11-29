@@ -1,5 +1,2 @@
 # Kernel files that still name a module function (tests/layering_calls_audit.py).
 # Each line: <kernel file> <function>. Remove a line when the use goes.
-src/engine/kernel/world/checkpoint.c eng_audio_wave_cache
-src/engine/kernel/world/checkpoint.c eng_wave_cache_release
-src/engine/kernel/world/checkpoint.c eng_wave_cache_retain
