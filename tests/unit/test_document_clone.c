@@ -12,7 +12,7 @@
 #include "document/nmo_document.h"
 
 #include <string.h>
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 
 #define CLONE_FIXTURE "data/Ballance/Camera.nmo"
 

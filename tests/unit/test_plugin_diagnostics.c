@@ -65,7 +65,7 @@ TEST(plugin_diagnostics, missing_plugin_sets_status_flags) {
     ASSERT_EQ(0u, diag->outdated_count);
 
     const nmo_plugin_dependency_status_t *entry = &diag->entries[0];
-    ASSERT_TRUE((entry->status_flags & NMO_SESSION_PLUGIN_DEP_STATUS_MISSING) != 0);
+    ASSERT_TRUE((entry->status_flags & NMO_PLUGIN_DEP_STATUS_MISSING) != 0);
     ASSERT_EQ(deps[0].version, entry->required_version);
     ASSERT_EQ(NMO_PLUGIN_MANAGER_DLL, entry->category);
     ASSERT_EQ(0u, entry->resolved_version);
@@ -116,7 +116,7 @@ TEST(plugin_diagnostics, outdated_plugin_marks_version) {
     ASSERT_NOT_NULL(diag->entries);
 
     const nmo_plugin_dependency_status_t *entry = &diag->entries[0];
-    ASSERT_TRUE((entry->status_flags & NMO_SESSION_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) != 0);
+    ASSERT_TRUE((entry->status_flags & NMO_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) != 0);
     ASSERT_EQ(deps[0].version, entry->required_version);
     ASSERT_EQ(registered_version, entry->resolved_version);
     ASSERT_TRUE(entry->resolved_name != NULL);
@@ -161,7 +161,7 @@ TEST(plugin_diagnostics, mismatched_category_is_unsatisfied) {
     ASSERT_EQ(0u, diag->outdated_count);
     ASSERT_TRUE(
         (diag->entries[0].status_flags &
-         NMO_SESSION_PLUGIN_DEP_STATUS_MISSING) != 0);
+         NMO_PLUGIN_DEP_STATUS_MISSING) != 0);
 
     nmo_session_destroy(session);
     nmo_context_release(ctx);

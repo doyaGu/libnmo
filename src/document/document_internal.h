@@ -1,12 +1,12 @@
 /**
- * @file runtime_internal.h
+ * @file document_internal.h
  * @brief Shared internal runtime helpers and owner-layer accessors.
  *
  * Internal header, not part of the public API.
  */
 
-#ifndef NMO_SESSION_RUNTIME_INTERNAL_H
-#define NMO_SESSION_RUNTIME_INTERNAL_H
+#ifndef NMO_DOCUMENT_INTERNAL_H
+#define NMO_DOCUMENT_INTERNAL_H
 
 #include "core/nmo_error.h"
 #include "document/nmo_document.h"
@@ -185,5 +185,5 @@ nmo_status_t nmo_document_edit_snapshot_behavior_state(
     nmo_document_edit_t *edit,
     struct nmo_behavior_state *state);
 
-#endif /* NMO_SESSION_RUNTIME_INTERNAL_H */
+#endif /* NMO_DOCUMENT_INTERNAL_H */
 

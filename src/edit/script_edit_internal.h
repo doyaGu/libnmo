@@ -10,7 +10,7 @@
 #include "core/nmo_array.h"
 
 #include "behavior/nmo_behavior_analyze.h"
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 #include "object/nmo_ref_graph.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"

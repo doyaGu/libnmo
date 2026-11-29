@@ -15,7 +15,7 @@
 #include "document/nmo_document_edit.h"
 #include "object/nmo_context.h"
 #include "../document/nmo_session.h"
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 #include "lua_pushers_generated.h"
 
 typedef struct nmo_lua_object_handle_data {

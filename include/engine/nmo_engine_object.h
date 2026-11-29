@@ -3,6 +3,7 @@
 #ifndef NMO_ENGINE_OBJECT_H
 #define NMO_ENGINE_OBJECT_H
 
+#include "core/nmo_math.h"
 #include "engine/nmo_engine.h"
 
 #define NMO_ENGINE_OBJECT_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER

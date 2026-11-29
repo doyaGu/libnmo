@@ -1452,7 +1452,7 @@ static int nmo_cmd_validate_resources_in_session(nmo_cmd_ctx_t *c, int argc, cha
     (void)argc;
     (void)argv;
 
-    const nmo_tool_plugin_diagnostics_t *diag =
+    const nmo_plugin_diagnostics_t *diag =
         nmo_document_get_plugin_diagnostics(c->document);
 
     size_t error_count = 0;
@@ -1503,7 +1503,7 @@ static int nmo_cmd_validate_resources_in_session(nmo_cmd_ctx_t *c, int argc, cha
         nmo_cli_record_array_set_heading(entries, "Entries:");
     }
     for (size_t i = 0; diag && diag->entries && i < diag->entry_count; ++i) {
-        const nmo_tool_plugin_dependency_status_t *e = &diag->entries[i];
+        const nmo_plugin_dependency_status_t *e = &diag->entries[i];
         nmo_cli_record_t *entry = nmo_cli_record_new();
         if (!entry) {
             break;
@@ -1520,13 +1520,13 @@ static int nmo_cmd_validate_resources_in_session(nmo_cmd_ctx_t *c, int argc, cha
         nmo_cli_record_uint(entry, "status_flags", NULL, e->status_flags);
         const char *status[3];
         size_t status_count = 0;
-        if (e->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_MISSING) {
+        if (e->status_flags & NMO_PLUGIN_DEP_STATUS_MISSING) {
             status[status_count++] = "missing";
         }
-        if (e->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) {
+        if (e->status_flags & NMO_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) {
             status[status_count++] = "outdated";
         }
-        if (e->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE) {
+        if (e->status_flags & NMO_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE) {
             status[status_count++] = "manager_unavailable";
         }
         nmo_cli_record_str_list(entry, "status", NULL, status, status_count, NULL);

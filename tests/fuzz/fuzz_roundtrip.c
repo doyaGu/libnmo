@@ -12,7 +12,7 @@
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document.h"
 #include "../../src/document/nmo_serializer.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 #include "../../src/document/session_internal.h"
 
 #include <stdio.h>

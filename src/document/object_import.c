@@ -24,7 +24,7 @@
 #include "core/nmo_parse.h"
 #include "core/nmo_utils.h"
 
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "document_edit_internal.h"
 
 #include "yyjson.h"

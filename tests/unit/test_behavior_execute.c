@@ -20,7 +20,7 @@
 #include "../../src/document/nmo_session_pipeline.h"
 #include "../../src/document/nmo_serializer.h"
 #include "type/nmo_type_guids.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 #include "../../src/behavior/behavior_internal.h"
 
 #include <stdio.h>

@@ -4,7 +4,7 @@
  */
 
 #include "object/nmo_object_edit.h"
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "document_edit_journal_internal.h"
 #include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_manager_guids.h"

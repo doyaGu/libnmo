@@ -806,9 +806,9 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
 
         if (!registered_matches && !behavior_matches) {
             missing++;
-            entry->status_flags |= NMO_SESSION_PLUGIN_DEP_STATUS_MISSING;
+            entry->status_flags |= NMO_PLUGIN_DEP_STATUS_MISSING;
             if (ext_registry == NULL) {
-                entry->status_flags |= NMO_SESSION_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE;
+                entry->status_flags |= NMO_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE;
             }
             continue;
         }
@@ -827,7 +827,7 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
             : bb_proto->version;
         if (resolved_version < dep->version) {
             outdated++;
-            entry->status_flags |= NMO_SESSION_PLUGIN_DEP_STATUS_VERSION_TOO_OLD;
+            entry->status_flags |= NMO_PLUGIN_DEP_STATUS_VERSION_TOO_OLD;
         }
     }
 

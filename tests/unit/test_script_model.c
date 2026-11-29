@@ -15,7 +15,7 @@
 #include "document/nmo_document.h"
 #include "../../src/document/nmo_session.h"
 #include "type/nmo_param_guids.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 
 #include <stdint.h>
 #include <string.h>

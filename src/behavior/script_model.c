@@ -35,7 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 
 /* ============================================================================
  * Growable arrays and the id -> index map

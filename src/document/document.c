@@ -9,7 +9,7 @@
 #include "document/nmo_document.h"
 #include "document/nmo_document_live.h"
 #include "document/nmo_document_edit.h"
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "nmo_runtime_kernel.h"
 #include "extension/nmo_extension_registry.h"
 #include "../core/arena_internal.h"

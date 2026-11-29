@@ -3,6 +3,7 @@
 #ifndef NMO_ENGINE_MATERIAL_H
 #define NMO_ENGINE_MATERIAL_H
 
+#include "engine/nmo_engine_block.h"
 #include "engine/nmo_engine_render.h"
 
 #define NMO_ENGINE_MATERIAL_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER

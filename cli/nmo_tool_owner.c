@@ -1,6 +1,6 @@
 #include "nmo_tool_owner.h"
 
-#include "../src/document/runtime_internal.h"
+#include "../src/document/document_internal.h"
 #include "../src/behavior/behavior_internal.h"
 
 nmo_object_repository_t *nmo_tool_owner_repository(nmo_document_t *document) {
@@ -25,7 +25,7 @@ nmo_status_t nmo_tool_owner_ensure_behavior_acceleration(nmo_document_t *documen
 
 void nmo_tool_owner_behavior_interface_diagnostics(
     nmo_document_t *document,
-    nmo_tool_behavior_interface_diagnostics_t *out_diag)
+    nmo_behavior_interface_diagnostics_t *out_diag)
 {
     nmo_document_internal_get_behavior_interface_diagnostics(document, out_diag);
 }

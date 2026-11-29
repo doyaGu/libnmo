@@ -6,7 +6,7 @@
 #ifndef NMO_DOCUMENT_EDIT_INTERNAL_H
 #define NMO_DOCUMENT_EDIT_INTERNAL_H
 
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "document_edit_journal_internal.h"
 #include "core/nmo_array.h"
 

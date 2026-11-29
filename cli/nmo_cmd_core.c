@@ -551,7 +551,7 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
         /* Read old value */
         char *old_value = nmo_core_field_value_dup(state, type, c->registry, fname);
 
-        nmo_tool_field_edit_t field = {
+        nmo_object_field_edit_t field = {
             .field_name = fname,
             .value_str = vstr,
         };

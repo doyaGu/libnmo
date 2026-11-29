@@ -3,7 +3,7 @@
  * @brief Helpers shared by the document edit families.
  */
 
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_behavior_schemas.h"

@@ -20,7 +20,7 @@
 #include <string.h>
 #if !defined(_WIN32)
 #include <sys/wait.h>
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 #endif
 
 #if defined(__MINGW32__) || defined(__MINGW64__)

@@ -8,7 +8,7 @@
 #include "core/nmo_arena.h"
 #include "format/nmo_object.h"
 #include "object/nmo_object_repository.h"
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "object/nmo_context.h"
 #include "nmo_session.h"
 #include "type/nmo_type_system.h"

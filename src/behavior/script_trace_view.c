@@ -2,7 +2,7 @@
 #include "behavior/nmo_behavior_analyze.h"
 #include "format/nmo_object.h"
 #include "object/nmo_object_repository.h"
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 
 #include <stdlib.h>
 #include <string.h>

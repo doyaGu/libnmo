@@ -3,6 +3,7 @@
 #ifndef NMO_ENGINE_CURVE_PUBLIC_H
 #define NMO_ENGINE_CURVE_PUBLIC_H
 
+#include "core/nmo_math.h"
 #include "engine/nmo_engine.h"
 
 #define NMO_ENGINE_CURVE_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER

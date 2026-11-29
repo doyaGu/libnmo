@@ -1,4 +1,4 @@
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "object/nmo_context.h"
 #include "nmo_runtime_kernel.h"
 #include "nmo_session.h"

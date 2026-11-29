@@ -2,7 +2,7 @@
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_load.h"
 
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 #include "../behavior/behavior_internal.h"
 
 #include <stdio.h>

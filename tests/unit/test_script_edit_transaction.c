@@ -9,7 +9,7 @@
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_session.h"
 #include "../../src/edit/script_edit_internal.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 #include "../../src/behavior/behavior_internal.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_class_ids.h"

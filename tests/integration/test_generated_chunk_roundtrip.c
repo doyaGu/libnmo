@@ -28,7 +28,7 @@
 #include "document/nmo_document.h"
 #include "document/nmo_document_save.h"
 #include "document/nmo_document.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 
 #define ALL_CLASSES_FILE "generated_all_classes.cmo"
 #define SCENE_FILE "generated_scene.cmo"

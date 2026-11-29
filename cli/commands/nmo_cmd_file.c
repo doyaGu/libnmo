@@ -611,7 +611,7 @@ static int nmo_cmd_file_plugins_in_session(nmo_cmd_ctx_t *c, int argc, char **ar
     if (rc) return rc;
 
     /* Get plugin diagnostics */
-    const nmo_tool_plugin_diagnostics_t *diag =
+    const nmo_plugin_diagnostics_t *diag =
         nmo_document_get_plugin_diagnostics(c->document);
 
     nmo_cli_record_t *rec = nmo_cli_record_new();
@@ -647,7 +647,7 @@ static int nmo_cmd_file_plugins_in_session(nmo_cmd_ctx_t *c, int argc, char **ar
         nmo_cli_record_array_omit_heading(entries);
     }
     for (size_t i = 0; ok && i < entry_count; ++i) {
-        const nmo_tool_plugin_dependency_status_t *e = &diag->entries[i];
+        const nmo_plugin_dependency_status_t *e = &diag->entries[i];
         const char *category_name = file_plugin_category_name(e->category);
         char guid_buf[NMO_GUID_STRING_SIZE];
         nmo_guid_format(e->guid, guid_buf, sizeof(guid_buf));

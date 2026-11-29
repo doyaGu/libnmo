@@ -13,7 +13,7 @@
 #include "format/nmo_data.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_header1.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 #include "core/nmo_guid.h"
 #include <string.h>
 

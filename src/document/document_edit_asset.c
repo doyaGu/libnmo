@@ -4,7 +4,7 @@
  */
 
 #include "object/nmo_asset_edit.h"
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_material_schemas.h"

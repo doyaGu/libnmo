@@ -4,7 +4,7 @@
  */
 
 #include "document/nmo_document_objects.h"
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "format/nmo_object.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_edit.h"

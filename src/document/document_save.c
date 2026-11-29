@@ -4,7 +4,7 @@
  */
 
 #include "document/nmo_document_save.h"
-#include "runtime_internal.h"
+#include "document_internal.h"
 
 nmo_status_t nmo_document_save_file(
     nmo_document_t *document,

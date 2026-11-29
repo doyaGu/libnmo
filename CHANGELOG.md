@@ -49,7 +49,8 @@ and sessions are internal. Code written against earlier versions changes as foll
   `nmo_stats_collect()` is gone beside `nmo_document_stats_collect()`.
 - **Renamed types:** `nmo_plugin_diagnostics_t`, `nmo_plugin_dependency_status_t`,
   `nmo_object_field_edit_t`, `nmo_object_field_edit_result_t` and
-  `nmo_behavior_interface_diagnostics_t`, formerly `nmo_session_*`.
+  `nmo_behavior_interface_diagnostics_t`, formerly `nmo_session_*`, and the
+  `NMO_PLUGIN_DEP_STATUS_*` flags, formerly `NMO_SESSION_PLUGIN_DEP_STATUS_*`.
 - **Headers:** `runtime/nmo_document.h`, `nmo_document_edit.h`, `nmo_document_live.h` and
   `nmo_behavior_link_edit.h` are under `document/`; there is no `runtime/` directory, and
   the forwarders `document/nmo_document.h` (to `runtime/`) and `runtime/nmo_context.h` (to

@@ -3,7 +3,7 @@
  * @brief Behavior graph edits: links and interface marking.
  */
 
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "document_edit_journal_internal.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"

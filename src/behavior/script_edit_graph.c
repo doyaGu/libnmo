@@ -14,7 +14,7 @@
 #include "document/nmo_document_edit.h"
 #include "type/nmo_type_query.h"
 
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 #include "behavior_internal.h"
 
 #include <stdlib.h>

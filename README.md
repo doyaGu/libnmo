@@ -310,7 +310,7 @@ platform -> core -> io -> format -> type -> extension -> object -> export -> doc
 
 `tests/layering_audit.cmake` (run as `test_layering_audit`) enforces this order, for direct
 includes and for relative includes of another layer's private headers
-(`"../document/runtime_internal.h"`). No source file includes a header of a higher layer:
+(`"../document/document_internal.h"`). No source file includes a header of a higher layer:
 `tests/layering_allowlist.txt`, where such an include would be listed as debt, is empty. A new
 upward include fails the test, and so does an allowlist entry that is no longer needed.
 The same test keeps the block packs apart: the engine's headers include no `bb/` header, and a

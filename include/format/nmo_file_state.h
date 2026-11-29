@@ -94,9 +94,9 @@ typedef struct nmo_plugin_dependency_status {
     uint32_t status_flags;
 } nmo_plugin_dependency_status_t;
 
-#define NMO_SESSION_PLUGIN_DEP_STATUS_MISSING             0x00000001u
-#define NMO_SESSION_PLUGIN_DEP_STATUS_VERSION_TOO_OLD     0x00000002u
-#define NMO_SESSION_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE 0x00000004u
+#define NMO_PLUGIN_DEP_STATUS_MISSING             0x00000001u
+#define NMO_PLUGIN_DEP_STATUS_VERSION_TOO_OLD     0x00000002u
+#define NMO_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE 0x00000004u
 
 typedef struct nmo_plugin_diagnostics {
     const nmo_plugin_dependency_status_t *entries;

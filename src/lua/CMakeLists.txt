@@ -13,7 +13,7 @@ set(NMO_LUA_SOURCES
     lua_bindings_object.c
     lua_bindings_runtime.c
     lua_bindings_script.c
-    lua_bindings_session.c
+    lua_bindings_handles.c
     lua_bindings_type.c
     lua_edit_report.c
     lua_fold_map_parser.c

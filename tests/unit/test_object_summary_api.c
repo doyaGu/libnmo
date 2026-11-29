@@ -7,7 +7,7 @@
 #include "nmo.h"
 
 #include "object/nmo_object_summary.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 #include "type/nmo_reflection.h"
 #include "yyjson.h"
 

@@ -1,6 +1,6 @@
 #include "chunk/nmo_chunk_index.h"
 
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 #include "../document/nmo_session.h"
 #include "../document/nmo_session_pipeline.h"
 #include "format/nmo_chunk_api.h"

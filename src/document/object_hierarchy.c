@@ -1,6 +1,6 @@
 #include "object/nmo_object_hierarchy.h"
 
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "object/nmo_context.h"
 #include "nmo_session.h"
 #include "nmo_session_pipeline.h"

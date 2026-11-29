@@ -7,7 +7,7 @@
 #include "object/nmo_context.h"
 #include "../../src/document/nmo_runtime_kernel.h"
 #include "../../src/document/nmo_session.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 
 #include <stdio.h>
 

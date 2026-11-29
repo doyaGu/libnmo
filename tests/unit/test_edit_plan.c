@@ -27,7 +27,7 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
 #include "../src/edit/edit_plan_internal.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document.h"
 #include "../../src/document/nmo_session.h"

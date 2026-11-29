@@ -7,7 +7,7 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
 #include "type/nmo_type_query.h"
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 #include "behavior_internal.h"
 
 #include <string.h>

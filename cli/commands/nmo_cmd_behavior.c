@@ -205,7 +205,7 @@ void nmo_cmd_behavior_add_interface_diagnostics_json(
         return;
     }
 
-    nmo_tool_behavior_interface_diagnostics_t diag;
+    nmo_behavior_interface_diagnostics_t diag;
     nmo_tool_owner_behavior_interface_diagnostics(document, &diag);
 
     yyjson_mut_obj_add_bool(doc, data, "interface_available",
@@ -248,7 +248,7 @@ void nmo_cmd_behavior_add_interface_diagnostics_json(
 static bool behavior_add_interface_diagnostics_text(nmo_cli_record_t *rec,
                                                     nmo_document_t *document)
 {
-    nmo_tool_behavior_interface_diagnostics_t diag;
+    nmo_behavior_interface_diagnostics_t diag;
     nmo_tool_owner_behavior_interface_diagnostics(document, &diag);
     if (!diag.attempted || diag.status == NMO_OK) {
         return true;

@@ -6,7 +6,7 @@
 #include "../../src/document/nmo_session.h"
 #include "../../src/document/nmo_runtime_kernel.h"
 #include "../../src/document/nmo_session_pipeline.h"
-#include "../../src/document/runtime_internal.h"
+#include "../../src/document/document_internal.h"
 #include "object/nmo_context.h"
 #include "object/builtin/nmo_beobject_schemas.h"
 #include "object/nmo_class_ids.h"

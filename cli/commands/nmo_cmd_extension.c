@@ -314,15 +314,15 @@ static const nmo_cli_table_col_t extension_info_columns[] = {
     { "Status",       NMO_CLI_ALIGN_LEFT,   20, 0 },
 };
 
-static bool extension_info_build_item(const nmo_tool_plugin_dependency_status_t *p,
+static bool extension_info_build_item(const nmo_plugin_dependency_status_t *p,
                                       nmo_cli_record_t *item)
 {
     const char *status;
-    if (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_MISSING) {
+    if (p->status_flags & NMO_PLUGIN_DEP_STATUS_MISSING) {
         status = "MISSING";
-    } else if (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) {
+    } else if (p->status_flags & NMO_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) {
         status = "VERSION_TOO_OLD";
-    } else if (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE) {
+    } else if (p->status_flags & NMO_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE) {
         status = "MANAGER_UNAVAIL";
     } else {
         status = "OK";
@@ -343,11 +343,11 @@ static bool extension_info_build_item(const nmo_tool_plugin_dependency_status_t 
     }
     ok = ok &&
          nmo_cli_record_bool(item, "missing", NULL,
-             (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_MISSING) != 0) &&
+             (p->status_flags & NMO_PLUGIN_DEP_STATUS_MISSING) != 0) &&
          nmo_cli_record_bool(item, "version_too_old", NULL,
-             (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) != 0) &&
+             (p->status_flags & NMO_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) != 0) &&
          nmo_cli_record_bool(item, "manager_unavailable", NULL,
-             (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE) != 0);
+             (p->status_flags & NMO_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE) != 0);
     if (ok && p->resolved_name && p->resolved_name[0] != '\0') {
         ok = nmo_cli_record_text_fmt(item, "Status", "%s (%s)", status, p->resolved_name);
     } else if (ok) {
@@ -358,7 +358,7 @@ static bool extension_info_build_item(const nmo_tool_plugin_dependency_status_t 
 
 static nmo_cli_record_t *extension_info_record_new(
     const char *file_path,
-    const nmo_tool_plugin_diagnostics_t *diag)
+    const nmo_plugin_diagnostics_t *diag)
 {
     nmo_cli_record_t *rec = nmo_cli_record_new();
     bool ok = rec != NULL &&
@@ -403,7 +403,7 @@ static nmo_cli_record_t *extension_info_record_new(
 static int extension_info_run(nmo_cmd_ctx_t *c)
 {
     /* Get plugin diagnostics */
-    const nmo_tool_plugin_diagnostics_t *diag =
+    const nmo_plugin_diagnostics_t *diag =
         nmo_document_get_plugin_diagnostics(c->document);
     if (!diag) {
         fprintf(stderr, "Error: No plugin diagnostics available\n");
@@ -429,7 +429,7 @@ int nmo_cmd_extension_info(int argc, char **argv, const nmo_cli_global_opts_t *g
  * ============================================================================ */
 
 /* Issue lines are shown in text only when some dependency is missing or outdated. */
-static bool extension_check_build_issue(const nmo_tool_plugin_dependency_status_t *p,
+static bool extension_check_build_issue(const nmo_plugin_dependency_status_t *p,
                                         bool show_text,
                                         nmo_cli_record_t *item)
 {
@@ -444,13 +444,13 @@ static bool extension_check_build_issue(const nmo_tool_plugin_dependency_status_
     if (ok && show_text) {
         ok = nmo_cli_record_raw_fmt(item, "  - %s (%s)\n", guid_str, category);
     }
-    if (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_MISSING) {
+    if (p->status_flags & NMO_PLUGIN_DEP_STATUS_MISSING) {
         ok = ok && nmo_cli_record_str(item, "issue", NULL, "missing");
         if (ok && show_text) {
             ok = nmo_cli_record_raw_fmt(item, "    Status: MISSING (required version %u)\n",
                                         p->required_version);
         }
-    } else if (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) {
+    } else if (p->status_flags & NMO_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) {
         ok = ok && nmo_cli_record_str(item, "issue", NULL, "version_too_old") &&
              nmo_cli_record_uint(item, "resolved_version", NULL,
                                  (uint64_t)p->resolved_version);
@@ -458,7 +458,7 @@ static bool extension_check_build_issue(const nmo_tool_plugin_dependency_status_
             ok = nmo_cli_record_raw_fmt(item, "    Status: VERSION_TOO_OLD (required: %u, found: %u)\n",
                                         p->required_version, p->resolved_version);
         }
-    } else if (p->status_flags & NMO_TOOL_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE) {
+    } else if (p->status_flags & NMO_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE) {
         ok = ok && nmo_cli_record_str(item, "issue", NULL, "manager_unavailable");
         if (ok && show_text) {
             ok = nmo_cli_record_raw(item, "    Status: MANAGER_UNAVAILABLE\n");
@@ -472,7 +472,7 @@ static bool extension_check_build_issue(const nmo_tool_plugin_dependency_status_
 
 static nmo_cli_record_t *extension_check_record_new(
     const char *file_path,
-    const nmo_tool_plugin_diagnostics_t *diag,
+    const nmo_plugin_diagnostics_t *diag,
     bool has_issues)
 {
     nmo_cli_record_t *rec = nmo_cli_record_new();
@@ -497,7 +497,7 @@ static nmo_cli_record_t *extension_check_record_new(
         nmo_cli_record_array_inline_items(arr);
     }
     for (size_t i = 0; ok && i < diag->entry_count; ++i) {
-        const nmo_tool_plugin_dependency_status_t *p = &diag->entries[i];
+        const nmo_plugin_dependency_status_t *p = &diag->entries[i];
         if (p->status_flags == 0) {
             continue;
         }
@@ -522,7 +522,7 @@ static nmo_cli_record_t *extension_check_record_new(
 static int extension_check_run(nmo_cmd_ctx_t *c, bool strict_mode)
 {
     /* Get plugin diagnostics */
-    const nmo_tool_plugin_diagnostics_t *diag =
+    const nmo_plugin_diagnostics_t *diag =
         nmo_document_get_plugin_diagnostics(c->document);
     if (!diag) {
         fprintf(stderr, "Error: No plugin diagnostics available\n");

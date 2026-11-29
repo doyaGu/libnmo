@@ -5,7 +5,7 @@
 
 #include "document/nmo_document_export.h"
 #include "object/nmo_context.h"
-#include "runtime_internal.h"
+#include "document_internal.h"
 
 nmo_status_t nmo_document_export_gltf(
     nmo_document_t *document,

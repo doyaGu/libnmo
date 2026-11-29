@@ -5,8 +5,8 @@
  *        through nmo_document_live.h instead; the two exclude each other.
  */
 
-#ifndef NMO_RUNTIME_DOCUMENT_EDIT_H
-#define NMO_RUNTIME_DOCUMENT_EDIT_H
+#ifndef NMO_DOCUMENT_EDIT_H
+#define NMO_DOCUMENT_EDIT_H
 
 #include "nmo_types.h"
 #include "core/nmo_error.h"
@@ -89,4 +89,4 @@ NMO_API nmo_status_t nmo_document_apply_edit_flags(
 }
 #endif
 
-#endif /* NMO_RUNTIME_DOCUMENT_EDIT_H */
+#endif /* NMO_DOCUMENT_EDIT_H */

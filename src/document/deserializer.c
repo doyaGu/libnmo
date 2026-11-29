@@ -129,7 +129,6 @@ static void load_perf_end(const nmo_deserializer_t *ds,
                                nmo_perf_elapsed_ms(start_ticks, end_ticks));
 }
 
-
 /* ============================================================================
  * Static helpers (migrated from load.c)
  * ============================================================================ */
@@ -1028,7 +1027,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
             char guid_buffer[32];
             nmo_guid_format(entry->guid, guid_buffer, sizeof(guid_buffer));
 
-            if (entry->status_flags & NMO_SESSION_PLUGIN_DEP_STATUS_MISSING) {
+            if (entry->status_flags & NMO_PLUGIN_DEP_STATUS_MISSING) {
                 nmo_log(logger, NMO_LOG_WARN,
                         "  Missing plugin %zu: guid=%s category=%u version=%u",
                         i,
@@ -1042,7 +1041,7 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
                 ? entry->resolved_name
                 : "<unnamed>";
 
-            if (entry->status_flags & NMO_SESSION_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) {
+            if (entry->status_flags & NMO_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) {
                 nmo_log(logger, NMO_LOG_WARN,
                         "  Plugin %s (guid=%s) version %u is older than required version %u",
                         resolved_name,

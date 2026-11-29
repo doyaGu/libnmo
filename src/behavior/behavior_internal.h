@@ -7,7 +7,7 @@
  * document. Implemented in the behavior layer; the layers above use it.
  */
 
-#include "../document/runtime_internal.h"
+#include "../document/document_internal.h"
 #include "format/nmo_interface_view.h"
 #include "behavior/nmo_script_model.h"
 

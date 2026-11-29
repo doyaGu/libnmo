@@ -3,7 +3,7 @@
  * @brief Document edit transactions: begin, snapshots, journal actions.
  */
 
-#include "runtime_internal.h"
+#include "document_internal.h"
 #include "document_edit_journal_internal.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "format/nmo_interface_chunk.h"
