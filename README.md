@@ -305,7 +305,7 @@ and from layers below it. From lowest to highest:
 
 ```
 platform -> core -> io -> format -> type -> extension -> object -> export -> document -> chunk
-         -> behavior -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
+         -> behavior -> region -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
 ```
 
 `tests/layering_audit.cmake` (run as `test_layering_audit`) enforces this order, for direct
@@ -317,6 +317,10 @@ The same test keeps the block packs apart: the engine's headers include no `bb/`
 pack (`src/bb/<pack>/`) includes neither another pack's files nor its public header.
 `tests/layering_calls_audit.py` (`test_layering_calls_audit`) checks the same order on the
 functions a file calls, which an include check cannot see when a header pulls in another layer.
+Inside the engine it checks the order of its modules (`engine_modules` in the CMake audit: a
+module calls no module after it) and that each engine-wide header declares one part's functions:
+`src/engine/engine_<module>.h` and `engine_<module>_<x>.h` only those of `src/engine/<module>/`,
+the others only the kernel's (`src/engine/kernel/`).
 It also keeps the system and the graphics APIs at the edges:
 - no source outside `src/platform/`, in `src/` or in `tools/`, includes an operating system's
   headers, asks for its extensions (`_POSIX_C_SOURCE` and the like) or branches on which system
@@ -339,6 +343,7 @@ It also keeps the system and the graphics APIs at the edges:
 | Document  | `src/document/`  | `include/document/`   | The document, the one handle on a loaded file: its state (sessions are its internal storage), load and save pipelines, deserializer, serializer, ID sanitizer, reference resolver, runtime kernel, delete, edit transactions, executor live access, clones, object queries, hierarchy, imports and reference graphs, summaries, stats, comparison, object diff |
 | Chunk     | `src/chunk/`     | `include/chunk/`      | Chunk index and chunk inspection utilities                                       |
 | Behavior  | `src/behavior/`  | `include/behavior/`   | Behavior graph traversal, behavior acceleration and interface views, parameter chains, script walker, script edit graph |
+| Region    | `src/region/`    | `include/region/`     | Fixed-address storage the engine's world lives in and its checkpoint images: patches, word encoding (`NMO_ENABLE_CHECKPOINTS`, compiled into `nmo_engine`) |
 | Engine    | `src/engine/`    | `include/engine/`     | Behavior engine: the CK2 runtime the graphs run in (behavior, message, render context, scenes, attributes, arrays) and the manager hooks block packs add theirs through; it registers no blocks (library `nmo_engine`) |
 | Block packs | `src/bb/`      | `include/bb/`         | Building block ports, a pack per set of DLLs with the managers they keep: `virtools` (the stock DLLs, font manager), `physics` (physics_RT, the physics manager and the provider API), `terratools` (the TT_* DLLs); each reaches the engine only through `src/bb/bb_sdk.h` (libraries `nmo_bb_virtools`, `nmo_bb_physics`, `nmo_bb_terratools`) |
 | IVP adapter | `src/physics_ivp/` | `include/engine/nmo_physics_ivp.h` | Implements the physics provider and manages IVP checkpoint images and per-world decode buffers. |
@@ -360,7 +365,7 @@ the Edit library.
 | Library       | CMake target   | pkg-config       | Umbrella header | Contents                                  |
 |---------------|----------------|------------------|-----------------|-------------------------------------------|
 | `libnmo`      | `nmo::nmo`     | `libnmo`         | `nmo.h`         | Reading, writing, inspecting, and document edits: everything below the Edit layer |
-| `libnmo_engine` | `nmo::engine` | `libnmo-engine` | `nmo_engine.h`  | Behavior engine and its block API (`engine/nmo_engine_block.h`), render frames (`engine/nmo_engine_render.h`) |
+| `libnmo_engine` | `nmo::engine` | `libnmo-engine` | `nmo_engine.h`  | Behavior engine and its block API (`engine/nmo_engine_block.h`), render frames (`engine/nmo_engine_render.h`), the checkpoint region (`region/nmo_memory_region.h`, with `NMO_ENABLE_CHECKPOINTS`) |
 | `libnmo_bb_virtools`, `libnmo_bb_physics`, `libnmo_bb_terratools` | `nmo::bb_virtools`, `nmo::bb_physics`, `nmo::bb_terratools` | `libnmo-bb` | `bb/nmo_bb_<pack>.h` | The block packs, each with its register function |
 | `libnmo_edit` | `nmo::edit`    | `libnmo-edit`    | `nmo_edit.h`    | Edit plans, script edits, behavior rewrites, semantic validator, probe analyzer, behavior execute |
 | `libnmo_lua`  | `nmo::lua`     | `libnmo-lua`     | `nmo_lua.h`     | Lua runtime, bindings, `nmo_behavior_execution_lua_runtime()` |
@@ -387,10 +392,12 @@ and the viewer and are not installed:
 | `nmo_view`       | `NMO_VIEWER`     | SDL3, OpenGL | The SDL3 window, drawing with either GPU backend (implies both)  |
 
 The native checkpoint prototype changed before release. Rebuild clients of its region API.
+The region is part of the engine library: include `nmo_engine.h` (or `region/nmo_memory_region.h`)
+and link `nmo::engine`; `nmo.h` no longer declares it.
 Use `nmo_memory_region_get_allocator()` for a borrowed allocator, `nmo_region_image_create()`
 for an owned capture and `nmo_memory_region_prepare()` for validation and scratch preparation.
 Region prepare and restore return `nmo_status_t`. Test success with `status == NMO_OK`.
-[Region API and ownership](include/core/nmo_memory_region.h)
+[Region API and ownership](include/region/nmo_memory_region.h)
 
 The IVP provider uses libivp's build options directly. A fresh build with a
 current libivp defaults to reference-compatible internal state:
