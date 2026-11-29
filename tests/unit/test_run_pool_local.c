@@ -7,7 +7,7 @@
 struct nmo_engine {
     uint64_t frame;
     unsigned hidden_physics;
-    bool reject_restore;
+    bool reject_restore, reject_capture;
 };
 
 struct run_node {
@@ -32,7 +32,7 @@ size_t nmo_platform_heap_bytes(const void *ptr, size_t size) {
 
 bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
                       run_node_metrics_t *out) {
-    struct run_node *node = malloc(sizeof(*node));
+    struct run_node *node = world->engine->reject_capture ? NULL : malloc(sizeof(*node));
     if (!node)
         return false;
     *node = (struct run_node){store->latest, serial, world->engine->frame};
@@ -294,6 +294,139 @@ TEST(pool_local, checks_physics_even_when_clients_hide_it_from_the_response) {
     free(signature);
 }
 
+typedef struct presence_log {
+    int present, absent;
+} presence_log_t;
+
+static void count_presence(void *context, const run_logical_node_t *node, bool present) {
+    presence_log_t *log = context;
+    (void)node;
+    if (present)
+        ++log->present;
+    else
+        ++log->absent;
+}
+
+/* root(0) -> a(2) -> b(5) -> c(7), each published by an advance on this worker. */
+typedef struct chain {
+    run_logical_node_t a, b, c;
+    run_pool_observation_t *obs[3];
+} chain_t;
+
+static const char *chain_first[] = {"step 2 0"}, *chain_second[] = {"step 3 1"};
+
+static bool build_chain(local_fixture_t *f, chain_t *n) {
+    n->a = (run_logical_node_t){&f->root, 2, chain_first, 1, NULL};
+    n->b = (run_logical_node_t){&n->a, 3, chain_second, 1, NULL};
+    n->c = (run_logical_node_t){&n->b, 4, chain_first, 1, NULL};
+    if (request(f, "advance", &f->root, &n->a, chain_first, 1, &n->obs[0]) ||
+        request(f, "advance", &n->a, &n->b, chain_second, 1, &n->obs[1]) ||
+        request(f, "advance", &n->b, &n->c, chain_first, 1, &n->obs[2]))
+        return false;
+    n->a.observation = n->obs[0];
+    n->b.observation = n->obs[1];
+    n->c.observation = n->obs[2];
+    return true;
+}
+
+static void free_chain(chain_t *n) {
+    for (int i = 0; i < 3; ++i)
+        free(n->obs[i]);
+}
+
+TEST(pool_local, rebase_releases_an_unneeded_root_and_rebuilds_from_the_new_one) {
+    local_fixture_t f = {0};
+    ASSERT_TRUE(start(&f, 4));
+    presence_log_t log = {0};
+    run_pool_local_set_presence(f.local, count_presence, &log);
+    chain_t n;
+    ASSERT_TRUE(build_chain(&f, &n));
+    ASSERT_EQ(3, log.present);
+    run_pool_local_stats_t before, after;
+    run_pool_local_stats(f.local, &before);
+    ASSERT_NULL(run_pool_local_rebase(f.local, &n.b, false, f.doc, yyjson_mut_obj(f.doc)));
+    run_pool_local_stats(f.local, &after);
+    /* Every cached child was encoded against the released root. */
+    ASSERT_EQ(0u, after.cached_nodes);
+    ASSERT_EQ(3, log.absent);
+    ASSERT_EQ(before.root_bytes, after.root_bytes);
+    /* Rebasing onto an installed root is a no-op. */
+    ASSERT_NULL(run_pool_local_rebase(f.local, &n.b, false, f.doc, yyjson_mut_obj(f.doc)));
+    run_pool_observation_t *unused;
+    ASSERT_NULL(request(&f, "restore", &n.c, NULL, NULL, 0, &unused));
+    ASSERT_EQ(7u, f.engine.frame);
+    run_pool_local_stats(f.local, &after);
+    ASSERT_EQ(before.replayed_edges + 1, after.replayed_edges);
+    ASSERT_EQ(before.replayed_frames + 2, after.replayed_frames);
+    /* A node above the released root can no longer be rebuilt here. */
+    ASSERT_STR_EQ("root_mismatch", request(&f, "restore", &n.a, NULL, NULL, 0, &unused));
+    ASSERT_TRUE(run_pool_local_retired(f.local));
+    finish(&f);
+    free_chain(&n);
+}
+
+TEST(pool_local, rebase_keeps_a_needed_root_until_it_is_dropped) {
+    local_fixture_t f = {0};
+    ASSERT_TRUE(start(&f, 4));
+    chain_t n;
+    ASSERT_TRUE(build_chain(&f, &n));
+    ASSERT_NULL(run_pool_local_rebase(f.local, &n.b, true, f.doc, yyjson_mut_obj(f.doc)));
+    ASSERT_FALSE(run_pool_local_unroot(f.local, n.b.serial)); /* the newest root */
+    ASSERT_TRUE(run_pool_local_unroot(f.local, 99));          /* not a root here */
+    /* a hangs off the old root, which was re-encoded against b and stays restorable. */
+    run_pool_observation_t *unused;
+    ASSERT_NULL(request(&f, "restore", &n.a, NULL, NULL, 0, &unused));
+    ASSERT_EQ(2u, f.engine.frame);
+    ASSERT_NULL(request(&f, "restore", &n.c, NULL, NULL, 0, &unused));
+    ASSERT_EQ(7u, f.engine.frame);
+    run_pool_local_stats_t stats;
+    run_pool_local_stats(f.local, &stats);
+    ASSERT_EQ(2u, stats.cached_nodes);
+    ASSERT_TRUE(run_pool_local_unroot(f.local, f.root.serial));
+    ASSERT_TRUE(run_pool_local_forget(f.local, n.a.serial));
+    ASSERT_STR_EQ("root_mismatch", request(&f, "restore", &n.a, NULL, NULL, 0, &unused));
+    finish(&f);
+    free_chain(&n);
+}
+
+TEST(pool_local, failed_rebase_keeps_the_previous_baseline_or_retires) {
+    local_fixture_t f = {0};
+    ASSERT_TRUE(start(&f, 4));
+    chain_t n;
+    ASSERT_TRUE(build_chain(&f, &n));
+    run_pool_observation_t *unused;
+    f.engine.reject_capture = true;
+    ASSERT_STR_EQ("capture_failed",
+                  run_pool_local_rebase(f.local, &n.b, true, f.doc, yyjson_mut_obj(f.doc)));
+    ASSERT_FALSE(run_pool_local_retired(f.local));
+    f.engine.reject_capture = false;
+    ASSERT_NULL(request(&f, "restore", &f.root, NULL, NULL, 0, &unused));
+    ASSERT_EQ(0u, f.engine.frame);
+    ASSERT_NULL(request(&f, "restore", &n.c, NULL, NULL, 0, &unused));
+    ASSERT_EQ(7u, f.engine.frame);
+    /* A replay that does not reproduce the node never becomes a root. */
+    run_pool_observation_t *wrong = observation("{\"frame\":8}");
+    run_logical_node_t bad = {&n.c, 9, chain_first, 1, wrong};
+    ASSERT_STR_EQ("replay_mismatch",
+                  run_pool_local_rebase(f.local, &bad, true, f.doc, yyjson_mut_obj(f.doc)));
+    ASSERT_TRUE(run_pool_local_retired(f.local));
+    free(wrong);
+    finish(&f);
+
+    local_fixture_t g = {0};
+    ASSERT_TRUE(start(&g, 4));
+    chain_t m;
+    ASSERT_TRUE(build_chain(&g, &m));
+    /* Releasing first leaves no root if the capture then fails. */
+    g.engine.reject_capture = true;
+    ASSERT_STR_EQ("rebase_failed",
+                  run_pool_local_rebase(g.local, &m.b, false, g.doc, yyjson_mut_obj(g.doc)));
+    ASSERT_TRUE(run_pool_local_retired(g.local));
+    finish(&g);
+    free_chain(&m);
+    free_chain(&n);
+}
+
 TEST(pool_local, compressed_observations_distinguish_one_changed_byte) {
     char text[8192];
     memset(text, '7', sizeof(text));
@@ -320,4 +453,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(pool_local, retires_a_worker_when_a_failed_batch_cannot_roll_back);
     REGISTER_TEST(pool_local, returns_the_probe_observation_and_rejects_a_different_root);
     REGISTER_TEST(pool_local, checks_physics_even_when_clients_hide_it_from_the_response);
+    REGISTER_TEST(pool_local, rebase_releases_an_unneeded_root_and_rebuilds_from_the_new_one);
+    REGISTER_TEST(pool_local, rebase_keeps_a_needed_root_until_it_is_dropped);
+    REGISTER_TEST(pool_local, failed_rebase_keeps_the_previous_baseline_or_retires);
 TEST_MAIN_END()
