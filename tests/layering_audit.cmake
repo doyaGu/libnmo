@@ -180,6 +180,26 @@ if(operation_boundary_violations)
         "(src/engine/core/param.c) uses engine_operations.h.\n")
 endif()
 
+# libnmo is the database the engine runs on. The engine reaches libnmo's
+# internal runtime, session and behavior interfaces only through its store
+# (src/engine/store/, engine_store.h); everything else uses public headers.
+set(store_boundary_violations "")
+foreach(source IN LISTS engine_sources)
+    if(NOT source MATCHES "^src/engine/" OR source MATCHES "^src/engine/store/")
+        continue()
+    endif()
+    file(STRINGS "${SOURCE_DIR}/${source}" store_lines
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"([.][.]/)+(runtime|session|behavior)/[A-Za-z0-9_]*_internal[.]h\"")
+    foreach(line IN LISTS store_lines)
+        string(APPEND store_boundary_violations "  ${source}: ${line}\n")
+    endforeach()
+endforeach()
+if(store_boundary_violations)
+    message(FATAL_ERROR
+        "Engine/libnmo store boundary regression:\n${store_boundary_violations}"
+        "Add the operation to src/engine/engine_store.h and implement it in src/engine/store/.\n")
+endif()
+
 # The sound and MIDI managers (src/engine/audio/) own their state: the rest of
 # src/ reaches it through engine_audio.h, engine_midi.h and the subsystem
 # table, never through the engine's audio or midi members or audio_internal.h.
