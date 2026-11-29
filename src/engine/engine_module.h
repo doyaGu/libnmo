@@ -4,8 +4,8 @@
  *        building their behaviors.
  */
 
-#ifndef NMO_ENGINE_MODULE_H
-#define NMO_ENGINE_MODULE_H
+#ifndef ENG_MODULE_H
+#define ENG_MODULE_H
 
 #include "engine_base.h"
 
@@ -178,4 +178,4 @@ bool eng_parameter_state_bytes(nmo_allocator_t *storage, const eng_module_t *mod
 bool eng_collection_state_bytes(nmo_allocator_t *storage, const eng_module_t *module, const nmo_parameter_state_t *state,
                                   bool saved_ids, uint8_t **out_data, uint32_t *out_size);
 
-#endif /* NMO_ENGINE_MODULE_H */
+#endif /* ENG_MODULE_H */

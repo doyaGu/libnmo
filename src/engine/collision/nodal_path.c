@@ -2,7 +2,7 @@
 
 #include "collision_internal.h"
 
-#include "../engine_character.h"
+#include "../engine_animation_character.h"
 #include "../engine_curve.h"
 #include "core/nmo_arena.h"
 #include "engine/nmo_engine_nodal_path.h"

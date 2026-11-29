@@ -1,6 +1,6 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_animation.h"
-#include "../../src/engine/engine_character.h"
+#include "../../src/engine/engine_animation_character.h"
 #include "../../src/engine/engine_transform.h"
 #include "../../src/engine/engine_module.h"
 #include "../../src/engine/engine_internal.h"

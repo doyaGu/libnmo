@@ -1,5 +1,5 @@
 /**
- * @file engine_midi.h
+ * @file engine_audio_midi.h
  * @brief The Midi Manager (MidiManager.dll): the MIDI input port's messages
  *        and the notes held, and the CKMidiSounds' playback. The engine
  *        opens no device and plays no MIDI file: a host says how many input
@@ -7,8 +7,8 @@
  *        the midi sounds nmo_engine_midi_voices() lists.
  */
 
-#ifndef NMO_ENGINE_MIDI_H
-#define NMO_ENGINE_MIDI_H
+#ifndef ENG_AUDIO_MIDI_H
+#define ENG_AUDIO_MIDI_H
 
 #include "engine_base.h"
 #include "engine/nmo_engine.h"
@@ -56,4 +56,4 @@ void eng_midi_sounds_begin_frame(nmo_engine_t *engine);
 /* MidiManager::IsNoteActive: the note (clamped to 0-127) held on the channel (0-15) */
 bool eng_midi_note_active(const nmo_engine_t *engine, int32_t note, int32_t channel);
 
-#endif /* NMO_ENGINE_MIDI_H */
+#endif /* ENG_AUDIO_MIDI_H */

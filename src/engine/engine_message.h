@@ -4,8 +4,8 @@
  *        waiting for them, and what objects received.
  */
 
-#ifndef NMO_ENGINE_MESSAGE_H
-#define NMO_ENGINE_MESSAGE_H
+#ifndef ENG_MESSAGE_H
+#define ENG_MESSAGE_H
 
 #include "engine_base.h"
 #include "core/nmo_array.h"
@@ -87,4 +87,4 @@ nmo_class_id_t eng_object_class(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKIsChildClassOf for class ids. */
 bool eng_is_child_class(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_class_id_t base);
 
-#endif /* NMO_ENGINE_MESSAGE_H */
+#endif /* ENG_MESSAGE_H */

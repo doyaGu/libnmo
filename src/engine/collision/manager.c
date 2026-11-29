@@ -9,7 +9,7 @@
 #include "collision_internal.h"
 
 #include "../engine_animation.h"
-#include "../engine_character.h"
+#include "../engine_animation_character.h"
 #include "type/nmo_param_guids.h"
 
 #include <math.h>

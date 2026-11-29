@@ -4,8 +4,8 @@
  *        the geometry the blocks ask of them.
  */
 
-#ifndef NMO_ENGINE_TRANSFORM_H
-#define NMO_ENGINE_TRANSFORM_H
+#ifndef ENG_TRANSFORM_H
+#define ENG_TRANSFORM_H
 
 #include "engine_base.h"
 #include "core/nmo_math.h"
@@ -146,9 +146,6 @@ bool eng_entity_set_parent(nmo_engine_t *engine, int32_t index, int32_t parent,
 void eng_entity_destroy(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_entity_bary_center(nmo_engine_t *engine, int32_t index, eng_vector_t *out);
 bool eng_entity_has_mesh(nmo_engine_t *engine, int32_t index);
-/* Billboard's raw local axes mapped to the current view's unit axes. */
-void eng_entity_billboard_matrix(nmo_engine_t *engine, int32_t entity,
-    const eng_vector_t *normal, const eng_vector_t *up, eng_matrix_t *out);
 float eng_entity_radius(nmo_engine_t *engine, int32_t index);
 bool eng_entity_local_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min,
                           eng_vector_t *max);
@@ -191,15 +188,7 @@ int eng_point_in_face(const float *p, const float *a, const float *b, const floa
 bool eng_entity_floor_height(nmo_engine_t *engine, int32_t index, const eng_vector_t *position,
     bool box, bool first, float *height);
 
-/* animation/animation.c */
-/* CKObjectAnimation::SetStep: its entity's local pose at `step` (0..1);
- * false when no target or a missing transform channel cannot be recovered. */
-bool eng_object_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step);
-bool eng_object_animation_apply_step(nmo_engine_t *engine, nmo_object_id_t animation, float step, nmo_object_id_t keyed);
-bool eng_object_animation_set_frame(nmo_engine_t *engine, nmo_object_id_t animation, float frame, bool force);
 void eng_entity_ignore_animations(nmo_engine_t *engine, int32_t entity, bool ignore, bool hierarchy);
-/* CKAnimation::SetStep: an object animation's, or each of a keyed animation's */
-bool eng_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step);
 
 /* CKCurve::GetPos: the world position at `step` (0..1) of the curve's length */
 bool eng_curve_position(nmo_engine_t *engine, nmo_object_id_t curve, float step, eng_vector_t *out);
@@ -221,4 +210,4 @@ bool eng_curve_point_tangents(nmo_engine_t *engine, nmo_object_id_t point, eng_v
    is on no curve */
 bool eng_curve_point_length(nmo_engine_t *engine, nmo_object_id_t point, float *out);
 
-#endif /* NMO_ENGINE_TRANSFORM_H */
+#endif /* ENG_TRANSFORM_H */

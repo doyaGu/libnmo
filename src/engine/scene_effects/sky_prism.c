@@ -1,7 +1,6 @@
 /** @file sky_prism.c Camera-centered prism geometry and draw state. */
 
 #include "scene_effects_internal.h"
-#include "../engine_sky.h"
 #include "engine/nmo_engine_sky.h"
 
 #include <math.h>

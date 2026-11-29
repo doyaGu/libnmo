@@ -4,7 +4,7 @@
 
 #include "engine/nmo_engine_render_effects.h"
 
-#include "../engine_character.h"
+#include "../engine_animation_character.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_enum_defs.h"

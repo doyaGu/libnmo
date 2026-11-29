@@ -1,0 +1,14 @@
+/** @file engine_scene_effects.h What the level scene sets in the render context (scene_effects/). */
+
+#ifndef ENG_SCENE_EFFECTS_H
+#define ENG_SCENE_EFFECTS_H
+
+#include "engine_base.h"
+
+/* The render context as the level scene sets it up (CKScene::ApplyEnvironmentSettings) */
+void eng_render_apply_scene(nmo_engine_t *engine, uint32_t background_color,
+                            nmo_object_id_t background_texture, uint32_t ambient_light,
+                            int32_t fog_mode, uint32_t fog_color, float fog_start,
+                            float fog_end, float fog_density, nmo_object_id_t camera);
+
+#endif /* ENG_SCENE_EFFECTS_H */

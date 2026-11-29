@@ -37,4 +37,9 @@ void eng_scene_draw_prisms(nmo_engine_t *engine, const scene_effects_t *effects,
 void eng_scene_update_floor_shadows(nmo_engine_t *engine, scene_effects_t *effects);
 void eng_scene_update_floor_projections(nmo_engine_t *engine, scene_effects_t *effects);
 
+/* Shared mesh allocation and drawing for camera-centered skies (sky.c) */
+eng_mesh_t *eng_sky_mesh_create(nmo_engine_t *engine, const char *name, int32_t vertices,
+                               int32_t faces, int32_t materials);
+nmo_engine_draw_t *eng_sky_push(nmo_engine_t *engine, nmo_object_id_t mesh, float fov);
+
 #endif /* NMO_ENGINE_SCENE_EFFECTS_INTERNAL_H */

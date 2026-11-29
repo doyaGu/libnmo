@@ -5,8 +5,8 @@
  *        (render/entities2d.c).
  */
 
-#ifndef NMO_ENGINE_RENDER_2D_H
-#define NMO_ENGINE_RENDER_2D_H
+#ifndef ENG_RENDER_2D_H
+#define ENG_RENDER_2D_H
 
 #include "engine_render.h"
 
@@ -54,4 +54,4 @@ void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const n
                            const float (*uvs)[2], const uint32_t *colors, int32_t quads,
                            nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend);
 
-#endif /* NMO_ENGINE_RENDER_2D_H */
+#endif /* ENG_RENDER_2D_H */

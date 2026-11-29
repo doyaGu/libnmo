@@ -4,8 +4,8 @@
  *        grids of the scene and the values of their layers.
  */
 
-#ifndef NMO_ENGINE_GRID_H
-#define NMO_ENGINE_GRID_H
+#ifndef ENG_GRID_H
+#define ENG_GRID_H
 
 #include "engine_base.h"
 #include "engine_transform.h"
@@ -80,4 +80,4 @@ eng_layer_t *eng_grid_layer(nmo_engine_t *engine, const eng_grid_t *grid, int32_
 int32_t eng_layer_value(const eng_grid_t *grid, const eng_layer_t *layer, int32_t x, int32_t y);
 void eng_layer_set_value(const eng_grid_t *grid, eng_layer_t *layer, int32_t x, int32_t y, int32_t value);
 
-#endif /* NMO_ENGINE_GRID_H */
+#endif /* ENG_GRID_H */

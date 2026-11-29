@@ -5,8 +5,8 @@
  *        the voices the engine lists (src/engine/audio/).
  */
 
-#ifndef NMO_ENGINE_AUDIO_H
-#define NMO_ENGINE_AUDIO_H
+#ifndef ENG_AUDIO_H
+#define ENG_AUDIO_H
 
 #include "engine_base.h"
 #include "engine_manager.h"
@@ -151,4 +151,4 @@ eng_wave_cache_t *eng_audio_wave_cache(const nmo_engine_t *engine);
 /* Room for one more sound, so that creating a CKWaveSound cannot fail after the object exists */
 bool eng_audio_reserve_sound(nmo_engine_t *engine);
 
-#endif /* NMO_ENGINE_AUDIO_H */
+#endif /* ENG_AUDIO_H */

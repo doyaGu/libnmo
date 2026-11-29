@@ -3,8 +3,8 @@
  * @brief 3D sprites in their run time state (render/sprites3d.c).
  */
 
-#ifndef NMO_ENGINE_RENDER_SPRITE3D_H
-#define NMO_ENGINE_RENDER_SPRITE3D_H
+#ifndef ENG_RENDER_SPRITE3D_H
+#define ENG_RENDER_SPRITE3D_H
 
 #include "engine_render.h"
 
@@ -18,4 +18,4 @@ bool eng_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t id, nmo_vecto
 void eng_copy_sprite3d(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
 
-#endif /* NMO_ENGINE_RENDER_SPRITE3D_H */
+#endif /* ENG_RENDER_SPRITE3D_H */

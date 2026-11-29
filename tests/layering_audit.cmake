@@ -202,7 +202,7 @@ if(internal_header_violations)
 endif()
 
 # The sound and MIDI managers (src/engine/audio/) own their state: the rest of
-# src/ reaches it through engine_audio.h, engine_midi.h and the subsystem
+# src/ reaches it through engine_audio.h, engine_audio_midi.h and the subsystem
 # table, never through the engine's audio or midi members or audio_internal.h.
 set(audio_boundary_violations "")
 foreach(source IN LISTS engine_sources)
@@ -218,7 +218,7 @@ endforeach()
 if(audio_boundary_violations)
     message(FATAL_ERROR
         "Engine/audio boundary regression:\n${audio_boundary_violations}"
-        "Use the functions of engine_audio.h or engine_midi.h; only src/engine/audio/ touches their state.\n")
+        "Use the functions of engine_audio.h or engine_audio_midi.h; only src/engine/audio/ touches their state.\n")
 endif()
 
 # Each directory under src/engine/ is one part of the engine: the kernel or a

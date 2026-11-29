@@ -4,8 +4,8 @@
  *        blocks make, and the material effect ports (render/materials.c).
  */
 
-#ifndef NMO_ENGINE_RENDER_MATERIAL_H
-#define NMO_ENGINE_RENDER_MATERIAL_H
+#ifndef ENG_RENDER_MATERIAL_H
+#define ENG_RENDER_MATERIAL_H
 
 #include "engine_render.h"
 
@@ -24,4 +24,4 @@ bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture);
 /* The texture was destroyed: the materials that use it use none */
 void eng_material_forget_texture(nmo_engine_t *engine, nmo_object_id_t texture);
 
-#endif /* NMO_ENGINE_RENDER_MATERIAL_H */
+#endif /* ENG_RENDER_MATERIAL_H */

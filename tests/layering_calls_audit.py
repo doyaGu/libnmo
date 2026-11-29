@@ -11,6 +11,11 @@ The layer order is read from layering_audit.cmake, so both audits use the same
 stack. So is the order of the engine's modules (src/engine/<module>/): a module
 may not use a function of a module after it. The kernel is outside that order.
 
+The engine-wide headers (src/engine/engine_<name>.h) are named for the part
+whose functions they declare: engine_<module>.h and engine_<module>_<x>.h hold
+only functions defined in src/engine/<module>/, every other one only functions
+of the kernel. Each one's include guard is ENG_<NAME>_H.
+
 Usage: layering_calls_audit.py [SOURCE_DIR]
 """
 
@@ -56,6 +61,55 @@ def read_engine_modules(source_dir: Path) -> list[str]:
 def engine_module(relative: str) -> str | None:
     parts = relative.split("/")
     return parts[2] if len(parts) > 3 and parts[:2] == ["src", "engine"] else None
+
+
+def header_declarations(text: str) -> list[str]:
+    """Names of the functions a header declares at file scope (not static, not typedefs)."""
+    text = re.sub(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", "", strip_code(text), flags=re.M)
+    names, depth, statement = [], 0, []
+    for char in text:
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        elif depth == 0 and char == ";":
+            declaration = " ".join("".join(statement).split())
+            statement = []
+            if declaration.startswith(("typedef", "static", "extern \"C\"")):
+                continue
+            match = re.match(r"(?:[A-Za-z_]\w*[\s\*]+)+([A-Za-z_]\w*)\s*\(", declaration)
+            if match and match.group(1) not in KEYWORDS:
+                names.append(match.group(1))
+        elif depth == 0:
+            statement.append(char)
+    return names
+
+
+def engine_header_part(name: str, modules: list[str]) -> str:
+    """The part an engine-wide header belongs to, from its name."""
+    stem = name[len("engine_"):-len(".h")]
+    owners = [module for module in modules if stem == module or stem.startswith(module + "_")]
+    return max(owners, key=len) if owners else "kernel"
+
+
+def audit_engine_headers(source_dir: Path, modules: list[str], owner: dict[str, str]) -> list[str]:
+    violations = []
+    for path in sorted((source_dir / "src" / "engine").glob("engine_*.h")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        guard = "ENG_" + path.name[len("engine_"):-len(".h")].upper() + "_H"
+        if not re.search(rf"^#ifndef {guard}\n#define {guard}$", text, re.M):
+            violations.append(f"src/engine/{path.name}: its include guard is not {guard}")
+        part = engine_header_part(path.name, modules)
+        for name in header_declarations(text):
+            defining_file = owner.get(name)
+            if defining_file is None:
+                continue
+            defining_part = engine_module(defining_file)
+            if defining_part != part:
+                violations.append(
+                    f"src/engine/{path.name} (the {part}'s) declares {name}, defined in {defining_file}"
+                )
+    return violations
 
 
 def strip_code(text: str) -> str:
@@ -180,12 +234,21 @@ def main() -> int:
                     f"{defining_file} (engine module {defining_module}, later in engine_modules)"
                 )
 
+    header_violations = audit_engine_headers(source_dir, list(module_rank), owner)
+    if header_violations:
+        print("Layering audit failed: an engine-wide header declares another part's functions")
+        for line in header_violations:
+            print("  " + line)
+        print("Declare the function in engine_<module>.h (or engine_<module>_<x>.h) of the "
+              "module that defines it, or in a kernel header for the kernel's.")
     if violations:
         print("Layering audit failed: function(s) of a higher layer used")
         for line in violations:
             print("  " + line)
         print("Move the function down the stack, or let the higher layer pass it in "
               "(a callback or an interface struct).")
+        return 1
+    if header_violations:
         return 1
     print(f"Layering calls audit passed ({len(owner)} functions, {len(files)} files)")
     return 0

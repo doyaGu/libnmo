@@ -8,8 +8,8 @@
  * eng_operation_run() and eng_operation_execute().
  */
 
-#ifndef NMO_ENGINE_OPERATIONS_H
-#define NMO_ENGINE_OPERATIONS_H
+#ifndef ENG_OPERATIONS_H
+#define ENG_OPERATIONS_H
 
 #include "engine_internal.h"
 
@@ -33,4 +33,4 @@ bool eng_operation_run_special(nmo_engine_t *engine, const eng_op_lookup_t *bind
                                eng_param_t *in1, eng_param_t *in2, eng_param_t *src1,
                                eng_param_t *src2, eng_param_t *out, nmo_status_t *status);
 
-#endif /* NMO_ENGINE_OPERATIONS_H */
+#endif /* ENG_OPERATIONS_H */

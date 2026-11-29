@@ -5,7 +5,7 @@
 
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
-#include "../../src/engine/engine_media.h"
+#include "../../src/engine/engine_render_texture.h"
 #include "engine/nmo_engine_render.h"
 #if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
 #include "engine/nmo_physics_ivp.h"

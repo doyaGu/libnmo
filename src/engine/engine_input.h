@@ -3,8 +3,8 @@
  * @brief The input manager: keys, mouse, joysticks, and the host's picking.
  */
 
-#ifndef NMO_ENGINE_INPUT_H
-#define NMO_ENGINE_INPUT_H
+#ifndef ENG_INPUT_H
+#define ENG_INPUT_H
 
 #include "engine_base.h"
 
@@ -51,4 +51,4 @@ nmo_status_t eng_register_input_lifecycle(nmo_engine_t *engine);
 /* CKInputManager::IsMouseClicked: down this frame and not the last */
 bool eng_mouse_clicked(const nmo_engine_t *engine, int32_t button);
 
-#endif /* NMO_ENGINE_INPUT_H */
+#endif /* ENG_INPUT_H */

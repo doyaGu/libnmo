@@ -7,8 +7,8 @@
  * registered, and the core calls them through these hooks.
  */
 
-#ifndef NMO_ENGINE_MANAGER_H
-#define NMO_ENGINE_MANAGER_H
+#ifndef ENG_MANAGER_H
+#define ENG_MANAGER_H
 
 #include "engine_base.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
@@ -144,4 +144,4 @@ void eng_free_managers(nmo_engine_t *engine);
 /* kernel/lifecycle.c: engine-owned lifecycle hooks. */
 nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine);
 
-#endif /* NMO_ENGINE_MANAGER_H */
+#endif /* ENG_MANAGER_H */

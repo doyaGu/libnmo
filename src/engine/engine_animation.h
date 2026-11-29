@@ -1,6 +1,6 @@
 /* Object animations keep their flags and target while sharing keyframe data. */
-#ifndef NMO_ENGINE_ANIMATION_H
-#define NMO_ENGINE_ANIMATION_H
+#ifndef ENG_ANIMATION_H
+#define ENG_ANIMATION_H
 
 #include "engine_base.h"
 #include "core/nmo_arena.h"
@@ -171,4 +171,13 @@ bool eng_animation_source(const nmo_engine_t *engine, nmo_object_id_t animation,
 void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
                           nmo_object_id_t entity, float frame);
 
-#endif
+/* What CKObjectAnimation and CKAnimation set on their entities */
+/* CKObjectAnimation::SetStep: its entity's local pose at `step` (0..1);
+ * false when no target or a missing transform channel cannot be recovered. */
+bool eng_object_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step);
+bool eng_object_animation_apply_step(nmo_engine_t *engine, nmo_object_id_t animation, float step, nmo_object_id_t keyed);
+bool eng_object_animation_set_frame(nmo_engine_t *engine, nmo_object_id_t animation, float frame, bool force);
+/* CKAnimation::SetStep: an object animation's, or each of a keyed animation's */
+bool eng_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step);
+
+#endif /* ENG_ANIMATION_H */

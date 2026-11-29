@@ -1,4 +1,4 @@
-#include "../../engine_internal.h"
+#include "../engine_internal.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"

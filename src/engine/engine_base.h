@@ -4,8 +4,8 @@
  *        object ID maps.
  */
 
-#ifndef NMO_ENGINE_BASE_H
-#define NMO_ENGINE_BASE_H
+#ifndef ENG_BASE_H
+#define ENG_BASE_H
 
 #include "core/nmo_allocator.h"
 #include "engine/nmo_engine.h"
@@ -65,4 +65,4 @@ static inline char *eng_text_copy(const char *text, size_t length)
     return copy;
 }
 
-#endif /* NMO_ENGINE_BASE_H */
+#endif /* ENG_BASE_H */

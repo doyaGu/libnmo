@@ -1,5 +1,5 @@
-#ifndef NMO_ENGINE_CHARACTER_H
-#define NMO_ENGINE_CHARACTER_H
+#ifndef ENG_ANIMATION_CHARACTER_H
+#define ENG_ANIMATION_CHARACTER_H
 
 #include "engine_base.h"
 
@@ -76,4 +76,4 @@ void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object
 void eng_characters_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
                                const eng_copy_t *set);
 
-#endif
+#endif /* ENG_ANIMATION_CHARACTER_H */

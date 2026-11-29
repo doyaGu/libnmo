@@ -8,7 +8,7 @@
 #include <math.h>
 #include "../../src/engine/engine_internal.h"
 #include "../../src/engine/engine_transform.h"
-#include "../../src/engine/engine_media.h"
+#include "../../src/engine/engine_render_texture.h"
 #include "../../src/engine/engine_manager.h"
 
 #include "core/nmo_arena.h"

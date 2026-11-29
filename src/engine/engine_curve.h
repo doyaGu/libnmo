@@ -1,6 +1,6 @@
 /* CKCurve's editable properties, separate from its loaded control points. */
-#ifndef NMO_ENGINE_CURVE_H
-#define NMO_ENGINE_CURVE_H
+#ifndef ENG_CURVE_H
+#define ENG_CURVE_H
 
 #include "engine_base.h"
 
@@ -68,4 +68,4 @@ void eng_curve_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_curve2d_length(const void *curve, size_t size, float *out_length);
 bool eng_curve2d_pos(const void *curve, size_t size, float step, float out[2]);
 
-#endif /* NMO_ENGINE_CURVE_H */
+#endif /* ENG_CURVE_H */

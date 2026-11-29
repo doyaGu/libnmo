@@ -5,8 +5,8 @@
  *        time, and the meshes of a 3D entity (render/meshes.c).
  */
 
-#ifndef NMO_ENGINE_RENDER_MESH_H
-#define NMO_ENGINE_RENDER_MESH_H
+#ifndef ENG_RENDER_MESH_H
+#define ENG_RENDER_MESH_H
 
 #include "engine_render.h"
 
@@ -97,4 +97,4 @@ bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_ob
 /* CKMesh::GetBaryCenter and GetRadius, in the mesh's space; false for no mesh */
 bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t *center, float *radius);
 
-#endif /* NMO_ENGINE_RENDER_MESH_H */
+#endif /* ENG_RENDER_MESH_H */

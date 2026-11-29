@@ -4,8 +4,8 @@
  *        them at run time.
  */
 
-#ifndef NMO_ENGINE_ARRAY_H
-#define NMO_ENGINE_ARRAY_H
+#ifndef ENG_ARRAY_H
+#define ENG_ARRAY_H
 
 #include "engine_base.h"
 
@@ -108,4 +108,4 @@ void eng_apply_array_shortcuts(nmo_engine_t *engine, eng_array_shortcut_copy_t *
 void eng_retire_array_parameter_type(nmo_engine_t *engine, nmo_guid_t type);
 size_t eng_type_size(const nmo_engine_t *engine, nmo_guid_t type);
 
-#endif /* NMO_ENGINE_ARRAY_H */
+#endif /* ENG_ARRAY_H */

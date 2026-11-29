@@ -4,8 +4,8 @@
  *        objects, and copying and deleting objects with their dependencies.
  */
 
-#ifndef NMO_ENGINE_SCENE_H
-#define NMO_ENGINE_SCENE_H
+#ifndef ENG_SCENE_H
+#define ENG_SCENE_H
 
 #include "engine_array.h"
 #include "engine_curve.h"
@@ -232,4 +232,4 @@ void eng_copy_attributes(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_
 void eng_copy_group(nmo_engine_t *engine, nmo_object_id_t from, nmo_object_id_t to,
                     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
 
-#endif /* NMO_ENGINE_SCENE_H */
+#endif /* ENG_SCENE_H */

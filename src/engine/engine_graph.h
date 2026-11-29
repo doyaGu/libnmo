@@ -5,8 +5,8 @@
  *        that execute them.
  */
 
-#ifndef NMO_ENGINE_GRAPH_H
-#define NMO_ENGINE_GRAPH_H
+#ifndef ENG_GRAPH_H
+#define ENG_GRAPH_H
 
 #include "engine_base.h"
 
@@ -286,4 +286,4 @@ void eng_graph_callback(nmo_engine_t *engine, int32_t node, uint32_t message);
 /* Find the function of every building block from node `first_node` on */
 void eng_bind_blocks(nmo_engine_t *engine, size_t first_node);
 
-#endif /* NMO_ENGINE_GRAPH_H */
+#endif /* ENG_GRAPH_H */

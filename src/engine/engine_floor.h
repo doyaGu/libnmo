@@ -4,8 +4,8 @@
  *        the Floor attribute, and the floors above and below a point.
  */
 
-#ifndef NMO_ENGINE_FLOOR_H
-#define NMO_ENGINE_FLOOR_H
+#ifndef ENG_FLOOR_H
+#define ENG_FLOOR_H
 
 #include "engine_base.h"
 #include "engine_transform.h"
@@ -61,4 +61,4 @@ int eng_floor_nearest(nmo_engine_t *engine, const eng_vector_t *position, eng_fl
 bool eng_floor_constrain(nmo_engine_t *engine, const eng_vector_t *old, const eng_vector_t *position,
                          float radius, eng_vector_t *out, int32_t exclude_attribute);
 
-#endif /* NMO_ENGINE_FLOOR_H */
+#endif /* ENG_FLOOR_H */

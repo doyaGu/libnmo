@@ -1,11 +1,11 @@
 /**
- * @file engine_media.h
- * @brief Textures in time (bitmap slots, movie frames). Sounds are in
- *        engine_audio.h.
+ * @file engine_render_texture.h
+ * @brief Textures in time (bitmap slots, movie frames), as the render module
+ *        keeps them. Sounds are in engine_audio.h.
  */
 
-#ifndef NMO_ENGINE_MEDIA_H
-#define NMO_ENGINE_MEDIA_H
+#ifndef ENG_RENDER_TEXTURE_H
+#define ENG_RENDER_TEXTURE_H
 
 #include "engine_base.h"
 
@@ -93,4 +93,4 @@ bool eng_texture_use_user_levels(nmo_engine_t *engine, eng_texture_t *texture);
 /* Whether the file `name` names is there to read. */
 bool eng_media_file_exists(nmo_engine_t *engine, const char *name);
 
-#endif /* NMO_ENGINE_MEDIA_H */
+#endif /* ENG_RENDER_TEXTURE_H */

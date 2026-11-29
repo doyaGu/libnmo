@@ -1,5 +1,5 @@
-#ifndef NMO_ENGINE_KINEMATIC_H
-#define NMO_ENGINE_KINEMATIC_H
+#ifndef ENG_KINEMATIC_H
+#define ENG_KINEMATIC_H
 
 #include "engine_transform.h"
 
@@ -29,4 +29,4 @@ void eng_free_kinematics(nmo_engine_t *engine);
 bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     nmo_object_id_t end, const eng_vector_t *position);
 
-#endif
+#endif /* ENG_KINEMATIC_H */

@@ -8,37 +8,41 @@
  * state in a member of its own.
  */
 
-#ifndef NMO_ENGINE_INTERNAL_H
-#define NMO_ENGINE_INTERNAL_H
+#ifndef ENG_INTERNAL_H
+#define ENG_INTERNAL_H
 
-#include "engine_array.h"
 #include "engine_animation.h"
+#include "engine_animation_character.h"
+#include "engine_array.h"
 #include "engine_attributes.h"
 #include "engine_audio.h"
+#include "engine_audio_midi.h"
 #include "engine_base.h"
-#include "engine_camera.h"
-#include "engine_character.h"
 #include "engine_curve.h"
 #include "engine_floor.h"
-#include "engine_grid.h"
+#include "engine_frame.h"
 #include "engine_graph.h"
+#include "engine_grid.h"
 #include "engine_host.h"
 #include "engine_input.h"
 #include "engine_kinematic.h"
+#include "engine_lighting.h"
 #include "engine_manager.h"
-#include "engine_media.h"
-#include "engine_midi.h"
 #include "engine_message.h"
 #include "engine_module.h"
-#include "engine_portal.h"
 #include "engine_render.h"
 #include "engine_render_2d.h"
+#include "engine_render_effects.h"
 #include "engine_render_material.h"
 #include "engine_render_mesh.h"
 #include "engine_render_sprite3d.h"
+#include "engine_render_texture.h"
 #include "engine_scene.h"
+#include "engine_scene_effects.h"
 #include "engine_synchro.h"
 #include "engine_transform.h"
+#include "engine_view.h"
+#include "engine_visibility.h"
 
 #include "region/nmo_memory_region.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
@@ -249,4 +253,4 @@ static inline eng_param_t *eng_node_param(nmo_engine_t *engine, uint32_t first, 
     return param >= 0 ? &engine->params.data[param] : NULL;
 }
 
-#endif /* NMO_ENGINE_INTERNAL_H */
+#endif /* ENG_INTERNAL_H */

@@ -2,7 +2,7 @@
 #include "../../src/engine/engine_animation.h"
 #include "../../src/engine/engine_module.h"
 #include "../../src/engine/engine_transform.h"
-#include "../../src/engine/engine_character.h"
+#include "../../src/engine/engine_animation_character.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "engine/nmo_engine_render.h"

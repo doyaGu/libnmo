@@ -8,8 +8,8 @@
  * when GetInputParameterValue fails.
  */
 
-#ifndef NMO_ENGINE_BLOCK_UTIL_H
-#define NMO_ENGINE_BLOCK_UTIL_H
+#ifndef ENG_BLOCK_UTIL_H
+#define ENG_BLOCK_UTIL_H
 
 #include "engine_internal.h"
 #include "core/nmo_color.h"
@@ -204,4 +204,4 @@ static inline nmo_status_t eng_register_blocks(nmo_engine_t *engine,
 #define ENG_REGISTER_BLOCKS(engine, table)                                                  \
     eng_register_blocks((engine), (table), sizeof(table) / sizeof((table)[0]))
 
-#endif /* NMO_ENGINE_BLOCK_UTIL_H */
+#endif /* ENG_BLOCK_UTIL_H */

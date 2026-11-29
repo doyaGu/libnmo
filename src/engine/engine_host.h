@@ -5,8 +5,8 @@
  *        manager's paths, and the host's side of quitting.
  */
 
-#ifndef NMO_ENGINE_HOST_H
-#define NMO_ENGINE_HOST_H
+#ifndef ENG_HOST_H
+#define ENG_HOST_H
 
 #include "engine_base.h"
 
@@ -64,4 +64,4 @@ void eng_console(nmo_engine_t *engine, const char *text, bool beep);
 /* The environment variable of that name; NULL when the host set none */
 eng_registry_value_t *eng_environment_find(nmo_engine_t *engine, const char *name);
 
-#endif /* NMO_ENGINE_HOST_H */
+#endif /* ENG_HOST_H */

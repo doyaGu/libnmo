@@ -1,7 +1,7 @@
 /** @file engine_toolbox.h Runtime state shared by the native toolbox services (kernel/toolbox_state.c). */
 
-#ifndef NMO_ENGINE_TOOLBOX_H
-#define NMO_ENGINE_TOOLBOX_H
+#ifndef ENG_TOOLBOX_H
+#define ENG_TOOLBOX_H
 
 #include "engine_internal.h"
 
@@ -24,6 +24,5 @@ typedef struct toolbox_state {
 } toolbox_state_t;
 
 toolbox_state_t *eng_toolbox_state(const nmo_engine_t *engine);
-nmo_status_t eng_toolbox_register_render(nmo_engine_t *engine);
 
-#endif /* NMO_ENGINE_TOOLBOX_H */
+#endif /* ENG_TOOLBOX_H */

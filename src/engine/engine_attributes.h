@@ -4,8 +4,8 @@
  *        have at run time.
  */
 
-#ifndef NMO_ENGINE_ATTRIBUTES_H
-#define NMO_ENGINE_ATTRIBUTES_H
+#ifndef ENG_ATTRIBUTES_H
+#define ENG_ATTRIBUTES_H
 
 #include "engine_graph.h"
 
@@ -60,4 +60,4 @@ bool eng_struct_field(nmo_engine_t *engine, nmo_object_id_t holder, const uint8_
 bool eng_struct_field_bytes(nmo_engine_t *engine, nmo_object_id_t holder, const uint8_t *data,
                             uint32_t size, uint32_t field, void *out, uint32_t out_size);
 
-#endif /* NMO_ENGINE_ATTRIBUTES_H */
+#endif /* ENG_ATTRIBUTES_H */

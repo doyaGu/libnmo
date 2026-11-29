@@ -8,13 +8,14 @@
 # (src/bb) add theirs through. Subsystems that are not this live in their own
 # directories beside it. The engine registers no blocks.
 # audio/: the sound and MIDI managers, which the kernel reaches through the
-# subsystem table and engine_audio.h / engine_midi.h.
+# subsystem table and engine_audio.h / engine_audio_midi.h.
 # operations/: the Parameter Operations the engine runs itself, which the
 # parameter code reaches through engine_operations.h.
 # render/: the render state blocks change (what is shown, the draw list,
 # materials, meshes, textures and movies, 2D entities, 3D sprites, overlays).
 # frame/: the frame a host draws, assembled from the render state, cameras,
-# lights and portals. Both go through engine_render*.h.
+# lights and portals. The render state goes through engine_render*.h, the frame
+# through engine_frame.h.
 # The other modules, one directory each: animation/ (animations, keyed
 # animations, morphs, characters), kinematic/, collision/, physics/, grid/,
 # floor/, lighting/ (lights, lightmaps, floor shadows), visibility/ (portals,
@@ -23,6 +24,8 @@
 # scene_effects/ (sky, environment), input/, database/, interface/.
 # A part reaches another through the engine-wide headers here (engine_*.h)
 # and the kernel's subsystem table, never through a header in its directory.
+# engine_<module>[_x].h declares only the module's functions, the others only
+# the kernel's (tests/layering_calls_audit.py).
 set(NMO_ENGINE_SOURCES
     audio/midi.c
     audio/sound.c
@@ -132,7 +135,7 @@ set(NMO_ENGINE_SOURCES
     physics/runtime.c
     visibility/portal.c
     visibility/portal_visibility.c
-    kernel/spatial/place_fit.c
+    visibility/place_fit.c
     particles/manager.c
     particles/emission.c
     particles/evolution.c
@@ -166,7 +169,7 @@ set(NMO_ENGINE_SOURCES
     kernel/time.c
     kernel/toolbox_state.c
     kernel/spatial/transform.c
-    kernel/transition.c
+    animation/transition.c
 )
 list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 # src/region: the fixed-address storage the engine's world lives in and the

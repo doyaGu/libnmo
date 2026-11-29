@@ -5,8 +5,8 @@
  *        section. Made from the saved state the first time a block asks.
  */
 
-#ifndef NMO_ENGINE_SYNCHRO_H
-#define NMO_ENGINE_SYNCHRO_H
+#ifndef ENG_SYNCHRO_H
+#define ENG_SYNCHRO_H
 
 #include "engine_base.h"
 
@@ -36,4 +36,4 @@ bool eng_critical_leave(eng_synchro_t *section, nmo_object_id_t asker);
 void eng_synchros_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_free_synchros(nmo_engine_t *engine);
 
-#endif /* NMO_ENGINE_SYNCHRO_H */
+#endif /* ENG_SYNCHRO_H */

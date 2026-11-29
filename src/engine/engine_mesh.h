@@ -3,8 +3,8 @@
  * @brief The mesh module (src/engine/mesh/) as the rest of the engine reaches it:
  *        live mesh copies for geometry edits and the mesh states runtime editors read.
  */
-#ifndef NMO_ENGINE_MESH_H
-#define NMO_ENGINE_MESH_H
+#ifndef ENG_MESH_H
+#define ENG_MESH_H
 #include "engine_internal.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
@@ -18,4 +18,4 @@ nmo_mesh_state_t *eng_mesh_edit_state(const nmo_engine_t *engine, nmo_object_id_
 const nmo_vertex_t *eng_mesh_edit_vertices(const nmo_engine_t *engine, nmo_object_id_t mesh, uint32_t *count);
 uint32_t eng_mesh_edit_vertex_count(const nmo_engine_t *engine, nmo_object_id_t mesh);
 
-#endif /* NMO_ENGINE_MESH_H */
+#endif /* ENG_MESH_H */

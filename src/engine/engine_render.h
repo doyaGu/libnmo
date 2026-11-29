@@ -6,12 +6,16 @@
  *        screen mode. The host draws (nmo_engine_render.h).
  *
  *        The functions of materials, meshes, 2D entities, 3D sprites and
- *        cameras are in engine_render_material.h, engine_render_mesh.h,
- *        engine_render_2d.h, engine_render_sprite3d.h and engine_camera.h.
+ *        textures are in engine_render_material.h, engine_render_mesh.h,
+ *        engine_render_2d.h, engine_render_sprite3d.h and
+ *        engine_render_texture.h. Cameras and projection are the view
+ *        module's (engine_view.h), lights the lighting module's
+ *        (engine_lighting.h), render passes the frame module's
+ *        (engine_frame.h).
  */
 
-#ifndef NMO_ENGINE_RENDER_H_INTERNAL
-#define NMO_ENGINE_RENDER_H_INTERNAL
+#ifndef ENG_RENDER_H
+#define ENG_RENDER_H
 
 #include "engine_base.h"
 #include "engine_transform.h"
@@ -293,17 +297,10 @@ typedef struct eng_render {
     ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
 } eng_render_t;
 
-/* The render context as the level scene sets it up (CKScene::ApplyEnvironmentSettings) */
-void eng_render_apply_scene(nmo_engine_t *engine, uint32_t background_color,
-                            nmo_object_id_t background_texture, uint32_t ambient_light,
-                            int32_t fog_mode, uint32_t fog_color, float fog_start,
-                            float fog_end, float fog_density, nmo_object_id_t camera);
 void eng_free_render(nmo_engine_t *engine);
 /* The render context's render options and global render mode, CK's defaults the first time
    (CK_RENDER_DEFAULTSETTINGS, Gouraud shading, textures, no wireframe) */
 eng_render_t *eng_render_settings(nmo_engine_t *engine);
-/* The attached camera's world matrix, or the render context's default eye. */
-void eng_render_viewpoint(nmo_engine_t *engine, nmo_matrix_t *out);
 eng_render_size_t eng_render_player_size(const nmo_engine_t *engine);
 
 /* CKRenderContext::GetViewRect: the viewport now (left, top, width, height) */
@@ -316,21 +313,6 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
 /* CKTexture::CopyContext into `face`: the next frame's buffer copies get it */
 void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
                             const float dest[4]);
-/* CKRenderContext::Transform of a world point into render context pixels. */
-void eng_render_project(nmo_engine_t *engine, const nmo_vector_t *world, nmo_vector_t *screen);
-/* The selected camera's inverse-world times projection, and its near-plane origin. */
-bool eng_camera_view_projection(nmo_engine_t *engine, nmo_object_id_t camera,
-    nmo_matrix_t *out, nmo_vector_t *near_origin);
-/* CKRasterizerContext::ComputeBoxVisibility through VxTransformBox2D: 0 when all of the box is
-   out of one plane (or it is not a box), 2 when no corner is out of any, else 1; when not 0, its
-   normalized screen bounds in `out` (may be NULL). */
-int eng_box_visibility(const nmo_matrix_t *matrix, const nmo_vector_t *min,
-    const nmo_vector_t *max, nmo_rect_t *out);
-/* The same for up to eight points (a box's corners, a sprite's quad) */
-int eng_points_visibility(const nmo_matrix_t *matrix, const double (*points)[3], int count, nmo_rect_t *out);
-/* VxTransformBox2D: normalized screen bounds, including native near-plane expansion. */
-bool eng_project_box(const nmo_matrix_t *matrix, const nmo_vector_t *min,
-    const nmo_vector_t *max, nmo_rect_t *out);
 /* The engine ID an object's reference names, in the object's document */
 nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,
                                const nmo_ref_t *ref);
@@ -339,10 +321,6 @@ void eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show);
 /* The object's CK_OBJECT_VISIBLE and HIERACHICALHIDE flags, and setting them on it alone */
 int32_t eng_object_visibility(const nmo_engine_t *engine, nmo_object_id_t id);
 void eng_set_object_visibility(nmo_engine_t *engine, nmo_object_id_t id, int32_t flags);
-eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id);
-/* CKTargetLight::SetTarget: the light points at `target` (0 for none), its flags moved over; false for no target light */
-bool eng_set_light_target(nmo_engine_t *engine, nmo_object_id_t light, nmo_object_id_t target);
-void eng_frame_lights(nmo_engine_t *engine);
 /* A texture's image changed (Texture Load, a slot change): decode it again */
 void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture);
 
@@ -361,47 +339,6 @@ nmo_engine_draw_t *eng_render_entity_mesh(nmo_engine_t *engine, nmo_object_id_t 
                                           const eng_matrix_t *world, bool transparent);
 /* CK3dEntity::IsHiddenByParent: a parent hides its children (CKHIERARCHICALHIDE) */
 bool eng_render_hidden_by_parent(const nmo_engine_t *engine, int32_t index);
-/* What a render pass of the scene looks through (Texture Render): `camera`'s projection and
-   aspect ratio (none: the defaults, 4:3), the eye at `eye`, the fov `fov` when `has_fov` (a cube
-   face's), the background (Clear's background material) and the render options */
-typedef struct eng_scene_view {
-    nmo_object_id_t camera;
-    float eye[16];           /* VxMatrix rows */
-    bool has_fov;
-    float fov;
-    uint32_t background_color;
-    nmo_object_id_t background_texture;
-    uint32_t render_options;
-} eng_scene_view_t;
-/* At ENG_RENDER_PASSES: SetRenderTarget(texture, slot) then Render: a pass drawing the scene
-   from `view` (a viewport of the camera's ratio with CK_RENDER_USECAMERARATIO); nothing for a
-   texture without an image. */
-nmo_status_t eng_render_scene_pass(nmo_engine_t *engine, nmo_object_id_t texture, int32_t slot,
-                                   const eng_scene_view_t *view);
-/* At ENG_RENDER_PASSES: a pass of the caller's own draws into the texture's slot, the whole
-   texture its viewport: the frame to set the view of (the main frame's fog, lights and settings
-   are there), then the draws made until eng_render_end_pass(); NULL for a texture without an
-   image */
-nmo_engine_frame_t *eng_render_begin_pass(nmo_engine_t *engine, nmo_object_id_t texture, int32_t slot);
-void eng_render_end_pass(nmo_engine_t *engine);
-/* A soft shadow on the floors under a 3D entity (Simple Shadow, TT Simple Shadow): the floors
-   its material's channel is on */
-#define ENG_SHADOW_FLOORS 50
-typedef struct eng_floor_shadow {
-    nmo_object_id_t material;
-    nmo_object_id_t floors[ENG_SHADOW_FLOORS];
-    int32_t floor_count;
-} eng_floor_shadow_t;
-/* The shadow's material: white, unlit by the specular and ambient, its texture clamped and
-   copied; 0 out of memory */
-nmo_object_id_t eng_floor_shadow_material(nmo_engine_t *engine, const char *name);
-/* A_GetFloors and the channel UVs: the channel on the floors (Floor attribute, shown, not all
-   outside the last frame's view) under `entity` whose height is within `max_height`, `zoom` times
-   its width, off the others */
-void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nmo_object_id_t entity,
-                            float zoom, float max_height);
-/* The channel off every floor it is on (the list stays) */
-void eng_floor_shadow_remove(nmo_engine_t *engine, eng_floor_shadow_t *shadow);
 /* Add a draw to the frame being made; NULL out of memory */
 nmo_engine_draw_t *eng_render_push(nmo_engine_t *engine);
 /* Whether the scene traversal renders the 3D entity: in the scene, shown, and no parent hiding
@@ -434,4 +371,4 @@ void eng_drop_temporary_callbacks(nmo_engine_t *engine);
 /* Whether a 3D entity or one of its parents is hidden with its children */
 bool eng_hidden_by_parent(const nmo_engine_t *engine, const eng_entity_t *entity);
 
-#endif /* NMO_ENGINE_RENDER_H_INTERNAL */
+#endif /* ENG_RENDER_H */

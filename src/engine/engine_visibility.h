@@ -1,5 +1,5 @@
-#ifndef NMO_ENGINE_PORTAL_H
-#define NMO_ENGINE_PORTAL_H
+#ifndef ENG_VISIBILITY_H
+#define ENG_VISIBILITY_H
 
 #include "engine_base.h"
 #include "core/nmo_math.h"
@@ -38,4 +38,4 @@ bool eng_place_best_fit(nmo_engine_t *engine, nmo_object_id_t first, nmo_object_
 nmo_rect_t eng_place_viewport_clip(const nmo_engine_t *engine, nmo_object_id_t place);
 void eng_place_set_viewport_clip(nmo_engine_t *engine, nmo_object_id_t place, nmo_rect_t rect);
 
-#endif /* NMO_ENGINE_PORTAL_H */
+#endif /* ENG_VISIBILITY_H */

@@ -10,8 +10,8 @@
  * core's own and stay out of it.
  */
 
-#ifndef NMO_ENGINE_SUBSYSTEM_H
-#define NMO_ENGINE_SUBSYSTEM_H
+#ifndef ENG_SUBSYSTEM_H
+#define ENG_SUBSYSTEM_H
 
 #include "engine_base.h"
 #include "engine_scene.h"
@@ -75,4 +75,4 @@ bool eng_subsystems_copy_values(nmo_engine_t *engine, nmo_object_id_t original, 
 void eng_subsystems_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
                                const eng_copy_t *set);
 
-#endif /* NMO_ENGINE_SUBSYSTEM_H */
+#endif /* ENG_SUBSYSTEM_H */

@@ -3,8 +3,7 @@
  * @brief Camera-centered sky geometry, materials and render state.
  */
 
-#include "../engine_internal.h"
-#include "../engine_sky.h"
+#include "scene_effects_internal.h"
 #include "engine/nmo_engine_sky.h"
 
 #include "object/nmo_class_ids.h"
