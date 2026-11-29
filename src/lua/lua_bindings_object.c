@@ -1,4 +1,5 @@
 #include "lua_bindings_internal.h"
+#include "object/nmo_object_edit.h"
 
 #include "document/nmo_document.h"
 #include "object/nmo_object_index.h"
@@ -11,6 +12,7 @@
 
 #include "lauxlib.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct nmo_lua_edge_collect_ctx {
@@ -736,6 +738,54 @@ static int nmo_lua_object_all_edges(lua_State *state)
                                             true);
 }
 
+/* Copy or destroy objects of `document` in an edit of their own, so the change
+ * commits or rolls back as one, and report what it did. */
+static nmo_status_t nmo_lua_object_edit_run(nmo_document_t *document,
+                                            bool destroy,
+                                            const nmo_object_id_t *ids,
+                                            size_t count,
+                                            uint32_t flags,
+                                            nmo_runtime_report_t *out_report)
+{
+    memset(out_report, 0, sizeof(*out_report));
+    nmo_object_id_t *copies = NULL;
+    if (!destroy && count > 0u) {
+        copies = (nmo_object_id_t *)calloc(count, sizeof(*copies));
+        if (copies == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+    }
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t status =
+        nmo_document_edit_begin(document, destroy ? "destroy objects" : "copy objects", &edit);
+    size_t done = 0u;
+    if (status == NMO_OK) {
+        if (destroy) {
+            status = nmo_object_edit_destroy(edit, ids, count, flags, &done);
+        } else {
+            status = nmo_object_edit_copy(edit, ids, count, flags, copies);
+            for (size_t i = 0; status == NMO_OK && i < count; ++i) {
+                done += copies[i] != 0u;
+            }
+        }
+        if (status == NMO_OK) {
+            status = nmo_document_edit_commit(edit);
+        } else {
+            nmo_document_edit_rollback(edit);
+        }
+    }
+    free(copies);
+    if (status == NMO_OK) {
+        out_report->affected_objects = done;
+        if (destroy) {
+            out_report->deleted_objects = done;
+        } else {
+            out_report->copied_objects = done;
+        }
+    }
+    return status;
+}
+
 static int nmo_lua_object_create_object(lua_State *state)
 {
     nmo_document_t *document = NULL;
@@ -745,7 +795,6 @@ static int nmo_lua_object_create_object(lua_State *state)
     const char *name = NULL;
     nmo_guid_t type_guid = NMO_GUID_NULL;
     nmo_object_id_t created_id = 0u;
-    nmo_runtime_report_t report = {0};
     nmo_status_t status =
         nmo_lua_check_document_handle(state, 1, &document, &document_scope);
     if (status != NMO_OK) {
@@ -767,12 +816,18 @@ static int nmo_lua_object_create_object(lua_State *state)
         }
     }
 
-    status = nmo_session_create_object(session,
-                                       class_id,
-                                       name,
-                                       type_guid,
-                                       &created_id,
-                                       &report);
+    nmo_document_edit_t *edit = NULL;
+    status = nmo_document_edit_begin(document, "create object", &edit);
+    if (status == NMO_OK) {
+        const nmo_object_create_desc_t desc = {
+            .class_id = class_id, .name = name, .type_guid = type_guid};
+        status = nmo_object_edit_create(edit, &desc, &created_id);
+        if (status == NMO_OK) {
+            status = nmo_document_edit_commit(edit);
+        } else {
+            nmo_document_edit_rollback(edit);
+        }
+    }
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to create object");
     }
@@ -816,7 +871,7 @@ static int nmo_lua_object_copy_objects(lua_State *state)
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
     if (status == NMO_OK) {
-        status = nmo_session_copy_objects(session, ids, count, flags, &report);
+        status = nmo_lua_object_edit_run(document, false, ids, count, flags, &report);
     }
     nmo_arena_destroy(arena);
     if (status != NMO_OK) {
@@ -856,7 +911,7 @@ static int nmo_lua_object_copy_objects_info(lua_State *state)
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
     if (status == NMO_OK) {
-        status = nmo_session_copy_objects(session, ids, count, flags, &result);
+        status = nmo_lua_object_edit_run(document, false, ids, count, flags, &result);
     }
     nmo_arena_destroy(arena);
     if (status != NMO_OK) {
@@ -896,7 +951,7 @@ static int nmo_lua_object_destroy_objects(lua_State *state)
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
     if (status == NMO_OK) {
-        status = nmo_session_destroy_objects(session, ids, count, flags, &report);
+        status = nmo_lua_object_edit_run(document, true, ids, count, flags, &report);
     }
     nmo_arena_destroy(arena);
     if (status != NMO_OK) {
@@ -936,7 +991,7 @@ static int nmo_lua_object_destroy_objects_info(lua_State *state)
         status = nmo_lua_check_optional_flags_arg(state, 3, 0u, &flags);
     }
     if (status == NMO_OK) {
-        status = nmo_session_destroy_objects(session, ids, count, flags, &result);
+        status = nmo_lua_object_edit_run(document, true, ids, count, flags, &result);
     }
     nmo_arena_destroy(arena);
     if (status != NMO_OK) {

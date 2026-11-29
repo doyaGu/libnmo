@@ -110,6 +110,8 @@ schema. Consumers do not infer count fields from naming conventions.
 | `nmo_object_index_find_by_guid()`       | O(1) lookup by GUID                    | `include/object/nmo_object_index.h`          |
 | `nmo_object_edit_rename()`              | Rename an object (inside a document edit) | `include/object/nmo_object_edit.h`        |
 | `nmo_object_edit_create()`              | Create a new object (inside a document edit) | `include/object/nmo_object_edit.h`     |
+| `nmo_object_edit_copy()`                | Copy objects; a rollback removes the copies | `include/object/nmo_object_edit.h`      |
+| `nmo_object_edit_destroy()`             | Destroy objects (and with `NMO_RUNTIME_REQUEST_CASCADE` their dependents) when the edit commits | `include/object/nmo_object_edit.h` |
 | `nmo_script_edit_defer_destroy_objects()` | Delete objects when a script edit commits (`nmo_edit` library) | `include/edit/nmo_script_edit.h` |
 
 The `nmo_object_edit_*` functions take a `nmo_document_edit_t`. Open one with

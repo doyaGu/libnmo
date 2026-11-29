@@ -25,6 +25,17 @@ typedef struct nmo_file_info nmo_file_info_t;
 typedef struct nmo_arena nmo_arena_t;
 struct nmo_attributemanager_state;
 
+/** How a copy or destroy request treats the objects it names. */
+typedef enum nmo_runtime_request_flags {
+    NMO_RUNTIME_REQUEST_DEFAULT = 0,
+    /* Fail when a named object is missing, instead of skipping it. */
+    NMO_RUNTIME_REQUEST_STRICT = 0x0001,
+    /* Destroy what depends on the named objects too. */
+    NMO_RUNTIME_REQUEST_CASCADE = 0x0002,
+    /* Detach the references other objects hold to the destroyed ones. */
+    NMO_RUNTIME_REQUEST_SAFE_DETACH = 0x0004
+} nmo_runtime_request_flags_t;
+
 /** How a document is made. A zeroed descriptor, or NULL, gives the defaults. */
 typedef struct nmo_document_desc {
     /* The allocator for the document and everything it holds, copies included.

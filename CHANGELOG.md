@@ -40,7 +40,12 @@ and sessions are internal. Code written against earlier versions changes as foll
   document: an engine writes in place on a document it holds live, and every engine runs on
   its own live clone of the host document, which it only reads.
 - **`nmo_document_get_repository()` returns a const repository**; changes go through an
-  edit or live access.
+  edit or live access. `nmo_object_edit_copy()` copies objects inside an edit (a rollback
+  removes the copies) and `nmo_object_edit_destroy()` destroys them when the edit commits;
+  the copy and destroy flags `NMO_RUNTIME_REQUEST_*` are declared in
+  `document/nmo_document.h`. Lua's `nmo.object.create_object`, `copy_objects` and
+  `destroy_objects` and the CLI's copy and delete commands run in an edit of their own, so
+  they fail with `NMO_ERR_INVALID_STATE` while another edit of the document is open.
 - **Sessions are internal.** The `session/` headers (session, pipeline, runtime kernel,
   serializer, deserializer, reference resolver, ID mapping) are no longer installed.
   `nmo_interface_view_from_behavior()`, `nmo_interface_view_find_behavior()`,

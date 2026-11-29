@@ -30,6 +30,7 @@
 #include "format/nmo_interface_chunk.h"
 #include "format/nmo_data.h"
 #include "document/nmo_document_file_state.h"
+#include "document/nmo_document_objects.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
@@ -1007,6 +1008,61 @@ TEST(document_edit, file_state_rolls_back_with_the_edit) {
     const nmo_object_id_t *restored = (const nmo_object_id_t *)files[0].owner_ids.data;
     ASSERT_EQ(5u, restored[0]);
     ASSERT_EQ(6u, restored[1]);
+
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
+/* Copies made in an edit go with its rollback; objects destroyed in an edit
+ * stay until it commits, and a rollback keeps them. */
+TEST(document_edit, copy_rolls_back_and_destroy_waits_for_commit) {
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
+
+    nmo_document_edit_t *edit = NULL;
+    nmo_object_id_t source = 0;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "source", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_create(
+        edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_3DENTITY, .name = "Source"}, &source));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    const size_t base = nmo_object_repository_get_count(repo);
+
+    nmo_object_id_t copy = 0;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "copy", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_copy(edit, &source, 1, NMO_RUNTIME_REQUEST_DEFAULT, &copy));
+    ASSERT_TRUE(copy != 0u && copy != source);
+    ASSERT_STR_EQ("Source", nmo_document_object_name(document, copy));
+    nmo_document_edit_rollback(edit);
+    ASSERT_NULL(nmo_object_repository_find_by_id(repo, copy));
+    ASSERT_EQ(base, nmo_object_repository_get_count(repo));
+
+    const nmo_object_id_t missing = 0x7fff0000u;
+    nmo_object_id_t none = 1u;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "missing", &edit));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND,
+              nmo_object_edit_copy(edit, &missing, 1, NMO_RUNTIME_REQUEST_STRICT, &none));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_copy(edit, &missing, 1, NMO_RUNTIME_REQUEST_DEFAULT, &none));
+    ASSERT_EQ(0u, none);
+    ASSERT_EQ(NMO_OK, nmo_object_edit_copy(edit, &source, 1, NMO_RUNTIME_REQUEST_DEFAULT, &copy));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, copy));
+
+    size_t destroyed = 0;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "destroy", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &copy, 1, NMO_RUNTIME_REQUEST_DEFAULT, &destroyed));
+    ASSERT_EQ(1u, destroyed);
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, copy));
+    nmo_document_edit_rollback(edit);
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, copy));
+
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "destroy", &edit));
+    ASSERT_EQ(NMO_OK, nmo_object_edit_destroy(edit, &copy, 1, NMO_RUNTIME_REQUEST_DEFAULT, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+    ASSERT_NULL(nmo_object_repository_find_by_id(repo, copy));
+    ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, source));
 
     nmo_document_release(document);
     nmo_context_release(ctx);
@@ -2566,6 +2622,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(document_edit, begin_commit_roundtrip);
 REGISTER_TEST(document_edit, rollback_keeps_the_last_error);
 REGISTER_TEST(document_edit, file_state_rolls_back_with_the_edit);
+REGISTER_TEST(document_edit, copy_rolls_back_and_destroy_waits_for_commit);
 REGISTER_TEST(document_edit, rejects_overlapping_edits_for_same_document);
 REGISTER_TEST(document_edit, set_reference_field_commit_invalidates_ref_graph);
 REGISTER_TEST(document_edit, set_fields_uses_explicit_object_type);

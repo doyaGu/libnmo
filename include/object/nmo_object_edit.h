@@ -99,6 +99,33 @@ NMO_API nmo_status_t nmo_object_edit_create(
     const nmo_object_create_desc_t *desc,
     nmo_object_id_t *out_object_id);
 
+/**
+ * Copy `count` objects. out_ids[i] receives the copy of ids[i], or 0 for a
+ * missing object (NMO_RUNTIME_REQUEST_STRICT makes a missing object an error).
+ * A copy's references among the copied objects point at the copies. Rolling the
+ * edit back removes the copies.
+ */
+NMO_API nmo_status_t nmo_object_edit_copy(
+    nmo_document_edit_t *edit,
+    const nmo_object_id_t *ids,
+    size_t count,
+    uint32_t flags,
+    nmo_object_id_t *out_ids);
+
+/**
+ * Destroy `count` objects, and with NMO_RUNTIME_REQUEST_CASCADE what depends on
+ * them, when the edit commits: destruction detaches references in other objects,
+ * so it is not undone but deferred, and a rollback leaves the objects in place.
+ * `out_count` (may be NULL) receives how many objects the commit destroys as the
+ * document stands now.
+ */
+NMO_API nmo_status_t nmo_object_edit_destroy(
+    nmo_document_edit_t *edit,
+    const nmo_object_id_t *ids,
+    size_t count,
+    uint32_t flags,
+    size_t *out_count);
+
 NMO_API nmo_status_t nmo_object_edit_rename(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,

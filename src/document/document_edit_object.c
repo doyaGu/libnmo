@@ -123,6 +123,80 @@ nmo_status_t nmo_object_edit_create(
     return NMO_OK;
 }
 
+nmo_status_t nmo_object_edit_copy(
+    nmo_document_edit_t *edit,
+    const nmo_object_id_t *ids,
+    size_t count,
+    uint32_t flags,
+    nmo_object_id_t *out_ids)
+{
+    if (edit == NULL || edit->finished || ids == NULL || count == 0u || out_ids == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_runtime_request_t request;
+    memset(&request, 0, sizeof(request));
+    request.kind = NMO_RUNTIME_OP_COPY;
+    request.flags = flags;
+    request.payload.copy.ids = ids;
+    request.payload.copy.count = count;
+    request.payload.copy.out_ids = out_ids;
+    nmo_status_t status =
+        nmo_document_internal_execute_runtime_request(edit->document, &request, NULL);
+    if (status != NMO_OK) {
+        return status;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (out_ids[i] == 0u) {
+            continue;
+        }
+        status = nmo_document_edit_track_created_object(edit, out_ids[i]);
+        if (status != NMO_OK) {
+            /* The copies tracked so far go with the rollback; remove the rest. */
+            for (size_t j = i; j < count; ++j) {
+                if (out_ids[j] != 0u) {
+                    (void)nmo_document_internal_destroy_objects(
+                        edit->document, &out_ids[j], 1, NMO_RUNTIME_REQUEST_DEFAULT);
+                }
+            }
+            return status;
+        }
+    }
+    nmo_document_edit_mark(edit, NMO_DOCUMENT_EDIT_REFERENCES | NMO_DOCUMENT_EDIT_NAMES);
+    return NMO_OK;
+}
+
+nmo_status_t nmo_object_edit_destroy(
+    nmo_document_edit_t *edit,
+    const nmo_object_id_t *ids,
+    size_t count,
+    uint32_t flags,
+    size_t *out_count)
+{
+    if (out_count != NULL) {
+        *out_count = 0u;
+    }
+    if (edit == NULL || edit->finished || ids == NULL || count == 0u) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    nmo_arena_t *arena = nmo_arena_create(NULL, 0);
+    if (arena == NULL) {
+        return NMO_ERR_NOMEM;
+    }
+    nmo_object_id_t *expanded = NULL;
+    size_t expanded_count = 0u;
+    nmo_status_t status = nmo_document_internal_preview_destroy(
+        edit->document, ids, count, flags, arena, &expanded, &expanded_count);
+    nmo_arena_destroy(arena);
+    if (status != NMO_OK) {
+        return status;
+    }
+    status = nmo_document_edit_defer_destroy_objects(edit, ids, count, flags);
+    if (status == NMO_OK && out_count != NULL) {
+        *out_count = expanded_count;
+    }
+    return status;
+}
+
 nmo_status_t nmo_object_edit_bind_script(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,

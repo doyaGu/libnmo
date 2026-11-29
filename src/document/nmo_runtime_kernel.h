@@ -1,6 +1,7 @@
 #ifndef NMO_SESSION_RUNTIME_KERNEL_H
 #define NMO_SESSION_RUNTIME_KERNEL_H
 
+#include "document/nmo_document.h"
 #include "nmo_session.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"
@@ -46,12 +47,6 @@ typedef enum nmo_runtime_op_kind {
     NMO_RUNTIME_OP_DELETE
 } nmo_runtime_op_kind_t;
 
-typedef enum nmo_runtime_request_flags {
-    NMO_RUNTIME_REQUEST_DEFAULT = 0,
-    NMO_RUNTIME_REQUEST_STRICT = 0x0001,
-    NMO_RUNTIME_REQUEST_CASCADE = 0x0002,
-    NMO_RUNTIME_REQUEST_SAFE_DETACH = 0x0004
-} nmo_runtime_request_flags_t;
 
 typedef struct nmo_runtime_request {
     nmo_runtime_op_kind_t kind;

@@ -1,4 +1,6 @@
 #include "nmo_tool_owner.h"
+#include <stdlib.h>
+#include "object/nmo_object_edit.h"
 
 #include "../src/document/document_internal.h"
 #include "../src/behavior/behavior_internal.h"
@@ -30,6 +32,58 @@ void nmo_tool_owner_behavior_interface_diagnostics(
     nmo_document_internal_get_behavior_interface_diagnostics(document, out_diag);
 }
 
+/* Copy or destroy objects in an edit of their own: the change commits or rolls
+ * back as one, as every write to a document does. */
+static nmo_status_t tool_owner_edit_objects(nmo_document_t *document,
+                                            bool destroy,
+                                            const nmo_object_id_t *object_ids,
+                                            size_t object_count,
+                                            uint32_t flags,
+                                            nmo_runtime_report_t *out_report)
+{
+    nmo_runtime_report_t report = {0};
+    nmo_object_id_t *copies = NULL;
+    if (!destroy && object_count > 0u) {
+        copies = (nmo_object_id_t *)calloc(object_count, sizeof(*copies));
+        if (copies == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+    }
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t status = nmo_document_edit_begin(
+        document, destroy ? "destroy objects" : "copy objects", &edit);
+    size_t done = 0u;
+    if (status == NMO_OK) {
+        if (destroy) {
+            status = nmo_object_edit_destroy(edit, object_ids, object_count, flags, &done);
+        } else {
+            status = nmo_object_edit_copy(edit, object_ids, object_count, flags, copies);
+            for (size_t i = 0; status == NMO_OK && i < object_count; ++i) {
+                done += copies[i] != 0u;
+            }
+        }
+        if (status == NMO_OK) {
+            status = nmo_document_edit_commit(edit);
+        } else {
+            nmo_document_edit_rollback(edit);
+        }
+    }
+    free(copies);
+    if (status == NMO_OK) {
+        report.affected_objects = done;
+        if (destroy) {
+            report.deleted_objects = done;
+        } else {
+            report.copied_objects = done;
+        }
+    }
+    report.status = status;
+    if (out_report != NULL) {
+        *out_report = report;
+    }
+    return status;
+}
+
 nmo_status_t nmo_tool_owner_copy_objects(
     nmo_document_t *document,
     const nmo_object_id_t *object_ids,
@@ -37,8 +91,7 @@ nmo_status_t nmo_tool_owner_copy_objects(
     uint32_t flags,
     nmo_runtime_report_t *out_report)
 {
-    nmo_session_t *session = nmo_document_internal_session(document);
-    return nmo_session_copy_objects(session, object_ids, object_count, flags, out_report);
+    return tool_owner_edit_objects(document, false, object_ids, object_count, flags, out_report);
 }
 
 nmo_status_t nmo_tool_owner_destroy_objects(
@@ -48,8 +101,7 @@ nmo_status_t nmo_tool_owner_destroy_objects(
     uint32_t flags,
     nmo_runtime_report_t *out_report)
 {
-    nmo_session_t *session = nmo_document_internal_session(document);
-    return nmo_session_destroy_objects(session, object_ids, object_count, flags, out_report);
+    return tool_owner_edit_objects(document, true, object_ids, object_count, flags, out_report);
 }
 
 nmo_status_t nmo_tool_owner_preview_destroy(
