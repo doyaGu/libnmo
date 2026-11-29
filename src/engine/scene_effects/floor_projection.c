@@ -111,7 +111,7 @@ static void projected_shadow_off_floor(nmo_engine_t *engine, nmo_object_id_t mat
     int32_t channel = mesh != NULL ? eng_mesh_channel(mesh, material) : -1;
     if (channel >= 0) {
         eng_mesh_remove_channel(mesh, channel);
-        mesh->version = ++engine->render.mesh_version;
+        mesh->version = eng_mesh_next_version(engine);
     }
 }
 
@@ -236,7 +236,7 @@ void nmo_engine_block_project_floor_shadow(nmo_engine_block_t *block,
             uvs[2 * v] = (p->x - f->max.x) / (f->min.x - f->max.x);
             uvs[2 * v + 1] = (p->z - f->max.z) / (f->min.z - f->max.z);
         }
-        mesh->version = ++engine->render.mesh_version;
+        mesh->version = eng_mesh_next_version(engine);
     }
 }
 

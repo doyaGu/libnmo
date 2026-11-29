@@ -224,6 +224,6 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
     if (!copy->prelit) {
         eng_mesh_set_lit_mode(engine, mesh, 0);
     }
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
     return true;
 }

@@ -140,7 +140,7 @@ static void shadow_caster_remove(nmo_engine_t *engine, const visuals_caster_t *c
         int32_t channel = copy != NULL ? eng_mesh_channel(copy, caster->material) : -1;
         if (channel >= 0) {
             eng_mesh_remove_channel(copy, channel);
-            copy->version = ++engine->render.mesh_version;
+            copy->version = eng_mesh_next_version(engine);
         }
     }
 }
@@ -286,7 +286,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
         if (outside) {
             if (channel >= 0) {
                 copy->channels.data[channel].active = false;
-                copy->version = ++engine->render.mesh_version;
+                copy->version = eng_mesh_next_version(engine);
             }
             continue;
         }
@@ -301,7 +301,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
             copy->channels.data[channel].mask = (uint16_t)(1u << channel);
         }
         copy->channels.data[channel].active = true;
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
         if (!nmo_engine_object_is_visible(engine, attribute->object) || eng_entity_all_outside_frustum(engine, o)) {
             copy->channels.data[channel].active = false;
             continue;
@@ -362,7 +362,7 @@ void nmo_engine_block_update_projected_shadow(nmo_engine_block_t *b, nmo_object_
             }
         }
         free(flags);
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
     }
 }
 

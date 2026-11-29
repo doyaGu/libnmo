@@ -175,7 +175,7 @@ void nmo_engine_block_color_sky_prism(nmo_engine_block_t *block, uint32_t color)
         mesh->colors[v] = color;
     }
     if (changed) {
-        mesh->version = ++block->engine->render.mesh_version;
+        mesh->version = eng_mesh_next_version(block->engine);
     }
 }
 

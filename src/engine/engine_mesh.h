@@ -15,7 +15,10 @@
 typedef struct eng_meshes {
     ENG_VEC(eng_mesh_t) meshes;
     ENG_VEC(eng_mesh_copy_t) mesh_copies;
+    uint32_t version; /* the last version a changed mesh took */
 } eng_meshes_t;
+/* The version a mesh a block just changed takes, so the frame redraws it from its data */
+uint32_t eng_mesh_next_version(nmo_engine_t *engine);
 /* A new mesh the engine makes, zeroed, for object `id`; NULL out of memory */
 eng_mesh_t *eng_engine_mesh_add(nmo_engine_t *engine, nmo_object_id_t id);
 

@@ -42,7 +42,7 @@ bool nmo_engine_mesh_scroll_uv(nmo_engine_t *engine, nmo_object_id_t mesh, const
         uv[0] += u;
         uv[1] += v;
     }
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
     return true;
 }
 
@@ -82,7 +82,7 @@ void nmo_engine_mesh_copy_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t
         to[0] = tile->x * uv[0];
         to[1] = tile->y * uv[1];
     }
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }
 
 void nmo_engine_mesh_sway_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel, const void *base_uv,
@@ -101,7 +101,7 @@ void nmo_engine_mesh_sway_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t
             uv[1] = sinf(angle) * (0.5f - original.y) * amplitude->y + original.y;
         }
     }
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }
 
 int32_t nmo_engine_mesh_authored_channel_count(const nmo_engine_t *engine, nmo_object_id_t mesh)
@@ -154,7 +154,7 @@ void nmo_engine_block_sway_saved_uv(nmo_engine_block_t *block, nmo_object_id_t m
     }
     copy = eng_mesh_copy_find(engine, mesh);
     if (copy != NULL) {
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
     }
 }
 
@@ -280,7 +280,7 @@ void nmo_engine_mesh_map_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t 
     } else {
         map_round_uv(copy, &stream, &matrix, tile, mapping == NMO_ENGINE_UV_SPHERICAL, limit);
     }
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }
 
 bool nmo_engine_entity_uv_projection(nmo_engine_t *engine, nmo_object_id_t entity,
@@ -326,5 +326,5 @@ void nmo_engine_mesh_map_screen_uv(nmo_engine_t *engine, nmo_object_id_t mesh, i
             uv[1] = w - 0.5f;
         }
     }
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }

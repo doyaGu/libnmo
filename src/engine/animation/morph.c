@@ -448,5 +448,5 @@ void eng_animation_morph(nmo_engine_t *engine, nmo_object_id_t animation,
     free(sample);
     free(rebuilt);
     if (result.positions) morph_bounds(copy, original->vertex_count);
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }

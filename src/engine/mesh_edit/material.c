@@ -33,7 +33,7 @@ bool nmo_engine_entity_set_prelit_colors(nmo_engine_t *engine, nmo_object_id_t e
             speculars[v] = specular;
         }
         mesh->prelit = true;
-        mesh->version = ++engine->render.mesh_version;
+        mesh->version = eng_mesh_next_version(engine);
     }
     return true;
 }
@@ -58,7 +58,7 @@ void nmo_engine_mesh_set_flag(nmo_engine_t *engine, nmo_object_id_t mesh, uint32
     eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
     if (copy == NULL) return;
     copy->flags = enabled ? copy->flags | flag : copy->flags & ~flag;
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }
 
 static nmo_engine_channel_t *channel_at(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t channel)
@@ -132,5 +132,5 @@ void nmo_engine_mesh_set_channel_material(nmo_engine_t *engine, nmo_object_id_t 
 void nmo_engine_mesh_channels_changed(nmo_engine_t *engine, nmo_object_id_t mesh)
 {
     eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
-    if (copy != NULL) copy->version = ++engine->render.mesh_version;
+    if (copy != NULL) copy->version = eng_mesh_next_version(engine);
 }

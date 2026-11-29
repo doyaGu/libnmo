@@ -102,7 +102,7 @@ void nmo_engine_block_trail_reset(nmo_engine_block_t *b)
         copy->vertices[i * 2].position = (nmo_vector_t){a.x, a.y, a.z};
         copy->vertices[i * 2 + 1].position = (nmo_vector_t){c.x, c.y, c.z};
     }
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }
 
 void nmo_engine_block_trail_create(nmo_engine_block_t *b)
@@ -230,7 +230,7 @@ void nmo_engine_block_trail_update(nmo_engine_block_t *b, float width, float len
     copy->vertices[0].position = (nmo_vector_t){a.x, a.y, a.z};
     copy->vertices[1].position = (nmo_vector_t){c.x, c.y, c.z};
     copy->colors[0] = copy->colors[1] = rgbaf_to_color(front);
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }
 
 static void vertex_render_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node, bool transparent)
@@ -305,7 +305,7 @@ static void vertex_render_transparent(nmo_engine_t *engine, nmo_object_id_t targ
     eng_mesh_copy_t *copy = eng_mesh_copy(engine, nmo_engine_entity_mesh_id(engine, target));
     if (copy != NULL) {
         copy->flags = transparent ? copy->flags | VXMESH_FORCETRANSPARENCY : copy->flags & ~(uint32_t)VXMESH_FORCETRANSPARENCY;
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
     }
 }
 
@@ -504,7 +504,7 @@ int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *b, nmo_object_id_t
                 uv[1] = along * (density - height_density / depth);
             }
         }
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
     }
     return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
 }

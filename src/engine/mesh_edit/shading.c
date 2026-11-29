@@ -15,7 +15,7 @@
 /* CKMesh::UVChanged: the copy's UVs are new */
 static void uvs_changed(blk_t *b, eng_mesh_copy_t *copy)
 {
-    copy->version = ++b->engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(b->engine);
     eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, copy->mesh, 0);
 }
 
@@ -163,7 +163,7 @@ bool nmo_engine_block_reflect_mesh_uvs(nmo_engine_block_t *b, nmo_object_id_t ta
         v->uv.x = (r.x + 1.0f) * 0.5f;
         v->uv.y = (r.z + 1.0f) * 0.5f;
     }
-    mesh->version = ++engine->render.mesh_version;
+    mesh->version = eng_mesh_next_version(engine);
     return true;
 }
 
@@ -534,7 +534,7 @@ void nmo_engine_remove_anisotropic_mapping(nmo_engine_t *engine, nmo_object_id_t
         eng_material_t *desc = material != 0 ? eng_material(engine, material) : NULL;
         nmo_object_id_t doomed[2] = {desc != NULL ? desc->desc.texture : 0, material};
         eng_mesh_remove_channel(copy, last);
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
         eng_destroy_objects(engine, doomed[0] != 0 ? doomed : &doomed[1], doomed[0] != 0 ? 2 : 1, NULL);
     }
 }

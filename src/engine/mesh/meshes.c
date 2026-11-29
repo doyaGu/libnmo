@@ -91,7 +91,7 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
     copy->vertices = vertices;
     copy->prelit = (state->flags & VXMESH_PRELITMODE) != 0;
     copy->flags = state->flags;
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
     /* The file's channels: a channel without UVs of its own uses the mesh's (VXCHANNEL_SAMEUV) */
     for (uint32_t c = 0; c < state->material_channel_count; c++) {
         const nmo_material_channel_t *file = &state->material_channels[c];
@@ -209,7 +209,7 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     } else {
         eng_release_mesh_copy(dest);
     }
-    staged.version = ++engine->render.mesh_version;
+    staged.version = eng_mesh_next_version(engine);
     *dest = staged;
     return true;
 fail:
@@ -557,7 +557,7 @@ static bool eng_mesh_resize_faces(nmo_engine_t *engine, nmo_mesh_state_t *state,
     state->faces = faces;
     state->face_vertex_indices = indices;
     state->face_count = count;
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
     return true;
 }
 
@@ -616,7 +616,7 @@ bool eng_mesh_set_vertex_count(nmo_engine_t *engine, nmo_object_id_t mesh, int32
     }
     changed->line_count = changed->line_indices != NULL ? lines : changed->line_count;
     if (copy != NULL) {
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
     }
     return true;
 }
@@ -778,7 +778,7 @@ void eng_mesh_vertices_moved(nmo_engine_t *engine, eng_mesh_copy_t *copy, bool r
     }
     copy->radius = (float)sqrt(squared);
     copy->geometry_changed = true;
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }
 
 float *eng_mesh_uvs(nmo_engine_t *engine, eng_mesh_copy_t *copy, int32_t channel, size_t *stride,
@@ -871,7 +871,7 @@ static int32_t eng_mesh_group_of(eng_mesh_groups_t *groups, nmo_object_id_t mate
 static void eng_mesh_groups_changed(nmo_engine_t *engine, const eng_mesh_groups_t *groups)
 {
     if (groups->version != NULL) {
-        *groups->version = ++engine->render.mesh_version;
+        *groups->version = eng_mesh_next_version(engine);
     }
 }
 
@@ -952,7 +952,7 @@ bool eng_mesh_set_lit_mode(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t m
         return false;
     }
     copy->prelit = mode == 0;
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
     return true;
 }
 
@@ -1190,6 +1190,11 @@ static void free_meshes(nmo_engine_t *engine, void *manager_state)
     eng_storage_free(engine->region_storage, meshes->meshes.data);
     for (size_t i = 0; i < meshes->mesh_copies.count; i++) eng_release_mesh_copy(&meshes->mesh_copies.data[i]);
     eng_storage_free(engine->region_storage, meshes->mesh_copies.data);
+}
+
+uint32_t eng_mesh_next_version(nmo_engine_t *engine)
+{
+    return ++engine->meshes.version;
 }
 
 eng_mesh_t *eng_engine_mesh_add(nmo_engine_t *engine, nmo_object_id_t id)

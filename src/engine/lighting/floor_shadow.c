@@ -34,7 +34,7 @@ static void shadow_off_floor(nmo_engine_t *engine, nmo_object_id_t material, nmo
     eng_mesh_copy_t *mesh = shadow_floor_mesh(engine, floor);
     if (mesh != NULL) {
         eng_mesh_remove_channel(mesh, eng_mesh_channel(mesh, material));
-        mesh->version = ++engine->render.mesh_version;
+        mesh->version = eng_mesh_next_version(engine);
     }
 }
 
@@ -155,6 +155,6 @@ void eng_floor_shadow_place(nmo_engine_t *engine, eng_floor_shadow_t *shadow, nm
             uvs[v * 2] = u0 - mesh->vertices[v].position.x * tx;
             uvs[v * 2 + 1] = v0 - mesh->vertices[v].position.z * tz;
         }
-        mesh->version = ++engine->render.mesh_version;
+        mesh->version = eng_mesh_next_version(engine);
     }
 }

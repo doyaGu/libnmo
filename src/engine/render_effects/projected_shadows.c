@@ -131,7 +131,7 @@ static void shadow_map_off(nmo_engine_t *engine, nmo_object_id_t floor, nmo_obje
     int32_t channel = copy != NULL ? eng_mesh_channel(copy, material) : -1;
     if (channel >= 0) {
         eng_mesh_remove_channel(copy, channel);
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
     }
 }
 
@@ -293,7 +293,7 @@ void nmo_engine_block_update_shadow_mapping(nmo_engine_block_t *b, nmo_object_id
             uv[0] = (local.x - rect[3]) / (rect[0] - rect[3]);
             uv[1] = (local.z - rect[5]) / (rect[2] - rect[5]);
         }
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
     }
     nmo_engine_block_set_local_value(b, ports->data, words, sizeof(words));
 }

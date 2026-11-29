@@ -290,7 +290,7 @@ void nmo_engine_block_set_sky_colors(nmo_engine_block_t *block, uint32_t argb, u
         }
     }
     if (changed) {
-        mesh->version = ++engine->render.mesh_version;
+        mesh->version = eng_mesh_next_version(engine);
     }
 }
 

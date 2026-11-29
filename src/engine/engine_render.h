@@ -31,7 +31,7 @@ typedef struct eng_mesh {
     nmo_vertex_t *vertices;
     uint32_t *colors;
     uint32_t *speculars; /* the prelit vertices' specular colors; NULL for black */
-    uint32_t version;    /* bumped (render.mesh_version) when a block changes its colors */
+    uint32_t version;    /* eng_mesh_next_version() when a block changes its colors */
     int32_t face_count;
     uint16_t *indices;
     nmo_face_t *faces;
@@ -252,7 +252,6 @@ typedef struct eng_render {
     uint32_t ambient_light;
 
     ENG_VEC(nmo_engine_vertex_t) vertices; /* the frame's triangles */
-    uint32_t mesh_version;
 
     /* The render context's viewport (m_ViewportData: left, top, width, height): SetViewRect's,
        made the attached camera's ratio at each frame while CK_RENDER_USECAMERARATIO is on; the

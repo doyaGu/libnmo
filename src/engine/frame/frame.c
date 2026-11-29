@@ -142,7 +142,7 @@ static void eng_run_env_map(nmo_engine_t *engine, const eng_env_map_t *map, int3
         uv[0] = eng_dot(&u_axis, &n) + 0.5f;
         uv[1] = eng_dot(&v_axis, &n) + 0.5f;
     }
-    copy->version = ++engine->render.mesh_version;
+    copy->version = eng_mesh_next_version(engine);
 }
 
 /* The current mesh of a 3D entity, when it and the mesh are shown */

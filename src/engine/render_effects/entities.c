@@ -73,7 +73,7 @@ static void transparent_mesh(nmo_engine_t *engine, nmo_object_id_t mesh_id, int3
             mesh->colors[v] = (mesh->colors[v] & 0xFFFFFFu) | a << 24;
         }
     }
-    mesh->version = ++engine->render.mesh_version;
+    mesh->version = eng_mesh_next_version(engine);
     for (int32_t g = 0; g < desc.material_count; g++) {
         transparent_material(engine, nmo_engine_mesh_material(engine, mesh_id, g), source, dest, alpha);
     }

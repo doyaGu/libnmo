@@ -242,7 +242,7 @@ void nmo_engine_mesh_vertex_attributes_changed(nmo_engine_t *engine, nmo_object_
 {
     eng_mesh_copy_t *copy = engine != NULL ? eng_mesh_copy(engine, mesh) : NULL;
     if (copy != NULL) {
-        copy->version = ++engine->render.mesh_version;
+        copy->version = eng_mesh_next_version(engine);
     }
 }
 
