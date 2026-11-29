@@ -47,12 +47,6 @@ nmo_object_repository_t *eng_store_workspace_repository(const nmo_workspace_t *w
 nmo_context_t *eng_store_workspace_context(const nmo_workspace_t *workspace);
 /* The file state the document was loaded with */
 const nmo_file_state_t *eng_store_file_state(const nmo_document_t *document);
-/* The file's message type names (Message Manager data), by type, in `arena` */
-nmo_status_t eng_store_message_names(nmo_workspace_t *workspace, nmo_arena_t *arena,
-                                     const char ***out_names, uint32_t *out_count);
-/* The file's attribute types (Attribute Manager data), by type */
-nmo_status_t eng_store_attribute_types(nmo_workspace_t *workspace,
-                                       struct nmo_attributemanager_state *out_state);
 /* The workspace's behavior graphs as a script model, allocated from `allocator` */
 nmo_status_t eng_store_script_model(nmo_workspace_t *workspace, nmo_allocator_t *allocator,
                                     nmo_script_model_t **out_model);

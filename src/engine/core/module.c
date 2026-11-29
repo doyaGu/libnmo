@@ -73,7 +73,7 @@ static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *modu
     uint32_t count = 0;
     nmo_status_t status = NMO_OK;
     /* A file without a message manager declares no message types */
-    if (eng_store_message_names(module->workspace, arena, &names, &count) == NMO_OK &&
+    if (nmo_document_message_names(nmo_workspace_get_document(module->workspace), arena, &names, &count) == NMO_OK &&
         count > 0) {
         module->message_types = eng_storage_calloc(engine->region_storage, count, sizeof(int32_t));
         if (module->message_types == NULL) {
@@ -94,11 +94,25 @@ static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *modu
     return status;
 }
 
+static nmo_status_t module_map_attribute_types(nmo_engine_t *engine, eng_module_t *module, bool first,
+                                               nmo_arena_t *arena);
+
 /* The document's attribute types, mapped like its message types. */
 static nmo_status_t module_map_attributes(nmo_engine_t *engine, eng_module_t *module, bool first)
 {
+    /* A scratch arena: the types are copied out below, the document is only read. */
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    if (arena == NULL) return NMO_ERR_NOMEM;
+    nmo_status_t status = module_map_attribute_types(engine, module, first, arena);
+    nmo_arena_destroy(arena);
+    return status;
+}
+
+static nmo_status_t module_map_attribute_types(nmo_engine_t *engine, eng_module_t *module, bool first,
+                                               nmo_arena_t *arena)
+{
     nmo_attributemanager_state_t types;
-    if (eng_store_attribute_types(module->workspace, &types) != NMO_OK ||
+    if (nmo_document_attribute_types(nmo_workspace_get_document(module->workspace), arena, &types) != NMO_OK ||
         types.attribute_count == 0) {
         return NMO_OK;
     }

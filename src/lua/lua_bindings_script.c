@@ -1164,15 +1164,18 @@ static int nmo_lua_script_objects_named(lua_State *L)
     return 1;
 }
 
-/* The name of attribute `index` of the file, or NULL */
-static const char *script_attribute_name(nmo_workspace_t *workspace, uint32_t index)
+/* `entry` = the name of attribute `index` of the file, when it has one */
+static void script_set_attribute_entry(lua_State *L, nmo_workspace_t *workspace, uint32_t index)
 {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
     nmo_attributemanager_state_t types;
-    if (nmo_workspace_internal_attribute_types(workspace, &types) != NMO_OK ||
-        index >= types.attribute_count || !types.attributes[index].present) {
-        return NULL;
+    if (arena != NULL &&
+        nmo_document_attribute_types(nmo_workspace_get_document(workspace), arena, &types) == NMO_OK &&
+        index < types.attribute_count && types.attributes[index].present &&
+        types.attributes[index].name != NULL) {
+        script_set_string(L, "entry", types.attributes[index].name);
     }
-    return types.attributes[index].name;
+    nmo_arena_destroy(arena);
 }
 
 /* script.attribute_types(file): { [name] = index } of the file's attributes */
@@ -1181,7 +1184,9 @@ static int nmo_lua_script_attribute_types(lua_State *L)
     nmo_workspace_t *workspace = script_check_file(L, 1);
     nmo_attributemanager_state_t types;
     lua_newtable(L);
-    if (nmo_workspace_internal_attribute_types(workspace, &types) == NMO_OK) {
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    if (arena != NULL &&
+        nmo_document_attribute_types(nmo_workspace_get_document(workspace), arena, &types) == NMO_OK) {
         for (uint32_t i = 0; i < types.attribute_count; i++) {
             if (types.attributes[i].present && types.attributes[i].name != NULL) {
                 lua_pushinteger(L, (lua_Integer)i);
@@ -1189,6 +1194,7 @@ static int nmo_lua_script_attribute_types(lua_State *L)
             }
         }
     }
+    nmo_arena_destroy(arena);
     return 1;
 }
 
@@ -1220,10 +1226,7 @@ static int nmo_lua_script_stored(lua_State *L)
         lua_setfield(L, -2, "manager");
         script_set_integer(L, "value", (lua_Integer)state->manager_value);
         if (nmo_guid_equals(state->manager_guid, NMO_MANAGER_GUID_ATTRIBUTE)) {
-            const char *name = script_attribute_name(workspace, state->manager_value);
-            if (name != NULL) {
-                script_set_string(L, "entry", name);
-            }
+            script_set_attribute_entry(L, workspace, state->manager_value);
         }
     }
     if (state->mode == CKPARAM_MODE_SUBCHUNK && state->subchunk != NULL) {

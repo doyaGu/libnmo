@@ -624,18 +624,18 @@ nmo_status_t workspace_edit_read_message_manager_names(
         nmo_session_get_arena(session), manager, out_names, out_count);
 }
 
-nmo_status_t nmo_workspace_internal_message_names(
-    nmo_workspace_t *workspace,
+nmo_status_t nmo_document_message_names(
+    const nmo_document_t *document,
     nmo_arena_t *arena,
     const char ***out_names,
     uint32_t *out_count)
 {
-    if (workspace == NULL || arena == NULL || out_names == NULL || out_count == NULL) {
+    if (document == NULL || arena == NULL || out_names == NULL || out_count == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_names = NULL;
     *out_count = 0u;
-    nmo_session_t *session = nmo_workspace_internal_session(workspace);
+    const nmo_session_t *session = nmo_document_internal_session_const(document);
     const nmo_file_state_t *file_state =
         session != NULL ? nmo_session_get_file_state(session) : NULL;
     if (file_state == NULL || file_state->manager_data == NULL) {
@@ -668,7 +668,7 @@ nmo_status_t nmo_workspace_internal_message_name(
     }
     const char **names = NULL;
     uint32_t count = 0u;
-    nmo_status_t status = nmo_workspace_internal_message_names(workspace, arena, &names, &count);
+    nmo_status_t status = nmo_document_message_names(nmo_workspace_get_document(workspace), arena, &names, &count);
     if (status == NMO_OK) {
         if (index < count && names[index] != NULL) {
             snprintf(buffer, buffer_size, "%s", names[index]);

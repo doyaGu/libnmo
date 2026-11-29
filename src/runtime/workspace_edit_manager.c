@@ -151,11 +151,11 @@ static nmo_status_t workspace_edit_write_message_manager_chunk(
 }
 
 static nmo_status_t workspace_edit_read_attribute_manager_state(
-    nmo_session_t *session,
+    nmo_arena_t *arena,
     const nmo_manager_data_t *manager,
     nmo_attributemanager_state_t *out_state)
 {
-    if (session == NULL || manager == NULL || out_state == NULL) {
+    if (arena == NULL || manager == NULL || out_state == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     memset(out_state, 0, sizeof(*out_state));
@@ -163,7 +163,6 @@ static nmo_status_t workspace_edit_read_attribute_manager_state(
         return NMO_OK;
     }
 
-    nmo_arena_t *arena = nmo_session_get_arena(session);
     nmo_chunk_t *chunk = nmo_chunk_clone(manager->chunk, arena);
     if (chunk == NULL) {
         return NMO_ERR_NOMEM;
@@ -409,21 +408,22 @@ nmo_status_t nmo_object_edit_ensure_message_manager_entry(
     return NMO_OK;
 }
 
-nmo_status_t nmo_workspace_internal_attribute_types(
-    nmo_workspace_t *workspace,
+nmo_status_t nmo_document_attribute_types(
+    const nmo_document_t *document,
+    nmo_arena_t *arena,
     nmo_attributemanager_state_t *out_state)
 {
-    if (workspace == NULL || out_state == NULL) {
+    if (document == NULL || arena == NULL || out_state == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     memset(out_state, 0, sizeof(*out_state));
-    nmo_session_t *session = nmo_workspace_internal_session(workspace);
+    const nmo_session_t *session = nmo_document_internal_session_const(document);
     const nmo_file_state_t *file_state =
         session != NULL ? nmo_session_get_file_state(session) : NULL;
     for (uint32_t i = 0; file_state != NULL && i < file_state->manager_data_count; ++i) {
         const nmo_manager_data_t *manager = &file_state->manager_data[i];
         if (nmo_guid_equals(manager->guid, NMO_MANAGER_GUID_ATTRIBUTE)) {
-            return workspace_edit_read_attribute_manager_state(session, manager, out_state);
+            return workspace_edit_read_attribute_manager_state(arena, manager, out_state);
         }
     }
     return NMO_OK;
@@ -456,7 +456,7 @@ nmo_status_t nmo_object_edit_ensure_attribute_manager_entry(
         }
         manager_index = i;
         NMO_RETURN_IF_ERROR(workspace_edit_read_attribute_manager_state(
-            session, manager, &state));
+            nmo_session_get_arena(session), manager, &state));
         break;
     }
 

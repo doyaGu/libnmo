@@ -62,17 +62,6 @@ const nmo_file_state_t *eng_store_file_state(const nmo_document_t *document)
     return nmo_document_internal_file_state(document);
 }
 
-nmo_status_t eng_store_message_names(nmo_workspace_t *workspace, nmo_arena_t *arena,
-                                     const char ***out_names, uint32_t *out_count)
-{
-    return nmo_workspace_internal_message_names(workspace, arena, out_names, out_count);
-}
-
-nmo_status_t eng_store_attribute_types(nmo_workspace_t *workspace,
-                                       struct nmo_attributemanager_state *out_state)
-{
-    return nmo_workspace_internal_attribute_types(workspace, out_state);
-}
 
 nmo_status_t eng_store_script_model(nmo_workspace_t *workspace, nmo_allocator_t *allocator,
                                     nmo_script_model_t **out_model)

@@ -16,6 +16,8 @@ typedef struct nmo_document nmo_document_t;
 typedef struct nmo_object_repository nmo_object_repository_t;
 typedef struct nmo_allocator nmo_allocator_t;
 typedef struct nmo_file_info nmo_file_info_t;
+typedef struct nmo_arena nmo_arena_t;
+struct nmo_attributemanager_state;
 
 /** How a document is made. A zeroed descriptor, or NULL, gives the defaults. */
 typedef struct nmo_document_desc {
@@ -51,6 +53,19 @@ NMO_API nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t
 NMO_API nmo_document_t *nmo_document_retain(nmo_document_t *document);
 /** Drop a holder; the last one frees the document. NULL is ignored. */
 NMO_API void nmo_document_release(nmo_document_t *document);
+
+/**
+ * The names of the file's message types (Message Manager data), by type,
+ * allocated in `arena`. NMO_ERR_NOT_FOUND when the file has no such data.
+ */
+NMO_API nmo_status_t nmo_document_message_names(const nmo_document_t *document, nmo_arena_t *arena,
+                                                const char ***out_names, uint32_t *out_count);
+/**
+ * The file's attribute types (Attribute Manager data), by type, allocated in
+ * `arena`; none when the file has no such data. The document is only read.
+ */
+NMO_API nmo_status_t nmo_document_attribute_types(const nmo_document_t *document, nmo_arena_t *arena,
+                                                  struct nmo_attributemanager_state *out_state);
 
 NMO_API nmo_context_t *nmo_document_get_context(const nmo_document_t *document);
 NMO_API nmo_object_repository_t *nmo_document_get_repository(

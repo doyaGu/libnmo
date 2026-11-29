@@ -13,6 +13,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_object_schemas.h"
+#include "object/builtin/nmo_attributemanager_schemas.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_header.h"
@@ -755,6 +756,49 @@ TEST(load_options, diagnostics_capture_current_chunk_section)
     nmo_load_diagnostics_destroy(&diagnostics);
     nmo_object_destroy(object);
     nmo_arena_destroy(arena);
+}
+
+TEST(load_options, manager_data_views_only_read_the_document)
+{
+    TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
+    nmo_allocator_stats_t doc_stats = {0};
+    nmo_allocator_tracking_t doc_tracking;
+    nmo_allocator_t doc_allocator =
+        nmo_allocator_tracking_init(&doc_tracking, nmo_allocator_default(), &doc_stats);
+    nmo_context_t *ctx = nmo_context_create(NULL);
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, "data/Ballance/Gameplay.nmo", NULL,
+                                             &(nmo_document_desc_t){.allocator = &doc_allocator},
+                                             &document));
+    nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
+    ASSERT_NOT_NULL(arena);
+    const size_t held = doc_stats.current_bytes;
+    const size_t allocations = doc_stats.total_allocations;
+
+    const char **names = NULL;
+    uint32_t name_count = 0;
+    ASSERT_EQ(NMO_OK, nmo_document_message_names(document, arena, &names, &name_count));
+    ASSERT_TRUE(name_count > 0 && names != NULL);
+    nmo_attributemanager_state_t types;
+    ASSERT_EQ(NMO_OK, nmo_document_attribute_types(document, arena, &types));
+    ASSERT_TRUE(types.attribute_count > 0);
+    ASSERT_EQ(NMO_OK, nmo_document_attribute_types(document, arena, &types));
+    /* Everything went into the caller's arena */
+    ASSERT_EQ(held, doc_stats.current_bytes);
+    ASSERT_EQ(allocations, doc_stats.total_allocations);
+
+    nmo_document_t *empty = nmo_document_create(ctx, NULL);
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_message_names(empty, arena, &names, &name_count));
+    ASSERT_EQ(NMO_OK, nmo_document_attribute_types(empty, arena, &types));
+    ASSERT_EQ(0u, types.attribute_count);
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_attribute_types(empty, NULL, &types));
+    ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_document_message_names(empty, NULL, &names, &name_count));
+
+    nmo_document_release(empty);
+    nmo_arena_destroy(arena);
+    nmo_document_release(document);
+    nmo_context_release(ctx);
 }
 
 TEST(load_options, failing_document_allocator_fails_the_load)
@@ -1543,6 +1587,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(load_options, objects_profile_builds_the_table_and_parses_states_on_request);
     REGISTER_TEST(load_options, diagnostics_lifecycle_is_caller_owned);
     REGISTER_TEST(load_options, diagnostics_capture_current_chunk_section);
+    REGISTER_TEST(load_options, manager_data_views_only_read_the_document);
     REGISTER_TEST(load_options, failing_document_allocator_fails_the_load);
     REGISTER_TEST(load_options, document_allocator_holds_loaded_objects);
     REGISTER_TEST(load_options, phased_header_parse_preserves_format_errors);
