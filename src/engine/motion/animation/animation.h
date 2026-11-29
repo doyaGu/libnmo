@@ -185,4 +185,6 @@ nmo_status_t eng_animations_copy(nmo_engine_t *engine, nmo_object_id_t original,
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_animation_kind;
 
+extern const eng_object_kind_t eng_object_animation_kind;
+
 #endif /* ENG_MOTION_ANIMATION_ANIMATION_H */

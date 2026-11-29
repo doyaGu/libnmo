@@ -54,6 +54,7 @@ static const eng_object_kind_t *const builtin_kinds[] = {
     &eng_sprite3d_kind,
     &eng_entity_2d_kind,
     &eng_animation_kind,
+    &eng_object_animation_kind,
     &eng_grid_kind,
     &eng_place_kind,
     &eng_mesh_kind,
