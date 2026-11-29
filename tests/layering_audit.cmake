@@ -180,6 +180,26 @@ if(operation_boundary_violations)
         "(src/engine/core/param.c) uses engine_operations.h.\n")
 endif()
 
+# The sound and MIDI managers (src/engine/audio/) own their state: the rest of
+# src/ reaches it through engine_audio.h, engine_midi.h and the subsystem
+# table, never through the engine's audio or midi members or audio_internal.h.
+set(audio_boundary_violations "")
+foreach(source IN LISTS engine_sources)
+    if(source MATCHES "^src/engine/audio/")
+        continue()
+    endif()
+    file(STRINGS "${SOURCE_DIR}/${source}" audio_lines
+        REGEX "(->|[.])(audio|midi)[.][A-Za-z_]|^[ \t]*#[ \t]*include[ \t]*\"[^\"]*audio_internal[.]h\"")
+    foreach(line IN LISTS audio_lines)
+        string(APPEND audio_boundary_violations "  ${source}: ${line}\n")
+    endforeach()
+endforeach()
+if(audio_boundary_violations)
+    message(FATAL_ERROR
+        "Engine/audio boundary regression:\n${audio_boundary_violations}"
+        "Use the functions of engine_audio.h or engine_midi.h; only src/engine/audio/ touches their state.\n")
+endif()
+
 # The CLI and optional IVP adapter consume the engine and block packs through
 # their supported interfaces. Check relative paths of any depth.
 file(GLOB_RECURSE consumers "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
