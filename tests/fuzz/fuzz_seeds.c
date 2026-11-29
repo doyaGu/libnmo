@@ -31,11 +31,11 @@
 #include "project/nmo_project_plan.h"
 #include "project/nmo_scene_authoring.h"
 #include "project/nmo_script_authoring.h"
-#include "runtime/nmo_document.h"
-#include "runtime/nmo_document.h"
-#include "../../src/session/nmo_serializer.h"
-#include "../../src/runtime/runtime_internal.h"
-#include "../../src/session/session_internal.h"
+#include "document/nmo_document.h"
+#include "document/nmo_document.h"
+#include "../../src/document/nmo_serializer.h"
+#include "../../src/document/runtime_internal.h"
+#include "../../src/document/session_internal.h"
 
 #include <errno.h>
 #include <stdarg.h>

@@ -1,9 +1,9 @@
 #ifndef NMO_BEHAVIOR_EDIT_H
 #define NMO_BEHAVIOR_EDIT_H
 
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "behavior/nmo_behavior_analyze.h"
-#include "runtime/nmo_behavior_link_edit.h"
+#include "document/nmo_behavior_link_edit.h"
 #include "edit/nmo_semantic_validator.h"
 #include "edit/nmo_script_edit.h"
 #include "behavior/nmo_script_edit_graph.h"

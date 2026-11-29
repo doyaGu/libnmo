@@ -21,7 +21,7 @@
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 
 #include <stddef.h>
 #include <stdint.h>

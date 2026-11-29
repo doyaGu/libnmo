@@ -5,7 +5,7 @@
 #include "edit/nmo_script_edit.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 
 #include <stdbool.h>
 

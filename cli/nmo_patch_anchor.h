@@ -12,7 +12,7 @@
 #define NMO_PATCH_ANCHOR_H
 
 #include "core/nmo_error.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "yyjson.h"
 
 #include <stdbool.h>

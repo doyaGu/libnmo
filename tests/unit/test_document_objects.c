@@ -9,7 +9,7 @@
 #include "document/nmo_document_objects.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_deserializer.h"
+#include "../../src/document/nmo_deserializer.h"
 #include "yyjson.h"
 
 #include <string.h>

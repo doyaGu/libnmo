@@ -1,6 +1,6 @@
 #include "document/nmo_document_file_state.h"
 
-#include "../runtime/runtime_internal.h"
+#include "runtime_internal.h"
 
 nmo_included_file_t *nmo_document_get_included_files(
     const nmo_document_t *document,

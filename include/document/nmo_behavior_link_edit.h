@@ -1,7 +1,7 @@
 #ifndef NMO_BEHAVIOR_LINK_EDIT_H
 #define NMO_BEHAVIOR_LINK_EDIT_H
 
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 
 #include <stdint.h>
 

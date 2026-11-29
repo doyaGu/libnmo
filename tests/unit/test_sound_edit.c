@@ -1,6 +1,6 @@
 #include "test_framework.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_sound_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -9,7 +9,7 @@
 #include "object/nmo_object_query.h"
 #include "object/nmo_sound_edit.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "type/nmo_type_query.h"
 
 static void create_document(nmo_context_t **out_ctx, nmo_document_t **out_doc)

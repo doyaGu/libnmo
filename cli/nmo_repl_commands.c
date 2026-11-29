@@ -45,7 +45,7 @@
 #include "object/builtin/nmo_parameterout_schemas.h"
 #include "object/nmo_ref_graph.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "type/nmo_type_string.h"
 
 #include "nmo_cli_json.h"

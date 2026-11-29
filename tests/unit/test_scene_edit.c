@@ -1,7 +1,7 @@
 #include "test_framework.h"
 
 #include "core/nmo_array.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/nmo_class_ids.h"
@@ -11,7 +11,7 @@
 #include "object/nmo_object_query.h"
 #include "object/nmo_scene_edit.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "type/nmo_type_query.h"
 
 typedef struct scene_edit_fixture {

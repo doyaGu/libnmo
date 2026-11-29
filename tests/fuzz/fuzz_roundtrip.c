@@ -10,10 +10,10 @@
 #include "fuzz_common.h"
 
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_document.h"
-#include "../../src/session/nmo_serializer.h"
-#include "../../src/runtime/runtime_internal.h"
-#include "../../src/session/session_internal.h"
+#include "document/nmo_document.h"
+#include "../../src/document/nmo_serializer.h"
+#include "../../src/document/runtime_internal.h"
+#include "../../src/document/session_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>

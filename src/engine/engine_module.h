@@ -11,8 +11,8 @@
 
 #include "behavior/nmo_script_model.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_document.h"
-#include "runtime/nmo_document_live.h"
+#include "document/nmo_document.h"
+#include "document/nmo_document_live.h"
 
 /*
  * A document the engine runs, or part of one: the objects of its document

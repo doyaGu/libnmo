@@ -9,7 +9,7 @@
 #include "edit/nmo_behavior_edit.h"
 #include "edit/nmo_probe_analyzer.h"
 #include "object/nmo_object_edit.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"

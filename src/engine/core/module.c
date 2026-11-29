@@ -18,7 +18,7 @@
 #include "core/nmo_arena.h"
 #include "document/nmo_document_load.h"
 #include "format/nmo_file_state.h"
-#include "../../session/nmo_deserializer.h"
+#include "../../document/nmo_deserializer.h"
 #include "format/nmo_object.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"

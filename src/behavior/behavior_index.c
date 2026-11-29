@@ -5,7 +5,7 @@
 
 #include "behavior/nmo_behavior_analyze.h"
 #include "behavior/nmo_behavior_query.h"
-#include "../runtime/runtime_internal.h"
+#include "../document/runtime_internal.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_guid.h"
 #include "object/builtin/nmo_behavior_schemas.h"

@@ -5,7 +5,7 @@
  *
  * Creating and destroying a session, and the operations that run through the
  * runtime kernel or build the behavior acceleration, are in
- * src/runtime/document.c.
+ * src/document/document.c.
  */
 
 #include "session_internal.h"

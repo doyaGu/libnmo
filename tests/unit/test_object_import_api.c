@@ -6,14 +6,14 @@
 #include "test_framework.h"
 #include "nmo.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_sound_schemas.h"
-#include "runtime/nmo_document.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/session/nmo_session_pipeline.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "document/nmo_document.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/nmo_session_pipeline.h"
+#include "../../src/document/runtime_internal.h"
 #include "type/nmo_reflection.h"
 
 #include <stdalign.h>

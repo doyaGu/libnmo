@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_session.h"
+#include "../../src/document/nmo_session.h"
 #include "core/nmo_arena.h"
 #include <string.h>
 

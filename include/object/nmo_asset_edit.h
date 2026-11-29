@@ -4,7 +4,7 @@
 #include "format/nmo_obj_parser.h"
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_primitive_mesh.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 
 #ifdef __cplusplus
 extern "C" {

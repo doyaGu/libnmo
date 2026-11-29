@@ -16,7 +16,7 @@
 
 #include "edit/nmo_edit_plan.h"
 #include "nmo.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"

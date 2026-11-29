@@ -24,7 +24,7 @@
 #include "object/nmo_manager_guids.h"
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_reflection.h"
 #include "type/nmo_type_guids.h"
@@ -35,7 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../runtime/runtime_internal.h"
+#include "../document/runtime_internal.h"
 
 /* ============================================================================
  * Growable arrays and the id -> index map

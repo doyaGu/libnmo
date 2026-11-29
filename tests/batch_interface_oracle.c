@@ -18,8 +18,8 @@
 #endif
 
 #include "object/nmo_context.h"
-#include "../src/session/nmo_session.h"
-#include "runtime/runtime_internal.h"
+#include "../src/document/nmo_session.h"
+#include "document/runtime_internal.h"
 #include "../src/behavior/behavior_internal.h"
 #include "format/nmo_object.h"
 #include "format/nmo_chunk.h"

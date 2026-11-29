@@ -5,15 +5,15 @@
 
 #include "test_framework.h"
 #include "document/nmo_document_compare.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/session/nmo_session_pipeline.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/nmo_session_pipeline.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
 #include "format/nmo_data.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_header1.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/runtime_internal.h"
 #include "core/nmo_guid.h"
 #include <string.h>
 

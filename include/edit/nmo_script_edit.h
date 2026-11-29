@@ -6,7 +6,7 @@
 #ifndef NMO_SCRIPT_EDIT_H
 #define NMO_SCRIPT_EDIT_H
 
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "object/nmo_object_edit.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"

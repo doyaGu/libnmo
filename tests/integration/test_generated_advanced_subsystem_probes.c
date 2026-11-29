@@ -1,7 +1,7 @@
 #include "test_framework.h"
 
 #include "document/nmo_document_load.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_object.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_animation_schemas.h"
@@ -20,7 +20,7 @@
 #include <string.h>
 #if !defined(_WIN32)
 #include <sys/wait.h>
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/runtime_internal.h"
 #endif
 
 #if defined(__MINGW32__) || defined(__MINGW64__)

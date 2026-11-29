@@ -7,9 +7,9 @@
 #include "nmo.h"
 #include "nmo_project.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
-#include "runtime/nmo_document.h"
-#include "runtime/nmo_document_live.h"
+#include "document/nmo_document.h"
+#include "document/nmo_document.h"
+#include "document/nmo_document_live.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_save.h"
@@ -214,7 +214,7 @@ TEST(public_api_smoke, canonical_umbrella_and_headers_exclude_legacy_worldview) 
     ASSERT_NULL(strstr(umbrella, "behavior/nmo_script_executor.h"));
     free(umbrella);
 
-    char *document_header = read_source_text("include/runtime/nmo_document.h");
+    char *document_header = read_source_text("include/document/nmo_document.h");
     ASSERT_NOT_NULL(document_header);
     ASSERT_NULL(strstr(document_header, "nmo_document_borrow_session"));
     ASSERT_NULL(strstr(document_header, "nmo_document_session("));
@@ -222,6 +222,8 @@ TEST(public_api_smoke, canonical_umbrella_and_headers_exclude_legacy_worldview) 
     free(document_header);
 
     ASSERT_NULL(read_source_text("include/runtime/nmo_workspace.h"));
+    /* session, runtime and document are one layer, published under document/. */
+    ASSERT_NULL(read_source_text("include/runtime/nmo_document_edit.h"));
 
     char *session_bridge = read_source_text("include/session/nmo_session_bridge.h");
     ASSERT_NULL(session_bridge);

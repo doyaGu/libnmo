@@ -1,7 +1,7 @@
 #ifndef NMO_DOCUMENT_OBJECTS_H
 #define NMO_DOCUMENT_OBJECTS_H
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "core/nmo_error.h"
 
 #include <stdbool.h>

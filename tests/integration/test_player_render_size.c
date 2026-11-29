@@ -6,7 +6,7 @@
 #include "engine/nmo_engine_render.h"
 #include "object/nmo_context.h"
 #include "object/nmo_class_ids.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #ifdef NMO_HAS_VIEW
 #include "engine/nmo_view.h"
 #endif

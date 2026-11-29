@@ -23,10 +23,10 @@
 #include "object/nmo_ref_graph.h"
 #include "type/nmo_type_system.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_deserializer.h"
-#include "../../src/session/nmo_serializer.h"
-#include "../../src/session/nmo_runtime_kernel.h"
-#include "../../src/session/nmo_session.h"
+#include "../../src/document/nmo_deserializer.h"
+#include "../../src/document/nmo_serializer.h"
+#include "../../src/document/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_session.h"
 
 #include <miniz.h>
 #include <stdio.h>

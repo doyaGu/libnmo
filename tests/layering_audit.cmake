@@ -15,7 +15,7 @@ if(NOT SOURCE_DIR)
 endif()
 
 # Lowest layer first. Must match the README layer table.
-set(layers platform core io format type extension object export session runtime document chunk behavior engine bb physics_ivp render view edit lua project)
+set(layers platform core io format type extension object export document chunk behavior engine bb physics_ivp render view edit lua project)
 
 file(STRINGS "${SOURCE_DIR}/tests/layering_allowlist.txt" allowlist_lines)
 set(allowlist "")
@@ -42,7 +42,7 @@ foreach(source_file IN LISTS source_files)
         continue()
     endif()
 
-    # A relative include of another layer's private header ("../runtime/x.h")
+    # A relative include of another layer's private header ("../document/x.h")
     # is a dependency on that layer too.
     file(STRINGS "${source_file}" include_lines
         REGEX "^[ \t]*#[ \t]*include[ \t]*\"(\\.\\./)*[a-z_]+/")
@@ -181,15 +181,15 @@ if(operation_boundary_violations)
 endif()
 
 # libnmo is the database the engine runs on. The engine uses its public
-# runtime, session and behavior headers (documents, live access, clones),
-# never their *_internal.h headers.
+# document and behavior headers (documents, live access, clones), never
+# their *_internal.h headers.
 set(internal_header_violations "")
 foreach(source IN LISTS engine_sources)
     if(NOT source MATCHES "^src/engine/")
         continue()
     endif()
     file(STRINGS "${SOURCE_DIR}/${source}" internal_header_lines
-        REGEX "^[ \t]*#[ \t]*include[ \t]*\"([.][.]/)+(runtime|session|behavior)/[A-Za-z0-9_]*_internal[.]h\"")
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"([.][.]/)+(document|behavior)/[A-Za-z0-9_]*_internal[.]h\"")
     foreach(line IN LISTS internal_header_lines)
         string(APPEND internal_header_violations "  ${source}: ${line}\n")
     endforeach()

@@ -24,8 +24,8 @@
 #include "object/builtin/nmo_scene_schemas.h"
 #include "object/builtin/nmo_texture_schemas.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/session/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/nmo_runtime_kernel.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -11,7 +11,7 @@
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "object/nmo_edit_flags.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_file_state.h"
 
 #include <stddef.h>

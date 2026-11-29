@@ -7,7 +7,7 @@
 #define NMO_RUNTIME_DOCUMENT_EDIT_JOURNAL_INTERNAL_H
 
 #include "core/nmo_arena.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 
 #include <stdbool.h>
 #include <stddef.h>

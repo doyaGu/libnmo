@@ -5,18 +5,18 @@
 
 #include "behavior/nmo_behavior_query.h"
 #include "chunk/nmo_chunk_index.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_stats.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_hierarchy.h"
 #include "object/nmo_object_summary.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_interface_view.h"
-#include "../src/session/nmo_deserializer.h"
-#include "../src/session/nmo_runtime_kernel.h"
-#include "../src/session/nmo_serializer.h"
-#include "../src/session/nmo_session_pipeline.h"
+#include "../src/document/nmo_deserializer.h"
+#include "../src/document/nmo_runtime_kernel.h"
+#include "../src/document/nmo_serializer.h"
+#include "../src/document/nmo_session_pipeline.h"
 
 #include <stddef.h>
 

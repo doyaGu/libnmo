@@ -1,6 +1,6 @@
 #include "test_framework.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_camera_schemas.h"
@@ -16,7 +16,7 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "type/nmo_type_query.h"
 
 typedef struct entity_edit_fixture {

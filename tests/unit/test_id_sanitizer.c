@@ -3,7 +3,7 @@
  * @brief Unit tests for nmo_id_sanitize
  */
 
-#include "../../src/session/nmo_session_pipeline.h"
+#include "../../src/document/nmo_session_pipeline.h"
 #include "test_framework.h"
 
 TEST(id_sanitizer, strips_mask_and_passthrough) {

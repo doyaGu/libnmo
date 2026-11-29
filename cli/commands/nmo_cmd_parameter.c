@@ -23,7 +23,7 @@
 #include "edit/nmo_edit_plan.h"
 #include "object/nmo_context.h"
 #include "behavior/nmo_behavior_view.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "object/nmo_object_types.h"
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_parameter_schemas.h"

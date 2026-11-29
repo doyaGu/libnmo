@@ -5,7 +5,7 @@
  */
 
 #include "document/nmo_document_load.h"
-#include "../runtime/runtime_internal.h"
+#include "runtime_internal.h"
 #include "core/nmo_error.h"
 #include <string.h>
 

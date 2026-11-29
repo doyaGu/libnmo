@@ -24,7 +24,7 @@
 #include "object/nmo_manager_guids.h"
 #include "type/nmo_object_guids.h"
 
-#include "../runtime/runtime_internal.h"
+#include "../document/runtime_internal.h"
 
 struct nmo_edit_plan {
     nmo_edit_op_t *ops;

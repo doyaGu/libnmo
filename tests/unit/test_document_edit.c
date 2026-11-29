@@ -1,10 +1,10 @@
 #include "test_framework.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_session.h"
-#include "runtime/nmo_document.h"
+#include "../../src/document/nmo_session.h"
+#include "document/nmo_document.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_entity_edit.h"
 #include "edit/nmo_behavior_edit.h"
@@ -40,7 +40,7 @@
 #include "type/nmo_type_system.h"
 #include "type/nmo_type_query.h"
 #include "type/nmo_type_guids.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/runtime_internal.h"
 #include "../../src/behavior/behavior_internal.h"
 
 #include <string.h>

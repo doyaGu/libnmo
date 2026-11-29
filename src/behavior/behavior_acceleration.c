@@ -3,7 +3,7 @@
  * @brief The behavior acceleration of a session: the behavior index it caches,
  *        the parsed behavior interfaces, and the interface views built on them
  *
- * The session (src/session/session_internal.h) keeps the cached index and the
+ * The session (src/document/session_internal.h) keeps the cached index and the
  * dirty flags; this file builds the index with the behavior layer and leaves the
  * session the function that releases it, so the layers below never call into
  * the behavior layer.

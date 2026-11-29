@@ -9,16 +9,16 @@
 
 #include "../test_framework.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
-#include "../../src/session/nmo_deserializer.h"
-#include "../../src/session/nmo_runtime_kernel.h"
-#include "../../src/session/nmo_serializer.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "document/nmo_document.h"
+#include "../../src/document/nmo_deserializer.h"
+#include "../../src/document/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_serializer.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/runtime_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>

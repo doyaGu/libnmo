@@ -7,7 +7,7 @@
 #include "object/nmo_object_edit.h"
 
 #include <stdio.h>
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/runtime_internal.h"
 
 static void assert_lua_ok(nmo_lua_runtime_t *runtime, const char *script)
 {

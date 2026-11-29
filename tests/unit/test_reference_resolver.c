@@ -12,7 +12,7 @@
  */
 
 #include "test_framework.h"
-#include "../../src/session/nmo_reference_resolver.h"
+#include "../../src/document/nmo_reference_resolver.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
 #include "core/nmo_arena.h"

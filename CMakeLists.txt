@@ -343,37 +343,37 @@ set(NMO_EXTENSION_SOURCES
 
 # Runtime/session layer sources
 set(NMO_RUNTIME_SOURCES
-    src/runtime/object_hierarchy.c
-    src/runtime/object_query.c
-    src/runtime/object_import.c
-    src/runtime/object_refs.c
-    src/runtime/object_summary.c
-    src/runtime/document.c
-    src/runtime/session_util.c
-    src/runtime/document_edit_journal.c
-    src/runtime/document_edit.c
-    src/runtime/document_edit_animation.c
-    src/runtime/document_edit_asset.c
-    src/runtime/document_edit_behavior.c
-    src/runtime/document_edit_common.c
-    src/runtime/document_edit_entity.c
-    src/runtime/document_edit_file.c
-    src/runtime/document_edit_manager.c
-    src/runtime/document_edit_object.c
-    src/runtime/document_edit_param.c
-    src/runtime/document_edit_scene.c
-    src/runtime/document_edit_sound.c
-    src/session/object_system.c
-    src/session/serializer.c
-    src/session/session_load.c
-    src/session/session.c
-    src/session/deserializer.c
-    src/session/id_mapping.c
-    src/session/save_id_remap.c
-    src/session/reference_resolver.c
-    src/session/runtime_kernel.c
-    src/session/runtime_ref_remap.c
-    src/session/runtime_delete.c
+    src/document/object_hierarchy.c
+    src/document/object_query.c
+    src/document/object_import.c
+    src/document/object_refs.c
+    src/document/object_summary.c
+    src/document/document.c
+    src/document/session_util.c
+    src/document/document_edit_journal.c
+    src/document/document_edit.c
+    src/document/document_edit_animation.c
+    src/document/document_edit_asset.c
+    src/document/document_edit_behavior.c
+    src/document/document_edit_common.c
+    src/document/document_edit_entity.c
+    src/document/document_edit_file.c
+    src/document/document_edit_manager.c
+    src/document/document_edit_object.c
+    src/document/document_edit_param.c
+    src/document/document_edit_scene.c
+    src/document/document_edit_sound.c
+    src/document/object_system.c
+    src/document/serializer.c
+    src/document/session_load.c
+    src/document/session.c
+    src/document/deserializer.c
+    src/document/id_mapping.c
+    src/document/save_id_remap.c
+    src/document/reference_resolver.c
+    src/document/runtime_kernel.c
+    src/document/runtime_ref_remap.c
+    src/document/runtime_delete.c
 )
 
 # Document layer sources

@@ -1,7 +1,7 @@
 #ifndef NMO_OBJECT_EDIT_H
 #define NMO_OBJECT_EDIT_H
 
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 
 #include <stdbool.h>
 #include <stdint.h>

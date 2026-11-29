@@ -1,6 +1,6 @@
 #include "test_framework.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_animation_schemas.h"
 #include "object/nmo_animation_edit.h"
@@ -9,7 +9,7 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "type/nmo_type_query.h"
 #include "core/nmo_allocator.h"
 #include <stdlib.h>

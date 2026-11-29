@@ -12,7 +12,7 @@
 #endif
 
 #include "document/nmo_document_compare.h"
-#include "../runtime/runtime_internal.h"
+#include "runtime_internal.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_shadow_storage.h"
 #include "format/nmo_object.h"

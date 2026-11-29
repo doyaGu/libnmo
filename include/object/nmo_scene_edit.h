@@ -1,7 +1,7 @@
 #ifndef NMO_SCENE_EDIT_H
 #define NMO_SCENE_EDIT_H
 
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "object/nmo_object_enum_defs.h"
 
 #include <stdbool.h>

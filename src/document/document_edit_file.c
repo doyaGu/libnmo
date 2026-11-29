@@ -3,7 +3,7 @@
  * @brief File info and included-file edits.
  */
 
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "runtime_internal.h"
 #include "document_edit_journal_internal.h"
 #include "document_edit_internal.h"

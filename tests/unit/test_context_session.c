@@ -4,12 +4,12 @@
  */
 
 #include "test_framework.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "document/nmo_document_load.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/session/nmo_session_pipeline.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/nmo_session_pipeline.h"
 #include "type/nmo_type_system.h"
 #include "type/nmo_operation_system.h"
 #include "type/nmo_type_runtime.h"

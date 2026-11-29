@@ -18,7 +18,7 @@
 #include "object/nmo_context.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_query.h"
-#include "../runtime/runtime_internal.h"
+#include "../document/runtime_internal.h"
 
 #include <stdarg.h>
 #include <stdio.h>

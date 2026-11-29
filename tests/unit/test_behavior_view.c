@@ -11,11 +11,11 @@
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/session/nmo_runtime_kernel.h"
-#include "../../src/session/nmo_session_pipeline.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_session_pipeline.h"
 
 #include <stdint.h>
 #include <string.h>

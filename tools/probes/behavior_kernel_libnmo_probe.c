@@ -8,7 +8,7 @@
 #include "engine/nmo_engine_block.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include <stdio.h>
 #include <string.h>
 

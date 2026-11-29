@@ -2,9 +2,9 @@
 
 #include "edit/nmo_probe_analyzer.h"
 #include "core/nmo_array.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_behaviorlink_schemas.h"
@@ -16,7 +16,7 @@
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
-#include "../../src/session/nmo_session.h"
+#include "../../src/document/nmo_session.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_query.h"
 

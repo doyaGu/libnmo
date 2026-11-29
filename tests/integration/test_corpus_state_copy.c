@@ -25,7 +25,7 @@
 #include "object/nmo_object_repository.h"
 #include "object/nmo_serialize_context.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_session.h"
+#include "../../src/document/nmo_session.h"
 #include "type/nmo_type_system.h"
 
 #include <stdio.h>

@@ -8,8 +8,8 @@
 #include "document/nmo_document_load.h"
 #include "core/nmo_guid.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_deserializer.h"
-#include "../../src/session/nmo_session.h"
+#include "../../src/document/nmo_deserializer.h"
+#include "../../src/document/nmo_session.h"
 
 #include <stdio.h>
 #include <stdlib.h>

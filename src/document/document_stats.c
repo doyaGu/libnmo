@@ -8,7 +8,7 @@
 #include "document/nmo_document_stats.h"
 #include "export/nmo_export_json.h"
 #include "export/nmo_export_text.h"
-#include "../runtime/runtime_internal.h"
+#include "runtime_internal.h"
 #include "format/nmo_object.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"

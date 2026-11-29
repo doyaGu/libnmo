@@ -3,10 +3,10 @@
 
 #include "behavior/nmo_behavior_analyze.h"
 #include "behavior/nmo_script_edit_graph.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/session/nmo_session_pipeline.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/nmo_session_pipeline.h"
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_behavior_schemas.h"
 #include "object/builtin/nmo_beobject_schemas.h"

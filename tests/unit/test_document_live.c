@@ -10,12 +10,12 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_document.h"
-#include "runtime/nmo_document_live.h"
-#include "runtime/nmo_document.h"
-#include "../../src/session/nmo_runtime_kernel.h"
+#include "document/nmo_document.h"
+#include "document/nmo_document_live.h"
+#include "document/nmo_document.h"
+#include "../../src/document/nmo_runtime_kernel.h"
 #include "../../src/behavior/behavior_internal.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/runtime_internal.h"
 
 #define LIVE_FIXTURE "data/Ballance/Camera.nmo"
 

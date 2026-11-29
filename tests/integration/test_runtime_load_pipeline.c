@@ -1,13 +1,13 @@
 #include "test_framework.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
 #include "object/nmo_object_query.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_runtime_kernel.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/runtime_internal.h"
 
 #include <stdio.h>
 

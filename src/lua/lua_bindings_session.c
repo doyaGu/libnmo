@@ -3,12 +3,12 @@
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
 #include "core/nmo_guid.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "lua/nmo_lua_runtime.h"
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_query.h"
-#include "../session/nmo_runtime_kernel.h"
-#include "../session/nmo_session_pipeline.h"
+#include "../document/nmo_runtime_kernel.h"
+#include "../document/nmo_session_pipeline.h"
 
 #include <stdlib.h>
 #include <string.h>

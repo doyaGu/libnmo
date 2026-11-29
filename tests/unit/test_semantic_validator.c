@@ -3,7 +3,7 @@
 #include "edit/nmo_semantic_validator.h"
 #include "edit/nmo_edit_plan.h"
 #include "edit/nmo_script_edit.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
 #include "object/nmo_class_ids.h"
@@ -24,8 +24,8 @@
 #include "type/nmo_type_query.h"
 #include "type/nmo_type_guids.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
-#include "../../src/session/nmo_session.h"
+#include "document/nmo_document.h"
+#include "../../src/document/nmo_session.h"
 
 #include <string.h>
 

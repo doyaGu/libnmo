@@ -5,7 +5,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_edit.h"
 #include "project/nmo_script_authoring.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 
 #include <stdio.h>
 #include <stdlib.h>

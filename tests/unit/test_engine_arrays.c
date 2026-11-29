@@ -18,7 +18,7 @@
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_string.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/runtime_internal.h"
 
 #include <stdio.h>
 

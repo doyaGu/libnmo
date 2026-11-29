@@ -1,10 +1,10 @@
 #include "test_framework.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_diff.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/session/nmo_session_pipeline.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/nmo_session_pipeline.h"
 #include "core/nmo_array.h"
 #include "core/nmo_guid.h"
 #include "format/nmo_chunk_api.h"

@@ -28,7 +28,7 @@
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_param_guids.h"
 #include "object/nmo_object_repository.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "type/nmo_object_guids.h"
 #include "type/nmo_type_query.h"
 

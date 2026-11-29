@@ -4,13 +4,13 @@
  */
 
 #include "document/nmo_document_objects.h"
-#include "../runtime/runtime_internal.h"
+#include "runtime_internal.h"
 #include "format/nmo_object.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_object_summary.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "type/nmo_type_query.h"
 #include "yyjson.h"
 

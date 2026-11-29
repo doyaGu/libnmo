@@ -1,12 +1,12 @@
 #include "test_framework.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "format/nmo_object.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 
 typedef struct object_edit_fixture {
     nmo_context_t *ctx;

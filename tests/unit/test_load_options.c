@@ -6,7 +6,7 @@
 #include "../test_framework.h"
 
 #include "document/nmo_document_load.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "document/nmo_document_save.h"
 #include "io/nmo_io_file.h"
 #include "io/nmo_io_memory.h"
@@ -22,17 +22,17 @@
 #include "format/nmo_data.h"
 #include "format/nmo_object.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_deserializer.h"
-#include "../../src/session/nmo_serializer.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/session/nmo_session_pipeline.h"
+#include "../../src/document/nmo_deserializer.h"
+#include "../../src/document/nmo_serializer.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/nmo_session_pipeline.h"
 #include "object/nmo_shadow_storage.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "type/nmo_type_system.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_utils.h"
 #include "object/nmo_object_system.h"
-#include "../../src/session/load_diagnostics_internal.h"
+#include "../../src/document/load_diagnostics_internal.h"
 
 #include <stdio.h>
 

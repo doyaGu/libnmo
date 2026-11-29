@@ -8,8 +8,8 @@
 #include "core/nmo_logger.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
-#include "../../src/session/nmo_runtime_kernel.h"
-#include "../../src/session/nmo_session.h"
+#include "../../src/document/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_session.h"
 #include "document/nmo_document_compare.h"
 #include "core/nmo_error.h"
 #include <stdio.h>

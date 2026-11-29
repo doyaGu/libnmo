@@ -5,12 +5,12 @@
 
 #include "test_framework.h"
 #include "nmo.h"
-#include "runtime/nmo_document.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_object_query.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/runtime_internal.h"
 
 static nmo_object_t *create_session_object(
     nmo_session_t *session,

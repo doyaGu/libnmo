@@ -3,7 +3,7 @@
  * @brief Unit tests for behavior rewrite planning APIs
  */
 
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 #include "../test_framework.h"
 #include "../../src/behavior/behavior_internal.h"
 
@@ -21,8 +21,8 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_runtime_kernel.h"
-#include "../../src/session/nmo_session.h"
+#include "../../src/document/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_session.h"
 #include "type/nmo_type_query.h"
 
 #include <stdint.h>

@@ -1,14 +1,14 @@
 #include "test_framework.h"
 
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_query.h"
 #include "format/nmo_object.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "object/nmo_context.h"
-#include "../../src/session/nmo_session.h"
-#include "../../src/runtime/runtime_internal.h"
+#include "../../src/document/nmo_session.h"
+#include "../../src/document/runtime_internal.h"
 
 TEST(object_edit_api, rename_through_document_owner) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});

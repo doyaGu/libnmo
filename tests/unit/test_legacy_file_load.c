@@ -22,7 +22,7 @@
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_statesave_ids.h"
-#include "runtime/nmo_document.h"
+#include "document/nmo_document.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"
 #include "nmo_types.h"

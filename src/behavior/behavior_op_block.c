@@ -11,7 +11,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_repository.h"
 #include "type/nmo_type_guids.h"
-#include "../runtime/runtime_internal.h"
+#include "../document/runtime_internal.h"
 
 #include <stdint.h>
 #include <string.h>

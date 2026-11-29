@@ -32,9 +32,9 @@
 #include "object/nmo_object_enum_defs.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_statesave_ids.h"
-#include "runtime/nmo_document.h"
-#include "runtime/nmo_document.h"
-#include "../../src/session/nmo_session.h"
+#include "document/nmo_document.h"
+#include "document/nmo_document.h"
+#include "../../src/document/nmo_session.h"
 
 #include <string.h>
 

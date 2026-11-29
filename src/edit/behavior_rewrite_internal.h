@@ -15,7 +15,7 @@
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_statesave_ids.h"
-#include "../runtime/runtime_internal.h"
+#include "../document/runtime_internal.h"
 
 bool rewrite_is_behavior_object(
     nmo_context_t *ctx,

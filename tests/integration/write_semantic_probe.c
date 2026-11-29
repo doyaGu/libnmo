@@ -2,7 +2,7 @@
 #include "../../src/behavior/behavior_internal.h"
 
 #include "document/nmo_document_load.h"
-#include "../../src/session/nmo_runtime_kernel.h"
+#include "../../src/document/nmo_runtime_kernel.h"
 #include "test_framework.h"
 #include "type/nmo_type_query.h"
 

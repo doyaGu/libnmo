@@ -7,7 +7,7 @@
 #define NMO_SEMANTIC_VALIDATOR_H
 
 #include "behavior/nmo_behavior_analyze.h"
-#include "runtime/nmo_document_edit.h"
+#include "document/nmo_document_edit.h"
 
 #include <stddef.h>
 

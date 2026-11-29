@@ -4,8 +4,8 @@
  */
 
 #include "test_framework.h"
-#include "../../src/session/nmo_id_mapping.h"
-#include "../../src/session/nmo_serializer.h"
+#include "../../src/document/nmo_id_mapping.h"
+#include "../../src/document/nmo_serializer.h"
 #include "format/nmo_id_remap.h"
 #include "core/nmo_arena.h"
 #include "object/nmo_object_repository.h"

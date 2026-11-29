@@ -1,8 +1,8 @@
 #include "format/nmo_interface_view.h"
 
 #include "behavior_internal.h"
-#include "../session/nmo_session.h"
-#include "../session/nmo_session_pipeline.h"
+#include "../document/nmo_session.h"
+#include "../document/nmo_session_pipeline.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
