@@ -97,7 +97,7 @@ static nmo_status_t save_document(const char *path) {
     if (ctx == NULL) {
         return NMO_ERR_NOMEM;
     }
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     nmo_workspace_t *workspace = NULL;
     nmo_status_t status = document != NULL ? nmo_workspace_create(ctx, document, &workspace) : NMO_ERR_NOMEM;
     nmo_object_id_t id = 0;
@@ -109,7 +109,7 @@ static nmo_status_t save_document(const char *path) {
         status = nmo_document_save_file(document, path, NULL);
     }
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return status;
 }
@@ -122,7 +122,7 @@ static nmo_status_t load_document(const char *path) {
     }
     nmo_document_t *document = NULL;
     nmo_status_t status = nmo_document_load_file(ctx, path, NULL, &document);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return status;
 }

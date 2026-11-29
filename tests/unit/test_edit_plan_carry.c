@@ -57,7 +57,7 @@ static void carry_fixture_init(carry_fixture_t *f)
 static void carry_fixture_dispose(carry_fixture_t *f)
 {
     if (f->workspace != NULL) nmo_workspace_destroy(f->workspace);
-    if (f->document != NULL) nmo_document_destroy(f->document);
+    if (f->document != NULL) nmo_document_release(f->document);
     if (f->session != NULL) nmo_session_destroy(f->session);
     if (f->ctx != NULL) nmo_context_release(f->ctx);
     memset(f, 0, sizeof(*f));

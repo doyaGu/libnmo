@@ -46,7 +46,7 @@ static nmo_status_t open_test_workspace(
     }
     st = nmo_workspace_create(*out_ctx, *out_document, out_workspace);
     if (st != NMO_OK) {
-        nmo_document_destroy(*out_document);
+        nmo_document_release(*out_document);
         nmo_session_close_with_context(*out_ctx, *out_session);
         *out_document = NULL;
         *out_ctx = NULL;
@@ -111,7 +111,7 @@ TEST(graph_rec, depth0_root_only)
     nmo_behavior_graph_free(&g);
     nmo_array_dispose(&scripts);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -129,7 +129,7 @@ TEST(graph_rec, depth1_has_more_nodes)
     nmo_object_id_t script_id = find_nested_graph_script(document, workspace);
     if (script_id == 0) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
     }
@@ -144,7 +144,7 @@ TEST(graph_rec, depth1_has_more_nodes)
     nmo_behavior_graph_free(&g0);
     nmo_behavior_graph_free(&g1);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -162,7 +162,7 @@ TEST(graph_rec, depth_field_set)
     nmo_object_id_t script_id = find_nested_graph_script(document, workspace);
     if (script_id == 0) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
     }
@@ -181,7 +181,7 @@ TEST(graph_rec, depth_field_set)
 
     nmo_behavior_graph_free(&g);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -213,7 +213,7 @@ TEST(graph_rec, unlimited_depth_no_crash)
 
     nmo_array_dispose(&scripts);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -244,7 +244,7 @@ TEST(graph_rec, explicit_behavior_type_builds_graph)
 
     nmo_behavior_graph_free(&graph);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

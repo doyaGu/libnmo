@@ -23,14 +23,14 @@ nmo_status_t nmo_document_load_file(
     }
     *out_document = NULL;
 
-    document = nmo_document_create(ctx);
+    document = nmo_document_create(ctx, NULL);
     if (document == NULL) {
         return NMO_ERR_NOMEM;
     }
 
     status = nmo_document_internal_load_file(document, path, options);
     if (status != NMO_OK) {
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         return status;
     }
 

@@ -155,7 +155,7 @@ bool nmo_tool_open_document_opts(const char *path,
     status = nmo_workspace_create(ctx, document, &workspace);
     if (status != NMO_OK) {
         nmo_tool_set_error(out_error, "Failed to create workspace");
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return false;
     }
@@ -174,7 +174,7 @@ void nmo_tool_close_document(nmo_context_t *ctx,
         nmo_workspace_destroy(workspace);
     }
     if (document) {
-        nmo_document_destroy(document);
+        nmo_document_release(document);
     }
     if (ctx) {
         nmo_context_release(ctx);

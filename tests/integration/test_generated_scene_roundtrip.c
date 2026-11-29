@@ -129,7 +129,7 @@ TEST(generated_scene_roundtrip, saves_and_reloads_scene_objects)
         ASSERT_TRUE((descs[i].flags & CK_SCENEOBJECT_START_ACTIVATE) != 0u);
     }
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -257,7 +257,7 @@ TEST(generated_scene_roundtrip, saves_target_camera_light_bindings)
     ASSERT_EQ(nmo_object_get_id(target_object),
               nmo_ref_runtime_id(&light_state->target));
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);

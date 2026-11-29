@@ -223,10 +223,10 @@ static int run_behavior_roundtrip(const char *input_file) {
             &cmp);
     }
     if (doc1 != NULL) {
-        nmo_document_destroy(doc1);
+        nmo_document_release(doc1);
     }
     if (doc2 != NULL) {
-        nmo_document_destroy(doc2);
+        nmo_document_release(doc2);
     }
 
     if (compare_err != NMO_OK) {

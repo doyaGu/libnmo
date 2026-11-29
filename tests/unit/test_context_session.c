@@ -406,7 +406,94 @@ TEST(context_session, document_and_workspace_are_distinct_handles) {
     ASSERT_TRUE(document != (void *)workspace);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
+    nmo_context_release(ctx);
+}
+
+/* A document lives until its last holder lets go */
+TEST(context_session, document_release_frees_after_last_holder) {
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking;
+    nmo_allocator_t allocator = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_t *document = nmo_document_create(ctx, &(nmo_document_desc_t){.allocator = &allocator});
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(document, nmo_document_retain(document));
+    nmo_document_release(document);
+    ASSERT_NOT_NULL(nmo_document_get_repository(document));
+    ASSERT_TRUE(stats.current_bytes > 0);
+
+    nmo_document_release(document);
+    ASSERT_EQ(0u, stats.current_bytes);
+    ASSERT_EQ(stats.total_allocations, stats.total_frees);
+    nmo_document_release(NULL);
+    nmo_context_release(ctx);
+}
+
+/* Everything a document allocates comes from its descriptor's allocator */
+TEST(context_session, document_uses_its_descriptor_allocator) {
+    nmo_allocator_stats_t stats = {0};
+    nmo_allocator_tracking_t tracking;
+    nmo_allocator_t allocator = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+
+    nmo_document_t *document = nmo_document_create(
+        ctx, &(nmo_document_desc_t){.allocator = &allocator, .arena_block_size = 4096});
+    ASSERT_NOT_NULL(document);
+    const size_t small = stats.current_bytes;
+    ASSERT_TRUE(small > 0);
+    nmo_document_release(document);
+    ASSERT_EQ(0u, stats.current_bytes);
+
+    /* The default arena block is far larger than the one asked for above. */
+    document = nmo_document_create(ctx, &(nmo_document_desc_t){.allocator = &allocator});
+    ASSERT_NOT_NULL(document);
+    ASSERT_TRUE(stats.current_bytes > small + 512u * 1024u);
+    nmo_document_release(document);
+    ASSERT_EQ(0u, stats.current_bytes);
+    nmo_context_release(ctx);
+}
+
+/* A borrowing document leaves the context's count alone; a default one holds it */
+TEST(context_session, document_borrow_context_takes_no_reference) {
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    const int initial = nmo_context_get_refcount(ctx);
+
+    nmo_document_t *borrowing = nmo_document_create(ctx, &(nmo_document_desc_t){.borrow_context = true});
+    ASSERT_NOT_NULL(borrowing);
+    ASSERT_EQ(initial, nmo_context_get_refcount(ctx));
+    nmo_document_release(borrowing);
+    ASSERT_EQ(initial, nmo_context_get_refcount(ctx));
+
+    nmo_document_t *holding = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(holding);
+    ASSERT_EQ(initial + 1, nmo_context_get_refcount(ctx));
+    nmo_document_release(holding);
+    ASSERT_EQ(initial, nmo_context_get_refcount(ctx));
+    nmo_context_release(ctx);
+}
+
+/* A descriptor's file info is the new document's */
+TEST(context_session, document_desc_sets_initial_file_info) {
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    const nmo_file_info_t info = {.file_version = 9u, .ck_version = 0x13022002u};
+
+    nmo_document_t *document = nmo_document_create(ctx, &(nmo_document_desc_t){.file_info = &info});
+    ASSERT_NOT_NULL(document);
+    nmo_file_info_t got = nmo_document_get_file_info(document);
+    ASSERT_EQ(9u, got.file_version);
+    ASSERT_EQ(0x13022002u, got.ck_version);
+    nmo_document_release(document);
+
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(0u, nmo_document_get_file_info(document).file_version);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -422,5 +509,9 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(context_session, type_registry_access);
     REGISTER_TEST(context_session, operation_registry_access);
     REGISTER_TEST(context_session, document_and_workspace_are_distinct_handles);
+    REGISTER_TEST(context_session, document_release_frees_after_last_holder);
+    REGISTER_TEST(context_session, document_uses_its_descriptor_allocator);
+    REGISTER_TEST(context_session, document_borrow_context_takes_no_reference);
+    REGISTER_TEST(context_session, document_desc_sets_initial_file_info);
 TEST_MAIN_END()
 

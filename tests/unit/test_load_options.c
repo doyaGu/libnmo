@@ -143,7 +143,7 @@ TEST(load_options, metadata_profile_stops_after_header_and_rejects_mutation)
               nmo_workspace_edit_begin(workspace, "blocked", &edit));
     ASSERT_NULL(edit);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
 
     destroy_ctx_session(ctx, session);
 }
@@ -423,8 +423,8 @@ TEST(load_options, objects_profile_builds_the_table_and_parses_states_on_request
               nmo_session_create_object(session, NMO_CID_OBJECT, "blocked",
                                         (nmo_guid_t){0, 0}, &created_id, NULL));
 
-    nmo_document_destroy(document);
-    nmo_document_destroy(full_document);
+    nmo_document_release(document);
+    nmo_document_release(full_document);
     nmo_session_destroy(full);
     destroy_ctx_session(ctx, session);
 }

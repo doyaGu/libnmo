@@ -89,7 +89,7 @@ static void edit_plan_fixture_dispose(edit_plan_fixture_t *fixture)
         nmo_workspace_destroy(fixture->workspace);
     }
     if (fixture->document != NULL) {
-        nmo_document_destroy(fixture->document);
+        nmo_document_release(fixture->document);
     }
     if (fixture->session != NULL) {
         nmo_session_destroy(fixture->session);
@@ -4570,7 +4570,7 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -4625,7 +4625,7 @@ TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -4683,7 +4683,7 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -4745,7 +4745,7 @@ TEST(edit_plan, executor_fold_dry_run_rolls_back) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -4800,7 +4800,7 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -5075,7 +5075,7 @@ TEST(edit_plan, executor_merges_edit_plan_semantic_validation) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -5116,7 +5116,7 @@ TEST(edit_plan, executor_reports_generic_activation_delay_risk) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -5176,7 +5176,7 @@ TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 

@@ -46,7 +46,7 @@ TEST(behavior_query, count_scripts_through_owner_api)
     ASSERT_EQ(NMO_OK, nmo_behavior_query_count_scripts(document, &count));
     ASSERT_TRUE(count > 0u);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -68,7 +68,7 @@ TEST(behavior_query, script_at_uses_owner_view_type)
     ASSERT_TRUE(script.script_id != 0u);
     ASSERT_TRUE(script.owner_id != 0u);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -89,7 +89,7 @@ TEST(behavior_query, synthetic_document_exposes_owner_and_script_summary)
     nmo_behavior_script_view_t found = {0};
 
     ASSERT_NOT_NULL(ctx);
-    document = nmo_document_create(ctx);
+    document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -134,7 +134,7 @@ TEST(behavior_query, synthetic_document_exposes_owner_and_script_summary)
     ASSERT_EQ(owner_id, found.owner_id);
     ASSERT_STR_EQ("Script B", found.script_name);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -165,7 +165,7 @@ TEST(behavior_query, missing_script_returns_not_found_and_clears_view)
     ASSERT_EQ(0u, missing.script_id);
     ASSERT_EQ(0u, missing.owner_id);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -173,7 +173,7 @@ TEST(behavior_query, explicit_owner_type_exposes_scripts)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -205,7 +205,7 @@ TEST(behavior_query, explicit_owner_type_exposes_scripts)
     ASSERT_EQ(0u, view.owner_class_id);
     ASSERT_EQ(script_id, view.script_id);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

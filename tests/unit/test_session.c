@@ -56,7 +56,7 @@ static size_t count_session_objects_by_class(
         return (size_t)-1;
     }
     nmo_status_t status = nmo_object_query_count(document, &query, &count);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     if (status != NMO_OK) {
         return (size_t)-1;
     }
@@ -125,7 +125,7 @@ TEST(session, index_incremental_updates) {
     ASSERT_EQ(NMO_OK, nmo_object_query_find_first(document, &gamma_query, &found, NULL));
     ASSERT_NOT_NULL(found);
     ASSERT_EQ(12, found->id);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
 
     ASSERT_EQ(NMO_OK, nmo_object_repository_remove(
         nmo_session_get_repository(session), obj1->id));
@@ -185,7 +185,7 @@ TEST(session, borrowed_document_query_facade) {
     ASSERT_NOT_NULL(found);
     ASSERT_EQ(22, found->id);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -195,7 +195,7 @@ TEST(session, stable_object_owner_facade) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
@@ -220,7 +220,7 @@ TEST(session, stable_object_owner_facade) {
     ASSERT_EQ(32u, found->id);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

@@ -27,7 +27,7 @@ static void script_edit_tx_destroy(nmo_script_edit_tx_t *tx)
             nmo_workspace_destroy(tx->workspace);
         }
         if (tx->document) {
-            nmo_document_destroy(tx->document);
+            nmo_document_release(tx->document);
         }
         free(tx->baseline_broken_refs);
     }

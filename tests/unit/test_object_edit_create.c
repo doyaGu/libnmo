@@ -23,7 +23,7 @@ static void object_edit_fixture_destroy(object_edit_fixture_t *fixture)
         nmo_workspace_destroy(fixture->workspace);
     }
     if (fixture->document != NULL) {
-        nmo_document_destroy(fixture->document);
+        nmo_document_release(fixture->document);
     }
     if (fixture->ctx != NULL) {
         nmo_context_release(fixture->ctx);
@@ -34,7 +34,7 @@ static void object_edit_fixture_create(object_edit_fixture_t *fixture)
 {
     fixture->ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->document = nmo_document_create(fixture->ctx);
+    fixture->document = nmo_document_create(fixture->ctx, NULL);
     ASSERT_NOT_NULL(fixture->document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(fixture->ctx, fixture->document, &fixture->workspace));
     ASSERT_NOT_NULL(fixture->workspace);

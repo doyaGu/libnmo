@@ -18,7 +18,7 @@ TEST(runtime_load_pipeline, save_then_load_via_execute_path) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *writer_document = nmo_document_create(ctx);
+    nmo_document_t *writer_document = nmo_document_create(ctx, NULL);
     nmo_workspace_t *writer_workspace = NULL;
     ASSERT_NOT_NULL(writer_document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, writer_document, &writer_workspace));
@@ -47,9 +47,9 @@ TEST(runtime_load_pipeline, save_then_load_via_execute_path) {
     ASSERT_TRUE(count >= 1);
 
     nmo_workspace_destroy(reader_workspace);
-    nmo_document_destroy(reader_document);
+    nmo_document_release(reader_document);
     nmo_workspace_destroy(writer_workspace);
-    nmo_document_destroy(writer_document);
+    nmo_document_release(writer_document);
     nmo_context_release(ctx);
     remove(temp_file);
 }

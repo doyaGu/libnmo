@@ -1511,7 +1511,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
 
     nmo_context_retain(ctx); /* released with the rest below */
 
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     if (!document) {
         nmo_context_release(ctx);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -1523,7 +1523,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
             .file_version = 9u,
         });
     if (status != NMO_OK) {
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return status;
     }
@@ -1531,7 +1531,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     nmo_workspace_t *workspace = NULL;
     status = nmo_workspace_create(ctx, document, &workspace);
     if (status != NMO_OK) {
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return status;
     }
@@ -1540,7 +1540,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     status = nmo_workspace_edit_begin(workspace, "project generation", &edit);
     if (status != NMO_OK) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return status;
     }
@@ -1559,7 +1559,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         nmo_last_error_saved_t *error = nmo_last_error_save();
         nmo_workspace_edit_rollback(edit);
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
         return status;
@@ -1585,7 +1585,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         nmo_last_error_saved_t *error = nmo_last_error_save();
         nmo_workspace_edit_rollback(edit);
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
         return status;
@@ -1601,7 +1601,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         nmo_workspace_edit_rollback(edit);
         free(objects);
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         nmo_last_error_restore(error);
         return status;
@@ -1611,7 +1611,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     if (status != NMO_OK) {
         nmo_workspace_destroy(workspace);
         free(objects);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return status;
     }
@@ -1621,7 +1621,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     objects = NULL;
     if (status != NMO_OK) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return status;
     }
@@ -1630,7 +1630,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     char *temp_path = (char *)malloc(output_len + 5u);
     if (!temp_path) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate project temp output path");
@@ -1643,7 +1643,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     if (status == NMO_OK) {
         nmo_document_t *loaded = NULL;
         status = nmo_document_load_file(ctx, temp_path, NULL, &loaded);
-        nmo_document_destroy(loaded);
+        nmo_document_release(loaded);
     }
     report->evidence.post_load_checked = true;
     report->evidence.post_load_ok = status == NMO_OK;
@@ -1662,7 +1662,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     }
     free(temp_path);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     if (status != NMO_OK) {
         return status;

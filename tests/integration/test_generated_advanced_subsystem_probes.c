@@ -220,7 +220,7 @@ TEST(generated_advanced_probes, sound_and_animation_skeletons_save_load_validate
         "ProbeObjectAnimation",
         NMO_CID_OBJECTANIMATION);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -340,7 +340,7 @@ TEST(generated_advanced_probes, wavesound_field_semantics_save_load_validate)
     ASSERT_FLOAT_EQ(0.0f, state->direction.y, 0.0001f);
     ASSERT_FLOAT_EQ(-1.0f, state->direction.z, 0.0001f);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -401,7 +401,7 @@ TEST(generated_advanced_probes, sound_field_semantics_save_load_validate)
     ASSERT_EQ(CKSOUND_INCLUDEORIGINALFILE, state->save_options);
     ASSERT_STR_EQ("tone.wav", state->file_name);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -457,7 +457,7 @@ TEST(generated_advanced_probes, midisound_skeleton_save_load_validate)
     ASSERT_FALSE(state->has_midi_file_name);
     ASSERT_NULL(state->midi_file_name);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -519,7 +519,7 @@ TEST(generated_advanced_probes, midisound_file_field_probe_stays_gated)
     ASSERT_FALSE(state->has_midi_file_name);
     ASSERT_NULL(state->midi_file_name);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -576,7 +576,7 @@ TEST(generated_advanced_probes, manifest_sound_authoring_save_load_validate)
     ASSERT_EQ(CKSOUND_INCLUDEORIGINALFILE, state->save_options);
     ASSERT_STR_EQ("test_generated_sound_authoring.wav", state->file_name);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -657,7 +657,7 @@ TEST(generated_advanced_probes, manifest_wavesound_authoring_save_load_validate)
     ASSERT_FLOAT_EQ(1.0f, state->direction.y, 0.0001f);
     ASSERT_FLOAT_EQ(0.0f, state->direction.z, 0.0001f);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -748,7 +748,7 @@ TEST(generated_advanced_probes, objectanimation_field_semantics_save_load_valida
     ASSERT_FLOAT_EQ(12.5f, state->length, 0.0001f);
     ASSERT_EQ(0u, state->controller_count);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -832,7 +832,7 @@ TEST(generated_advanced_probes, manifest_objectanimation_authoring_save_load_val
     const float *rotation_keys = (const float *)state->controllers[1].data;
     ASSERT_FLOAT_EQ(1.0f, rotation_keys[4], 0.0001f);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -915,7 +915,7 @@ TEST(generated_advanced_probes, manifest_objectanimation_newdata_morph_keys_save
     ASSERT_EQ(1669088001u, state->controllers[0].type);
     ASSERT_EQ(1240285186u, state->controllers[1].type);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -977,7 +977,7 @@ TEST(generated_advanced_probes, material_packed_flag_semantics_save_load_validat
     ASSERT_EQ(858149412u, state->packed_modes);
     ASSERT_EQ(17171465u, state->packed_flags);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);

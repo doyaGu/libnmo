@@ -56,7 +56,7 @@ static nmo_status_t collect_scripts_from_session(
         return st;
     }
     st = nmo_behavior_query_collect_scripts(document, scripts);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return st;
 }
 
@@ -72,7 +72,7 @@ static nmo_status_t open_workspace_from_session(
     }
     st = nmo_workspace_create(ctx, *out_document, out_workspace);
     if (st != NMO_OK) {
-        nmo_document_destroy(*out_document);
+        nmo_document_release(*out_document);
         *out_document = NULL;
     }
     return st;
@@ -236,7 +236,7 @@ TEST(script_walker, walk_with_file) {
     ASSERT_NE(NMO_OK, st);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_array_dispose(&scripts);
     nmo_session_close_with_context(ctx, session);
 }
@@ -275,7 +275,7 @@ TEST(script_walker, dump_text_with_file) {
         }
 
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
     }
 
     nmo_array_dispose(&scripts);
@@ -306,7 +306,7 @@ TEST(script_walker, walks_explicit_behavior_type) {
     ASSERT_NOT_NULL(capture.state);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -355,7 +355,7 @@ TEST(script_walker, traces_explicit_parameter_input_type) {
 
     nmo_array_dispose(&chain);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

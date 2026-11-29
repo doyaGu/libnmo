@@ -413,7 +413,7 @@ TEST(object_query, owner_find_first_filters_by_guid)
               nmo_object_query_find_first(document, &missing, &found, &found_index));
     ASSERT_NULL(found);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -666,7 +666,7 @@ TEST(object_query, owner_query_api_tracks_direct_repository_mutation)
     nmo_allocator_t allocator = nmo_allocator_default();
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -723,7 +723,7 @@ TEST(object_query, owner_query_api_tracks_direct_repository_mutation)
     ASSERT_EQ(NMO_OK, nmo_object_query_count(document, &renamed_query, &count));
     ASSERT_EQ(0u, count);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -732,7 +732,7 @@ TEST(object_query, owner_query_api_tracks_type_guid_mutation)
     nmo_allocator_t allocator = nmo_allocator_default();
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -763,7 +763,7 @@ TEST(object_query, owner_query_api_tracks_type_guid_mutation)
     ASSERT_EQ(NMO_OK, nmo_object_query_count(document, &new_guid, &count));
     ASSERT_EQ(1u, count);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -772,7 +772,7 @@ TEST(object_query, stable_owner_count_and_find_first_facades)
     nmo_allocator_t allocator = nmo_allocator_default();
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_object_repository_t *repo = nmo_document_get_repository(document);
     ASSERT_NOT_NULL(repo);
@@ -800,7 +800,7 @@ TEST(object_query, stable_owner_count_and_find_first_facades)
     ASSERT_EQ(32u, nmo_object_get_id(found));
     ASSERT_EQ(1u, found_index);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -809,7 +809,7 @@ TEST(object_query, stable_owner_resolve_one_matches_selector)
     nmo_allocator_t allocator = nmo_allocator_default();
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_object_repository_t *repo = nmo_document_get_repository(document);
     ASSERT_NOT_NULL(repo);
@@ -849,7 +849,7 @@ TEST(object_query, stable_owner_resolve_one_matches_selector)
               nmo_object_query_resolve_one(document, &wrong_class, &found, NULL));
     ASSERT_NULL(found);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

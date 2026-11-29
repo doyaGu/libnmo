@@ -125,7 +125,7 @@ TEST(generated_script_lifecycle, binds_generated_script_to_object)
     ASSERT_EQ(NMO_CID_3DENTITY, script_state->compatible_class_id);
     ASSERT_TRUE(behavior_ref_array_contains(&script_state->sub_behaviors, debug_id));
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -249,7 +249,7 @@ TEST(generated_script_lifecycle, generates_v2_debug_templates)
         ASSERT_TRUE(script_state->sub_behavior_links.count >= 1u);
     }
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);

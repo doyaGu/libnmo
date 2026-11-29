@@ -65,7 +65,7 @@ static void nmo_lua_release_session_handle(void *resource, void *user_data)
 static void nmo_lua_release_document_handle(void *resource, void *user_data)
 {
     (void)user_data;
-    nmo_document_destroy((nmo_document_t *)resource);
+    nmo_document_release((nmo_document_t *)resource);
 }
 
 static void nmo_lua_release_workspace_handle(void *resource, void *user_data)

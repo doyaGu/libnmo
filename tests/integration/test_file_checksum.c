@@ -49,7 +49,7 @@ static int load_info(nmo_context_t *ctx, const char *path, uint32_t flags,
         if (out_info != NULL) {
             *out_info = nmo_document_get_file_info(document);
         }
-        nmo_document_destroy(document);
+        nmo_document_release(document);
     }
     return status;
 }
@@ -83,7 +83,7 @@ static int write_whole_file(const char *path, const unsigned char *bytes, size_t
 /* A document holding one object, saved with the defaults. */
 static int save_generated(nmo_context_t *ctx, const char *path)
 {
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     if (document == NULL) return NMO_ERR_NOMEM;
     nmo_workspace_t *workspace = NULL;
     int status = nmo_workspace_create(ctx, document, &workspace);
@@ -96,7 +96,7 @@ static int save_generated(nmo_context_t *ctx, const char *path)
         status = nmo_document_save_file(document, path, NULL);
     }
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return status;
 }
 

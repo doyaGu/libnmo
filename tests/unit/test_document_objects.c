@@ -98,7 +98,7 @@ TEST(document_objects, names_classes_fields_and_edits_by_id)
     nmo_document_free_json(NULL);
     ASSERT_EQ(0u, nmo_document_object_count(NULL));
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -121,7 +121,7 @@ TEST(document_objects, a_partial_document_is_not_edited)
     ASSERT_EQ(NMO_OK, nmo_document_load_object_state(document, 5u));
     field_value(document, 5u, "priority", value, sizeof(value));
     ASSERT_STR_EQ("0", value);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

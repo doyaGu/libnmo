@@ -94,7 +94,7 @@ static nmo_object_t *find_object_by_name_or_null(
         &(nmo_object_selector_t){.name = name},
         &object,
         NULL);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return result == NMO_OK ? object : NULL;
 }
 
@@ -113,7 +113,7 @@ static void workspace_edit_scope_destroy(workspace_edit_scope_t *scope)
         nmo_workspace_destroy(scope->workspace);
     }
     if (scope->document != NULL) {
-        nmo_document_destroy(scope->document);
+        nmo_document_release(scope->document);
     }
     memset(scope, 0, sizeof(*scope));
 }
@@ -195,7 +195,7 @@ TEST(workspace_edit, begin_commit_roundtrip) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     nmo_workspace_t *workspace = NULL;
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
@@ -207,7 +207,7 @@ TEST(workspace_edit, begin_commit_roundtrip) {
     ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -215,7 +215,7 @@ TEST(workspace_edit, begin_commit_roundtrip) {
 TEST(workspace_edit, rollback_keeps_the_last_error) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     nmo_workspace_t *workspace = NULL;
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
@@ -232,7 +232,7 @@ TEST(workspace_edit, rollback_keeps_the_last_error) {
 
     nmo_last_error_clear();
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1008,7 +1008,7 @@ TEST(workspace_edit, rejects_overlapping_edits_for_same_document) {
 
     nmo_workspace_destroy(second_workspace);
     nmo_workspace_destroy(first_workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -2073,7 +2073,7 @@ TEST(workspace_edit, behavior_graph_flag_rebuilds_behavior_index) {
     ASSERT_TRUE(nmo_behavior_index_count(after_index) > before_count);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -2363,7 +2363,7 @@ TEST(workspace_edit, apply_edit_flags_accepts_known_flags_and_rejects_unknown) {
     ASSERT_NOT_NULL(after_reference_graph);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

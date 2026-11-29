@@ -160,7 +160,7 @@ TEST(param_value, mode_object_resolves_name_with_workspace) {
     ASSERT_STR_EQ(expected, buf);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

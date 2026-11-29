@@ -246,7 +246,7 @@ TEST(engine_bezier, saved_global_animation_plays_variable_size_keys_without_chan
     ASSERT_FLOAT_EQ(0, saved_entity->world_matrix[12], 0.0001f);
     nmo_engine_destroy(engine);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     fixture_end(&f);
     remove(path);
 }

@@ -120,7 +120,7 @@ static nmo_status_t test_behavior_fold_analyze(
     if (workspace) {
         nmo_workspace_destroy(workspace);
     }
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return rc;
 }
 
@@ -143,7 +143,7 @@ static nmo_status_t test_behavior_fold_apply(
     if (workspace) {
         nmo_workspace_destroy(workspace);
     }
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return rc;
 }
 
@@ -166,7 +166,7 @@ static nmo_status_t test_behavior_fold(
     if (workspace) {
         nmo_workspace_destroy(workspace);
     }
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return rc;
 }
 
@@ -1300,7 +1300,7 @@ TEST(beh_rewrite, replace_bb_uses_explicit_behavior_type)
 
     nmo_behavior_edit_semantic_risks_free(report.semantic_risks);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -1361,7 +1361,7 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
 
     nmo_behavior_edit_semantic_risks_free(report.semantic_risks);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

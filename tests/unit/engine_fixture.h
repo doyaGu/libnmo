@@ -184,7 +184,7 @@ static inline void fixture_begin_edit(engine_fixture_t *f)
     ASSERT_EQ(NMO_OK, nmo_workspace_create(f->ctx, document, &workspace));
     ASSERT_EQ(NMO_OK, nmo_script_edit_begin(workspace, "engine fixture", &f->tx));
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
 }
 
 /* A document with one script, ready for blocks. */
@@ -319,7 +319,7 @@ static inline void fixture_end(engine_fixture_t *f)
         nmo_workspace_destroy(f->workspace);
     }
     if (f->document != NULL) {
-        nmo_document_destroy(f->document);
+        nmo_document_release(f->document);
     }
     nmo_session_destroy(f->session);
     nmo_context_release(f->ctx);

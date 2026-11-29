@@ -93,7 +93,7 @@ static nmo_status_t query_first_script_from_session(
         return status;
     }
     status = nmo_behavior_query_script_at(document, 0u, out_view);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return status;
 }
 
@@ -118,7 +118,7 @@ static nmo_status_t create_workspace_from_session(
     ctx = nmo_session_get_context(session);
     status = nmo_workspace_create(ctx, *out_document, out_workspace);
     if (status != NMO_OK) {
-        nmo_document_destroy(*out_document);
+        nmo_document_release(*out_document);
         *out_document = NULL;
         return status;
     }
@@ -419,7 +419,7 @@ static void load_root_behavior_counts(const char *path,
     }
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

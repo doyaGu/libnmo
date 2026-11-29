@@ -412,7 +412,7 @@ static void player_close(player_t *player)
         player->workspace = NULL;
     }
     if (player->document != NULL) {
-        nmo_document_destroy(player->document);
+        nmo_document_release(player->document);
         player->document = NULL;
     }
     if (player->ctx != NULL) {

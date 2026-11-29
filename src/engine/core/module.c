@@ -228,7 +228,7 @@ void eng_free_modules(nmo_engine_t *engine)
         if (module->session != NULL) {
             if (module->workspace != NULL) {
                 nmo_workspace_destroy(module->workspace);
-                nmo_document_destroy(module->document);
+                nmo_document_release(module->document);
             }
             nmo_session_destroy(module->session);
         }
@@ -307,7 +307,7 @@ nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t index)
     if (status != NMO_OK) {
         nmo_script_model_destroy(model);
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_destroy(session);
         return status;
     }
@@ -531,7 +531,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
             nmo_workspace_create(ctx, document, &workspace) != NMO_OK ||
             !ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
             nmo_workspace_destroy(workspace);
-            nmo_document_destroy(document);
+            nmo_document_release(document);
             nmo_session_destroy(session);
             return 0;
         }
@@ -693,7 +693,7 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     nmo_workspace_t *workspace = NULL;
     if (eng_store_borrow_document(session, &document) != NMO_OK ||
         nmo_workspace_create(ctx, document, &workspace) != NMO_OK) {
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_destroy(session);
         return NMO_ERR_INVALID_STATE;
     }
@@ -703,7 +703,7 @@ static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t 
     nmo_status_t status = eng_module_open(engine, workspace, session, document, out_module);
     if (engine->modules.count == before) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_destroy(session);
     }
     return status;

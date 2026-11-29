@@ -272,7 +272,7 @@ static void assert_saves_as_version_8(nmo_context_t *ctx,
     nmo_document_t *reloaded = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(ctx, path, NULL, &reloaded));
     assert_loaded(reloaded, 8u, objects, count);
-    nmo_document_destroy(reloaded);
+    nmo_document_release(reloaded);
 }
 
 TEST(legacy_file_load, versions_4_to_6_take_ids_from_the_section_and_names_from_the_chunks)
@@ -291,7 +291,7 @@ TEST(legacy_file_load, versions_4_to_6_take_ids_from_the_section_and_names_from_
         assert_loaded(document, version, objects, 2u);
         assert_saves_as_version_8(ctx, document, objects, 2u,
                                   NMO_TEST_SCRATCH_FILE("legacy_v4_6_saved.nmo"));
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
     }
 }
@@ -310,7 +310,7 @@ TEST(legacy_file_load, versions_5_and_6_unpack_a_compressed_data_section)
                                            NMO_TEST_SCRATCH_FILE("legacy_v5_6_packed.nmo"),
                                            &document));
         assert_loaded(document, version, objects, 1u);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
     }
 }
@@ -333,7 +333,7 @@ TEST(legacy_file_load, versions_2_and_3_read_their_own_entry_layout)
         assert_loaded(document, version, objects, 3u);
         assert_saves_as_version_8(ctx, document, objects, 3u,
                                   NMO_TEST_SCRATCH_FILE("legacy_v2_3_saved.nmo"));
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
     }
 }
@@ -369,7 +369,7 @@ TEST(legacy_file_load, an_entry_without_a_class_id_is_corrupt)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_ERR_CORRUPT, nmo_document_load_file(ctx, path, NULL, &document));
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -412,7 +412,7 @@ TEST(legacy_file_load, equal_size_compressed_sections_are_decoded_before_raw_fal
             ASSERT_NOT_NULL(document);
             ASSERT_EQ(0u, nmo_object_repository_get_count(nmo_document_get_repository(document)));
             ASSERT_EQ(NMO_CRC_OK, nmo_document_get_file_info(document).crc_status);
-            nmo_document_destroy(document);
+            nmo_document_release(document);
             nmo_context_release(ctx);
         }
     }

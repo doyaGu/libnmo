@@ -78,13 +78,13 @@ static int compare_sessions(const nmo_session_t *session1,
     }
     status = nmo_session_borrow_document((nmo_session_t *)session2, &document2);
     if (status != NMO_OK) {
-        nmo_document_destroy(document1);
+        nmo_document_release(document1);
         return status;
     }
 
     status = nmo_document_compare(document1, document2, flags, result);
-    nmo_document_destroy(document1);
-    nmo_document_destroy(document2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     return status;
 }
 

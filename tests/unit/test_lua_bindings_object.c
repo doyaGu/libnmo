@@ -129,7 +129,7 @@ TEST(lua_bindings_object, deleted_instance_cannot_write_or_destroy_reused_id)
     ASSERT_EQ(NMO_OK, nmo_lua_register_platform_bindings(runtime));
     nmo_context_t *context = nmo_context_create(NULL);
     ASSERT_NOT_NULL(context);
-    nmo_document_t *document = nmo_document_create(context);
+    nmo_document_t *document = nmo_document_create(context, NULL);
     ASSERT_NOT_NULL(document);
     lua_State *state = nmo_lua_runtime_state(runtime);
     nmo_context_retain(context);

@@ -232,7 +232,7 @@ TEST(export_gltf, writes_the_entities_meshes_and_embedded_textures)
     free(parent);
     glb_close(&glb);
     remove(out);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -271,7 +271,7 @@ TEST(export_gltf, names_the_files_of_textures_it_does_not_embed)
     ASSERT_TRUE(escaped);
     glb_close(&glb);
     remove(out);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

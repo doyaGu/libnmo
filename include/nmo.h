@@ -44,7 +44,7 @@
  *
  * // Clean up
  * nmo_workspace_destroy(workspace);
- * nmo_document_destroy(document);
+ * nmo_document_release(document);
  * nmo_context_release(ctx);
  * @endcode
  */

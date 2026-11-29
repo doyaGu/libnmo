@@ -185,7 +185,7 @@ TEST(generated_visible_scene, creates_cube_mesh_and_material) {
     ASSERT_NOT_NULL(material_state);
     ASSERT_EQ(0xFFFF0000u, material_state->diffuse_color);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -286,7 +286,7 @@ TEST(generated_visible_scene, creates_external_obj_texture_and_position) {
     ASSERT_EQ(2, texture_state->reader_width);
     ASSERT_EQ(1, texture_state->reader_height);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -401,7 +401,7 @@ TEST(generated_visible_scene, creates_external_obj_named_materials) {
               nmo_material_texture_id(blue_state, 1));
     ASSERT_TRUE(blue_state->has_additional_textures);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -476,7 +476,7 @@ TEST(generated_visible_scene, creates_transform_hierarchy) {
     ASSERT_FLOAT_EQ(5.0f, child_state->world_matrix[13], 0.0001f);
     ASSERT_FLOAT_EQ(6.0f, child_state->world_matrix[14], 0.0001f);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -559,7 +559,7 @@ TEST(generated_visible_scene, creates_camera_and_light_settings) {
     ASSERT_FLOAT_EQ(123.0f, light_state->light_data.range, 0.0001f);
     ASSERT_EQ(VX_LIGHTDIREC, light_state->light_data.type);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);

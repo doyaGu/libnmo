@@ -153,7 +153,7 @@ TEST(ref_query, counts_session_references_without_graph_handles) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -188,7 +188,7 @@ TEST(ref_query, counts_session_references_without_graph_handles) {
     ASSERT_EQ(NMO_OK, nmo_ref_graph_get_stats(graph, &stats));
     ASSERT_EQ(1u, stats.total_edges);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -196,7 +196,7 @@ TEST(ref_query, reports_broken_reference_count) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -222,7 +222,7 @@ TEST(ref_query, reports_broken_reference_count) {
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_ref_graph_validate(graph, &broken, &broken_edges));
     ASSERT_EQ(1u, broken_edges);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -230,7 +230,7 @@ TEST(ref_query, visits_edges_without_exposing_graph_handles) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -273,7 +273,7 @@ TEST(ref_query, visits_edges_without_exposing_graph_handles) {
         NULL));
     ASSERT_EQ(1u, count);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -428,7 +428,7 @@ TEST(ref_query, rejects_malformed_struct_array_storage) {
 TEST(ref_query, scene_base_references_are_enumerated_once) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -459,7 +459,7 @@ TEST(ref_query, scene_base_references_are_enumerated_once) {
     ASSERT_EQ(1, (int)edge_count);
     ASSERT_EQ(target_id, edges[0].to);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -673,7 +673,7 @@ TEST(ref_query, grid_enumeration_rejects_invalid_empty_layer_storage) {
 TEST(ref_query, legacy_beobject_attribute_reference_is_enumerated) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -708,14 +708,14 @@ TEST(ref_query, legacy_beobject_attribute_reference_is_enumerated) {
     ASSERT_EQ(parameter_id, edges[0].to);
     ASSERT_EQ(NMO_REF_KIND_PARAMETER, edges[0].kind);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(ref_query, character_part_reference_is_enumerated) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
@@ -748,7 +748,7 @@ TEST(ref_query, character_part_reference_is_enumerated) {
     ASSERT_EQ(1u, edge_count);
     ASSERT_EQ(bodypart_id, edges[0].to);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

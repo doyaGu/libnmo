@@ -220,7 +220,7 @@ TEST(scene_authoring, executor_creates_scene_object)
     ASSERT_EQ(NMO_OK, nmo_object_query_count(doc, &query, &count));
     ASSERT_EQ(1u, count);
 
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -298,7 +298,7 @@ TEST(scene_authoring, executor_authors_scene_environment)
     ASSERT_FLOAT_EQ(34.0f, scene_state->fog_end, 0.0001f);
     ASSERT_FLOAT_EQ(0.25f, scene_state->fog_density, 0.0001f);
 
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -452,7 +452,7 @@ TEST(scene_authoring, executor_authors_groups)
     ASSERT_EQ(0u, checkpoints->object_ids.count);
     ASSERT_EQ(1u, checkpoints->has_group_data);
 
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -520,7 +520,7 @@ TEST(scene_authoring, executor_saves_hidden_objects)
         ASSERT_EQ(visible, (entity->moveable_flags & (uint32_t)VX_MOVEABLE_VISIBLE) != 0u);
         ASSERT_EQ(visible, (base->visibility_flags & NMO_CKOBJECT_VISIBLE) != 0u);
     }
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
 

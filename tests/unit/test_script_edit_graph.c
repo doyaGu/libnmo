@@ -88,7 +88,7 @@ TEST(script_edit_graph, build_reports_edit_ready_graph_for_ballance_root)
 
     nmo_script_edit_graph_destroy(graph);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -184,7 +184,7 @@ TEST(script_edit_graph, preserves_explicit_parameter_types)
 
     nmo_script_edit_graph_destroy(graph);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -342,7 +342,7 @@ TEST(script_edit_graph, resolves_alias_and_query_handles_to_one_node)
 
     nmo_script_edit_graph_destroy(graph);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

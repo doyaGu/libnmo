@@ -205,7 +205,7 @@ static int nmo_lua_document_load_file(lua_State *state)
 
     status = nmo_lua_push_document_handle(state, document);
     if (status != NMO_OK) {
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         return nmo_lua_raise_last_error(state, status, "Failed to push document handle");
     }
     return 1;

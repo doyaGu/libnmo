@@ -423,7 +423,7 @@ TEST(engine_morph, saved_global_playback_supports_all_morph_storage_formats)
         }
         nmo_engine_destroy(engine);
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         fixture_end(&f);
         remove(path);
     }
@@ -727,7 +727,7 @@ TEST(engine_morph, loaded_global_composition_blends_pose_and_mesh_in_all_formats
         ASSERT_EQ(0, memcmp(&blobs[0], saved_first->controllers[1].data, sizeof(blobs[0])));
         nmo_engine_destroy(engine);
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         fixture_end(&f);
         remove(path);
     }

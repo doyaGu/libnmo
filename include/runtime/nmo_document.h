@@ -4,6 +4,9 @@
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 
+#include <stdbool.h>
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -11,9 +14,34 @@ extern "C" {
 typedef struct nmo_context nmo_context_t;
 typedef struct nmo_document nmo_document_t;
 typedef struct nmo_object_repository nmo_object_repository_t;
+typedef struct nmo_allocator nmo_allocator_t;
+typedef struct nmo_file_info nmo_file_info_t;
 
-NMO_API nmo_document_t *nmo_document_create(nmo_context_t *ctx);
-NMO_API void nmo_document_destroy(nmo_document_t *document);
+/** How a document is made. A zeroed descriptor, or NULL, gives the defaults. */
+typedef struct nmo_document_desc {
+    /* The allocator for the document and everything it holds, copies included.
+       NULL: the context's. */
+    const nmo_allocator_t *allocator;
+    /* Size of the document arena's blocks. 0: the default (1 MiB). */
+    size_t arena_block_size;
+    /* Do not take a reference on the context: the caller keeps it alive for the
+       document's lifetime. Required when `allocator` is a runtime world's region,
+       whose memory a checkpoint restore rolls back. */
+    bool borrow_context;
+    /* The document's initial file info; NULL for none. */
+    const nmo_file_info_t *file_info;
+} nmo_document_desc_t;
+
+/** A new empty document with one holder. NULL on failure. */
+NMO_API nmo_document_t *nmo_document_create(nmo_context_t *ctx, const nmo_document_desc_t *desc);
+/**
+ * Add a holder. The count lives in the document's own allocator and is not
+ * thread-safe: retain only documents in your own allocator, from the thread that
+ * owns them.
+ */
+NMO_API nmo_document_t *nmo_document_retain(nmo_document_t *document);
+/** Drop a holder; the last one frees the document. NULL is ignored. */
+NMO_API void nmo_document_release(nmo_document_t *document);
 
 NMO_API nmo_context_t *nmo_document_get_context(const nmo_document_t *document);
 NMO_API nmo_object_repository_t *nmo_document_get_repository(

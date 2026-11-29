@@ -297,7 +297,7 @@ int main(int argc, char **argv)
         nmo_engine_destroy(engine);
     }
     if (workspace) nmo_workspace_destroy(workspace);
-    if (doc) nmo_document_destroy(doc);
+    if (doc) nmo_document_release(doc);
     if (context) nmo_context_release(context);
     if (status) fprintf(stderr, "kernel fixture load or execution failed\n");
     return status;

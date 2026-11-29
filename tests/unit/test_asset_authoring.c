@@ -558,7 +558,7 @@ TEST(asset_authoring, executor_shares_external_textures) {
         ASSERT_EQ(nmo_object_get_id(flat), nmo_ref_runtime_id(&material_state->textures[0]));
     }
 
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -614,7 +614,7 @@ TEST(asset_authoring, executor_shares_a_mesh_between_objects) {
     }
     ASSERT_EQ(meshes[0], meshes[1]);
     ASSERT_NE(meshes[0], meshes[2]);
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
 
     /* a material of its own on an object using another's mesh is refused */
@@ -770,7 +770,7 @@ TEST(asset_authoring, executor_binds_shared_materials) {
     ASSERT_EQ(1u, texture_state->has_desired_video_format);
     ASSERT_EQ((uint32_t)_32_ARGB8888, texture_state->desired_video_format);
 
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);

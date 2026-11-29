@@ -37,6 +37,9 @@ struct nmo_document {
     nmo_allocator_t allocator;
     nmo_session_t *session;
     bool owns_session;
+    /* Holders of this document. Kept in its own allocator, so a document in a
+     * runtime world's region rolls back with it. Not thread-safe. */
+    uint32_t refs;
 };
 
 struct nmo_workspace {
@@ -56,28 +59,53 @@ static nmo_allocator_t owner_allocator_from_context(nmo_context_t *ctx)
     return (ctx_allocator != NULL) ? *ctx_allocator : nmo_allocator_default();
 }
 
-nmo_document_t *nmo_document_create(nmo_context_t *ctx)
+static nmo_session_t *session_create(nmo_context_t *ctx, nmo_allocator_t allocator, size_t initial_arena_size);
+
+nmo_document_t *nmo_document_create(nmo_context_t *ctx, const nmo_document_desc_t *desc)
 {
     if (ctx == NULL) {
         return NULL;
     }
 
-    nmo_allocator_t allocator = owner_allocator_from_context(ctx);
+    const bool own_allocator = desc != NULL && desc->allocator != NULL;
+    nmo_allocator_t allocator = own_allocator ? *desc->allocator : owner_allocator_from_context(ctx);
+    const size_t arena_size =
+        desc != NULL && desc->arena_block_size != 0 ? desc->arena_block_size : DEFAULT_ARENA_SIZE;
+    const bool borrow_context = desc != NULL && desc->borrow_context;
+
     nmo_document_t *document = (nmo_document_t *)nmo_alloc(
         &allocator, sizeof(*document), _Alignof(nmo_document_t));
     if (document == NULL) {
         return NULL;
     }
-
     memset(document, 0, sizeof(*document));
     document->allocator = allocator;
-    document->session = nmo_session_create(ctx);
-    if (document->session == NULL) {
+
+    if (!borrow_context) nmo_context_retain(ctx);
+    nmo_session_t *session = session_create(ctx, allocator, arena_size);
+    if (session == NULL) {
+        if (!borrow_context) nmo_context_release(ctx);
         nmo_free(&allocator, document);
         return NULL;
     }
+    session->owns_context_reference = !borrow_context;
+    /* A document with its own allocator keeps what it copies in it. */
+    if (own_allocator) nmo_arena_use_destination_allocator_for_copies(session->arena);
+    if (desc != NULL && desc->file_info != NULL &&
+        nmo_session_set_file_info(session, desc->file_info) != NMO_OK) {
+        nmo_session_destroy(session);
+        nmo_free(&allocator, document);
+        return NULL;
+    }
+    document->session = session;
     document->owns_session = true;
+    document->refs = 1;
+    return document;
+}
 
+nmo_document_t *nmo_document_retain(nmo_document_t *document)
+{
+    if (document != NULL) document->refs++;
     return document;
 }
 
@@ -110,13 +138,14 @@ nmo_status_t nmo_session_borrow_document(
     document->allocator = allocator;
     document->session = session;
     document->owns_session = false;
+    document->refs = 1;
     *out_document = document;
     return NMO_OK;
 }
 
-void nmo_document_destroy(nmo_document_t *document)
+void nmo_document_release(nmo_document_t *document)
 {
-    if (document == NULL) {
+    if (document == NULL || --document->refs != 0) {
         return;
     }
 

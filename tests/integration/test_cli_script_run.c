@@ -295,7 +295,7 @@ static void load_root_behavior_counts(const char *path,
     }
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

@@ -240,10 +240,10 @@ static int run_round_trip(const char *input_path) {
             &compare_result);
     }
     if (doc1 != NULL) {
-        nmo_document_destroy(doc1);
+        nmo_document_release(doc1);
     }
     if (doc2 != NULL) {
-        nmo_document_destroy(doc2);
+        nmo_document_release(doc2);
     }
 
     int passed = (compare_err == NMO_OK) && compare_result.match;

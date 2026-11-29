@@ -63,7 +63,7 @@ static int is_class_id(int class_id)
 /* One object of every class, with a name that tells the class. */
 static int generate_all_classes(nmo_context_t *ctx, const char *path, size_t *out_created)
 {
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     if (document == NULL) return NMO_ERR_NOMEM;
     nmo_workspace_t *workspace = NULL;
     int status = nmo_workspace_create(ctx, document, &workspace);
@@ -80,7 +80,7 @@ static int generate_all_classes(nmo_context_t *ctx, const char *path, size_t *ou
     }
     if (status == NMO_OK) status = nmo_document_save_file(document, path, NULL);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     if (out_created != NULL) *out_created = created;
     return status;
 }

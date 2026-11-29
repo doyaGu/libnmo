@@ -65,7 +65,7 @@ static void test_close_workspace(nmo_context_t *ctx, nmo_session_t *session,
                                  nmo_document_t *document, nmo_workspace_t *workspace)
 {
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -195,7 +195,7 @@ TEST(script_model, models_a_graph_no_script_holds) {
 
     nmo_script_model_destroy(model);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

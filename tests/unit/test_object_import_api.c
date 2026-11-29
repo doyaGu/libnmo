@@ -79,7 +79,7 @@ static bool import_api_fixture_init(import_api_fixture_t *fixture)
     if (fixture->ctx == NULL) {
         return false;
     }
-    fixture->document = nmo_document_create(fixture->ctx);
+    fixture->document = nmo_document_create(fixture->ctx, NULL);
     if (fixture->document == NULL) {
         nmo_context_release(fixture->ctx);
         memset(fixture, 0, sizeof(*fixture));
@@ -87,7 +87,7 @@ static bool import_api_fixture_init(import_api_fixture_t *fixture)
     }
     if (nmo_workspace_create(fixture->ctx, fixture->document, &fixture->workspace) != NMO_OK ||
         fixture->workspace == NULL) {
-        nmo_document_destroy(fixture->document);
+        nmo_document_release(fixture->document);
         nmo_context_release(fixture->ctx);
         memset(fixture, 0, sizeof(*fixture));
         return false;
@@ -96,7 +96,7 @@ static bool import_api_fixture_init(import_api_fixture_t *fixture)
     fixture->registry = nmo_context_get_type_registry(fixture->ctx);
     if (fixture->session == NULL || fixture->registry == NULL) {
         nmo_workspace_destroy(fixture->workspace);
-        nmo_document_destroy(fixture->document);
+        nmo_document_release(fixture->document);
         nmo_context_release(fixture->ctx);
         memset(fixture, 0, sizeof(*fixture));
         return false;
@@ -113,7 +113,7 @@ static void import_api_fixture_destroy(import_api_fixture_t *fixture)
         nmo_workspace_destroy(fixture->workspace);
     }
     if (fixture->document != NULL) {
-        nmo_document_destroy(fixture->document);
+        nmo_document_release(fixture->document);
     }
     if (fixture->ctx != NULL) {
         nmo_context_release(fixture->ctx);

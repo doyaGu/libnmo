@@ -347,7 +347,7 @@ static void assert_cli_writes_boundary_manifest(
             document,
             boundary_case->expected_object_name,
             boundary_case->expected_object_class);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_context_release(ctx);
     }
 
@@ -984,7 +984,7 @@ TEST(generated_project_manifest, cli_replays_project_manifest)
     assert_named_class_exists(document, "Cube_Mesh", NMO_CID_MESH);
     assert_named_class_exists(document, "Cube_Material", NMO_CID_MATERIAL);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     remove(output_path);
     remove(manifest_path);

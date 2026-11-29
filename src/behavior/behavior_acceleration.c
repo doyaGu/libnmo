@@ -112,7 +112,7 @@ static int nmo_session_build_behavior_index(nmo_session_t *session) {
             build_result = nmo_behavior_index_build(session->behavior_index, workspace);
         }
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         if (build_result != NMO_OK) {
             nmo_behavior_index_destroy(session->behavior_index);
             session->behavior_index = NULL;

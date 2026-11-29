@@ -97,7 +97,7 @@ static void semantic_fixture_dispose(semantic_fixture_t *fixture)
         nmo_workspace_destroy(fixture->workspace);
     }
     if (fixture->document) {
-        nmo_document_destroy(fixture->document);
+        nmo_document_release(fixture->document);
     }
     if (fixture->session) {
         nmo_session_close_with_context(fixture->ctx, fixture->session);

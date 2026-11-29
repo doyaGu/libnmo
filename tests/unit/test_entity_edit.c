@@ -31,7 +31,7 @@ static void entity_edit_fixture_destroy(entity_edit_fixture_t *fixture)
         return;
     }
     nmo_workspace_destroy(fixture->workspace);
-    nmo_document_destroy(fixture->document);
+    nmo_document_release(fixture->document);
     nmo_context_release(fixture->ctx);
 }
 
@@ -39,7 +39,7 @@ static void entity_edit_fixture_create(entity_edit_fixture_t *fixture)
 {
     fixture->ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->document = nmo_document_create(fixture->ctx);
+    fixture->document = nmo_document_create(fixture->ctx, NULL);
     ASSERT_NOT_NULL(fixture->document);
     ASSERT_EQ(NMO_OK,
               nmo_workspace_create(fixture->ctx,

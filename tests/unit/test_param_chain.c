@@ -83,7 +83,7 @@ static nmo_status_t open_test_workspace(
     }
     st = nmo_workspace_create(*out_ctx, *out_document, out_workspace);
     if (st != NMO_OK) {
-        nmo_document_destroy(*out_document);
+        nmo_document_release(*out_document);
         nmo_session_close_with_context(*out_ctx, *out_session);
         *out_document = NULL;
         *out_ctx = NULL;
@@ -131,7 +131,7 @@ TEST(param_chain, basic_chain_has_steps)
     find_pins(document, workspace, &fctx);
     if (fctx.found_direct == 0) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
     }
@@ -154,7 +154,7 @@ TEST(param_chain, basic_chain_has_steps)
 
     nmo_array_dispose(&chain);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -173,7 +173,7 @@ TEST(param_chain, shared_source_detected)
     find_pins(document, workspace, &fctx);
     if (fctx.found_shared == 0) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
     }
@@ -203,7 +203,7 @@ TEST(param_chain, shared_source_detected)
 
     nmo_array_dispose(&chain);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -222,7 +222,7 @@ TEST(param_chain, owner_id_populated)
     find_pins(document, workspace, &fctx);
     if (fctx.found_direct == 0) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
     }
@@ -244,7 +244,7 @@ TEST(param_chain, owner_id_populated)
 
     nmo_array_dispose(&chain);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 
@@ -263,7 +263,7 @@ TEST(param_chain, max_depth_respected)
     find_pins(document, workspace, &fctx);
     if (fctx.found_direct == 0) {
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         nmo_session_close_with_context(ctx, session);
         return;
     }
@@ -278,7 +278,7 @@ TEST(param_chain, max_depth_respected)
 
     nmo_array_dispose(&chain);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 

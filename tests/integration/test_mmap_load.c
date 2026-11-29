@@ -66,7 +66,7 @@ TEST(mmap_load, uncompressed_samples_load) {
         nmo_document_t *document = NULL;
         const int result = nmo_document_load_file(ctx, samples[i], &opts, &document);
         if (result == NMO_OK) {
-            nmo_document_destroy(document);
+            nmo_document_release(document);
         } else {
             printf("  %s: load failed with %d\n", samples[i], result);
         }

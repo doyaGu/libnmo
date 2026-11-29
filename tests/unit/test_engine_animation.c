@@ -352,7 +352,7 @@ TEST(engine_animation, saved_global_animation_plays_tcb_channels_after_loading)
     ASSERT_FLOAT_EQ(4.5f, world[10], 0.0001f);
     nmo_engine_destroy(engine);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     fixture_end(&f);
     remove(path);
 }

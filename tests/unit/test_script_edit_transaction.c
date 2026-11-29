@@ -71,7 +71,7 @@ static void destroy_test_workspace_seed_scope(
         nmo_workspace_destroy(scope->workspace);
     }
     if (scope->document) {
-        nmo_document_destroy(scope->document);
+        nmo_document_release(scope->document);
     }
     memset(scope, 0, sizeof(*scope));
 }
@@ -128,12 +128,12 @@ static nmo_status_t begin_test_script_edit(
     }
     rc = nmo_workspace_create(ctx, document, &workspace);
     if (rc != NMO_OK) {
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         return rc;
     }
     rc = nmo_script_edit_begin(workspace, label, out_tx);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return rc;
 }
 
@@ -498,7 +498,7 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
     nmo_object_id_t link_id = 0;
 
     ASSERT_NOT_NULL(ctx);
-    document = nmo_document_create(ctx);
+    document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_NOT_NULL(workspace);
@@ -519,7 +519,7 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
     ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -727,7 +727,7 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
 
     nmo_script_edit_rollback(tx);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_close_with_context(ctx, session);
 }
 

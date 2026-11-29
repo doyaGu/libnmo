@@ -282,7 +282,7 @@ TEST(engine_scaleaxis, saved_playback_supports_controller_and_legacy_axis_layout
         ASSERT_TRUE(found);
         nmo_engine_destroy(engine);
         nmo_workspace_destroy(workspace);
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         fixture_end(&f);
         remove(path);
     }

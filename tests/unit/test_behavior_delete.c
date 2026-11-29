@@ -263,7 +263,7 @@ TEST(behavior_delete, deferred_source_deletion_clears_endpoint_on_commit)
     ASSERT_EQ(f.destination_id, nmo_behaviorlink_out_io_id(f.link));
     ASSERT_EQ(NMO_OK, destroy_objects(&f, &f.link_id, 1));
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     fixture_close(&f);
 }
 
@@ -284,7 +284,7 @@ TEST(behavior_delete, deferred_source_deletion_rollback_preserves_endpoints)
     ASSERT_EQ(f.source_id, nmo_behaviorlink_in_io_id(f.link));
     ASSERT_EQ(f.destination_id, nmo_behaviorlink_out_io_id(f.link));
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     fixture_close(&f);
 }
 

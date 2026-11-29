@@ -120,7 +120,7 @@ static nmo_save_options_t save_options(int compressed) {
 }
 
 static nmo_status_t generate_all_classes(nmo_context_t *ctx, const char *path) {
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     if (document == NULL) {
         return NMO_ERR_NOMEM;
     }
@@ -146,7 +146,7 @@ static nmo_status_t generate_all_classes(nmo_context_t *ctx, const char *path) {
         status = nmo_document_save_file(document, path, &options);
     }
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return status;
 }
 

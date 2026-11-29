@@ -1162,7 +1162,7 @@ TEST(engine_scene, file_saved_current_scene_is_selected_on_start)
     ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
     nmo_engine_destroy(f.engine);
     nmo_workspace_destroy(f.workspace);
-    nmo_document_destroy(f.document);
+    nmo_document_release(f.document);
     f.engine = NULL;
     f.workspace = NULL;
     f.document = NULL;
@@ -2029,7 +2029,7 @@ TEST(engine_scene, saved_file_initial_values_restore_references_arrays_and_rende
     f.engine = NULL;
     nmo_workspace_destroy(f.workspace);
     f.workspace = NULL;
-    nmo_document_destroy(f.document);
+    nmo_document_release(f.document);
     f.document = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, &f.document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, f.document, &f.workspace));
@@ -2237,7 +2237,7 @@ TEST(engine_scene, file_saved_behavior_ic_restores_locals_and_sends_readstate)
     ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
     nmo_engine_destroy(f.engine);
     nmo_workspace_destroy(f.workspace);
-    nmo_document_destroy(f.document);
+    nmo_document_release(f.document);
     f.engine = NULL;
     f.workspace = NULL;
     f.document = NULL;

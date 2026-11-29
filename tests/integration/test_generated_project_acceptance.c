@@ -291,7 +291,7 @@ TEST(generated_project_acceptance, c_api_minimal_usage_fixture_generates_level)
     assert_named_class_exists(document, "Cube_Mesh", NMO_CID_MESH);
     assert_named_class_exists(document, "Cube_Material", NMO_CID_MATERIAL);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);
@@ -353,7 +353,7 @@ TEST(generated_project_acceptance, cli_minimal_manifest_usage_fixture_dry_run_an
     assert_named_class_exists(document, "Cube_Mesh", NMO_CID_MESH);
     assert_named_class_exists(document, "Cube_Material", NMO_CID_MATERIAL);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     remove(output_path);
     remove(manifest_path);
@@ -615,7 +615,7 @@ TEST(generated_project_acceptance, cli_generates_valid_cmo_from_manifest)
     ASSERT_EQ(2, texture_state->reader_width);
     ASSERT_EQ(1, texture_state->reader_height);
 
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     remove(output_path);
     remove(sound_path);

@@ -42,7 +42,7 @@ TEST(project_skeleton_acceptance, generates_empty_loadable_cmo)
     ASSERT_NOT_NULL(doc);
     ASSERT_EQ(NMO_OK, validate_document_skeleton(doc));
 
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
     nmo_project_report_dispose(&report);
     nmo_project_plan_destroy(plan);

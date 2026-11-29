@@ -335,8 +335,8 @@ static bool fixture_init(diff_fixture_t *fx) {
 }
 
 static void fixture_destroy(diff_fixture_t *fx) {
-    if (fx->doc1) nmo_document_destroy(fx->doc1);
-    if (fx->doc2) nmo_document_destroy(fx->doc2);
+    if (fx->doc1) nmo_document_release(fx->doc1);
+    if (fx->doc2) nmo_document_release(fx->doc2);
     if (fx->ses1) nmo_session_destroy(fx->ses1);
     if (fx->ses2) nmo_session_destroy(fx->ses2);
     if (fx->ctx) nmo_context_release(fx->ctx);

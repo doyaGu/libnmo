@@ -143,7 +143,7 @@ static nmo_status_t test_create_workspace_from_session(
     ctx = nmo_document_get_context(*out_document);
     status = nmo_workspace_create(ctx, *out_document, out_workspace);
     if (status != NMO_OK) {
-        nmo_document_destroy(*out_document);
+        nmo_document_release(*out_document);
         *out_document = NULL;
         return status;
     }
@@ -219,7 +219,7 @@ TEST(behavior_view, summarizes_behavior_without_exposing_state_layout) {
     ASSERT_EQ(4u, view.interface_view.body.link_count);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -289,7 +289,7 @@ TEST(behavior_view, summarizes_boundary_counts_without_exposing_graph_arrays) {
     ASSERT_EQ(0u, boundary.missing_nodes);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }
@@ -321,7 +321,7 @@ TEST(behavior_view, accepts_explicit_behavior_type) {
     ASSERT_EQ(NMO_OK, view.edit_graph_status);
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_session_destroy(session);
     nmo_context_release(ctx);
 }

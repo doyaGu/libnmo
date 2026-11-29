@@ -14,7 +14,7 @@ TEST(object_edit_api, rename_through_workspace_owner) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *document = nmo_document_create(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     nmo_workspace_t *workspace = NULL;
     nmo_session_t *session = NULL;
     ASSERT_NOT_NULL(document);
@@ -43,7 +43,7 @@ TEST(object_edit_api, rename_through_workspace_owner) {
     ASSERT_EQ(object_id, nmo_object_get_id(renamed));
 
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

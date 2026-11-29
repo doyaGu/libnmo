@@ -1,5 +1,6 @@
 #include "edit/nmo_behavior_execute.h"
 #include "document/nmo_document_file_state.h"
+#include "document/nmo_document_load.h"
 
 #include "../runtime/runtime_internal.h"
 #include "../behavior/behavior_internal.h"
@@ -183,7 +184,7 @@ static void behavior_execute_destroy(nmo_behavior_execution_t *execution)
         execution->workspace = NULL;
     }
     if (execution->document != NULL) {
-        nmo_document_destroy(execution->document);
+        nmo_document_release(execution->document);
         execution->document = NULL;
     }
 
@@ -467,18 +468,16 @@ static nmo_status_t nmo_behavior_execute_internal(
     execution->ctx = ctx;
     execution->options = resolved_options;
 
-    execution->document = nmo_document_create(ctx);
-    if (execution->document == NULL) {
-        return behavior_execute_destroy_preserving_error(
-            execution, NMO_ERR_NOMEM);
+    if (create_empty) {
+        const nmo_document_desc_t desc = {
+            .file_info = &(nmo_file_info_t){.file_version = 9u, .ck_version = 0x13022002u},
+        };
+        execution->document = nmo_document_create(ctx, &desc);
+        status = execution->document != NULL ? NMO_OK : NMO_ERR_NOMEM;
+    } else {
+        status = nmo_document_load_file(ctx, input_path, resolved_options.load_options,
+                                        &execution->document);
     }
-
-    status = create_empty
-        ? nmo_document_set_file_info(execution->document,
-                                     &(nmo_file_info_t){.file_version = 9u,
-                                                        .ck_version = 0x13022002u})
-        : nmo_document_internal_load_file(
-              execution->document, input_path, resolved_options.load_options);
     if (status != NMO_OK) {
         return behavior_execute_destroy_preserving_error(execution, status);
     }

@@ -385,7 +385,7 @@ TEST(engine_replay, saved_graph_replays_with_fixed_inputs_and_isolated_engine_st
     ASSERT_TRUE(first.samples[0] != first.samples[1]);
 cleanup:
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     remove(path);
 }

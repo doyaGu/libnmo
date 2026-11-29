@@ -102,7 +102,7 @@ int main(int argc, char **argv)
 #endif
     if (engine) nmo_engine_destroy(engine);
     if (workspace) nmo_workspace_destroy(workspace);
-    if (doc) nmo_document_destroy(doc);
+    if (doc) nmo_document_release(doc);
     if (context) nmo_context_release(context);
     return ok ? 0 : 1;
 }

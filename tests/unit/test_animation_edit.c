@@ -21,7 +21,7 @@ static void create_workspace(
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *doc = nmo_document_create(ctx);
+    nmo_document_t *doc = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(doc);
     nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, doc, &workspace));
@@ -36,7 +36,7 @@ static void destroy_workspace(
     nmo_workspace_t *workspace)
 {
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(doc);
+    nmo_document_release(doc);
     nmo_context_release(ctx);
 }
 
@@ -493,7 +493,7 @@ TEST(animation_edit, allocation_failure_preserves_the_current_animation) {
         allocator.user_data = &probe;
         nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.allocator = &allocator});
         ASSERT_NOT_NULL(ctx);
-        nmo_document_t *doc = nmo_document_create(ctx);
+        nmo_document_t *doc = nmo_document_create(ctx, NULL);
         ASSERT_NOT_NULL(doc);
         nmo_workspace_t *workspace = NULL;
         ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, doc, &workspace));

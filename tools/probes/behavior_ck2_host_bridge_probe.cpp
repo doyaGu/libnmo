@@ -49,7 +49,7 @@ static void exchange_arrays(nmo_ck2_bridge_t *bridge, const char *path) {
     require(context != nullptr, "libnmo context");
     nmo_document_t *loaded = nullptr;
     require(nmo_document_load_file(context.get(), path, nullptr, &loaded) == NMO_OK, "libnmo opens native fixture");
-    std::unique_ptr<nmo_document_t, decltype(&nmo_document_destroy)> document(loaded, nmo_document_destroy);
+    std::unique_ptr<nmo_document_t, decltype(&nmo_document_release)> document(loaded, nmo_document_release);
     nmo_workspace_t *created = nullptr;
     require(nmo_workspace_create(context.get(), document.get(), &created) == NMO_OK, "libnmo workspace");
     std::unique_ptr<nmo_workspace_t, decltype(&nmo_workspace_destroy)> workspace(created, nmo_workspace_destroy);

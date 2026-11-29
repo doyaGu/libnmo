@@ -629,10 +629,10 @@ TEST(object_layer_acceptance, deep_validation) {
                             doc1, doc2, NMO_COMPARE_CHUNKS, &cmp);
                     }
                     if (doc1 != NULL) {
-                        nmo_document_destroy(doc1);
+                        nmo_document_release(doc1);
                     }
                     if (doc2 != NULL) {
-                        nmo_document_destroy(doc2);
+                        nmo_document_release(doc2);
                     }
                     ASSERT_EQ(NMO_OK, cmp_status);
 

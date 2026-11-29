@@ -59,12 +59,12 @@ static nmo_status_t begin_test_script_edit(
     }
     rc = nmo_workspace_create(ctx, document, &workspace);
     if (rc != NMO_OK) {
-        nmo_document_destroy(document);
+        nmo_document_release(document);
         return rc;
     }
     rc = nmo_script_edit_begin(workspace, label, out_tx);
     nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     return rc;
 }
 
