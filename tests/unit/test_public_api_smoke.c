@@ -142,6 +142,7 @@ TEST(public_api_smoke, preferred_edit_and_query_headers_are_directly_usable) {
 TEST(public_api_smoke, reusable_edit_headers_are_in_umbrella) {
     char *umbrella = read_source_text("include/nmo.h");
     ASSERT_NOT_NULL(umbrella);
+    ASSERT_NOT_NULL(strstr(umbrella, "document/nmo_document_objects.h"));
     ASSERT_NOT_NULL(strstr(umbrella, "object/nmo_asset_edit.h"));
     ASSERT_NOT_NULL(strstr(umbrella, "object/nmo_scene_edit.h"));
     ASSERT_NOT_NULL(strstr(umbrella, "object/nmo_animation_edit.h"));
@@ -249,6 +250,9 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_LIVE_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_DOCUMENT_LIVE_API_TIER);
 
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_MIXED_TIER, NMO_DOCUMENT_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_STABLE_CONSUMER, NMO_DOCUMENT_LIFECYCLE_API_TIER);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_DOCUMENT_MANAGER_DATA_API_TIER);
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_EDIT_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_STABLE_CONSUMER, NMO_DOCUMENT_EDIT_API_TIER);
 

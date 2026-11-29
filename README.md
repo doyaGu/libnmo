@@ -209,7 +209,6 @@ save edited.nmo
 
 ```c
 #include <nmo.h>
-#include <document/nmo_document_objects.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {

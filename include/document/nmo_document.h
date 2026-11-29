@@ -11,6 +11,12 @@
 extern "C" {
 #endif
 
+/* Creating, cloning, holding and reading a document is Tier 1; the manager
+ * data views return schema structs and are Tier 2. */
+#define NMO_DOCUMENT_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_MIXED_TIER
+#define NMO_DOCUMENT_LIFECYCLE_API_TIER NMO_API_TIER_STABLE_CONSUMER
+#define NMO_DOCUMENT_MANAGER_DATA_API_TIER NMO_API_TIER_ADVANCED_C
+
 typedef struct nmo_context nmo_context_t;
 typedef struct nmo_document nmo_document_t;
 typedef struct nmo_object_repository nmo_object_repository_t;

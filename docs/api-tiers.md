@@ -85,6 +85,7 @@ grep -rn '_API_TIER NMO_API_TIER_' include
 | Header | Families |
 | --- | --- |
 | `object/nmo_context.h` | context lifecycle |
+| `document/nmo_document.h` | document lifecycle (create, clone, retain, release, read) |
 | `document/nmo_document_edit.h` | edit transactions, file info and included-file edits |
 | `document/nmo_document_load.h` | load workflow |
 | `document/nmo_document_save.h` | save workflow |

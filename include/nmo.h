@@ -130,6 +130,7 @@
 #include "document/nmo_document.h"
 #include "document/nmo_document_edit.h"
 #include "document/nmo_document_load.h"
+#include "document/nmo_document_objects.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_save.h"
 #include "format/nmo_perf_stats.h"
