@@ -180,24 +180,24 @@ if(operation_boundary_violations)
         "(src/engine/core/param.c) uses engine_operations.h.\n")
 endif()
 
-# libnmo is the database the engine runs on. The engine reaches libnmo's
-# internal runtime, session and behavior interfaces only through its store
-# (src/engine/store/, engine_store.h); everything else uses public headers.
-set(store_boundary_violations "")
+# libnmo is the database the engine runs on. The engine uses its public
+# runtime, session and behavior headers (documents, live access, clones),
+# never their *_internal.h headers.
+set(internal_header_violations "")
 foreach(source IN LISTS engine_sources)
-    if(NOT source MATCHES "^src/engine/" OR source MATCHES "^src/engine/store/")
+    if(NOT source MATCHES "^src/engine/")
         continue()
     endif()
-    file(STRINGS "${SOURCE_DIR}/${source}" store_lines
+    file(STRINGS "${SOURCE_DIR}/${source}" internal_header_lines
         REGEX "^[ \t]*#[ \t]*include[ \t]*\"([.][.]/)+(runtime|session|behavior)/[A-Za-z0-9_]*_internal[.]h\"")
-    foreach(line IN LISTS store_lines)
-        string(APPEND store_boundary_violations "  ${source}: ${line}\n")
+    foreach(line IN LISTS internal_header_lines)
+        string(APPEND internal_header_violations "  ${source}: ${line}\n")
     endforeach()
 endforeach()
-if(store_boundary_violations)
+if(internal_header_violations)
     message(FATAL_ERROR
-        "Engine/libnmo store boundary regression:\n${store_boundary_violations}"
-        "Add the operation to src/engine/engine_store.h and implement it in src/engine/store/.\n")
+        "Engine/libnmo internal header regression:\n${internal_header_violations}"
+        "Publish what the engine needs in a public libnmo header instead.\n")
 endif()
 
 # The sound and MIDI managers (src/engine/audio/) own their state: the rest of

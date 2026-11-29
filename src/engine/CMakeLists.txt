@@ -10,8 +10,6 @@
 # parameter code reaches through engine_operations.h.
 # render/: the render state blocks change (materials, meshes, 2D entities, 3D
 # sprites, texture images) and the frame a host draws (engine_render*.h).
-# store/: the libnmo operations the engine needs that libnmo does not publish
-# (engine_store.h); the only engine code that includes libnmo's internals.
 set(NMO_ENGINE_SOURCES
     audio/midi.c
     audio/sound.c
@@ -26,7 +24,6 @@ set(NMO_ENGINE_SOURCES
     render/meshes.c
     render/sprites3d.c
     render/textures.c
-    store/store.c
     core/affine.c
     core/array.c
     core/array_ports.c

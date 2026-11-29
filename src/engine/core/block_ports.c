@@ -1,6 +1,5 @@
 /** Runtime port edits made by built-in callbacks. The authored behavior stays in the document. */
 #include "../engine_internal.h"
-#include "../engine_store.h"
 
 #include "object/nmo_class_ids.h"
 

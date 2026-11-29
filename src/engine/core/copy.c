@@ -20,7 +20,6 @@
  */
 
 #include "../engine_internal.h"
-#include "../engine_store.h"
 #include "engine/nmo_engine_object.h"
 
 #include "format/nmo_chunk_api.h"
