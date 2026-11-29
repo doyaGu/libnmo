@@ -157,7 +157,13 @@ struct nmo_engine {
     eng_grids_t grids;
     eng_input_t input;
     eng_audio_t audio;
-    eng_media_t media;
+    eng_textures_t textures;
+    eng_materials_t materials;
+    eng_meshes_t meshes;
+    eng_sprites3d_t sprites3d;
+    eng_entities2d_t entities2d;
+    eng_lights_t lights;
+    eng_cameras_t cameras;
     eng_midi_t midi;
     ENG_VEC(nmo_engine_missing_operation_t) missing_operations;
     eng_render_t render;

@@ -10,6 +10,17 @@
 
 #include "engine_render.h"
 
+/* The 2D entity module's state (the engine's entities2d) */
+typedef struct eng_entities2d {
+    ENG_VEC(eng_2d_t) entities_2d;
+    eng_map_t entity_2d_map;
+    size_t entities_2d_modules; /* the modules whose 2D entities are in entities_2d */
+    /* The texts CKSpriteText::SetText gave sprite texts at run time, which their states point at */
+    ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
+} eng_entities2d_t;
+/* Every 2D entity of the files loaded so far, `*count` of them */
+const eng_2d_t *eng_2d_list(nmo_engine_t *engine, size_t *count);
+
 /* CKSpriteText::GetText: the runtime text override or the file's text */
 const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id);
 /* CKSpriteText::SetText: the text its state holds from now on (copied); false for no sprite text */
@@ -19,7 +30,7 @@ eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id);
 /* CK2dEntity::Render in a render callback: the entity's draws (when it is shown and in the
    scene), then its children's, pushed onto the frame being made */
 void eng_render_2d_entity(nmo_engine_t *engine, nmo_object_id_t id, float width, float height);
-/* Every 2D entity of the files loaded so far in render.entities_2d (their children found there) */
+/* Every 2D entity of the files loaded so far in entities2d.entities_2d (their children found there) */
 void eng_load_2d_entities(nmo_engine_t *engine);
 /* CK2dEntity::SetRect: the rect, the homogeneous one with it, and unless `keep_children`
    the children moved along (their STICK flags, or their homogeneous rects); false for no
@@ -57,5 +68,8 @@ void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, floa
 
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_entity_2d_kind;
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_entities2d_desc;
 
 #endif /* ENG_ENTITY2D_H */

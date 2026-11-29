@@ -10,6 +10,15 @@
 
 #include "engine_render.h"
 
+/* The mesh module's state (the engine's meshes): the meshes the engine made, and the file meshes
+   blocks changed */
+typedef struct eng_meshes {
+    ENG_VEC(eng_mesh_t) meshes;
+    ENG_VEC(eng_mesh_copy_t) mesh_copies;
+} eng_meshes_t;
+/* A new mesh the engine makes, zeroed, for object `id`; NULL out of memory */
+eng_mesh_t *eng_engine_mesh_add(nmo_engine_t *engine, nmo_object_id_t id);
+
 
 /* A file mesh's run time copy, made the first time a block changes it; NULL for no CKMesh */
 eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh);

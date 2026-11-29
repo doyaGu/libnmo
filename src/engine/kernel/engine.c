@@ -307,10 +307,6 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->level_scene.objects.allocator = engine->region_storage;
     engine->shown.allocator = engine->region_storage;
     engine->object_kind_masks.allocator = engine->region_storage;
-    engine->render.material_map.allocator = engine->region_storage;
-    engine->render.entity_2d_map.allocator = engine->region_storage;
-    engine->render.light_map.allocator = engine->region_storage;
-    engine->render.sprite_3d_map.allocator = engine->region_storage;
     engine->type_retirement = (nmo_type_retirement_listener_t){
         .retiring = eng_retire_parameter_type, .user_data = engine,
     };

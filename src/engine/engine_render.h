@@ -212,7 +212,6 @@ typedef struct eng_effect_port {
 } eng_effect_port_t;
 
 typedef struct eng_render {
-    ENG_VEC(eng_effect_port_t) custom_effect_ports;
     int32_t screen_mode;      /* the render context's mode, of the engine's driver's list */
     eng_render_size_t player_size; /* explicitly supplied by a host */
     size_t player_views;          /* open SDL player views using the logical frame */
@@ -236,20 +235,6 @@ typedef struct eng_render {
     bool pass_eye_set;
     float pass_eye[16];
 
-    ENG_VEC(eng_material_t) materials;
-    eng_map_t material_map;
-    ENG_VEC(eng_2d_t) entities_2d;
-    eng_map_t entity_2d_map;
-    size_t entities_2d_modules; /* the modules whose 2D entities are in entities_2d */
-    ENG_VEC(eng_light_t) lights;
-    eng_map_t light_map;
-    ENG_VEC(eng_sprite3d_t) sprites_3d;
-    eng_map_t sprite_3d_map;
-    ENG_VEC(eng_image_t) images;
-    ENG_VEC(eng_image_t) user_mipmaps; /* a texture's saved mipmap levels, `slot` their level */
-    ENG_VEC(eng_image_t) cube_faces;   /* a cube map's faces, `slot` the face */
-    uint32_t image_version;
-    uint32_t texture_flush_generation;
 
     /* The render context (CKRenderContext / CKRenderedScene) */
     nmo_object_id_t camera; /* AttachViewpointToCamera */
@@ -259,8 +244,6 @@ typedef struct eng_render {
     int32_t shading;          /* VxShadeType: 0 wireframe, 1 flat, 2 Gouraud, ... 4 material default */
     bool use_textures, wireframe_layer;
     bool antialias;           /* VXRENDERSTATE_ANTIALIAS as blocks set it (TT_SetFSAA); off by default */
-    ENG_VEC(eng_camera_state_t) camera_states;
-    ENG_VEC(eng_camera_target_t) camera_targets;
     uint32_t background_color; /* the background material's diffuse and texture */
     nmo_object_id_t background_texture;
     int32_t fog_mode;
@@ -268,9 +251,7 @@ typedef struct eng_render {
     float fog_start, fog_end, fog_density;
     uint32_t ambient_light;
 
-    ENG_VEC(eng_mesh_t) meshes;
     ENG_VEC(nmo_engine_vertex_t) vertices; /* the frame's triangles */
-    ENG_VEC(eng_mesh_copy_t) mesh_copies;
     uint32_t mesh_version;
 
     /* The render context's viewport (m_ViewportData: left, top, width, height): SetViewRect's,
@@ -290,8 +271,6 @@ typedef struct eng_render {
     /* What nmo_engine_render_frame() handed out last */
     ENG_VEC(nmo_engine_draw_t) draws;
     ENG_VEC(nmo_engine_light_t) frame_lights;
-    /* The texts CKSpriteText::SetText gave sprite texts at run time, which their states point at */
-    ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
 } eng_render_t;
 
 /* The render context's render options and global render mode, CK's defaults the first time

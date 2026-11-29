@@ -26,50 +26,6 @@ static void free_render(nmo_engine_t *engine, void *manager_state)
 {
     (void)manager_state;
     eng_render_t *render = &engine->render;
-    for (size_t i = 0; i < render->custom_effect_ports.count; i++) {
-        eng_storage_free(engine->region_storage, (char *)render->custom_effect_ports.data[i].name);
-    }
-    eng_storage_free(engine->region_storage, render->custom_effect_ports.data);
-    eng_storage_free(engine->region_storage, render->materials.data);
-    eng_map_release(&render->material_map);
-    eng_storage_free(engine->region_storage, render->entities_2d.data);
-    eng_map_release(&render->entity_2d_map);
-    eng_storage_free(engine->region_storage, render->lights.data);
-    eng_map_release(&render->light_map);
-    for (size_t i = 0; i < render->sprite_texts.count; i++) {
-        eng_storage_free(engine->region_storage, render->sprite_texts.data[i].text);
-    }
-    eng_storage_free(engine->region_storage, render->sprite_texts.data);
-    eng_storage_free(engine->region_storage, render->sprites_3d.data);
-    eng_map_release(&render->sprite_3d_map);
-    for (size_t i = 0; i < render->images.count; i++) {
-        eng_storage_free(engine->region_storage, render->images.data[i].rgba);
-    }
-    eng_storage_free(engine->region_storage, render->images.data);
-    for (size_t i = 0; i < render->user_mipmaps.count; i++) {
-        eng_storage_free(engine->region_storage, render->user_mipmaps.data[i].rgba);
-    }
-    eng_storage_free(engine->region_storage, render->user_mipmaps.data);
-    for (size_t i = 0; i < render->cube_faces.count; i++) {
-        eng_storage_free(engine->region_storage, render->cube_faces.data[i].rgba);
-    }
-    eng_storage_free(engine->region_storage, render->cube_faces.data);
-    for (size_t i = 0; i < render->meshes.count; i++) {
-        eng_mesh_t *mesh = &render->meshes.data[i];
-        eng_storage_free(engine->region_storage, mesh->vertices);
-        eng_storage_free(engine->region_storage, mesh->colors);
-        eng_storage_free(engine->region_storage, mesh->speculars);
-        eng_storage_free(engine->region_storage, mesh->indices);
-        eng_storage_free(engine->region_storage, mesh->faces);
-        eng_storage_free(engine->region_storage, mesh->materials);
-    }
-    eng_storage_free(engine->region_storage, render->meshes.data);
-    for (size_t i = 0; i < render->mesh_copies.count; i++) {
-        eng_release_mesh_copy(&render->mesh_copies.data[i]);
-    }
-    eng_storage_free(engine->region_storage, render->mesh_copies.data);
-    eng_storage_free(engine->region_storage, render->camera_states.data);
-    eng_storage_free(engine->region_storage, render->camera_targets.data);
     eng_storage_free(engine->region_storage, render->vertices.data);
     eng_storage_free(engine->region_storage, render->draws.data);
     eng_storage_free(engine->region_storage, render->frame_lights.data);

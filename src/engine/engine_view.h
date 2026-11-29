@@ -10,6 +10,12 @@
 
 #include "engine_render.h"
 
+/* The view module's state (the engine's cameras): cameras' live members and target attachments */
+typedef struct eng_cameras {
+    ENG_VEC(eng_camera_state_t) camera_states;
+    ENG_VEC(eng_camera_target_t) camera_targets;
+} eng_cameras_t;
+
 /* CKTargetCamera's live attachment; writes do not modify the document. */
 nmo_object_id_t eng_camera_target(nmo_engine_t *engine, nmo_object_id_t camera);
 bool eng_set_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_object_id_t target);

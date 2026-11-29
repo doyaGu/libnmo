@@ -39,8 +39,8 @@ static void begin(subsystem_fixture_t *g)
     const nmo_color_t diffuse = {0.5f, 0.5f, 0.5f, 1.0f};
     ASSERT_TRUE(nmo_engine_material_set_colors(g->f.engine, g->first_material, &diffuse, NULL));
     ASSERT_TRUE(nmo_engine_material_set_colors(g->f.engine, g->second_material, &diffuse, NULL));
-    ASSERT_TRUE(eng_map_get(&g->f.engine->render.material_map, g->first_material) >= 0);
-    ASSERT_TRUE(eng_map_get(&g->f.engine->render.material_map, g->second_material) >= 0);
+    ASSERT_TRUE(eng_map_get(&g->f.engine->materials.material_map, g->first_material) >= 0);
+    ASSERT_TRUE(eng_map_get(&g->f.engine->materials.material_map, g->second_material) >= 0);
 }
 
 /* The material's live texture; 0 also when the engine has no such material */

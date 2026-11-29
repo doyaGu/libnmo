@@ -8,6 +8,7 @@
 #define ENG_TEXTURE_H
 
 #include "engine_base.h"
+#include "engine_render.h"
 
 #include "object/builtin/nmo_bitmap_slots.h"
 
@@ -39,9 +40,20 @@ typedef struct eng_texture {
     bool sprite; /* a CKSprite's bitmap, not a CKTexture's */
 } eng_texture_t;
 
-typedef struct eng_media {
+/* The texture module's state (the engine's textures): the textures' and sprites' bitmaps, the images
+   decoded from them, saved mipmap levels and cube faces */
+typedef struct eng_textures {
     ENG_VEC(eng_texture_t) textures;
-} eng_media_t;
+    ENG_VEC(eng_image_t) images;
+    ENG_VEC(eng_image_t) user_mipmaps; /* a texture's saved mipmap levels, `slot` their level */
+    ENG_VEC(eng_image_t) cube_faces;   /* a cube map's faces, `slot` the face */
+    uint32_t image_version;
+    uint32_t flush_generation;         /* bumped when the host has to upload every texture again */
+} eng_textures_t;
+/* Whether texture `id` is drawn transparent; false for no such texture */
+bool eng_texture_transparent(const nmo_engine_t *engine, nmo_object_id_t id);
+/* nmo_engine_flush_textures(): every texture goes to the host again */
+void eng_textures_flushed(nmo_engine_t *engine);
 /* The engine's state of the bitmap of texture or sprite `id`, made the first time; NULL
    when `id` is neither a CKTexture nor a CKSprite. */
 eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id);

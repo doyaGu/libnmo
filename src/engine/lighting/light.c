@@ -16,9 +16,9 @@
 
 eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->render.light_map, id);
+    int32_t at = eng_map_get(&engine->lights.light_map, id);
     if (at >= 0) {
-        return &engine->render.lights.data[at];
+        return &engine->lights.lights.data[at];
     }
     const nmo_light_state_t *state =
         (const nmo_light_state_t *)eng_object_typed_state(engine, id, CKPGUID_LIGHT);
@@ -26,7 +26,7 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
         return NULL;
     }
     eng_light_t *light = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.lights, light)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->lights.lights, light)) {
         return NULL;
     }
     memset(light, 0, sizeof(*light));
@@ -50,8 +50,8 @@ eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id)
     if (target != NULL && target->has_target) {
         light->target = eng_object_ref(engine, id, &target->target);
     }
-    if (!eng_map_put(&engine->render.light_map, id, (int32_t)engine->render.lights.count - 1)) {
-        engine->render.lights.count--;
+    if (!eng_map_put(&engine->lights.light_map, id, (int32_t)engine->lights.lights.count - 1)) {
+        engine->lights.lights.count--;
         return NULL;
     }
     return light;
@@ -251,4 +251,23 @@ const eng_object_kind_t eng_light_kind = {
     .read = light_read,
     .apply = light_apply,
     .remap_dependencies = light_remap_dependencies,
+};
+
+static void lights_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->lights.light_map.allocator = engine->region_storage;
+}
+
+static void free_lights(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    eng_storage_free(engine->region_storage, engine->lights.lights.data);
+    eng_map_release(&engine->lights.light_map);
+}
+
+const eng_manager_desc_t eng_lights_desc = {
+    .name = "lights",
+    .init = lights_init,
+    .destroy = free_lights,
 };

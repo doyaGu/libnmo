@@ -22,6 +22,9 @@ static const eng_manager_desc_t *const builtin_managers[] = {
     &eng_portals_desc,
     &eng_entities_desc,
     &eng_materials_desc,
+    &eng_sprites3d_desc,
+    &eng_entities2d_desc,
+    &eng_lights_desc,
     &eng_synchros_desc,
     /* CKInputManager::PreProcess samples the devices first */
     &eng_input_desc,

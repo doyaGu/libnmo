@@ -134,8 +134,8 @@ static void show_hierarchy(nmo_engine_t *engine, nmo_object_id_t id, int32_t sho
     if (eng_2d_entity(engine, id) == NULL) {
         return;
     }
-    for (size_t i = 0; i < engine->render.entities_2d.count; i++) {
-        const eng_2d_t *child = &engine->render.entities_2d.data[i];
+    for (size_t i = 0; i < engine->entities2d.entities_2d.count; i++) {
+        const eng_2d_t *child = &engine->entities2d.entities_2d.data[i];
         if (child->parent == id && !child->destroyed) {
             show_hierarchy(engine, child->id, show);
         }

@@ -55,9 +55,9 @@ const nmo_mesh_state_t *eng_mesh_state(const nmo_engine_t *engine, nmo_object_id
 
 eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t mesh)
 {
-    for (size_t i = 0; i < engine->render.mesh_copies.count; i++) {
-        if (engine->render.mesh_copies.data[i].mesh == mesh) {
-            return &engine->render.mesh_copies.data[i];
+    for (size_t i = 0; i < engine->meshes.mesh_copies.count; i++) {
+        if (engine->meshes.mesh_copies.data[i].mesh == mesh) {
+            return &engine->meshes.mesh_copies.data[i];
         }
     }
     return NULL;
@@ -70,7 +70,7 @@ static eng_mesh_copy_t *eng_make_mesh_copy(nmo_engine_t *engine, nmo_object_id_t
     size_t count = state->vertex_count;
     nmo_vertex_t *vertices = eng_storage_calloc(engine->region_storage, count > 0 ? count : 1, sizeof(nmo_vertex_t));
     eng_mesh_copy_t *copy = NULL;
-    if (vertices == NULL || !ENG_RUNTIME_PUSH(engine, engine->render.mesh_copies, copy)) {
+    if (vertices == NULL || !ENG_RUNTIME_PUSH(engine, engine->meshes.mesh_copies, copy)) {
         eng_storage_free(engine->region_storage, vertices);
         return NULL;
     }
@@ -205,7 +205,7 @@ bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     }
     eng_mesh_copy_t *dest = eng_mesh_copy_find(engine, copy);
     if (dest == NULL) {
-        if (!ENG_RUNTIME_PUSH(engine, engine->render.mesh_copies, dest)) goto fail;
+        if (!ENG_RUNTIME_PUSH(engine, engine->meshes.mesh_copies, dest)) goto fail;
     } else {
         eng_release_mesh_copy(dest);
     }
@@ -1166,17 +1166,44 @@ static nmo_status_t meshes_copy_values(nmo_engine_t *engine, void *manager_state
 
 eng_mesh_t *eng_render_mesh(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    for (size_t i = 0; id != 0 && i < engine->render.meshes.count; i++) {
-        if (engine->render.meshes.data[i].id == id) {
-            return &engine->render.meshes.data[i];
+    for (size_t i = 0; id != 0 && i < engine->meshes.meshes.count; i++) {
+        if (engine->meshes.meshes.data[i].id == id) {
+            return &engine->meshes.meshes.data[i];
         }
     }
     return NULL;
 }
 
+static void free_meshes(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    eng_meshes_t *meshes = &engine->meshes;
+    for (size_t i = 0; i < meshes->meshes.count; i++) {
+        eng_mesh_t *mesh = &meshes->meshes.data[i];
+        eng_storage_free(engine->region_storage, mesh->vertices);
+        eng_storage_free(engine->region_storage, mesh->colors);
+        eng_storage_free(engine->region_storage, mesh->speculars);
+        eng_storage_free(engine->region_storage, mesh->indices);
+        eng_storage_free(engine->region_storage, mesh->faces);
+        eng_storage_free(engine->region_storage, mesh->materials);
+    }
+    eng_storage_free(engine->region_storage, meshes->meshes.data);
+    for (size_t i = 0; i < meshes->mesh_copies.count; i++) eng_release_mesh_copy(&meshes->mesh_copies.data[i]);
+    eng_storage_free(engine->region_storage, meshes->mesh_copies.data);
+}
+
+eng_mesh_t *eng_engine_mesh_add(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    eng_mesh_t *mesh = NULL;
+    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->meshes.meshes, mesh)) return NULL;
+    mesh->id = id;
+    return mesh;
+}
+
 const eng_manager_desc_t eng_meshes_desc = {
     .name = "meshes",
     .copy_values = meshes_copy_values,
+    .destroy = free_meshes,
 };
 
 /* RCKMesh::PrepareDependencies: its materials */

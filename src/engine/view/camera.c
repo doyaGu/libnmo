@@ -22,12 +22,12 @@ static const nmo_targetcamera_state_t *eng_target_camera(const nmo_engine_t *eng
 
 static eng_camera_target_t *eng_camera_target_override(nmo_engine_t *engine, nmo_object_id_t id, bool create)
 {
-    for (size_t i = 0; i < engine->render.camera_targets.count; ++i) {
-        eng_camera_target_t *entry = &engine->render.camera_targets.data[i];
+    for (size_t i = 0; i < engine->cameras.camera_targets.count; ++i) {
+        eng_camera_target_t *entry = &engine->cameras.camera_targets.data[i];
         if (entry->id == id) return entry;
     }
     eng_camera_target_t *entry = NULL;
-    if (!create || !ENG_RUNTIME_PUSH(engine, engine->render.camera_targets, entry)) return NULL;
+    if (!create || !ENG_RUNTIME_PUSH(engine, engine->cameras.camera_targets, entry)) return NULL;
     entry->id = id;
     return entry;
 }
@@ -122,13 +122,13 @@ static eng_camera_state_t *eng_camera_override(nmo_engine_t *engine, nmo_object_
         source = camera_source(engine, id);
         if (source == NULL) return NULL;
     }
-    for (size_t i = 0; i < engine->render.camera_states.count; ++i) {
-        eng_camera_state_t *state = &engine->render.camera_states.data[i];
+    for (size_t i = 0; i < engine->cameras.camera_states.count; ++i) {
+        eng_camera_state_t *state = &engine->cameras.camera_states.data[i];
         if (state->id == id) return state;
     }
     if (!create) return NULL;
     eng_camera_state_t *state = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.camera_states, state)) return NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->cameras.camera_states, state)) return NULL;
     *state = (eng_camera_state_t){id, source->fov, source->orthographic_zoom,
         source->near_plane, source->far_plane, source->projection_type};
     return state;
@@ -312,11 +312,19 @@ static void cameras_post_copy(nmo_engine_t *engine, void *manager_state, const e
     }
 }
 
+static void free_cameras(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    eng_storage_free(engine->region_storage, engine->cameras.camera_states.data);
+    eng_storage_free(engine->region_storage, engine->cameras.camera_targets.data);
+}
+
 const eng_manager_desc_t eng_cameras_desc = {
     .name = "cameras",
     .forget_object = camera_forget_object,
     .copy_state = cameras_copy_state,
     .post_copy = cameras_post_copy,
+    .destroy = free_cameras,
 };
 
 /* A camera's members in a saved object state, and a target camera's target */

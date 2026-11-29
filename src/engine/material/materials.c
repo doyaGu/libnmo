@@ -38,7 +38,7 @@ const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, in
     if (index < 0) return NULL;
     if ((size_t)index < builtin_count) return &builtin_effect_ports[index];
     size_t custom = (size_t)index - builtin_count;
-    return custom < engine->render.custom_effect_ports.count ? &engine->render.custom_effect_ports.data[custom] : NULL;
+    return custom < engine->materials.custom_effect_ports.count ? &engine->materials.custom_effect_ports.data[custom] : NULL;
 }
 
 nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_guid_t type,
@@ -48,12 +48,12 @@ nmo_status_t nmo_engine_register_material_effect_port(nmo_engine_t *engine, nmo_
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (engine->ending) return NMO_ERR_INVALID_STATE;
-    size_t next = engine->render.custom_effect_ports.count + sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
+    size_t next = engine->materials.custom_effect_ports.count + sizeof(builtin_effect_ports) / sizeof(*builtin_effect_ports);
     if (next > INT32_MAX) return NMO_ERR_NOMEM;
     char *copy = !nmo_guid_is_null(type) ? eng_storage_strdup(engine->region_storage, name) : NULL;
     if (!nmo_guid_is_null(type) && copy == NULL) return NMO_ERR_NOMEM;
     eng_effect_port_t *slot = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.custom_effect_ports, slot)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->materials.custom_effect_ports, slot)) {
         eng_storage_free(engine->region_storage, copy);
         return NMO_ERR_NOMEM;
     }
@@ -198,9 +198,9 @@ void eng_material_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
 
 eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    int32_t at = eng_map_get(&engine->render.material_map, id);
+    int32_t at = eng_map_get(&engine->materials.material_map, id);
     if (at >= 0) {
-        return &engine->render.materials.data[at];
+        return &engine->materials.materials.data[at];
     }
     nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
     if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_MATERIAL) {
@@ -211,14 +211,14 @@ eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id)
         return NULL;
     }
     eng_material_t *material = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.materials, material)) {
+    if (!ENG_RUNTIME_PUSH(engine, engine->materials.materials, material)) {
         return NULL;
     }
     material->id = id;
     eng_material_from_state(engine, id, state, &material->desc);
-    if (!eng_map_put(&engine->render.material_map, id,
-                     (int32_t)engine->render.materials.count - 1)) {
-        engine->render.materials.count--;
+    if (!eng_map_put(&engine->materials.material_map, id,
+                     (int32_t)engine->materials.materials.count - 1)) {
+        engine->materials.materials.count--;
         return NULL;
     }
     return material;
@@ -227,7 +227,7 @@ eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id)
 eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id)
 {
     eng_material_t *material = NULL;
-    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->render.materials, material)) {
+    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->materials.materials, material)) {
         return NULL;
     }
     material->id = id;
@@ -248,8 +248,8 @@ eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id)
     d->z_write = true;
     d->z_func = VXCMP_LESSEQUAL;
     d->alpha_func = VXCMP_ALWAYS;
-    if (!eng_map_put(&engine->render.material_map, id, (int32_t)engine->render.materials.count - 1)) {
-        engine->render.materials.count--;
+    if (!eng_map_put(&engine->materials.material_map, id, (int32_t)engine->materials.materials.count - 1)) {
+        engine->materials.materials.count--;
         return NULL;
     }
     return material;
@@ -257,11 +257,7 @@ eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id)
 
 bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture)
 {
-    for (size_t i = 0; texture != 0 && i < engine->media.textures.count; i++) {
-        if (engine->media.textures.data[i].id == texture) {
-            return engine->media.textures.data[i].transparent;
-        }
-    }
+    if (texture != 0 && eng_texture_transparent(engine, texture)) return true;
     nmo_object_t *object = texture != 0 ? eng_find_object(engine, texture) : NULL;
     const nmo_texture_state_t *state =
         object != NULL && nmo_object_get_class_id(object) == NMO_CID_TEXTURE
@@ -286,9 +282,9 @@ bool nmo_engine_material(const nmo_engine_t *engine, nmo_object_id_t material,
     if (engine == NULL || out == NULL) {
         return false;
     }
-    int32_t at = eng_map_get(&engine->render.material_map, material);
+    int32_t at = eng_map_get(&engine->materials.material_map, material);
     if (at >= 0) {
-        *out = engine->render.materials.data[at].desc;
+        *out = engine->materials.materials.data[at].desc;
         eng_texture_alpha_test(engine, out);
         return true;
     }
@@ -363,15 +359,35 @@ void nmo_engine_material_assign_texture(nmo_engine_t *engine, nmo_object_id_t id
 static void material_forget_texture(nmo_engine_t *engine, void *manager_state, nmo_object_id_t texture)
 {
     (void)manager_state;
-    for (size_t i = 0; i < engine->render.materials.count; i++) {
-        nmo_engine_material_t *material = &engine->render.materials.data[i].desc;
+    for (size_t i = 0; i < engine->materials.materials.count; i++) {
+        nmo_engine_material_t *material = &engine->materials.materials.data[i].desc;
         if (material->texture == texture) material->texture = 0;
     }
+}
+
+static void materials_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->materials.material_map.allocator = engine->region_storage;
+}
+
+static void free_materials(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    eng_materials_t *materials = &engine->materials;
+    for (size_t i = 0; i < materials->custom_effect_ports.count; i++) {
+        eng_storage_free(engine->region_storage, (char *)materials->custom_effect_ports.data[i].name);
+    }
+    eng_storage_free(engine->region_storage, materials->custom_effect_ports.data);
+    eng_storage_free(engine->region_storage, materials->materials.data);
+    eng_map_release(&materials->material_map);
 }
 
 const eng_manager_desc_t eng_materials_desc = {
     .name = "materials",
     .forget_object = material_forget_texture,
+    .init = materials_init,
+    .destroy = free_materials,
 };
 
 /* A material's members in a saved object state */

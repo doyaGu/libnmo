@@ -204,24 +204,40 @@ if(internal_header_violations)
         "Publish what the engine needs in a public libnmo header instead.\n")
 endif()
 
-# The sound and MIDI managers (src/engine/audio/) own their state: the rest of
-# src/ reaches it through engine_audio.h, engine_audio_midi.h and their
-# managers, never through the engine's audio or midi members or audio_internal.h.
-set(audio_boundary_violations "")
-foreach(source IN LISTS engine_sources)
-    if(source MATCHES "^src/engine/audio/")
-        continue()
-    endif()
-    file(STRINGS "${SOURCE_DIR}/${source}" audio_lines
-        REGEX "(->|[.])(audio|midi)[.][A-Za-z_]|^[ \t]*#[ \t]*include[ \t]*\"[^\"]*audio_internal[.]h\"")
-    foreach(line IN LISTS audio_lines)
-        string(APPEND audio_boundary_violations "  ${source}: ${line}\n")
+# Each engine module owns its state: only its own directory touches the
+# engine's member that holds it (engine-><member>); the rest of src/ goes
+# through the module's functions (engine_<module>*.h) and its managers.
+set(engine_state_owners
+    audio:audio midi:audio textures:texture materials:material meshes:mesh
+    sprites3d:sprite3d entities2d:entity2d lights:lighting cameras:view)
+set(state_boundary_violations "")
+foreach(entry IN LISTS engine_state_owners)
+    string(REPLACE ":" ";" pair "${entry}")
+    list(GET pair 0 member)
+    list(GET pair 1 owner)
+    foreach(source IN LISTS engine_sources)
+        if(source MATCHES "^src/engine/${owner}/")
+            continue()
+        endif()
+        file(STRINGS "${SOURCE_DIR}/${source}" state_lines REGEX "engine->${member}([^A-Za-z0-9_]|$)")
+        foreach(line IN LISTS state_lines)
+            string(APPEND state_boundary_violations "  ${source}: ${line} (engine->${member} is src/engine/${owner}/'s)\n")
+        endforeach()
     endforeach()
 endforeach()
-if(audio_boundary_violations)
+foreach(source IN LISTS engine_sources)
+    if(NOT source MATCHES "^src/engine/audio/")
+        file(STRINGS "${SOURCE_DIR}/${source}" audio_lines
+            REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*audio_internal[.]h\"")
+        foreach(line IN LISTS audio_lines)
+            string(APPEND state_boundary_violations "  ${source}: ${line} (audio_internal.h is src/engine/audio/'s)\n")
+        endforeach()
+    endif()
+endforeach()
+if(state_boundary_violations)
     message(FATAL_ERROR
-        "Engine/audio boundary regression:\n${audio_boundary_violations}"
-        "Use the functions of engine_audio.h or engine_audio_midi.h; only src/engine/audio/ touches their state.\n")
+        "Engine module state boundary regression:\n${state_boundary_violations}"
+        "Use the owning module's functions (engine_<module>*.h) or add a manager hook.\n")
 endif()
 
 # Each directory under src/engine/ is one part of the engine: the kernel or a

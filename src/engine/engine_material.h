@@ -11,6 +11,13 @@
 
 #include "object/builtin/nmo_material_schemas.h"
 
+/* The material module's state (the engine's materials) */
+typedef struct eng_materials {
+    ENG_VEC(eng_material_t) materials;
+    eng_map_t material_map;
+    ENG_VEC(eng_effect_port_t) custom_effect_ports;
+} eng_materials_t;
+
 const eng_effect_port_t *eng_material_effect_port(const nmo_engine_t *engine, int32_t index);
 /* The material as it is now, made from the file's the first time; NULL for no CKMaterial */
 eng_material_t *eng_material(nmo_engine_t *engine, nmo_object_id_t id);

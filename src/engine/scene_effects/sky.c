@@ -32,11 +32,10 @@ eng_mesh_t *eng_sky_mesh_create(nmo_engine_t *engine, const char *name, int32_t 
                                int32_t faces, int32_t materials)
 {
     nmo_object_id_t id = eng_create_object(engine, NMO_CID_MESH, name);
-    eng_mesh_t *mesh = NULL;
-    if (id == 0 || !ENG_RUNTIME_PUSH(engine, engine->render.meshes, mesh)) {
+    eng_mesh_t *mesh = eng_engine_mesh_add(engine, id);
+    if (mesh == NULL) {
         return NULL;
     }
-    mesh->id = id;
     mesh->vertex_count = vertices;
     mesh->face_count = faces;
     mesh->material_count = materials;

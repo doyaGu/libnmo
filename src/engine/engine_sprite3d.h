@@ -10,6 +10,12 @@
 
 #include "object/builtin/nmo_sprite3d_schemas.h"
 
+/* The 3D sprite module's state (the engine's sprites3d) */
+typedef struct eng_sprites3d {
+    ENG_VEC(eng_sprite3d_t) sprites_3d;
+    eng_map_t sprite_3d_map;
+} eng_sprites3d_t;
+
 eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_sprite3d_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
     const nmo_sprite3d_state_t *state, eng_sprite3d_t *out);
@@ -22,5 +28,8 @@ bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const f
 
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_sprite3d_kind;
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_sprites3d_desc;
 
 #endif /* ENG_SPRITE3D_H */

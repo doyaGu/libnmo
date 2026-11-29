@@ -32,13 +32,13 @@ eng_sprite3d_t *eng_sprite3d(nmo_engine_t *engine, nmo_object_id_t id)
     if (eng_map_get(&engine->destroyed,id) >= 0) return NULL;
     const nmo_sprite3d_state_t *state = eng_object_typed_state(engine,id,CKPGUID_SPRITE3D);
     if (state == NULL) return NULL;
-    int32_t index = eng_map_get(&engine->render.sprite_3d_map,id);
-    if (index >= 0) return &engine->render.sprites_3d.data[index];
+    int32_t index = eng_map_get(&engine->sprites3d.sprite_3d_map,id);
+    if (index >= 0) return &engine->sprites3d.sprites_3d.data[index];
     eng_sprite3d_t *sprite = NULL;
-    index = (int32_t)engine->render.sprites_3d.count;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.sprites_3d,sprite)) return NULL;
-    if (!eng_map_put(&engine->render.sprite_3d_map,id,index)) {
-        engine->render.sprites_3d.count--;
+    index = (int32_t)engine->sprites3d.sprites_3d.count;
+    if (!ENG_RUNTIME_PUSH(engine, engine->sprites3d.sprites_3d,sprite)) return NULL;
+    if (!eng_map_put(&engine->sprites3d.sprite_3d_map,id,index)) {
+        engine->sprites3d.sprites_3d.count--;
         return NULL;
     }
     eng_sprite3d_from_state(engine,id,state,sprite);
@@ -285,4 +285,23 @@ const eng_object_kind_t eng_sprite3d_kind = {
     .prepare_dependencies = sprite3d_prepare_dependencies,
     .copy = sprite3d_copy,
     .local_box = sprite3d_local_box,
+};
+
+static void sprites3d_init(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    engine->sprites3d.sprite_3d_map.allocator = engine->region_storage;
+}
+
+static void free_sprites3d(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    eng_storage_free(engine->region_storage, engine->sprites3d.sprites_3d.data);
+    eng_map_release(&engine->sprites3d.sprite_3d_map);
+}
+
+const eng_manager_desc_t eng_sprites3d_desc = {
+    .name = "3d sprites",
+    .init = sprites3d_init,
+    .destroy = free_sprites3d,
 };

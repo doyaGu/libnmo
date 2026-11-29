@@ -5,6 +5,12 @@
 
 #include "engine_render.h"
 
+/* The lighting module's state (the engine's lights): lights as blocks change them */
+typedef struct eng_lights {
+    ENG_VEC(eng_light_t) lights;
+    eng_map_t light_map;
+} eng_lights_t;
+
 /* A light's run time state; NULL for no light */
 eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKTargetLight::SetTarget: the light points at `target` (0 for none), its flags moved over; false for no target light */
@@ -31,5 +37,8 @@ void eng_floor_shadow_remove(nmo_engine_t *engine, eng_floor_shadow_t *shadow);
 
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_light_kind;
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_lights_desc;
 
 #endif /* ENG_LIGHTING_H */

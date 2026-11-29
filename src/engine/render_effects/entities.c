@@ -116,9 +116,10 @@ static void make_transparent_hierarchy(nmo_engine_t *engine, nmo_object_id_t id,
             make_transparent_hierarchy(engine, engine->entities.data[c].id, source, dest, alpha, depth + 1);
         }
     } else if (depth < 256 && eng_2d_entity(engine, id) != NULL) {
-        eng_load_2d_entities(engine);
-        for (size_t i = 0; i < engine->render.entities_2d.count; i++) {
-            const eng_2d_t *child = &engine->render.entities_2d.data[i];
+        size_t count = 0;
+        const eng_2d_t *entities = eng_2d_list(engine, &count);
+        for (size_t i = 0; i < count; i++) {
+            const eng_2d_t *child = &entities[i];
             if (child->parent == id && !child->destroyed) {
                 make_transparent_hierarchy(engine, child->id, source, dest, alpha, depth + 1);
             }
