@@ -3,26 +3,30 @@
 Entry points by area. See [API Tiers](api-tiers.md) for which of these
 are stable for long-lived callers and bindings.
 
-## Context, Document, and Workspace
+## Context and Document
 
-The primary entry points are `nmo_context_t`, `nmo_document_t`, and
-`nmo_workspace_t`. A context owns the global registries (type, extension,
-manager). A document holds the parsed file representation. A workspace provides
-mutation and runtime services on top of a document.
+The primary entry points are `nmo_context_t` and `nmo_document_t`. A context owns the global
+registries (type, extension, manager). A document is the one handle on a loaded file: it holds
+the objects, the file state and the derived caches, and it is reference-counted in its own
+allocator. A document changes in two ways only: an edit transaction, which journals every change
+and commits or rolls back as a whole, and executor live access, which an engine holds on the
+document it runs on.
 
 | Function                          | Purpose                                         | Header                              |
 |-----------------------------------|-------------------------------------------------|-------------------------------------|
-| `nmo_context_create()`            | Create a library context (owns registries)      | `include/runtime/nmo_context.h`     |
-| `nmo_context_release()`           | Release context (atomic refcount)               | `include/runtime/nmo_context.h`     |
-| `nmo_context_retain()`            | Retain context (atomic refcount)                | `include/runtime/nmo_context.h`     |
-| `nmo_document_create()`           | Create an empty document                        | `include/document/nmo_document.h`   |
-| `nmo_document_destroy()`          | Destroy document and release resources          | `include/document/nmo_document.h`   |
+| `nmo_context_create()`            | Create a library context (owns registries)      | `include/object/nmo_context.h`      |
+| `nmo_context_release()`           | Release context (atomic refcount)               | `include/object/nmo_context.h`      |
+| `nmo_context_retain()`            | Retain context (atomic refcount)                | `include/object/nmo_context.h`      |
+| `nmo_document_create()`           | Create an empty document (`nmo_document_desc_t`: allocator, arena block size, initial file info) | `include/document/nmo_document.h`   |
+| `nmo_document_retain()` / `_release()` | Hold a document / let it go; the last release frees it | `include/document/nmo_document.h`   |
+| `nmo_document_clone()`            | Copy a document's objects, keeping their IDs    | `include/document/nmo_document.h`   |
 | `nmo_document_load_file()`        | Load a file into a new document                 | `include/document/nmo_document_load.h` |
 | `nmo_document_save_file()`        | Save document to file (two-phase commit)        | `include/document/nmo_document_save.h` |
-| `nmo_document_get_repository()`   | Access the object repository                    | `include/document/nmo_document.h`   |
-| `nmo_workspace_create()`          | Create workspace over a document                | `include/runtime/nmo_workspace.h`   |
-| `nmo_workspace_destroy()`         | Destroy workspace                               | `include/runtime/nmo_workspace.h`   |
-| `nmo_workspace_get_document()`    | Get the underlying document                     | `include/runtime/nmo_workspace.h`   |
+| `nmo_document_get_repository()`   | Read the object repository (const)              | `include/document/nmo_document.h`   |
+| `nmo_document_object_count()` / `_object_at()` / `_object_name()` | Walk the document's objects | `include/document/nmo_document_objects.h` |
+| `nmo_document_edit_begin()` / `_commit()` / `_rollback()` | Open, commit or discard an edit transaction | `include/document/nmo_document_edit.h` |
+| `nmo_document_edit_set_file_info()` and the `nmo_document_edit_*_included_file*()` functions | Change the file info and included files inside an edit | `include/document/nmo_document_edit.h` |
+| `nmo_document_live_begin()` / `_end()` | Executor live access: change the document in place, derived caches held back | `include/document/nmo_document_live.h` |
 
 ## Error Handling
 
@@ -32,7 +36,7 @@ last-error state.
 
 ```c
 nmo_document_t *doc = NULL;
-if (nmo_document_load_file(ctx, "missing.nmo", NULL, &doc) != NMO_OK) {
+if (nmo_document_load_file(ctx, "missing.nmo", NULL, NULL, &doc) != NMO_OK) {
     printf("Error %d: %s (%s:%d)\n",
            nmo_last_error_code(),
            nmo_last_error_message(),
@@ -69,7 +73,7 @@ All chunk positions and sizes are in DWORDs (4 bytes), not bytes.
 | `nmo_chunk_patch_dwords()`    | Patch a previously reserved span; also `_patch_u32()`, `_patch_u64()` | `include/format/nmo_chunk_api.h` |
 | `nmo_chunk_compress()`        | Compress chunk data                      | `include/format/nmo_chunk_api.h`    |
 | `nmo_chunk_decompress()`      | Decompress chunk data                    | `include/format/nmo_chunk_api.h`    |
-| `nmo_chunk_index_collect_entries()` | Collect chunk index entries from a session | `include/chunk/nmo_chunk_index.h` |
+| `nmo_chunk_index_collect_entries()` | Collect chunk index entries from a document | `include/chunk/nmo_chunk_index.h` |
 | `nmo_chunk_index_build_map()` / `nmo_chunk_index_lookup()` | Build and query a chunk-pointer index | `include/chunk/nmo_chunk_index.h` |
 | `nmo_inspector_dump_chunk()`  | Dump chunk structure                     | `include/chunk/nmo_chunk_inspect.h` |
 | `nmo_inspector_validate_chunk()` | Validate chunk structure              | `include/chunk/nmo_chunk_inspect.h` |
@@ -104,14 +108,15 @@ schema. Consumers do not infer count fields from naming conventions.
 | `nmo_object_index_get_by_class()`       | O(1) lookup by class ID                | `include/object/nmo_object_index.h`          |
 | `nmo_object_index_find_by_name()`       | O(1) lookup by name                    | `include/object/nmo_object_index.h`          |
 | `nmo_object_index_find_by_guid()`       | O(1) lookup by GUID                    | `include/object/nmo_object_index.h`          |
-| `nmo_object_edit_rename()`              | Rename an object (inside a workspace edit) | `include/object/nmo_object_edit.h`       |
-| `nmo_object_edit_create()`              | Create a new object (inside a workspace edit) | `include/object/nmo_object_edit.h`    |
-| `nmo_runtime_preview_delete()`          | Preview an object deletion                 | `include/session/nmo_runtime_kernel.h`   |
-| `nmo_runtime_execute_delete()`          | Execute an object deletion request     | `include/session/nmo_runtime_kernel.h`       |
+| `nmo_object_edit_rename()`              | Rename an object (inside a document edit) | `include/object/nmo_object_edit.h`        |
+| `nmo_object_edit_create()`              | Create a new object (inside a document edit) | `include/object/nmo_object_edit.h`     |
+| `nmo_script_edit_defer_destroy_objects()` | Delete objects when a script edit commits (`nmo_edit` library) | `include/edit/nmo_script_edit.h` |
 
-The `nmo_object_edit_*` functions take a `nmo_workspace_edit_t`. Open one with
-`nmo_workspace_edit_begin()` and finish it with `nmo_workspace_edit_commit()`
-(`include/runtime/nmo_workspace.h`); `nmo_workspace_edit_rollback()` discards it.
+The `nmo_object_edit_*` functions take a `nmo_document_edit_t`. Open one with
+`nmo_document_edit_begin()` and finish it with `nmo_document_edit_commit()`
+(`include/document/nmo_document_edit.h`); `nmo_document_edit_rollback()` discards it. The
+repository a document gives out is const: objects change through an edit (or, for an engine,
+through live access), never by writing to the repository directly.
 
 ## Behavior and Script Layer
 
@@ -154,7 +159,7 @@ addition to `nmo`.
 | `nmo_probe_analyze_selector()`      | Analyze a behavior graph and select probe candidates | `include/edit/nmo_probe_analyzer.h` |
 
 `nmo_behavior_execute()` is an edit pipeline, not a behavior runtime: it does not step CKBehavior
-graphs. Its action callback receives a `nmo_behavior_execution_t` that exposes the workspace and
+graphs. Its action callback receives a `nmo_behavior_execution_t` that exposes the document and
 the script edit transaction. Optional components attach their own per-execution state with
 `nmo_behavior_execution_set_attachment()` / `_get_attachment()`; the Lua component uses this for
 the runtime returned by `nmo_behavior_execution_lua_runtime()`.
@@ -171,7 +176,7 @@ building block functions are packs of their own (`nmo::bb_virtools`, `nmo::bb_ph
 ```c
 nmo_engine_options_t options = nmo_engine_options_default();
 nmo_engine_t *engine = NULL;
-nmo_engine_create(workspace, &options, &engine);    // the workspace of a loaded document
+nmo_engine_create(document, &options, &engine);     // a loaded document, only read
 nmo_bb_virtools_register(engine);                   // and the other packs
 nmo_engine_start(engine, NMO_ENGINE_START_SCENE_DEFAULT);
 for (int frame = 0; frame < 600; frame++) {
@@ -182,7 +187,7 @@ nmo_engine_destroy(engine);
 
 | Function                                   | Purpose                                                |
 |--------------------------------------------|--------------------------------------------------------|
-| `nmo_engine_create()` / `_destroy()` / `_start()` / `_step()` | Make an engine for a workspace, start its scripts, run a frame |
+| `nmo_engine_create()` / `_destroy()` / `_start()` / `_step()` | Make an engine for a document, start its scripts, run a frame |
 | `nmo_engine_set_trace()`                   | Receive every event: blocks executed, links, messages, activations |
 | `nmo_engine_failure()`                     | Why a strict run stopped                               |
 | `nmo_engine_frame()` / `_time()`           | The frame and the engine time                          |
@@ -238,7 +243,7 @@ To run a script against a document with load, validate and save handled for you 
 callback with `nmo_behavior_execution_lua_runtime()` (declared in `lua/nmo_lua_behavior.h`; the
 runtime is created on first use).
 
-To analyze scripts, `nmo_lua_push_script_model()` pushes the script model of a workspace as Lua
+To analyze scripts, `nmo_lua_push_script_model()` pushes the script model of a document as Lua
 tables, and `nmo_lua_runtime_execute_file()` runs a script file with arguments; see
 [Analyzing Behavior Scripts with Lua](lua-script-analysis.md). The model's `edit()` collects an
 edit of the file in an `nmo.plan` plan; to give a script a plan the caller owns and runs (as
@@ -254,7 +259,7 @@ the scope before running the plan. See [Editing Behavior Scripts with Lua](lua-s
 | `nmo_lua_runtime_state()`                 | `include/lua/nmo_lua_runtime.h`  |
 | `nmo_lua_runtime_register_module()`       | `include/lua/nmo_lua_runtime.h`  |
 | `nmo_behavior_execution_lua_runtime()`    | `include/lua/nmo_lua_behavior.h` |
-| `nmo_lua_register_core_bindings()` and the other `nmo_lua_register_*_bindings()` (context, document, workspace, session, runtime, object, type, behavior, plan, format, script, platform) | `include/lua/nmo_lua_bindings.h` |
+| `nmo_lua_register_core_bindings()` and the other `nmo_lua_register_*_bindings()` (context, document, runtime, object, type, behavior, plan, format, script, platform) | `include/lua/nmo_lua_bindings.h` |
 | `nmo_lua_handle_scope_create()` / `_retain()` / `_release()` / `_invalidate()` | `include/lua/nmo_lua_handles.h`  |
 | `nmo_lua_push_script_model()`             | `include/lua/nmo_lua_script.h`   |
 | `nmo_lua_push_edit_plan_borrowed()`       | `include/lua/nmo_lua_script.h`   |

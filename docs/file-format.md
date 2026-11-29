@@ -6,7 +6,7 @@ and libnmo differ, both are given. The layout of each class's state chunk is in
 [file-format-classes.md](file-format-classes.md).
 
 The code is the authority: `src/format/` (header, Header1, data section, chunks),
-`src/session/deserializer.c` and `src/session/serializer.c` (load and save order), and
+`src/document/deserializer.c` and `src/document/serializer.c` (load and save order), and
 `src/object/builtin/` (class chunks).
 
 ## Conventions

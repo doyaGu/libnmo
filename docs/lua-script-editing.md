@@ -351,14 +351,14 @@ only the input's objects.
 
 ### Running an edit
 
-In `nmo script run` the steps run when the script ends. Elsewhere, `e:commit(workspace, options)`
-runs them on a workspace with `nmo.plan.execute()` and returns its report:
+In `nmo script run` the steps run when the script ends. Elsewhere, `e:commit(document, options)`
+runs them on a document with `nmo.plan.execute()` and returns its report:
 
 ```lua
-local m = script.model(workspace)
+local m = script.model(document)
 local e = m:edit()
 -- ... steps ...
-local report = e:commit(workspace, { dry_run = true })
+local report = e:commit(document, { dry_run = true })
 assert(report.ok)
 ```
 
@@ -593,7 +593,7 @@ plan.add_node(p, 4969, "{33B99F51-07D95C45}", "Get Points")
 plan.add_node(p, 4969, "{30ED1C6D-4A3B7067}", "Set Points")
 plan.add_behavior_link(p, 4969, { operation = 1, handle = "output:Found" },
                        { operation = 2, handle = "input:In" })
-local report = plan.execute(p, workspace, { dry_run = true })
+local report = plan.execute(p, document, { dry_run = true })
 ```
 
 ## Adding methods

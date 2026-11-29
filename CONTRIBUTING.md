@@ -236,12 +236,12 @@ for the related geometry and traversal tests.
 The layer stack, lowest to highest:
 
 ```
-platform -> core -> io -> format -> type -> extension -> object -> export -> session -> runtime
-         -> document -> chunk -> behavior -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
+platform -> core -> io -> format -> type -> extension -> object -> export -> document -> chunk
+         -> behavior -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
 ```
 
 A source file may include headers from its own layer and from layers below it, never from a
-higher one; a relative include of another layer's private header (`"../runtime/x.h"`) counts too.
+higher one; a relative include of another layer's private header (`"../document/x.h"`) counts too.
 `test_layering_audit` (`tests/layering_audit.cmake`) checks this. Upward includes would be
 recorded in `tests/layering_allowlist.txt` as debt, and the file is empty; do not add to it to
 make a new dependency pass. Move the dependency down the stack instead, or give the lower layer an
@@ -280,19 +280,17 @@ with a lower rank.
 | 6    | `src/extension/` | Extension   |
 | 7    | `src/object/`    | Object      |
 | 8    | `src/export/`    | Export      |
-| 9    | `src/session/`   | Session     |
-| 10   | `src/runtime/`   | Runtime     |
-| 11   | `src/document/`  | Document    |
-| 12   | `src/chunk/`     | Chunk       |
-| 13   | `src/behavior/`  | Behavior    |
-| 14   | `src/engine/`    | Engine      |
-| 15   | `src/bb/`        | Block packs |
-| 16   | `src/physics_ivp/` | IVP adapter |
-| 17   | `src/render/`    | Render      |
-| 18   | `src/view/`      | View        |
-| 19   | `src/edit/`      | Edit        |
-| 20   | `src/lua/`       | Lua         |
-| 21   | `src/project/`   | Project     |
+| 9    | `src/document/`  | Document    |
+| 10   | `src/chunk/`     | Chunk       |
+| 11   | `src/behavior/`  | Behavior    |
+| 12   | `src/engine/`    | Engine      |
+| 13   | `src/bb/`        | Block packs |
+| 14   | `src/physics_ivp/` | IVP adapter |
+| 15   | `src/render/`    | Render      |
+| 16   | `src/view/`      | View        |
+| 17   | `src/edit/`      | Edit        |
+| 18   | `src/lua/`       | Lua         |
+| 19   | `src/project/`   | Project     |
 
 The Edit, Lua and Project layers build into their own libraries (`nmo_edit`, `nmo_lua`,
 `nmo_project`) on top of the core library `nmo`, and Lua and Project build on Edit. The Engine

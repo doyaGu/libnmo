@@ -70,17 +70,16 @@ and scripts with every use) and `nmo script view <id> <file>` (one graph as read
 
 ### Outside the CLI
 
-Any Lua runtime with the nmo bindings can build a model from a workspace:
+Any Lua runtime with the nmo bindings can build a model from a document:
 
 ```lua
 local context = require("nmo.context")
 local document = require("nmo.document")
-local workspace = require("nmo.workspace")
 local script = require("nmo.script")
 
 local ctx = context.create{ data_dir = "path/to/data" }
 local doc = document.load_file(ctx, "Gameplay.nmo")
-local m = script.model(workspace.create(ctx, doc))
+local m = script.model(doc)
 ```
 
 `data_dir` is the directory holding `virtools_building_blocks.json` and the other Virtools
@@ -91,7 +90,7 @@ instead.
 The model is a snapshot. It copies everything it needs, so it stays valid after the document
 is closed, and it does not see later edits.
 
-From C, `nmo_lua_push_script_model(L, workspace)` (`lua/nmo_lua_script.h`) pushes the same
+From C, `nmo_lua_push_script_model(L, document)` (`lua/nmo_lua_script.h`) pushes the same
 table, and `nmo_lua_runtime_execute_file()` / `nmo_lua_runtime_execute_buffer()` run a script
 with arguments, as `nmo script analyze` does.
 

@@ -34,8 +34,10 @@ the tiers decide how those changes are handled.
 
 ### Tier 2: advanced C
 
-- Public so that the CLI and other C tooling can drive sessions, indexes,
-  pipelines, and registries directly.
+- Public so that the CLI and other C tooling can drive indexes, executor live
+  access, and registries directly. Sessions, the load and save pipelines and
+  the runtime kernel are internal to the document layer and have no public
+  header.
 - May change in any minor release. Breaking changes are listed in
   `CHANGELOG.md`, but no deprecation period is guaranteed.
 - Not intended for bindings. Prefer a Tier 1 entry point where one exists.
@@ -55,9 +57,8 @@ the tiers decide how those changes are handled.
 Each header defines a header kind and one tier macro per API family:
 
 ```c
-#define NMO_WORKSPACE_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
-#define NMO_WORKSPACE_LIFECYCLE_API_TIER NMO_API_TIER_STABLE_CONSUMER
-#define NMO_WORKSPACE_EDIT_API_TIER NMO_API_TIER_STABLE_CONSUMER
+#define NMO_DOCUMENT_EDIT_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
+#define NMO_DOCUMENT_EDIT_API_TIER NMO_API_TIER_STABLE_CONSUMER
 ```
 
 Header kinds:
@@ -65,7 +66,7 @@ Header kinds:
 - `NMO_PUBLIC_HEADER_KIND_SINGLE_TIER`: every family in the header has the same
   tier.
 - `NMO_PUBLIC_HEADER_KIND_MIXED_TIER`: the header holds families of different
-  tiers. For example, `runtime/nmo_context.h` has Tier 1 lifecycle functions
+  tiers. For example, `object/nmo_context.h` has Tier 1 lifecycle functions
   and Tier 2 registry access.
 - `NMO_PUBLIC_HEADER_KIND_EXCLUDED`: public, but deliberately outside binding
   scope. No header uses this kind yet.
@@ -83,10 +84,12 @@ grep -rn '_API_TIER NMO_API_TIER_' include
 
 | Header | Families |
 | --- | --- |
-| `runtime/nmo_context.h` | context lifecycle |
-| `runtime/nmo_workspace.h` | workspace lifecycle, workspace edit |
+| `object/nmo_context.h` | context lifecycle |
+| `document/nmo_document_edit.h` | edit transactions, file info and included-file edits |
 | `document/nmo_document_load.h` | load workflow |
 | `document/nmo_document_save.h` | save workflow |
+| `document/nmo_document_objects.h` | object walk and JSON |
+| `document/nmo_document_export.h` | document export |
 | `document/nmo_document_stats.h` | file statistics |
 | `object/nmo_object_repository.h` | object identity |
 | `type/nmo_type_query.h` | scalar type lookup |
@@ -97,7 +100,7 @@ grep -rn '_API_TIER NMO_API_TIER_' include
 | `edit/nmo_behavior_edit.h` | behavior edit |
 | `edit/nmo_behavior_execute.h` | behavior execution |
 | `edit/nmo_script_edit.h` | script edit transactions |
-| `runtime/nmo_behavior_link_edit.h` | link and interface edit primitives |
+| `document/nmo_behavior_link_edit.h` | link and interface edit primitives |
 | `lua/nmo_lua_runtime.h` | Lua runtime |
 | `lua/nmo_lua_module.h` | Lua module registration |
 | `lua/nmo_lua_bindings.h` | Lua bindings |

@@ -9,6 +9,58 @@ never tagged; the numbering restarted at 0.2.0.
 
 ## [Unreleased]
 
+### Changed - One document handle
+
+The data API has one handle, the reference-counted `nmo_document_t`; workspaces are gone
+and sessions are internal. Code written against earlier versions changes as follows.
+
+- **Workspaces removed.** `nmo_workspace_t`, `runtime/nmo_workspace.h` and
+  `nmo_workspace_create()`, `nmo_workspace_destroy()` and `nmo_workspace_get_document()` are
+  gone. Every API that took a workspace takes the document: edit transactions
+  (`nmo_document_edit_begin()`), the behavior views, graphs and traces, the script model and
+  index, script edits, behavior rewrites, semantic validation, the probe analyzer, the edit
+  executor, `nmo_object_edit_import_json()` and the Lua script model pushers.
+  `nmo_script_edit_document()`, `nmo_script_edit_document_edit()` and
+  `nmo_behavior_execution_document()` replace the accessors that returned a workspace.
+- **Edit transactions** are `nmo_document_edit_t` in `document/nmo_document_edit.h`
+  (`nmo_document_edit_begin/commit/rollback/...`, `nmo_document_apply_edit_flags()`); the
+  edit flags are `NMO_DOCUMENT_EDIT_*`, formerly `NMO_WORKSPACE_EDIT_*`.
+- **File state changes inside an edit.** `nmo_document_edit_set_file_info()` and
+  `nmo_document_edit_add_included_file()` (owners and attributes in an optional metadata
+  argument), `_replace_included_file()`, `_remove_included_file()` and
+  `_set_included_file_owners()` replace `nmo_document_set_file_info()` and the
+  `nmo_document_*_included_file*()` setters; a rollback restores all of it. A new document
+  can still take its file info from `nmo_document_desc_t.file_info`.
+- **Documents** are created with `nmo_document_create(ctx, desc)` and loaded with
+  `nmo_document_load_file(ctx, path, options, desc, &document)`, held with
+  `nmo_document_retain()` and let go with `nmo_document_release()` (formerly
+  `nmo_document_destroy()`); `nmo_document_clone()` copies the objects with their IDs.
+  Objects live in the document's allocator (`nmo_load_options_t.allocator` is gone).
+- **Executor live access** (`document/nmo_document_live.h`) is the other way to change a
+  document: an engine writes in place on a document it holds live, and every engine runs on
+  its own live clone of the host document, which it only reads.
+- **`nmo_document_get_repository()` returns a const repository**; changes go through an
+  edit or live access.
+- **Sessions are internal.** The `session/` headers (session, pipeline, runtime kernel,
+  serializer, deserializer, reference resolver, ID mapping) are no longer installed.
+  `nmo_interface_view_from_behavior()`, `nmo_interface_view_find_behavior()`,
+  `nmo_chunk_index_collect_entries()` and `nmo_object_hierarchy_build()` take a document,
+  `nmo_summary_output_t` has a `document` member in place of `session`, and the unused
+  `nmo_stats_collect()` is gone beside `nmo_document_stats_collect()`.
+- **Renamed types:** `nmo_plugin_diagnostics_t`, `nmo_plugin_dependency_status_t`,
+  `nmo_object_field_edit_t`, `nmo_object_field_edit_result_t` and
+  `nmo_behavior_interface_diagnostics_t`, formerly `nmo_session_*`.
+- **Headers:** `runtime/nmo_document.h`, `nmo_document_edit.h`, `nmo_document_live.h` and
+  `nmo_behavior_link_edit.h` are under `document/`; there is no `runtime/` directory, and
+  the forwarders `document/nmo_document.h` (to `runtime/`) and `runtime/nmo_context.h` (to
+  `object/`) are gone. The session, runtime and document layers are one layer, `document`.
+- **Lua:** the `nmo.workspace` and `nmo.session` modules and their handles are gone.
+  Functions that took a workspace or session handle take a document handle;
+  `nmo.document` gains `create`, `apply_edit_flags`, `rebuild_indexes`,
+  `object_index_stats`, `invalidate_object_query`, `behavior_interface_diagnostics` and the
+  `edit_flags`, `index_build_flags` and `query_index_flags` tables. A behavior execution
+  callback receives `(ctx, document, runtime, tx)`.
+
 ### Added - Games from a manifest
 
 - A project manifest makes a CKLevel whose own scene is its first scene: the scene's

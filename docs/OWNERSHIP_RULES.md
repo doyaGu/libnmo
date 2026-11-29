@@ -44,25 +44,36 @@ nmo_context_release(ctx);                         // refcount = 0, freed
 `retain`/`release` are thread-safe. All other context operations require
 caller synchronization.
 
+`nmo_document_t` is reference-counted too, but not atomically: its count lives
+in the document's own allocator (an engine's documents roll back with its
+checkpoint region), and a document belongs to one thread. Hold one with
+`nmo_document_retain()` only when it was made in an allocator you own, and let
+it go with `nmo_document_release()`; the last release frees it. To share a
+document's contents with another engine or thread, give it a
+`nmo_document_clone()`.
+
 ## Arena Lifetime
 
 All `nmo_arena_alloc()` returns are valid until the arena is destroyed
 or rewound past the allocation point. Rules:
 
-- Session arena: lives for the session lifetime
+- Document arena: lives as long as the document
 - Chunk arenas: live for the chunk's lifetime
 - `nmo_arena_mark()` / `nmo_arena_rewind()`: LIFO scoped deallocation
 
 Do NOT free arena-allocated pointers individually.
 
-## Session Ownership
+## Document Ownership
+
+The session is the document's internal storage; it has no public header.
 
 ```
 nmo_context_t (refcounted)
   |
-  +-- nmo_session_t (owned, single-threaded)
+  +-- nmo_document_t (refcounted in its own allocator, single-threaded)
         |
-        +-- nmo_arena_t (owned, session lifetime)
+        +-- session (internal)
+        +-- nmo_arena_t (owned, document lifetime)
         +-- nmo_object_repository_t (owned)
         |     +-- nmo_object_t[] (arena-allocated, borrowed via get/find)
         +-- nmo_file_state_t (embedded struct)
@@ -93,11 +104,15 @@ after registration without affecting the type registry.
 
 ## File State (Round-Trip Metadata)
 
-`nmo_session_get_file_state()` returns a borrowed view of:
+`nmo_document_get_file_state()` returns a borrowed view of:
 - `info`: file format metadata (versions, counts, write mode)
 - `manager_data`: serialized manager chunks (arena-allocated)
 - `plugin_deps`: plugin dependency table (arena-allocated)
 
-All pointers within are arena-allocated during load and valid for
-the session lifetime. Setters populate fields incrementally during
-the load pipeline.
+All pointers within are arena-allocated during load and valid for the
+document's lifetime. The load pipeline fills them in; after that the file
+info and included files change only inside an edit transaction
+(`nmo_document_edit_set_file_info()` and the included-file edits in
+`document/nmo_document_edit.h`), which a rollback restores. The repository is
+read through a const pointer (`nmo_document_get_repository()`); objects change
+through an edit, or, for an engine, through executor live access.

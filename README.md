@@ -90,14 +90,14 @@ Library `nmo_project` (`nmo_project.h`).
 Library `nmo_lua` (`nmo_lua.h`).
 
 - Embedded Lua 5.5 runtime with full standard libraries
-- Bindings covering: context, document, session, object, type, behavior, format,
-  plan, workspace, and runtime layers
+- Bindings covering: context, document, object, type, behavior, format, plan,
+  and runtime
 - Fold-map parser for declarative Lua-driven automation
 - Lua-based batch edit reports
 
 ### Core Infrastructure
 
-- Arena allocation with mark/rewind scope for session-local data
+- Arena allocation with mark/rewind scope for document-local data
 - Hash tables, hash sets, indexed maps, arrays, bit arrays, pools
 - GUID generation and comparison
 - Portable byte-order conversion and alignment utilities
@@ -209,11 +209,12 @@ save edited.nmo
 
 ```c
 #include <nmo.h>
+#include <document/nmo_document_objects.h>
 #include <stdio.h>
 
 int main(int argc, char **argv) {
-    if (argc < 2) {
-        fprintf(stderr, "Usage: %s <file.nmo>\n", argv[0]);
+    if (argc < 3) {
+        fprintf(stderr, "Usage: %s <in.nmo> <out.nmo>\n", argv[0]);
         return 1;
     }
 
@@ -223,28 +224,41 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    /* A document holds one loaded file. NULL options and descriptor: defaults. */
     nmo_document_t *document = NULL;
-    if (nmo_document_load_file(ctx, argv[1], NULL, &document) != NMO_OK) {
+    if (nmo_document_load_file(ctx, argv[1], NULL, NULL, &document) != NMO_OK) {
         fprintf(stderr, "Failed to load: %s\n", argv[1]);
         nmo_context_release(ctx);
         return 1;
     }
 
-    nmo_workspace_t *workspace = NULL;
-    if (nmo_workspace_create(ctx, document, &workspace) != NMO_OK) {
-        fprintf(stderr, "Failed to create workspace\n");
-        nmo_document_destroy(document);
-        nmo_context_release(ctx);
-        return 1;
+    size_t count = nmo_document_object_count(document);
+    for (size_t i = 0; i < count; i++) {
+        nmo_object_id_t id = nmo_document_object_at(document, i);
+        const char *name = nmo_document_object_name(document, id);
+        printf("%u %s\n", (unsigned)id, name != NULL ? name : "(unnamed)");
     }
 
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
-    printf("Repository: %p\n", (void *)repo);
+    /* Changes go through an edit transaction: committed together, or rolled back. */
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t status = nmo_document_edit_begin(document, "rename first object", &edit);
+    if (status == NMO_OK && count > 0) {
+        status = nmo_object_edit_rename(edit, nmo_document_object_at(document, 0), "Renamed");
+    }
+    if (edit != NULL) {
+        if (status == NMO_OK) {
+            status = nmo_document_edit_commit(edit);
+        } else {
+            nmo_document_edit_rollback(edit);
+        }
+    }
+    if (status == NMO_OK) {
+        status = nmo_document_save_file(document, argv[2], NULL);
+    }
 
-    nmo_workspace_destroy(workspace);
-    nmo_document_destroy(document);
+    nmo_document_release(document);
     nmo_context_release(ctx);
-    return 0;
+    return status == NMO_OK ? 0 : 1;
 }
 ```
 
@@ -291,13 +305,13 @@ Dependency direction is downward: a source file may include headers from its own
 and from layers below it. From lowest to highest:
 
 ```
-platform -> core -> io -> format -> type -> extension -> object -> export -> session -> runtime
-         -> document -> chunk -> behavior -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
+platform -> core -> io -> format -> type -> extension -> object -> export -> document -> chunk
+         -> behavior -> engine -> bb -> physics_ivp -> render -> view -> edit -> lua -> project
 ```
 
 `tests/layering_audit.cmake` (run as `test_layering_audit`) enforces this order, for direct
 includes and for relative includes of another layer's private headers
-(`"../runtime/runtime_internal.h"`). No source file includes a header of a higher layer:
+(`"../document/runtime_internal.h"`). No source file includes a header of a higher layer:
 `tests/layering_allowlist.txt`, where such an include would be listed as debt, is empty. A new
 upward include fails the test, and so does an allowlist entry that is no longer needed.
 The same test keeps the block packs apart: the engine's headers include no `bb/` header, and a
@@ -323,9 +337,7 @@ It also keeps the system and the graphics APIs at the edges:
 | Extension | `src/extension/` | `include/extension/`  | Plugin registry, DLL loading, host ABI, diagnostics, Virtools loader, building block registry |
 | Object    | `src/object/`    | `include/object/`     | Context, CK class and manager schemas, vtable dispatch, repository, index, shadow storage |
 | Export    | `src/export/`    | `include/export/`     | DOT graph, JSON utilities, text export, ANSI, hex dump                          |
-| Session   | `src/session/`   | `include/session/`    | Session state, load and save pipelines, deserializer, serializer, ID sanitizer, reference resolver, runtime kernel, delete |
-| Runtime   | `src/runtime/`   | `include/runtime/`    | Document and workspace objects, workspace edit, object queries, hierarchy, imports and reference graphs, summaries, session utilities |
-| Document  | `src/document/`  | `include/document/`   | Document load and save entry points, stats, comparison, file state, object diff |
+| Document  | `src/document/`  | `include/document/`   | The document, the one handle on a loaded file: its state (sessions are its internal storage), load and save pipelines, deserializer, serializer, ID sanitizer, reference resolver, runtime kernel, delete, edit transactions, executor live access, clones, object queries, hierarchy, imports and reference graphs, summaries, stats, comparison, object diff |
 | Chunk     | `src/chunk/`     | `include/chunk/`      | Chunk index and chunk inspection utilities                                       |
 | Behavior  | `src/behavior/`  | `include/behavior/`   | Behavior graph traversal, behavior acceleration and interface views, parameter chains, script walker, script edit graph |
 | Engine    | `src/engine/`    | `include/engine/`     | Behavior engine: the CK2 runtime the graphs run in (behavior, message, render context, scenes, attributes, arrays) and the manager hooks block packs add theirs through; it registers no blocks (library `nmo_engine`) |
@@ -348,7 +360,7 @@ the Edit library.
 
 | Library       | CMake target   | pkg-config       | Umbrella header | Contents                                  |
 |---------------|----------------|------------------|-----------------|-------------------------------------------|
-| `libnmo`      | `nmo::nmo`     | `libnmo`         | `nmo.h`         | Reading, writing, inspecting, and workspace edits: everything below the Edit layer |
+| `libnmo`      | `nmo::nmo`     | `libnmo`         | `nmo.h`         | Reading, writing, inspecting, and document edits: everything below the Edit layer |
 | `libnmo_engine` | `nmo::engine` | `libnmo-engine` | `nmo_engine.h`  | Behavior engine and its block API (`engine/nmo_engine_block.h`), render frames (`engine/nmo_engine_render.h`) |
 | `libnmo_bb_virtools`, `libnmo_bb_physics`, `libnmo_bb_terratools` | `nmo::bb_virtools`, `nmo::bb_physics`, `nmo::bb_terratools` | `libnmo-bb` | `bb/nmo_bb_<pack>.h` | The block packs, each with its register function |
 | `libnmo_edit` | `nmo::edit`    | `libnmo-edit`    | `nmo_edit.h`    | Edit plans, script edits, behavior rewrites, semantic validator, probe analyzer, behavior execute |
@@ -423,9 +435,14 @@ editor development is paused. The toolchain has no dependency on that applicatio
 - **Vtable dispatch**: each object type provides both `serialize` and
   `deserialize` methods through a function pointer table; no legacy bridge
   macros remain.
-- **Document/Workspace split**: `nmo_document_t` owns the parsed, immutable
-  representation; `nmo_workspace_t` provides mutation and runtime services on
-  top of a document. Read-only workflows never need a workspace.
+- **One document handle**: `nmo_document_t` is the only handle on a loaded
+  file. It is reference-counted (`nmo_document_retain()`/`nmo_document_release()`)
+  in its own allocator, and it changes in exactly two ways: journaled edit
+  transactions (`document/nmo_document_edit.h`), which commit together or roll
+  back, including the file info and included files; and executor live access
+  (`document/nmo_document_live.h`), which the engine holds on the private clone
+  of the host document it runs on (`nmo_document_clone()`). Sessions are the
+  document's internal storage and have no public header.
 - **Downward dependencies**: lower layers do not include headers from higher
   layers. `test_layering_audit` blocks new violations; the allowlist for
   existing ones (`tests/layering_allowlist.txt`) is empty.
