@@ -113,7 +113,12 @@ set(NMO_ENGINE_SOURCES
     core/particles/render.c
     core/projection.c
     core/registry.c
-    core/render.c
+    core/render/entities2d.c
+    core/render/frame.c
+    core/render/materials.c
+    core/render/meshes.c
+    core/render/sprites3d.c
+    core/render/textures.c
     core/render_overlay.c
     core/sprite_coordinates.c
     core/texture_files.c
