@@ -749,12 +749,12 @@ static nmo_status_t script_edit_write_attributes(nmo_script_edit_tx_t *tx,
         script_edit_update_behavior_save_flags(to);
     } else if (io_to != NULL) {
         /* whether it was active when saved (a script's start) */
-        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &io_to->old_flags,
+        NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &io_to->old_flags,
                                                               sizeof(io_to->old_flags)));
         io_to->old_flags = (io_to->old_flags & ~NMO_BEHAVIORIO_OLD_ACTIVE) |
                            (attributes->active ? NMO_BEHAVIORIO_OLD_ACTIVE : 0u);
     } else if (in_to != NULL) {
-        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, in_to, sizeof(*in_to)));
+        NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, in_to, sizeof(*in_to)));
         in_to->is_disabled = attributes->disabled ? 1u : 0u;
     } else {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
@@ -1114,7 +1114,7 @@ NMO_API nmo_status_t nmo_script_edit_add_io(
 
 nmo_status_t script_edit_rename_behavior(
     nmo_workspace_t *workspace,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t behavior_id,
     const char *name)
 {
@@ -1254,7 +1254,7 @@ NMO_API nmo_status_t nmo_script_edit_remove_io(
 }
 
 nmo_status_t script_edit_make_building_block(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_behavior_state_t *state,
     nmo_guid_t block_guid,
     uint32_t block_version,
@@ -1288,7 +1288,7 @@ nmo_status_t script_edit_make_building_block(
         state->has_save_flags = true;
     }
 
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
               (clear_graph ? (NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
                               NMO_WORKSPACE_EDIT_REFERENCES)

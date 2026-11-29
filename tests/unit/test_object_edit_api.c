@@ -28,10 +28,10 @@ TEST(object_edit_api, rename_through_workspace_owner) {
               nmo_session_create_object(
                   session, NMO_CID_OBJECT, "old-name", (nmo_guid_t){0, 0}, &object_id, NULL));
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "rename object", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "rename object", &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_rename(edit, object_id, "new-name"));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *renamed = NULL;
     nmo_object_selector_t selector = {

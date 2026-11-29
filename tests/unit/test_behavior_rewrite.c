@@ -1340,8 +1340,8 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
         .preserve_params = true,
     };
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "replace-bb", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "replace-bb", &edit));
     nmo_behavior_replace_report_t report = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_edit_replace_bb_in_edit(
         workspace, edit, &desc, &report));
@@ -1349,7 +1349,7 @@ TEST(beh_rewrite, replace_bb_in_edit_renames_and_rolls_back_with_the_edit)
     ASSERT_STR_EQ("New BB", nmo_object_get_name(behavior));
     ASSERT_TRUE(nmo_guid_equals(replacement, state->block_guid));
 
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
     behavior = test_find_object(session, behavior_id);
     ASSERT_NOT_NULL(behavior);
     state = (nmo_behavior_state_t *)

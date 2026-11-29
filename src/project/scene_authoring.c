@@ -110,7 +110,7 @@ static void project_authoring_compose_matrix(
 }
 
 static nmo_status_t project_authoring_set_transform(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_project_object_desc_t *object)
 {
@@ -120,7 +120,7 @@ static nmo_status_t project_authoring_set_transform(
 }
 
 static nmo_status_t project_authoring_set_parent(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t parent_id)
 {
@@ -128,7 +128,7 @@ static nmo_status_t project_authoring_set_parent(
 }
 
 static nmo_status_t project_authoring_set_scene_active_camera(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t scene_id,
     nmo_object_id_t camera_id)
 {
@@ -136,7 +136,7 @@ static nmo_status_t project_authoring_set_scene_active_camera(
 }
 
 static nmo_status_t project_authoring_set_wavesound(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_project_object_desc_t *object,
     const nmo_project_runtime_object_t *objects,
@@ -182,7 +182,7 @@ static nmo_status_t project_authoring_set_wavesound(
 }
 
 static nmo_status_t project_authoring_set_object_animation(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_project_object_desc_t *object,
     const nmo_project_runtime_object_t *objects,
@@ -220,7 +220,7 @@ static nmo_status_t project_authoring_set_object_animation(
 }
 
 static nmo_status_t project_authoring_set_scene_environment(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t scene_id,
     const nmo_project_scene_desc_t *scene)
 {
@@ -262,7 +262,7 @@ static nmo_status_t project_authoring_set_scene_environment(
 }
 
 static nmo_status_t project_authoring_set_camera(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_project_object_desc_t *object)
 {
@@ -275,7 +275,7 @@ static nmo_status_t project_authoring_set_camera(
 }
 
 static nmo_status_t project_authoring_set_light(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_project_object_desc_t *object)
 {
@@ -293,7 +293,7 @@ static nmo_status_t project_authoring_set_light(
 }
 
 nmo_status_t nmo_project_author_scenes(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
     nmo_object_id_t level_id,
     nmo_project_runtime_object_t **out_objects,
@@ -580,7 +580,7 @@ cleanup:
 }
 
 nmo_status_t nmo_project_author_groups(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count)

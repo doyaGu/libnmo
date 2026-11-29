@@ -165,11 +165,11 @@ static nmo_status_t format_raw_string_buffer(
 
 static nmo_status_t format_object_ref(
     nmo_object_id_t id,
-    const nmo_workspace_t *workspace,
+    const nmo_document_t *document,
     char *buffer, size_t buffer_size)
 {
     nmo_object_repository_t *repo =
-        workspace ? nmo_workspace_internal_repository(workspace) : NULL;
+        document ? nmo_document_internal_repository(document) : NULL;
 
     if (id == 0) {
         snprintf(buffer, buffer_size, "(null)");
@@ -197,12 +197,12 @@ static nmo_status_t format_object_ref(
 
 /* A Message value is an index into the Message Manager's name table. */
 static bool format_message_name(uint32_t index,
-                                const nmo_workspace_t *workspace,
+                                const nmo_document_t *document,
                                 char *buffer, size_t buffer_size)
 {
     char name[256];
-    if (workspace == NULL ||
-        nmo_workspace_internal_message_name((nmo_workspace_t *)workspace, index,
+    if (document == NULL ||
+        nmo_document_internal_message_name((nmo_document_t *)document, index,
                                             name, sizeof(name)) != NMO_OK) {
         return false;
     }
@@ -240,7 +240,7 @@ static nmo_status_t format_keyboard_key(uint32_t key, char *buffer, size_t buffe
 nmo_status_t nmo_behavior_param_value_to_string(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry,
-    const nmo_workspace_t *workspace,
+    const nmo_document_t *document,
     char *buffer,
     size_t buffer_size)
 {
@@ -262,12 +262,12 @@ nmo_status_t nmo_behavior_param_value_to_string(
         return NMO_OK;
 
     case CKPARAM_MODE_OBJECT:
-        return format_object_ref(nmo_parameter_object_id(param), workspace,
+        return format_object_ref(nmo_parameter_object_id(param), document,
                                  buffer, buffer_size);
 
     case CKPARAM_MODE_MANAGER: {
         if (nmo_guid_equals(param->manager_guid, NMO_MANAGER_GUID_MESSAGE) &&
-            format_message_name(param->manager_value, workspace,
+            format_message_name(param->manager_value, document,
                                 buffer, buffer_size)) {
             return NMO_OK;
         }
@@ -345,20 +345,20 @@ nmo_status_t nmo_behavior_param_value_to_string(
 typedef struct param_value_text {
     const nmo_parameter_state_t *param;
     const nmo_type_registry_t *registry;
-    const nmo_workspace_t *workspace;
+    const nmo_document_t *document;
 } param_value_text_t;
 
 static nmo_status_t param_value_write(void *user, char *buffer, size_t buffer_size)
 {
     const param_value_text_t *text = (const param_value_text_t *)user;
-    return nmo_behavior_param_value_to_string(text->param, text->registry, text->workspace,
+    return nmo_behavior_param_value_to_string(text->param, text->registry, text->document,
                                               buffer, buffer_size);
 }
 
 nmo_status_t nmo_behavior_param_value_dup(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry,
-    const nmo_workspace_t *workspace,
+    const nmo_document_t *document,
     char **out_text)
 {
     if (out_text != NULL) {
@@ -367,14 +367,14 @@ nmo_status_t nmo_behavior_param_value_dup(
     if (param == NULL || registry == NULL || out_text == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    param_value_text_t text = {param, registry, workspace};
+    param_value_text_t text = {param, registry, document};
     return nmo_text_dup(param_value_write, &text, out_text);
 }
 
 nmo_status_t nmo_behavior_param_format_summary(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry,
-    const nmo_workspace_t *workspace,
+    const nmo_document_t *document,
     char *buffer,
     size_t buffer_size)
 {
@@ -391,7 +391,7 @@ nmo_status_t nmo_behavior_param_format_summary(
     }
 
     char *value_text = NULL;
-    nmo_status_t status = nmo_behavior_param_value_dup(param, registry, workspace, &value_text);
+    nmo_status_t status = nmo_behavior_param_value_dup(param, registry, document, &value_text);
     snprintf(buffer, buffer_size, "%s = %s (%s)", type_name,
              status == NMO_OK ? value_text : "", nmo_behavior_param_mode_to_string(param->mode));
     free(value_text);

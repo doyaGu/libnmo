@@ -24,7 +24,7 @@ typedef struct rename_object_action {
     const char *name;
 } rename_object_action_t;
 
-static nmo_status_t rollback_rename_object(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t rollback_rename_object(nmo_document_edit_t *edit, void *payload)
 {
     rename_object_action_t *action = (rename_object_action_t *)payload;
     if (edit == NULL || action == NULL) {
@@ -42,7 +42,7 @@ static nmo_status_t rollback_rename_object(nmo_workspace_edit_t *edit, void *pay
    manager registers it; Ballance has none, and its grids get no attribute).
    The attribute manager of the document is where the name is looked up. */
 static nmo_status_t workspace_edit_give_grid_its_attribute(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id)
 {
     nmo_object_repository_t *repo = nmo_workspace_internal_repository(edit->workspace);
@@ -74,7 +74,7 @@ static nmo_status_t workspace_edit_give_grid_its_attribute(
 }
 
 nmo_status_t nmo_object_edit_create(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_object_create_desc_t *desc,
     nmo_object_id_t *out_object_id)
 {
@@ -99,7 +99,7 @@ nmo_status_t nmo_object_edit_create(
     }
 
     nmo_status_t track_result =
-        nmo_workspace_edit_track_created_object(edit, object_id);
+        nmo_document_edit_track_created_object(edit, object_id);
     if (track_result != NMO_OK) {
         (void)nmo_workspace_internal_destroy_objects(
             edit->workspace,
@@ -124,7 +124,7 @@ nmo_status_t nmo_object_edit_create(
 }
 
 nmo_status_t nmo_object_edit_bind_script(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t behavior_id)
 {
@@ -219,7 +219,7 @@ nmo_status_t nmo_object_edit_bind_script(
         }
     }
 
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE |
             NMO_WORKSPACE_EDIT_REFERENCES |
@@ -228,7 +228,7 @@ nmo_status_t nmo_object_edit_bind_script(
 }
 
 nmo_status_t nmo_object_edit_add_group_member(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t group_id,
     nmo_object_id_t member_id)
 {
@@ -269,7 +269,7 @@ nmo_status_t nmo_object_edit_add_group_member(
     }
     /* Only the flag: the array itself is undone by removing the id, since an
        append can move its data. */
-    status = nmo_workspace_edit_snapshot_bytes(
+    status = nmo_document_edit_snapshot_bytes(
         edit, &group->has_group_data, sizeof(group->has_group_data));
     if (status != NMO_OK) {
         return workspace_edit_abort_arena_status(edit, checkpoint, status);
@@ -300,14 +300,14 @@ nmo_status_t nmo_object_edit_add_group_member(
     }
     group->has_group_data = 1u;
 
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_object_edit_remove_group_member(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t group_id,
     nmo_object_id_t member_id)
 {
@@ -360,14 +360,14 @@ nmo_status_t nmo_object_edit_remove_group_member(
         return workspace_edit_abort_arena_status(edit, checkpoint, status);
     }
 
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 /* The scripts of object `object_id` (a BeObject) */
-static nmo_status_t workspace_edit_owner_scripts(nmo_workspace_edit_t *edit,
+static nmo_status_t workspace_edit_owner_scripts(nmo_document_edit_t *edit,
                                                  nmo_object_id_t object_id,
                                                  nmo_array_t **out_scripts)
 {
@@ -394,7 +394,7 @@ static nmo_status_t workspace_edit_owner_scripts(nmo_workspace_edit_t *edit,
 }
 
 nmo_status_t nmo_object_edit_unbind_script(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t behavior_id)
 {
@@ -428,7 +428,7 @@ nmo_status_t nmo_object_edit_unbind_script(
         (void)workspace_edit_rollback_insert_array_id(edit, rollback);
         return workspace_edit_abort_arena_status(edit, checkpoint, status);
     }
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES |
             NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
@@ -436,7 +436,7 @@ nmo_status_t nmo_object_edit_unbind_script(
 }
 
 nmo_status_t nmo_object_edit_move_script(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t behavior_id,
     nmo_object_id_t before_id)
@@ -459,7 +459,7 @@ nmo_status_t nmo_object_edit_move_script(
         return NMO_ERR_INVALID_STATE;
     }
     /* the elements only: a reorder keeps the storage where it is */
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
         edit, scripts->data, scripts->count * sizeof(nmo_ref_t)));
     nmo_ref_t *items = (nmo_ref_t *)scripts->data;
     nmo_ref_t moved = items[from];
@@ -470,13 +470,13 @@ nmo_status_t nmo_object_edit_move_script(
         memmove(&items[to + 1u], &items[to], (from - to) * sizeof(items[0]));
         items[to] = moved;
     }
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
                                       NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH);
     return NMO_OK;
 }
 
 nmo_status_t nmo_object_edit_find_script_owner(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t behavior_id,
     nmo_object_id_t *out_object_id)
 {
@@ -509,7 +509,7 @@ nmo_status_t nmo_object_edit_find_script_owner(
 }
 
 nmo_status_t nmo_object_edit_set_fields(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_session_field_edit_t *fields,
     size_t field_count,
@@ -597,12 +597,12 @@ nmo_status_t nmo_object_edit_set_fields(
         }
 
         result.applied++;
-        nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
         if (nmo_field_is_reference(field)) {
-            nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_REFERENCES);
+            nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_REFERENCES);
         }
         if (strcmp(field->name, "name") == 0) {
-            nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_NAMES);
+            nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_NAMES);
         }
     }
 
@@ -613,7 +613,7 @@ nmo_status_t nmo_object_edit_set_fields(
 }
 
 nmo_status_t nmo_object_edit_rename(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const char *new_name)
 {
@@ -641,7 +641,7 @@ nmo_status_t nmo_object_edit_rename(
     const char *old_name_copy = NULL;
     if (old_name != NULL) {
         size_t old_name_len = strlen(old_name) + 1u;
-        char *copy = (char *)nmo_workspace_edit_alloc(edit, old_name_len, 1);
+        char *copy = (char *)nmo_document_edit_alloc(edit, old_name_len, 1);
         if (copy == NULL) {
             return workspace_edit_abort_arena_status(
                 edit, checkpoint, NMO_ERR_NOMEM);
@@ -651,7 +651,7 @@ nmo_status_t nmo_object_edit_rename(
     }
 
     rename_object_action_t *rollback =
-        (rename_object_action_t *)nmo_workspace_edit_alloc(
+        (rename_object_action_t *)nmo_document_edit_alloc(
             edit, sizeof(*rollback), _Alignof(rename_object_action_t));
     if (rollback == NULL) {
         return workspace_edit_abort_arena_status(
@@ -675,6 +675,6 @@ nmo_status_t nmo_object_edit_rename(
             edit, checkpoint, rename_result);
     }
 
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_NAMES);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_NAMES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }

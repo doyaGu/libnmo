@@ -4,7 +4,7 @@
  *        changes the objects of a document it runs in place, without a journal.
  *
  * libnmo writes a document in exactly two ways. Tools and editors use journaled
- * edit transactions (nmo_workspace_edit_begin), which can roll back. An
+ * edit transactions (nmo_document_edit_begin), which can roll back. An
  * executor holds the document live: it reads and writes object states in
  * place and makes, copies and discards objects, and any rollback is its own
  * (checkpoints of its runtime region). The two exclude each other.

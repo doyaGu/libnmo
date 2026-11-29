@@ -13,7 +13,7 @@
 #include <stddef.h>
 
 typedef nmo_status_t (*nmo_workspace_edit_action_fn)(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     void *payload);
 
 typedef enum nmo_workspace_edit_action_phase {
@@ -64,7 +64,7 @@ nmo_status_t nmo_workspace_edit_journal_push(
     void *payload);
 nmo_status_t nmo_workspace_edit_journal_push_rollback_cleanup(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_action_fn rollback_fn,
     nmo_workspace_edit_action_fn cleanup_fn,
     void *payload);
@@ -83,21 +83,21 @@ nmo_status_t nmo_workspace_edit_journal_rewind_arena(
 
 void nmo_workspace_edit_journal_abort(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_journal_checkpoint_t checkpoint);
 void nmo_workspace_edit_journal_rollback_all(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit);
+    nmo_document_edit_t *edit);
 nmo_status_t nmo_workspace_edit_journal_run_commit(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit);
+    nmo_document_edit_t *edit);
 void nmo_workspace_edit_journal_cleanup_all(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit);
+    nmo_document_edit_t *edit);
 
 nmo_status_t nmo_workspace_edit_journal_snapshot_bytes(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     void *target,
     size_t size);
 

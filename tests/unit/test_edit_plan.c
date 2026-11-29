@@ -3338,8 +3338,8 @@ TEST(edit_plan, executor_detaches_nested_removed_node_control_links) {
                   seed_tx, grandchild_id, NMO_SCRIPT_EDIT_IO_INPUT, "Nested In", &grandchild_io_id));
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(seed_tx));
 
-    nmo_workspace_edit_t *raw_edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "seed external nested link", &raw_edit));
+    nmo_document_edit_t *raw_edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "seed external nested link", &raw_edit));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_add_link(
                   raw_edit,
@@ -3348,7 +3348,7 @@ TEST(edit_plan, executor_detaches_nested_removed_node_control_links) {
                   grandchild_io_id,
                   0,
                   &link_id));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(raw_edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(raw_edit));
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;

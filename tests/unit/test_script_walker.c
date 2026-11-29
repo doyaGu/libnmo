@@ -231,7 +231,7 @@ TEST(script_walker, walk_with_file) {
 
     /* Walk the first script; NULL visitor should fail */
     nmo_status_t st = nmo_behavior_walk(
-        workspace, entry->script_id, NULL, NULL);
+        nmo_workspace_get_document(workspace), entry->script_id, NULL, NULL);
     /* NULL visitor should be caught */
     ASSERT_NE(NMO_OK, st);
 
@@ -269,7 +269,7 @@ TEST(script_walker, dump_text_with_file) {
         FILE *devnull = fopen("/dev/null", "w");
         if (devnull) {
             nmo_status_t st = nmo_behavior_analyze_dump_text(
-                workspace, entry->script_id, devnull);
+                nmo_workspace_get_document(workspace), entry->script_id, devnull);
             ASSERT_EQ(NMO_OK, st);
             fclose(devnull);
         }
@@ -300,7 +300,7 @@ TEST(script_walker, walks_explicit_behavior_type) {
 
     walk_capture_t capture = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_walk(
-        workspace, behavior_id, capture_behavior, &capture));
+        nmo_workspace_get_document(workspace), behavior_id, capture_behavior, &capture));
     ASSERT_EQ(1u, capture.count);
     ASSERT_EQ(behavior_id, capture.id);
     ASSERT_NOT_NULL(capture.state);
@@ -344,7 +344,7 @@ TEST(script_walker, traces_explicit_parameter_input_type) {
     ASSERT_EQ(NMO_OK, nmo_array_init(
         &chain, sizeof(nmo_behavior_trace_step_t), 2, NULL));
     ASSERT_EQ(NMO_OK, nmo_behavior_analyze_trace_param_chain(
-        workspace, input_id, &chain, 8));
+        nmo_workspace_get_document(workspace), input_id, &chain, 8));
     ASSERT_EQ(2u, chain.count);
     const nmo_behavior_trace_step_t *steps =
         (const nmo_behavior_trace_step_t *)chain.data;

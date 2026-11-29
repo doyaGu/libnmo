@@ -46,7 +46,7 @@ static int nmo_lua_workspace_apply_edit_flags(lua_State *state)
     }
 
     flags = (uint32_t)luaL_checkinteger(state, 2);
-    status = nmo_workspace_apply_edit_flags(workspace, flags);
+    status = nmo_document_apply_edit_flags(nmo_workspace_get_document(workspace), flags);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state, status, "Failed to apply workspace edit flags");
     }

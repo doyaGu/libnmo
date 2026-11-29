@@ -44,8 +44,8 @@ TEST(object_edit_create, commit_keeps_created_object) {
     object_edit_fixture_t fixture = {0};
     object_edit_fixture_create(&fixture);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "create camera", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "create camera", &edit));
 
     nmo_object_create_desc_t desc = {
         .class_id = NMO_CID_CAMERA,
@@ -55,7 +55,7 @@ TEST(object_edit_create, commit_keeps_created_object) {
     nmo_object_id_t object_id = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &desc, &object_id));
     ASSERT_TRUE(object_id != 0);
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *created = NULL;
     ASSERT_EQ(NMO_OK,
@@ -74,8 +74,8 @@ TEST(object_edit_create, rollback_removes_created_object) {
     object_edit_fixture_t fixture = {0};
     object_edit_fixture_create(&fixture);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "create rollback", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "create rollback", &edit));
 
     nmo_object_create_desc_t desc = {
         .class_id = NMO_CID_LIGHT,
@@ -85,7 +85,7 @@ TEST(object_edit_create, rollback_removes_created_object) {
     nmo_object_id_t object_id = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit, &desc, &object_id));
     ASSERT_TRUE(object_id != 0);
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
 
     size_t count = 0;
     ASSERT_EQ(NMO_OK,
@@ -102,8 +102,8 @@ TEST(object_edit_create, rejects_invalid_arguments) {
     object_edit_fixture_t fixture = {0};
     object_edit_fixture_create(&fixture);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(fixture.workspace, "create invalid", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(fixture.workspace), "create invalid", &edit));
 
     nmo_object_id_t object_id = 99;
     nmo_object_create_desc_t valid_desc = {
@@ -125,7 +125,7 @@ TEST(object_edit_create, rejects_invalid_arguments) {
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_object_edit_create(edit, &invalid_class_desc, &object_id));
     ASSERT_EQ(0u, object_id);
 
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
     object_edit_fixture_destroy(&fixture);
 }
 

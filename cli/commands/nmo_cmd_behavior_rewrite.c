@@ -296,7 +296,7 @@ static int graph_boundary_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    if (!nmo_behavior_boundary_build(c.workspace,
+    if (!nmo_behavior_boundary_build(nmo_workspace_get_document(c.workspace),
                                      behavior_id, depth, &boundary)) {
         const char *detail = nmo_last_error_message();
         nmo_error_code_t code = nmo_last_error_code();
@@ -790,7 +790,7 @@ static nmo_behavior_boundary_t *fold_build_group_boundary(
         return NULL;
     }
     if (!nmo_behavior_boundary_build_for_nodes(
-            ctx->workspace, parent_id, nodes, node_count, boundary)) {
+            nmo_workspace_get_document(ctx->workspace), parent_id, nodes, node_count, boundary)) {
         const char *detail = nmo_last_error_message();
         fprintf(stderr, "Error: %s\n", detail[0] != '\0' ? detail : failure);
         free(boundary);
@@ -1410,7 +1410,7 @@ static int fold_candidates_emit(nmo_cmd_ctx_t *ctx,
             fold_find_behavior_state(repo, child_id);
         children[i].root_id = child_id;
         children[i].root_state = child_state;
-        if (!nmo_behavior_boundary_build(ctx->workspace,
+        if (!nmo_behavior_boundary_build(nmo_workspace_get_document(ctx->workspace),
                                          child_id, depth,
                                          &children[i].boundary)) {
             const char *detail = nmo_last_error_message();
@@ -1508,7 +1508,7 @@ static int fold_candidates_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    if (!nmo_behavior_boundary_build(c.workspace,
+    if (!nmo_behavior_boundary_build(nmo_workspace_get_document(c.workspace),
                                      args->parent_id,
                                      args->depth,
                                      &boundary)) {

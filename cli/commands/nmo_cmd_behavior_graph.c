@@ -904,7 +904,7 @@ static int behavior_graph_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    if (!nmo_behavior_graph_build(c.workspace, behavior_id, depth, &graph)) {
+    if (!nmo_behavior_graph_build(nmo_workspace_get_document(c.workspace), behavior_id, depth, &graph)) {
         const char *detail = nmo_last_error_message();
         nmo_error_code_t code = nmo_last_error_code();
         if (detail && detail[0]) {

@@ -12,7 +12,7 @@
 #include "workspace_edit_internal.h"
 
 nmo_status_t nmo_animation_edit_set_object_animation(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t animation_id,
     const nmo_object_animation_settings_t *settings)
 {
@@ -198,11 +198,11 @@ nmo_status_t nmo_animation_edit_set_object_animation(
         prepared.morph_keys = NULL;
     }
 
-    nmo_status_t status = nmo_workspace_edit_snapshot_bytes(edit, state, sizeof(*state));
+    nmo_status_t status = nmo_document_edit_snapshot_bytes(edit, state, sizeof(*state));
     if (status != NMO_OK) return status;
     *state = prepared;
 
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return NMO_OK;

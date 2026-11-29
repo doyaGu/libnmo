@@ -58,8 +58,8 @@ TEST(sound_edit, sets_sound_file)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "sound", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "sound", &edit));
     nmo_object_id_t sound_id = 0;
     nmo_object_id_t material_id = 0;
     ASSERT_EQ(NMO_OK,
@@ -95,7 +95,7 @@ TEST(sound_edit, sets_sound_file)
                   &(nmo_sound_edit_settings_t){
                       .file_path = "assets/tone.wav",
                   }));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *sound_object = find_object(doc, sound_id);
     ASSERT_NOT_NULL(sound_object);
@@ -115,8 +115,8 @@ TEST(sound_edit, sets_wavesound_authoring)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "wavesound", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "wavesound", &edit));
     nmo_object_id_t sound_id = 0;
     nmo_object_id_t anchor_id = 0;
     nmo_object_id_t material_id = 0;
@@ -180,7 +180,7 @@ TEST(sound_edit, sets_wavesound_authoring)
                       .has_attached_object = true,
                       .attached_object_id = 999999u,
                   }));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *sound_object = find_object(doc, sound_id);
     ASSERT_NOT_NULL(sound_object);
@@ -211,8 +211,8 @@ TEST(sound_edit, edits_explicit_sound_types)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "typed sound", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "typed sound", &edit));
     nmo_object_id_t sound_id = 0u;
     nmo_object_id_t wave_id = 0u;
     nmo_object_id_t anchor_id = 0u;
@@ -272,7 +272,7 @@ TEST(sound_edit, edits_explicit_sound_types)
         edit,
         conflicting_id,
         &(nmo_sound_edit_settings_t){.file_path = "wrong.wav"}));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     nmo_sound_state_t *sound = (nmo_sound_state_t *)

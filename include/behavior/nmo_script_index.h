@@ -81,7 +81,7 @@ typedef struct nmo_script_use {
     nmo_class_id_t route_class_id;  /* ROUTE_BROADCAST: the class; 0 for any */
 } nmo_script_use_t;
 
-NMO_API nmo_status_t nmo_script_index_build(nmo_workspace_t *workspace,
+NMO_API nmo_status_t nmo_script_index_build(nmo_document_t *document,
                                             const nmo_script_model_t *model,
                                             nmo_script_index_t **out_index);
 NMO_API void nmo_script_index_destroy(nmo_script_index_t *index);

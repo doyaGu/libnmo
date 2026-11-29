@@ -22,6 +22,7 @@ extern "C" {
 #endif
 
 typedef struct nmo_workspace nmo_workspace_t;
+typedef struct nmo_document nmo_document_t;
 
 #define NMO_BEHAVIOR_VIEW_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_BEHAVIOR_VIEW_READ_API_TIER NMO_API_TIER_STABLE_CONSUMER
@@ -63,12 +64,12 @@ typedef struct nmo_behavior_boundary_view {
 } nmo_behavior_boundary_view_t;
 
 NMO_API nmo_status_t nmo_behavior_view_from_behavior(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_behavior_view_t *out_view);
 
 NMO_API nmo_status_t nmo_behavior_view_describe_boundary(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     uint32_t max_depth,
     nmo_behavior_boundary_view_t *out_view);
@@ -105,7 +106,7 @@ typedef struct nmo_behavior_tree_view {
 } nmo_behavior_tree_view_t;
 
 NMO_API nmo_status_t nmo_behavior_trace_parameter_chain(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t parameter_id,
     uint32_t max_depth,
     nmo_behavior_trace_chain_view_t *out_view);
@@ -114,7 +115,7 @@ NMO_API void nmo_behavior_trace_chain_view_destroy(
     nmo_behavior_trace_chain_view_t *view);
 
 NMO_API nmo_status_t nmo_behavior_trace_script_tree(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t root_behavior_id,
     uint32_t max_depth,
     nmo_behavior_tree_view_t *out_view);
@@ -125,7 +126,7 @@ NMO_API void nmo_behavior_tree_view_destroy(
 NMO_API nmo_status_t nmo_behavior_param_value_to_string(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry,
-    const nmo_workspace_t *workspace,
+    const nmo_document_t *document,
     char *buffer,
     size_t buffer_size);
 
@@ -134,7 +135,7 @@ NMO_API nmo_status_t nmo_behavior_param_value_to_string(
 NMO_API nmo_status_t nmo_behavior_param_value_dup(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry,
-    const nmo_workspace_t *workspace,
+    const nmo_document_t *document,
     char **out_text);
 
 NMO_API const char *nmo_behavior_param_type_name(
@@ -152,7 +153,7 @@ NMO_API const char *nmo_behavior_param_mode_to_string(
 NMO_API nmo_status_t nmo_behavior_param_format_summary(
     const nmo_parameter_state_t *param,
     const nmo_type_registry_t *registry,
-    const nmo_workspace_t *workspace,
+    const nmo_document_t *document,
     char *buffer,
     size_t buffer_size);
 

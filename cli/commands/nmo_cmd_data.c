@@ -990,7 +990,7 @@ static char *data_fill_cell_text(yyjson_val *value)
  * and a parameter cell a new parameter of the column's type holding text. */
 static nmo_status_t data_fill_set_cell(
     nmo_cmd_ctx_t *c,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_edit_plan_t *plan,
     nmo_object_id_t array_id,
     const nmo_dataarray_column_format_t *column,
@@ -1037,7 +1037,7 @@ static nmo_status_t data_fill_set_cell(
  * parameter cells hold), its cells in plan. */
 static nmo_status_t data_fill_table(
     nmo_cmd_ctx_t *c,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_edit_plan_t *plan,
     data_fill_args_t *args,
     yyjson_val *table)
@@ -1143,18 +1143,18 @@ static int data_fill_mutate(nmo_cmd_ctx_t *c, bool dry_run, const char *output_p
         fprintf(stderr, "Error: Cannot read %s: %s\n", args->table_path, error.msg);
         return NMO_CLI_EXIT_ARG_ERROR;
     }
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     nmo_edit_plan_t *plan = NULL;
     nmo_status_t status = nmo_edit_plan_create(&plan);
     if (status == NMO_OK) {
-        status = nmo_workspace_edit_begin(c->workspace, "data fill layout", &edit);
+        status = nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "data fill layout", &edit);
     }
     if (status == NMO_OK) {
         status = data_fill_table(c, edit, plan, args, yyjson_doc_get_root(doc));
         if (status == NMO_OK) {
-            status = nmo_workspace_edit_commit(edit);
+            status = nmo_document_edit_commit(edit);
         } else {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
         }
     }
     if (status == NMO_OK) {

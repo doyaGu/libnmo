@@ -404,7 +404,7 @@ void nmo_workspace_destroy(nmo_workspace_t *workspace)
     nmo_free(&workspace->allocator, workspace);
 }
 
-nmo_document_t *nmo_workspace_get_document(nmo_workspace_t *workspace)
+nmo_document_t *nmo_workspace_get_document(const nmo_workspace_t *workspace)
 {
     return workspace != NULL ? workspace->document : NULL;
 }

@@ -62,7 +62,7 @@ static nmo_status_t journal_action_list_push(
 
 static void journal_action_list_run_reverse(
     nmo_workspace_edit_action_list_t *list,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     size_t checkpoint)
 {
     if (list == NULL) {
@@ -124,7 +124,7 @@ nmo_status_t nmo_workspace_edit_journal_push(
 
 nmo_status_t nmo_workspace_edit_journal_push_rollback_cleanup(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_action_fn rollback_fn,
     nmo_workspace_edit_action_fn cleanup_fn,
     void *payload)
@@ -194,7 +194,7 @@ nmo_status_t nmo_workspace_edit_journal_rewind_arena(
 
 void nmo_workspace_edit_journal_abort(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_journal_checkpoint_t checkpoint)
 {
     if (journal == NULL) {
@@ -211,7 +211,7 @@ void nmo_workspace_edit_journal_abort(
 
 void nmo_workspace_edit_journal_rollback_all(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit)
+    nmo_document_edit_t *edit)
 {
     if (journal != NULL) {
         journal_action_list_run_reverse(&journal->rollback, edit, 0u);
@@ -220,7 +220,7 @@ void nmo_workspace_edit_journal_rollback_all(
 
 nmo_status_t nmo_workspace_edit_journal_run_commit(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit)
+    nmo_document_edit_t *edit)
 {
     if (journal == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -237,7 +237,7 @@ nmo_status_t nmo_workspace_edit_journal_run_commit(
 
 void nmo_workspace_edit_journal_cleanup_all(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit)
+    nmo_document_edit_t *edit)
 {
     if (journal != NULL) {
         journal_action_list_run_reverse(&journal->cleanup, edit, 0u);
@@ -245,7 +245,7 @@ void nmo_workspace_edit_journal_cleanup_all(
 }
 
 static nmo_status_t rollback_field_bytes(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     void *payload)
 {
     (void)edit;
@@ -259,7 +259,7 @@ static nmo_status_t rollback_field_bytes(
 
 nmo_status_t nmo_workspace_edit_journal_snapshot_bytes(
     nmo_workspace_edit_journal_t *journal,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     void *target,
     size_t size)
 {

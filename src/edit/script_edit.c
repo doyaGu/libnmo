@@ -586,8 +586,8 @@ nmo_status_t script_edit_require_behavior_index(
           NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
           NMO_WORKSPACE_EDIT_NAMES |
           NMO_WORKSPACE_EDIT_RESOURCES)) != 0u) {
-        rc = nmo_workspace_apply_edit_flags(
-            tx->workspace,
+        rc = nmo_document_apply_edit_flags(
+            nmo_workspace_get_document(tx->workspace),
             tx->workspace_edit_flags &
                 (NMO_WORKSPACE_EDIT_REFERENCES |
                  NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
@@ -1035,7 +1035,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
         script_edit_tx_destroy(tx);
         return rc;
     }
-    rc = nmo_workspace_edit_begin(tx->workspace, label, &tx->edit);
+    rc = nmo_document_edit_begin(nmo_workspace_get_document(tx->workspace), label, &tx->edit);
     if (rc != NMO_OK) {
         script_edit_tx_destroy(tx);
         return rc;
@@ -1043,7 +1043,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
     rc = script_edit_capture_broken_ref_baseline(tx);
     if (rc != NMO_OK) {
         if (tx->edit) {
-            nmo_workspace_edit_rollback(tx->edit);
+            nmo_document_edit_rollback(tx->edit);
             tx->edit = NULL;
         }
         script_edit_tx_destroy(tx);
@@ -1052,7 +1052,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
     rc = script_edit_capture_interface_diag_baseline(tx);
     if (rc != NMO_OK) {
         if (tx->edit) {
-            nmo_workspace_edit_rollback(tx->edit);
+            nmo_document_edit_rollback(tx->edit);
             tx->edit = NULL;
         }
         script_edit_tx_destroy(tx);
@@ -1063,7 +1063,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
     return NMO_OK;
 }
 
-NMO_API nmo_workspace_edit_t *nmo_script_edit_workspace_edit(
+NMO_API nmo_document_edit_t *nmo_script_edit_workspace_edit(
     nmo_script_edit_tx_t *tx)
 {
     if (!tx || tx->finished) {
@@ -1115,7 +1115,7 @@ NMO_API void nmo_script_edit_mark(nmo_script_edit_tx_t *tx,
 
     tx->workspace_edit_flags |= workspace_edit_flags;
     if (tx->edit) {
-        nmo_workspace_edit_mark(tx->edit, workspace_edit_flags);
+        nmo_document_edit_mark(tx->edit, workspace_edit_flags);
     }
     if (workspace_edit_flags != 0u) {
         script_edit_note_change(tx);
@@ -1171,7 +1171,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
      * does not expose them. Validation therefore uses a conservative cache
      * refresh so mixed direct and helper mutations are checked consistently.
      */
-    rc = nmo_workspace_apply_edit_flags(tx->workspace,
+    rc = nmo_document_apply_edit_flags(nmo_workspace_get_document(tx->workspace),
                                       tx->workspace_edit_flags |
                                           conservative_refresh_flags);
     if (rc != NMO_OK) {
@@ -1275,7 +1275,7 @@ NMO_API nmo_status_t nmo_script_edit_commit(nmo_script_edit_tx_t *tx)
             NMO_RUNTIME_REQUEST_STRICT |
                 NMO_RUNTIME_REQUEST_SAFE_DETACH);
         if (rc != NMO_OK) {
-            nmo_workspace_edit_rollback(tx->edit);
+            nmo_document_edit_rollback(tx->edit);
             tx->edit = NULL;
             tx->finished = true;
             script_edit_tx_destroy(tx);
@@ -1283,7 +1283,7 @@ NMO_API nmo_status_t nmo_script_edit_commit(nmo_script_edit_tx_t *tx)
         }
     }
 
-    rc = nmo_workspace_edit_commit(tx->edit);
+    rc = nmo_document_edit_commit(tx->edit);
     tx->edit = NULL;
     tx->finished = true;
     script_edit_tx_destroy(tx);
@@ -1296,7 +1296,7 @@ NMO_API void nmo_script_edit_rollback(nmo_script_edit_tx_t *tx)
         return;
     }
     if (!tx->finished && tx->edit) {
-        nmo_workspace_edit_rollback(tx->edit);
+        nmo_document_edit_rollback(tx->edit);
         tx->edit = NULL;
         tx->finished = true;
     }

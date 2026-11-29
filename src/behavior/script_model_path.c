@@ -186,14 +186,14 @@ static char *anchor_path(const anchor_ctx_t *a, nmo_object_id_t id)
     return object != NULL ? anchor_fmt("%s", anchor_or(nmo_object_get_name(object))) : NULL;
 }
 
-char *nmo_script_model_path(const nmo_script_model_t *model, nmo_workspace_t *workspace,
+char *nmo_script_model_path(const nmo_script_model_t *model, nmo_document_t *document,
                             nmo_object_id_t id)
 {
     if (model == NULL || id == 0u) {
         return NULL;
     }
     anchor_ctx_t a = {.model = model,
-                      .repo = workspace != NULL ? nmo_workspace_internal_repository(workspace)
+                      .repo = document != NULL ? nmo_document_internal_repository(document)
                                                 : NULL};
     return anchor_path(&a, id);
 }

@@ -88,86 +88,86 @@ static inline nmo_manager_entry_options_t nmo_manager_entry_options_default(void
 }
 
 NMO_API nmo_status_t nmo_object_edit_set_fields(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_session_field_edit_t *fields,
     size_t field_count,
     nmo_session_field_edit_result_t *out_result);
 
 NMO_API nmo_status_t nmo_object_edit_create(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_object_create_desc_t *desc,
     nmo_object_id_t *out_object_id);
 
 NMO_API nmo_status_t nmo_object_edit_rename(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const char *new_name);
 
 NMO_API nmo_status_t nmo_object_edit_bind_script(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t behavior_id);
 
 /* Take script `behavior_id` off the scripts of object `object_id` (the
  * behavior itself stays; NMO_ERR_NOT_FOUND when it is not one of them). */
 NMO_API nmo_status_t nmo_object_edit_unbind_script(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t behavior_id);
 
 /* Put script `behavior_id` just before script `before_id` among the scripts
  * of object `object_id`. */
 NMO_API nmo_status_t nmo_object_edit_move_script(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t behavior_id,
     nmo_object_id_t before_id);
 
 /* The object whose scripts list `behavior_id`, or NMO_ERR_NOT_FOUND. */
 NMO_API nmo_status_t nmo_object_edit_find_script_owner(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t behavior_id,
     nmo_object_id_t *out_object_id);
 
 /* Append a behavioral object to a CKGroup. Adding a member twice is a no-op. */
 NMO_API nmo_status_t nmo_object_edit_add_group_member(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t group_id,
     nmo_object_id_t member_id);
 
 /* Take an object out of a CKGroup; NMO_ERR_NOT_FOUND when it is not a member. */
 NMO_API nmo_status_t nmo_object_edit_remove_group_member(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t group_id,
     nmo_object_id_t member_id);
 
 NMO_API nmo_status_t nmo_object_edit_set_parameter_value(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
     const char *value_str);
 
 NMO_API nmo_status_t nmo_object_edit_set_parameter_value_ex(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
     const char *value_str,
     const nmo_parameter_write_options_t *options);
 
 NMO_API nmo_status_t nmo_object_edit_set_parameter_bytes(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
     const uint8_t *bytes,
     size_t byte_count);
 
 NMO_API nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
     const uint8_t *bytes,
     size_t byte_count,
     const nmo_parameter_write_options_t *options);
 
 NMO_API nmo_status_t nmo_object_edit_set_dataarray_cell(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t dataarray_id,
     uint32_t row,
     uint32_t col,
@@ -176,7 +176,7 @@ NMO_API nmo_status_t nmo_object_edit_set_dataarray_cell(
 /* Creates a CKParameter of type_guid holding its type's zero value (an
  * object reference parameter holds no object). */
 NMO_API nmo_status_t nmo_object_edit_create_parameter(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const char *name,
     nmo_guid_t type_guid,
     nmo_object_id_t *out_parameter_id);
@@ -184,7 +184,7 @@ NMO_API nmo_status_t nmo_object_edit_create_parameter(
 /* Appends a column (column_type a CK_ARRAYTYPE; parameter_type_guid the
  * parameter type of a CKARRAYTYPE_PARAMETER column) to every row. */
 NMO_API nmo_status_t nmo_object_edit_add_dataarray_column(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t dataarray_id,
     const char *name,
     uint32_t column_type,
@@ -192,17 +192,17 @@ NMO_API nmo_status_t nmo_object_edit_add_dataarray_column(
 
 /* Appends a row of zeroed cells; out_row (may be NULL) is its index. */
 NMO_API nmo_status_t nmo_object_edit_add_dataarray_row(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t dataarray_id,
     uint32_t *out_row);
 
 NMO_API nmo_status_t nmo_object_edit_ensure_message_manager_entry(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const char *name,
     uint32_t *out_value);
 
 NMO_API nmo_status_t nmo_object_edit_ensure_attribute_manager_entry(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const char *name,
     const nmo_manager_entry_create_options_t *create_options,
     uint32_t *out_value);

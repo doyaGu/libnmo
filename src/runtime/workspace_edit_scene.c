@@ -21,7 +21,7 @@ typedef struct scene_object_descs_snapshot {
 } scene_object_descs_snapshot_t;
 
 static nmo_status_t rollback_scene_object_desc_append(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     void *payload)
 {
     (void)edit;
@@ -53,7 +53,7 @@ static nmo_status_t rollback_scene_object_desc_append(
 }
 
 nmo_status_t nmo_scene_edit_add_object(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t scene_id,
     nmo_object_id_t object_id,
     uint32_t flags)
@@ -104,7 +104,7 @@ nmo_status_t nmo_scene_edit_add_object(
     }
 
     scene_object_descs_snapshot_t *snapshot =
-        (scene_object_descs_snapshot_t *)nmo_workspace_edit_alloc(
+        (scene_object_descs_snapshot_t *)nmo_document_edit_alloc(
             edit, sizeof(*snapshot), _Alignof(scene_object_descs_snapshot_t));
     if (snapshot == NULL) {
         return workspace_edit_abort_arena_status(
@@ -147,14 +147,14 @@ nmo_status_t nmo_scene_edit_add_object(
             edit, checkpoint, append_result);
     }
 
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_scene_edit_set_level_scene(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t level_id,
     nmo_object_id_t scene_id)
 {
@@ -181,14 +181,14 @@ nmo_status_t nmo_scene_edit_set_level_scene(
         return NMO_ERR_NOT_FOUND;
     }
     /* the old scene chunk stays in the arena for the undo */
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
         edit, &level->level_scene_chunk, sizeof(level->level_scene_chunk)));
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
         edit, &level->level_scene_id_positions, sizeof(level->level_scene_id_positions)));
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
         edit, &level->level_scene_id_count, sizeof(level->level_scene_id_count)));
     NMO_RETURN_IF_ERROR(nmo_level_scene_set(level, arena, scene));
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return NMO_OK;
 }
 
@@ -199,7 +199,7 @@ nmo_status_t nmo_scene_edit_set_level_scene(
  * already or not.
  */
 static nmo_status_t scene_edit_join_scenes_of(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t of_id,
     const uint32_t *flags)
@@ -226,11 +226,11 @@ static nmo_status_t scene_edit_join_scenes_of(
             if (level == NULL) {
                 continue;
             }
-            NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+            NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
                 edit, &level->level_scene_chunk, sizeof(level->level_scene_chunk)));
-            NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+            NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
                 edit, &level->level_scene_id_positions, sizeof(level->level_scene_id_positions)));
-            NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+            NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
                 edit, &level->level_scene_id_count, sizeof(level->level_scene_id_count)));
             nmo_status_t status =
                 nmo_level_scene_join(level, arena, object_id, of_id, flags);
@@ -238,7 +238,7 @@ static nmo_status_t scene_edit_join_scenes_of(
                 return status;
             }
             if (status == NMO_OK) {
-                nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
+                nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
                                                   NMO_WORKSPACE_EDIT_REFERENCES);
             }
             continue;
@@ -280,14 +280,14 @@ static nmo_status_t scene_edit_join_scenes_of(
         }
         if (present != NULL) {
             /* the old entry comes back on undo; its chunks stay until then */
-            NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(edit, present, sizeof(*present)));
+            NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(edit, present, sizeof(*present)));
             *present = entry;
-            nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
+            nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
                                               NMO_WORKSPACE_EDIT_REFERENCES);
             continue;
         }
         scene_object_descs_snapshot_t *snapshot =
-            (scene_object_descs_snapshot_t *)nmo_workspace_edit_alloc(
+            (scene_object_descs_snapshot_t *)nmo_document_edit_alloc(
                 edit, sizeof(*snapshot), _Alignof(scene_object_descs_snapshot_t));
         if (snapshot == NULL) {
             return NMO_ERR_NOMEM;
@@ -300,14 +300,14 @@ static nmo_status_t scene_edit_join_scenes_of(
         NMO_RETURN_IF_ERROR(workspace_edit_push_rollback(
             edit, rollback_scene_object_desc_append, snapshot));
         NMO_RETURN_IF_ERROR(nmo_array_append(&scene->object_descs, &entry));
-        nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
+        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
                                           NMO_WORKSPACE_EDIT_REFERENCES);
     }
     return NMO_OK;
 }
 
 nmo_status_t nmo_scene_edit_copy_membership(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t like_id)
 {
@@ -315,7 +315,7 @@ nmo_status_t nmo_scene_edit_copy_membership(
 }
 
 nmo_status_t nmo_scene_edit_add_to_scenes_of(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t owner_id)
 {
@@ -326,7 +326,7 @@ nmo_status_t nmo_scene_edit_add_to_scenes_of(
 
 /* Undo for the environment fields of a scene */
 static nmo_status_t workspace_edit_snapshot_scene_environment(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_scene_state_t *scene_state)
 {
     void *const fields[] = {
@@ -342,7 +342,7 @@ static nmo_status_t workspace_edit_snapshot_scene_environment(
         sizeof(scene_state->fog_density),
     };
     for (size_t i = 0u; i < sizeof(fields) / sizeof(fields[0]); ++i) {
-        nmo_status_t status = nmo_workspace_edit_snapshot_bytes(edit, fields[i], sizes[i]);
+        nmo_status_t status = nmo_document_edit_snapshot_bytes(edit, fields[i], sizes[i]);
         if (status != NMO_OK) {
             return status;
         }
@@ -351,7 +351,7 @@ static nmo_status_t workspace_edit_snapshot_scene_environment(
 }
 
 nmo_status_t nmo_scene_edit_set_environment(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t scene_id,
     const nmo_scene_environment_settings_t *settings)
 {
@@ -414,12 +414,12 @@ nmo_status_t nmo_scene_edit_set_environment(
         scene_state->fog_density = settings->fog_density;
     }
 
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
 nmo_status_t nmo_scene_edit_set_active_camera(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t scene_id,
     nmo_object_id_t camera_id)
 {
@@ -456,14 +456,14 @@ nmo_status_t nmo_scene_edit_set_active_camera(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    nmo_status_t status = nmo_workspace_edit_snapshot_bytes(
+    nmo_status_t status = nmo_document_edit_snapshot_bytes(
         edit, &scene_state->starting_camera, sizeof(scene_state->starting_camera));
     if (status != NMO_OK) {
         return status;
     }
 
     scene_state->starting_camera = nmo_ref_from_id(camera_id);
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return NMO_OK;

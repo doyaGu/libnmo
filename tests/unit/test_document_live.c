@@ -48,13 +48,13 @@ TEST(document_live, excludes_edits_and_a_second_holder)
     ASSERT_NOT_NULL(live);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_live_begin(document, &second));
     ASSERT_NULL(second);
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_workspace_edit_begin(workspace, "while live", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "while live", &edit));
     nmo_document_live_end(live);
 
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "after live", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "after live", &edit));
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_document_live_begin(document, &live));
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
     ASSERT_EQ(NMO_OK, nmo_document_live_begin(document, &live));
     nmo_document_live_end(live);
     nmo_document_live_end(NULL);

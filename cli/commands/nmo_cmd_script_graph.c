@@ -325,7 +325,7 @@ static int script_graph_run(nmo_cmd_ctx_t *ctx,
         goto cleanup;
     }
 
-    rc = (int)nmo_script_edit_graph_build(c.workspace, behavior_id,
+    rc = (int)nmo_script_edit_graph_build(nmo_workspace_get_document(c.workspace), behavior_id,
                                           depth, &graph);
     if (rc != NMO_OK) {
         const char *detail = nmo_last_error_message();

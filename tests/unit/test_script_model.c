@@ -405,7 +405,7 @@ TEST(script_index, indexes_messages_arrays_and_scripts) {
     nmo_script_model_t *model = NULL;
     nmo_script_index_t *index = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
-    ASSERT_EQ(NMO_OK, nmo_script_index_build(workspace, model, &index));
+    ASSERT_EQ(NMO_OK, nmo_script_index_build(nmo_workspace_get_document(workspace), model, &index));
 
     /* Send Message #495 sends "BallNav deactivate" to All_Gameplay #10713 */
     const nmo_script_use_t *send = test_find_use(index, 495);
@@ -489,7 +489,7 @@ TEST(script_index, indexes_function_scripts_without_changing_their_role) {
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
     ASSERT_EQ(NMO_SCRIPT_NODE_SCRIPT, nmo_script_model_find_node(model, id)->kind);
-    ASSERT_EQ(NMO_OK, nmo_script_index_build(workspace, model, &index));
+    ASSERT_EQ(NMO_OK, nmo_script_index_build(nmo_workspace_get_document(workspace), model, &index));
     const nmo_script_use_t *use = test_find_use(index, id);
     ASSERT_NOT_NULL(use);
     ASSERT_EQ(NMO_SCRIPT_USE_MESSAGE_OTHER, use->kind);

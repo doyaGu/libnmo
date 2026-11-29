@@ -29,7 +29,7 @@ struct nmo_script_edit_tx {
     nmo_session_t *session;
     nmo_document_t *document;
     nmo_workspace_t *workspace;
-    nmo_workspace_edit_t *edit;
+    nmo_document_edit_t *edit;
     nmo_script_edit_report_t report;
     uint32_t workspace_edit_flags;
     nmo_array_t deferred_destroy_ids;
@@ -226,7 +226,7 @@ bool script_edit_parameterout_has_destination(
  * prototype. With clear_graph, sub-behaviors, links, operations and local
  * parameters are dropped too. */
 nmo_status_t script_edit_make_building_block(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_behavior_state_t *state,
     nmo_guid_t block_guid,
     uint32_t block_version,
@@ -236,7 +236,7 @@ nmo_status_t script_edit_make_building_block(
  * and the rewrites that hold only a workspace edit share it. */
 nmo_status_t script_edit_rename_behavior(
     nmo_workspace_t *workspace,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t behavior_id,
     const char *name);
 

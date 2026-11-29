@@ -38,11 +38,11 @@ nmo_status_t script_edit_snapshot_parameterout_destinations(
     }
     /* not the base parameter: its buffer moves when a write resizes it, and
        restoring the pointer saved here would bring back a freed one */
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
         tx->edit, &state->destination_ids, sizeof(state->destination_ids)));
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
         tx->edit, &state->destination_count, sizeof(state->destination_count)));
-    return nmo_workspace_edit_snapshot_bytes(
+    return nmo_document_edit_snapshot_bytes(
         tx->edit, &state->has_destinations, sizeof(state->has_destinations));
 }
 
@@ -110,7 +110,7 @@ static nmo_status_t script_edit_bind_operation_input(
         }
     }
 
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(
         tx->edit, slot, sizeof(*slot)));
     nmo_parameterin_set_source_id(slot, source_id);
     slot->is_shared = is_shared;

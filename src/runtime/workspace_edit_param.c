@@ -39,7 +39,7 @@ typedef struct dataarray_cell_snapshot {
 
 static nmo_status_t parse_object_id_text(const char *value_str, nmo_object_id_t *out_id);
 
-static nmo_status_t rollback_parameter_buffer(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t rollback_parameter_buffer(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     parameter_buffer_snapshot_t *snapshot = (parameter_buffer_snapshot_t *)payload;
@@ -62,7 +62,7 @@ static nmo_status_t rollback_parameter_buffer(nmo_workspace_edit_t *edit, void *
     return NMO_OK;
 }
 
-static nmo_status_t rollback_parameter_manager(nmo_workspace_edit_t *edit,
+static nmo_status_t rollback_parameter_manager(nmo_document_edit_t *edit,
                                                void *payload)
 {
     (void)edit;
@@ -76,7 +76,7 @@ static nmo_status_t rollback_parameter_manager(nmo_workspace_edit_t *edit,
     return NMO_OK;
 }
 
-static nmo_status_t rollback_dataarray_cell(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t rollback_dataarray_cell(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     dataarray_cell_snapshot_t *snapshot = (dataarray_cell_snapshot_t *)payload;
@@ -355,7 +355,7 @@ static nmo_status_t workspace_edit_find_message_manager_entry(
 }
 
 static nmo_status_t workspace_edit_prepare_manager_parameter_value(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_parameter_state_t *state,
     const char *value_str,
     const nmo_parameter_write_options_t *options,
@@ -412,7 +412,7 @@ static nmo_status_t workspace_edit_prepare_manager_parameter_value(
         if (manager_entry.policy == NMO_MANAGER_ENTRY_POLICY_CREATE_MISSING) {
             size_t name_len = (size_t)(name_end - name_begin);
             char *name_copy =
-                (char *)nmo_workspace_edit_alloc(edit, name_len + 1u, 1u);
+                (char *)nmo_document_edit_alloc(edit, name_len + 1u, 1u);
             if (name_copy == NULL) {
                 return NMO_ERR_NOMEM;
             }
@@ -425,7 +425,7 @@ static nmo_status_t workspace_edit_prepare_manager_parameter_value(
             char *name_copy = NULL;
             size_t name_len = (size_t)(name_end - name_begin);
             name_copy =
-                (char *)nmo_workspace_edit_alloc(edit, name_len + 1u, 1u);
+                (char *)nmo_document_edit_alloc(edit, name_len + 1u, 1u);
             if (name_copy == NULL) {
                 return NMO_ERR_NOMEM;
             }
@@ -453,7 +453,7 @@ static nmo_status_t workspace_edit_prepare_manager_parameter_value(
     if (manager_entry.policy == NMO_MANAGER_ENTRY_POLICY_CREATE_MISSING) {
         size_t name_len = (size_t)(name_end - name_begin);
         char *name_copy =
-            (char *)nmo_workspace_edit_alloc(edit, name_len + 1u, 1u);
+            (char *)nmo_document_edit_alloc(edit, name_len + 1u, 1u);
         if (name_copy == NULL) {
             return NMO_ERR_NOMEM;
         }
@@ -474,7 +474,7 @@ static nmo_status_t workspace_edit_prepare_manager_parameter_value(
 }
 
 nmo_status_t nmo_object_edit_set_parameter_value(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
     const char *value_str)
 {
@@ -483,7 +483,7 @@ nmo_status_t nmo_object_edit_set_parameter_value(
 }
 
 nmo_status_t nmo_object_edit_set_parameter_bytes(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
     const uint8_t *bytes,
     size_t byte_count)
@@ -493,7 +493,7 @@ nmo_status_t nmo_object_edit_set_parameter_bytes(
 }
 
 static nmo_status_t workspace_edit_snapshot_parameter_buffer(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_parameter_state_t *state,
     workspace_edit_checkpoint_t checkpoint)
 {
@@ -502,7 +502,7 @@ static nmo_status_t workspace_edit_snapshot_parameter_buffer(
     }
 
     parameter_buffer_snapshot_t *snapshot =
-        (parameter_buffer_snapshot_t *)nmo_workspace_edit_alloc(
+        (parameter_buffer_snapshot_t *)nmo_document_edit_alloc(
             edit,
             sizeof(*snapshot) + state->buffer_data.count,
             _Alignof(parameter_buffer_snapshot_t));
@@ -525,7 +525,7 @@ static nmo_status_t workspace_edit_snapshot_parameter_buffer(
 }
 
 static nmo_status_t workspace_edit_prepare_parameter_buffer_write(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_parameter_state_t *state,
     workspace_edit_checkpoint_t checkpoint,
     size_t target_size,
@@ -551,7 +551,7 @@ static nmo_status_t workspace_edit_prepare_parameter_buffer_write(
 }
 
 nmo_status_t nmo_object_edit_set_parameter_value_ex(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
     const char *value_str,
     const nmo_parameter_write_options_t *options)
@@ -618,7 +618,7 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
                 edit, checkpoint, parse_result);
         }
         state->object_ref = nmo_ref_from_id(new_id);
-        nmo_workspace_edit_mark(
+        nmo_document_edit_mark(
             edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
         return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
     }
@@ -635,7 +635,7 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
         }
 
         parameter_manager_snapshot_t *snapshot =
-            (parameter_manager_snapshot_t *)nmo_workspace_edit_alloc(
+            (parameter_manager_snapshot_t *)nmo_document_edit_alloc(
                 edit, sizeof(*snapshot), _Alignof(parameter_manager_snapshot_t));
         if (snapshot == NULL) {
             return workspace_edit_abort_arena_status(
@@ -654,7 +654,7 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
 
         state->manager_guid = new_guid;
         state->manager_value = new_value;
-        nmo_workspace_edit_mark(
+        nmo_document_edit_mark(
             edit, NMO_WORKSPACE_EDIT_OBJECT_STATE |
                   NMO_WORKSPACE_EDIT_REFERENCES);
         return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
@@ -688,7 +688,7 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
                 edit, checkpoint, prepare_result);
         }
         memcpy(state->buffer_data.data, value_str, required_size);
-        nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
         return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
     }
 
@@ -719,10 +719,10 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
         size_t copy_len =
             buffer_size < state->buffer_data.count ? buffer_size : state->buffer_data.count;
         memcpy(state->buffer_data.data, tmp, copy_len);
-        nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
         if (nmo_guid_equals(state->type_guid, CKPGUID_ID) ||
             nmo_guid_equals(state->type_guid, CKPGUID_OBJECT)) {
-            nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_REFERENCES);
+            nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_REFERENCES);
         }
     }
     free(tmp);
@@ -735,7 +735,7 @@ nmo_status_t nmo_object_edit_set_parameter_value_ex(
 }
 
 nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parameter_id,
     const uint8_t *bytes,
     size_t byte_count,
@@ -790,12 +790,12 @@ nmo_status_t nmo_object_edit_set_parameter_bytes_ex(
                state->buffer_data.count - byte_count);
     }
 
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_object_edit_set_dataarray_cell(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t dataarray_id,
     uint32_t row,
     uint32_t col,
@@ -869,7 +869,7 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
 
     nmo_dataarray_cell_t *target_cell = &state->rows[row].cells[col];
     dataarray_cell_snapshot_t *snapshot =
-        (dataarray_cell_snapshot_t *)nmo_workspace_edit_alloc(
+        (dataarray_cell_snapshot_t *)nmo_document_edit_alloc(
             edit, sizeof(*snapshot), _Alignof(dataarray_cell_snapshot_t));
     if (snapshot == NULL) {
         return workspace_edit_abort_arena_status(
@@ -887,9 +887,9 @@ nmo_status_t nmo_object_edit_set_dataarray_cell(
     }
 
     *target_cell = new_cell;
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     if (is_ref) {
-        nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_REFERENCES);
+        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_REFERENCES);
     }
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }
@@ -902,7 +902,7 @@ typedef struct dataarray_layout_snapshot {
     nmo_dataarray_row_t *rows;
 } dataarray_layout_snapshot_t;
 
-static nmo_status_t rollback_dataarray_layout(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t rollback_dataarray_layout(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     dataarray_layout_snapshot_t *snapshot = (dataarray_layout_snapshot_t *)payload;
@@ -917,7 +917,7 @@ static nmo_status_t rollback_dataarray_layout(nmo_workspace_edit_t *edit, void *
 }
 
 static nmo_status_t workspace_edit_dataarray_state(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t dataarray_id,
     nmo_dataarray_state_t **out_state)
 {
@@ -941,12 +941,12 @@ static nmo_status_t workspace_edit_dataarray_state(
 
 /* Remembers the state's layout, to put back if the edit rolls back. */
 static nmo_status_t workspace_edit_snapshot_dataarray_layout(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     nmo_dataarray_state_t *state)
 {
     dataarray_layout_snapshot_t *snapshot =
-        (dataarray_layout_snapshot_t *)nmo_workspace_edit_alloc(
+        (dataarray_layout_snapshot_t *)nmo_document_edit_alloc(
             edit, sizeof(*snapshot), _Alignof(dataarray_layout_snapshot_t));
     if (snapshot == NULL) {
         return NMO_ERR_NOMEM;
@@ -963,7 +963,7 @@ static nmo_status_t workspace_edit_snapshot_dataarray_layout(
 }
 
 nmo_status_t nmo_object_edit_add_dataarray_column(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t dataarray_id,
     const char *name,
     uint32_t column_type,
@@ -1033,12 +1033,12 @@ nmo_status_t nmo_object_edit_add_dataarray_column(
     if (state->row_count > 0u) {
         state->rows = rows;
     }
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_object_edit_add_dataarray_row(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t dataarray_id,
     uint32_t *out_row)
 {
@@ -1085,12 +1085,12 @@ nmo_status_t nmo_object_edit_add_dataarray_row(
     if (out_row != NULL) {
         *out_row = count;
     }
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_object_edit_create_parameter(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const char *name,
     nmo_guid_t type_guid,
     nmo_object_id_t *out_parameter_id)
@@ -1156,7 +1156,7 @@ nmo_status_t nmo_object_edit_create_parameter(
         }
         memset(state->buffer_data.data, 0, size);
     }
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     *out_parameter_id = parameter_id;
     return NMO_OK;
 }

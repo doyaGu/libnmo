@@ -86,7 +86,7 @@ TEST(beh_idx, build_from_file)
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_NOT_NULL(workspace);
 
-    nmo_status_t st = nmo_behavior_index_build(idx, workspace);
+    nmo_status_t st = nmo_behavior_index_build(idx, nmo_workspace_get_document(workspace));
     ASSERT_EQ(st, NMO_OK);
 
     /* Should have indexed many entries */
@@ -134,7 +134,7 @@ TEST(beh_idx, build_reports_index_insert_oom)
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_NOT_NULL(workspace);
 
-    nmo_status_t st = nmo_behavior_index_build(idx, workspace);
+    nmo_status_t st = nmo_behavior_index_build(idx, nmo_workspace_get_document(workspace));
     ASSERT_EQ(NMO_ERR_NOMEM, st);
 
     nmo_workspace_destroy(workspace);

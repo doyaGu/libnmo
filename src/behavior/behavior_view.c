@@ -35,7 +35,7 @@ static void nmo_behavior_boundary_view_clear(nmo_behavior_boundary_view_t *view)
 }
 
 static nmo_status_t nmo_behavior_view_lookup(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_t **out_object,
     nmo_behavior_state_t **out_state)
@@ -44,15 +44,15 @@ static nmo_status_t nmo_behavior_view_lookup(
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *object = NULL;
 
-    if (workspace == NULL || out_object == NULL || out_state == NULL) {
+    if (document == NULL || out_object == NULL || out_state == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     *out_object = NULL;
     *out_state = NULL;
 
-    repo = nmo_workspace_internal_repository(workspace);
-    registry = nmo_workspace_internal_type_registry(workspace);
+    repo = nmo_document_internal_repository(document);
+    registry = nmo_document_internal_type_registry(document);
     if (repo == NULL || registry == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -78,7 +78,7 @@ static nmo_status_t nmo_behavior_view_lookup(
 }
 
 nmo_status_t nmo_behavior_view_from_behavior(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_behavior_view_t *out_view)
 {
@@ -87,13 +87,13 @@ nmo_status_t nmo_behavior_view_from_behavior(
     nmo_script_edit_graph_t *edit_graph = NULL;
     nmo_status_t status = NMO_OK;
 
-    if (workspace == NULL || out_view == NULL) {
+    if (document == NULL || out_view == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     nmo_behavior_view_clear(out_view);
     NMO_RETURN_IF_ERROR(nmo_behavior_view_lookup(
-        workspace, behavior_id, &object, &state));
+        document, behavior_id, &object, &state));
 
     out_view->behavior_id = behavior_id;
     out_view->class_id = nmo_object_get_class_id(object);
@@ -113,7 +113,7 @@ nmo_status_t nmo_behavior_view_from_behavior(
     out_view->local_parameter_count = state->local_parameters.count;
 
     status = nmo_script_edit_graph_build(
-        workspace, behavior_id, UINT32_MAX, &edit_graph);
+        document, behavior_id, UINT32_MAX, &edit_graph);
     out_view->edit_graph_status = status;
     if (status == NMO_OK && edit_graph != NULL) {
         out_view->owner_index_available =
@@ -130,8 +130,8 @@ nmo_status_t nmo_behavior_view_from_behavior(
         return NMO_OK;
     }
 
-    status = nmo_workspace_internal_interface_view_from_behavior(
-        workspace, behavior_id, &out_view->interface_view);
+    status = nmo_document_internal_interface_view_from_behavior(
+        document, behavior_id, &out_view->interface_view);
     out_view->interface_status = status;
     out_view->interface_available = status == NMO_OK;
     if (status == NMO_OK || status == NMO_ERR_NOT_FOUND) {
@@ -142,7 +142,7 @@ nmo_status_t nmo_behavior_view_from_behavior(
 }
 
 nmo_status_t nmo_behavior_view_describe_boundary(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     uint32_t max_depth,
     nmo_behavior_boundary_view_t *out_view)
@@ -151,17 +151,17 @@ nmo_status_t nmo_behavior_view_describe_boundary(
     bool ok = false;
     nmo_status_t status = NMO_OK;
 
-    if (workspace == NULL || out_view == NULL) {
+    if (document == NULL || out_view == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     nmo_behavior_boundary_view_clear(out_view);
-    if (nmo_workspace_internal_context(workspace) == NULL) {
+    if (nmo_document_internal_context(document) == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
     ok = nmo_behavior_boundary_build(
-        workspace, behavior_id, max_depth, &boundary);
+        document, behavior_id, max_depth, &boundary);
     if (!ok) {
         status = nmo_last_error_code();
         return status != NMO_OK ? status : NMO_ERR_INTERNAL;

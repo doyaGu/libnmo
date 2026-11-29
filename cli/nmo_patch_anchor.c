@@ -102,7 +102,7 @@ nmo_status_t nmo_patch_anchor_base_capture(nmo_workspace_t *workspace,
         status = base->paths != NULL ? NMO_OK : NMO_ERR_NOMEM;
     }
     for (size_t i = 0; status == NMO_OK && i < base->id_count; i++) {
-        base->paths[i] = nmo_script_model_path(model, workspace, base->ids[i]);
+        base->paths[i] = nmo_script_model_path(model, nmo_workspace_get_document(workspace), base->ids[i]);
     }
     nmo_script_model_destroy(model);
     if (status != NMO_OK) {
@@ -167,7 +167,7 @@ static nmo_status_t anchors_add(yyjson_mut_doc *doc, yyjson_mut_val *root,
                 memcpy(path, base->paths[found - base->ids], length + 1u);
             }
         } else {
-            path = nmo_script_model_path(model, workspace, ids[i]);
+            path = nmo_script_model_path(model, nmo_workspace_get_document(workspace), ids[i]);
         }
         if (path == NULL) {
             continue; /* not an object of the input: an id the patch makes itself */
@@ -225,7 +225,7 @@ bool nmo_patch_anchors_check(const char *patch_path, nmo_workspace_t *workspace)
     yyjson_arr_foreach(anchors, index, max, anchor) {
         nmo_object_id_t id = (nmo_object_id_t)yyjson_get_uint(yyjson_obj_get(anchor, "id"));
         const char *expected = yyjson_get_str(yyjson_obj_get(anchor, "path"));
-        char *actual = nmo_script_model_path(model, workspace, id);
+        char *actual = nmo_script_model_path(model, nmo_workspace_get_document(workspace), id);
         if (expected != NULL && (actual == NULL || strcmp(actual, expected) != 0)) {
             if (mismatches++ == 0) {
                 fprintf(stderr, "Error: the patch was made for another file: its objects are not "

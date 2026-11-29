@@ -151,7 +151,7 @@ static bool behavior_show_add_source_chain(nmo_cli_record_t *item,
     }
 
     bool ok = true;
-    if (nmo_behavior_analyze_trace_param_chain(s->c->workspace, param_id,
+    if (nmo_behavior_analyze_trace_param_chain(nmo_workspace_get_document(s->c->workspace), param_id,
                                                &chain, 32) == NMO_OK &&
         chain.count > 0) {
         nmo_cli_record_array_t *arr = behavior_show_array(item, "source_chain");

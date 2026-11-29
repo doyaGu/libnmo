@@ -151,7 +151,7 @@ NMO_API nmo_status_t nmo_script_edit_rewire_behavior_link(
         return NMO_ERR_NOT_FOUND;
     }
 
-    rc = nmo_workspace_edit_snapshot_bytes(tx->edit, link_state,
+    rc = nmo_document_edit_snapshot_bytes(tx->edit, link_state,
                                          sizeof(*link_state));
     if (rc != NMO_OK) {
         return rc;
@@ -199,7 +199,7 @@ NMO_API nmo_status_t nmo_script_edit_set_behavior_link_delay(
         return NMO_ERR_NOT_FOUND;
     }
 
-    rc = nmo_workspace_edit_snapshot_bytes(tx->edit, link_state,
+    rc = nmo_document_edit_snapshot_bytes(tx->edit, link_state,
                                          sizeof(*link_state));
     if (rc != NMO_OK) {
         return rc;

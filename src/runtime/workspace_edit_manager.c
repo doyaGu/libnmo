@@ -19,7 +19,7 @@ typedef struct manager_data_snapshot {
     uint32_t manager_data_count;
 } manager_data_snapshot_t;
 
-static nmo_status_t rollback_manager_data(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t rollback_manager_data(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     manager_data_snapshot_t *snapshot = (manager_data_snapshot_t *)payload;
@@ -34,7 +34,7 @@ static nmo_status_t rollback_manager_data(nmo_workspace_edit_t *edit, void *payl
 }
 
 static nmo_status_t workspace_edit_replace_manager_data(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_session_t *session,
     nmo_manager_data_t *old_manager_data,
     uint32_t old_manager_count,
@@ -46,7 +46,7 @@ static nmo_status_t workspace_edit_replace_manager_data(
     }
 
     manager_data_snapshot_t *snapshot =
-        (manager_data_snapshot_t *)nmo_workspace_edit_alloc(
+        (manager_data_snapshot_t *)nmo_document_edit_alloc(
             edit, sizeof(*snapshot), _Alignof(manager_data_snapshot_t));
     if (snapshot == NULL) {
         return NMO_ERR_NOMEM;
@@ -58,7 +58,7 @@ static nmo_status_t workspace_edit_replace_manager_data(
         edit, rollback_manager_data, snapshot));
 
     nmo_session_set_manager_data(session, new_manager_data, new_manager_count);
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_RESOURCES);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_RESOURCES);
     return NMO_OK;
 }
 
@@ -328,7 +328,7 @@ static nmo_status_t workspace_edit_write_attribute_manager_chunk(
 }
 
 nmo_status_t nmo_object_edit_ensure_message_manager_entry(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const char *name,
     uint32_t *out_value)
 {
@@ -430,7 +430,7 @@ nmo_status_t nmo_document_attribute_types(
 }
 
 nmo_status_t nmo_object_edit_ensure_attribute_manager_entry(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const char *name,
     const nmo_manager_entry_create_options_t *create_options,
     uint32_t *out_value)

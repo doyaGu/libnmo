@@ -329,7 +329,7 @@ typedef struct group_change_args {
 /* The group by id or name; with --create, a missing named group is made. */
 static int group_change_find_group(nmo_cmd_ctx_t *c,
                                    group_change_args_t *args,
-                                   nmo_workspace_edit_t *edit)
+                                   nmo_document_edit_t *edit)
 {
     if (args->create && !args->has_group_id) {
         nmo_object_t *existing = NULL;
@@ -385,9 +385,9 @@ static int group_change_mutate(nmo_cmd_ctx_t *c, bool dry_run, const char *outpu
 {
     (void)output_path;
     group_change_args_t *args = (group_change_args_t *)user_data;
-    nmo_workspace_edit_t *edit = NULL;
-    nmo_status_t st = nmo_workspace_edit_begin(
-        c->workspace, args->remove ? "group remove" : "group add", &edit);
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t st = nmo_document_edit_begin(
+        nmo_workspace_get_document(c->workspace), args->remove ? "group remove" : "group add", &edit);
     if (st != NMO_OK) {
         fprintf(stderr, "Error: Cannot begin edit: %s\n", nmo_error_string(st));
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -425,10 +425,10 @@ static int group_change_mutate(nmo_cmd_ctx_t *c, bool dry_run, const char *outpu
         args->changed[args->changed_count++] = member_id;
     }
     if (rc != NMO_CLI_EXIT_SUCCESS || dry_run) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         return rc;
     }
-    st = nmo_workspace_edit_commit(edit);
+    st = nmo_document_edit_commit(edit);
     if (st != NMO_OK) {
         fprintf(stderr, "Error: Failed to commit edit: %s\n", nmo_error_string(st));
         return NMO_CLI_EXIT_INTERNAL_ERROR;

@@ -18,7 +18,7 @@ extern "C" {
  * script edits and behavior rewrites are built on them.
  */
 NMO_API nmo_status_t nmo_behavior_edit_add_link(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t from_io_id,
     nmo_object_id_t to_io_id,
@@ -26,12 +26,12 @@ NMO_API nmo_status_t nmo_behavior_edit_add_link(
     nmo_object_id_t *out_link_id);
 
 NMO_API nmo_status_t nmo_behavior_edit_remove_link(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t link_id);
 
 NMO_API nmo_status_t nmo_behavior_edit_mark_interface(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t behavior_id);
 
 #ifdef __cplusplus

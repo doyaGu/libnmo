@@ -340,11 +340,11 @@ NMO_API size_t nmo_script_model_label(const nmo_script_model_t *model,
  * followed by its place among them ("Get Cell(2)"); an IO adds ".in.Name" or
  * ".out.Name", a parameter ".role:Name" (pin, pout, local, target, in, out),
  * an operation's "/op:Name"; a link is "source -> target". Another object of
- * `workspace` (the model's; may be NULL) is its name. Heap memory for free(),
+ * `document` (the model's; may be NULL) is its name. Heap memory for free(),
  * or NULL when the id has no path.
  */
 NMO_API char *nmo_script_model_path(const nmo_script_model_t *model,
-                                    nmo_workspace_t *workspace,
+                                    nmo_document_t *document,
                                     nmo_object_id_t id);
 
 NMO_API const char *nmo_script_node_kind_name(nmo_script_node_kind_t kind);

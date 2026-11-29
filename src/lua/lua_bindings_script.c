@@ -1009,7 +1009,7 @@ nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_workspace_t *worksp
     nmo_script_index_t *index = NULL;
     nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model);
     if (status == NMO_OK) {
-        status = nmo_script_index_build(workspace, model, &index);
+        status = nmo_script_index_build(nmo_workspace_get_document(workspace), model, &index);
     }
     if (status != NMO_OK) {
         nmo_script_model_destroy(model);
@@ -1098,7 +1098,7 @@ static nmo_workspace_t *script_check_file(lua_State *L, int index)
 static void script_set_path(lua_State *L, const nmo_script_model_t *model,
                             nmo_workspace_t *workspace, nmo_object_id_t id)
 {
-    char *path = nmo_script_model_path(model, workspace, id);
+    char *path = nmo_script_model_path(model, nmo_workspace_get_document(workspace), id);
     if (path != NULL) {
         lua_pushstring(L, path);
         lua_rawseti(L, -2, (lua_Integer)id);

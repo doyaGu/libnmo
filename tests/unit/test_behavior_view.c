@@ -195,7 +195,7 @@ TEST(behavior_view, summarizes_behavior_without_exposing_state_layout) {
     ASSERT_EQ(NMO_OK, test_create_workspace_from_session(session, &document, &workspace));
     ASSERT_NOT_NULL(document);
     ASSERT_NOT_NULL(workspace);
-    ASSERT_EQ(NMO_OK, nmo_behavior_view_from_behavior(workspace, behavior_id, &view));
+    ASSERT_EQ(NMO_OK, nmo_behavior_view_from_behavior(nmo_workspace_get_document(workspace), behavior_id, &view));
     ASSERT_EQ(behavior_id, view.behavior_id);
     ASSERT_EQ(NMO_CID_BEHAVIOR, view.class_id);
     ASSERT_STR_EQ("Graph", view.name);
@@ -277,7 +277,7 @@ TEST(behavior_view, summarizes_boundary_counts_without_exposing_graph_arrays) {
     ASSERT_NOT_NULL(document);
     ASSERT_NOT_NULL(workspace);
     ASSERT_EQ(NMO_OK,
-        nmo_behavior_view_describe_boundary(workspace, anchor, UINT32_MAX, &boundary));
+        nmo_behavior_view_describe_boundary(nmo_workspace_get_document(workspace), anchor, UINT32_MAX, &boundary));
     ASSERT_EQ(anchor, boundary.behavior_id);
     ASSERT_TRUE(boundary.internal_node_count >= 2u);
     ASSERT_EQ(0u, boundary.control_in_count);
@@ -313,7 +313,7 @@ TEST(behavior_view, accepts_explicit_behavior_type) {
 
     nmo_behavior_view_t view = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_view_from_behavior(
-        workspace, behavior_id, &view));
+        nmo_workspace_get_document(workspace), behavior_id, &view));
     ASSERT_EQ(behavior_id, view.behavior_id);
     ASSERT_EQ(0, view.class_id);
     ASSERT_STR_EQ("Typed behavior", view.name);

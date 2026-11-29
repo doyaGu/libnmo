@@ -137,11 +137,11 @@ TEST(load_options, metadata_profile_stops_after_header_and_rejects_mutation)
 
     nmo_document_t *document = NULL;
     nmo_workspace_t *workspace = NULL;
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_workspace_edit_begin(workspace, "blocked", &edit));
+              nmo_document_edit_begin(nmo_workspace_get_document(workspace), "blocked", &edit));
     ASSERT_NULL(edit);
     nmo_workspace_destroy(workspace);
     nmo_document_release(document);

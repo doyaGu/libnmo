@@ -38,16 +38,16 @@ static bool op_block_read_local_dword(nmo_object_repository_t *repo,
 }
 
 nmo_status_t nmo_behavior_op_block_operation_guid(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_guid_t *out_guid)
 {
-    if (workspace == NULL || out_guid == NULL) {
+    if (document == NULL || out_guid == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_guid = NMO_GUID(0u, 0u);
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *object = repo != NULL ? nmo_object_repository_find_by_id(repo, behavior_id) : NULL;
     if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_BEHAVIOR) {
         return NMO_ERR_NOT_FOUND;

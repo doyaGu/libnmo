@@ -99,7 +99,7 @@ NMO_API nmo_status_t nmo_script_edit_begin(nmo_workspace_t *workspace,
 NMO_API nmo_workspace_t *nmo_script_edit_workspace(
     nmo_script_edit_tx_t *tx);
 
-NMO_API nmo_workspace_edit_t *nmo_script_edit_workspace_edit(
+NMO_API nmo_document_edit_t *nmo_script_edit_workspace_edit(
     nmo_script_edit_tx_t *tx);
 
 NMO_API nmo_status_t nmo_script_edit_defer_destroy_objects(

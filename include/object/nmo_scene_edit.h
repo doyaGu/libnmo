@@ -30,7 +30,7 @@ typedef struct nmo_scene_environment_settings {
 } nmo_scene_environment_settings_t;
 
 NMO_API nmo_status_t nmo_scene_edit_add_object(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t scene_id,
     nmo_object_id_t object_id,
     uint32_t flags);
@@ -39,7 +39,7 @@ NMO_API nmo_status_t nmo_scene_edit_add_object(
  * there (its flags: whether it starts active; its initial value), the
  * level's own scene too: a copy that is to start as its original does. */
 NMO_API nmo_status_t nmo_scene_edit_copy_membership(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t like_id);
 
@@ -48,7 +48,7 @@ NMO_API nmo_status_t nmo_scene_edit_copy_membership(
  * (CKBeObject::AddToSelfScenes): starting active and reset, in a scene it is
  * not in yet. */
 NMO_API nmo_status_t nmo_scene_edit_add_to_scenes_of(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t owner_id);
 
@@ -56,17 +56,17 @@ NMO_API nmo_status_t nmo_scene_edit_add_to_scenes_of(
  * scene `scene_id` as it is now: its objects and their flags, background,
  * ambient light, fog and starting camera. */
 NMO_API nmo_status_t nmo_scene_edit_set_level_scene(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t level_id,
     nmo_object_id_t scene_id);
 
 NMO_API nmo_status_t nmo_scene_edit_set_environment(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t scene_id,
     const nmo_scene_environment_settings_t *settings);
 
 NMO_API nmo_status_t nmo_scene_edit_set_active_camera(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t scene_id,
     nmo_object_id_t camera_id);
 

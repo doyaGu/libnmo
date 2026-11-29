@@ -58,7 +58,7 @@ typedef struct nmo_asset_material_channels {
 } nmo_asset_material_channels_t;
 
 NMO_API nmo_status_t nmo_asset_edit_set_material_color(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t material_id,
     float r,
     float g,
@@ -66,65 +66,65 @@ NMO_API nmo_status_t nmo_asset_edit_set_material_color(
     float a);
 
 NMO_API nmo_status_t nmo_asset_edit_set_material_channels(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t material_id,
     const nmo_asset_material_channels_t *channels);
 
 NMO_API nmo_status_t nmo_asset_edit_set_material_render_flags(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t material_id,
     const nmo_asset_material_render_flags_t *flags);
 
 NMO_API nmo_status_t nmo_asset_edit_set_texture_rgba(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t texture_id,
     const void *rgba_pixels,
     uint32_t width,
     uint32_t height);
 
 NMO_API nmo_status_t nmo_asset_edit_set_texture_from_file(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t texture_id,
     const char *path);
 
 /* The pixel format the engine converts the texture to (CKTexture::SetDesiredVideoFormat). */
 NMO_API nmo_status_t nmo_asset_edit_set_texture_video_format(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t texture_id,
     VX_PIXELFORMAT format);
 
 /* Reference an image file by name instead of embedding it (CKTEXTURE_EXTERNAL). */
 NMO_API nmo_status_t nmo_asset_edit_set_texture_external(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t texture_id,
     const char *file_name);
 
 NMO_API nmo_status_t nmo_asset_edit_bind_material_texture(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t material_id,
     nmo_object_id_t texture_id,
     uint32_t slot);
 
 NMO_API nmo_status_t nmo_asset_edit_set_primitive_mesh(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t mesh_id,
     nmo_primitive_mesh_t primitive,
     nmo_object_id_t material_id);
 
 NMO_API nmo_status_t nmo_asset_edit_set_obj_mesh(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t mesh_id,
     const nmo_obj_data_t *obj_data,
     const nmo_asset_mesh_import_options_t *options);
 
 NMO_API nmo_status_t nmo_asset_edit_set_obj_mesh_from_file(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t mesh_id,
     const char *path,
     const nmo_asset_mesh_import_options_t *options);
 
 NMO_API nmo_status_t nmo_asset_edit_bind_entity_mesh(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t entity_id,
     nmo_object_id_t mesh_id);
 

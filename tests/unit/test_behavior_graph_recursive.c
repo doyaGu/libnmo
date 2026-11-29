@@ -73,8 +73,8 @@ static nmo_object_id_t find_nested_graph_script(
 
     for (size_t i = 0; i < scripts.count && result == 0; ++i) {
         nmo_behavior_graph_t g0 = {0}, g1 = {0};
-        if (nmo_behavior_graph_build(workspace, entries[i].script_id, 0, &g0) &&
-            nmo_behavior_graph_build(workspace, entries[i].script_id, 1, &g1)) {
+        if (nmo_behavior_graph_build(nmo_workspace_get_document(workspace), entries[i].script_id, 0, &g0) &&
+            nmo_behavior_graph_build(nmo_workspace_get_document(workspace), entries[i].script_id, 1, &g1)) {
             if (g1.node_count > g0.node_count)
                 result = entries[i].script_id;
         }
@@ -103,7 +103,7 @@ TEST(graph_rec, depth0_root_only)
 
     const nmo_behavior_script_view_t *e = (const nmo_behavior_script_view_t *)scripts.data;
     nmo_behavior_graph_t g = {0};
-    ASSERT_TRUE(nmo_behavior_graph_build(workspace, e[0].script_id, 0, &g));
+    ASSERT_TRUE(nmo_behavior_graph_build(nmo_workspace_get_document(workspace), e[0].script_id, 0, &g));
 
     /* Should have nodes and edges */
     ASSERT_TRUE(g.node_count > 0);
@@ -135,8 +135,8 @@ TEST(graph_rec, depth1_has_more_nodes)
     }
 
     nmo_behavior_graph_t g0 = {0}, g1 = {0};
-    ASSERT_TRUE(nmo_behavior_graph_build(workspace, script_id, 0, &g0));
-    ASSERT_TRUE(nmo_behavior_graph_build(workspace, script_id, 1, &g1));
+    ASSERT_TRUE(nmo_behavior_graph_build(nmo_workspace_get_document(workspace), script_id, 0, &g0));
+    ASSERT_TRUE(nmo_behavior_graph_build(nmo_workspace_get_document(workspace), script_id, 1, &g1));
 
     ASSERT_TRUE(g1.node_count > g0.node_count);
     ASSERT_TRUE(g1.edge_count > g0.edge_count);
@@ -168,7 +168,7 @@ TEST(graph_rec, depth_field_set)
     }
 
     nmo_behavior_graph_t g = {0};
-    ASSERT_TRUE(nmo_behavior_graph_build(workspace, script_id, 8, &g));
+    ASSERT_TRUE(nmo_behavior_graph_build(nmo_workspace_get_document(workspace), script_id, 8, &g));
 
     bool found_deeper = false;
     for (size_t i = 0; i < g.node_count; ++i) {
@@ -206,7 +206,7 @@ TEST(graph_rec, unlimited_depth_no_crash)
     for (size_t i = 0; i < scripts.count; ++i) {
         nmo_behavior_graph_t g = {0};
         ASSERT_TRUE(nmo_behavior_graph_build(
-            workspace, entries[i].script_id, UINT32_MAX, &g));
+            nmo_workspace_get_document(workspace), entries[i].script_id, UINT32_MAX, &g));
         ASSERT_TRUE(g.node_count > 0);
         nmo_behavior_graph_free(&g);
     }
@@ -237,7 +237,7 @@ TEST(graph_rec, explicit_behavior_type_builds_graph)
 
     nmo_behavior_graph_t graph = {0};
     ASSERT_TRUE(nmo_behavior_graph_build(
-        workspace, behavior_id, 0, &graph));
+        nmo_workspace_get_document(workspace), behavior_id, 0, &graph));
     ASSERT_EQ(behavior_id, graph.behavior_id);
     ASSERT_EQ(0u, graph.behavior_class_id);
     ASSERT_TRUE(graph.node_count > 0);

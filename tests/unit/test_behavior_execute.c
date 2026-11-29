@@ -406,7 +406,7 @@ static void load_root_behavior_counts(const char *path,
     ASSERT_NOT_NULL(workspace);
     ASSERT_EQ(NMO_OK,
               nmo_behavior_view_from_behavior(
-                  workspace, script_view.script_id, &behavior_view));
+                  nmo_workspace_get_document(workspace), script_view.script_id, &behavior_view));
 
     if (out_behavior_id != NULL) {
         *out_behavior_id = script_view.script_id;

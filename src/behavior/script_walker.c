@@ -80,22 +80,22 @@ static nmo_status_t walk_iterative(
 }
 
 nmo_status_t nmo_behavior_walk(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t root_behavior_id,
     nmo_behavior_walk_visitor_fn visitor,
     void *user_data)
 {
-    if (!workspace || !visitor) {
+    if (!document || !visitor) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "NULL argument to nmo_behavior_walk");
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(workspace);
+        nmo_document_internal_type_registry(document);
     if (!repo || !registry) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
-                         "No object repository or type registry in workspace");
+                         "No object repository or type registry in document");
     }
 
     nmo_array_t visited;
@@ -112,28 +112,28 @@ nmo_status_t nmo_behavior_walk(
  * ============================================================================ */
 
 nmo_status_t nmo_behavior_analyze_trace_param_chain(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t param_in_id,
     nmo_array_t *out_chain,
     uint32_t max_depth)
 {
-    if (!workspace || !out_chain) {
+    if (!document || !out_chain) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "NULL argument to nmo_behavior_analyze_trace_param_chain");
     }
 
     if (max_depth == 0) max_depth = 32;
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(workspace);
+        nmo_document_internal_type_registry(document);
     if (!repo || !registry) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
-                         "No object repository or type registry in workspace");
+                         "No object repository or type registry in document");
     }
 
     const nmo_behavior_index_t *beh_index =
-        nmo_workspace_internal_behavior_index(workspace);
+        nmo_document_internal_behavior_index(document);
     nmo_object_id_t current_id = param_in_id;
 
     for (uint32_t step = 0; step < max_depth; ++step) {
@@ -199,7 +199,7 @@ nmo_status_t nmo_behavior_analyze_trace_param_chain(
  * ============================================================================ */
 
 typedef struct dump_ctx {
-    nmo_workspace_t *workspace;
+    nmo_document_t *document;
     nmo_context_t *ctx;
     nmo_type_registry_t *registry;
     nmo_object_repository_t *repo;
@@ -353,22 +353,22 @@ static bool dump_visitor(
 }
 
 nmo_status_t nmo_behavior_analyze_dump_text(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t root_behavior_id,
     FILE *out)
 {
-    if (!workspace || !out) {
+    if (!document || !out) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "NULL argument to nmo_behavior_analyze_dump_text");
     }
 
     dump_ctx_t dctx;
-    dctx.workspace = workspace;
-    dctx.ctx = nmo_workspace_internal_context(workspace);
-    dctx.registry = (nmo_type_registry_t *)nmo_workspace_internal_type_registry(workspace);
-    dctx.repo = nmo_workspace_internal_repository(workspace);
+    dctx.document = document;
+    dctx.ctx = nmo_document_internal_context(document);
+    dctx.registry = (nmo_type_registry_t *)nmo_document_internal_type_registry(document);
+    dctx.repo = nmo_document_internal_repository(document);
     dctx.out = out;
 
-    return nmo_behavior_walk(workspace, root_behavior_id,
+    return nmo_behavior_walk(document, root_behavior_id,
                                   dump_visitor, &dctx);
 }

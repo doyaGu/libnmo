@@ -188,8 +188,8 @@ TEST(lua_bindings_object, rollback_and_reload_preserve_document_and_instance_bou
     lua_getglobal(state, "id");
     nmo_object_id_t id = (nmo_object_id_t)lua_tointeger(state, -1);
     lua_pop(state, 1);
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "identity", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "identity", &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_rename(edit, id, "OnlyOld"));
     ASSERT_EQ(NMO_OK, nmo_workspace_edit_defer_destroy_objects(edit, &id, 1, 0));
     nmo_object_create_desc_t desc = {.class_id = 1, .name = "Transient"};
@@ -201,7 +201,7 @@ TEST(lua_bindings_object, rollback_and_reload_preserve_document_and_instance_bou
         "assert(o.id(fresh) == id and o.name(fresh) == original)\n"
         "local ok, err = pcall(o.copy_objects, workspace.create(ctx, other), {old})\n"
         "assert(not ok and err:find('different document', 1, true))");
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
     assert_lua_ok(runtime,
         "assert(o.name(old) == original and not pcall(o.id, tmp))\n"
         "o.create_object(ws, 1, 'AfterRollback'); assert(not pcall(o.name, tmp))\n"

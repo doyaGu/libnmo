@@ -1056,7 +1056,7 @@ static nmo_status_t script_edit_disconnect_parameter_internal(
         return NMO_OK;
     }
 
-    rc = nmo_workspace_edit_snapshot_bytes(tx->edit, target_state,
+    rc = nmo_document_edit_snapshot_bytes(tx->edit, target_state,
                                          sizeof(*target_state));
     if (rc != NMO_OK) {
         return rc;
@@ -1234,7 +1234,7 @@ static nmo_status_t script_edit_detach_parameter_references(
             nmo_parameterin_state_t *state =
                 (nmo_parameterin_state_t *)connection_state;
             if (nmo_parameterin_source_id(state) == parameter_id) {
-                rc = nmo_workspace_edit_snapshot_bytes(
+                rc = nmo_document_edit_snapshot_bytes(
                     tx->edit, state, sizeof(*state));
                 if (rc != NMO_OK) {
                     return rc;
@@ -1269,7 +1269,7 @@ static nmo_status_t script_edit_detach_parameter_references(
                  nmo_parameteroperation_in2_id(state) == parameter_id) ||
                 (state->has_out &&
                  nmo_parameteroperation_out_id(state) == parameter_id)) {
-                rc = nmo_workspace_edit_snapshot_bytes(
+                rc = nmo_document_edit_snapshot_bytes(
                     tx->edit, state, sizeof(*state));
                 if (rc != NMO_OK) {
                     return rc;
@@ -1551,19 +1551,19 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_bytes(
 static nmo_status_t script_edit_snapshot_parameter_fields(nmo_script_edit_tx_t *tx,
                                                           nmo_parameter_state_t *param)
 {
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->type_guid,
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &param->type_guid,
                                                           sizeof(param->type_guid)));
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->mode,
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &param->mode,
                                                           sizeof(param->mode)));
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->has_state,
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &param->has_state,
                                                           sizeof(param->has_state)));
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->object_ref,
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &param->object_ref,
                                                           sizeof(param->object_ref)));
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->manager_guid,
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &param->manager_guid,
                                                           sizeof(param->manager_guid)));
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &param->manager_value,
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &param->manager_value,
                                                           sizeof(param->manager_value)));
-    return nmo_workspace_edit_snapshot_bytes(tx->edit, &param->subchunk, sizeof(param->subchunk));
+    return nmo_document_edit_snapshot_bytes(tx->edit, &param->subchunk, sizeof(param->subchunk));
 }
 
 NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
@@ -1589,7 +1589,7 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_type(
     nmo_parameterin_state_t *input = (nmo_parameterin_state_t *)script_edit_get_object_state(
         registry, object, NMO_CID_PARAMETERIN, CKPGUID_PARAMETERIN);
     if (input != NULL) {
-        NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, input, sizeof(*input)));
+        NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, input, sizeof(*input)));
         input->type_guid = type_guid;
         nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
         /* its own value (the local of its graph named as it, as add_node and
@@ -1809,7 +1809,7 @@ NMO_API nmo_status_t nmo_script_edit_set_parameter_object(
                          type_name != NULL ? type_name : "?",
                          class_name != NULL ? class_name : "?");
     }
-    NMO_RETURN_IF_ERROR(nmo_workspace_edit_snapshot_bytes(tx->edit, &state->object_ref,
+    NMO_RETURN_IF_ERROR(nmo_document_edit_snapshot_bytes(tx->edit, &state->object_ref,
                                                           sizeof(state->object_ref)));
     state->object_ref = nmo_ref_from_id(object_id);
     nmo_script_edit_mark(tx, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
@@ -1859,7 +1859,7 @@ NMO_API nmo_status_t nmo_script_edit_ensure_input_parameter_source(
         return NMO_OK;
     }
 
-    rc = nmo_workspace_edit_snapshot_bytes(tx->edit, input_state, sizeof(*input_state));
+    rc = nmo_document_edit_snapshot_bytes(tx->edit, input_state, sizeof(*input_state));
     if (rc != NMO_OK) {
         return rc;
     }
@@ -2005,7 +2005,7 @@ NMO_API nmo_status_t nmo_script_edit_connect_parameter(
         }
     }
 
-    rc = nmo_workspace_edit_snapshot_bytes(tx->edit, target_state, sizeof(*target_state));
+    rc = nmo_document_edit_snapshot_bytes(tx->edit, target_state, sizeof(*target_state));
     if (rc != NMO_OK) {
         return rc;
     }

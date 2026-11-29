@@ -430,7 +430,7 @@ static bool build_behavior_contents(graph_build_ctx_t *gc, nmo_object_id_t id,
  * Public API
  * ============================================================================ */
 
-bool nmo_behavior_graph_build(nmo_workspace_t *workspace,
+bool nmo_behavior_graph_build(nmo_document_t *document,
                               nmo_object_id_t behavior_id,
                               uint32_t max_depth,
                               nmo_behavior_graph_t *out_graph) {
@@ -438,7 +438,7 @@ bool nmo_behavior_graph_build(nmo_workspace_t *workspace,
     nmo_object_repository_t *repo = NULL;
     nmo_type_registry_t *registry = NULL;
 
-    if (!workspace || behavior_id == 0 || !out_graph) {
+    if (!document || behavior_id == 0 || !out_graph) {
         NMO_SET_LAST_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                            "Invalid behavior graph arguments");
         return false;
@@ -446,9 +446,9 @@ bool nmo_behavior_graph_build(nmo_workspace_t *workspace,
 
     memset(out_graph, 0, sizeof(*out_graph));
 
-    ctx = nmo_workspace_internal_context(workspace);
-    registry = (nmo_type_registry_t *)nmo_workspace_internal_type_registry(workspace);
-    repo = nmo_workspace_internal_repository(workspace);
+    ctx = nmo_document_internal_context(document);
+    registry = (nmo_type_registry_t *)nmo_document_internal_type_registry(document);
+    repo = nmo_document_internal_repository(document);
     if (!registry || !repo) {
         NMO_SET_LAST_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                            "Missing registry or repository");
@@ -481,7 +481,7 @@ bool nmo_behavior_graph_build(nmo_workspace_t *workspace,
     gc.ctx = ctx;
     gc.registry = registry;
     gc.repo = repo;
-    gc.beh_index = nmo_workspace_internal_behavior_index(workspace);
+    gc.beh_index = nmo_document_internal_behavior_index(document);
     gc.max_depth = max_depth;
 
     /* Root behavior node at depth 0 */

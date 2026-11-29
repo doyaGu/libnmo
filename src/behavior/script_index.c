@@ -121,7 +121,7 @@ struct nmo_script_index {
 
 typedef struct index_builder {
     nmo_script_index_t *index;
-    nmo_workspace_t *workspace;
+    nmo_document_t *document;
     nmo_object_repository_t *repo;
     const nmo_type_registry_t *registry;
     const nmo_script_model_t *model;
@@ -219,7 +219,7 @@ static const char *index_saved_message(const index_builder_t *b,
     char name[256];
     if (state == NULL || state->mode != CKPARAM_MODE_MANAGER ||
         !nmo_guid_equals(state->manager_guid, NMO_MANAGER_GUID_MESSAGE) ||
-        nmo_workspace_internal_message_name(b->workspace, state->manager_value, name,
+        nmo_document_internal_message_name(b->document, state->manager_value, name,
                                             sizeof(name)) != NMO_OK) {
         return NULL;
     }
@@ -522,11 +522,11 @@ static bool index_add_node(const index_builder_t *b, const nmo_script_node_t *no
     return true;
 }
 
-nmo_status_t nmo_script_index_build(nmo_workspace_t *workspace,
+nmo_status_t nmo_script_index_build(nmo_document_t *document,
                                     const nmo_script_model_t *model,
                                     nmo_script_index_t **out_index)
 {
-    if (workspace == NULL || model == NULL || out_index == NULL) {
+    if (document == NULL || model == NULL || out_index == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_index = NULL;
@@ -536,9 +536,9 @@ nmo_status_t nmo_script_index_build(nmo_workspace_t *workspace,
     }
     index_builder_t b = {
         .index = index,
-        .workspace = workspace,
-        .repo = nmo_workspace_internal_repository(workspace),
-        .registry = nmo_workspace_internal_type_registry(workspace),
+        .document = document,
+        .repo = nmo_document_internal_repository(document),
+        .registry = nmo_document_internal_type_registry(document),
         .model = model,
         .params = nmo_script_model_params(model, NULL),
     };

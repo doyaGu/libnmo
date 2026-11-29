@@ -1487,8 +1487,8 @@ int nmo_cmd_animation_import(int argc, char **argv, const nmo_cli_global_opts_t 
         }
     }
 
-    nmo_workspace_edit_t *edit = NULL;
-    nmo_status_t edit_rc = nmo_workspace_edit_begin(c.workspace, "animation.import", &edit);
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t edit_rc = nmo_document_edit_begin(nmo_workspace_get_document(c.workspace), "animation.import", &edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin animation edit: %s\n",
                 nmo_error_string(edit_rc));
@@ -1504,14 +1504,14 @@ int nmo_cmd_animation_import(int argc, char **argv, const nmo_cli_global_opts_t 
         };
         edit_rc = nmo_object_edit_create(edit, &desc, &new_id);
         if (edit_rc != NMO_OK) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Failed to create animation object: %s\n",
                     nmo_error_string(edit_rc));
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
         target = nmo_core_find_by_id(&c, new_id);
         if (!target) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Created object %u not found\n", new_id);
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
@@ -1525,22 +1525,22 @@ int nmo_cmd_animation_import(int argc, char **argv, const nmo_cli_global_opts_t 
         nmo_status_t alloc_rc =
             nmo_object_alloc_state(target, sizeof(nmo_objectanimation_state_t));
         if (alloc_rc != NMO_OK) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Failed to allocate animation state\n");
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
         st = (nmo_objectanimation_state_t *)nmo_object_get_state(target);
         if (!st) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Animation state allocation failed\n");
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
         memset(st, 0, sizeof(*st));
     }
 
-    edit_rc = nmo_workspace_edit_snapshot_bytes(edit, st, sizeof(*st));
+    edit_rc = nmo_document_edit_snapshot_bytes(edit, st, sizeof(*st));
     if (edit_rc != NMO_OK) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         fprintf(stderr, "Error: Failed to snapshot animation state: %s\n",
                 nmo_error_string(edit_rc));
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
@@ -1558,9 +1558,9 @@ int nmo_cmd_animation_import(int argc, char **argv, const nmo_cli_global_opts_t 
     st->morph_keys = morph_keys;
     st->controller_count = ctrl_count;
     st->controllers = controllers;
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit, NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
-    edit_rc = nmo_workspace_edit_commit(edit);
+    edit_rc = nmo_document_edit_commit(edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to commit animation edit: %s\n",
                 nmo_error_string(edit_rc));

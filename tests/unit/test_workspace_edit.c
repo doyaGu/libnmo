@@ -101,7 +101,7 @@ static nmo_object_t *find_object_by_name_or_null(
 typedef struct workspace_edit_scope {
     nmo_document_t *document;
     nmo_workspace_t *workspace;
-    nmo_workspace_edit_t *edit;
+    nmo_document_edit_t *edit;
 } workspace_edit_scope_t;
 
 static void workspace_edit_scope_destroy(workspace_edit_scope_t *scope)
@@ -123,7 +123,7 @@ static nmo_status_t begin_workspace_edit_for_session(
     nmo_session_t *session,
     const char *label,
     workspace_edit_scope_t *scope,
-    nmo_workspace_edit_t **out_edit)
+    nmo_document_edit_t **out_edit)
 {
     nmo_status_t rc = NMO_OK;
 
@@ -143,7 +143,7 @@ static nmo_status_t begin_workspace_edit_for_session(
         workspace_edit_scope_destroy(scope);
         return rc;
     }
-    rc = nmo_workspace_edit_begin(scope->workspace, label, &scope->edit);
+    rc = nmo_document_edit_begin(nmo_workspace_get_document(scope->workspace), label, &scope->edit);
     if (rc != NMO_OK) {
         workspace_edit_scope_destroy(scope);
         return rc;
@@ -159,7 +159,7 @@ static void rollback_workspace_edit_scope(workspace_edit_scope_t *scope)
         return;
     }
     if (scope->edit != NULL) {
-        nmo_workspace_edit_rollback(scope->edit);
+        nmo_document_edit_rollback(scope->edit);
         scope->edit = NULL;
     }
     workspace_edit_scope_destroy(scope);
@@ -172,7 +172,7 @@ static nmo_status_t commit_workspace_edit_scope(workspace_edit_scope_t *scope)
     if (scope == NULL || scope->edit == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-    rc = nmo_workspace_edit_commit(scope->edit);
+    rc = nmo_document_edit_commit(scope->edit);
     scope->edit = NULL;
     workspace_edit_scope_destroy(scope);
     return rc;
@@ -201,10 +201,10 @@ TEST(workspace_edit, begin_commit_roundtrip) {
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_NOT_NULL(workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "workspace edit", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "workspace edit", &edit));
     ASSERT_NOT_NULL(edit);
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_workspace_destroy(workspace);
     nmo_document_release(document);
@@ -220,13 +220,13 @@ TEST(workspace_edit, rollback_keeps_the_last_error) {
     ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "failing edit", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "failing edit", &edit));
     nmo_object_id_t id = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
         &(nmo_object_create_desc_t){.class_id = NMO_CID_MESH, .name = "Mesh"}, &id));
     NMO_SET_LAST_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "the cause");
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_last_error_code());
     ASSERT_STR_EQ("the cause", nmo_last_error_message());
 
@@ -256,7 +256,7 @@ TEST(workspace_edit, set_reference_field_commit_invalidates_ref_graph) {
     nmo_session_field_edit_t field = {"parent", parent_text};
     nmo_session_field_edit_result_t result = {0};
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "set parent", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_fields(edit, child_id, &field, 1, &result));
@@ -295,7 +295,7 @@ TEST(workspace_edit, set_reference_field_rollback_restores_without_invalidating_
     snprintf(parent_text, sizeof(parent_text), "%u", parent_id);
     nmo_session_field_edit_t field = {"parent", parent_text};
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "set parent rollback", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_fields(edit, child_id, &field, 1, NULL));
@@ -333,7 +333,7 @@ TEST(workspace_edit, add_behavior_link_rollback_removes_created_link) {
 
     workspace_edit_scope_t edit_scope = {0};
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     nmo_object_id_t link_id = 0;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "add link rollback", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
@@ -369,7 +369,7 @@ TEST(workspace_edit, add_behavior_link_commit_invalidates_ref_graph) {
 
     int before_edges = ref_graph_edge_count(session);
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     nmo_object_id_t link_id = 0;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "add link commit", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
@@ -403,7 +403,7 @@ TEST(workspace_edit, remove_behavior_link_rollback_restores_parent_array) {
 
     workspace_edit_scope_t add_edit_scope = {0};
 
-    nmo_workspace_edit_t *add_edit = NULL;
+    nmo_document_edit_t *add_edit = NULL;
     nmo_object_id_t link_id = 0;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "add link", &add_edit_scope, &add_edit));
     ASSERT_EQ(NMO_OK,
@@ -413,7 +413,7 @@ TEST(workspace_edit, remove_behavior_link_rollback_restores_parent_array) {
 
     workspace_edit_scope_t remove_edit_scope = {0};
 
-    nmo_workspace_edit_t *remove_edit = NULL;
+    nmo_document_edit_t *remove_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "remove link rollback", &remove_edit_scope, &remove_edit));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_remove_link(remove_edit, behavior_id, link_id));
@@ -445,7 +445,7 @@ TEST(workspace_edit, remove_behavior_link_commit_destroys_link) {
 
     workspace_edit_scope_t add_edit_scope = {0};
 
-    nmo_workspace_edit_t *add_edit = NULL;
+    nmo_document_edit_t *add_edit = NULL;
     nmo_object_id_t link_id = 0;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "add link", &add_edit_scope, &add_edit));
     ASSERT_EQ(NMO_OK,
@@ -455,7 +455,7 @@ TEST(workspace_edit, remove_behavior_link_commit_destroys_link) {
 
     workspace_edit_scope_t remove_edit_scope = {0};
 
-    nmo_workspace_edit_t *remove_edit = NULL;
+    nmo_document_edit_t *remove_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "remove link commit", &remove_edit_scope, &remove_edit));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_remove_link(remove_edit, behavior_id, link_id));
@@ -496,7 +496,7 @@ TEST(workspace_edit, remove_behavior_link_commit_runs_delete_hooks) {
 
     workspace_edit_scope_t add_edit_scope = {0};
 
-    nmo_workspace_edit_t *add_edit = NULL;
+    nmo_document_edit_t *add_edit = NULL;
     nmo_object_id_t link_id = 0;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "add link", &add_edit_scope, &add_edit));
     ASSERT_EQ(NMO_OK,
@@ -506,7 +506,7 @@ TEST(workspace_edit, remove_behavior_link_commit_runs_delete_hooks) {
 
     workspace_edit_scope_t remove_edit_scope = {0};
 
-    nmo_workspace_edit_t *remove_edit = NULL;
+    nmo_document_edit_t *remove_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "remove link hook", &remove_edit_scope, &remove_edit));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_remove_link(remove_edit, behavior_id, link_id));
@@ -539,7 +539,7 @@ TEST(workspace_edit, mark_behavior_interface_requires_interface_data) {
 
     workspace_edit_scope_t missing_edit_scope = {0};
 
-    nmo_workspace_edit_t *missing_edit = NULL;
+    nmo_document_edit_t *missing_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "missing interface", &missing_edit_scope, &missing_edit));
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
               nmo_behavior_edit_mark_interface(missing_edit, behavior_id));
@@ -553,7 +553,7 @@ TEST(workspace_edit, mark_behavior_interface_requires_interface_data) {
 
     workspace_edit_scope_t edit_scope = {0};
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "mark interface", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_behavior_edit_mark_interface(edit, behavior_id));
     ASSERT_EQ(NMO_OK, commit_workspace_edit_scope(&edit_scope));
@@ -575,7 +575,7 @@ TEST(workspace_edit, rename_object_commit_rebuilds_name_index) {
 
     workspace_edit_scope_t edit_scope = {0};
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "rename commit", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_rename(edit, object_id, "new-name"));
     ASSERT_EQ(NMO_OK, commit_workspace_edit_scope(&edit_scope));
@@ -603,7 +603,7 @@ TEST(workspace_edit, rename_object_rollback_restores_name_without_rebuilding_ind
 
     workspace_edit_scope_t edit_scope = {0};
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "rename rollback", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_rename(edit, object_id, "new-name"));
     rollback_workspace_edit_scope(&edit_scope);
@@ -641,7 +641,7 @@ TEST(workspace_edit, parameter_edit_rollback_restores_buffer) {
 
     workspace_edit_scope_t edit_scope = {0};
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "parameter rollback", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_set_parameter_value(edit, param_id, "42"));
     rollback_workspace_edit_scope(&edit_scope);
@@ -677,7 +677,7 @@ TEST(workspace_edit, parameter_write_resizes_string_parameter_and_nul_terminates
     const char *text = "LONGER TEXT";
 
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "string resize", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_parameter_value_ex(edit, param_id, text, NULL));
@@ -716,7 +716,7 @@ TEST(workspace_edit, parameter_write_raw_bytes_requires_explicit_resize) {
     nmo_parameter_write_options_t options = {0};
 
     workspace_edit_scope_t rejected_scope = {0};
-    nmo_workspace_edit_t *rejected_edit = NULL;
+    nmo_document_edit_t *rejected_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "raw no resize", &rejected_scope, &rejected_edit));
     ASSERT_EQ(NMO_ERR_OUT_OF_BOUNDS,
               nmo_object_edit_set_parameter_bytes_ex(
@@ -727,7 +727,7 @@ TEST(workspace_edit, parameter_write_raw_bytes_requires_explicit_resize) {
 
     options.resize = true;
     workspace_edit_scope_t resized_scope = {0};
-    nmo_workspace_edit_t *resized_edit = NULL;
+    nmo_document_edit_t *resized_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "raw resize", &resized_scope, &resized_edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_parameter_bytes_ex(
@@ -761,7 +761,7 @@ TEST(workspace_edit, parameter_write_resize_rollback_restores_buffer_size) {
     memcpy(state->buffer_data.data, "old", 4);
 
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "string resize rollback", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_parameter_value_ex(
@@ -799,7 +799,7 @@ TEST(workspace_edit, parameter_write_writes_object_refs_and_rejects_invalid_text
 
     char text[64];
     workspace_edit_scope_t bare_scope = {0};
-    nmo_workspace_edit_t *bare_edit = NULL;
+    nmo_document_edit_t *bare_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "object ref bare", &bare_scope, &bare_edit));
@@ -811,7 +811,7 @@ TEST(workspace_edit, parameter_write_writes_object_refs_and_rejects_invalid_text
     ASSERT_EQ(target_id, nmo_parameter_object_id(state));
 
     workspace_edit_scope_t prefixed_scope = {0};
-    nmo_workspace_edit_t *prefixed_edit = NULL;
+    nmo_document_edit_t *prefixed_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "object ref prefix", &prefixed_scope, &prefixed_edit));
@@ -823,7 +823,7 @@ TEST(workspace_edit, parameter_write_writes_object_refs_and_rejects_invalid_text
     ASSERT_EQ(target_id + 1u, nmo_parameter_object_id(state));
 
     workspace_edit_scope_t hash_scope = {0};
-    nmo_workspace_edit_t *hash_edit = NULL;
+    nmo_document_edit_t *hash_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "object ref hash", &hash_scope, &hash_edit));
@@ -835,7 +835,7 @@ TEST(workspace_edit, parameter_write_writes_object_refs_and_rejects_invalid_text
     ASSERT_EQ(target_id, nmo_parameter_object_id(state));
 
     workspace_edit_scope_t invalid_scope = {0};
-    nmo_workspace_edit_t *invalid_edit = NULL;
+    nmo_document_edit_t *invalid_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "object ref invalid", &invalid_scope, &invalid_edit));
@@ -871,7 +871,7 @@ TEST(workspace_edit, parameter_write_writes_manager_refs_and_rejects_invalid_tex
     state->manager_value = 7u;
 
     workspace_edit_scope_t manager_scope = {0};
-    nmo_workspace_edit_t *manager_edit = NULL;
+    nmo_document_edit_t *manager_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "manager ref", &manager_scope, &manager_edit));
@@ -887,7 +887,7 @@ TEST(workspace_edit, parameter_write_writes_manager_refs_and_rejects_invalid_tex
     ASSERT_EQ(99u, state->manager_value);
 
     workspace_edit_scope_t equals_scope = {0};
-    nmo_workspace_edit_t *equals_edit = NULL;
+    nmo_document_edit_t *equals_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "manager ref equals", &equals_scope, &equals_edit));
@@ -903,7 +903,7 @@ TEST(workspace_edit, parameter_write_writes_manager_refs_and_rejects_invalid_tex
     ASSERT_EQ(123u, state->manager_value);
 
     workspace_edit_scope_t invalid_scope = {0};
-    nmo_workspace_edit_t *invalid_edit = NULL;
+    nmo_document_edit_t *invalid_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "manager ref invalid", &invalid_scope, &invalid_edit));
@@ -942,7 +942,7 @@ TEST(workspace_edit, parameter_write_resolves_message_manager_names_with_policy)
     state->manager_value = 1u;
 
     workspace_edit_scope_t missing_scope = {0};
-    nmo_workspace_edit_t *missing_edit = NULL;
+    nmo_document_edit_t *missing_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "message manager missing", &missing_scope,
@@ -957,7 +957,7 @@ TEST(workspace_edit, parameter_write_resolves_message_manager_names_with_policy)
         .manager_entry.policy = NMO_MANAGER_ENTRY_POLICY_CREATE_MISSING,
     };
     workspace_edit_scope_t create_scope = {0};
-    nmo_workspace_edit_t *create_edit = NULL;
+    nmo_document_edit_t *create_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "message manager create", &create_scope,
@@ -986,25 +986,25 @@ TEST(workspace_edit, rejects_overlapping_edits_for_same_document) {
     nmo_document_t *document = NULL;
     nmo_workspace_t *first_workspace = NULL;
     nmo_workspace_t *second_workspace = NULL;
-    nmo_workspace_edit_t *first_edit = NULL;
-    nmo_workspace_edit_t *second_edit = NULL;
+    nmo_document_edit_t *first_edit = NULL;
+    nmo_document_edit_t *second_edit = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &first_workspace));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &second_workspace));
 
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_edit_begin(
-                  first_workspace, "first edit", &first_edit));
+              nmo_document_edit_begin(
+                  nmo_workspace_get_document(first_workspace), "first edit", &first_edit));
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_workspace_edit_begin(
-                  second_workspace, "overlapping edit", &second_edit));
+              nmo_document_edit_begin(
+                  nmo_workspace_get_document(second_workspace), "overlapping edit", &second_edit));
     ASSERT_NULL(second_edit);
 
-    nmo_workspace_edit_rollback(first_edit);
+    nmo_document_edit_rollback(first_edit);
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_edit_begin(
-                  second_workspace, "second edit", &second_edit));
-    nmo_workspace_edit_rollback(second_edit);
+              nmo_document_edit_begin(
+                  nmo_workspace_get_document(second_workspace), "second edit", &second_edit));
+    nmo_document_edit_rollback(second_edit);
 
     nmo_workspace_destroy(second_workspace);
     nmo_workspace_destroy(first_workspace);
@@ -1025,7 +1025,7 @@ TEST(workspace_edit, set_fields_uses_explicit_object_type) {
 
     nmo_session_field_edit_t field = {"visibility_flags", "123"};
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "set typed field", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_set_fields(
@@ -1058,10 +1058,10 @@ TEST(workspace_edit, set_fields_failure_reclaims_transaction_allocations) {
         ((nmo_object_state_t *)nmo_object_get_state(object))->visibility_flags;
 
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "failed field batch", &edit_scope, &edit));
-    uint8_t *before = (uint8_t *)nmo_workspace_edit_alloc(edit, 1u, 1u);
+    uint8_t *before = (uint8_t *)nmo_document_edit_alloc(edit, 1u, 1u);
     ASSERT_NOT_NULL(before);
 
     nmo_session_field_edit_t fields[] = {
@@ -1077,7 +1077,7 @@ TEST(workspace_edit, set_fields_failure_reclaims_transaction_allocations) {
     ASSERT_EQ(original_visibility,
               ((nmo_object_state_t *)nmo_object_get_state(object))->visibility_flags);
 
-    uint8_t *after = (uint8_t *)nmo_workspace_edit_alloc(edit, 1u, 1u);
+    uint8_t *after = (uint8_t *)nmo_document_edit_alloc(edit, 1u, 1u);
     ASSERT_NOT_NULL(after);
     ASSERT_TRUE(after == before + 1u);
 
@@ -1109,7 +1109,7 @@ TEST(workspace_edit, message_manager_edit_rejects_truncated_name) {
     nmo_session_set_manager_data(session, &manager, 1u);
 
     workspace_edit_scope_t scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "truncated message manager", &scope, &edit));
     uint32_t value = UINT32_MAX;
@@ -1155,7 +1155,7 @@ TEST(workspace_edit, manager_edits_reject_invalid_identifier_links) {
         nmo_session_set_manager_data(session, &manager, 1u);
 
         workspace_edit_scope_t scope = {0};
-        nmo_workspace_edit_t *edit = NULL;
+        nmo_document_edit_t *edit = NULL;
         ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
             ctx, session, "invalid manager identifier", &scope, &edit));
         uint32_t value = UINT32_MAX;
@@ -1210,7 +1210,7 @@ TEST(workspace_edit, manager_edits_reject_cross_section_strings) {
         nmo_session_set_manager_data(session, &manager, 1u);
 
         workspace_edit_scope_t scope = {0};
-        nmo_workspace_edit_t *edit = NULL;
+        nmo_document_edit_t *edit = NULL;
         ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
             ctx, session, "cross-section manager string", &scope, &edit));
         uint32_t value = UINT32_MAX;
@@ -1261,7 +1261,7 @@ TEST(workspace_edit, manager_edits_classify_invalid_counts) {
         nmo_session_set_manager_data(session, &manager, 1u);
 
         workspace_edit_scope_t scope = {0};
-        nmo_workspace_edit_t *edit = NULL;
+        nmo_document_edit_t *edit = NULL;
         ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
             ctx, session, "invalid manager count", &scope, &edit));
         uint32_t value = UINT32_MAX;
@@ -1309,7 +1309,7 @@ TEST(workspace_edit, parameter_write_uses_manager_entry_key_for_lookup) {
         },
     };
     workspace_edit_scope_t create_scope = {0};
-    nmo_workspace_edit_t *create_edit = NULL;
+    nmo_document_edit_t *create_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "message manager create by key", &create_scope,
@@ -1357,7 +1357,7 @@ TEST(workspace_edit, parameter_write_rejects_unsupported_manager_entry_kind) {
         },
     };
     workspace_edit_scope_t scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "unsupported manager", &scope, &edit));
@@ -1399,7 +1399,7 @@ TEST(workspace_edit, parameter_write_accepts_message_manager_guid_option) {
         },
     };
     workspace_edit_scope_t scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "message manager guid", &scope, &edit));
@@ -1452,7 +1452,7 @@ TEST(workspace_edit, parameter_write_creates_attribute_manager_entry_transaction
     };
 
     workspace_edit_scope_t create_scope = {0};
-    nmo_workspace_edit_t *create_edit = NULL;
+    nmo_document_edit_t *create_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "attribute manager create", &create_scope,
@@ -1465,7 +1465,7 @@ TEST(workspace_edit, parameter_write_creates_attribute_manager_entry_transaction
     ASSERT_EQ(NMO_OK, commit_workspace_edit_scope(&create_scope));
 
     workspace_edit_scope_t lookup_scope = {0};
-    nmo_workspace_edit_t *lookup_edit = NULL;
+    nmo_document_edit_t *lookup_edit = NULL;
     nmo_parameter_write_options_t lookup_options = {
         .manager_entry = {
             .policy = NMO_MANAGER_ENTRY_POLICY_REQUIRE_EXISTING,
@@ -1566,7 +1566,7 @@ TEST(workspace_edit, parameter_write_writes_structured_parameter_values) {
     memset(matrix_state->buffer_data.data, 0, matrix_state->buffer_data.count);
 
     workspace_edit_scope_t commit_scope = {0};
-    nmo_workspace_edit_t *commit_edit = NULL;
+    nmo_document_edit_t *commit_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "structured values", &commit_scope, &commit_edit));
@@ -1610,7 +1610,7 @@ TEST(workspace_edit, parameter_write_writes_structured_parameter_values) {
 
     nmo_vector_t before_invalid = *vector_value;
     workspace_edit_scope_t invalid_scope = {0};
-    nmo_workspace_edit_t *invalid_edit = NULL;
+    nmo_document_edit_t *invalid_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "invalid structured value", &invalid_scope, &invalid_edit));
@@ -1673,7 +1673,7 @@ TEST(workspace_edit, parameter_write_writes_enum_and_flag_parameter_values) {
     memset(flags_state->buffer_data.data, 0, flags_state->buffer_data.count);
 
     workspace_edit_scope_t commit_scope = {0};
-    nmo_workspace_edit_t *commit_edit = NULL;
+    nmo_document_edit_t *commit_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "enum flag values", &commit_scope, &commit_edit));
@@ -1689,7 +1689,7 @@ TEST(workspace_edit, parameter_write_writes_enum_and_flag_parameter_values) {
     ASSERT_EQ(0x00040001u, *(const uint32_t *)flags_state->buffer_data.data);
 
     workspace_edit_scope_t numeric_scope = {0};
-    nmo_workspace_edit_t *numeric_edit = NULL;
+    nmo_document_edit_t *numeric_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "numeric enum flag values", &numeric_scope, &numeric_edit));
@@ -1705,7 +1705,7 @@ TEST(workspace_edit, parameter_write_writes_enum_and_flag_parameter_values) {
     ASSERT_EQ(3u, *(const uint32_t *)flags_state->buffer_data.data);
 
     workspace_edit_scope_t invalid_scope = {0};
-    nmo_workspace_edit_t *invalid_edit = NULL;
+    nmo_document_edit_t *invalid_edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "invalid enum value", &invalid_scope, &invalid_edit));
@@ -1742,7 +1742,7 @@ TEST(workspace_edit, parameter_bytes_commit_zero_fills_and_rollback_restores) {
 
     uint8_t first_write[2] = {0x01, 0x02};
     workspace_edit_scope_t commit_edit_scope = {0};
-    nmo_workspace_edit_t *commit_edit = NULL;
+    nmo_document_edit_t *commit_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "parameter bytes commit", &commit_edit_scope, &commit_edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_parameter_bytes(
@@ -1753,7 +1753,7 @@ TEST(workspace_edit, parameter_bytes_commit_zero_fills_and_rollback_restores) {
 
     uint8_t rollback_write[4] = {0x10, 0x20, 0x30, 0x40};
     workspace_edit_scope_t rollback_edit_scope = {0};
-    nmo_workspace_edit_t *rollback_edit = NULL;
+    nmo_document_edit_t *rollback_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "parameter bytes rollback", &rollback_edit_scope, &rollback_edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_parameter_bytes(
@@ -1763,7 +1763,7 @@ TEST(workspace_edit, parameter_bytes_commit_zero_fills_and_rollback_restores) {
 
     uint8_t oversize_write[5] = {0, 1, 2, 3, 4};
     workspace_edit_scope_t oversize_edit_scope = {0};
-    nmo_workspace_edit_t *oversize_edit = NULL;
+    nmo_document_edit_t *oversize_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "parameter bytes oversize", &oversize_edit_scope, &oversize_edit));
     ASSERT_EQ(NMO_ERR_OUT_OF_BOUNDS,
               nmo_object_edit_set_parameter_bytes(
@@ -1813,7 +1813,7 @@ TEST(workspace_edit, deferred_destroy_failure_rolls_back_into_live_objects) {
     mesh->vertex_specular = NULL;
 
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "destroy edited parameter", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_set_parameter_value(edit, param_id, "42"));
@@ -1860,7 +1860,7 @@ TEST(workspace_edit, parameterout_object_mode_commit_sets_reference) {
     char target_text[32];
     snprintf(target_text, sizeof(target_text), "#%u", target_id);
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "parameterout object", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_parameter_value(edit, param_id, target_text));
@@ -1939,7 +1939,7 @@ TEST(workspace_edit, dataarray_object_cell_commit_and_rollback) {
 
     workspace_edit_scope_t commit_edit_scope = {0};
 
-    nmo_workspace_edit_t *commit_edit = NULL;
+    nmo_document_edit_t *commit_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "dataarray commit", &commit_edit_scope, &commit_edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_dataarray_cell(commit_edit, dataarray_id, 0, 0, target_text));
@@ -1950,7 +1950,7 @@ TEST(workspace_edit, dataarray_object_cell_commit_and_rollback) {
 
     workspace_edit_scope_t rollback_edit_scope = {0};
 
-    nmo_workspace_edit_t *rollback_edit = NULL;
+    nmo_document_edit_t *rollback_edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "dataarray rollback", &rollback_edit_scope, &rollback_edit));
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_dataarray_cell(rollback_edit, dataarray_id, 0, 0, "#0"));
@@ -1977,7 +1977,7 @@ TEST(workspace_edit, dataarray_columns_rows_and_parameter_cells) {
     ASSERT_NOT_NULL(state);
 
     workspace_edit_scope_t scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "table", &scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_add_dataarray_column(
         edit, dataarray_id, "Level", CKARRAYTYPE_INT, NMO_GUID_NULL));
@@ -2067,7 +2067,7 @@ TEST(workspace_edit, behavior_graph_flag_rebuilds_behavior_index) {
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_apply_edit_flags(workspace, NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH));
+              nmo_document_apply_edit_flags(nmo_workspace_get_document(workspace), NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH));
     nmo_behavior_index_t *after_index = nmo_session_get_behavior_index(session);
     ASSERT_NOT_NULL(after_index);
     ASSERT_TRUE(nmo_behavior_index_count(after_index) > before_count);
@@ -2136,7 +2136,7 @@ TEST(workspace_edit, dataarray_parameter_cell_requires_matching_parameter_type) 
     memset(state->rows[0].cells, 0, sizeof(*state->rows[0].cells));
 
     workspace_edit_scope_t scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "parameter cell", &scope, &edit));
     char id_text[32];
@@ -2175,7 +2175,7 @@ TEST(workspace_edit, bind_script_uses_explicit_object_types) {
         &behavior_id, NULL));
 
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "bind typed script", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_bind_script(
@@ -2227,7 +2227,7 @@ TEST(workspace_edit, rollback_of_state_and_bound_script_keeps_script_list) {
 
     /* one script already: the list has storage a bind can move */
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "first script", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_bind_script(edit, owner_id, behavior_ids[0]));
@@ -2276,7 +2276,7 @@ TEST(workspace_edit, add_group_member_commits_and_rolls_back) {
     ASSERT_NOT_NULL(state);
 
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(
         ctx, session, "group rollback", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK, nmo_object_edit_add_group_member(edit, group_id, floor_id));
@@ -2345,21 +2345,21 @@ TEST(workspace_edit, apply_edit_flags_accepts_known_flags_and_rejects_unknown) {
     nmo_ref_graph_t *initial_graph = nmo_session_get_ref_graph(session);
     ASSERT_NOT_NULL(initial_graph);
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_apply_edit_flags(workspace, NMO_WORKSPACE_EDIT_REFERENCES));
+              nmo_document_apply_edit_flags(nmo_workspace_get_document(workspace), NMO_WORKSPACE_EDIT_REFERENCES));
     nmo_ref_graph_t *after_reference_graph = nmo_session_get_ref_graph(session);
     ASSERT_NOT_NULL(after_reference_graph);
 
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_apply_edit_flags(workspace, NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH));
+              nmo_document_apply_edit_flags(nmo_workspace_get_document(workspace), NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH));
     ASSERT_NOT_NULL(nmo_session_get_ref_graph(session));
 
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_apply_edit_flags(workspace, NMO_WORKSPACE_EDIT_NAMES));
+              nmo_document_apply_edit_flags(nmo_workspace_get_document(workspace), NMO_WORKSPACE_EDIT_NAMES));
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_apply_edit_flags(workspace, NMO_WORKSPACE_EDIT_RESOURCES));
+              nmo_document_apply_edit_flags(nmo_workspace_get_document(workspace), NMO_WORKSPACE_EDIT_RESOURCES));
 
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
-              nmo_workspace_apply_edit_flags(workspace, 1u << 31));
+              nmo_document_apply_edit_flags(nmo_workspace_get_document(workspace), 1u << 31));
     ASSERT_NOT_NULL(after_reference_graph);
 
     nmo_workspace_destroy(workspace);
@@ -2376,16 +2376,16 @@ TEST(workspace_edit, failed_commit_rolls_back_mutation) {
 
     uint32_t direct_state = 0x11111111u;
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK,
               begin_workspace_edit_for_session(
                   ctx, session, "failed commit", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_edit_snapshot_bytes(
+              nmo_document_edit_snapshot_bytes(
                   edit, &direct_state, sizeof(direct_state)));
 
     direct_state = 0x22222222u;
-    nmo_workspace_edit_mark(edit, 1u << 31);
+    nmo_document_edit_mark(edit, 1u << 31);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               commit_workspace_edit_scope(&edit_scope));
     ASSERT_EQ(0x11111111u, direct_state);
@@ -2402,10 +2402,10 @@ TEST(workspace_edit, snapshot_bytes_rollback_restores_direct_state) {
 
     uint32_t direct_state[3] = {0x11111111u, 0x22222222u, 0x33333333u};
     workspace_edit_scope_t edit_scope = {0};
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "direct snapshot", &edit_scope, &edit));
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_edit_snapshot_bytes(edit, direct_state, sizeof(direct_state)));
+              nmo_document_edit_snapshot_bytes(edit, direct_state, sizeof(direct_state)));
 
     direct_state[0] = 0xaaaaaaaau;
     direct_state[1] = 0xbbbbbbbbu;
@@ -2430,7 +2430,7 @@ TEST(workspace_edit, track_created_object_rollback_removes_and_commit_keeps) {
 
     workspace_edit_scope_t rollback_edit_scope = {0};
 
-    nmo_workspace_edit_t *rollback_edit = NULL;
+    nmo_document_edit_t *rollback_edit = NULL;
     nmo_object_id_t rollback_id = 0;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "created rollback", &rollback_edit_scope, &rollback_edit));
     ASSERT_EQ(NMO_OK,
@@ -2438,14 +2438,14 @@ TEST(workspace_edit, track_created_object_rollback_removes_and_commit_keeps) {
                   session, NMO_CID_3DENTITY, "created-rollback",
                   (nmo_guid_t){0, 0}, &rollback_id, NULL));
     ASSERT_TRUE(rollback_id != 0);
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_track_created_object(rollback_edit, rollback_id));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_track_created_object(rollback_edit, rollback_id));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, rollback_id));
     rollback_workspace_edit_scope(&rollback_edit_scope);
     ASSERT_NULL(nmo_object_repository_find_by_id(repo, rollback_id));
 
     workspace_edit_scope_t commit_edit_scope = {0};
 
-    nmo_workspace_edit_t *commit_edit = NULL;
+    nmo_document_edit_t *commit_edit = NULL;
     nmo_object_id_t commit_id = 0;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "created commit", &commit_edit_scope, &commit_edit));
     ASSERT_EQ(NMO_OK,
@@ -2453,7 +2453,7 @@ TEST(workspace_edit, track_created_object_rollback_removes_and_commit_keeps) {
                   session, NMO_CID_3DENTITY, "created-commit",
                   (nmo_guid_t){0, 0}, &commit_id, NULL));
     ASSERT_TRUE(commit_id != 0);
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_track_created_object(commit_edit, commit_id));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_track_created_object(commit_edit, commit_id));
     ASSERT_EQ(NMO_OK, commit_workspace_edit_scope(&commit_edit_scope));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, commit_id));
 
@@ -2484,9 +2484,9 @@ TEST(workspace_edit, snapshot_object_chunk_rollback_restores_previous_chunk) {
 
     workspace_edit_scope_t edit_scope = {0};
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "chunk rollback", &edit_scope, &edit));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_snapshot_object_chunk(edit, object_id));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_snapshot_object_chunk(edit, object_id));
 
     nmo_chunk_t *new_chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(new_chunk);
@@ -2524,9 +2524,9 @@ TEST(workspace_edit, snapshot_object_chunk_rollback_restores_null_chunk) {
 
     workspace_edit_scope_t edit_scope = {0};
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_workspace_edit_for_session(ctx, session, "chunk null rollback", &edit_scope, &edit));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_snapshot_object_chunk(edit, object_id));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_snapshot_object_chunk(edit, object_id));
 
     nmo_chunk_t *new_chunk = nmo_chunk_create(nmo_session_get_arena(session));
     ASSERT_NOT_NULL(new_chunk);

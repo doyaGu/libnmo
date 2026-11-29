@@ -20,7 +20,7 @@
 #include <string.h>
 
 nmo_status_t workspace_edit_push_action(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_action_phase_t phase,
     nmo_workspace_edit_action_fn fn,
     void *payload)
@@ -32,7 +32,7 @@ nmo_status_t workspace_edit_push_action(
 }
 
 nmo_status_t workspace_edit_push_rollback(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_action_fn fn,
     void *payload)
 {
@@ -44,7 +44,7 @@ nmo_status_t workspace_edit_push_rollback(
 }
 
 nmo_status_t workspace_edit_push_commit(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_action_fn fn,
     void *payload)
 {
@@ -56,7 +56,7 @@ nmo_status_t workspace_edit_push_commit(
 }
 
 workspace_edit_checkpoint_t workspace_edit_checkpoint(
-    const nmo_workspace_edit_t *edit)
+    const nmo_document_edit_t *edit)
 {
     return (workspace_edit_checkpoint_t){
         .journal = nmo_workspace_edit_journal_checkpoint(
@@ -66,7 +66,7 @@ workspace_edit_checkpoint_t workspace_edit_checkpoint(
 }
 
 nmo_status_t workspace_edit_checkpoint_mark_arena(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t *checkpoint)
 {
     if (edit == NULL || checkpoint == NULL) {
@@ -77,7 +77,7 @@ nmo_status_t workspace_edit_checkpoint_mark_arena(
 }
 
 nmo_status_t workspace_edit_checkpoint_release_arena(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const workspace_edit_checkpoint_t *checkpoint)
 {
     if (edit == NULL || checkpoint == NULL) {
@@ -88,7 +88,7 @@ nmo_status_t workspace_edit_checkpoint_release_arena(
 }
 
 void workspace_edit_abort_to(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint)
 {
     if (edit == NULL) {
@@ -100,7 +100,7 @@ void workspace_edit_abort_to(
 }
 
 nmo_status_t workspace_edit_abort_status(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     nmo_status_t status)
 {
@@ -109,7 +109,7 @@ nmo_status_t workspace_edit_abort_status(
 }
 
 nmo_status_t workspace_edit_abort_arena_status(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     nmo_status_t status)
 {
@@ -124,7 +124,7 @@ nmo_status_t workspace_edit_abort_arena_status(
 }
 
 nmo_status_t workspace_edit_push_rollback_or_abort(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     nmo_workspace_edit_action_fn fn,
     void *payload)
@@ -137,7 +137,7 @@ nmo_status_t workspace_edit_push_rollback_or_abort(
 }
 
 nmo_status_t workspace_edit_push_bytes_snapshot(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     void *target,
     size_t size)
 {
@@ -155,7 +155,7 @@ typedef struct array_storage_keep {
     bool rolled_back;
 } array_storage_keep_t;
 
-static nmo_status_t rollback_array_storage(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t rollback_array_storage(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     array_storage_keep_t *keep = (array_storage_keep_t *)payload;
@@ -170,7 +170,7 @@ static nmo_status_t rollback_array_storage(nmo_workspace_edit_t *edit, void *pay
     return NMO_OK;
 }
 
-static nmo_status_t cleanup_array_storage(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t cleanup_array_storage(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     array_storage_keep_t *keep = (array_storage_keep_t *)payload;
@@ -185,7 +185,7 @@ static nmo_status_t cleanup_array_storage(nmo_workspace_edit_t *edit, void *payl
 }
 
 nmo_status_t workspace_edit_array_reserve(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_array_t *array,
     size_t additional)
 {
@@ -213,7 +213,7 @@ nmo_status_t workspace_edit_array_reserve(
     }
 
     NMO_RETURN_IF_ERROR(workspace_edit_push_bytes_snapshot(edit, array, sizeof(*array)));
-    array_storage_keep_t *keep = (array_storage_keep_t *)nmo_workspace_edit_alloc(
+    array_storage_keep_t *keep = (array_storage_keep_t *)nmo_document_edit_alloc(
         edit, sizeof(*keep), _Alignof(array_storage_keep_t));
     if (keep == NULL) {
         return NMO_ERR_NOMEM;
@@ -244,7 +244,7 @@ typedef struct array_replace_keep {
     bool rolled_back;
 } array_replace_keep_t;
 
-static nmo_status_t rollback_array_replace(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t rollback_array_replace(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     array_replace_keep_t *keep = (array_replace_keep_t *)payload;
@@ -256,7 +256,7 @@ static nmo_status_t rollback_array_replace(nmo_workspace_edit_t *edit, void *pay
     return NMO_OK;
 }
 
-static nmo_status_t cleanup_array_replace(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t cleanup_array_replace(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     array_replace_keep_t *keep = (array_replace_keep_t *)payload;
@@ -271,7 +271,7 @@ static nmo_status_t cleanup_array_replace(nmo_workspace_edit_t *edit, void *payl
 }
 
 nmo_status_t workspace_edit_replace_array(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_array_t *array,
     nmo_array_t *replacement)
 {
@@ -279,7 +279,7 @@ nmo_status_t workspace_edit_replace_array(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     NMO_RETURN_IF_ERROR(workspace_edit_push_bytes_snapshot(edit, array, sizeof(*array)));
-    array_replace_keep_t *keep = (array_replace_keep_t *)nmo_workspace_edit_alloc(
+    array_replace_keep_t *keep = (array_replace_keep_t *)nmo_document_edit_alloc(
         edit, sizeof(*keep), _Alignof(array_replace_keep_t));
     if (keep == NULL) {
         return NMO_ERR_NOMEM;
@@ -295,7 +295,7 @@ nmo_status_t workspace_edit_replace_array(
 }
 
 nmo_status_t workspace_edit_push_bytes_snapshot_or_abort(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     void *target,
     size_t size)
@@ -307,7 +307,7 @@ nmo_status_t workspace_edit_push_bytes_snapshot_or_abort(
     return NMO_OK;
 }
 
-nmo_status_t workspace_edit_rollback_remove_array_id(nmo_workspace_edit_t *edit, void *payload)
+nmo_status_t workspace_edit_rollback_remove_array_id(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     array_id_action_t *action = (array_id_action_t *)payload;
@@ -331,7 +331,7 @@ nmo_status_t workspace_edit_rollback_remove_array_id(nmo_workspace_edit_t *edit,
     return NMO_OK;
 }
 
-nmo_status_t workspace_edit_rollback_insert_array_id(nmo_workspace_edit_t *edit, void *payload)
+nmo_status_t workspace_edit_rollback_insert_array_id(nmo_document_edit_t *edit, void *payload)
 {
     (void)edit;
     array_id_action_t *action = (array_id_action_t *)payload;
@@ -357,7 +357,7 @@ nmo_status_t workspace_edit_rollback_insert_array_id(nmo_workspace_edit_t *edit,
     }
     return nmo_array_append(action->array, &action->id);
 }
-nmo_status_t workspace_edit_action_remove_object(nmo_workspace_edit_t *edit, void *payload)
+nmo_status_t workspace_edit_action_remove_object(nmo_document_edit_t *edit, void *payload)
 {
     object_id_action_t *action = (object_id_action_t *)payload;
     if (edit == NULL || action == NULL) {
@@ -384,7 +384,7 @@ nmo_status_t workspace_edit_action_remove_object(nmo_workspace_edit_t *edit, voi
 }
 
 nmo_status_t workspace_edit_make_object_id_action(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t id,
     object_id_action_t **out_action)
 {
@@ -397,7 +397,7 @@ nmo_status_t workspace_edit_make_object_id_action(
     }
 
     object_id_action_t *action =
-        (object_id_action_t *)nmo_workspace_edit_alloc(
+        (object_id_action_t *)nmo_document_edit_alloc(
             edit, sizeof(*action), _Alignof(object_id_action_t));
     if (action == NULL) {
         return NMO_ERR_NOMEM;
@@ -408,7 +408,7 @@ nmo_status_t workspace_edit_make_object_id_action(
 }
 
 nmo_status_t workspace_edit_make_array_id_action(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_array_t *array,
     nmo_object_id_t id,
     size_t index,
@@ -423,7 +423,7 @@ nmo_status_t workspace_edit_make_array_id_action(
     }
 
     array_id_action_t *action =
-        (array_id_action_t *)nmo_workspace_edit_alloc(
+        (array_id_action_t *)nmo_document_edit_alloc(
             edit, sizeof(*action), _Alignof(array_id_action_t));
     if (action == NULL) {
         return NMO_ERR_NOMEM;
@@ -436,7 +436,7 @@ nmo_status_t workspace_edit_make_array_id_action(
 }
 
 const nmo_type_registry_t *workspace_edit_type_registry(
-    const nmo_workspace_edit_t *edit)
+    const nmo_document_edit_t *edit)
 {
     return edit != NULL
         ? nmo_workspace_internal_type_registry(edit->workspace)
@@ -651,13 +651,13 @@ nmo_status_t nmo_document_message_names(
     return NMO_ERR_NOT_FOUND;
 }
 
-nmo_status_t nmo_workspace_internal_message_name(
-    nmo_workspace_t *workspace,
+nmo_status_t nmo_document_internal_message_name(
+    const nmo_document_t *document,
     uint32_t index,
     char *buffer,
     size_t buffer_size)
 {
-    if (workspace == NULL || buffer == NULL || buffer_size == 0u) {
+    if (document == NULL || buffer == NULL || buffer_size == 0u) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     buffer[0] = '\0';
@@ -668,7 +668,7 @@ nmo_status_t nmo_workspace_internal_message_name(
     }
     const char **names = NULL;
     uint32_t count = 0u;
-    nmo_status_t status = nmo_document_message_names(nmo_workspace_get_document(workspace), arena, &names, &count);
+    nmo_status_t status = nmo_document_message_names(document, arena, &names, &count);
     if (status == NMO_OK) {
         if (index < count && names[index] != NULL) {
             snprintf(buffer, buffer_size, "%s", names[index]);

@@ -60,8 +60,8 @@ TEST(animation_edit, sets_object_animation_metadata)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "animation", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "animation", &edit));
 
     nmo_object_id_t animation_id = 0;
     nmo_object_id_t entity_id = 0;
@@ -131,7 +131,7 @@ TEST(animation_edit, sets_object_animation_metadata)
                       .format = CKOBJANIM_FORMAT_CONTROLLERS,
                       .entity_id = 999999u,
                   }));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *animation_object = find_object(doc, animation_id);
     ASSERT_NOT_NULL(animation_object);
@@ -158,8 +158,8 @@ TEST(animation_edit, sets_object_animation_controllers)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "animation", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "animation", &edit));
 
     nmo_object_id_t animation_id = 0;
     nmo_object_id_t entity_id = 0;
@@ -223,7 +223,7 @@ TEST(animation_edit, sets_object_animation_controllers)
                   }));
 
     position_keys[1] = 99.0f;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *animation_object = find_object(doc, animation_id);
     ASSERT_NOT_NULL(animation_object);
@@ -251,8 +251,8 @@ TEST(animation_edit, scale_axis_key_size_depends_on_format)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "animation", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "animation", &edit));
 
     nmo_object_id_t animation_id = 0;
     nmo_object_id_t entity_id = 0;
@@ -303,7 +303,7 @@ TEST(animation_edit, scale_axis_key_size_depends_on_format)
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               nmo_animation_edit_set_object_animation(edit, animation_id, &settings));
 
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     destroy_workspace(ctx, doc, workspace);
 }
 
@@ -314,8 +314,8 @@ TEST(animation_edit, sets_object_animation_morph_keys)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "animation", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "animation", &edit));
 
     nmo_object_id_t animation_id = 0;
     nmo_object_id_t entity_id = 0;
@@ -377,7 +377,7 @@ TEST(animation_edit, sets_object_animation_morph_keys)
                   }));
 
     morph_payload[1] = 99.0f;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *animation_object = find_object(doc, animation_id);
     ASSERT_NOT_NULL(animation_object);
@@ -404,10 +404,10 @@ TEST(animation_edit, edits_explicit_animation_types)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_edit_begin(
-                  workspace, "typed animation", &edit));
+              nmo_document_edit_begin(
+                  nmo_workspace_get_document(workspace), "typed animation", &edit));
     nmo_object_id_t animation_id = 0u;
     nmo_object_id_t entity_id = 0u;
     nmo_object_id_t conflicting_animation_id = 0u;
@@ -447,7 +447,7 @@ TEST(animation_edit, edits_explicit_animation_types)
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               nmo_animation_edit_set_object_animation(
                   edit, conflicting_animation_id, &settings));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_objectanimation_state_t *animation =
         (nmo_objectanimation_state_t *)
@@ -497,8 +497,8 @@ TEST(animation_edit, allocation_failure_preserves_the_current_animation) {
         ASSERT_NOT_NULL(doc);
         nmo_workspace_t *workspace = NULL;
         ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, doc, &workspace));
-        nmo_workspace_edit_t *edit = NULL;
-        ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "atomic animation", &edit));
+        nmo_document_edit_t *edit = NULL;
+        ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "atomic animation", &edit));
         nmo_object_id_t animation_id = 0u, entity_id = 0u;
         ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
             &(nmo_object_create_desc_t){.class_id = NMO_CID_OBJECTANIMATION}, &animation_id));
@@ -542,7 +542,7 @@ TEST(animation_edit, allocation_failure_preserves_the_current_animation) {
         settings.morph_key_count = 0u;
         settings.morph_keys = NULL;
         ASSERT_EQ(NMO_OK, nmo_animation_edit_set_object_animation(edit, animation_id, &settings));
-        ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+        ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
         ASSERT_EQ(77u, state->flags);
         ASSERT_EQ(1u, state->controller_count);
         free(payload);
@@ -555,8 +555,8 @@ TEST(animation_edit, unrepresentable_record_arrays_are_rejected_before_iteration
     nmo_document_t *doc = NULL;
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "array extents", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "array extents", &edit));
     nmo_object_id_t animation_id = 0u, entity_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
         &(nmo_object_create_desc_t){.class_id = NMO_CID_OBJECTANIMATION}, &animation_id));
@@ -589,7 +589,7 @@ TEST(animation_edit, unrepresentable_record_arrays_are_rejected_before_iteration
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               nmo_animation_edit_set_object_animation(edit, animation_id, &settings));
     ASSERT_MEM_EQ(before, state, sizeof(before));
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
     destroy_workspace(ctx, doc, workspace);
 }
 

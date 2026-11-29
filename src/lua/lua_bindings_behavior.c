@@ -245,7 +245,7 @@ static nmo_status_t nmo_lua_behavior_build_graph_from_args(
         max_depth = (uint32_t)luaL_checkinteger(state, depth_index);
     }
 
-    return nmo_script_edit_graph_build(workspace,
+    return nmo_script_edit_graph_build(nmo_workspace_get_document(workspace),
                                        root_behavior_id,
                                        max_depth,
                                        out_graph);
@@ -1061,7 +1061,7 @@ static int nmo_lua_behavior_view(lua_State *state)
 
     nmo_object_id_t behavior_id = (nmo_object_id_t)luaL_checkinteger(state, 2);
     nmo_behavior_view_t view = {0};
-    status = nmo_behavior_view_from_behavior(workspace, behavior_id, &view);
+    status = nmo_behavior_view_from_behavior(nmo_workspace_get_document(workspace), behavior_id, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1097,7 +1097,7 @@ static int nmo_lua_behavior_inspect(lua_State *state)
         tree_depth = (uint32_t)luaL_checkinteger(state, 4);
     }
 
-    status = nmo_behavior_view_from_behavior(workspace, behavior_id, &behavior_view);
+    status = nmo_behavior_view_from_behavior(nmo_workspace_get_document(workspace), behavior_id, &behavior_view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1106,7 +1106,7 @@ static int nmo_lua_behavior_inspect(lua_State *state)
         return nmo_lua_raise_last_error(state, status, "Failed to inspect behavior");
     }
 
-    status = nmo_behavior_view_describe_boundary(workspace,
+    status = nmo_behavior_view_describe_boundary(nmo_workspace_get_document(workspace),
                                                  behavior_id,
                                                  boundary_depth,
                                                  &boundary_view);
@@ -1116,7 +1116,7 @@ static int nmo_lua_behavior_inspect(lua_State *state)
 
     memset(&tree_view, 0, sizeof(tree_view));
     status = nmo_behavior_trace_script_tree(
-        workspace, behavior_id, tree_depth, &tree_view);
+        nmo_workspace_get_document(workspace), behavior_id, tree_depth, &tree_view);
     if (status != NMO_OK) {
         nmo_behavior_tree_view_destroy(&tree_view);
         return nmo_lua_raise_last_error(state, status, "Failed to inspect script tree");
@@ -1922,7 +1922,7 @@ static int nmo_lua_behavior_describe_boundary(lua_State *state)
     }
 
     nmo_behavior_boundary_view_t view = {0};
-    status = nmo_behavior_view_describe_boundary(workspace, behavior_id, max_depth, &view);
+    status = nmo_behavior_view_describe_boundary(nmo_workspace_get_document(workspace), behavior_id, max_depth, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1953,7 +1953,7 @@ static int nmo_lua_behavior_trace_parameter_chain(lua_State *state)
     }
 
     memset(&view, 0, sizeof(view));
-    status = nmo_behavior_trace_parameter_chain(workspace, parameter_id, max_depth, &view);
+    status = nmo_behavior_trace_parameter_chain(nmo_workspace_get_document(workspace), parameter_id, max_depth, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;
@@ -1986,7 +1986,7 @@ static int nmo_lua_behavior_script_tree(lua_State *state)
     }
 
     memset(&view, 0, sizeof(view));
-    status = nmo_behavior_trace_script_tree(workspace, root_behavior_id, max_depth, &view);
+    status = nmo_behavior_trace_script_tree(nmo_workspace_get_document(workspace), root_behavior_id, max_depth, &view);
     if (status == NMO_ERR_NOT_FOUND) {
         lua_pushnil(state);
         return 1;

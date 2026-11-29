@@ -108,7 +108,7 @@ static void find_pins(nmo_document_t *document, nmo_workspace_t *workspace,
     for (size_t i = 0; i < scripts.count; ++i) {
         ASSERT_EQ(
             NMO_OK,
-            nmo_behavior_walk(workspace, entries[i].script_id, find_pin_visitor, fctx));
+            nmo_behavior_walk(nmo_workspace_get_document(workspace), entries[i].script_id, find_pin_visitor, fctx));
         if (fctx->found_shared != 0 && fctx->found_direct != 0) break;
     }
     nmo_array_dispose(&scripts);
@@ -139,7 +139,7 @@ TEST(param_chain, basic_chain_has_steps)
     nmo_array_t chain;
     nmo_array_init(&chain, sizeof(nmo_behavior_trace_step_t), 16, NULL);
     nmo_status_t st = nmo_behavior_analyze_trace_param_chain(
-        workspace, fctx.found_direct, &chain, 32);
+        nmo_workspace_get_document(workspace), fctx.found_direct, &chain, 32);
     ASSERT_EQ(NMO_OK, st);
     ASSERT_TRUE(chain.count >= 2);
 
@@ -183,7 +183,7 @@ TEST(param_chain, shared_source_detected)
     ASSERT_EQ(
         NMO_OK,
         nmo_behavior_analyze_trace_param_chain(
-            workspace, fctx.found_shared, &chain, 32));
+            nmo_workspace_get_document(workspace), fctx.found_shared, &chain, 32));
     ASSERT_TRUE(chain.count >= 2);
 
     /* The starting pIn has is_shared=true. When the chain continues through
@@ -232,7 +232,7 @@ TEST(param_chain, owner_id_populated)
     ASSERT_EQ(
         NMO_OK,
         nmo_behavior_analyze_trace_param_chain(
-            workspace, fctx.found_direct, &chain, 32));
+            nmo_workspace_get_document(workspace), fctx.found_direct, &chain, 32));
 
     const nmo_behavior_trace_step_t *steps =
         (const nmo_behavior_trace_step_t *)chain.data;
@@ -273,7 +273,7 @@ TEST(param_chain, max_depth_respected)
     ASSERT_EQ(
         NMO_OK,
         nmo_behavior_analyze_trace_param_chain(
-            workspace, fctx.found_direct, &chain, 1));
+            nmo_workspace_get_document(workspace), fctx.found_direct, &chain, 1));
     ASSERT_TRUE(chain.count <= 1);
 
     nmo_array_dispose(&chain);

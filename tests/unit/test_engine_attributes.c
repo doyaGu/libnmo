@@ -194,7 +194,7 @@ TEST(engine_attributes, a_new_grid_takes_the_grid_attribute_when_registered)
     engine_fixture_t f;
     fixture_begin_document(&f);
     fixture_begin_edit(&f);
-    nmo_workspace_edit_t *edit = nmo_script_edit_workspace_edit(f.tx);
+    nmo_document_edit_t *edit = nmo_script_edit_workspace_edit(f.tx);
     nmo_object_id_t bare = 0;
     ASSERT_EQ(NMO_OK, nmo_object_edit_create(edit,
         &(nmo_object_create_desc_t){.class_id = NMO_CID_GRID, .name = "Bare"}, &bare));

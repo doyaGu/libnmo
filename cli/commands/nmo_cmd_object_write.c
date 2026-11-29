@@ -203,9 +203,9 @@ static nmo_status_t nmo_cmd_object_rename_with_edit(
     nmo_object_id_t object_id,
     const char *new_name)
 {
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     nmo_status_t rc = c->workspace != NULL
-        ? nmo_workspace_edit_begin(c->workspace, "cli object rename", &edit)
+        ? nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "cli object rename", &edit)
         : NMO_ERR_INVALID_ARGUMENT;
     if (rc != NMO_OK) {
         return rc;
@@ -213,11 +213,11 @@ static nmo_status_t nmo_cmd_object_rename_with_edit(
 
     rc = nmo_object_edit_rename(edit, object_id, new_name);
     if (rc != NMO_OK) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         return rc;
     }
 
-    return nmo_workspace_edit_commit(edit);
+    return nmo_document_edit_commit(edit);
 }
 
 
@@ -1328,9 +1328,9 @@ static int object_create_mutate(
         return NMO_CLI_EXIT_ARG_ERROR;
     }
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     nmo_status_t create_rc =
-        nmo_workspace_edit_begin(c->workspace, "object.create", &edit);
+        nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "object.create", &edit);
     if (create_rc == NMO_OK) {
         const nmo_object_create_desc_t desc = {
             .class_id = args->class_id,
@@ -1340,13 +1340,13 @@ static int object_create_mutate(
         create_rc = nmo_object_edit_create(edit, &desc, &args->new_id);
     }
     if (create_rc != NMO_OK) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         fprintf(stderr, "Error: Failed to create object: %s\n",
                 nmo_error_string(create_rc));
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    create_rc = nmo_workspace_edit_commit(edit);
+    create_rc = nmo_document_edit_commit(edit);
     if (create_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to commit object creation: %s\n",
                 nmo_error_string(create_rc));

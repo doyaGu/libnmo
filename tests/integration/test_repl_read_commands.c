@@ -1274,7 +1274,7 @@ TEST(repl_read, parameter_set_uses_edit_executor) {
     assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_script_edit_set_parameter_bytes");
     assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
-                               "nmo_workspace_edit_begin(c->workspace, \"parameter set\"");
+                               "nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), \"parameter set\"");
     assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
                                "nmo_object_edit_set_parameter_value");
     assert_source_not_contains("cli/commands/nmo_cmd_parameter.c",
@@ -1287,7 +1287,7 @@ TEST(repl_read, data_set_cell_uses_edit_executor) {
     assert_source_contains("cli/commands/nmo_cmd_data.c",
                            "nmo_cli_edit_report_add_schema_v2_json");
     assert_source_not_contains("cli/commands/nmo_cmd_data.c",
-                               "nmo_workspace_edit_begin(c->workspace, \"data set-cell\"");
+                               "nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), \"data set-cell\"");
     assert_source_not_contains("cli/commands/nmo_cmd_data.c",
                                "nmo_object_edit_set_dataarray_cell");
 }

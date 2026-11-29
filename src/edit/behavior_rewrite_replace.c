@@ -96,7 +96,7 @@ static void rewrite_report_reject(nmo_behavior_replace_report_t *report,
 static nmo_status_t rewrite_replace_bb_in_edit(
     nmo_context_t *ctx,
     nmo_workspace_t *workspace,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report) {
     if (report) {
@@ -172,7 +172,7 @@ static nmo_status_t rewrite_replace_bb_in_edit(
     nmo_behavior_state_t before_state = *state;
     nmo_status_t rc = NMO_OK;
 
-    if (!nmo_behavior_boundary_build(workspace, desc->behavior_id,
+    if (!nmo_behavior_boundary_build(nmo_workspace_get_document(workspace), desc->behavior_id,
                                      UINT32_MAX, &before_boundary)) {
         rewrite_report_reject(report, "boundary_failed",
                               "Failed to build original behavior boundary");
@@ -223,7 +223,7 @@ static nmo_status_t rewrite_replace_bb_in_edit(
         goto cleanup;
     }
 
-    if (!nmo_behavior_boundary_build(workspace, desc->behavior_id,
+    if (!nmo_behavior_boundary_build(nmo_workspace_get_document(workspace), desc->behavior_id,
                                      UINT32_MAX, &after_boundary)) {
         rewrite_report_reject(report, "boundary_failed",
                               "Failed to build rewritten behavior boundary");
@@ -341,7 +341,7 @@ NMO_API nmo_status_t nmo_behavior_edit_replace_bb(
 
 NMO_API nmo_status_t nmo_behavior_edit_replace_bb_in_edit(
     nmo_workspace_t *workspace,
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report) {
     nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
@@ -361,7 +361,7 @@ NMO_API nmo_status_t nmo_behavior_edit_replace_bb_in_script_tx(
     const nmo_behavior_replace_bb_desc_t *desc,
     nmo_behavior_replace_report_t *report) {
     nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
-    nmo_workspace_edit_t *edit = nmo_script_edit_workspace_edit(tx);
+    nmo_document_edit_t *edit = nmo_script_edit_workspace_edit(tx);
     nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
     if (!tx || !workspace || !edit || !ctx) {
         if (report) {

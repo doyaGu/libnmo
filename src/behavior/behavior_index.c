@@ -223,16 +223,15 @@ void nmo_behavior_index_destroy(nmo_behavior_index_t *index) {
 
 nmo_status_t nmo_behavior_index_build(
     nmo_behavior_index_t *index,
-    nmo_workspace_t *workspace)
+    nmo_document_t *document)
 {
-    nmo_document_t *document = NULL;
     nmo_status_t st = NMO_OK;
 
-    if (!index || !workspace) {
+    if (!index || !document) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR, "null arg");
     }
 
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (!repo) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR, "no repository");
     }
@@ -245,7 +244,6 @@ nmo_status_t nmo_behavior_index_build(
     /* Find all scripts and walk each one */
     nmo_array_t scripts;
     nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 32, NULL);
-    document = nmo_workspace_get_document(workspace);
     st = nmo_behavior_query_collect_scripts(document, &scripts);
     if (st != NMO_OK) {
         nmo_array_dispose(&scripts);
@@ -255,7 +253,7 @@ nmo_status_t nmo_behavior_index_build(
     build_ctx_t bctx = {index, repo, NMO_OK};
     const nmo_behavior_script_view_t *entries = (const nmo_behavior_script_view_t *)scripts.data;
     for (size_t i = 0; i < scripts.count; i++) {
-        st = nmo_behavior_walk(workspace, entries[i].script_id, build_visitor, &bctx);
+        st = nmo_behavior_walk(document, entries[i].script_id, build_visitor, &bctx);
         if (st != NMO_OK) {
             nmo_array_dispose(&scripts);
             return st;
@@ -280,7 +278,7 @@ nmo_status_t nmo_behavior_index_build(
             index_find(index, nmo_object_get_id(object)) != NULL) {
             continue;
         }
-        st = nmo_behavior_walk(workspace, nmo_object_get_id(object), build_visitor, &bctx);
+        st = nmo_behavior_walk(document, nmo_object_get_id(object), build_visitor, &bctx);
         if (st != NMO_OK) {
             return st;
         }

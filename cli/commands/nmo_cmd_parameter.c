@@ -224,7 +224,7 @@ static char *format_parameter_value(const nmo_parameter_state_t *pstate,
     }
 
     char *buffer = NULL;
-    if (nmo_behavior_param_value_dup(pstate, registry, workspace, &buffer) != NMO_OK) {
+    if (nmo_behavior_param_value_dup(pstate, registry, nmo_workspace_get_document(workspace), &buffer) != NMO_OK) {
         return NULL;
     }
 
@@ -464,7 +464,7 @@ static bool parameter_add_parameterin_resolution(nmo_cli_record_t *rec,
     }
 
     bool ok = true;
-    if (nmo_behavior_analyze_trace_param_chain(workspace, param_id,
+    if (nmo_behavior_analyze_trace_param_chain(nmo_workspace_get_document(workspace), param_id,
                                                &chain, 32) == NMO_OK &&
         chain.count > 0) {
         ok = parameter_add_source_chain(rec, &chain, repo, registry);
@@ -672,7 +672,7 @@ static int parameter_show_run(nmo_cmd_ctx_t *ctx, uint32_t object_id,
     summary_buf[0] = '\0';
 
     if (pstate && c.registry && cid != NMO_CID_PARAMETERIN) {
-        nmo_behavior_param_format_summary(pstate, (nmo_type_registry_t *)c.registry, c.workspace,
+        nmo_behavior_param_format_summary(pstate, (nmo_type_registry_t *)c.registry, nmo_workspace_get_document(c.workspace),
                                        summary_buf, summary_size);
     }
 

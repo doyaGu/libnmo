@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-typedef struct nmo_workspace_edit nmo_workspace_edit_t;
+typedef struct nmo_document_edit nmo_document_edit_t;
 
 typedef struct nmo_object_animation_settings {
     CK_OBJECTANIMATION_FORMAT format;
@@ -30,7 +30,7 @@ typedef struct nmo_object_animation_settings {
 } nmo_object_animation_settings_t;
 
 NMO_API nmo_status_t nmo_animation_edit_set_object_animation(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t animation_id,
     const nmo_object_animation_settings_t *settings);
 

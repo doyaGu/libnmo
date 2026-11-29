@@ -581,23 +581,23 @@ static int entity_set_position_mutate(
     matrix[12] = args->new_x;
     matrix[13] = args->new_y;
     matrix[14] = args->new_z;
-    nmo_workspace_edit_t *edit = NULL;
-    nmo_status_t rc = nmo_workspace_edit_begin(c->workspace, "entity set-position", &edit);
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t rc = nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "entity set-position", &edit);
     if (rc == NMO_OK) {
         rc = nmo_entity_edit_set_world_matrix(edit, args->object_id, matrix);
     }
     if (rc != NMO_OK) {
         if (edit) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
         }
         fprintf(stderr, "Error: Failed to set position: %s\n", nmo_error_string(rc));
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
     if (dry_run) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
     } else {
-        rc = nmo_workspace_edit_commit(edit);
+        rc = nmo_document_edit_commit(edit);
         if (rc != NMO_OK) {
             fprintf(stderr, "Error: Failed to commit edit: %s\n", nmo_error_string(rc));
             return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -765,22 +765,22 @@ static int entity_set_parent_mutate(
         fprintf(c->out, "Entity #%u:\n", args->object_id);
     }
 
-    nmo_workspace_edit_t *edit = NULL;
-    nmo_status_t rc = nmo_workspace_edit_begin(c->workspace, "entity set-parent", &edit);
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t rc = nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "entity set-parent", &edit);
     if (rc == NMO_OK) {
         rc = nmo_entity_edit_set_parent(edit, args->object_id, args->parent_id);
     }
     if (rc != NMO_OK) {
         if (edit != NULL) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
         }
         fprintf(stderr, "Error: Failed to set parent: %s\n", nmo_error_string(rc));
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
     if (dry_run) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
     } else {
-        rc = nmo_workspace_edit_commit(edit);
+        rc = nmo_document_edit_commit(edit);
         if (rc != NMO_OK) {
             fprintf(stderr, "Error: Failed to commit edit: %s\n", nmo_error_string(rc));
             return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -1074,9 +1074,9 @@ static int entity_set_fields_mutate(
         return rc;
     }
 
-    nmo_workspace_edit_t *edit = NULL;
-    nmo_status_t status = nmo_workspace_edit_begin(
-        c->workspace,
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t status = nmo_document_edit_begin(
+        nmo_workspace_get_document(c->workspace),
         args->target == ENTITY_FIELD_TARGET_CAMERA ? "entity set-camera"
                                                    : "entity set-light",
         &edit);
@@ -1087,7 +1087,7 @@ static int entity_set_fields_mutate(
     }
     if (status != NMO_OK) {
         if (edit) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
         }
         fprintf(stderr, "Error: Failed to set %s fields: %s\n",
                 args->target == ENTITY_FIELD_TARGET_CAMERA ? "camera" : "light",
@@ -1096,9 +1096,9 @@ static int entity_set_fields_mutate(
     }
 
     if (dry_run) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
     } else {
-        status = nmo_workspace_edit_commit(edit);
+        status = nmo_document_edit_commit(edit);
         if (status != NMO_OK) {
             fprintf(stderr, "Error: Failed to commit edit: %s\n", nmo_error_string(status));
             return NMO_CLI_EXIT_INTERNAL_ERROR;

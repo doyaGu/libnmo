@@ -156,7 +156,7 @@ TEST(param_value, mode_object_resolves_name_with_workspace) {
 
     snprintf(expected, sizeof(expected), "#%u (TargetObject)", target_id);
     ASSERT_EQ(NMO_OK,
-              nmo_behavior_param_value_to_string(&p, reg, workspace, buf, sizeof(buf)));
+              nmo_behavior_param_value_to_string(&p, reg, nmo_workspace_get_document(workspace), buf, sizeof(buf)));
     ASSERT_STR_EQ(expected, buf);
 
     nmo_workspace_destroy(workspace);

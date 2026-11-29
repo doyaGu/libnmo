@@ -1536,8 +1536,8 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         return status;
     }
 
-    nmo_workspace_edit_t *edit = NULL;
-    status = nmo_workspace_edit_begin(workspace, "project generation", &edit);
+    nmo_document_edit_t *edit = NULL;
+    status = nmo_document_edit_begin(nmo_workspace_get_document(workspace), "project generation", &edit);
     if (status != NMO_OK) {
         nmo_workspace_destroy(workspace);
         nmo_document_release(document);
@@ -1557,7 +1557,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         &root_id);
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_context_release(ctx);
@@ -1583,7 +1583,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     }
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         nmo_workspace_destroy(workspace);
         nmo_document_release(document);
         nmo_context_release(ctx);
@@ -1598,7 +1598,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
     }
     if (status != NMO_OK) {
         nmo_last_error_saved_t *error = nmo_last_error_save();
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         free(objects);
         nmo_workspace_destroy(workspace);
         nmo_document_release(document);
@@ -1607,7 +1607,7 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
         return status;
     }
 
-    status = nmo_workspace_edit_commit(edit);
+    status = nmo_document_edit_commit(edit);
     if (status != NMO_OK) {
         nmo_workspace_destroy(workspace);
         free(objects);

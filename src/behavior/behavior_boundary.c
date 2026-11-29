@@ -273,13 +273,13 @@ static bool boundary_classify_parameter_edge(
 }
 
 static bool boundary_classify_graph_edges(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     const nmo_behavior_graph_t *graph,
     nmo_behavior_boundary_t *boundary) {
-    nmo_object_repository_t *repo = nmo_workspace_internal_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     const nmo_type_registry_t *registry =
-        nmo_workspace_internal_type_registry(workspace);
-    const nmo_behavior_index_t *index = nmo_workspace_internal_behavior_index(workspace);
+        nmo_document_internal_type_registry(document);
+    const nmo_behavior_index_t *index = nmo_document_internal_behavior_index(document);
 
     for (size_t i = 0; i < graph->edge_count; ++i) {
         const nmo_behavior_graph_edge_t *edge = &graph->edges[i];
@@ -301,11 +301,11 @@ static bool boundary_classify_graph_edges(
     return true;
 }
 
-bool nmo_behavior_boundary_build(nmo_workspace_t *workspace,
+bool nmo_behavior_boundary_build(nmo_document_t *document,
                                  nmo_object_id_t behavior_id,
                                  uint32_t max_depth,
                                  nmo_behavior_boundary_t *out_boundary) {
-    if (!workspace || behavior_id == 0 || !out_boundary) {
+    if (!document || behavior_id == 0 || !out_boundary) {
         NMO_SET_LAST_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                            "Invalid behavior boundary arguments");
         return false;
@@ -313,14 +313,14 @@ bool nmo_behavior_boundary_build(nmo_workspace_t *workspace,
 
     memset(out_boundary, 0, sizeof(*out_boundary));
 
-    if (nmo_workspace_internal_ensure_behavior_acceleration(workspace) != NMO_OK) {
+    if (nmo_document_internal_ensure_behavior_acceleration(document) != NMO_OK) {
         NMO_SET_LAST_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                            "Failed to build behavior acceleration");
         return false;
     }
 
     nmo_behavior_graph_t graph = {0};
-    if (!nmo_behavior_graph_build(workspace, behavior_id, max_depth, &graph)) {
+    if (!nmo_behavior_graph_build(document, behavior_id, max_depth, &graph)) {
         return false;
     }
 
@@ -336,7 +336,7 @@ bool nmo_behavior_boundary_build(nmo_workspace_t *workspace,
         return false;
     }
 
-    if (!boundary_classify_graph_edges(workspace, &graph, out_boundary)) {
+    if (!boundary_classify_graph_edges(document, &graph, out_boundary)) {
         nmo_behavior_graph_free(&graph);
         nmo_behavior_boundary_free(out_boundary);
         NMO_SET_LAST_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
@@ -350,12 +350,12 @@ bool nmo_behavior_boundary_build(nmo_workspace_t *workspace,
 }
 
 bool nmo_behavior_boundary_build_for_nodes(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t parent_behavior_id,
     const nmo_object_id_t *node_ids,
     size_t node_count,
     nmo_behavior_boundary_t *out_boundary) {
-    if (!workspace || parent_behavior_id == 0 || !node_ids ||
+    if (!document || parent_behavior_id == 0 || !node_ids ||
         node_count == 0 || !out_boundary) {
         NMO_SET_LAST_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                            "Invalid selected behavior boundary arguments");
@@ -364,14 +364,14 @@ bool nmo_behavior_boundary_build_for_nodes(
 
     memset(out_boundary, 0, sizeof(*out_boundary));
 
-    if (nmo_workspace_internal_ensure_behavior_acceleration(workspace) != NMO_OK) {
+    if (nmo_document_internal_ensure_behavior_acceleration(document) != NMO_OK) {
         NMO_SET_LAST_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
                            "Failed to build behavior acceleration");
         return false;
     }
 
     nmo_behavior_graph_t graph = {0};
-    if (!nmo_behavior_graph_build(workspace, parent_behavior_id, UINT32_MAX, &graph)) {
+    if (!nmo_behavior_graph_build(document, parent_behavior_id, UINT32_MAX, &graph)) {
         return false;
     }
 
@@ -394,7 +394,7 @@ bool nmo_behavior_boundary_build_for_nodes(
         return false;
     }
 
-    if (!boundary_classify_graph_edges(workspace, &graph, out_boundary)) {
+    if (!boundary_classify_graph_edges(document, &graph, out_boundary)) {
         nmo_behavior_graph_free(&graph);
         nmo_behavior_boundary_free(out_boundary);
         NMO_SET_LAST_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,

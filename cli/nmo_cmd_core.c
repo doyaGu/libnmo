@@ -79,7 +79,7 @@ char *nmo_core_param_value_dup(const nmo_parameter_state_t *param,
                                const nmo_type_registry_t *registry,
                                const nmo_workspace_t *workspace) {
     char *text = NULL;
-    return nmo_behavior_param_value_dup(param, registry, workspace, &text) == NMO_OK ? text
+    return nmo_behavior_param_value_dup(param, registry, nmo_workspace_get_document(workspace), &text) == NMO_OK ? text
                                                                                    : NULL;
 }
 
@@ -524,9 +524,9 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     nmo_status_t begin_rc = c->workspace != NULL
-        ? nmo_workspace_edit_begin(c->workspace, "cli set fields", &edit)
+        ? nmo_document_edit_begin(nmo_workspace_get_document(c->workspace), "cli set fields", &edit)
         : NMO_ERR_INVALID_ARGUMENT;
     if (begin_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin edit: %s\n",
@@ -540,7 +540,7 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
         : NULL;
     if (entry_count > 0 && result.changes == NULL) {
         fprintf(stderr, "Error: Out of memory\n");
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
@@ -576,9 +576,9 @@ int nmo_core_set_fields(nmo_cmd_ctx_t *c, nmo_object_id_t object_id,
     }
 
     if (dry_run || result.failed > 0) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
     } else {
-        nmo_status_t commit_rc = nmo_workspace_edit_commit(edit);
+        nmo_status_t commit_rc = nmo_document_edit_commit(edit);
         if (commit_rc != NMO_OK) {
             fprintf(stderr, "Error: Failed to commit edit: %s\n",
                     nmo_error_string(commit_rc));

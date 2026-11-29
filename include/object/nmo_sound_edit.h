@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-typedef struct nmo_workspace_edit nmo_workspace_edit_t;
+typedef struct nmo_document_edit nmo_document_edit_t;
 
 typedef struct nmo_sound_edit_settings {
     const char *file_path;
@@ -28,7 +28,7 @@ typedef struct nmo_sound_edit_settings {
 } nmo_sound_edit_settings_t;
 
 NMO_API nmo_status_t nmo_sound_edit_set_sound(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t sound_id,
     const nmo_sound_edit_settings_t *settings);
 

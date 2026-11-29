@@ -990,7 +990,7 @@ static bool node_is_in_graph(const nmo_script_edit_graph_t *graph,
     return find_node(graph, object_id) != NULL;
 }
 
-NMO_API nmo_status_t nmo_script_edit_graph_build(nmo_workspace_t *workspace,
+NMO_API nmo_status_t nmo_script_edit_graph_build(nmo_document_t *document,
                                                  nmo_object_id_t root_behavior_id,
                                                  uint32_t max_depth,
                                                  nmo_script_edit_graph_t **out_graph)
@@ -1004,22 +1004,22 @@ NMO_API nmo_status_t nmo_script_edit_graph_build(nmo_workspace_t *workspace,
     size_t broken_edge_count = 0;
     nmo_status_t ref_status = NMO_OK;
 
-    if (!workspace || root_behavior_id == 0u || !out_graph) {
+    if (!document || root_behavior_id == 0u || !out_graph) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
                          "invalid script edit graph arguments");
     }
 
     *out_graph = NULL;
 
-    if (nmo_workspace_internal_ensure_behavior_acceleration(workspace) != NMO_OK) {
+    if (nmo_document_internal_ensure_behavior_acceleration(document) != NMO_OK) {
         return nmo_last_error_code();
     }
 
-    repo = nmo_workspace_internal_repository(workspace);
-    type_registry = nmo_workspace_internal_type_registry(workspace);
+    repo = nmo_document_internal_repository(document);
+    type_registry = nmo_document_internal_type_registry(document);
     if (!repo || !type_registry) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,
-                         "workspace behavior graph state unavailable");
+                         "document behavior graph state unavailable");
     }
 
     graph = (nmo_script_edit_graph_t *)calloc(1u, sizeof(*graph));
@@ -1031,11 +1031,11 @@ NMO_API nmo_status_t nmo_script_edit_graph_build(nmo_workspace_t *workspace,
     graph->root_behavior_id = root_behavior_id;
     graph->repo = repo;
     graph->type_registry = type_registry;
-    graph->behavior_index = nmo_workspace_internal_behavior_index(workspace);
+    graph->behavior_index = nmo_document_internal_behavior_index(document);
     graph->owner_index_available = graph->behavior_index != NULL;
     graph->edit_ready = graph->owner_index_available;
 
-    if (!nmo_behavior_graph_build(workspace, root_behavior_id,
+    if (!nmo_behavior_graph_build(document, root_behavior_id,
                                   max_depth, &behavior_graph)) {
         free(graph);
         return (nmo_status_t)nmo_last_error_code();

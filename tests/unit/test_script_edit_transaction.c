@@ -58,7 +58,7 @@ static void create_object_or_fail(nmo_session_t *session,
 typedef struct test_workspace_seed_scope {
     nmo_document_t *document;
     nmo_workspace_t *workspace;
-    nmo_workspace_edit_t *edit;
+    nmo_document_edit_t *edit;
 } test_workspace_seed_scope_t;
 
 static void destroy_test_workspace_seed_scope(
@@ -99,7 +99,7 @@ static nmo_status_t begin_test_workspace_seed_edit(
         destroy_test_workspace_seed_scope(scope);
         return rc;
     }
-    rc = nmo_workspace_edit_begin(scope->workspace, label, &scope->edit);
+    rc = nmo_document_edit_begin(nmo_workspace_get_document(scope->workspace), label, &scope->edit);
     if (rc != NMO_OK) {
         destroy_test_workspace_seed_scope(scope);
         return rc;
@@ -434,7 +434,7 @@ TEST(script_edit_transaction, rollback_restores_original_state_after_validation_
     ASSERT_EQ(parent_id, nmo_ref_runtime_id(&child_state->parent));
 
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_edit_snapshot_bytes(
+              nmo_document_edit_snapshot_bytes(
                   nmo_script_edit_workspace_edit(tx),
                   &child_state->parent,
                   sizeof(child_state->parent)));
@@ -493,7 +493,7 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
     nmo_document_t *document = NULL;
     nmo_workspace_t *workspace = NULL;
     nmo_session_t *session = NULL;
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     script_control_fixture_t fixture;
     nmo_object_id_t link_id = 0;
 
@@ -507,7 +507,7 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
 
     setup_script_control_fixture(session, &fixture);
 
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "seed-link", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "seed-link", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_add_link(edit,
                                          fixture.root_behavior_id,
@@ -516,7 +516,7 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_workspace_owner)
                                          1,
                                          &link_id));
     ASSERT_TRUE(link_id != 0u);
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_workspace_destroy(workspace);
     nmo_document_release(document);
@@ -655,8 +655,8 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     ASSERT_EQ(NMO_OK,
-              nmo_workspace_apply_edit_flags(
-                  workspace,
+              nmo_document_apply_edit_flags(
+                  nmo_workspace_get_document(workspace),
                   NMO_WORKSPACE_EDIT_OBJECT_STATE |
                       NMO_WORKSPACE_EDIT_REFERENCES |
                       NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |
@@ -1044,7 +1044,7 @@ TEST(script_edit_transaction,
                                          1,
                                          &original_link_id));
     ASSERT_TRUE(original_link_id != 0u);
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(seed_scope.edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(seed_scope.edit));
     destroy_test_workspace_seed_scope(&seed_scope);
 
     ASSERT_EQ(NMO_OK,
@@ -1127,7 +1127,7 @@ TEST(script_edit_transaction,
                                          1,
                                          &link_id));
     ASSERT_TRUE(link_id != 0u);
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(seed_scope.edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(seed_scope.edit));
     destroy_test_workspace_seed_scope(&seed_scope);
 
     ASSERT_EQ(NMO_OK,

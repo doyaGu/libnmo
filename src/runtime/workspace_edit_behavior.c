@@ -14,7 +14,7 @@
 #include "workspace_edit_internal.h"
 
 static nmo_status_t workspace_edit_push_commit_or_abort(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     nmo_workspace_edit_action_fn fn,
     void *payload)
@@ -26,7 +26,7 @@ static nmo_status_t workspace_edit_push_commit_or_abort(
     return NMO_OK;
 }
 
-static nmo_status_t commit_destroy_object(nmo_workspace_edit_t *edit, void *payload)
+static nmo_status_t commit_destroy_object(nmo_document_edit_t *edit, void *payload)
 {
     object_id_action_t *action = (object_id_action_t *)payload;
     if (edit == NULL || action == NULL) {
@@ -40,7 +40,7 @@ static nmo_status_t commit_destroy_object(nmo_workspace_edit_t *edit, void *payl
 }
 
 nmo_status_t nmo_behavior_edit_add_link(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t from_io_id,
     nmo_object_id_t to_io_id,
@@ -164,7 +164,7 @@ nmo_status_t nmo_behavior_edit_add_link(
 
     parent_state->save_flags |= CK_STATESAVE_BEHAVIORSUBLINKS;
     parent_state->has_save_flags = true;
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
     nmo_status_t release_result =
         workspace_edit_checkpoint_release_arena(edit, &checkpoint);
     if (release_result == NMO_OK && out_link_id != NULL) {
@@ -174,7 +174,7 @@ nmo_status_t nmo_behavior_edit_add_link(
 }
 
 nmo_status_t nmo_behavior_edit_remove_link(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t parent_behavior_id,
     nmo_object_id_t link_id)
 {
@@ -271,12 +271,12 @@ nmo_status_t nmo_behavior_edit_remove_link(
             edit, checkpoint, commit_result);
     }
 
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
     return workspace_edit_checkpoint_release_arena(edit, &checkpoint);
 }
 
 nmo_status_t nmo_behavior_edit_mark_interface(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t behavior_id)
 {
     if (edit == NULL || edit->finished) {
@@ -305,7 +305,7 @@ nmo_status_t nmo_behavior_edit_mark_interface(
         return NMO_ERR_INVALID_STATE;
     }
 
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE |
         NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH |

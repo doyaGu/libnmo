@@ -51,8 +51,8 @@ nmo_status_t nmo_document_internal_init_object_query_context(
     nmo_object_query_context_t *out_query_ctx);
 nmo_session_t *nmo_workspace_internal_session(nmo_workspace_t *workspace);
 /* Name of message type `index` in the file's Message Manager data. */
-nmo_status_t nmo_workspace_internal_message_name(
-    nmo_workspace_t *workspace,
+nmo_status_t nmo_document_internal_message_name(
+    const nmo_document_t *document,
     uint32_t index,
     char *buffer,
     size_t buffer_size);
@@ -205,7 +205,7 @@ nmo_status_t nmo_workspace_internal_acquire_edit(
 void nmo_workspace_internal_release_edit(
     nmo_workspace_t *workspace);
 nmo_status_t nmo_workspace_edit_defer_destroy_objects(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_object_id_t *object_ids,
     size_t object_count,
     uint32_t flags);
@@ -220,7 +220,7 @@ nmo_status_t nmo_workspace_internal_execute_runtime_request(
     nmo_runtime_report_t *out_report);
 
 nmo_status_t nmo_workspace_edit_snapshot_behavior_state(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     struct nmo_behavior_state *state);
 
 #endif /* NMO_SESSION_RUNTIME_INTERNAL_H */

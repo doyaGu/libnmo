@@ -981,8 +981,8 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
         }
     }
 
-    nmo_workspace_edit_t *edit = NULL;
-    nmo_status_t edit_rc = nmo_workspace_edit_begin(c.workspace, "mesh.import", &edit);
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t edit_rc = nmo_document_edit_begin(nmo_workspace_get_document(c.workspace), "mesh.import", &edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin mesh edit: %s\n",
                 nmo_error_string(edit_rc));
@@ -1008,7 +1008,7 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
             size_t namelen = dot ? (size_t)(dot - base) : blen;
             derived_name = nmo_tool_strdup_fmt("%.*s", (int)namelen, base);
             if (!derived_name) {
-                nmo_workspace_edit_rollback(edit);
+                nmo_document_edit_rollback(edit);
                 fprintf(stderr, "Error: Out of memory\n");
                 return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
             }
@@ -1024,7 +1024,7 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
         nmo_status_t create_rc = nmo_object_edit_create(edit, &desc, &new_id);
         free(derived_name); /* the created object owns its own copy of the name */
         if (create_rc != NMO_OK) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Failed to create mesh object: %s\n",
                     nmo_error_string(create_rc));
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
@@ -1032,7 +1032,7 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
 
         mesh_obj = nmo_core_find_by_id(&c, new_id);
         if (!mesh_obj) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Created mesh object %u not found\n", new_id);
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
@@ -1043,13 +1043,13 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
     if (!ms) {
         nmo_status_t alloc_rc = nmo_object_alloc_state(mesh_obj, sizeof(nmo_mesh_state_t));
         if (alloc_rc != NMO_OK) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Failed to allocate mesh state\n");
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
         ms = (nmo_mesh_state_t *)nmo_object_get_state(mesh_obj);
         if (!ms) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Mesh state allocation failed\n");
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
@@ -1065,7 +1065,7 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
         int exit_rc = edit_rc == NMO_ERR_INVALID_ARGUMENT
             ? NMO_CLI_EXIT_ARG_ERROR
             : NMO_CLI_EXIT_INTERNAL_ERROR;
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         fprintf(stderr, "Error: Failed to import mesh asset: %s\n",
                 nmo_error_string(edit_rc));
         return nmo_cmd_ctx_done(&c, exit_rc);
@@ -1075,14 +1075,14 @@ int nmo_cmd_mesh_import(int argc, char **argv, const nmo_cli_global_opts_t *glob
         edit_rc =
             nmo_object_edit_rename(edit, nmo_object_get_id(mesh_obj), mesh_name);
         if (edit_rc != NMO_OK) {
-            nmo_workspace_edit_rollback(edit);
+            nmo_document_edit_rollback(edit);
             fprintf(stderr, "Error: Failed to rename mesh object: %s\n",
                     nmo_error_string(edit_rc));
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }
     }
 
-    edit_rc = nmo_workspace_edit_commit(edit);
+    edit_rc = nmo_document_edit_commit(edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to commit mesh edit: %s\n",
                 nmo_error_string(edit_rc));

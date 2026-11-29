@@ -3774,7 +3774,7 @@ nmo_status_t nmo_semantic_validate_edit_plan(
                 continue;
             }
             if (!nmo_behavior_boundary_build(
-                    workspace, node_id, UINT32_MAX, &boundary)) {
+                    nmo_workspace_get_document(workspace), node_id, UINT32_MAX, &boundary)) {
                 rc = NMO_ERR_INVALID_STATE;
                 goto fail;
             }

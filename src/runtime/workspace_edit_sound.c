@@ -13,7 +13,7 @@
 #include "workspace_edit_internal.h"
 
 static nmo_status_t workspace_edit_copy_document_string(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const char *src,
     char **out_copy)
 {
@@ -33,7 +33,7 @@ static nmo_status_t workspace_edit_copy_document_string(
 }
 
 nmo_status_t nmo_sound_edit_set_sound(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t sound_id,
     const nmo_sound_edit_settings_t *settings)
 {
@@ -105,7 +105,7 @@ nmo_status_t nmo_sound_edit_set_sound(
             settings->has_direction) {
             return NMO_ERR_INVALID_ARGUMENT;
         }
-        status = nmo_workspace_edit_snapshot_bytes(
+        status = nmo_document_edit_snapshot_bytes(
             edit,
             sound_state,
             sizeof(*sound_state));
@@ -122,11 +122,11 @@ nmo_status_t nmo_sound_edit_set_sound(
             }
             sound_state->save_options = CKSOUND_INCLUDEORIGINALFILE;
         }
-        nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+        nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
         return NMO_OK;
     }
 
-    status = nmo_workspace_edit_snapshot_bytes(edit, wave_state, sizeof(*wave_state));
+    status = nmo_document_edit_snapshot_bytes(edit, wave_state, sizeof(*wave_state));
     if (status != NMO_OK) {
         return status;
     }
@@ -163,7 +163,7 @@ nmo_status_t nmo_sound_edit_set_sound(
         wave_state->direction.z = settings->direction[2];
     }
 
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return NMO_OK;

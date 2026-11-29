@@ -15,13 +15,14 @@ typedef struct workspace_edit_checkpoint {
     uint32_t flags;
 } workspace_edit_checkpoint_t;
 
-struct nmo_workspace_edit {
+struct nmo_document_edit {
     nmo_workspace_t *workspace;
     nmo_workspace_edit_journal_t journal;
     char *label;
     uint32_t flags;
     bool finished;
     bool owns_active_edit;
+    bool owns_workspace; /* made by nmo_document_edit_begin over the document */
 };
 
 typedef struct array_id_action {
@@ -36,58 +37,58 @@ typedef struct object_id_action {
 
 /* Helpers in workspace_edit_common.c. */
 nmo_status_t workspace_edit_push_action(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_action_phase_t phase,
     nmo_workspace_edit_action_fn fn,
     void *payload);
 nmo_status_t workspace_edit_push_rollback(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_action_fn fn,
     void *payload);
 nmo_status_t workspace_edit_push_commit(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_workspace_edit_action_fn fn,
     void *payload);
 workspace_edit_checkpoint_t workspace_edit_checkpoint(
-    const nmo_workspace_edit_t *edit);
+    const nmo_document_edit_t *edit);
 nmo_status_t workspace_edit_checkpoint_mark_arena(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t *checkpoint);
 nmo_status_t workspace_edit_checkpoint_release_arena(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const workspace_edit_checkpoint_t *checkpoint);
 void workspace_edit_abort_to(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint);
 nmo_status_t workspace_edit_abort_status(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     nmo_status_t status);
 nmo_status_t workspace_edit_abort_arena_status(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     nmo_status_t status);
 nmo_status_t workspace_edit_push_rollback_or_abort(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     nmo_workspace_edit_action_fn fn,
     void *payload);
 nmo_status_t workspace_edit_push_bytes_snapshot(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     void *target,
     size_t size);
 nmo_status_t workspace_edit_push_bytes_snapshot_or_abort(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     workspace_edit_checkpoint_t checkpoint,
     void *target,
     size_t size);
-nmo_status_t workspace_edit_rollback_remove_array_id(nmo_workspace_edit_t *edit, void *payload);
+nmo_status_t workspace_edit_rollback_remove_array_id(nmo_document_edit_t *edit, void *payload);
 /* Make room in `array` for `additional` more elements. Storage it outgrows
  * stays alive until the edit ends, freed only when it commits: an undo that
  * restores a whole object state (a raw copy, pointer and all) then brings
  * back storage that still exists. The array itself is undone too. */
 nmo_status_t workspace_edit_array_reserve(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_array_t *array,
     size_t additional);
 /* Put `replacement` (left empty) in place of `array`. The array replaced,
@@ -95,24 +96,24 @@ nmo_status_t workspace_edit_array_reserve(
  * it commits, while a rollback disposes the replacement instead, so an undo
  * restoring a raw copy of the object state finds it whole. */
 nmo_status_t workspace_edit_replace_array(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_array_t *array,
     nmo_array_t *replacement);
 /* Undo a removal: put the id back at its index (the end if the array shrank). */
-nmo_status_t workspace_edit_rollback_insert_array_id(nmo_workspace_edit_t *edit, void *payload);
-nmo_status_t workspace_edit_action_remove_object(nmo_workspace_edit_t *edit, void *payload);
+nmo_status_t workspace_edit_rollback_insert_array_id(nmo_document_edit_t *edit, void *payload);
+nmo_status_t workspace_edit_action_remove_object(nmo_document_edit_t *edit, void *payload);
 nmo_status_t workspace_edit_make_object_id_action(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t id,
     object_id_action_t **out_action);
 nmo_status_t workspace_edit_make_array_id_action(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_array_t *array,
     nmo_object_id_t id,
     size_t index,
     array_id_action_t **out_action);
 const nmo_type_registry_t *workspace_edit_type_registry(
-    const nmo_workspace_edit_t *edit);
+    const nmo_document_edit_t *edit);
 bool workspace_edit_session_object_derives(
     const nmo_type_registry_t *registry,
     const nmo_object_t *object,

@@ -46,7 +46,7 @@ TEST(script_edit_graph, build_reports_edit_ready_graph_for_ballance_root)
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_script_edit_graph_t *graph = NULL;
-    nmo_status_t rc = nmo_script_edit_graph_build(workspace, 237u,
+    nmo_status_t rc = nmo_script_edit_graph_build(nmo_workspace_get_document(workspace), 237u,
                                                   UINT32_MAX, &graph);
     ASSERT_EQ(NMO_OK, rc);
     ASSERT_NOT_NULL(graph);
@@ -161,7 +161,7 @@ TEST(script_edit_graph, preserves_explicit_parameter_types)
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     nmo_script_edit_graph_t *graph = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_edit_graph_build(
-        workspace, behavior_id, UINT32_MAX, &graph));
+        nmo_workspace_get_document(workspace), behavior_id, UINT32_MAX, &graph));
     ASSERT_NOT_NULL(graph);
 
     size_t edge_count = 0;
@@ -274,7 +274,7 @@ TEST(script_edit_graph, resolves_alias_and_query_handles_to_one_node)
     nmo_workspace_t *workspace = NULL;
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
     nmo_script_edit_graph_t *graph = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_edit_graph_build(workspace, behavior_id, UINT32_MAX, &graph));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_graph_build(nmo_workspace_get_document(workspace), behavior_id, UINT32_MAX, &graph));
     ASSERT_NOT_NULL(graph);
 
     nmo_object_id_t id = 0;

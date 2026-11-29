@@ -282,7 +282,7 @@ static void load_root_behavior_counts(const char *path,
 
     nmo_behavior_view_t behavior = {0};
     ASSERT_EQ(NMO_OK,
-              nmo_behavior_view_from_behavior(workspace, script.script_id, &behavior));
+              nmo_behavior_view_from_behavior(nmo_workspace_get_document(workspace), script.script_id, &behavior));
 
     if (out_behavior_id != NULL) {
         *out_behavior_id = script.script_id;

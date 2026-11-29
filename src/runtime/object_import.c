@@ -47,7 +47,7 @@ static nmo_status_t import_snapshot_fields(void *state,
                                            yyjson_val *fields_arr,
                                            nmo_import_result_t *result,
                                            uint32_t flags,
-                                           nmo_workspace_edit_t *edit);
+                                           nmo_document_edit_t *edit);
 
 /**
  * @brief Convert a yyjson value to a string suitable for from_string parsing.
@@ -307,7 +307,7 @@ static bool array_items_have_semantic_values(yyjson_val *items)
 /* Put the array `temp` holds in `arr`. Within an edit the array replaced
  * stays alive until it ends (an undo restores a raw copy of the state); else
  * `temp` is left holding it, for the caller to dispose. */
-static nmo_status_t import_put_array(nmo_workspace_edit_t *edit, nmo_array_t *arr,
+static nmo_status_t import_put_array(nmo_document_edit_t *edit, nmo_array_t *arr,
                                      nmo_array_t *temp)
 {
     if (edit != NULL) {
@@ -333,7 +333,7 @@ static nmo_status_t import_field_value(void *state,
                                        yyjson_val *json_val,
                                        nmo_import_result_t *result,
                                        uint32_t flags,
-                                       nmo_workspace_edit_t *edit)
+                                       nmo_document_edit_t *edit)
 {
     if (!field || !json_val || yyjson_is_null(json_val)) {
         return NMO_OK; /* null => skip */
@@ -763,7 +763,7 @@ static nmo_status_t import_array_raw_hex(
     uint64_t count,
     bool dry_run,
     nmo_import_result_t *result,
-    nmo_workspace_edit_t *edit)
+    nmo_document_edit_t *edit)
 {
     void *fptr = nmo_field_get_ptr(state, field);
     if (!fptr) {
@@ -877,7 +877,7 @@ static nmo_status_t import_snapshot_field_value(
     yyjson_val *field_item,
     nmo_import_result_t *result,
     uint32_t flags,
-    nmo_workspace_edit_t *edit)
+    nmo_document_edit_t *edit)
 {
     const char *kind = yyjson_get_str(yyjson_obj_get(field_item, "kind"));
     yyjson_val *value = yyjson_obj_get(field_item, "value");
@@ -1013,7 +1013,7 @@ static nmo_status_t import_snapshot_fields(void *state,
                                            yyjson_val *fields_arr,
                                            nmo_import_result_t *result,
                                            uint32_t flags,
-                                           nmo_workspace_edit_t *edit)
+                                           nmo_document_edit_t *edit)
 {
     if (!state || !type || !yyjson_is_arr(fields_arr)) {
         return NMO_ERR_INVALID_FORMAT;
@@ -1214,7 +1214,7 @@ static nmo_status_t object_edit_import_json_impl(
             obj = nmo_object_repository_find_by_name(repo, obj_name);
         }
         nmo_object_id_t created_id = 0;
-        nmo_workspace_edit_t *edit = NULL;
+        nmo_document_edit_t *edit = NULL;
         const nmo_type_descriptor_t *type = NULL;
         void *state = NULL;
         nmo_arena_t *storage_arena = NULL;
@@ -1250,7 +1250,7 @@ static nmo_status_t object_edit_import_json_impl(
                     memset(state, 0, type->size);
                 } else {
                     nmo_status_t edit_st =
-                        nmo_workspace_edit_begin(workspace, "object.import", &edit);
+                        nmo_document_edit_begin(nmo_workspace_get_document(workspace), "object.import", &edit);
                     if (edit_st != NMO_OK) {
                         result->errors++;
                         continue;
@@ -1264,14 +1264,14 @@ static nmo_status_t object_edit_import_json_impl(
                     nmo_status_t create_st =
                         nmo_object_edit_create(edit, &create_desc, &created_id);
                     if (create_st != NMO_OK || created_id == 0) {
-                        nmo_workspace_edit_rollback(edit);
+                        nmo_document_edit_rollback(edit);
                         result->errors++;
                         continue;
                     }
 
                     obj = nmo_object_repository_find_by_id(repo, created_id);
                     if (!obj) {
-                        nmo_workspace_edit_rollback(edit);
+                        nmo_document_edit_rollback(edit);
                         result->errors++;
                         continue;
                     }
@@ -1288,7 +1288,7 @@ static nmo_status_t object_edit_import_json_impl(
         }
         if (!type || !nmo_type_has_reflection(type)) {
             if (edit != NULL) {
-                nmo_workspace_edit_rollback(edit);
+                nmo_document_edit_rollback(edit);
             }
             result->errors++;
             continue;
@@ -1301,7 +1301,7 @@ static nmo_status_t object_edit_import_json_impl(
         }
         if (!state || (((flags & NMO_IMPORT_DRY_RUN) == 0u) && storage_arena == NULL)) {
             if (edit != NULL) {
-                nmo_workspace_edit_rollback(edit);
+                nmo_document_edit_rollback(edit);
             }
             result->errors++;
             continue;
@@ -1309,15 +1309,15 @@ static nmo_status_t object_edit_import_json_impl(
 
         if ((flags & NMO_IMPORT_DRY_RUN) == 0u && edit == NULL) {
             nmo_status_t edit_st =
-                nmo_workspace_edit_begin(workspace, "object.import", &edit);
+                nmo_document_edit_begin(nmo_workspace_get_document(workspace), "object.import", &edit);
             if (edit_st != NMO_OK) {
                 result->errors++;
                 continue;
             }
             if (type->size > 0u) {
-                edit_st = nmo_workspace_edit_snapshot_bytes(edit, state, type->size);
+                edit_st = nmo_document_edit_snapshot_bytes(edit, state, type->size);
                 if (edit_st != NMO_OK) {
-                    nmo_workspace_edit_rollback(edit);
+                    nmo_document_edit_rollback(edit);
                     result->errors++;
                     continue;
                 }
@@ -1340,14 +1340,14 @@ static nmo_status_t object_edit_import_json_impl(
                 edit);
         if (import_st != NMO_OK) {
             if (edit != NULL) {
-                nmo_workspace_edit_rollback(edit);
+                nmo_document_edit_rollback(edit);
             }
             yyjson_doc_free(doc);
             return import_st;
         }
         if (edit != NULL) {
             if (result->fields_written > fields_before) {
-                nmo_workspace_edit_mark(
+                nmo_document_edit_mark(
                     edit,
                     NMO_WORKSPACE_EDIT_OBJECT_STATE |
                     NMO_WORKSPACE_EDIT_REFERENCES |
@@ -1355,7 +1355,7 @@ static nmo_status_t object_edit_import_json_impl(
                     NMO_WORKSPACE_EDIT_NAMES |
                     NMO_WORKSPACE_EDIT_RESOURCES);
             }
-            nmo_status_t edit_st = nmo_workspace_edit_commit(edit);
+            nmo_status_t edit_st = nmo_document_edit_commit(edit);
             if (edit_st != NMO_OK) {
                 yyjson_doc_free(doc);
                 return edit_st;

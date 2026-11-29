@@ -116,7 +116,7 @@ static bool nmo_script_trace_collect_tree_node(
 }
 
 NMO_API nmo_status_t nmo_behavior_trace_parameter_chain(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t parameter_id,
     uint32_t max_depth,
     nmo_behavior_trace_chain_view_t *out_view)
@@ -126,7 +126,7 @@ NMO_API nmo_status_t nmo_behavior_trace_parameter_chain(
     size_t i = 0u;
     nmo_status_t status = NMO_OK;
 
-    if (workspace == NULL || out_view == NULL) {
+    if (document == NULL || out_view == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -135,13 +135,13 @@ NMO_API nmo_status_t nmo_behavior_trace_parameter_chain(
         return NMO_ERR_NOT_FOUND;
     }
 
-    if (nmo_workspace_internal_context(workspace) == NULL) {
+    if (nmo_document_internal_context(document) == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
     nmo_array_init(&chain, sizeof(nmo_behavior_trace_step_t), 8u, NULL);
     status = nmo_behavior_analyze_trace_param_chain(
-        workspace, parameter_id, &chain, max_depth);
+        document, parameter_id, &chain, max_depth);
     if (status != NMO_OK) {
         nmo_array_dispose(&chain);
         return status;
@@ -178,7 +178,7 @@ NMO_API void nmo_behavior_trace_chain_view_destroy(
 }
 
 NMO_API nmo_status_t nmo_behavior_trace_script_tree(
-    nmo_workspace_t *workspace,
+    nmo_document_t *document,
     nmo_object_id_t root_behavior_id,
     uint32_t max_depth,
     nmo_behavior_tree_view_t *out_view)
@@ -187,7 +187,7 @@ NMO_API nmo_status_t nmo_behavior_trace_script_tree(
     nmo_script_tree_collect_ctx_t collect = {0};
     nmo_status_t status = NMO_OK;
 
-    if (workspace == NULL || out_view == NULL) {
+    if (document == NULL || out_view == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
@@ -196,11 +196,11 @@ NMO_API nmo_status_t nmo_behavior_trace_script_tree(
         return NMO_ERR_NOT_FOUND;
     }
 
-    if (nmo_workspace_internal_context(workspace) == NULL) {
+    if (nmo_document_internal_context(document) == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
-    repository = nmo_workspace_internal_repository(workspace);
+    repository = nmo_document_internal_repository(document);
     if (repository == NULL ||
         nmo_object_repository_find_by_id(repository, root_behavior_id) == NULL) {
         return NMO_ERR_NOT_FOUND;
@@ -209,7 +209,7 @@ NMO_API nmo_status_t nmo_behavior_trace_script_tree(
     collect.repository = repository;
     collect.max_depth = max_depth == 0u ? UINT32_MAX : max_depth;
     status = nmo_behavior_walk(
-        workspace,
+        document,
         root_behavior_id,
         nmo_script_trace_collect_tree_node,
         &collect);

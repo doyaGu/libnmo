@@ -158,7 +158,7 @@ static bool model_map_get(const model_map_t *map, nmo_object_id_t key, uint32_t 
 
 struct nmo_script_model {
     nmo_allocator_t allocator;
-    nmo_workspace_t *workspace;
+    nmo_document_t *document;
     nmo_object_repository_t *repo;
     const nmo_type_registry_t *registry;
     const nmo_behavior_registry_t *bb_registry;
@@ -437,7 +437,7 @@ static bool model_add_node_data(nmo_script_model_t *model,
             ? NULL
             : nmo_behavior_registry_get_name(model->bb_registry, state->block_guid);
         nmo_guid_t op_guid;
-        if (nmo_behavior_op_block_operation_guid(model->workspace, id, &op_guid) == NMO_OK) {
+        if (nmo_behavior_op_block_operation_guid(model->document, id, &op_guid) == NMO_OK) {
             const char *op_name = nmo_type_registry_guid_to_name(model->registry, op_guid);
             node->operation_guid = op_guid;
             node->operation_name = (op_name != NULL && op_name[0] != '\0') ? op_name : "?";
@@ -831,7 +831,7 @@ static bool model_collect_script_owners(nmo_script_model_t *model, model_map_t *
     }
     bool ok = true;
     /* Without script owners the roots still come from the behaviors */
-    if (nmo_behavior_query_collect_scripts(nmo_workspace_get_document(model->workspace), &scripts) ==
+    if (nmo_behavior_query_collect_scripts(model->document, &scripts) ==
         NMO_OK) {
         const nmo_behavior_script_view_t *views =
             (const nmo_behavior_script_view_t *)scripts.data;
@@ -904,13 +904,7 @@ nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *a
     }
     model->allocator = storage;
     nmo_context_t *ctx = nmo_document_get_context(document);
-    /* The behavior queries the model makes still take a workspace: the model
-       keeps its own over the document. */
-    nmo_status_t status = nmo_workspace_create(ctx, document, &model->workspace);
-    if (status != NMO_OK) {
-        nmo_free(&model->allocator, model);
-        return status;
-    }
+    model->document = document;
     model->repo = nmo_document_get_repository(document);
     model->registry = ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
     model->bb_registry = ctx != NULL ? nmo_context_get_bb_registry(ctx) : NULL;
@@ -947,7 +941,6 @@ void nmo_script_model_destroy(nmo_script_model_t *model)
     nmo_free(&model->allocator, (void *)model->links_by_source);
     nmo_free(&model->allocator, (void *)model->uses_by_source);
     nmo_free(&model->allocator, (void *)model->writes_by_target);
-    nmo_workspace_destroy(model->workspace);
     nmo_free(&model->allocator, model);
 }
 
@@ -1141,7 +1134,7 @@ nmo_status_t nmo_script_model_param_value(const nmo_script_model_t *model,
         return NMO_ERR_NOT_FOUND;
     }
     nmo_status_t status = nmo_behavior_param_value_to_string(state, model->registry,
-                                                             model->workspace, buffer,
+                                                             model->document, buffer,
                                                              buffer_size);
     if (status == NMO_OK && buffer[0] == '\0') {
         return NMO_ERR_NOT_FOUND;
@@ -1259,7 +1252,7 @@ nmo_status_t nmo_script_model_param_datum(const nmo_script_model_t *model,
     case CKPARAM_MODE_MANAGER:
         datum->integer = state->manager_value;
         if (nmo_guid_equals(state->manager_guid, NMO_MANAGER_GUID_MESSAGE) &&
-            nmo_workspace_internal_message_name(model->workspace, state->manager_value,
+            nmo_document_internal_message_name(model->document, state->manager_value,
                                                 text_buffer, text_buffer_size) == NMO_OK) {
             datum->kind = NMO_SCRIPT_DATUM_MESSAGE;
             datum->text = text_buffer;

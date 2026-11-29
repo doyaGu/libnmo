@@ -225,7 +225,7 @@ static nmo_status_t rewrite_build_delete_control_links(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (!nmo_behavior_graph_build(workspace, desc->parent_id,
+    if (!nmo_behavior_graph_build(nmo_workspace_get_document(workspace), desc->parent_id,
                                   UINT32_MAX, &graph)) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -952,7 +952,7 @@ static nmo_status_t rewrite_fold_analyze_workspace(
         goto fail;
     }
 
-    if (!nmo_behavior_boundary_build_for_nodes(workspace,
+    if (!nmo_behavior_boundary_build_for_nodes(nmo_workspace_get_document(workspace),
                                                desc->parent_id,
                                                desc->node_ids,
                                                desc->node_count,
@@ -1226,7 +1226,7 @@ NMO_API nmo_status_t nmo_behavior_edit_fold_in_script_tx(
     const nmo_behavior_fold_desc_t *desc,
     nmo_behavior_fold_report_t *report) {
     nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
-    nmo_workspace_edit_t *edit = nmo_script_edit_workspace_edit(tx);
+    nmo_document_edit_t *edit = nmo_script_edit_workspace_edit(tx);
     nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
     if (!tx || !workspace || !edit || !ctx) {
         if (report) {

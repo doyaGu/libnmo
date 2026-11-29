@@ -72,7 +72,7 @@ static nmo_status_t project_authoring_get_object_desc(
 }
 
 static nmo_status_t project_authoring_create_material(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const char *material_name,
     const project_material_authoring_desc_t *material,
     nmo_object_id_t *out_material_id)
@@ -282,7 +282,7 @@ static void project_external_textures_dispose(project_external_textures_t *textu
 }
 
 static nmo_status_t project_authoring_external_texture(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     project_external_textures_t *textures,
     const char *texture_path,
     VX_PIXELFORMAT format,
@@ -375,7 +375,7 @@ static nmo_status_t project_authoring_external_texture(
 }
 
 static nmo_status_t project_authoring_bind_texture_slot(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t material_id,
     const char *texture_name,
     const char *texture_path,
@@ -427,7 +427,7 @@ static nmo_status_t project_authoring_bind_texture_slot(
 /* Shared materials are named after their spec and their embedded textures
    after the material; OBJ meshes find them by their material group names. */
 static nmo_status_t project_authoring_shared_materials(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
     project_external_textures_t *external_textures,
     nmo_asset_mesh_material_binding_t *out_materials)
@@ -488,7 +488,7 @@ static nmo_object_id_t project_authoring_find_shared_material(
 }
 
 static nmo_status_t project_authoring_asset(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count,
@@ -502,7 +502,7 @@ static nmo_status_t project_authoring_asset(
  * that object's asset made, materials and all, since a mesh's materials are
  * its own in CK. The object has no material of its own to put on it. */
 static nmo_status_t project_authoring_shared_mesh(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count,
@@ -544,7 +544,7 @@ static nmo_status_t project_authoring_shared_mesh(
 }
 
 static nmo_status_t project_authoring_assets(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count,
@@ -592,7 +592,7 @@ static nmo_status_t project_authoring_assets(
 /* Asset `i` of the plan: its material, textures and mesh, a mesh of an earlier
  * asset when they can share one */
 static nmo_status_t project_authoring_asset(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count,
@@ -873,7 +873,7 @@ static nmo_status_t project_authoring_asset(
 }
 
 nmo_status_t nmo_project_author_assets(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_project_plan_t *plan,
     const nmo_project_runtime_object_t *objects,
     size_t object_count)

@@ -1062,8 +1062,8 @@ int nmo_cmd_texture_replace(int argc, char **argv, const nmo_cli_global_opts_t *
     int32_t old_h = ts->reader_height;
     CKTEXTURE_BITMAP_KIND old_kind = ts->bitmap_kind;
 
-    nmo_workspace_edit_t *edit = NULL;
-    nmo_status_t edit_rc = nmo_workspace_edit_begin(c.workspace, "texture.replace", &edit);
+    nmo_document_edit_t *edit = NULL;
+    nmo_status_t edit_rc = nmo_document_edit_begin(nmo_workspace_get_document(c.workspace), "texture.replace", &edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to begin texture edit: %s\n",
                 nmo_error_string(edit_rc));
@@ -1072,12 +1072,12 @@ int nmo_cmd_texture_replace(int argc, char **argv, const nmo_cli_global_opts_t *
     nmo_status_t replace_rc = nmo_asset_edit_set_texture_rgba(
         edit, object_id, pixels, (uint32_t)img_w, (uint32_t)img_h);
     if (replace_rc != NMO_OK) {
-        nmo_workspace_edit_rollback(edit);
+        nmo_document_edit_rollback(edit);
         fprintf(stderr, "Error: Failed to replace bitmap: %s\n",
                 nmo_error_string(replace_rc));
         return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
     }
-    edit_rc = nmo_workspace_edit_commit(edit);
+    edit_rc = nmo_document_edit_commit(edit);
     if (edit_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to commit texture edit: %s\n",
                 nmo_error_string(edit_rc));

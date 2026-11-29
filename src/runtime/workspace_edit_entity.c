@@ -43,7 +43,7 @@ static nmo_camera_state_t *workspace_edit_camera_state_for_object(
 }
 
 nmo_status_t nmo_entity_edit_set_camera_settings(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_entity_camera_settings_t *settings)
 {
@@ -69,7 +69,7 @@ nmo_status_t nmo_entity_edit_set_camera_settings(
             : NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, camera, sizeof(*camera));
+        nmo_document_edit_snapshot_bytes(edit, camera, sizeof(*camera));
     if (status != NMO_OK) {
         return status;
     }
@@ -88,7 +88,7 @@ nmo_status_t nmo_entity_edit_set_camera_settings(
     } else {
         camera->has_cameraonly_chunk = 1;
     }
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -137,7 +137,7 @@ static nmo_3dentity_state_t *workspace_edit_entity_state_for_object(
 }
 
 nmo_status_t nmo_entity_edit_set_parent(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t parent_id)
 {
@@ -170,21 +170,21 @@ nmo_status_t nmo_entity_edit_set_parent(
     }
 
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, state, sizeof(*state));
+        nmo_document_edit_snapshot_bytes(edit, state, sizeof(*state));
     if (status != NMO_OK) {
         return status;
     }
 
     state->parent = parent_id != 0u
         ? nmo_ref_from_id(parent_id) : nmo_ref_from_raw(NMO_OBJECT_ID_NONE);
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return NMO_OK;
 }
 
 nmo_status_t nmo_entity_edit_set_visible(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     bool visible)
 {
@@ -213,7 +213,7 @@ nmo_status_t nmo_entity_edit_set_visible(
     }
 
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, state, sizeof(*state));
+        nmo_document_edit_snapshot_bytes(edit, state, sizeof(*state));
     if (status != NMO_OK) {
         return status;
     }
@@ -225,7 +225,7 @@ nmo_status_t nmo_entity_edit_set_visible(
     if (object_state == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
-    status = nmo_workspace_edit_snapshot_bytes(
+    status = nmo_document_edit_snapshot_bytes(
         edit, &object_state->visibility_flags, sizeof(object_state->visibility_flags));
     if (status != NMO_OK) {
         return status;
@@ -238,12 +238,12 @@ nmo_status_t nmo_entity_edit_set_visible(
         state->moveable_flags &= ~(uint32_t)VX_MOVEABLE_VISIBLE;
         object_state->visibility_flags = 0u;
     }
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
 nmo_status_t nmo_entity_edit_set_world_matrix(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const float matrix[16])
 {
@@ -273,13 +273,13 @@ nmo_status_t nmo_entity_edit_set_world_matrix(
     }
 
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, state, sizeof(*state));
+        nmo_document_edit_snapshot_bytes(edit, state, sizeof(*state));
     if (status != NMO_OK) {
         return status;
     }
 
     memcpy(state->world_matrix, matrix, sizeof(state->world_matrix));
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
@@ -287,7 +287,7 @@ nmo_status_t nmo_entity_edit_set_world_matrix(
  * entities they aim at: the new target gets target_flag and loses
  * CK_3DENTITY_FRAME, the previous target gets the opposite. */
 static nmo_status_t workspace_edit_update_target_flags(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     const nmo_type_registry_t *registry,
     nmo_object_repository_t *repo,
     nmo_object_id_t entity_id,
@@ -301,7 +301,7 @@ static nmo_status_t workspace_edit_update_target_flags(
         return NMO_OK;
     }
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, entity, sizeof(*entity));
+        nmo_document_edit_snapshot_bytes(edit, entity, sizeof(*entity));
     if (status != NMO_OK) {
         return status;
     }
@@ -316,7 +316,7 @@ static nmo_status_t workspace_edit_update_target_flags(
 }
 
 nmo_status_t nmo_entity_edit_set_camera_target(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t target_id)
 {
@@ -349,7 +349,7 @@ nmo_status_t nmo_entity_edit_set_camera_target(
             : NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, state, sizeof(*state));
+        nmo_document_edit_snapshot_bytes(edit, state, sizeof(*state));
     if (status != NMO_OK) {
         return status;
     }
@@ -371,7 +371,7 @@ nmo_status_t nmo_entity_edit_set_camera_target(
     }
     state->has_target = 1u;
     state->target = nmo_ref_from_id(target_id);
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return NMO_OK;
@@ -403,7 +403,7 @@ static nmo_light_state_t *workspace_edit_light_state_for_object(
 }
 
 nmo_status_t nmo_entity_edit_set_light_settings(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     const nmo_entity_light_settings_t *settings)
 {
@@ -434,7 +434,7 @@ nmo_status_t nmo_entity_edit_set_light_settings(
             : NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, light, sizeof(*light));
+        nmo_document_edit_snapshot_bytes(edit, light, sizeof(*light));
     if (status != NMO_OK) {
         return status;
     }
@@ -448,12 +448,12 @@ nmo_status_t nmo_entity_edit_set_light_settings(
     if (settings->type != VX_LIGHTSPOT) {
         nmo_light_apply_nonspot_defaults(light);
     }
-    nmo_workspace_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
+    nmo_document_edit_mark(edit, NMO_WORKSPACE_EDIT_OBJECT_STATE);
     return NMO_OK;
 }
 
 nmo_status_t nmo_entity_edit_set_light_target(
-    nmo_workspace_edit_t *edit,
+    nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
     nmo_object_id_t target_id)
 {
@@ -486,7 +486,7 @@ nmo_status_t nmo_entity_edit_set_light_target(
             : NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_status_t status =
-        nmo_workspace_edit_snapshot_bytes(edit, state, sizeof(*state));
+        nmo_document_edit_snapshot_bytes(edit, state, sizeof(*state));
     if (status != NMO_OK) {
         return status;
     }
@@ -508,7 +508,7 @@ nmo_status_t nmo_entity_edit_set_light_target(
     }
     state->has_target = 1u;
     state->target = nmo_ref_from_id(target_id);
-    nmo_workspace_edit_mark(
+    nmo_document_edit_mark(
         edit,
         NMO_WORKSPACE_EDIT_OBJECT_STATE | NMO_WORKSPACE_EDIT_REFERENCES);
     return NMO_OK;

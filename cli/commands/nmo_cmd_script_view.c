@@ -418,7 +418,7 @@ static int xref_run(nmo_cmd_ctx_t *c, const xref_opts_t *o)
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
     nmo_script_index_t *index = NULL;
-    if (nmo_script_index_build(c->workspace, flow.model, &index) != NMO_OK) {
+    if (nmo_script_index_build(nmo_workspace_get_document(c->workspace), flow.model, &index) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build the script index\n");
         nmo_cmd_behavior_flow_dispose(&flow);
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -880,7 +880,7 @@ static int view_run(nmo_cmd_ctx_t *c, const view_opts_t *o)
     if (!nmo_cmd_behavior_flow_init(&v.flow, c)) {
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
-    if (nmo_script_index_build(c->workspace, v.flow.model, &v.index) != NMO_OK) {
+    if (nmo_script_index_build(nmo_workspace_get_document(c->workspace), v.flow.model, &v.index) != NMO_OK) {
         fprintf(stderr, "Error: Failed to build the script index\n");
         nmo_cmd_behavior_flow_dispose(&v.flow);
         return NMO_CLI_EXIT_INTERNAL_ERROR;

@@ -16,7 +16,7 @@ nmo_status_t rewrite_fold_transform_anchor_in_tx(
     nmo_behavior_fold_report_t *report,
     bool clear_graph_state) {
     nmo_workspace_t *workspace = nmo_script_edit_workspace(tx);
-    nmo_workspace_edit_t *edit = nmo_script_edit_workspace_edit(tx);
+    nmo_document_edit_t *edit = nmo_script_edit_workspace_edit(tx);
     if (!workspace || !edit) {
         return NMO_ERR_INVALID_ARGUMENT;
     }

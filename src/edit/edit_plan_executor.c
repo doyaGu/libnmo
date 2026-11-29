@@ -141,7 +141,7 @@ typedef struct edit_apply_env_t {
     nmo_edit_report_t *report;
     const char **out_diagnostic_code;
     const char **out_diagnostic_message;
-    nmo_workspace_edit_t *edit;
+    nmo_document_edit_t *edit;
 } edit_apply_env_t;
 
 static nmo_status_t edit_apply_set_parameter_value(const edit_apply_env_t *env)
@@ -152,7 +152,7 @@ static nmo_status_t edit_apply_set_parameter_value(const edit_apply_env_t *env)
     nmo_edit_report_t *report = env->report;
     const char **out_diagnostic_code = env->out_diagnostic_code;
     const char **out_diagnostic_message = env->out_diagnostic_message;
-    nmo_workspace_edit_t *edit = env->edit;
+    nmo_document_edit_t *edit = env->edit;
 
     nmo_object_id_t parameter_id = op->primary_id;
     edit_executor_handle_slot_t parameter_slot = {
@@ -215,7 +215,7 @@ static nmo_status_t edit_apply_set_parameter_bytes(const edit_apply_env_t *env)
     nmo_edit_report_t *report = env->report;
     const char **out_diagnostic_code = env->out_diagnostic_code;
     const char **out_diagnostic_message = env->out_diagnostic_message;
-    nmo_workspace_edit_t *edit = env->edit;
+    nmo_document_edit_t *edit = env->edit;
 
     nmo_object_id_t parameter_id = op->primary_id;
     edit_executor_handle_slot_t parameter_slot = {
@@ -1216,7 +1216,7 @@ static nmo_status_t edit_apply_set_data_cell(const edit_apply_env_t *env)
     nmo_script_edit_tx_t *tx = env->tx;
     const nmo_edit_op_t *op = env->op;
     nmo_edit_report_t *report = env->report;
-    nmo_workspace_edit_t *edit = env->edit;
+    nmo_document_edit_t *edit = env->edit;
 
     uint32_t before_type = 0u;
     const nmo_dataarray_cell_t *before_cell =
@@ -1366,7 +1366,7 @@ static nmo_status_t edit_executor_apply_op(
     const char **out_diagnostic_code,
     const char **out_diagnostic_message)
 {
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     if (tx == NULL || op == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }

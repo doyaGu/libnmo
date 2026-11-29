@@ -64,8 +64,8 @@ TEST(asset_edit_texture, replaces_rgba_texture_and_binds_material_slot_zero)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "texture asset", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "texture asset", &edit));
     nmo_object_id_t material_id = 0;
     nmo_object_id_t texture_id = 0;
     ASSERT_EQ(NMO_OK,
@@ -87,7 +87,7 @@ TEST(asset_edit_texture, replaces_rgba_texture_and_binds_material_slot_zero)
               nmo_asset_edit_set_texture_rgba(edit, texture_id, pixels, 2u, 1u));
     ASSERT_EQ(NMO_OK,
               nmo_asset_edit_bind_material_texture(edit, material_id, texture_id, 0u));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *texture_object = find_object(doc, texture_id);
     ASSERT_NOT_NULL(texture_object);
@@ -122,8 +122,8 @@ TEST(asset_edit_texture, binds_material_texture_slot_one)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "texture slot one", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "texture slot one", &edit));
     nmo_object_id_t material_id = 0;
     nmo_object_id_t texture_id = 0;
     ASSERT_EQ(NMO_OK,
@@ -139,7 +139,7 @@ TEST(asset_edit_texture, binds_material_texture_slot_one)
 
     ASSERT_EQ(NMO_OK,
               nmo_asset_edit_bind_material_texture(edit, material_id, texture_id, 1u));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *material_object = find_object(doc, material_id);
     ASSERT_NOT_NULL(material_object);
@@ -184,8 +184,8 @@ TEST(asset_edit_texture, replaces_texture_from_file)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "texture file", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "texture file", &edit));
     nmo_object_id_t texture_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
@@ -193,7 +193,7 @@ TEST(asset_edit_texture, replaces_texture_from_file)
                   &(nmo_object_create_desc_t){.class_id = NMO_CID_TEXTURE, .name = "Tex"},
                   &texture_id));
     ASSERT_EQ(NMO_OK, nmo_asset_edit_set_texture_from_file(edit, texture_id, path));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *texture_object = find_object(doc, texture_id);
     ASSERT_NOT_NULL(texture_object);
@@ -215,8 +215,8 @@ TEST(asset_edit_texture, rejects_invalid_material_texture_binding)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "bad texture bind", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "bad texture bind", &edit));
     nmo_object_id_t material_id = 0;
     nmo_object_id_t texture_id = 0;
     nmo_object_id_t camera_id = 0;
@@ -245,7 +245,7 @@ TEST(asset_edit_texture, rejects_invalid_material_texture_binding)
     ASSERT_EQ(NMO_ERR_NOT_FOUND,
               nmo_asset_edit_bind_material_texture(edit, material_id, 99999u, 0u));
 
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
     destroy_workspace(ctx, doc, workspace);
 }
 
@@ -256,8 +256,8 @@ TEST(asset_edit_texture, sets_material_render_flags_preserving_unset_bits)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "material flags", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "material flags", &edit));
     nmo_object_id_t material_id = 0;
     nmo_object_id_t camera_id = 0;
     ASSERT_EQ(NMO_OK,
@@ -304,7 +304,7 @@ TEST(asset_edit_texture, sets_material_render_flags_preserving_unset_bits)
                   }));
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               nmo_asset_edit_set_material_render_flags(edit, material_id, NULL));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *material_object = find_object(doc, material_id);
     ASSERT_NOT_NULL(material_object);
@@ -332,15 +332,15 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "blend flags", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "blend flags", &edit));
     nmo_object_id_t material_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_create(
                   edit,
                   &(nmo_object_create_desc_t){.class_id = NMO_CID_MATERIAL, .name = "Mat"},
                   &material_id));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *material_object = find_object(doc, material_id);
     ASSERT_NOT_NULL(material_object);
@@ -350,7 +350,7 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
     const uint32_t before = material->packed_flags;
     ASSERT_EQ(0u, before & 0x18u);
 
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "blend", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "blend", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_asset_edit_set_material_render_flags(
                   edit,
@@ -361,11 +361,11 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
                       .has_destination_blend = true,
                       .destination_blend = VXBLEND_INVSRCALPHA,
                   }));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     ASSERT_EQ(0x08u, material->packed_flags & 0x18u);
 
     /* An always-passing function does not turn the alpha test on. */
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "always", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "always", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_asset_edit_set_material_render_flags(
                   edit,
@@ -374,10 +374,10 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
                       .has_alpha_func = true,
                       .alpha_func = VXCMP_ALWAYS,
                   }));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     ASSERT_EQ(0x08u, material->packed_flags & 0x18u);
 
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "greater", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "greater", &edit));
     ASSERT_EQ(NMO_OK,
               nmo_asset_edit_set_material_render_flags(
                   edit,
@@ -386,7 +386,7 @@ TEST(asset_edit_texture, blend_factors_and_alpha_func_enable_their_flag_bits)
                       .has_alpha_func = true,
                       .alpha_func = VXCMP_GREATER,
                   }));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     ASSERT_EQ(0x18u, material->packed_flags & 0x18u);
     ASSERT_EQ(VXCMP_GREATER, (VXCMPFUNC)((material->packed_flags >> 16) & 0xFu));
 
@@ -400,8 +400,8 @@ TEST(asset_edit_texture, sets_material_channels_preserving_unset_channels)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "material channels", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "material channels", &edit));
     nmo_object_id_t material_id = 0;
     nmo_object_id_t camera_id = 0;
     ASSERT_EQ(NMO_OK,
@@ -445,7 +445,7 @@ TEST(asset_edit_texture, sets_material_channels_preserving_unset_channels)
                       .has_diffuse = true,
                       .diffuse = {1.0f, 1.0f, 1.0f, 1.0f},
                   }));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     nmo_object_t *material_object = find_object(doc, material_id);
     ASSERT_NOT_NULL(material_object);
@@ -468,8 +468,8 @@ TEST(asset_edit_texture, edits_explicit_asset_types)
     nmo_workspace_t *workspace = NULL;
     create_workspace(&ctx, &doc, &workspace);
 
-    nmo_workspace_edit_t *edit = NULL;
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "typed assets", &edit));
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "typed assets", &edit));
     nmo_object_id_t material_id = 0u;
     nmo_object_id_t texture_id = 0u;
     nmo_object_id_t conflicting_id = 0u;
@@ -511,7 +511,7 @@ TEST(asset_edit_texture, edits_explicit_asset_types)
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT,
               nmo_asset_edit_set_material_color(
                   edit, conflicting_id, 1.0f, 1.0f, 1.0f, 1.0f));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
 
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     nmo_material_state_t *material = (nmo_material_state_t *)

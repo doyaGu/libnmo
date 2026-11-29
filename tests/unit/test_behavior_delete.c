@@ -249,15 +249,15 @@ TEST(behavior_delete, deferred_source_deletion_clears_endpoint_on_commit)
     ASSERT_EQ(NMO_OK, fixture_open(&f));
     nmo_document_t *document = NULL;
     nmo_workspace_t *workspace = NULL;
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f.session, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, document, &workspace));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "Delete parked source", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "Delete parked source", &edit));
     ASSERT_EQ(NMO_OK, nmo_workspace_edit_defer_destroy_objects(edit, &f.source_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(f.repo, f.source_id));
     ASSERT_EQ(f.source_id, nmo_behaviorlink_in_io_id(f.link));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_commit(edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
     ASSERT_NULL(nmo_object_repository_find_by_id(f.repo, f.source_id));
     ASSERT_EQ(NMO_REF_NONE, f.link->in_io.state);
     ASSERT_EQ(f.destination_id, nmo_behaviorlink_out_io_id(f.link));
@@ -273,13 +273,13 @@ TEST(behavior_delete, deferred_source_deletion_rollback_preserves_endpoints)
     ASSERT_EQ(NMO_OK, fixture_open(&f));
     nmo_document_t *document = NULL;
     nmo_workspace_t *workspace = NULL;
-    nmo_workspace_edit_t *edit = NULL;
+    nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(f.session, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, document, &workspace));
-    ASSERT_EQ(NMO_OK, nmo_workspace_edit_begin(workspace, "Keep parked source", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(nmo_workspace_get_document(workspace), "Keep parked source", &edit));
     ASSERT_EQ(NMO_OK, nmo_workspace_edit_defer_destroy_objects(edit, &f.source_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH));
-    nmo_workspace_edit_rollback(edit);
+    nmo_document_edit_rollback(edit);
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(f.repo, f.source_id));
     ASSERT_EQ(f.source_id, nmo_behaviorlink_in_io_id(f.link));
     ASSERT_EQ(f.destination_id, nmo_behaviorlink_out_io_id(f.link));
