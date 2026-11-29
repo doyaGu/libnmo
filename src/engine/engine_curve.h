@@ -66,6 +66,9 @@ void eng_copy_curve_points(nmo_engine_t *engine, nmo_object_id_t source, nmo_obj
 bool eng_curve2d_length(const void *curve, size_t size, float *out_length);
 bool eng_curve2d_pos(const void *curve, size_t size, float step, float out[2]);
 
+/* A destroyed curve's points go, after the modules' pre-delete (kernel/run.c) */
+void eng_curve_pre_delete(nmo_engine_t *engine, nmo_object_id_t id);
+
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_curves_desc;
 

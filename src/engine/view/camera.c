@@ -103,7 +103,7 @@ static void camera_forget_object(nmo_engine_t *engine, void *manager_state, nmo_
     if (eng_entity_index(engine, id) < 0) return;
     for (size_t i = 0; i < engine->entities.count; ++i) {
         nmo_object_id_t camera = engine->entities.data[i].id;
-        if (camera == id || eng_camera_target(engine, camera) == id) {
+        if (camera != id && eng_camera_target(engine, camera) == id) {
             eng_set_camera_target(engine, camera, 0);
         }
     }
@@ -392,6 +392,12 @@ static void camera_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t
     }
 }
 
+/* A destroyed target camera targets nothing */
+static void camera_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (eng_entity_index(engine, id) >= 0) eng_set_camera_target(engine, id, 0);
+}
+
 const eng_object_kind_t eng_camera_kind = {
     .name = "camera",
     .class_id = NMO_CID_CAMERA,
@@ -400,4 +406,5 @@ const eng_object_kind_t eng_camera_kind = {
     .read = camera_read,
     .apply = camera_apply,
     .prepare_dependencies = camera_prepare_dependencies,
+    .pre_delete = camera_pre_delete,
 };

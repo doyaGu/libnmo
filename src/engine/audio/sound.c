@@ -278,9 +278,9 @@ static void sounds_pre_launch(nmo_engine_t *engine, void *state)
     engine->audio.instances.count = kept;
 }
 
-static void sound_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
+/* A destroyed wave sound stops, and its instances go */
+static void sound_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    (void)manager_state;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         eng_sound_t *sound = &engine->audio.sounds.data[i];
         if (sound->id == id) eng_sound_stop(sound, 0);
@@ -825,10 +825,15 @@ static nmo_status_t sounds_copy_values(nmo_engine_t *engine, void *manager_state
 
 const eng_manager_desc_t eng_sounds_desc = {
     .name = "sounds",
-    .forget_object = sound_forget_object,
     .destroy = free_sounds,
     .begin_frame = sounds_begin_frame,
     .after_post_process = sounds_end_frame,
     .objects_loaded = load_sounds,
     .copy_values = sounds_copy_values,
+};
+
+const eng_object_kind_t eng_sound_kind = {
+    .name = "wave sound",
+    .class_id = NMO_CID_WAVESOUND,
+    .pre_delete = sound_pre_delete,
 };

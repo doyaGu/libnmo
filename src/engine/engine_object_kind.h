@@ -64,6 +64,10 @@ struct eng_object_kind {
        `copy` that name objects of the copy name their copies */
     void (*remap_dependencies)(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
                                const eng_copy_t *set);
+    /* CKObject::PreDelete: the object is destroyed; free its own run time state. After every
+       manager dropped its references to the object (forget_object), before the kernel lets go
+       of its curve and 3D entity. */
+    void (*pre_delete)(nmo_engine_t *engine, nmo_object_id_t id);
 };
 
 /* One kind's part of a saved object state, and the parts of one state in the order the
@@ -96,6 +100,7 @@ void eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_ob
                            nmo_object_id_t copy, const eng_copy_t *set);
 void eng_object_kinds_remap(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
                             nmo_object_id_t copy, const eng_copy_t *set);
+void eng_object_kinds_pre_delete(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t id);
 /* The engine is destroyed */
 void eng_free_object_kinds(nmo_engine_t *engine);
 

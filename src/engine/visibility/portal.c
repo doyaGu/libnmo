@@ -104,12 +104,10 @@ static void portals_forget_object(nmo_engine_t *engine, void *manager_state, nmo
     if (id == 0) return;
     for (size_t i = 0; i < engine->portals.places.count; i++) {
         eng_place_portals_t *place = &engine->portals.places.data[i];
-        if (place->id == id) { eng_storage_free(engine->region_storage, place->links.data); place->links = (eng_portal_list_t){0}; place->viewport = (nmo_rect_t){0}; }
-        else {
-            size_t kept = 0;
-            for (size_t j = 0; j < place->links.count; j++) if (place->links.data[j].place != id && place->links.data[j].portal != id) place->links.data[kept++] = place->links.data[j];
-            place->links.count = kept;
-        }
+        if (place->id == id) continue;
+        size_t kept = 0;
+        for (size_t j = 0; j < place->links.count; j++) if (place->links.data[j].place != id && place->links.data[j].portal != id) place->links.data[kept++] = place->links.data[j];
+        place->links.count = kept;
     }
 }
 
@@ -149,8 +147,21 @@ static void place_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t 
     }
 }
 
+/* A destroyed place's portals and viewport clip go */
+static void place_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (size_t i = 0; i < engine->portals.places.count; i++) {
+        eng_place_portals_t *place = &engine->portals.places.data[i];
+        if (place->id != id) continue;
+        eng_storage_free(engine->region_storage, place->links.data);
+        place->links = (eng_portal_list_t){0};
+        place->viewport = (nmo_rect_t){0};
+    }
+}
+
 const eng_object_kind_t eng_place_kind = {
     .name = "place",
     .class_id = NMO_CID_PLACE,
     .prepare_dependencies = place_prepare_dependencies,
+    .pre_delete = place_pre_delete,
 };

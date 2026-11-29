@@ -52,8 +52,6 @@ void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const n
                            const float (*uvs)[2], const uint32_t *colors, int32_t quads,
                            nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend);
 
-/* The module's manager, which src/engine/modules.c adds to every engine */
-extern const eng_manager_desc_t eng_entities_2d_desc;
 
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_entity_2d_kind;

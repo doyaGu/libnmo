@@ -111,9 +111,9 @@ bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *t
 }
 
 /* The 2D entity drawn no more: the object was destroyed */
-static void entity_2d_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
+/* A destroyed 2D entity is drawn no more; its children go to its parent */
+static void entity_2d_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    (void)manager_state;
     int32_t at = eng_map_get(&engine->render.entity_2d_map, id);
     if (at >= 0) {
         eng_2d_t *removed = &engine->render.entities_2d.data[at];
@@ -664,11 +664,6 @@ void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, floa
     free(roots);
 }
 
-const eng_manager_desc_t eng_entities_2d_desc = {
-    .name = "2d entities",
-    .forget_object = entity_2d_forget_object,
-};
-
 /* A 2D entity's run time state in a saved object state */
 static nmo_status_t entity_2d_capture(nmo_engine_t *engine, nmo_object_id_t id, void *saved)
 {
@@ -731,4 +726,5 @@ const eng_object_kind_t eng_entity_2d_kind = {
     .apply = entity_2d_apply,
     .prepare_dependencies = entity_2d_prepare_dependencies,
     .remap_dependencies = entity_2d_remap_dependencies,
+    .pre_delete = entity_2d_pre_delete,
 };

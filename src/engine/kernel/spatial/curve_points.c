@@ -180,14 +180,20 @@ static void curve_forget_object(nmo_engine_t *engine, void *manager_state, nmo_o
     (void)manager_state;
     for (size_t i = 0; i < engine->curves.topologies.count; i++) {
         eng_curve_topology_t *entry = &engine->curves.topologies.data[i];
-        if (entry->id == id) {
-            eng_storage_free(engine->region_storage, entry->points.ids);
-            entry->points = (eng_curve_points_t){0};
-        } else {
-            size_t kept = 0;
-            for (size_t p = 0; p < entry->points.count; p++) if (entry->points.ids[p] != id) entry->points.ids[kept++] = entry->points.ids[p];
-            entry->points.count = kept;
-        }
+        if (entry->id == id) continue;
+        size_t kept = 0;
+        for (size_t p = 0; p < entry->points.count; p++) if (entry->points.ids[p] != id) entry->points.ids[kept++] = entry->points.ids[p];
+        entry->points.count = kept;
+    }
+}
+
+void eng_curve_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (size_t i = 0; i < engine->curves.topologies.count; i++) {
+        eng_curve_topology_t *entry = &engine->curves.topologies.data[i];
+        if (entry->id != id) continue;
+        eng_storage_free(engine->region_storage, entry->points.ids);
+        entry->points = (eng_curve_points_t){0};
     }
 }
 

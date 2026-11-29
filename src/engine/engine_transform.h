@@ -208,6 +208,10 @@ bool eng_curve_point_tangents(nmo_engine_t *engine, nmo_object_id_t point, eng_v
    is on no curve */
 bool eng_curve_point_length(nmo_engine_t *engine, nmo_object_id_t point, float *out);
 
+/* A destroyed 3D entity leaves the hierarchy (its children keep where they are); the kernel
+   lets go of it last, after the modules' pre-delete (kernel/run.c) */
+void eng_entity_pre_delete(nmo_engine_t *engine, nmo_object_id_t id);
+
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_entities_desc;
 

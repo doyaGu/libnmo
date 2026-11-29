@@ -113,8 +113,9 @@ struct eng_manager_desc {
 #endif
 
     /* The engine hooks, in the order the managers were added. NULL for none. */
-    /* `id` is being destroyed: drop what refers to it. After the object's attributes and data
-       array go and before the graphs and scenes let go of it. */
+    /* `id` is being destroyed: drop what refers to it (the object's own state goes in its
+       kind's pre_delete, right after). After the object's attributes and data array go and
+       before the graphs and scenes let go of it. */
     void (*forget_object)(nmo_engine_t *engine, void *state, nmo_object_id_t id);
     /* A frame starts, before the console clears and the CK PreProcess. Touches only the
        manager's own state and the frame time. */

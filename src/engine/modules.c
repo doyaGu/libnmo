@@ -8,9 +8,9 @@
 #include "engine_internal.h"
 #include "engine_modules.h"
 
-/* The order the engine hooks run in. forget_object drops references in the order object
-   destruction always has: camera targets before the entity hierarchy lets go of the object,
-   then the render state, synchros and sounds. The frame hooks run in the order the CK managers
+/* The order the engine hooks run in. forget_object drops the references to a destroyed object
+   (camera targets, curve points, portals, material textures, synchro participants) before the
+   object's own state goes in its kind's pre_delete and the entity hierarchy lets go of it. The frame hooks run in the order the CK managers
    do: input, sound, then MIDI. A module loads sounds, animations, then characters, and a copy
    takes camera, portal, animation, kinematic and character state in that order. */
 static const eng_manager_desc_t *const builtin_managers[] = {
@@ -18,7 +18,6 @@ static const eng_manager_desc_t *const builtin_managers[] = {
     &eng_curves_desc,
     &eng_portals_desc,
     &eng_entities_desc,
-    &eng_entities_2d_desc,
     &eng_materials_desc,
     &eng_synchros_desc,
     /* CKInputManager::PreProcess samples the devices first */
@@ -53,6 +52,7 @@ static const eng_object_kind_t *const builtin_kinds[] = {
     &eng_place_kind,
     &eng_mesh_kind,
     &eng_character_kind,
+    &eng_sound_kind,
 };
 
 nmo_status_t eng_modules_register(nmo_engine_t *engine)

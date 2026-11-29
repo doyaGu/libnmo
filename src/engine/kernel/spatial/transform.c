@@ -1331,9 +1331,8 @@ bool eng_entity_set_parent(nmo_engine_t *engine, int32_t index, int32_t parent,
 }
 
 /* CKContext::DestroyObject of an entity: its children keep their place without it. */
-static void entity_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
+void eng_entity_pre_delete(nmo_engine_t *engine, nmo_object_id_t id)
 {
-    (void)manager_state;
     int32_t index = eng_entity_index(engine, id);
     if (index < 0) {
         return;
@@ -1944,6 +1943,5 @@ nmo_vector_t nmo_engine_block_orient_entity(nmo_engine_block_t *b, nmo_object_id
 
 const eng_manager_desc_t eng_entities_desc = {
     .name = "entities",
-    .forget_object = entity_forget_object,
     .destroy = free_entities,
 };

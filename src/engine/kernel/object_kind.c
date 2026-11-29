@@ -146,6 +146,14 @@ void eng_object_kinds_remap(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_o
     }
 }
 
+void eng_object_kinds_pre_delete(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t id)
+{
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if (kind->pre_delete != NULL && kind_applies(engine, kind, class_id)) kind->pre_delete(engine, id);
+    }
+}
+
 void eng_free_object_kinds(nmo_engine_t *engine)
 {
     eng_storage_free(engine->region_storage, engine->object_kinds.data);

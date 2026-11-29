@@ -144,4 +144,7 @@ bool eng_audio_reserve_sound(nmo_engine_t *engine);
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_sounds_desc;
 
+/* The module's object kind, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_sound_kind;
+
 #endif /* ENG_AUDIO_H */
