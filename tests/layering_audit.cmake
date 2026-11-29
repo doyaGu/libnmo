@@ -207,17 +207,21 @@ endif()
 # Each engine module owns its state: only its own directory touches the
 # engine's member that holds it (engine-><member>); the rest of src/ goes
 # through the module's functions (engine_<module>*.h) and its managers.
+# The render context's state is render/'s and frame/'s, which assembles the
+# frame from it (frame/ was split from render/ for the module order only):
+# owners are separated by "|".
 set(engine_state_owners
     audio:audio midi:audio textures:texture materials:material meshes:mesh
     sprites3d:sprite3d entities2d:entity2d lights:lighting cameras:view portals:visibility
-    animations:animation characters:animation kinematics:kinematic floors:floor grids:grid input:input)
+    animations:animation characters:animation kinematics:kinematic floors:floor grids:grid input:input
+    render:render|frame)
 set(state_boundary_violations "")
 foreach(entry IN LISTS engine_state_owners)
     string(REPLACE ":" ";" pair "${entry}")
     list(GET pair 0 member)
     list(GET pair 1 owner)
     foreach(source IN LISTS engine_sources)
-        if(source MATCHES "^src/engine/${owner}/")
+        if(source MATCHES "^src/engine/(${owner})/")
             continue()
         endif()
         file(STRINGS "${SOURCE_DIR}/${source}" state_lines REGEX "engine->${member}([^A-Za-z0-9_]|$)")
