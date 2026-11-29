@@ -37,6 +37,12 @@ jobs:
       - name: Apply checked libivp image interfaces
         working-directory: libivp
         run: git apply ../.github/patches/libivp-checked-images.patch
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Install Ninja (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Set up MSVC
         if: runner.os == 'Windows'
         uses: ./.github/actions/setup-msvc
