@@ -940,14 +940,14 @@ nmo_status_t eng_character_process(nmo_engine_t *engine, nmo_object_id_t charact
     return NMO_OK;
 }
 
-/* The copy state of a character (its manager's copy_state) */
-static void characters_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
-                               const eng_copy_t *set)
+/* The copy state of a character (its kind's copy) */
+static nmo_status_t characters_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                         const eng_copy_t *set)
 {
-    (void)manager_state;
     eng_copy_character(engine, original, copy, set->originals, set->copies, set->count,
                        (eng_copy_class_dependencies(set, NMO_CID_3DENTITY) & 4u) != 0 ||
                        (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
+    return NMO_OK;
 }
 
 /* A reset flushes every character's secondary animations */
@@ -985,7 +985,6 @@ const eng_manager_desc_t eng_characters_desc = {
     .name = "characters",
     .destroy = free_characters,
     .objects_loaded = load_characters,
-    .copy_state = characters_copy_state,
     .reset_level = characters_reset_level,
     .init = characters_init,
 };
@@ -1005,4 +1004,5 @@ const eng_object_kind_t eng_character_kind = {
     .prepare_dependencies = character_prepare_dependencies,
     .automatic = eng_character_automatic,
     .process = eng_character_process,
+    .copy = characters_copy_state,
 };

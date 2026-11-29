@@ -259,10 +259,11 @@ static void sprite3d_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare
     }
 }
 
-static void sprite3d_copy(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                          const eng_copy_t *set)
+static nmo_status_t sprite3d_copy(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                 const eng_copy_t *set)
 {
     eng_copy_sprite3d(engine, original, copy, set->originals, set->copies, set->count);
+    return NMO_OK;
 }
 
 /* A 3D sprite's quad, flat in its own space */

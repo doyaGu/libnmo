@@ -387,14 +387,14 @@ bool eng_keyed_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animatio
     return eng_animation_set_current_step(engine, animation, step);
 }
 
-/* The copy state of an animation and its keys (its manager's copy_state) */
-static void animations_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
-                               const eng_copy_t *set)
+/* The copy state of an animation and its keys (its kind's copy) */
+nmo_status_t eng_animations_copy(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                         const eng_copy_t *set)
 {
-    (void)manager_state;
     eng_copy_animation(engine, original, copy, set->originals, set->copies, set->count);
     eng_copy_animation_keys(engine, original, copy,
                             (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
+    return NMO_OK;
 }
 
 static void animations_end_frame(nmo_engine_t *engine, void *manager_state)
@@ -419,7 +419,6 @@ const eng_manager_desc_t eng_animations_desc = {
     .name = "animations",
     .destroy = free_animations,
     .objects_loaded = load_animations,
-    .copy_state = animations_copy_state,
     .end_frame = animations_end_frame,
     .init = animations_init,
 };

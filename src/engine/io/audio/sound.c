@@ -815,10 +815,11 @@ bool eng_audio_reserve_sound(nmo_engine_t *engine)
     return ENG_RUNTIME_RESERVE(engine, engine->audio.sounds, engine->audio.sounds.count + 1u);
 }
 
-/* The copy values of a wave sound (its manager's copy_values) */
-static nmo_status_t sounds_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
+/* The copy values of a wave sound (its kind's copy) */
+static nmo_status_t sounds_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                      const eng_copy_t *set)
 {
-    (void)manager_state;
+    (void)set;
     return (nmo_engine_object_class(engine, original) != NMO_CID_WAVESOUND ||
            eng_copy_sound_manager(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
@@ -864,7 +865,6 @@ const eng_manager_desc_t eng_sounds_desc = {
     .begin_frame = sounds_begin_frame,
     .after_post_process = sounds_end_frame,
     .objects_loaded = load_sounds,
-    .copy_values = sounds_copy_values,
 #ifdef NMO_HAS_CHECKPOINTS
     .checkpoint_shared = sounds_checkpoint_shared,
     .retain_shared = sounds_retain_shared,
@@ -885,4 +885,5 @@ const eng_object_kind_t eng_sound_kind = {
     .pre_delete = sound_pre_delete,
     .prepare_create = eng_audio_reserve_sound,
     .created = sound_created,
+    .copy = sounds_copy_values,
 };

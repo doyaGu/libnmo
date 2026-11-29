@@ -370,26 +370,6 @@ nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t
     return NMO_OK;
 }
 
-nmo_status_t eng_managers_copy_values(nmo_engine_t *engine, nmo_object_id_t original,
-                                      nmo_object_id_t copy)
-{
-    EACH_ACTIVE_MANAGER(copy_values) {
-        nmo_status_t status = engine->managers.data[i].desc->copy_values(
-            engine, engine->managers.data[i].state, original, copy);
-        if (status != NMO_OK) return status;
-    }
-    return NMO_OK;
-}
-
-void eng_managers_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                             const eng_copy_t *set)
-{
-    EACH_ACTIVE_MANAGER(copy_state) {
-        engine->managers.data[i].desc->copy_state(engine, engine->managers.data[i].state, original,
-                                                  copy, set);
-    }
-}
-
 void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set)
 {
     EACH_ACTIVE_MANAGER(post_copy) {

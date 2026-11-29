@@ -118,4 +118,7 @@ void eng_texture_changed(nmo_engine_t *engine, nmo_object_id_t texture);
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_textures_desc;
 
+/* The module's object kind, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_texture_kind;
+
 #endif /* ENG_OBJECTS_TEXTURE_TEXTURE_H */

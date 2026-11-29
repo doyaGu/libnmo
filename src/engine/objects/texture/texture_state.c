@@ -314,10 +314,11 @@ bool eng_media_file_exists(nmo_engine_t *engine, const char *name)
     return file != NULL;
 }
 
-/* The copy values of a texture (its manager's copy_values) */
-static nmo_status_t textures_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
+/* The copy values of a texture (its kind's copy) */
+static nmo_status_t textures_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                        const eng_copy_t *set)
 {
-    (void)manager_state;
+    (void)set;
     const uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, original);
     return (!nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_TEXTURE) ||
            eng_copy_texture(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
@@ -326,7 +327,6 @@ static nmo_status_t textures_copy_values(nmo_engine_t *engine, void *manager_sta
 const eng_manager_desc_t eng_textures_desc = {
     .name = "textures",
     .destroy = free_textures,
-    .copy_values = textures_copy_values,
 };
 
 bool eng_texture_transparent(const nmo_engine_t *engine, nmo_object_id_t id)
@@ -346,3 +346,9 @@ uint32_t nmo_engine_texture_flush_generation(const nmo_engine_t *engine)
 {
     return engine != NULL ? engine->textures.flush_generation : 0;
 }
+
+const eng_object_kind_t eng_texture_kind = {
+    .name = "texture",
+    .class_id = NMO_CID_TEXTURE,
+    .copy = textures_copy_values,
+};

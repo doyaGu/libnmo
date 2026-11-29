@@ -128,4 +128,5 @@ const eng_object_kind_t eng_animation_kind = {
     .saved_size = sizeof(float),
     .capture = animation_capture,
     .apply = animation_apply,
+    .copy = eng_animations_copy,
 };

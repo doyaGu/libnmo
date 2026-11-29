@@ -135,14 +135,6 @@ struct eng_manager_desc {
     /* A module's objects in `range` are loaded: build the manager's state for them. After the
        3D entities and before the attributes; the first failure stops the load. */
     nmo_status_t (*objects_loaded)(nmo_engine_t *engine, void *state, const eng_range_t *range);
-    /* `copy` takes the manager's values of `original`'s class, right after its behavior and
-       parameter state; NMO_ERR_NOMEM fails the copy. A class has at most one such manager. */
-    nmo_status_t (*copy_values)(nmo_engine_t *engine, void *state, nmo_object_id_t original,
-                                nmo_object_id_t copy);
-    /* `copy` takes the manager's state of `original`, after the kernel's own (attributes, 3D
-       sprites, curves, arrays, groups) */
-    void (*copy_state)(nmo_engine_t *engine, void *state, nmo_object_id_t original,
-                       nmo_object_id_t copy, const eng_copy_t *set);
     /* CKBaseManager::OnPostCopy: every object of the copy has its state, 3D entity state and
        remapped references; before the links and the scripts' attach */
     void (*post_copy)(nmo_engine_t *engine, void *state, const eng_copy_t *set);
@@ -191,17 +183,13 @@ void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const e
 bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6]);
 /* Destroy the managers, the last added first */
 void eng_free_managers(nmo_engine_t *engine);
-/* Every active manager's engine hook, in the order the managers were added. objects_loaded and
-   copy_values stop at the first failure and return it. */
+/* Every active manager's engine hook, in the order the managers were added. objects_loaded stops
+   at the first failure and returns it. */
 void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_managers_begin_frame(nmo_engine_t *engine);
 void eng_managers_after_pre_process(nmo_engine_t *engine);
 void eng_managers_after_post_process(nmo_engine_t *engine);
 nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t *range);
-nmo_status_t eng_managers_copy_values(nmo_engine_t *engine, nmo_object_id_t original,
-                                      nmo_object_id_t copy);
-void eng_managers_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                             const eng_copy_t *set);
 void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set);
 void eng_managers_end_frame(nmo_engine_t *engine);
 void eng_managers_reset_level(nmo_engine_t *engine);

@@ -178,6 +178,10 @@ bool eng_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, flo
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_animations_desc;
 
+/* CKAnimation::Copy: the copy takes the animation's clock, bindings, blend and keys (its kind's copy) */
+nmo_status_t eng_animations_copy(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                 const eng_copy_t *set);
+
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_animation_kind;
 

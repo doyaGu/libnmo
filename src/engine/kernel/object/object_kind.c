@@ -148,13 +148,16 @@ void eng_object_kinds_prepare(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
     }
 }
 
-void eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
-                           nmo_object_id_t copy, const eng_copy_t *set)
+nmo_status_t eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
+                                   nmo_object_id_t copy, const eng_copy_t *set)
 {
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
-        if (kind->copy != NULL && kind_applies(engine, kind, class_id)) kind->copy(engine, original, copy, set);
+        if (kind->copy == NULL || !kind_applies(engine, kind, class_id)) continue;
+        nmo_status_t status = kind->copy(engine, original, copy, set);
+        if (status != NMO_OK) return status;
     }
+    return NMO_OK;
 }
 
 void eng_object_kinds_remap(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,

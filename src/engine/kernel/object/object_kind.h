@@ -56,10 +56,10 @@ struct eng_object_kind {
        kernel's (its attributes, a 3D entity's children and mesh, a group's or array's objects) */
     void (*prepare_dependencies)(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
                                  nmo_object_id_t id, nmo_object_t *object);
-    /* CKObject::Copy: `copy` takes the run time members of `original`, after the kernel's
-       attributes and before its curves */
-    void (*copy)(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                 const eng_copy_t *set);
+    /* CKObject::Copy: `copy` takes the run time members of `original`, after the kernel's own
+       (attributes, curves, arrays, groups); NMO_ERR_NOMEM fails the copy */
+    nmo_status_t (*copy)(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                         const eng_copy_t *set);
     /* CKObject::RemapDependencies: once the copy's 3D entity state is in place, the members of
        `copy` that name objects of the copy name their copies */
     void (*remap_dependencies)(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
@@ -116,8 +116,8 @@ void eng_saved_parts_release(nmo_allocator_t *storage, eng_saved_parts_t *parts)
 /* Every kind of the class's prepare_dependencies, copy or remap_dependencies, in order */
 void eng_object_kinds_prepare(nmo_engine_t *engine, eng_copy_prepare_t *prepare, nmo_class_id_t class_id,
                               nmo_object_id_t id, nmo_object_t *object);
-void eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
-                           nmo_object_id_t copy, const eng_copy_t *set);
+nmo_status_t eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
+                                   nmo_object_id_t copy, const eng_copy_t *set);
 void eng_object_kinds_remap(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
                             nmo_object_id_t copy, const eng_copy_t *set);
 void eng_object_kinds_pre_delete(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t id);

@@ -1157,10 +1157,11 @@ bool nmo_engine_mesh_face(const nmo_engine_t *engine, nmo_object_id_t mesh, int3
     return true;
 }
 
-/* The copy values of a mesh (its manager's copy_values) */
-static nmo_status_t meshes_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
+/* The copy values of a mesh (its kind's copy) */
+static nmo_status_t meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                      const eng_copy_t *set)
 {
-    (void)manager_state;
+    (void)set;
     return (nmo_engine_object_class(engine, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
 
@@ -1207,7 +1208,6 @@ eng_mesh_t *eng_engine_mesh_add(nmo_engine_t *engine, nmo_object_id_t id)
 
 const eng_manager_desc_t eng_meshes_desc = {
     .name = "meshes",
-    .copy_values = meshes_copy_values,
     .destroy = free_meshes,
 };
 
@@ -1269,4 +1269,5 @@ const eng_object_kind_t eng_mesh_kind = {
     .prepare_dependencies = mesh_prepare_dependencies,
     .remap_dependencies = mesh_remap_dependencies,
     .live_state = mesh_live_state,
+    .copy = meshes_copy_values,
 };

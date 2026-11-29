@@ -118,13 +118,13 @@ static void free_portals(nmo_engine_t *engine, void *manager_state)
     eng_storage_free(engine->region_storage, engine->portals.places.data); eng_map_release(&engine->portals.map);
 }
 
-/* The copy state of a place's portals (its manager's copy_state) */
-static void portals_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
-                            const eng_copy_t *set)
+/* The copy state of a place's portals (its kind's copy) */
+static nmo_status_t portals_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                      const eng_copy_t *set)
 {
-    (void)manager_state;
     eng_copy_place_portals(engine, original, copy, set->originals, set->copies, set->count,
                            (eng_copy_class_dependencies(set, NMO_CID_PLACE) & 1u) != 0);
+    return NMO_OK;
 }
 
 static void portals_init(nmo_engine_t *engine, void *manager_state)
@@ -137,7 +137,6 @@ const eng_manager_desc_t eng_portals_desc = {
     .name = "portals",
     .forget_object = portals_forget_object,
     .destroy = free_portals,
-    .copy_state = portals_copy_state,
     .init = portals_init,
 };
 
@@ -171,4 +170,5 @@ const eng_object_kind_t eng_place_kind = {
     .class_id = NMO_CID_PLACE,
     .prepare_dependencies = place_prepare_dependencies,
     .pre_delete = place_pre_delete,
+    .copy = portals_copy_state,
 };

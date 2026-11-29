@@ -59,6 +59,9 @@ static const eng_object_kind_t *const builtin_kinds[] = {
     &eng_mesh_kind,
     &eng_character_kind,
     &eng_sound_kind,
+    &eng_texture_kind,
+    &eng_layer_kind,
+    &eng_kinematic_chain_kind,
 };
 
 nmo_status_t eng_modules_register(nmo_engine_t *engine)

@@ -585,12 +585,12 @@ bool nmo_engine_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t sta
     return engine != NULL && position != NULL && eng_kinematic_set_position(engine, start, end, position);
 }
 
-/* The copy state of a kinematic chain (its manager's copy_state) */
-static void kinematics_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
-                               const eng_copy_t *set)
+/* The copy state of a kinematic chain (its kind's copy) */
+static nmo_status_t kinematics_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                         const eng_copy_t *set)
 {
-    (void)manager_state;
     eng_copy_kinematic_chain(engine, original, copy, set->originals, set->copies, set->count);
+    return NMO_OK;
 }
 
 static void kinematics_init(nmo_engine_t *engine, void *manager_state)
@@ -602,6 +602,11 @@ static void kinematics_init(nmo_engine_t *engine, void *manager_state)
 const eng_manager_desc_t eng_kinematics_desc = {
     .name = "kinematics",
     .destroy = free_kinematics,
-    .copy_state = kinematics_copy_state,
     .init = kinematics_init,
+};
+
+const eng_object_kind_t eng_kinematic_chain_kind = {
+    .name = "kinematic chain",
+    .class_id = NMO_CID_KINEMATICCHAIN,
+    .copy = kinematics_copy_state,
 };

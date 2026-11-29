@@ -968,18 +968,17 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
         nmo_object_id_t original = set->ids.data[i], copy = copies[i];
         copy_behavior_state(engine, set, copies, original, copy);
         copy_param_value(engine, set, copies, original, copy);
-        /* grid, mesh, wave sound or texture values */
-        status = eng_managers_copy_values(engine, original, copy);
-        if (status != NMO_OK) goto done;
         eng_copy_attributes(engine, original, copy, set->ids.data, copies, n);
-        eng_object_kinds_copy(engine, nmo_engine_object_class(engine, original), original, copy, &manager_copy);
         eng_copy_curve_properties(engine, original, copy);
         eng_copy_curve_points(engine, original, copy, set->ids.data, copies, n);
         eng_copy_curvepoint_properties(engine, original, copy);
         if (arrays != NULL && arrays[i].id != 0) eng_install_array_copy(engine, copy, &arrays[i]);
         eng_copy_group(engine, original, copy, set->ids.data, copies, n);
-        /* camera, portal, animation, kinematic and character state */
-        eng_managers_copy_state(engine, original, copy, &manager_copy);
+        /* the modules' classes: a texture's, mesh's, wave sound's or grid's values; a 3D sprite's,
+           camera's, place's, animation's, kinematic chain's or character's state */
+        status = eng_object_kinds_copy(engine, nmo_engine_object_class(engine, original), original, copy,
+                                       &manager_copy);
+        if (status != NMO_OK) goto done;
     }
     if ((class_dependencies(deps, NMO_CID_BEOBJECT) & 4u) != 0) {
         for (size_t i = 0; i < n; i++) {

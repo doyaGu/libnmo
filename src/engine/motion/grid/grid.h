@@ -83,4 +83,7 @@ extern const eng_manager_desc_t eng_grids_desc;
 /* The module's object kind, which src/engine/modules.c adds to every engine */
 extern const eng_object_kind_t eng_grid_kind;
 
+/* The module's object kind, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_layer_kind;
+
 #endif /* ENG_MOTION_GRID_GRID_H */

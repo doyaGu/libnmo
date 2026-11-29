@@ -468,10 +468,11 @@ void eng_layer_set_value(const eng_grid_t *grid, eng_layer_t *layer, int32_t x, 
     }
 }
 
-/* The copy values of a grid or layer (its manager's copy_values) */
-static nmo_status_t grids_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
+/* The copy values of a grid or layer (its kind's copy) */
+static nmo_status_t grids_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                                     const eng_copy_t *set)
 {
-    (void)manager_state;
+    (void)set;
     const int32_t class_id = nmo_engine_object_class(engine, original);
     return ((class_id != NMO_CID_GRID && class_id != NMO_CID_LAYER) || eng_grid_copy_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
@@ -479,7 +480,6 @@ static nmo_status_t grids_copy_values(nmo_engine_t *engine, void *manager_state,
 const eng_manager_desc_t eng_grids_desc = {
     .name = "grids",
     .destroy = free_grids,
-    .copy_values = grids_copy_values,
 };
 
 /* A grid's layers in a saved object state */
@@ -511,4 +511,12 @@ const eng_object_kind_t eng_grid_kind = {
     .capture = grid_capture,
     .apply = grid_apply,
     .release = grid_release,
+    .copy = grids_copy_values,
+};
+
+/* A grid's layer copies its values with it */
+const eng_object_kind_t eng_layer_kind = {
+    .name = "layer",
+    .class_id = NMO_CID_LAYER,
+    .copy = grids_copy_values,
 };
