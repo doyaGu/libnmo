@@ -5,8 +5,8 @@
 #ifndef NMO_MEMORY_REGION_H
 #define NMO_MEMORY_REGION_H
 
-#include "nmo_allocator.h"
-#include "nmo_error.h"
+#include "core/nmo_allocator.h"
+#include "core/nmo_error.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -1,9 +1,9 @@
-#include "core/nmo_memory_region.h"
+#include "region/nmo_memory_region.h"
 #include "../../src/core/allocator_util.h"
 #include "test_framework.h"
-#include "../../src/core/memory_region_internal.h"
-#include "../../src/core/region_patch.h"
-#include "../../src/core/checkpoint_words.h"
+#include "../../src/region/memory_region_internal.h"
+#include "../../src/region/region_patch.h"
+#include "../../src/region/checkpoint_words.h"
 #include "../../src/platform/platform.h"
 #ifdef __APPLE__
 #include <sys/wait.h>

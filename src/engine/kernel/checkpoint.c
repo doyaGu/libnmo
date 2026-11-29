@@ -2,7 +2,7 @@
 #include <string.h>
 
 #ifdef NMO_HAS_CHECKPOINTS
-#include "../../core/memory_region_internal.h"
+#include "../../region/memory_region_internal.h"
 #include "../../platform/platform.h"
 #include <stdlib.h>
 

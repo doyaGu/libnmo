@@ -169,6 +169,15 @@ set(NMO_ENGINE_SOURCES
     kernel/transition.c
 )
 list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+# src/region: the fixed-address storage the engine's world lives in and the
+# checkpoint images of it, which the IVP adapter's images reuse the patches of.
+if(NMO_ENABLE_CHECKPOINTS)
+    list(APPEND NMO_ENGINE_SOURCES
+        "${PROJECT_SOURCE_DIR}/src/region/memory_region.c"
+        "${PROJECT_SOURCE_DIR}/src/region/region_patch.c"
+        "${PROJECT_SOURCE_DIR}/src/region/checkpoint_words.c"
+        $<TARGET_OBJECTS:nmo_lz4_objects>)
+endif()
 
 if(NMO_BUILD_SHARED)
     # A shared build is a single library: the component compiles into nmo, and

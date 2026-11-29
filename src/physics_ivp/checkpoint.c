@@ -2,7 +2,7 @@
 #include "physics_ivp_internal.h"
 #include "geometry_cache.h"
 
-#include "../core/region_patch.h"
+#include "../region/region_patch.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
 #include "../platform/platform.h"
 #include <stdlib.h>

@@ -40,6 +40,9 @@ option(NMO_ENABLE_CHECKPOINTS "Build native same-world runtime checkpoint suppor
 if(NMO_ENABLE_CHECKPOINTS AND EMSCRIPTEN)
     message(FATAL_ERROR "NMO_ENABLE_CHECKPOINTS requires a native build")
 endif()
+if(NMO_ENABLE_CHECKPOINTS AND NOT NMO_BUILD_ENGINE)
+    message(FATAL_ERROR "NMO_ENABLE_CHECKPOINTS requires NMO_BUILD_ENGINE: the checkpoint region compiles into nmo_engine")
+endif()
 option(NMO_BUILD_ENGINE "Build the Behavior engine and its dependent modules" ON)
 option(NMO_ENABLE_X87_EMULATION "Match historical CK2 parameter floating-point results" OFF)
 option(NMO_ENABLE_SIMD "Enable SIMD optimizations" OFF)
@@ -191,9 +194,9 @@ if(NMO_ENABLE_CHECKPOINTS)
     add_library(nmo_lz4_objects OBJECT deps/lz4/lz4.c)
     set_target_properties(nmo_lz4_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_compile_options(nmo_lz4_objects PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/WX-,-Wno-error>)
-    list(APPEND NMO_CORE_SOURCES
-        src/core/memory_region.c src/core/region_patch.c src/core/checkpoint_words.c
-        src/platform/checkpoint_pages.c src/platform/threads.c $<TARGET_OBJECTS:nmo_lz4_objects>)
+    # The page tracking and threads the checkpoint region builds on. The region
+    # itself (src/region) and lz4 compile into nmo_engine.
+    list(APPEND NMO_CORE_SOURCES src/platform/checkpoint_pages.c src/platform/threads.c)
 endif()
 
 # IO layer sources
@@ -503,6 +506,7 @@ if(NOT NMO_BUILD_ENGINE)
         PATTERN "engine" EXCLUDE
         PATTERN "bb" EXCLUDE
         PATTERN "render" EXCLUDE
+        PATTERN "region" EXCLUDE
         PATTERN "extension/nmo_ck2_bridge.h" EXCLUDE
     )
 endif()

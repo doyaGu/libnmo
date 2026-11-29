@@ -59,7 +59,6 @@
 
 // Core layer
 #include "core/nmo_allocator.h"
-#include "core/nmo_memory_region.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_error.h"
 #include "core/nmo_logger.h"

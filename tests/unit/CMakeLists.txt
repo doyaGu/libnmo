@@ -18,7 +18,9 @@ add_unit_test(test_allocator)
 # The test asks for SIZE_MAX bytes and expects NULL; a sanitizer would abort instead.
 set_tests_properties(test_allocator PROPERTIES ENVIRONMENT "ASAN_OPTIONS=allocator_may_return_null=1;MSAN_OPTIONS=allocator_may_return_null=1")
 if(NMO_ENABLE_CHECKPOINTS)
+    # Region layer: compiled into nmo_engine
     add_unit_test(test_memory_region)
+    target_link_libraries(test_memory_region PRIVATE nmo_engine)
     if(TARGET nmo_physics_ivp AND TARGET yyjson AND NMO_BUILD_TOOLS)
         add_executable(test_run_pool_local test_run_pool_local.c
                        "${PROJECT_SOURCE_DIR}/cli/commands/nmo_run_pool_local.c")

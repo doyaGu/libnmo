@@ -1,7 +1,7 @@
 #ifndef NMO_MEMORY_REGION_INTERNAL_H
 #define NMO_MEMORY_REGION_INTERNAL_H
 
-#include "core/nmo_memory_region.h"
+#include "region/nmo_memory_region.h"
 
 nmo_region_image_t *nmo_memory_region_capture_relative(nmo_memory_region_t *region,
                                                        const nmo_region_image_t *root);

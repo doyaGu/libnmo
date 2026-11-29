@@ -40,7 +40,7 @@
 #include "engine_synchro.h"
 #include "engine_transform.h"
 
-#include "core/nmo_memory_region.h"
+#include "region/nmo_memory_region.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
 #include "../core/allocator_util.h"
 
