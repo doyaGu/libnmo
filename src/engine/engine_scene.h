@@ -145,10 +145,9 @@ void eng_remove_from_level_scene(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_saved_activity(nmo_engine_t *engine, nmo_object_id_t id, uint32_t *out_flags);
 
 /* kernel/scene_membership.c */
-struct eng_range;
 struct nmo_level_state;
 struct nmo_scene_state;
-nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const struct eng_range *range);
+nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t *range);
 eng_scene_t *eng_scene_by_id(nmo_engine_t *engine, nmo_object_id_t id);
 eng_scene_t *eng_current_scene(nmo_engine_t *engine);
 nmo_object_id_t eng_current_scene_id(const nmo_engine_t *engine);

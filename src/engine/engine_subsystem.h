@@ -16,16 +16,14 @@
 #include "engine_base.h"
 #include "engine_scene.h"
 
-typedef struct eng_range eng_range_t;
-
 /* An object copy as the subsystems see it (kernel/copy.c): the originals and
    their copies in the same order, and the dependency options of the copy */
-typedef struct eng_copy {
+struct eng_copy {
     const nmo_object_id_t *originals;
     const nmo_object_id_t *copies;
     size_t count;
     const eng_dependencies_t *deps;
-} eng_copy_t;
+};
 
 /* CKDependenciesContext::GetClassDependencies for the copy's options */
 uint32_t eng_copy_class_dependencies(const eng_copy_t *copy, uint32_t class_id);

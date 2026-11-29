@@ -10,8 +10,6 @@
 #include "engine_base.h"
 #include "core/nmo_math.h"
 
-typedef struct eng_range eng_range_t;
-
 /* A VxMatrix: rows 0 to 2 the X, Y and Z axes, row 3 the position. */
 typedef nmo_matrix_t eng_matrix_t;
 

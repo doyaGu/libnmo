@@ -9,7 +9,6 @@
 
 #include "engine_base.h"
 
-typedef struct eng_range eng_range_t;
 typedef struct eng_module eng_module_t;
 typedef struct nmo_dataarray_state nmo_dataarray_state_t;
 typedef struct eng_array_shortcut_copy eng_array_shortcut_copy_t;

@@ -12,7 +12,6 @@
 #include "engine_manager.h"
 #include "engine_transform.h"
 #include "engine/nmo_engine_sound.h"
-struct eng_range;
 struct eng_sound_manager_interface;
 
 typedef struct eng_sound_manager_ref {
@@ -132,7 +131,7 @@ void eng_sounds_end_frame(nmo_engine_t *engine);
 void eng_free_sounds(nmo_engine_t *engine);
 void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 /* Capture the selected manager as wave objects enter the engine. */
-nmo_status_t eng_load_sounds(nmo_engine_t *engine, const struct eng_range *range);
+nmo_status_t eng_load_sounds(nmo_engine_t *engine, const eng_range_t *range);
 /* The engine's state of sound `id`; NULL when `id` is no CKWaveSound. */
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKWaveSound::Copy keeps the original's manager across a manager switch. */

@@ -75,10 +75,10 @@ typedef struct eng_module {
 } eng_module_t;
 
 /* Part of a module to build or load: its objects with IDs in [first, last] */
-typedef struct eng_range {
+struct eng_range {
     int32_t module;
     nmo_object_id_t first, last;
-} eng_range_t;
+};
 
 /* kernel/module.c */
 /*
