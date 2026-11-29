@@ -512,7 +512,7 @@ static bool eng_operation_exact(nmo_engine_t *engine, nmo_guid_t guid,
                                 const nmo_type_descriptor_t *tr, const nmo_type_descriptor_t *t1,
                                 const nmo_type_descriptor_t *t2, eng_op_lookup_t *found)
 {
-    found->builtin = eng_operation_builtin(guid, eng_type_guid(tr), eng_type_guid(t1),
+    found->builtin = engine->builtin_operations->find(guid, eng_type_guid(tr), eng_type_guid(t1),
                                            eng_type_guid(t2));
     if (found->builtin != NULL) {
         return true;
@@ -541,7 +541,7 @@ bool eng_operation_available(nmo_engine_t *engine, nmo_guid_t operation, nmo_gui
     }
     eng_op_lookup_t found = {operation, t1, t2, tr, NULL, NULL, false};
     return eng_operation_exact(engine, operation, tr, t1, t2, &found) ||
-           eng_operation_builtin_text(operation, result, input1, input2) != NULL;
+           engine->builtin_operations->find_text(operation, result, input1, input2) != NULL;
 }
 
 static const char *eng_guid_name(const nmo_engine_t *engine, nmo_guid_t guid)
@@ -660,7 +660,7 @@ static eng_op_lookup_t eng_operation_find(nmo_engine_t *engine, nmo_guid_t guid,
     }
     free(failed.data);
     if (found.builtin == NULL && found.cell == NULL) {
-        found.builtin = eng_operation_builtin_text(guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
+        found.builtin = engine->builtin_operations->find_text(guid, out->type, eng_type_guid(t1), eng_type_guid(t2));
     }
     eng_op_lookup_t *known = NULL;
     if (ENG_RUNTIME_PUSH(engine, engine->op_lookups, known)) {
@@ -830,7 +830,7 @@ nmo_status_t eng_operation_execute(nmo_engine_t *engine, nmo_guid_t guid, eng_pa
         return eng_missing_operand(engine, &binding, src1, src2, out);
     }
     nmo_status_t special;
-    if (eng_operation_run_special(engine, &binding, in1, in2, src1, src2, out, &special)) {
+    if (engine->builtin_operations->run_special(engine, &binding, in1, in2, src1, src2, out, &special)) {
         return special;
     }
     if (binding.cell != NULL) {

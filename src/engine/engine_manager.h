@@ -138,6 +138,16 @@ struct eng_manager_desc {
     /* CKBaseManager::OnPostCopy: every object of the copy has its state, 3D entity state and
        remapped references; before the links and the scripts' attach */
     void (*post_copy)(nmo_engine_t *engine, void *state, const eng_copy_t *set);
+    /* The frame is over: its dynamic objects are deleted, and it did not fail */
+    void (*end_frame)(nmo_engine_t *engine, void *state);
+    /* The level's objects go back to how they started (a reset), before their initial
+       conditions are read back */
+    void (*reset_level)(nmo_engine_t *engine, void *state);
+    /* CKScene::ApplyEnvironmentSettings: the level scene's background, ambient light, fog and
+       starting camera become the render context's */
+    void (*apply_scene_environment)(nmo_engine_t *engine, void *state, const eng_scene_t *scene);
+    /* The manager's part of the engine's diagnostic summary (nmo_engine_diagnostics()) */
+    void (*diagnose)(const nmo_engine_t *engine, const void *state, nmo_engine_diagnostic_summary_t *out);
 };
 
 typedef struct eng_manager {
@@ -185,6 +195,10 @@ nmo_status_t eng_managers_copy_values(nmo_engine_t *engine, nmo_object_id_t orig
 void eng_managers_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
                              const eng_copy_t *set);
 void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set);
+void eng_managers_end_frame(nmo_engine_t *engine);
+void eng_managers_reset_level(nmo_engine_t *engine);
+void eng_managers_apply_scene_environment(nmo_engine_t *engine, const eng_scene_t *scene);
+void eng_managers_diagnose(const nmo_engine_t *engine, nmo_engine_diagnostic_summary_t *out);
 
 /* kernel/lifecycle.c: engine-owned lifecycle hooks. */
 nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine);

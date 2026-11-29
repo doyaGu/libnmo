@@ -41,6 +41,7 @@ set(NMO_ENGINE_SOURCES
     render/state.c
     frame/frame.c
     render/materials.c
+    render/material_properties.c
     render/meshes.c
     render/sprites3d.c
     render/textures.c
@@ -110,7 +111,6 @@ set(NMO_ENGINE_SOURCES
     animation/keyed_animation.c
     kernel/lifecycle.c
     animation/morph.c
-    kernel/material.c
     mesh/edit.c
     mesh/deform.c
     mesh/morph.c

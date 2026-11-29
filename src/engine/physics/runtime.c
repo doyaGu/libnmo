@@ -28,6 +28,9 @@ static void physics_manager_sequence_to_be_deleted(nmo_engine_t *engine, void *s
 static bool physics_busy(const eng_physics_t *physics);
 static void reset_world(nmo_engine_t *engine, eng_physics_world_reset_t mode);
 
+static void physics_manager_diagnose(const nmo_engine_t *engine, const void *state,
+                                     nmo_engine_diagnostic_summary_t *out);
+
 static const eng_manager_desc_t physics_manager = {
     .name = "Ipion Manager",
     .state_size = sizeof(eng_physics_t),
@@ -40,6 +43,7 @@ static const eng_manager_desc_t physics_manager = {
 #ifdef NMO_HAS_CHECKPOINTS
     .checkpoint_binding = physics_checkpoint_binding,
 #endif
+    .diagnose = physics_manager_diagnose,
 };
 
 static eng_physics_t *physics_of(const nmo_engine_t *engine)
@@ -2106,4 +2110,12 @@ nmo_status_t nmo_engine_physics_add_manager(nmo_engine_t *engine,
         physics_of(engine)->callbacks = *callbacks;
     }
     return status;
+}
+
+static void physics_manager_diagnose(const nmo_engine_t *engine, const void *state,
+                                     nmo_engine_diagnostic_summary_t *out)
+{
+    (void)state;
+    int32_t joints = nmo_engine_physics_constraint_count(engine);
+    out->joint_count = joints > 0 ? (uint32_t)joints : 0u;
 }

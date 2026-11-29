@@ -562,7 +562,7 @@ nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, u
  */
 nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_id, const char *name)
 {
-    if (class_id == NMO_CID_WAVESOUND && !eng_audio_reserve_sound(engine)) {
+    if (!eng_object_kinds_prepare_create(engine, class_id)) { /* a wave sound's slot */
         return 0;
     }
     int32_t index = -1;
@@ -600,7 +600,7 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         return 0;
     }
     nmo_object_id_t id = module->offset + local;
-    if (class_id == NMO_CID_WAVESOUND) eng_sound(engine, id);
+    eng_object_kinds_created(engine, class_id, id);
     return id;
 }
 

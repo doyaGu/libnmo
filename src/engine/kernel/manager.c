@@ -396,3 +396,31 @@ void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set)
         engine->managers.data[i].desc->post_copy(engine, engine->managers.data[i].state, set);
     }
 }
+
+void eng_managers_end_frame(nmo_engine_t *engine)
+{
+    EACH_ACTIVE_MANAGER(end_frame) {
+        engine->managers.data[i].desc->end_frame(engine, engine->managers.data[i].state);
+    }
+}
+
+void eng_managers_reset_level(nmo_engine_t *engine)
+{
+    EACH_ACTIVE_MANAGER(reset_level) {
+        engine->managers.data[i].desc->reset_level(engine, engine->managers.data[i].state);
+    }
+}
+
+void eng_managers_apply_scene_environment(nmo_engine_t *engine, const eng_scene_t *scene)
+{
+    EACH_ACTIVE_MANAGER(apply_scene_environment) {
+        engine->managers.data[i].desc->apply_scene_environment(engine, engine->managers.data[i].state, scene);
+    }
+}
+
+void eng_managers_diagnose(const nmo_engine_t *engine, nmo_engine_diagnostic_summary_t *out)
+{
+    EACH_ACTIVE_MANAGER(diagnose) {
+        engine->managers.data[i].desc->diagnose(engine, engine->managers.data[i].state, out);
+    }
+}

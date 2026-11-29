@@ -950,11 +950,22 @@ static void characters_copy_state(nmo_engine_t *engine, void *manager_state, nmo
                        (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
 }
 
+/* A reset flushes every character's secondary animations */
+static void characters_reset_level(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    for (size_t i = 0; i < engine->characters.entries.count; ++i) {
+        nmo_object_id_t id = engine->characters.entries.data[i].id;
+        if (eng_object_class(engine, id) == NMO_CID_CHARACTER) eng_character_flush_secondary(engine, id);
+    }
+}
+
 const eng_manager_desc_t eng_characters_desc = {
     .name = "characters",
     .destroy = free_characters,
     .objects_loaded = load_characters,
     .copy_state = characters_copy_state,
+    .reset_level = characters_reset_level,
 };
 
 /* A character brings the floor it stands on */
@@ -970,4 +981,6 @@ const eng_object_kind_t eng_character_kind = {
     .name = "character",
     .class_id = NMO_CID_CHARACTER,
     .prepare_dependencies = character_prepare_dependencies,
+    .automatic = eng_character_automatic,
+    .process = eng_character_process,
 };

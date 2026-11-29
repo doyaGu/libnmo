@@ -832,8 +832,16 @@ const eng_manager_desc_t eng_sounds_desc = {
     .copy_values = sounds_copy_values,
 };
 
+/* A wave sound made at run time gets its runtime sound at once */
+static void sound_created(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    eng_sound(engine, id);
+}
+
 const eng_object_kind_t eng_sound_kind = {
     .name = "wave sound",
     .class_id = NMO_CID_WAVESOUND,
     .pre_delete = sound_pre_delete,
+    .prepare_create = eng_audio_reserve_sound,
+    .created = sound_created,
 };

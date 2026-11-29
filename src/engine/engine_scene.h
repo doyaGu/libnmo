@@ -55,7 +55,7 @@ typedef struct eng_scene_member {
     const struct nmo_chunk *file_ic; /* owned by the scene's source module */
 } eng_scene_member_t;
 
-typedef struct eng_scene {
+struct eng_scene {
     nmo_object_id_t id;
     ENG_VEC(eng_scene_member_t) members;
     eng_map_t objects;
@@ -64,7 +64,7 @@ typedef struct eng_scene {
     int32_t fog_mode;
     float fog_start, fog_end, fog_density;
     nmo_object_id_t background_texture, starting_camera;
-} eng_scene_t;
+};
 
 #define ENG_DEPENDENCY_CLASSES 128
 /* A CKDependencies: flags and each class's dependency mask. */

@@ -7,6 +7,9 @@
 
 #include "engine_internal.h"
 #include "engine_modules.h"
+#include "engine_operations.h"
+#include "engine_toolbox.h"
+#include "engine/nmo_engine_toolbox.h"
 
 /* The order the engine hooks run in. forget_object drops the references to a destroyed object
    (camera targets, curve points, portals, material textures, synchro participants) before the
@@ -37,6 +40,7 @@ static const eng_manager_desc_t *const builtin_managers[] = {
     &eng_grids_desc,
     &eng_host_desc,
     &eng_render_desc,
+    &eng_environment_desc,
 };
 
 /* The object kinds, in the order their hooks run for an object (a saved state's parts are
@@ -57,6 +61,7 @@ static const eng_object_kind_t *const builtin_kinds[] = {
 
 nmo_status_t eng_modules_register(nmo_engine_t *engine)
 {
+    engine->builtin_operations = &eng_builtin_operations;
     eng_floors_init(engine);
     if (!eng_grids_init(engine)) return NMO_ERR_NOMEM;
     /* Added before the CK managers, so they are destroyed after them */
@@ -71,5 +76,13 @@ nmo_status_t eng_modules_register(nmo_engine_t *engine)
     nmo_status_t status = eng_register_lifecycle_managers(engine);
     if (status == NMO_OK) status = eng_register_sound_lifecycle(engine);
     if (status == NMO_OK) status = eng_register_input_lifecycle(engine);
+    return status;
+}
+
+/* The TT toolbox (TT_Toolbox_RT): its state and timer, and the render effects its blocks draw */
+nmo_status_t nmo_engine_toolbox_register(nmo_engine_t *engine)
+{
+    nmo_status_t status = eng_register_toolbox(engine);
+    if (status == NMO_OK) status = eng_toolbox_register_render(engine);
     return status;
 }

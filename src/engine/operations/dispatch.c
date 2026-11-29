@@ -55,3 +55,9 @@ bool eng_operation_run_special(nmo_engine_t *engine, const eng_op_lookup_t *bind
     }
     return false;
 }
+
+const struct eng_builtin_operations eng_builtin_operations = {
+    .find = eng_operation_builtin,
+    .find_text = eng_operation_builtin_text,
+    .run_special = eng_operation_run_special,
+};

@@ -167,6 +167,9 @@ struct nmo_engine {
     ENG_VEC(eng_manager_t) managers;
     /* The object kinds the modules added, in order; fixed once the engine starts */
     ENG_VEC(const eng_object_kind_t *) object_kinds;
+    eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object_kind.c) */
+    /* The Parameter Operations the engine runs itself (engine_operations.h) */
+    const struct eng_builtin_operations *builtin_operations;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
     size_t manager_inactive_sequence;

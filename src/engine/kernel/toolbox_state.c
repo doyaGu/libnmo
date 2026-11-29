@@ -41,11 +41,10 @@ static nmo_status_t register_toolbox_state(nmo_engine_t *engine)
     return status;
 }
 
-nmo_status_t nmo_engine_toolbox_register(nmo_engine_t *engine)
+nmo_status_t eng_register_toolbox(nmo_engine_t *engine)
 {
     nmo_status_t status = register_toolbox_state(engine);
     if (status == NMO_OK) status = eng_register_toolbox_timer(engine);
-    if (status == NMO_OK) status = eng_toolbox_register_render(engine);
     return status;
 }
 

@@ -306,6 +306,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     engine->level_scene.ics.map.allocator = engine->region_storage;
     engine->level_scene.objects.allocator = engine->region_storage;
     engine->shown.allocator = engine->region_storage;
+    engine->object_kind_masks.allocator = engine->region_storage;
     engine->render.material_map.allocator = engine->region_storage;
     engine->render.entity_2d_map.allocator = engine->region_storage;
     engine->render.light_map.allocator = engine->region_storage;
@@ -876,7 +877,7 @@ bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
     out->active_script_count = active_scripts;
     out->active_behavior_count = active_behaviors;
 
-    int32_t joints = nmo_engine_physics_constraint_count(engine);
-    out->joint_count = joints > 0 ? (uint32_t)joints : 0u;
+    out->joint_count = 0;
+    eng_managers_diagnose(engine, out); /* the physics manager's joints */
     return true;
 }

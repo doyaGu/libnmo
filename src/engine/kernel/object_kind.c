@@ -23,15 +23,37 @@ nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         if (engine->object_kinds.data[i] == kind) return NMO_OK;
     }
+    if (engine->object_kinds.count >= ENG_OBJECT_KIND_MAX) return NMO_ERR_LIMIT_EXCEEDED;
     const eng_object_kind_t **slot = NULL;
     if (!ENG_RUNTIME_PUSH(engine, engine->object_kinds, slot)) return NMO_ERR_NOMEM;
     *slot = kind;
+    /* The classes' kinds change */
+    eng_map_release(&engine->object_kind_masks);
+    engine->object_kind_masks.allocator = engine->region_storage;
     return NMO_OK;
+}
+
+/* The kinds of a class, one bit per kind in the order they were added; kept per class, since
+   the behavior manager asks for every object it processes each frame */
+static uint32_t class_kinds(nmo_engine_t *engine, nmo_class_id_t class_id)
+{
+    if (class_id == 0) return 0;
+    int32_t cached = eng_map_get(&engine->object_kind_masks, class_id);
+    if (cached >= 0) return (uint32_t)cached;
+    uint32_t mask = 0;
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        if (eng_is_child_class(engine, class_id, engine->object_kinds.data[i]->class_id)) mask |= 1u << i;
+    }
+    (void)eng_map_put(&engine->object_kind_masks, class_id, (int32_t)mask); /* uncached when out of memory */
+    return mask;
 }
 
 static bool kind_applies(nmo_engine_t *engine, const eng_object_kind_t *kind, nmo_class_id_t class_id)
 {
-    return class_id != 0 && eng_is_child_class(engine, class_id, kind->class_id);
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        if (engine->object_kinds.data[i] == kind) return (class_kinds(engine, class_id) & (1u << i)) != 0;
+    }
+    return false;
 }
 
 typedef nmo_status_t (*fill_part_fn)(nmo_engine_t *engine, const eng_object_kind_t *kind,
@@ -154,8 +176,51 @@ void eng_object_kinds_pre_delete(nmo_engine_t *engine, nmo_class_id_t class_id, 
     }
 }
 
+bool eng_object_kinds_prepare_create(nmo_engine_t *engine, nmo_class_id_t class_id)
+{
+    uint32_t mask = class_kinds(engine, class_id);
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if ((mask & (1u << i)) && kind->prepare_create != NULL && !kind->prepare_create(engine)) return false;
+    }
+    return true;
+}
+
+void eng_object_kinds_created(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t id)
+{
+    uint32_t mask = class_kinds(engine, class_id);
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if ((mask & (1u << i)) && kind->created != NULL) kind->created(engine, id);
+    }
+}
+
+bool eng_object_kinds_automatic(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    uint32_t mask = class_kinds(engine, eng_object_class(engine, id));
+    for (size_t i = 0; mask != 0 && i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if ((mask & (1u << i)) && kind->automatic != NULL && kind->automatic(engine, id)) return true;
+    }
+    return false;
+}
+
+nmo_status_t eng_object_kinds_process(nmo_engine_t *engine, nmo_object_id_t id, float delta)
+{
+    uint32_t mask = class_kinds(engine, eng_object_class(engine, id));
+    for (size_t i = 0; mask != 0 && i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if ((mask & (1u << i)) && kind->automatic != NULL && kind->process != NULL && kind->automatic(engine, id)) {
+            nmo_status_t status = kind->process(engine, id, delta);
+            if (status != NMO_OK) return status;
+        }
+    }
+    return NMO_OK;
+}
+
 void eng_free_object_kinds(nmo_engine_t *engine)
 {
+    eng_map_release(&engine->object_kind_masks);
     eng_storage_free(engine->region_storage, engine->object_kinds.data);
     engine->object_kinds.data = NULL;
     engine->object_kinds.count = 0;

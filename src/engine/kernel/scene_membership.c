@@ -185,9 +185,7 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
 
 void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene)
 {
-    eng_render_apply_scene(engine, scene->background_color, scene->background_texture,
-                           scene->ambient_color, scene->fog_mode, scene->fog_color,
-                           scene->fog_start, scene->fog_end, scene->fog_density, scene->starting_camera);
+    eng_managers_apply_scene_environment(engine, scene);
 }
 
 nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t *range)

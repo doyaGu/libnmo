@@ -156,7 +156,8 @@ endforeach()
 
 # The engine's Parameter Operations (src/engine/operations/) meet the rest
 # of the engine at one seam: the parameter code (src/engine/kernel/param.c) finds
-# and runs them through src/engine/engine_operations.h. Nothing else in src/
+# and runs them through src/engine/engine_operations.h, whose table the
+# engine's composition (src/engine/modules.c) hands it. Nothing else in src/
 # includes that header, and only the operations files include their own.
 file(GLOB_RECURSE engine_sources RELATIVE "${SOURCE_DIR}"
     "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/src/*.cpp")
@@ -169,6 +170,8 @@ foreach(source IN LISTS engine_sources)
         REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*(engine_operations|operations_internal)[.]h\"")
     if(source STREQUAL "src/engine/kernel/param.c")
         list(FILTER operation_includes EXCLUDE REGEX "\"[.][.]/engine_operations[.]h\"")
+    elseif(source STREQUAL "src/engine/modules.c")
+        list(FILTER operation_includes EXCLUDE REGEX "\"engine_operations[.]h\"")
     endif()
     foreach(line IN LISTS operation_includes)
         string(APPEND operation_boundary_violations "  ${source}: ${line}\n")

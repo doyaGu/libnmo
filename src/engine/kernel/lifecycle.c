@@ -150,10 +150,7 @@ nmo_status_t nmo_engine_play(nmo_engine_t *engine)
 
 static void eng_reset_level_objects(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->characters.entries.count; ++i) {
-        nmo_object_id_t id = engine->characters.entries.data[i].id;
-        if (eng_object_class(engine, id) == NMO_CID_CHARACTER) eng_character_flush_secondary(engine, id);
-    }
+    eng_managers_reset_level(engine);
     for (size_t i = 0; i < engine->modules.count; ++i) {
         const eng_module_t *module = &engine->modules.data[i];
         size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;

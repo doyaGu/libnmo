@@ -538,8 +538,8 @@ nmo_status_t eng_manager_execute(nmo_engine_t *engine)
             engine->profile.frame.active_objects_executed++; /* CKBeObject::ExecuteBehaviors */
         }
         nmo_object_id_t owner = engine->objects.data[object_index].id;
-        if (eng_character_automatic(engine, owner)) {
-            status = eng_character_process(engine, owner, engine->delta);
+        if (eng_object_kinds_automatic(engine, owner)) { /* a character's automatic processing */
+            status = eng_object_kinds_process(engine, owner, engine->delta);
             if (status != NMO_OK) return status;
             executed = true;
         }

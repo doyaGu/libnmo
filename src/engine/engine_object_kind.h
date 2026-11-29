@@ -68,6 +68,16 @@ struct eng_object_kind {
        manager dropped its references to the object (forget_object), before the kernel lets go
        of its curve and 3D entity. */
     void (*pre_delete)(nmo_engine_t *engine, nmo_object_id_t id);
+
+    /* Room for one more object of the class made at run time, before it is made, so that
+       created cannot fail; false out of memory */
+    bool (*prepare_create)(nmo_engine_t *engine);
+    /* An object of the class was made at run time (eng_create_runtime_object()) */
+    void (*created)(nmo_engine_t *engine, nmo_object_id_t id);
+    /* The behavior manager processes the object each frame without a script
+       (CKCharacter's automatic processing), and processes it */
+    bool (*automatic)(nmo_engine_t *engine, nmo_object_id_t id);
+    nmo_status_t (*process)(nmo_engine_t *engine, nmo_object_id_t id, float delta);
 };
 
 /* One kind's part of a saved object state, and the parts of one state in the order the
@@ -81,6 +91,9 @@ typedef struct eng_saved_parts {
     eng_saved_part_t *data;
     uint32_t count;
 } eng_saved_parts_t;
+
+/* The most kinds an engine has */
+#define ENG_OBJECT_KIND_MAX 30
 
 /* Add a kind; only before the engine starts (NMO_ERR_INVALID_STATE after) */
 nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *kind);
@@ -101,6 +114,11 @@ void eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_ob
 void eng_object_kinds_remap(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
                             nmo_object_id_t copy, const eng_copy_t *set);
 void eng_object_kinds_pre_delete(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t id);
+bool eng_object_kinds_prepare_create(nmo_engine_t *engine, nmo_class_id_t class_id);
+void eng_object_kinds_created(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t id);
+/* Whether a kind of the object's class processes it automatically, and that processing */
+bool eng_object_kinds_automatic(nmo_engine_t *engine, nmo_object_id_t id);
+nmo_status_t eng_object_kinds_process(nmo_engine_t *engine, nmo_object_id_t id, float delta);
 /* The engine is destroyed */
 void eng_free_object_kinds(nmo_engine_t *engine);
 

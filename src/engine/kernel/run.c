@@ -205,7 +205,7 @@ nmo_status_t nmo_engine_start(nmo_engine_t *engine, nmo_engine_start_mode_t mode
                 eng_emit(engine, NMO_ENGINE_EVENT_ACTIVATE, script, 0, 1);
             }
         }
-        if ((any_active || eng_character_automatic(engine, object->id)) && object->active) {
+        if ((any_active || eng_object_kinds_automatic(engine, object->id)) && object->active) {
             eng_list_object(engine, (int32_t)o);
         }
     }
@@ -791,7 +791,7 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     if (status == NMO_OK && !engine->shutdown_requested) {
         eng_managers_after_post_process(engine); /* DX7SoundManager, then MidiManager::PostProcess */
         status = eng_delete_dynamic_objects(engine); /* CKObjectManager::PostProcess */
-        if (status == NMO_OK && !engine->failed) eng_animations_end_frame(engine);
+        if (status == NMO_OK && !engine->failed) eng_managers_end_frame(engine);
     }
     if (engine->failed) {
         status = NMO_ERR_VALIDATION_FAILED;

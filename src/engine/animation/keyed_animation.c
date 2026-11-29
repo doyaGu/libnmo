@@ -397,9 +397,16 @@ static void animations_copy_state(nmo_engine_t *engine, void *manager_state, nmo
                             (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
 }
 
+static void animations_end_frame(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    eng_animations_end_frame(engine);
+}
+
 const eng_manager_desc_t eng_animations_desc = {
     .name = "animations",
     .destroy = free_animations,
     .objects_loaded = load_animations,
     .copy_state = animations_copy_state,
+    .end_frame = animations_end_frame,
 };

@@ -25,4 +25,8 @@ typedef struct toolbox_state {
 
 toolbox_state_t *eng_toolbox_state(const nmo_engine_t *engine);
 
+/* The toolbox's state and timer; nmo_engine_toolbox_register() (src/engine/modules.c) adds its
+   render effects too */
+nmo_status_t eng_register_toolbox(nmo_engine_t *engine);
+
 #endif /* ENG_TOOLBOX_H */

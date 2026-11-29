@@ -1,4 +1,4 @@
-/** @file material.c Runtime material property updates. */
+/** @file material_properties.c Runtime material property updates (nmo_engine_material.h). */
 
 #include "../engine_internal.h"
 

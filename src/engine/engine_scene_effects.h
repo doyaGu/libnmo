@@ -11,4 +11,7 @@ void eng_render_apply_scene(nmo_engine_t *engine, uint32_t background_color,
                             int32_t fog_mode, uint32_t fog_color, float fog_start,
                             float fog_end, float fog_density, nmo_object_id_t camera);
 
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_environment_desc;
+
 #endif /* ENG_SCENE_EFFECTS_H */
