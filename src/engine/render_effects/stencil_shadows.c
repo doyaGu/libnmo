@@ -393,7 +393,7 @@ static void stencil_caster_update(nmo_engine_t *engine, stencil_caster_t *caster
  */
 static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block)
 {
-    nmo_engine_stencil_t saved = engine->render.stencil;
+    nmo_engine_stencil_t saved = (*eng_render_stencil(engine));
     for (int pass = 0; pass < 2; pass++) {
         for (int32_t i = 0; i < block->caster_count; i++) {
             const stencil_caster_t *caster = &block->casters[i];
@@ -410,7 +410,7 @@ static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block)
         }
     }
     eng_render_use_stencil_bits(engine, 1u);
-    nmo_engine_stencil_t *stencil = &engine->render.stencil;
+    nmo_engine_stencil_t *stencil = eng_render_stencil(engine);
     stencil->enabled = true;
     stencil->func = VXCMP_NOTEQUAL;
     stencil->fail = stencil->zfail = stencil->pass = VXSTENCILOP_KEEP;
@@ -419,8 +419,8 @@ static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block)
     stencil->write_mask = 0xFFu;
     if (block->sprite != 0) {
         const eng_screen_mode_t *mode =
-            &eng_screen_modes[engine->render.screen_mode >= 0 && engine->render.screen_mode < ENG_SCREEN_MODE_COUNT
-                                  ? engine->render.screen_mode
+            &eng_screen_modes[eng_render_screen_mode(engine) >= 0 && eng_render_screen_mode(engine) < ENG_SCREEN_MODE_COUNT
+                                  ? eng_render_screen_mode(engine)
                                   : 0];
         eng_show(engine, block->sprite, 1);
         eng_render_2d_entity(engine, block->sprite, (float)mode->width, (float)mode->height);
@@ -439,7 +439,7 @@ static void stencil_shadow_draw(nmo_engine_t *engine, stencil_block_t *block)
             draw->no_z_test = true;
         }
     }
-    engine->render.stencil = saved;
+    (*eng_render_stencil(engine)) = saved;
 }
 
 

@@ -11,7 +11,7 @@ void eng_visuals_draw_filters(nmo_engine_t *engine, const visuals_t *visuals, fl
         float color[4] = {1.0f, 1.0f, 1.0f, 0.5f};
         nmo_engine_block_get_input_value(b, ports->tint, color, sizeof(color));
         nmo_engine_draw_t *draw = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) {
+        if (!((draw = eng_render_add_draw(engine)) != NULL)) {
             return;
         }
         memset(draw, 0, sizeof(*draw));
@@ -134,11 +134,11 @@ void eng_visuals_draw_global_blur(nmo_engine_t *engine, int32_t node, float widt
         memcpy(color, material->desc.diffuse, sizeof(color));
         texture = material->desc.texture;
     } else { /* the background material */
-        uint32_t argb = engine->render.background_color;
+        uint32_t argb = 0;
+        eng_render_background(engine, &argb, &texture);
         color[0] = (float)((argb >> 16) & 0xFF) / 255.0f;
         color[1] = (float)((argb >> 8) & 0xFF) / 255.0f;
         color[2] = (float)(argb & 0xFF) / 255.0f;
-        texture = engine->render.background_texture;
     }
     color[3] = (float)(eng_random_u15(engine) & 0x3FFu) * 0.00019999999f + 0.0099999998f;
     nmo_engine_draw_t *draw = eng_render_push(engine);

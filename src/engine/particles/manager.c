@@ -20,9 +20,9 @@ static void render_emitter(nmo_engine_t *engine, nmo_object_id_t entity, int32_t
     (void)entity;
     (void)transparent;
     const eng_particles_t *state = eng_particles_state(engine);
-    for (size_t i = 0; engine->render.scene_view != NULL && i < state->emitters.count; i++) {
+    for (size_t i = 0; eng_render_scene_view(engine) != NULL && i < state->emitters.count; i++) {
         if (state->emitters.data[i].node == node) {
-            eng_particle_draw(engine, &state->emitters.data[i], engine->render.scene_view);
+            eng_particle_draw(engine, &state->emitters.data[i], eng_render_scene_view(engine));
             return;
         }
     }

@@ -198,9 +198,8 @@ void nmo_engine_block_forget_sky_prism(nmo_engine_block_t *block)
 
 void eng_scene_draw_prisms(nmo_engine_t *engine, const scene_effects_t *effects, const float view[16])
 {
-    const eng_render_t *render = &engine->render;
     float current_fov = 0.5f;
-    eng_camera_fov(engine, render->camera, &current_fov);
+    eng_camera_fov(engine, eng_render_camera(engine), &current_fov);
     const float pi = 3.14159265358979f;
     for (size_t i = 0; i < effects->prisms.count; i++) {
         scene_prism_t sky = effects->prisms.data[i];

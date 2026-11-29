@@ -1020,15 +1020,17 @@ static nmo_status_t render_frame(nmo_engine_t *engine, nmo_engine_frame_t *out)
         return status;
     }
 
-    out->lights = render->frame_lights.data;
-    out->light_count = (int32_t)render->frame_lights.count;
+    size_t light_count = 0;
+    out->lights = (nmo_engine_light_t *)eng_frame_lights_list(engine, &light_count);
+    out->light_count = (int32_t)light_count;
     out->draws = render->draws.data + first;
     out->draw_count = (int32_t)(main_end - first);
     for (size_t v = 0; v < render->views.count; v++) {
         nmo_engine_frame_t *frame = &render->views.data[v].frame;
         size_t end = v + 1 < render->views.count ? render->view_firsts.data[v + 1] : render->draws.count;
-        frame->lights = render->frame_lights.data;
-        frame->light_count = (int32_t)render->frame_lights.count;
+        size_t lights = 0;
+        frame->lights = (nmo_engine_light_t *)eng_frame_lights_list(engine, &lights);
+        frame->light_count = (int32_t)lights;
         frame->draws = render->draws.data + render->view_firsts.data[v];
         frame->draw_count = (int32_t)(end - render->view_firsts.data[v]);
         frame->vertices = render->vertices.data;

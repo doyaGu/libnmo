@@ -955,7 +955,7 @@ static void draw_sprite_texts(nmo_engine_t *engine)
         const eng_sprite_text_t *sprite = &fm->sprite_texts.data[i];
         nmo_engine_draw_t *draw = NULL;
         if (!sprite->shown || sprite->text == NULL || sprite->text[0] == '\0' ||
-            !ENG_RUNTIME_PUSH(engine, engine->render.draws, draw)) {
+            !((draw = eng_render_add_draw(engine)) != NULL)) {
             continue;
         }
         memset(draw, 0, sizeof(*draw));

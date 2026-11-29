@@ -188,7 +188,7 @@ static void render(nmo_engine_t *engine, void *data, eng_render_stage_t stage, c
     if (manager->cameras != 0) {
         int32_t count = nmo_engine_group_count(engine,manager->cameras);
         for (int32_t i = 0; i < count; i++) camera(engine,manager,nmo_engine_group_object(engine,manager->cameras,i));
-    } else camera(engine,manager,engine->render.camera);
+    } else camera(engine,manager,eng_render_camera(engine));
 }
 
 static void reset(nmo_engine_t *engine, void *data)

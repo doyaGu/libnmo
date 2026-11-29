@@ -51,17 +51,6 @@ bool eng_2d_set_background(nmo_engine_t *engine, nmo_object_id_t id, bool back);
 /* CK2dEntity::SetParent: 0 for none; a background parent makes the entity background,
    another foreground. False for no 2D entity or a parent among its children. */
 bool eng_2d_set_parent(nmo_engine_t *engine, nmo_object_id_t id, nmo_object_id_t parent);
-/* CKRenderContext::GetFirstFreeStencilBits: the first of the 8 stencil bits unused since the
-   last stencil clear; with none left the blocks clear the stencil (Clear(CK_RENDER_CLEARSTENCIL)):
-   the engine starts over at bit 0 */
-int32_t eng_render_first_free_stencil_bit(nmo_engine_t *engine);
-/* CKRenderContext::UsedStencilBits */
-void eng_render_use_stencil_bits(nmo_engine_t *engine, uint32_t bits);
-/* Quads in world space (four corners, UVs each, a color each) as one transparent triangle
-   draw of `object`: `texture`, blended source_blend/dest_blend, without the depth test or write */
-void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const nmo_vector_t *corners,
-                           const float (*uvs)[2], const uint32_t *colors, int32_t quads,
-                           nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend);
 
 
 void eng_render_2d_root(nmo_engine_t *engine, bool background, float width, float height);

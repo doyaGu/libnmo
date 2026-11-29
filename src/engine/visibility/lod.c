@@ -122,7 +122,9 @@ static void lod_set_object(nmo_engine_t *engine, lod_state_t *lod, nmo_object_id
     if (!ENG_RUNTIME_PUSH(engine, lod->fades, fade)) {
         return;
     }
-    *fade = (lod_fade_t){entity, engine->render.draws.count, alpha, 0};
+    size_t draw_count = 0;
+    (void)eng_render_draws(engine, &draw_count);
+    *fade = (lod_fade_t){entity, draw_count, alpha, 0};
     if (alpha <= 0.001f) {
         fade->mesh = mesh; /* not drawn this frame */
         nmo_engine_entity_select_mesh(engine, entity, 0, false);
@@ -137,9 +139,9 @@ static void lod_pre_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_t
     lod_state_t *lod = (lod_state_t *)eng_manager_state(engine, &lod_manager);
     nmo_engine_lod_options_t *options = lod != NULL ? lod_options(engine, entity) : NULL;
     int32_t index = eng_entity_index(engine, entity),
-            camera = eng_entity_index(engine, engine->render.camera);
+            camera = eng_entity_index(engine, eng_render_camera(engine));
     float fov = 0.0f;
-    if (options == NULL || index < 0 || camera < 0 || !eng_camera_fov(engine, engine->render.camera, &fov)) {
+    if (options == NULL || index < 0 || camera < 0 || !eng_camera_fov(engine, eng_render_camera(engine), &fov)) {
         return;
     }
     eng_vector_t min, max;
@@ -189,8 +191,10 @@ static void lod_post_render(nmo_engine_t *engine, nmo_object_id_t entity, int32_
         if (fade->mesh != 0) {
             nmo_engine_entity_select_mesh(engine, entity, fade->mesh, false);
         }
-        for (size_t d = fade->first; d < engine->render.draws.count; d++) {
-            nmo_engine_draw_t *draw = &engine->render.draws.data[d];
+        size_t draw_count = 0;
+        nmo_engine_draw_t *draws = eng_render_draws(engine, &draw_count);
+        for (size_t d = fade->first; d < draw_count; d++) {
+            nmo_engine_draw_t *draw = &draws[d];
             if (draw->object == entity) {
                 draw->fade = true;
                 draw->fade_alpha = fade->alpha;

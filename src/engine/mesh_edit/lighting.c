@@ -109,7 +109,7 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
     if (copy == NULL) {
         return false;
     }
-    int32_t camera = eng_entity_index(engine, engine->render.camera);
+    int32_t camera = eng_entity_index(engine, eng_render_camera(engine));
     eng_vector_t camera_position =
         camera >= 0 ? eng_entity_position(engine, camera, -1) : (eng_vector_t){0.0f, 0.0f, 0.0f};
     eng_vector_t center;
@@ -176,9 +176,9 @@ bool nmo_engine_mesh_bake_lighting(nmo_engine_t *engine, nmo_object_id_t entity,
     uint32_t vertices = eng_mesh_edit_vertex_count(engine, mesh);
     bool *done = vertices > 0 ? (bool *)malloc(vertices * sizeof(bool)) : NULL;
     if (colors != NULL && done != NULL && nmo_engine_mesh(engine, mesh, &shape)) {
-        float ambient[4] = {(float)((engine->render.ambient_light >> 16) & 0xFFu) / 255.0f,
-                            (float)((engine->render.ambient_light >> 8) & 0xFFu) / 255.0f,
-                            (float)(engine->render.ambient_light & 0xFFu) / 255.0f, 1.0f};
+        float ambient[4] = {(float)((eng_render_ambient_light(engine) >> 16) & 0xFFu) / 255.0f,
+                            (float)((eng_render_ambient_light(engine) >> 8) & 0xFFu) / 255.0f,
+                            (float)(eng_render_ambient_light(engine) & 0xFFu) / 255.0f, 1.0f};
         for (int32_t g = 0; g < shape.material_count; g++) {
             nmo_object_id_t material_id = nmo_engine_mesh_material(engine, mesh, g);
             const eng_material_t *material = material_id != 0 ? eng_material(engine, material_id) : NULL;

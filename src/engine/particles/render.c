@@ -19,7 +19,7 @@ static uint32_t particle_color(const float c[4])
 static bool push_vertex(nmo_engine_t *engine, const float pos[3], float u, float v, uint32_t color)
 {
     nmo_engine_vertex_t *vertex = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
+    if (!((vertex = eng_render_push_vertex(engine)) != NULL)) {
         return false;
     }
     *vertex = (nmo_engine_vertex_t){pos[0], pos[1], pos[2], u, v, color, 0.0f, 0.0f, 0.0f};
@@ -92,7 +92,6 @@ static void draw_oriented_sprite(nmo_engine_t *engine, const eng_particle_t *p, 
    callback, so they draw where the entity renders, a render-last one among the transparent objects) */
 void eng_particle_draw(nmo_engine_t *engine, const eng_emitter_t *e, const float view[16])
 {
-    eng_render_t *render = &engine->render;
     const float right[3] = {view[0], view[1], view[2]}, up[3] = {view[4], view[5], view[6]};
     const float eye_z[3] = {view[8], view[9], view[10]};
     int32_t entity = e->entity != 0 ? eng_entity_index(engine, e->entity) : -1;
@@ -108,7 +107,7 @@ void eng_particle_draw(nmo_engine_t *engine, const eng_emitter_t *e, const float
         grid = 1 + (int)sqrtf((float)(e->frame_count - 1));
         step = 1.0f / (float)grid;
     }
-    int32_t first = (int32_t)render->vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (size_t k = 0; k < e->particles.count; k++) {
         const eng_particle_t *p = &e->particles.data[k];
         if (line) {
@@ -165,7 +164,7 @@ void eng_particle_draw(nmo_engine_t *engine, const eng_emitter_t *e, const float
     draw->kind = line ? NMO_ENGINE_DRAW_LINES : NMO_ENGINE_DRAW_TRIANGLES;
     draw->object = e->entity;
     draw->first_vertex = first;
-    draw->vertex_count = (int32_t)render->vertices.count - first;
+    draw->vertex_count = (int32_t)eng_render_vertex_count(engine) - first;
     draw->source_blend = e->source_blend;
     draw->dest_blend = e->dest_blend;
     if (line) {

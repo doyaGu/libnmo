@@ -269,7 +269,6 @@ typedef struct eng_render {
 
     /* What nmo_engine_render_frame() handed out last */
     ENG_VEC(nmo_engine_draw_t) draws;
-    ENG_VEC(nmo_engine_light_t) frame_lights;
 } eng_render_t;
 
 /* The render context's render options and global render mode, CK's defaults the first time
@@ -326,5 +325,37 @@ extern const eng_manager_desc_t eng_render_desc;
 
 /* A draw added to the frame being made, in `*out`; false out of memory */
 bool eng_push_draw(nmo_engine_t *engine, nmo_engine_draw_t **out);
+
+/* The render context's state as the other modules read and change it: the attached camera
+   (AttachViewpointToCamera), the frame's vertices and draws (a raw draw: no stencil taken), the
+   stencil state, the screen mode, the view a scene pass draws from (NULL outside one), the eye a
+   pass draws from (false outside one), the ambient light and the background */
+nmo_object_id_t eng_render_camera(const nmo_engine_t *engine);
+void eng_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera);
+size_t eng_render_vertex_count(const nmo_engine_t *engine);
+nmo_engine_vertex_t *eng_render_push_vertex(nmo_engine_t *engine);
+nmo_engine_draw_t *eng_render_draws(nmo_engine_t *engine, size_t *count);
+nmo_engine_draw_t *eng_render_add_draw(nmo_engine_t *engine);
+nmo_engine_stencil_t *eng_render_stencil(nmo_engine_t *engine);
+int32_t eng_render_screen_mode(const nmo_engine_t *engine);
+const float *eng_render_scene_view(const nmo_engine_t *engine);
+bool eng_render_pass_eye(const nmo_engine_t *engine, float out[16]);
+uint32_t eng_render_ambient_light(const nmo_engine_t *engine);
+void eng_render_background(const nmo_engine_t *engine, uint32_t *argb, nmo_object_id_t *texture);
+
+/* CKRenderContext::GetFirstFreeStencilBits: the first of the 8 stencil bits unused since the
+   last stencil clear; with none left the blocks clear the stencil (Clear(CK_RENDER_CLEARSTENCIL)):
+   the engine starts over at bit 0 */
+int32_t eng_render_first_free_stencil_bit(nmo_engine_t *engine);
+/* CKRenderContext::UsedStencilBits */
+void eng_render_use_stencil_bits(nmo_engine_t *engine, uint32_t bits);
+/* Quads in world space (four corners, UVs each, a color each) as one transparent triangle
+   draw of `object`: `texture`, blended source_blend/dest_blend, without the depth test or write */
+void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const nmo_vector_t *corners,
+                           const float (*uvs)[2], const uint32_t *colors, int32_t quads,
+                           nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend);
+
+/* The render context's CK_RENDER_FLAGS */
+uint32_t eng_render_options(const nmo_engine_t *engine);
 
 #endif /* ENG_RENDER_H */

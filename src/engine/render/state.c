@@ -9,6 +9,7 @@
  */
 
 #include "render_internal.h"
+#include "core/nmo_color.h"
 
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -28,7 +29,6 @@ static void free_render(nmo_engine_t *engine, void *manager_state)
     eng_render_t *render = &engine->render;
     eng_storage_free(engine->region_storage, render->vertices.data);
     eng_storage_free(engine->region_storage, render->draws.data);
-    eng_storage_free(engine->region_storage, render->frame_lights.data);
     eng_storage_free(engine->region_storage, render->env_maps.data);
     eng_storage_free(engine->region_storage, render->passes.data);
     eng_storage_free(engine->region_storage, render->pass_firsts.data);
@@ -512,3 +512,172 @@ const eng_manager_desc_t eng_render_desc = {
     .name = "render",
     .destroy = free_render,
 };
+
+/* The render context's state as the other modules read and change it */
+nmo_object_id_t eng_render_camera(const nmo_engine_t *engine)
+{
+    return engine->render.camera;
+}
+
+void eng_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera)
+{
+    engine->render.camera = camera;
+}
+
+size_t eng_render_vertex_count(const nmo_engine_t *engine)
+{
+    return engine->render.vertices.count;
+}
+
+nmo_engine_vertex_t *eng_render_push_vertex(nmo_engine_t *engine)
+{
+    nmo_engine_vertex_t *vertex = NULL;
+    return ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex) ? vertex : NULL;
+}
+
+nmo_engine_draw_t *eng_render_draws(nmo_engine_t *engine, size_t *count)
+{
+    *count = engine->render.draws.count;
+    return engine->render.draws.data;
+}
+
+nmo_engine_draw_t *eng_render_add_draw(nmo_engine_t *engine)
+{
+    nmo_engine_draw_t *draw = NULL;
+    return ENG_RUNTIME_PUSH(engine, engine->render.draws, draw) ? draw : NULL;
+}
+
+nmo_engine_stencil_t *eng_render_stencil(nmo_engine_t *engine)
+{
+    return &engine->render.stencil;
+}
+
+int32_t eng_render_screen_mode(const nmo_engine_t *engine)
+{
+    return engine->render.screen_mode;
+}
+
+const float *eng_render_scene_view(const nmo_engine_t *engine)
+{
+    return engine->render.scene_view;
+}
+
+bool eng_render_pass_eye(const nmo_engine_t *engine, float out[16])
+{
+    if (!engine->render.pass_eye_set) return false;
+    memcpy(out, engine->render.pass_eye, sizeof(engine->render.pass_eye));
+    return true;
+}
+
+uint32_t eng_render_ambient_light(const nmo_engine_t *engine)
+{
+    return engine->render.ambient_light;
+}
+
+void eng_render_background(const nmo_engine_t *engine, uint32_t *argb, nmo_object_id_t *texture)
+{
+    if (argb != NULL) *argb = engine->render.background_color;
+    if (texture != NULL) *texture = engine->render.background_texture;
+}
+
+int32_t eng_render_first_free_stencil_bit(nmo_engine_t *engine)
+{
+    for (int32_t bit = 0; bit < 8; bit++) {
+        if (!(engine->render.stencil_used & (1u << bit))) {
+            return bit;
+        }
+    }
+    engine->render.stencil_used = 0;
+    return 0;
+}
+
+void eng_render_use_stencil_bits(nmo_engine_t *engine, uint32_t bits)
+{
+    engine->render.stencil_used |= bits;
+}
+
+void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const eng_vector_t *corners,
+                           const float (*uvs)[2], const uint32_t *colors, int32_t quads,
+                           nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend)
+{
+    eng_render_t *render = &engine->render;
+    int32_t first = (int32_t)render->vertices.count;
+    eng_vector_t centre = {0.0f, 0.0f, 0.0f};
+    for (int32_t q = 0; q < quads; q++) {
+        static const int order[6] = {0, 1, 2, 0, 2, 3};
+        for (int i = 0; i < 6; i++) {
+            const eng_vector_t *p = &corners[4 * q + order[i]];
+            nmo_engine_vertex_t *vertex = NULL;
+            if (!ENG_RUNTIME_PUSH(engine, render->vertices, vertex)) {
+                return;
+            }
+            *vertex = (nmo_engine_vertex_t){p->x, p->y, p->z, uvs[4 * q + order[i]][0], uvs[4 * q + order[i]][1],
+                                            colors[q], 0.0f, 0.0f, 0.0f};
+        }
+        centre = corners[4 * q];
+    }
+    int32_t count = (int32_t)render->vertices.count - first;
+    nmo_engine_draw_t *draw = count > 0 ? eng_render_push(engine) : NULL;
+    if (draw == NULL) {
+        return;
+    }
+    draw->kind = NMO_ENGINE_DRAW_TRIANGLES;
+    draw->object = object;
+    draw->first_vertex = first;
+    draw->vertex_count = count;
+    draw->texture = texture;
+    draw->source_blend = source_blend;
+    draw->dest_blend = dest_blend;
+    draw->blend = true;
+    draw->transparent = true;
+    draw->no_z_test = true;
+    draw->no_z_write = true;
+    draw->world[0] = draw->world[5] = draw->world[10] = draw->world[15] = 1.0f;
+    draw->world[12] = centre.x, draw->world[13] = centre.y, draw->world[14] = centre.z;
+}
+
+void nmo_engine_render_set_background_color(nmo_engine_t *engine, uint32_t argb)
+{
+    if (engine != NULL) engine->render.background_color = argb;
+}
+
+void nmo_engine_render_set_background_texture(nmo_engine_t *engine, nmo_object_id_t texture)
+{
+    if (engine != NULL) engine->render.background_texture = texture;
+}
+
+bool nmo_engine_render_set_background_material(nmo_engine_t *engine, nmo_object_id_t material)
+{
+    nmo_engine_material_t settings;
+    if (material == 0 || !nmo_engine_material(engine, material, &settings)) return false;
+    const nmo_color_t diffuse = {settings.diffuse[0], settings.diffuse[1],
+                                 settings.diffuse[2], settings.diffuse[3]};
+    nmo_engine_render_set_background_color(engine, nmo_color_to_argb32(&diffuse));
+    nmo_engine_render_set_background_texture(engine, settings.texture);
+    return true;
+}
+
+void nmo_engine_render_set_ambient_light(nmo_engine_t *engine, uint32_t argb)
+{
+    if (engine != NULL) engine->render.ambient_light = argb;
+}
+
+void nmo_engine_render_set_fog_range(nmo_engine_t *engine, int32_t mode, float start, float end)
+{
+    if (engine == NULL) return;
+    engine->render.fog_mode = mode;
+    engine->render.fog_start = start;
+    engine->render.fog_end = end;
+}
+
+void nmo_engine_render_set_fog_appearance(nmo_engine_t *engine, float density, uint32_t argb)
+{
+    if (engine == NULL) return;
+    engine->render.fog_density = density;
+    engine->render.fog_color = argb;
+}
+
+uint32_t eng_render_options(const nmo_engine_t *engine)
+{
+    return engine->render.render_options;
+}

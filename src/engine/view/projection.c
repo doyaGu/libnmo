@@ -39,7 +39,7 @@ bool nmo_engine_curve_project(nmo_engine_t *engine, nmo_object_id_t curve, float
     if (engine == NULL || screen == NULL || camera_depth == NULL) return false;
     int32_t entity = eng_entity_index(engine, curve);
     if (entity < 0) return false;
-    int32_t camera = eng_entity_index(engine, engine->render.camera);
+    int32_t camera = eng_entity_index(engine, eng_render_camera(engine));
     nmo_vector_t local = {0}, world, in_camera;
     eng_curve_local_position(engine, curve, step, &local);
     eng_entity_transform(engine, entity, &world, &local, -1);

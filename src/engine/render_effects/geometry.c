@@ -6,7 +6,7 @@ bool eng_visuals_push_prim_vertex(nmo_engine_t *engine, const eng_matrix_t *matr
                              uint32_t color)
 {
     nmo_engine_vertex_t *vertex = NULL;
-    if (!ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
+    if (!((vertex = eng_render_push_vertex(engine)) != NULL)) {
         return false;
     }
     eng_vector_t p, n;
@@ -20,7 +20,7 @@ bool eng_visuals_push_prim_vertex(nmo_engine_t *engine, const eng_matrix_t *matr
 nmo_engine_draw_t *eng_visuals_push_primitive(nmo_engine_t *engine, nmo_object_id_t object, int32_t first,
                                          eng_vector_t position)
 {
-    int32_t count = (int32_t)engine->render.vertices.count - first;
+    int32_t count = (int32_t)eng_render_vertex_count(engine) - first;
     nmo_engine_draw_t *draw = count > 0 ? eng_render_push(engine) : NULL;
     if (draw == NULL) {
         return NULL;
@@ -278,7 +278,7 @@ void eng_visuals_draw_curve(nmo_engine_t *engine, const visuals_callback_t *call
     eng_matrix_t world = entity->world;
     eng_matrix_t eye;
     memcpy(eye.m, args->view, sizeof(eye.m));
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     switch (mode) {
     case CURVE_PLANE: curve_plane(engine, &world, points, tc, before, &in, color); break;
     case CURVE_CROSS: curve_cross(engine, &world, points, tc, before, &in, color); break;
@@ -354,7 +354,7 @@ static void info_box(nmo_engine_t *engine, blk_t *b, int32_t index, eng_vector_t
         {min.x, min.y, min.z}, {max.x, min.y, min.z}, {max.x, max.y, min.z}, {min.x, max.y, min.z},
         {min.x, min.y, max.z}, {max.x, min.y, max.z}, {max.x, max.y, max.z}, {min.x, max.y, max.z}};
     static const int edges[24] = {0, 1, 0, 3, 2, 1, 2, 3, 2, 6, 6, 7, 6, 5, 5, 1, 5, 4, 4, 7, 4, 0, 7, 3};
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (int i = 0; i < 24; i++) {
         prim_vertex_t v = {corners[edges[i]], {0, 0, 0}, 0.0f, 0.0f};
         if (!eng_visuals_push_prim_vertex(engine, matrix, &v, color)) {
@@ -381,7 +381,7 @@ static void info_normals(nmo_engine_t *engine, blk_t *b, int32_t index, const nm
     }
     const eng_matrix_t *world = &engine->entities.data[index].world;
     int32_t count = faces ? mesh->face_count : mesh->vertex_count;
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (int32_t i = 0; i < count; i++) {
         eng_vector_t from, normal, lit_normal;
         if (faces) {
@@ -429,7 +429,7 @@ static void info_sphere(nmo_engine_t *engine, blk_t *b, int32_t index, nmo_objec
     const eng_matrix_t *world = &engine->entities.data[index].world;
     const int count = 32;
     float delta = 3.1415927f * 2.0f / (float)(count - 1);
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (int axis0 = 0, axis1 = 1, circle = 0; circle < 3; circle++) {
         prim_vertex_t points[32];
         float t = 0.0f;

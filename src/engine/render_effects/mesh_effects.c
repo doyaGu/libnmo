@@ -274,7 +274,7 @@ static void vertex_render_draw(nmo_engine_t *engine, nmo_object_id_t entity, int
         }
     }
     const eng_matrix_t *world = &engine->entities.data[index].world;
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (int32_t v = 0; v < mesh.vertex_count; v++) {
         const nmo_vector_t *p = &mesh.vertices[v].position;
         uint32_t color = use_color && mesh.colors != NULL ? mesh.colors[v] : 0xFFFFFFFFu;
@@ -451,7 +451,7 @@ int nmo_engine_block_apply_volumetric_fog(nmo_engine_block_t *b, nmo_object_id_t
     if (group == 0) {
         return NMO_ENGINE_BR_OK;
     }
-    int32_t camera = eng_entity_index(engine, engine->render.camera);
+    int32_t camera = eng_entity_index(engine, eng_render_camera(engine));
     for (int32_t g = 0; g < count; g++) {
         nmo_object_id_t id = nmo_engine_group_object(engine, group, g);
         int32_t index = eng_entity_index(engine, id);

@@ -67,11 +67,11 @@ void nmo_engine_draw_screen_mapped_mesh(nmo_engine_t *engine, nmo_object_id_t en
         eng_vector_transform(&at, world, &local);
         eng_render_project(engine, &at, &screen[v]);
     }
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (int32_t i = 0; i < mesh.face_count * 3; i++) {
         uint16_t at = mesh.indices[i];
         nmo_engine_vertex_t *vertex = NULL;
-        if (at >= mesh.vertex_count || !ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
+        if (at >= mesh.vertex_count || !((vertex = eng_render_push_vertex(engine)) != NULL)) {
             continue;
         }
         const eng_vector_t *p = &screen[at];
@@ -87,7 +87,7 @@ void nmo_engine_draw_screen_mapped_mesh(nmo_engine_t *engine, nmo_object_id_t en
         *vertex = (nmo_engine_vertex_t){p->x, p->y, p->z, u, w, 0xFFFFFFFFu, 0.0f, 0.0f, 0.0f};
     }
     free(screen);
-    int32_t count = (int32_t)engine->render.vertices.count - first;
+    int32_t count = (int32_t)eng_render_vertex_count(engine) - first;
     nmo_engine_draw_t *draw = count > 0 ? eng_render_push(engine) : NULL;
     if (draw == NULL) {
         return;

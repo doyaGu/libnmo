@@ -249,7 +249,7 @@ static int32_t result_class(const eng_param_t *out)
 /* The render context's size: the engine's screen mode */
 static const eng_screen_mode_t *screen_mode(const nmo_engine_t *engine)
 {
-    int32_t mode = engine->render.screen_mode;
+    int32_t mode = eng_render_screen_mode(engine);
     return &eng_screen_modes[mode >= 0 && mode < ENG_SCREEN_MODE_COUNT ? mode : 0];
 }
 
@@ -1860,7 +1860,7 @@ static nmo_status_t op_transform_from_screen(nmo_engine_t *engine, eng_param_t *
 {
     const float x = param_component(src1, 0), y = param_component(src1, 1);
     const float depth = param_float(src2);
-    nmo_object_id_t camera = engine->render.camera;
+    nmo_object_id_t camera = eng_render_camera(engine);
     int32_t index = camera != 0 ? eng_entity_index(engine, camera) : -1;
     if (index < 0) {
         return NMO_OK;

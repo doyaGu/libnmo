@@ -435,7 +435,7 @@ nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t 
     eng_sound_manager_ref_t manager = sound->manager;
     if (manager.service == NULL) return 0;
     nmo_object_id_t listener = manager.service->settings(manager.state)->listener;
-    return listener != 0 && eng_entity_index(engine, listener) >= 0 ? listener : engine->render.camera;
+    return listener != 0 && eng_entity_index(engine, listener) >= 0 ? listener : eng_render_camera(engine);
 }
 
 static void eng_place_voice(nmo_engine_t *engine, nmo_engine_voice_t *voice, nmo_object_id_t object,
@@ -510,7 +510,7 @@ bool nmo_engine_sound_listener(const nmo_engine_t *engine, nmo_object_id_t *out_
     }
     const eng_listener_settings_t *manager = eng_sound_listener_settings(engine);
     if (out_listener != NULL) {
-        *out_listener = manager->listener != 0 ? manager->listener : engine->render.camera;
+        *out_listener = manager->listener != 0 ? manager->listener : eng_render_camera(engine);
     }
     if (out_distance_factor != NULL) {
         *out_distance_factor = manager->distance_factor;

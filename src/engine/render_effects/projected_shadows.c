@@ -340,10 +340,10 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
     int32_t count = 0;
     lens_flare_t *flares = lens_flares(b, &count);
     int32_t light = eng_entity_index(engine, entity);
-    int32_t camera = eng_entity_index(engine, engine->render.camera);
+    int32_t camera = eng_entity_index(engine, eng_render_camera(engine));
     float near_plane = 0.0f, far_plane = 0.0f;
     if (flares == NULL || light < 0 || camera < 0 ||
-        !eng_camera_planes(engine, engine->render.camera, &near_plane, &far_plane)) {
+        !eng_camera_planes(engine, eng_render_camera(engine), &near_plane, &far_plane)) {
         return;
     }
     float front = (float)(near_plane + 0.0099999998);
@@ -357,8 +357,8 @@ static void lens_flare_draw(nmo_engine_t *engine, nmo_object_id_t entity, int32_
     memset(&pick, 0, sizeof(pick));
     bool hit = nmo_engine_pick(engine, (int32_t)screen.x, (int32_t)screen.y, &pick);
     const eng_screen_mode_t *mode =
-        &eng_screen_modes[engine->render.screen_mode >= 0 && engine->render.screen_mode < ENG_SCREEN_MODE_COUNT
-                              ? engine->render.screen_mode
+        &eng_screen_modes[eng_render_screen_mode(engine) >= 0 && eng_render_screen_mode(engine) < ENG_SCREEN_MODE_COUNT
+                              ? eng_render_screen_mode(engine)
                               : 0];
     bool fade_in = false;
     if (!hit) {

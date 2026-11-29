@@ -200,11 +200,11 @@ static void planar_reflection_draw(nmo_engine_t *engine, nmo_object_id_t plane, 
         }
         reflect.m[3][i] = 2.0f * dp * nv[i];
     }
-    nmo_engine_stencil_t saved = engine->render.stencil;
+    nmo_engine_stencil_t saved = (*eng_render_stencil(engine));
     bool masked = get_local_int(b, ports->masked, 1) != 0;
     if (masked) {
         int32_t bit = eng_render_first_free_stencil_bit(engine);
-        nmo_engine_stencil_t *stencil = &engine->render.stencil;
+        nmo_engine_stencil_t *stencil = eng_render_stencil(engine);
         stencil->enabled = true;
         stencil->ref = 0xFF;
         stencil->write_mask = 1u << bit;
@@ -263,7 +263,7 @@ static void planar_reflection_draw(nmo_engine_t *engine, nmo_object_id_t plane, 
         }
     }
     if (masked) {
-        engine->render.stencil = saved;
+        (*eng_render_stencil(engine)) = saved;
     }
 }
 
@@ -274,7 +274,7 @@ static void planar_shadow_mask(nmo_engine_t *engine, nmo_object_id_t plane, int3
     (void)node;
     (void)transparent;
     int32_t index = eng_entity_index(engine, plane);
-    nmo_engine_stencil_t *stencil = &engine->render.stencil;
+    nmo_engine_stencil_t *stencil = eng_render_stencil(engine);
     if (index < 0) {
         return;
     }
@@ -342,7 +342,7 @@ static void planar_shadow_cast(nmo_engine_t *engine, int32_t plane, int32_t enti
     }
     eng_matrix_t identity;
     eng_matrix_identity(&identity);
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (int32_t f = 0; f < mesh.face_count; f++) {
         for (int k = 0; k < 3; k++) {
             const nmo_vector_t *v = &mesh.vertices[mesh.indices[f * 3 + k]].position;
@@ -380,7 +380,7 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
         return;
     }
     bool masked = get_local_int(b, ports->masked, 1) != 0;
-    nmo_engine_stencil_t saved = engine->render.stencil; /* the Cleaner's */
+    nmo_engine_stencil_t saved = (*eng_render_stencil(engine)); /* the Cleaner's */
     bool was = (engine->entities.data[plane].entity_flags & CK_3DENTITY_RESERVED0) != 0;
     engine->entities.data[plane].entity_flags &= ~(uint32_t)CK_3DENTITY_RESERVED0;
     int32_t plane_flag = get_in_int(b, ports->group, 1);
@@ -398,7 +398,7 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
         visuals_plane_t edges[4];
         plane_edges(engine, plane, local_normal, vec_xyz(lw->m[3][0], lw->m[3][1], lw->m[3][2]), edges);
         if (masked) {
-            nmo_engine_stencil_t *stencil = &engine->render.stencil;
+            nmo_engine_stencil_t *stencil = eng_render_stencil(engine);
             stencil->enabled = true;
             stencil->pass = VXSTENCILOP_KEEP;
             stencil->ref = 0xFF;
@@ -453,9 +453,9 @@ static void planar_shadow_draw(nmo_engine_t *engine, nmo_object_id_t plane_id, i
         }
     }
     if (masked) {
-        engine->render.stencil = saved;
+        (*eng_render_stencil(engine)) = saved;
         if (!was) {
-            engine->render.stencil.enabled = false;
+            (*eng_render_stencil(engine)).enabled = false;
         }
     }
 }

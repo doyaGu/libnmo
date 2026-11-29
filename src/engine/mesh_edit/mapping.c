@@ -286,9 +286,9 @@ void nmo_engine_mesh_map_uv(nmo_engine_t *engine, nmo_object_id_t mesh, int32_t 
 bool nmo_engine_entity_uv_projection(nmo_engine_t *engine, nmo_object_id_t entity,
                                      nmo_engine_uv_projection_t *projection)
 {
-    if (engine == NULL || projection == NULL || engine->render.camera == 0) return false;
+    if (engine == NULL || projection == NULL || eng_render_camera(engine) == 0) return false;
     int32_t index = eng_entity_index(engine, entity);
-    nmo_object_id_t camera = engine->render.camera;
+    nmo_object_id_t camera = eng_render_camera(engine);
     eng_matrix_t view_projection;
     if (index < 0 || !eng_camera_view_projection(engine, camera, &view_projection, NULL)) return false;
     eng_matrix_multiply4(&projection->transform, &view_projection, &engine->entities.data[index].world);

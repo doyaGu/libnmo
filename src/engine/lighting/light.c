@@ -146,7 +146,7 @@ bool nmo_engine_light_set_target(nmo_engine_t *engine, nmo_object_id_t id, nmo_o
 
 void eng_frame_lights(nmo_engine_t *engine)
 {
-    engine->render.frame_lights.count = 0;
+    engine->lights.frame_lights.count = 0;
     for (size_t i = 0; i < engine->entities.count; i++) {
         const eng_entity_t *entity = &engine->entities.data[i];
         if (entity->destroyed || !eng_in_scene(engine, entity->id)) {
@@ -156,7 +156,7 @@ void eng_frame_lights(nmo_engine_t *engine)
             (const nmo_light_state_t *)eng_object_typed_state(engine, entity->id, CKPGUID_LIGHT);
         eng_light_t *light = state != NULL ? eng_light(engine, entity->id) : NULL;
         nmo_engine_light_t *out = NULL;
-        if (light == NULL || !light->active || !ENG_RUNTIME_PUSH(engine, engine->render.frame_lights, out)) {
+        if (light == NULL || !light->active || !ENG_RUNTIME_PUSH(engine, engine->lights.frame_lights, out)) {
             continue;
         }
         entity = &engine->entities.data[i];
@@ -264,6 +264,7 @@ static void free_lights(nmo_engine_t *engine, void *manager_state)
     (void)manager_state;
     eng_storage_free(engine->region_storage, engine->lights.lights.data);
     eng_map_release(&engine->lights.light_map);
+    eng_storage_free(engine->region_storage, engine->lights.frame_lights.data);
 }
 
 const eng_manager_desc_t eng_lights_desc = {
@@ -271,3 +272,9 @@ const eng_manager_desc_t eng_lights_desc = {
     .init = lights_init,
     .destroy = free_lights,
 };
+
+const nmo_engine_light_t *eng_frame_lights_list(const nmo_engine_t *engine, size_t *count)
+{
+    *count = engine->lights.frame_lights.count;
+    return engine->lights.frame_lights.data;
+}

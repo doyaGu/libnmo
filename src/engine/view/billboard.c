@@ -12,15 +12,17 @@ static eng_vector_t row(const eng_matrix_t *matrix, int index)
 
 static const nmo_camera_state_t *camera_state(nmo_engine_t *engine)
 {
-    nmo_object_t *object = eng_entity_index(engine,engine->render.camera) >= 0 ? eng_find_object(engine,engine->render.camera) : NULL;
+    nmo_object_t *object = eng_entity_index(engine,eng_render_camera(engine)) >= 0 ? eng_find_object(engine,eng_render_camera(engine)) : NULL;
     return object != NULL ? nmo_type_query_object_get_ancestor_state_by_guid(engine->types,object,CKPGUID_CAMERA) : NULL;
 }
 
 void eng_render_viewpoint(nmo_engine_t *engine, eng_matrix_t *out)
 {
     eng_matrix_identity(out);
-    if (engine->render.pass_eye_set) memcpy(out->m, engine->render.pass_eye, sizeof(out->m)); /* a pass's */
-    else if (camera_state(engine) != NULL) *out = engine->entities.data[eng_entity_index(engine,engine->render.camera)].world;
+    /* a pass's eye, else the attached camera's */
+    if (!eng_render_pass_eye(engine, &out->m[0][0]) && camera_state(engine) != NULL) {
+        *out = engine->entities.data[eng_entity_index(engine, eng_render_camera(engine))].world;
+    }
 }
 
 void eng_render_project(nmo_engine_t *engine, const eng_vector_t *world, eng_vector_t *screen)
@@ -33,10 +35,10 @@ void eng_render_project(nmo_engine_t *engine, const eng_vector_t *world, eng_vec
     float fov = camera != NULL ? camera->fov : .5f, zoom = camera != NULL ? camera->orthographic_zoom : 1;
     float near_plane = 1, far_plane = 4000;
     if (camera != NULL) {
-        eng_camera_projection_type(engine,engine->render.camera,&projection_type);
-        eng_camera_fov(engine,engine->render.camera,&fov);
-        eng_camera_orthographic_zoom(engine,engine->render.camera,&zoom);
-        eng_camera_planes(engine,engine->render.camera,&near_plane,&far_plane);
+        eng_camera_projection_type(engine,eng_render_camera(engine),&projection_type);
+        eng_camera_fov(engine,eng_render_camera(engine),&fov);
+        eng_camera_orthographic_zoom(engine,eng_render_camera(engine),&zoom);
+        eng_camera_planes(engine,eng_render_camera(engine),&near_plane,&far_plane);
     }
     bool perspective = (projection_type & 1u) != 0;
     int32_t viewport[4];

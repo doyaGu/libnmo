@@ -9,7 +9,10 @@
 typedef struct eng_lights {
     ENG_VEC(eng_light_t) lights;
     eng_map_t light_map;
+    ENG_VEC(nmo_engine_light_t) frame_lights; /* what eng_frame_lights() gathered for the last frame */
 } eng_lights_t;
+/* The lights eng_frame_lights() gathered, `*count` of them */
+const nmo_engine_light_t *eng_frame_lights_list(const nmo_engine_t *engine, size_t *count);
 
 /* A light's run time state; NULL for no light */
 eng_light_t *eng_light(nmo_engine_t *engine, nmo_object_id_t id);

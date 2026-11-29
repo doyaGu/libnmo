@@ -36,8 +36,10 @@ static void scene_draw_queue_render(nmo_engine_t *engine, void *state, eng_rende
     }
     for (size_t r = 0; r < queue->replaces.count; r++) {
         const material_draw_swap_t *swap = &queue->replaces.data[r];
-        for (size_t d = 0; d < engine->render.draws.count; d++) {
-            nmo_engine_draw_t *draw = &engine->render.draws.data[d];
+        size_t draw_count = 0;
+        nmo_engine_draw_t *draws = eng_render_draws(engine, &draw_count);
+        for (size_t d = 0; d < draw_count; d++) {
+            nmo_engine_draw_t *draw = &draws[d];
             if (draw->kind != NMO_ENGINE_DRAW_MESH || swap->from == 0 ||
                 (swap->entity != 0 ? draw->object != swap->entity : draw->mesh != swap->mesh)) {
                 continue;
@@ -196,10 +198,10 @@ static void lens_flare_render(nmo_engine_t *engine, int32_t node)
     int32_t count = 0;
     lens_flare_t *flares = flares_of(engine, node, &count);
     nmo_object_id_t target = nmo_engine_block_target(b);
-    int32_t light = eng_entity_index(engine, target), camera = eng_entity_index(engine, engine->render.camera);
+    int32_t light = eng_entity_index(engine, target), camera = eng_entity_index(engine, eng_render_camera(engine));
     float near_plane = 0.0f, far_plane = 0.0f;
     if (flares == NULL || light < 0 || camera < 0 ||
-        !eng_camera_planes(engine, engine->render.camera, &near_plane, &far_plane)) {
+        !eng_camera_planes(engine, eng_render_camera(engine), &near_plane, &far_plane)) {
         return;
     }
     float front = (float)(near_plane + 0.0099999998);
@@ -400,7 +402,7 @@ static void stencil_vertex(nmo_engine_t *engine, const eng_matrix_t *world, cons
     eng_vector_t at;
     eng_vector_transform(&at, world, p);
     nmo_engine_vertex_t *vertex = NULL;
-    if (ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
+    if (((vertex = eng_render_push_vertex(engine)) != NULL)) {
         *vertex = (nmo_engine_vertex_t){at.x, at.y, at.z, 0.0f, 0.0f, color, 0.0f, 0.0f, 0.0f};
     }
 }
@@ -408,7 +410,7 @@ static void stencil_vertex(nmo_engine_t *engine, const eng_matrix_t *world, cons
 /* A post primitive of the vertices pushed since `first` */
 static nmo_engine_draw_t *stencil_primitive(nmo_engine_t *engine, nmo_object_id_t object, int32_t first)
 {
-    int32_t count = (int32_t)engine->render.vertices.count - first;
+    int32_t count = (int32_t)eng_render_vertex_count(engine) - first;
     nmo_engine_draw_t *draw = count > 0 ? eng_render_push(engine) : NULL;
     if (draw != NULL) {
         draw->kind = NMO_ENGINE_DRAW_PRIMITIVE;
@@ -462,10 +464,10 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
         return;
     }
     eng_vector_t light_world = eng_entity_position(engine, light, -1);
-    int32_t camera = eng_entity_index(engine, engine->render.camera);
+    int32_t camera = eng_entity_index(engine, eng_render_camera(engine));
     eng_vector_t eye = camera >= 0 ? eng_entity_position(engine, camera, -1) : (eng_vector_t){0.0f, 0.0f, 0.0f};
     float near_plane = 0.0f, far_plane = 0.0f;
-    bool has_planes = camera >= 0 && eng_camera_planes(engine, engine->render.camera, &near_plane, &far_plane);
+    bool has_planes = camera >= 0 && eng_camera_planes(engine, eng_render_camera(engine), &near_plane, &far_plane);
     if (has_planes) {
         const eng_matrix_t *m = &engine->entities.data[camera].world;
         eng_vector_t axis = {m->m[2][0], m->m[2][1], m->m[2][2]};
@@ -491,7 +493,7 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
     set_out_int(b, 0, occluders);
     nmo_engine_stencil_t volume = {true, VXCMP_ALWAYS, VXSTENCILOP_KEEP, VXSTENCILOP_KEEP, VXSTENCILOP_INCR, 0u, 0xFFu, 0xFFu};
     if (!show) {
-        int32_t first = (int32_t)engine->render.vertices.count;
+        int32_t first = (int32_t)eng_render_vertex_count(engine);
         nmo_engine_draw_t *clear = eng_render_push(engine);
         if (clear != NULL) {
             clear->kind = NMO_ENGINE_DRAW_PRIMITIVE;
@@ -544,7 +546,7 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
         const eng_matrix_t *world = &engine->entities.data[index].world;
         int32_t first[2];
         for (int pass = 0; pass < 2; pass++) {
-            first[pass] = (int32_t)engine->render.vertices.count;
+            first[pass] = (int32_t)eng_render_vertex_count(engine);
             for (int32_t f = 0; f < shape.face_count; f++) {
                 if (front[f] != 1) {
                     continue;
@@ -602,19 +604,19 @@ static void shadow_stencil_render(nmo_engine_t *engine, int32_t node)
     }
     /* DrawViewRect: the material's diffuse over the view where the stencil is not 0 */
     float fov = 0.0f;
-    eng_camera_fov(engine, engine->render.camera, &fov);
+    eng_camera_fov(engine, eng_render_camera(engine), &fov);
     int32_t viewport[4];
     eng_render_viewport(engine, viewport);
     float aspect = viewport[3] != 0 ? (float)viewport[2] / (float)viewport[3] : 1.3333334f;
     float depth = (has_planes ? near_plane : 1.0f) * 1.01f;
     float half_h = depth * tanf(fov * 0.5f) * 1.1f, half_w = half_h * aspect;
     const eng_vector_t corner[4] = {{-half_w, half_h, depth}, {half_w, half_h, depth}, {half_w, -half_h, depth}, {-half_w, -half_h, depth}};
-    int32_t start = (int32_t)engine->render.vertices.count;
+    int32_t start = (int32_t)eng_render_vertex_count(engine);
     const int order[6] = {0, 1, 2, 0, 2, 3};
     for (int i = 0; i < 6; i++) {
         stencil_vertex(engine, &engine->entities.data[camera].world, &corner[order[i]], color);
     }
-    nmo_engine_draw_t *cover = stencil_primitive(engine, engine->render.camera, start);
+    nmo_engine_draw_t *cover = stencil_primitive(engine, eng_render_camera(engine), start);
     if (cover != NULL) {
         cover->material = material;
         cover->two_sided = true;

@@ -363,7 +363,7 @@ void eng_visuals_draw_marks(nmo_engine_t *engine, const visuals_callback_t *call
         if (vertex_count <= 2) {
             continue;
         }
-        int32_t first = (int32_t)engine->render.vertices.count;
+        int32_t first = (int32_t)eng_render_vertex_count(engine);
         for (int32_t t = 0; t + 2 < index_count; t += 3) {
             if (indices[t] >= vertex_count || indices[t + 1] >= vertex_count || indices[t + 2] >= vertex_count) {
                 continue; /* a band joined to nothing drawn */

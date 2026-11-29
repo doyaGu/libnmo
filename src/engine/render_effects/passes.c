@@ -6,12 +6,12 @@
 
 nmo_object_id_t nmo_engine_texture_view_camera(const nmo_engine_t *engine, nmo_object_id_t requested)
 {
-    return requested != 0 ? requested : engine->render.camera;
+    return requested != 0 ? requested : eng_render_camera(engine);
 }
 
 uint32_t nmo_engine_texture_view_options(const nmo_engine_t *engine)
 {
-    return engine->render.render_options;
+    return eng_render_options(engine);
 }
 
 bool nmo_engine_texture_exists(nmo_engine_t *engine, nmo_object_id_t target)

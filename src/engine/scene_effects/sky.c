@@ -71,7 +71,7 @@ static void sky_render(nmo_engine_t *engine, void *state, eng_render_stage_t sta
     }
     sky_render_t *skies = (sky_render_t *)state;
     float fov = 0.5f;
-    eng_camera_fov(engine, engine->render.camera, &fov);
+    eng_camera_fov(engine, eng_render_camera(engine), &fov);
     const float pi = 3.141592654f;
     for (size_t i = 0; i < skies->cubes.count; i++) {
         sky_cube_t cube = skies->cubes.data[i];

@@ -182,11 +182,11 @@ bool eng_draw_sprite3d(nmo_engine_t *engine, const eng_entity_t *entity, const f
     const float uvs[4][2] = {{uv->left, uv->bottom}, {uv->left, uv->top}, {uv->right, uv->top},
                              {uv->right, uv->bottom}};
     uint32_t color = eng_color_argb(material->desc.diffuse);
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     static const int order[6] = {0, 1, 2, 0, 2, 3};
     for (int k = 0; k < 6; k++) {
         nmo_engine_vertex_t *vertex = NULL;
-        if (!ENG_RUNTIME_PUSH(engine, engine->render.vertices, vertex)) {
+        if (!((vertex = eng_render_push_vertex(engine)) != NULL)) {
             return false;
         }
         const float *p = corners[order[k]];

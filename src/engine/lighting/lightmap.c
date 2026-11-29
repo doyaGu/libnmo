@@ -1644,7 +1644,7 @@ static void lm_generate(nmo_engine_t *engine, lightmap_t *lm, float density, flo
     lm_clean(engine, lm, true);
     lm->super_sampling = super_sampling;
     lm->inverse_sampling = 1.0f / (float)super_sampling;
-    color_of(engine->render.ambient_light, lm->ambient);
+    color_of(eng_render_ambient_light(engine), lm->ambient);
     lm->ambient[3] = 1.0f;
     for (size_t r = 0; r < lm->receivers.count; r++) {
         nmo_object_id_t id = lm->receivers.data[r];
@@ -1762,7 +1762,7 @@ static void lm_push_vertex(nmo_engine_t *engine, const eng_matrix_t *world, cons
     eng_vector_t local = {v->x, v->y, v->z}, at;
     eng_vector_transform(&at, world, &local);
     nmo_engine_vertex_t *out = NULL;
-    if (ENG_RUNTIME_PUSH(engine, engine->render.vertices, out)) {
+    if (((out = eng_render_push_vertex(engine)) != NULL)) {
         *out = (nmo_engine_vertex_t){at.x, at.y, at.z, v->u, v->v, color, 0.0f, 0.0f, 0.0f};
     }
 }
@@ -1771,14 +1771,14 @@ static void lm_push_vertex(nmo_engine_t *engine, const eng_matrix_t *world, cons
 static nmo_engine_draw_t *lm_primitive(nmo_engine_t *engine, nmo_object_id_t entity, const eng_matrix_t *world,
                                        const lm_map_t *map, bool transparent)
 {
-    int32_t first = (int32_t)engine->render.vertices.count;
+    int32_t first = (int32_t)eng_render_vertex_count(engine);
     for (size_t i = 0; i < map->indices.count; i++) {
         uint16_t k = map->indices.data[i];
         if (k < map->vertices.count) {
             lm_push_vertex(engine, world, &map->vertices.data[k], map->vertices.data[k].diffuse);
         }
     }
-    int32_t count = (int32_t)engine->render.vertices.count - first;
+    int32_t count = (int32_t)eng_render_vertex_count(engine) - first;
     count -= count % 3;
     nmo_engine_draw_t *draw = count > 0 ? eng_render_push(engine) : NULL;
     if (draw != NULL) {

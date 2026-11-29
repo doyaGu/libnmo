@@ -232,13 +232,13 @@ bool nmo_engine_is_target_camera(const nmo_engine_t *engine, nmo_object_id_t cam
 nmo_object_id_t nmo_engine_render_camera(const nmo_engine_t *engine)
 {
     if (engine == NULL) return 0;
-    nmo_object_id_t camera = engine->render.camera;
+    nmo_object_id_t camera = eng_render_camera(engine);
     return eng_entity_index(engine, camera) >= 0 && nmo_engine_is_camera(engine, camera) ? camera : 0;
 }
 
 bool nmo_engine_render_has_camera_attachment(const nmo_engine_t *engine)
 {
-    return engine != NULL && engine->render.camera != 0;
+    return engine != NULL && eng_render_camera(engine) != 0;
 }
 
 bool nmo_engine_entity_position_in_camera_space(nmo_engine_t *engine, nmo_object_id_t entity,
@@ -246,14 +246,14 @@ bool nmo_engine_entity_position_in_camera_space(nmo_engine_t *engine, nmo_object
 {
     const int32_t index = engine != NULL ? eng_entity_index(engine, entity) : -1;
     if (index < 0 || position == NULL) return false;
-    *position = eng_entity_position(engine, index, eng_entity_index(engine, engine->render.camera));
+    *position = eng_entity_position(engine, index, eng_entity_index(engine, eng_render_camera(engine)));
     return true;
 }
 
 bool nmo_engine_render_attach_camera(nmo_engine_t *engine, nmo_object_id_t camera)
 {
     if (engine == NULL || (camera != 0 && !nmo_engine_is_camera(engine, camera))) return false;
-    engine->render.camera = camera;
+    eng_render_attach_camera(engine, camera);
     return true;
 }
 
