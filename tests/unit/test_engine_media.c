@@ -4,7 +4,7 @@
 #include "../../src/engine/engine_transform.h"
 #include "../../src/engine/audio/audio_internal.h"
 #include "../../src/engine/operations/operations_internal.h"
-#include "../../src/engine/kernel/particles/particles_internal.h"
+#include "../../src/engine/particles/particles_internal.h"
 
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

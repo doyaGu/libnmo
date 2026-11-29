@@ -42,28 +42,28 @@ set(NMO_ENGINE_SOURCES
     kernel/lightmap.c
     kernel/environment.c
     kernel/sky.c
-    kernel/scene_effects/manager.c
-    kernel/scene_effects/sky_prism.c
-    kernel/scene_effects/floor_projection.c
-    kernel/scene_effects/toolbox_scene.c
+    scene_effects/manager.c
+    scene_effects/sky_prism.c
+    scene_effects/floor_projection.c
+    scene_effects/toolbox_scene.c
     kernel/build.c
     kernel/copy.c
     kernel/curve.c
     kernel/curve_properties.c
     kernel/curve_points.c
     kernel/curvepoint_properties.c
-    kernel/database/manager.c
-    kernel/database/tables.c
+    database/manager.c
+    database/tables.c
     kernel/engine.c
     kernel/spatial/entity_queries.c
     kernel/files.c
     kernel/host.c
-    kernel/input.c
-    kernel/input_text.c
-    kernel/interface/manager.c
-    kernel/interface/game_info.c
-    kernel/interface/arrays.c
-    kernel/interface/display.c
+    input/input.c
+    input/text.c
+    interface/manager.c
+    interface/game_info.c
+    interface/arrays.c
+    interface/display.c
     kernel/manager.c
     kernel/animation.c
     kernel/animation_keys.c
@@ -79,37 +79,37 @@ set(NMO_ENGINE_SOURCES
     kernel/character_floor.c
     kernel/floor.c
     kernel/floor_shadow.c
-    kernel/collision/geometry.c
-    kernel/collision/ray_query.c
-    kernel/collision/floor_motion.c
-    kernel/collision/manager.c
-    kernel/collision/motion.c
-    kernel/collision/nodal_path.c
-    kernel/grid/layers.c
-    kernel/grid/path.c
-    kernel/grid/slide.c
-    kernel/grid/storage.c
+    collision/geometry.c
+    collision/ray_query.c
+    collision/floor_motion.c
+    collision/manager.c
+    collision/motion.c
+    collision/nodal_path.c
+    grid/layers.c
+    grid/path.c
+    grid/slide.c
+    grid/storage.c
     kernel/kinematic.c
     kernel/keyed_animation.c
     kernel/lifecycle.c
     kernel/morph.c
     kernel/material.c
-    kernel/mesh_edit.c
-    kernel/mesh_deform.c
-    kernel/mesh_morph.c
-    kernel/mesh_join.c
-    kernel/mesh_lighting.c
+    mesh/edit.c
+    mesh/deform.c
+    mesh/morph.c
+    mesh/join.c
+    mesh/lighting.c
     kernel/lod.c
-    kernel/mesh_material.c
-    kernel/mesh_mapping.c
-    kernel/mesh_shading.c
-    kernel/mesh_waves.c
+    mesh/material.c
+    mesh/mapping.c
+    mesh/shading.c
+    mesh/waves.c
     kernel/screen_mapping.c
-    kernel/bitmap_edit.c
-    kernel/bitmap_effects.c
-    kernel/media.c
-    kernel/motor_sound.c
-    kernel/movie.c
+    media/bitmap_edit.c
+    media/bitmap_effects.c
+    media/media.c
+    audio/motor_sound.c
+    media/movie.c
     kernel/message.c
     kernel/module.c
     kernel/module_cache.c
@@ -118,35 +118,35 @@ set(NMO_ENGINE_SOURCES
     kernel/param.c
     kernel/param_text.c
     kernel/parameter_sources.c
-    kernel/physics/runtime.c
+    physics/runtime.c
     kernel/portal.c
     kernel/portal_visibility.c
     kernel/spatial/place_fit.c
-    kernel/particles/manager.c
-    kernel/particles/emission.c
-    kernel/particles/evolution.c
-    kernel/particles/interactors.c
-    kernel/particles/deflectors.c
-    kernel/particles/render.c
+    particles/manager.c
+    particles/emission.c
+    particles/evolution.c
+    particles/interactors.c
+    particles/deflectors.c
+    particles/render.c
     kernel/projection.c
     kernel/registry.c
     kernel/render_overlay.c
     kernel/sprite_coordinates.c
     kernel/subsystems.c
-    kernel/texture_files.c
-    kernel/render_effects/manager.c
-    kernel/render_effects/entities.c
-    kernel/render_effects/overlays.c
-    kernel/render_effects/geometry.c
-    kernel/render_effects/marks.c
-    kernel/render_effects/mesh_effects.c
-    kernel/render_effects/planes.c
-    kernel/render_effects/passes.c
-    kernel/render_effects/projected_decal.c
-    kernel/render_effects/projected_shadows.c
-    kernel/render_effects/scene_draw_queue.c
-    kernel/render_effects/stencil_shadows.c
-    kernel/font.c
+    media/texture_files.c
+    render_effects/manager.c
+    render_effects/entities.c
+    render_effects/overlays.c
+    render_effects/geometry.c
+    render_effects/marks.c
+    render_effects/mesh_effects.c
+    render_effects/planes.c
+    render_effects/passes.c
+    render_effects/projected_decal.c
+    render_effects/projected_shadows.c
+    render_effects/scene_draw_queue.c
+    render_effects/stencil_shadows.c
+    media/font.c
     kernel/run.c
     kernel/scene.c
     kernel/scene_membership.c

@@ -1,5 +1,5 @@
 /** @file toolbox_state.c Shared toolbox debug, timer, texture and motor state. */
-#include "toolbox_state.h"
+#include "../engine_toolbox.h"
 #include "engine/nmo_engine_toolbox.h"
 #include "time_internal.h"
 

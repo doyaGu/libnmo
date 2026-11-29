@@ -220,6 +220,45 @@ if(audio_boundary_violations)
         "Use the functions of engine_audio.h or engine_midi.h; only src/engine/audio/ touches their state.\n")
 endif()
 
+# Each directory under src/engine/ is one part of the engine: the kernel or a
+# module. A part reaches another only through the engine-wide headers at
+# src/engine/ (engine_*.h) and the subsystem table, never through a header
+# inside the other part's directory.
+file(GLOB engine_entries RELATIVE "${SOURCE_DIR}/src/engine" "${SOURCE_DIR}/src/engine/*")
+set(engine_parts "")
+foreach(entry IN LISTS engine_entries)
+    if(IS_DIRECTORY "${SOURCE_DIR}/src/engine/${entry}")
+        list(APPEND engine_parts "${entry}")
+    endif()
+endforeach()
+set(engine_part_violations "")
+foreach(source IN LISTS engine_sources)
+    if(NOT source MATCHES "^src/engine/([^/]+)/")
+        continue()
+    endif()
+    set(part "${CMAKE_MATCH_1}")
+    get_filename_component(source_dir "${source}" DIRECTORY)
+    file(STRINGS "${SOURCE_DIR}/${source}" relative_includes
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"[.][.]/")
+    foreach(line IN LISTS relative_includes)
+        string(REGEX REPLACE "^[^\"]*\"([^\"]+)\".*$" "\\1" include_path "${line}")
+        get_filename_component(target "${SOURCE_DIR}/${source_dir}/${include_path}" ABSOLUTE)
+        file(RELATIVE_PATH target_path "${SOURCE_DIR}/src/engine" "${target}")
+        if(target_path MATCHES "^([^/.][^/]*)/")
+            set(target_part "${CMAKE_MATCH_1}")
+            list(FIND engine_parts "${target_part}" target_index)
+            if(NOT target_part STREQUAL part AND target_index GREATER -1)
+                string(APPEND engine_part_violations "  ${source}: ${line}\n")
+            endif()
+        endif()
+    endforeach()
+endforeach()
+if(engine_part_violations)
+    message(FATAL_ERROR
+        "Engine part boundary regression:\n${engine_part_violations}"
+        "Declare what other parts need in an engine-wide header (src/engine/engine_*.h).\n")
+endif()
+
 # The CLI and optional IVP adapter consume the engine and block packs through
 # their supported interfaces. Check relative paths of any depth.
 file(GLOB_RECURSE consumers "${SOURCE_DIR}/cli/*.c" "${SOURCE_DIR}/cli/*.h"
