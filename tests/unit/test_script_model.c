@@ -131,7 +131,7 @@ TEST(script_model, models_a_graph_no_script_holds) {
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
 
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
 
     /* The graph is a root although no object holds it as a script */
     size_t root_count = 0;
@@ -227,7 +227,7 @@ TEST(script_model, separates_role_from_function_metadata) {
         nmo_script_model_t *model = NULL;
         ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
         ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-        ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+        ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
         const nmo_script_node_t *node = nmo_script_model_find_node(model, id);
         ASSERT_NOT_NULL(node);
         ASSERT_EQ(roles[i], node->kind);
@@ -266,7 +266,7 @@ TEST(script_model, rejects_cyclic_and_multiple_parent_hierarchies) {
         nmo_script_model_t *model = NULL;
         ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
         ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_model_build(workspace, &model));
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
         ASSERT_NULL(model);
         test_close_workspace(ctx, session, document, workspace);
     }
@@ -281,7 +281,7 @@ TEST(script_model, models_ballance_base_scripts) {
     ASSERT_EQ(NMO_OK, test_open_workspace(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
                                           &ctx, &session, &document, &workspace));
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
 
     /* Loading_Manager #363 is a script; Register & Activate Init_Script #237 a graph in it */
     const nmo_script_node_t *script = nmo_script_model_find_node(model, 363);
@@ -359,7 +359,7 @@ TEST(script_model, names_the_holder_of_an_exported_input) {
     ASSERT_EQ(NMO_OK, test_open_workspace(NMO_TEST_DATA_FILE("Ballance/Menu.nmo"),
                                           &ctx, &session, &document, &workspace));
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
 
     /*
      * Folded graph Secure Key #464 lists Key Event #434's input #432 as its own.
@@ -404,7 +404,7 @@ TEST(script_index, indexes_messages_arrays_and_scripts) {
                                           &ctx, &session, &document, &workspace));
     nmo_script_model_t *model = NULL;
     nmo_script_index_t *index = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
     ASSERT_EQ(NMO_OK, nmo_script_index_build(workspace, model, &index));
 
     /* Send Message #495 sends "BallNav deactivate" to All_Gameplay #10713 */
@@ -487,7 +487,7 @@ TEST(script_index, indexes_function_scripts_without_changing_their_role) {
     nmo_script_index_t *index = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
     ASSERT_EQ(NMO_OK, nmo_workspace_create(ctx, document, &workspace));
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
     ASSERT_EQ(NMO_SCRIPT_NODE_SCRIPT, nmo_script_model_find_node(model, id)->kind);
     ASSERT_EQ(NMO_OK, nmo_script_index_build(workspace, model, &index));
     const nmo_script_use_t *use = test_find_use(index, id);
@@ -509,7 +509,7 @@ TEST(script_model, decodes_saved_values_as_data) {
     ASSERT_EQ(NMO_OK, test_open_workspace(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
                                           &ctx, &session, &document, &workspace));
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(workspace, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
 
     /* Every kind of value a script saves turns up */
     size_t kinds[NMO_SCRIPT_DATUM_OTHER + 1] = {0};

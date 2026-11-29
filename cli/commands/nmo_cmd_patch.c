@@ -632,7 +632,7 @@ static int patch_apply_plan(patch_plan_t *plan,
         /* The model of the input, to name the objects the patch touches: built
          * after the dry run (rolled back), as the model borrows object names
          * a step may have changed and restored meanwhile */
-        if (nmo_script_model_build(ctx.workspace, &model) != NMO_OK) {
+        if (nmo_script_model_build(nmo_workspace_get_document(ctx.workspace), NULL, &model) != NMO_OK) {
             model = NULL;
         }
         patch_edit_report_splice_t splice;

@@ -1007,7 +1007,7 @@ nmo_status_t nmo_lua_push_script_model(lua_State *state, nmo_workspace_t *worksp
     sp.registry = nmo_workspace_internal_type_registry(workspace);
     nmo_script_model_t *model = NULL;
     nmo_script_index_t *index = NULL;
-    nmo_status_t status = nmo_script_model_build(workspace, &model);
+    nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model);
     if (status == NMO_OK) {
         status = nmo_script_index_build(workspace, model, &index);
     }
@@ -1112,7 +1112,7 @@ static int nmo_lua_script_paths(lua_State *L)
 {
     nmo_workspace_t *workspace = script_check_file(L, 1);
     nmo_script_model_t *model = NULL;
-    nmo_status_t status = nmo_script_model_build(workspace, &model);
+    nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model);
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(L, status, "Failed to build the script model");
     }

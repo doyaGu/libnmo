@@ -62,9 +62,3 @@ const nmo_file_state_t *eng_store_file_state(const nmo_document_t *document)
     return nmo_document_internal_file_state(document);
 }
 
-
-nmo_status_t eng_store_script_model(nmo_workspace_t *workspace, nmo_allocator_t *allocator,
-                                    nmo_script_model_t **out_model)
-{
-    return nmo_script_model_build_with_allocator(workspace, allocator, out_model);
-}

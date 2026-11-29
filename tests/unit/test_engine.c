@@ -784,7 +784,7 @@ TEST(engine, deep_graphs_keep_every_descendant_and_ancestor_relationship)
     fixture_link_in(&f, parent, input, BLOCK_IN(&f, child, 0), 0);
     fixture_commit(&f, NULL);
     nmo_script_model_t *model = NULL;
-    ASSERT_EQ(NMO_OK, nmo_script_model_build(f.workspace, &model));
+    ASSERT_EQ(NMO_OK, nmo_script_model_build(nmo_workspace_get_document(f.workspace), NULL, &model));
     const nmo_script_node_t *leaf = nmo_script_model_find_node(model, child);
     ASSERT_NOT_NULL(leaf);
     ASSERT_EQ(521u, leaf->depth);

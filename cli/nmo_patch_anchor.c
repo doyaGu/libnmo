@@ -83,7 +83,7 @@ nmo_status_t nmo_patch_anchor_base_capture(nmo_workspace_t *workspace,
         return NMO_ERR_NOMEM;
     }
     nmo_script_model_t *model = NULL;
-    nmo_status_t status = nmo_script_model_build(workspace, &model);
+    nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model);
     nmo_object_repository_t *repo = nmo_tool_owner_repository(workspace);
     size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
     base->ids = status == NMO_OK && count > 0u ? malloc(count * sizeof(*base->ids)) : NULL;
@@ -190,7 +190,7 @@ nmo_status_t nmo_patch_anchors_add(yyjson_mut_doc *doc, yyjson_mut_val *root,
                                    nmo_workspace_t *workspace)
 {
     nmo_script_model_t *model = NULL;
-    NMO_RETURN_IF_ERROR(nmo_script_model_build(workspace, &model));
+    NMO_RETURN_IF_ERROR(nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model));
     nmo_status_t status = anchors_add(doc, root, model, NULL, workspace);
     nmo_script_model_destroy(model);
     return status;
@@ -214,7 +214,7 @@ bool nmo_patch_anchors_check(const char *patch_path, nmo_workspace_t *workspace)
         return true;
     }
     nmo_script_model_t *model = NULL;
-    if (nmo_script_model_build(workspace, &model) != NMO_OK) {
+    if (nmo_script_model_build(nmo_workspace_get_document(workspace), NULL, &model) != NMO_OK) {
         fprintf(stderr, "Error: cannot build the script model to check the patch's anchors\n");
         yyjson_doc_free(doc);
         return false;

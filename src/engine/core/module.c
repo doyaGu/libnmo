@@ -216,7 +216,7 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
     module->session = session;
     module->document = document;
     int32_t index = (int32_t)engine->modules.count - 1;
-    nmo_status_t status = eng_store_script_model(workspace, engine->region_storage, &module->model);
+    nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(workspace), engine->region_storage, &module->model);
     if (status == NMO_OK) {
         status = module_map_messages(engine, &engine->modules.data[index], first);
     }
@@ -317,7 +317,7 @@ nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t index)
     nmo_script_model_t *model = NULL;
     if (status == NMO_OK) status = eng_store_borrow_document(session, &document);
     if (status == NMO_OK) status = nmo_workspace_create(ctx, document, &workspace);
-    if (status == NMO_OK) status = eng_store_script_model(workspace, engine->region_storage, &model);
+    if (status == NMO_OK) status = nmo_script_model_build(nmo_workspace_get_document(workspace), engine->region_storage, &model);
     if (status != NMO_OK) {
         nmo_script_model_destroy(model);
         nmo_workspace_destroy(workspace);

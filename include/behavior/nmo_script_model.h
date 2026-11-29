@@ -38,6 +38,8 @@ extern "C" {
 #define NMO_SCRIPT_MODEL_API_TIER NMO_API_TIER_ADVANCED_C
 
 typedef struct nmo_workspace nmo_workspace_t;
+typedef struct nmo_document nmo_document_t;
+typedef struct nmo_allocator nmo_allocator_t;
 typedef struct nmo_script_model nmo_script_model_t;
 
 typedef enum nmo_script_node_kind {
@@ -173,8 +175,12 @@ typedef struct nmo_script_data_edge {
     bool is_shared;
 } nmo_script_data_edge_t;
 
-/** Build the model of the workspace's document. Destroy it with nmo_script_model_destroy(). */
-NMO_API nmo_status_t nmo_script_model_build(nmo_workspace_t *workspace,
+/**
+ * Build the model of the document's behavior graphs, its memory from
+ * `allocator` (NULL: the default allocator). The document must outlive the
+ * model. Destroy it with nmo_script_model_destroy().
+ */
+NMO_API nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *allocator,
                                             nmo_script_model_t **out_model);
 NMO_API void nmo_script_model_destroy(nmo_script_model_t *model);
 

@@ -890,10 +890,10 @@ static bool model_build(nmo_script_model_t *model)
     return ok && model_add_data_edges(model) && model_build_lookups(model);
 }
 
-nmo_status_t nmo_script_model_build_with_allocator(nmo_workspace_t *workspace, nmo_allocator_t *allocator,
-                                                   nmo_script_model_t **out_model)
+nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *allocator,
+                                    nmo_script_model_t **out_model)
 {
-    if (workspace == NULL || out_model == NULL) {
+    if (document == NULL || out_model == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_model = NULL;
@@ -903,13 +903,19 @@ nmo_status_t nmo_script_model_build_with_allocator(nmo_workspace_t *workspace, n
         return NMO_ERR_NOMEM;
     }
     model->allocator = storage;
-    model->workspace = workspace;
-    model->repo = nmo_workspace_internal_repository(workspace);
-    model->registry = nmo_workspace_internal_type_registry(workspace);
-    nmo_context_t *ctx = nmo_workspace_internal_context(workspace);
+    nmo_context_t *ctx = nmo_document_get_context(document);
+    /* The behavior queries the model makes still take a workspace: the model
+       keeps its own over the document. */
+    nmo_status_t status = nmo_workspace_create(ctx, document, &model->workspace);
+    if (status != NMO_OK) {
+        nmo_free(&model->allocator, model);
+        return status;
+    }
+    model->repo = nmo_document_get_repository(document);
+    model->registry = ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
     model->bb_registry = ctx != NULL ? nmo_context_get_bb_registry(ctx) : NULL;
     if (model->repo == NULL || model->registry == NULL) {
-        nmo_free(&model->allocator, model);
+        nmo_script_model_destroy(model);
         return NMO_ERR_INVALID_STATE;
     }
     if (!model_build(model)) {
@@ -919,11 +925,6 @@ nmo_status_t nmo_script_model_build_with_allocator(nmo_workspace_t *workspace, n
     }
     *out_model = model;
     return NMO_OK;
-}
-
-nmo_status_t nmo_script_model_build(nmo_workspace_t *workspace, nmo_script_model_t **out_model)
-{
-    return nmo_script_model_build_with_allocator(workspace, NULL, out_model);
 }
 
 void nmo_script_model_destroy(nmo_script_model_t *model)
@@ -946,6 +947,7 @@ void nmo_script_model_destroy(nmo_script_model_t *model)
     nmo_free(&model->allocator, (void *)model->links_by_source);
     nmo_free(&model->allocator, (void *)model->uses_by_source);
     nmo_free(&model->allocator, (void *)model->writes_by_target);
+    nmo_workspace_destroy(model->workspace);
     nmo_free(&model->allocator, model);
 }
 

@@ -548,7 +548,7 @@ static nmo_object_id_t copy_of(const copy_set_t *set, const nmo_object_id_t *cop
 static nmo_status_t rebuild_model(eng_module_t *module)
 {
     nmo_script_model_t *model = NULL;
-    nmo_status_t status = eng_store_script_model(module->workspace, module->engine->region_storage, &model);
+    nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(module->workspace), module->engine->region_storage, &model);
     if (status != NMO_OK) {
         return status;
     }
@@ -595,7 +595,7 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
     eng_module_t *slot = NULL;
     if (module.message_type_count != origin->message_type_count ||
         module.attribute_type_count != origin->attribute_type_count ||
-        eng_store_script_model(module.workspace, engine->region_storage, &module.model) != NMO_OK ||
+        nmo_script_model_build(nmo_workspace_get_document(module.workspace), engine->region_storage, &module.model) != NMO_OK ||
         !ENG_RUNTIME_PUSH(engine, engine->modules, slot)) {
         nmo_script_model_destroy(module.model);
         eng_storage_free(engine->region_storage, module.message_types);
