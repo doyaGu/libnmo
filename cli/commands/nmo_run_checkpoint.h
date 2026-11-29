@@ -104,6 +104,12 @@ typedef struct run_node_metrics {
 
 bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
                       run_node_metrics_t *metrics);
+/* Capture a new full encoding root for later captures. Requires external history.
+ * release first disposes the current root's own node, which leaves the store without
+ * a root if the capture fails. Otherwise the earlier root stays restorable and droppable.
+ * Images encoded against a disposed root keep its bytes alive until they are dropped. */
+bool run_node_rebase(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                     bool release, run_node_metrics_t *metrics);
 /* Once a file view has switched, an error removing the old layer retires the worker. */
 typedef enum run_restore_result {
     RUN_RESTORE_REJECTED,

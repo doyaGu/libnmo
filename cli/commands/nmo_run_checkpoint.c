@@ -155,8 +155,8 @@ bool run_node_store_close(run_node_store_t *store) {
     return ok;
 }
 
-bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
-                      run_node_metrics_t *metrics) {
+static bool capture(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                    bool root, run_node_metrics_t *metrics) {
     const char *commands = store->commands ? store->commands : "";
     uint64_t start, end;
     if (!nmo_platform_monotonic_ns(&start) || lookup(store, serial))
@@ -184,10 +184,10 @@ bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t
     if (!copy_host(&node->steer, &node->progress, world->steer, world->progress, &host_bytes))
         goto fail;
     nmo_status_t status =
-        store->root ? nmo_engine_checkpoint_capture_relative(world->engine, store->root->image,
-                                                             &node->image)
-                    : nmo_engine_checkpoint_capture_sector_root(
-                          world->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &node->image);
+        !root ? nmo_engine_checkpoint_capture_relative(world->engine, store->root->image,
+                                                       &node->image)
+              : nmo_engine_checkpoint_capture_sector_root(
+                    world->engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &node->image);
     if (status != NMO_OK)
         goto fail;
     nmo_run_file_branch_t *live = nmo_run_file_branch_create(world->files->branch);
@@ -197,7 +197,7 @@ bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t
     node->previous = store->latest;
     store->latest = store->current = node;
     store->at_saved_boundary = true;
-    if (!store->root)
+    if (root)
         store->root = node;
     clear_commands(store);
     if (!nmo_platform_monotonic_ns(&end))
@@ -218,6 +218,32 @@ bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t
 fail:
     dispose(node);
     return false;
+}
+
+bool run_node_capture(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                      run_node_metrics_t *metrics) {
+    return capture(store, world, serial, !store->root, metrics);
+}
+
+bool run_node_rebase(run_node_store_t *store, run_node_world_t *world, uint32_t serial,
+                     bool release, run_node_metrics_t *metrics) {
+    run_node_t *old = store->root;
+    if (!old || !store->external_history)
+        return false;
+    if (release) {
+        run_node_t **link = &store->latest;
+        while (*link != old)
+            link = &(*link)->previous;
+        *link = old->previous;
+        if (store->current == old) {
+            store->current = NULL;
+            store->at_saved_boundary = false;
+        }
+        store->root = NULL;
+        if (!dispose(old))
+            return false;
+    }
+    return capture(store, world, serial, true, metrics);
 }
 
 bool run_node_drop(run_node_store_t *store, uint32_t serial) {
