@@ -55,9 +55,13 @@ static void discard_staged_object(nmo_engine_t *engine, nmo_object_id_t id)
 {
     nmo_object_id_t local = 0;
     const eng_module_t *module = eng_module_of(engine, id, &local);
+    nmo_document_live_t *live =
+        module != NULL ? engine->modules.data[eng_module_owner_index(engine, module)].live : NULL;
     nmo_object_t *object = NULL;
-    if (module != NULL && nmo_object_repository_take(module->repo, local, &object) == NMO_OK) {
-        eng_store_destroy_object_state(module->session, object);
+    if (live != NULL && nmo_document_live_discard_object(live, local) == NMO_OK) {
+        return;
+    }
+    if (live == NULL && module != NULL && nmo_object_repository_take(module->repo, local, &object) == NMO_OK) {
         nmo_object_destroy(object);
     } else {
         (void)eng_map_put(&engine->destroyed, id, 1);

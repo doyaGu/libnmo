@@ -13,10 +13,12 @@
  */
 
 #include "../engine_internal.h"
-#include "../engine_store.h"
 #include "engine/nmo_engine_object.h"
 
 #include "core/nmo_arena.h"
+#include "document/nmo_document_load.h"
+#include "format/nmo_file_state.h"
+#include "session/nmo_deserializer.h"
 #include "format/nmo_object.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_data.h"
@@ -34,10 +36,32 @@
 #include <stdlib.h>
 #include <string.h>
 
-static nmo_session_t *module_create_session(const nmo_engine_t *engine, nmo_context_t *ctx)
+/* How the engine makes its own documents. Runtime modules share a bounded
+ * world region: their arena grows with their content, so a small module does
+ * not take a full MiB, and they borrow the context the world already pins. */
+static nmo_document_desc_t module_document_desc(const nmo_engine_t *engine)
 {
-    return engine->region_storage ? eng_store_session_borrowing_context(ctx, engine->region_storage)
-                                  : nmo_session_create(ctx);
+    return engine->region_storage
+        ? (nmo_document_desc_t){.allocator = engine->region_storage, .arena_block_size = 16384u,
+                                .borrow_context = true}
+        : (nmo_document_desc_t){0};
+}
+
+/* Hold a document the engine made live; NULL, the document released, on failure */
+static nmo_document_live_t *module_go_live(nmo_document_t *document)
+{
+    nmo_document_live_t *live = NULL;
+    if (document != NULL && nmo_document_live_begin(document, &live) != NMO_OK) {
+        nmo_document_release(document);
+        return NULL;
+    }
+    return live;
+}
+
+static void module_release_document(nmo_document_t *document, nmo_document_live_t *live)
+{
+    nmo_document_live_end(live);
+    nmo_document_release(document);
 }
 
 static int32_t append_message_type(nmo_engine_t *engine, const char *name)
@@ -73,7 +97,7 @@ static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *modu
     uint32_t count = 0;
     nmo_status_t status = NMO_OK;
     /* A file without a message manager declares no message types */
-    if (nmo_document_message_names(nmo_workspace_get_document(module->workspace), arena, &names, &count) == NMO_OK &&
+    if (nmo_document_message_names(module->document, arena, &names, &count) == NMO_OK &&
         count > 0) {
         module->message_types = eng_storage_calloc(engine->region_storage, count, sizeof(int32_t));
         if (module->message_types == NULL) {
@@ -112,7 +136,7 @@ static nmo_status_t module_map_attribute_types(nmo_engine_t *engine, eng_module_
                                                nmo_arena_t *arena)
 {
     nmo_attributemanager_state_t types;
-    if (nmo_document_attribute_types(nmo_workspace_get_document(module->workspace), arena, &types) != NMO_OK ||
+    if (nmo_document_attribute_types(module->document, arena, &types) != NMO_OK ||
         types.attribute_count == 0) {
         return NMO_OK;
     }
@@ -163,10 +187,10 @@ nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine)
 }
 
 /* CKFile calls LoadData only for manager records actually present in the file. */
-static nmo_status_t module_load_behavior_budget(nmo_engine_t *engine, nmo_workspace_t *workspace)
+static nmo_status_t module_load_behavior_budget(nmo_engine_t *engine, const nmo_document_t *document)
 {
     if (engine->iteration_budget_override) return NMO_OK;
-    const nmo_file_state_t *file = eng_store_file_state(nmo_workspace_get_document(workspace));
+    const nmo_file_state_t *file = nmo_document_get_file_state(document);
     for (uint32_t i = 0; file != NULL && i < file->manager_data_count; i++) {
         const nmo_manager_data_t *manager = &file->manager_data[i];
         if (!nmo_guid_equals(manager->guid, NMO_MANAGER_GUID_BEHAVIOR)) continue;
@@ -182,11 +206,10 @@ static nmo_status_t module_load_behavior_budget(nmo_engine_t *engine, nmo_worksp
     return NMO_OK;
 }
 
-nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
-                             nmo_session_t *session, nmo_document_t *document,
-                             int32_t *out_module)
+nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document,
+                             nmo_document_live_t *live, int32_t *out_module)
 {
-    nmo_object_repository_t *repo = eng_store_workspace_repository(workspace);
+    nmo_object_repository_t *repo = nmo_document_get_repository(document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -207,23 +230,22 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
         return NMO_ERR_NOMEM;
     }
     module->engine = engine;
-    module->workspace = workspace;
+    module->document = document;
+    module->live = live;
     module->repo = repo;
     module->offset = offset;
     module->limit = offset + highest;
     module->first_local = 1;
     module->last_local = highest;
-    module->session = session;
-    module->document = document;
     int32_t index = (int32_t)engine->modules.count - 1;
-    nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(workspace), engine->region_storage, &module->model);
+    nmo_status_t status = nmo_script_model_build(document, engine->region_storage, &module->model);
     if (status == NMO_OK) {
         status = module_map_messages(engine, &engine->modules.data[index], first);
     }
     if (status == NMO_OK) {
         status = module_map_attributes(engine, &engine->modules.data[index], first);
     }
-    if (status == NMO_OK) status = module_load_behavior_budget(engine, workspace);
+    if (status == NMO_OK) status = module_load_behavior_budget(engine, document);
     if (out_module != NULL) {
         *out_module = index;
     }
@@ -239,13 +261,7 @@ void eng_free_modules(nmo_engine_t *engine)
         eng_storage_free(engine->region_storage, module->attribute_types);
         eng_storage_free(engine->region_storage, module->name);
         eng_storage_free(engine->region_storage, module->loaded);
-        if (module->session != NULL) {
-            if (module->workspace != NULL) {
-                nmo_workspace_destroy(module->workspace);
-                nmo_document_release(module->document);
-            }
-            nmo_session_destroy(module->session);
-        }
+        if (module->live != NULL) module_release_document(module->document, module->live);
     }
     eng_storage_free(engine->region_storage, engine->modules.data);
 }
@@ -253,84 +269,37 @@ void eng_free_modules(nmo_engine_t *engine)
 int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module)
 {
     int32_t source = (int32_t)(module - engine->modules.data);
-    if (module->session != NULL) return source;
+    if (module->live != NULL) return source;
     for (size_t i = 0; i < engine->modules.count; i++) {
         const eng_module_t *candidate = &engine->modules.data[i];
-        if (candidate->repo == module->repo && candidate->session != NULL) return (int32_t)i;
+        if (candidate->repo == module->repo && candidate->live != NULL) return (int32_t)i;
     }
     return source;
 }
 
-/* Preserve the primary document's IDs in a private session. Copies can then
- * share its dependencies without mutating the workspace the host owns. */
+/* Preserve the primary document's IDs in a private live clone. Copies can then
+ * share its dependencies without mutating the document the host owns. */
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t index)
 {
     eng_module_t *module = &engine->modules.data[index];
-    if (module->session != NULL) return NMO_OK;
-    nmo_context_t *ctx = engine->context;
-    nmo_session_t *session = module_create_session(engine, ctx);
-    if (session == NULL) return NMO_ERR_NOMEM;
-    nmo_object_repository_t *repo = eng_store_session_repository(session);
-    nmo_arena_t *arena = nmo_session_get_arena(session);
-    nmo_status_t status = NMO_OK;
-    size_t count = nmo_object_repository_get_count(module->repo);
-    for (size_t i = 0; i < count && status == NMO_OK; i++) {
-        const nmo_object_t *source = nmo_object_repository_get_by_index(module->repo, i);
-        if (source == NULL) continue;
-        nmo_object_t *copy = nmo_object_create(engine->runtime_allocator, source->id, source->class_id);
-        if (copy == NULL) {
-            status = NMO_ERR_NOMEM;
-            break;
-        }
-        copy->flags = source->flags;
-        copy->creation_flags = source->creation_flags;
-        copy->save_flags = source->save_flags;
-        copy->type_guid = source->type_guid;
-        copy->file_id = source->file_id;
-        copy->file_index = source->file_index;
-        if (source->name != NULL) status = nmo_object_set_name(copy, source->name);
-        if (status == NMO_OK && source->chunk != NULL) {
-            copy->chunk = nmo_chunk_clone(source->chunk, arena);
-            if (copy->chunk == NULL) status = NMO_ERR_NOMEM;
-        }
-        const nmo_type_descriptor_t *type = nmo_type_query_find_for_object(engine->types, source);
-        bool copied = false;
-        if (status == NMO_OK && source->state != NULL && source->state_size > 0) {
-            status = nmo_object_alloc_state(copy, source->state_size);
-            if (status == NMO_OK) {
-                if (type != NULL && type->vtable != NULL && type->vtable->copy != NULL) {
-                    status = type->vtable->copy(source->state, copy->state, type, arena);
-                    copied = status == NMO_OK;
-                } else {
-                    memcpy(copy->state, source->state, source->state_size);
-                }
-            }
-        }
-        if (status == NMO_OK) status = nmo_object_repository_add(repo, &copy);
-        if (copy != NULL) {
-            if (copied && type->vtable->destroy != NULL) type->vtable->destroy(copy->state, type, session);
-            nmo_object_destroy(copy);
-        }
-    }
+    if (module->live != NULL) return NMO_OK;
+    const nmo_document_desc_t desc = module_document_desc(engine);
     nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
+    nmo_status_t status = nmo_document_clone(engine->context, module->document, &desc, &document);
+    if (status != NMO_OK) return status;
+    nmo_document_live_t *live = module_go_live(document);
+    if (live == NULL) return NMO_ERR_INVALID_STATE;
     nmo_script_model_t *model = NULL;
-    if (status == NMO_OK) status = eng_store_borrow_document(session, &document);
-    if (status == NMO_OK) status = nmo_workspace_create(ctx, document, &workspace);
-    if (status == NMO_OK) status = nmo_script_model_build(nmo_workspace_get_document(workspace), engine->region_storage, &model);
+    status = nmo_script_model_build(document, engine->region_storage, &model);
     if (status != NMO_OK) {
-        nmo_script_model_destroy(model);
-        nmo_workspace_destroy(workspace);
-        nmo_document_release(document);
-        nmo_session_destroy(session);
+        module_release_document(document, live);
         return status;
     }
     nmo_script_model_destroy(module->model);
     module->model = model;
-    module->repo = repo;
-    module->session = session;
+    module->repo = nmo_document_live_repository(live);
     module->document = document;
-    module->workspace = workspace;
+    module->live = live;
     return NMO_OK;
 }
 
@@ -350,7 +319,7 @@ const eng_module_t *eng_module_of(const nmo_engine_t *engine, nmo_object_id_t id
     return NULL;
 }
 
-/* An ID of the session outside the module's window: the module of that session owning it. */
+/* An ID of the document outside the module's window: the module of that document owning it. */
 nmo_object_id_t eng_module_file_object(const eng_module_t *module, nmo_object_id_t file_id)
 {
     if (module == NULL || file_id == 0) {
@@ -535,18 +504,13 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         index = (int32_t)engine->modules.count - 1;
     }
     if (index < 0) {
-        nmo_context_t *ctx = engine->context;
-        nmo_session_t *session = module_create_session(engine, ctx);
-        if (session == NULL) return 0;
-        nmo_document_t *document = NULL;
-        nmo_workspace_t *workspace = NULL;
+        const nmo_document_desc_t desc = module_document_desc(engine);
+        nmo_document_t *document = nmo_document_create(engine->context, &desc);
+        nmo_document_live_t *live = module_go_live(document);
+        if (live == NULL) return 0;
         eng_module_t *module = NULL;
-        if (eng_store_borrow_document(session, &document) != NMO_OK ||
-            nmo_workspace_create(ctx, document, &workspace) != NMO_OK ||
-            !ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
-            nmo_workspace_destroy(workspace);
-            nmo_document_release(document);
-            nmo_session_destroy(session);
+        if (!ENG_RUNTIME_PUSH(engine, engine->modules, module)) {
+            module_release_document(document, live);
             return 0;
         }
         index = (int32_t)engine->modules.count - 1;
@@ -555,16 +519,15 @@ nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_i
         module->limit = module->offset + ENG_CREATED_CAPACITY;
         module->first_local = 1;
         module->last_local = ENG_CREATED_CAPACITY;
-        module->repo = eng_store_session_repository(session);
-        module->session = session;
+        module->repo = nmo_document_live_repository(live);
         module->created = true;
         module->document = document;
-        module->workspace = workspace;
+        module->live = live;
     }
     eng_module_t *module = &engine->modules.data[index];
     nmo_object_id_t local = 0;
-    if (eng_store_create_object(module->session, (nmo_class_id_t)class_id,
-                                name != NULL ? name : "", &local) != NMO_OK ||
+    if (nmo_document_live_create_object(module->live, (nmo_class_id_t)class_id,
+                                        name != NULL ? name : "", NMO_GUID(0u, 0u), &local) != NMO_OK ||
         local == 0 || local > ENG_CREATED_CAPACITY) {
         return 0;
     }
@@ -696,29 +659,19 @@ void nmo_engine_set_file_resolver(nmo_engine_t *engine, nmo_engine_resolve_file_
 static nmo_status_t module_load(nmo_engine_t *engine, const char *path, int32_t *out_module)
 {
     nmo_context_t *ctx = engine->context;
-    nmo_session_t *session = ctx ? module_create_session(engine, ctx) : NULL;
+    const nmo_document_desc_t desc = module_document_desc(engine);
     nmo_load_options_t options = nmo_load_options_default();
-    if (!session || eng_store_load_file(session, path, &options) != NMO_OK) {
-        nmo_session_destroy(session);
+    nmo_document_t *document = NULL;
+    if (ctx == NULL || nmo_document_load_file(ctx, path, &options, &desc, &document) != NMO_OK) {
         return NMO_ERR_CANT_READ_FILE;
     }
-    nmo_document_t *document = NULL;
-    nmo_workspace_t *workspace = NULL;
-    if (eng_store_borrow_document(session, &document) != NMO_OK ||
-        nmo_workspace_create(ctx, document, &workspace) != NMO_OK) {
-        nmo_document_release(document);
-        nmo_session_destroy(session);
-        return NMO_ERR_INVALID_STATE;
-    }
-    /* Once published, the module owns all three, including on a later parse
+    nmo_document_live_t *live = module_go_live(document);
+    if (live == NULL) return NMO_ERR_INVALID_STATE;
+    /* Once published, the module owns the document, including on a later parse
      * failure. An allocation failure before publication still belongs here. */
     size_t before = engine->modules.count;
-    nmo_status_t status = eng_module_open(engine, workspace, session, document, out_module);
-    if (engine->modules.count == before) {
-        nmo_workspace_destroy(workspace);
-        nmo_document_release(document);
-        nmo_session_destroy(session);
-    }
+    nmo_status_t status = eng_module_open(engine, document, live, out_module);
+    if (engine->modules.count == before) module_release_document(document, live);
     return status;
 }
 

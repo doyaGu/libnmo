@@ -633,7 +633,7 @@ static nmo_status_t eng_build_objects(eng_builder_t *b)
     if (status != NMO_OK) {
         return status;
     }
-    if (nmo_behavior_query_collect_scripts(nmo_workspace_get_document(b->module->workspace),
+    if (nmo_behavior_query_collect_scripts(b->module->document,
                                            &views) != NMO_OK) {
         nmo_array_dispose(&views);
         return NMO_OK; /* no script owners: nothing runs, the model is still queryable */

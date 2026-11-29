@@ -369,14 +369,14 @@ uint32_t *eng_mesh_copy_colors(nmo_engine_t *engine, eng_mesh_copy_t *copy)
     return copy->colors;
 }
 
-/* The arena of a module's session (a range over an owned session borrows its owner's); the
-   engine's own for a document without one */
+/* The arena of a module's own document (a range over an owned document borrows its owner's);
+   the engine's own for a borrowed document */
 static nmo_arena_t *eng_module_arena(nmo_engine_t *engine, const eng_module_t *module)
 {
     int32_t owner = eng_module_owner_index(engine, module);
-    nmo_session_t *session = engine->modules.data[owner].session;
-    if (session != NULL) {
-        return nmo_session_get_arena(session);
+    nmo_document_live_t *live = engine->modules.data[owner].live;
+    if (live != NULL) {
+        return nmo_document_live_arena(live);
     }
     if (engine->arena == NULL) {
         engine->arena = nmo_arena_create(engine->region_storage, 64u * 1024u);
@@ -385,7 +385,7 @@ static nmo_arena_t *eng_module_arena(nmo_engine_t *engine, const eng_module_t *m
 }
 
 /* Mesh topology and entity mesh lists live in serialized object state. Obtain
- * the private session before resolving pointers into a checkpointable world. */
+ * the private document before resolving pointers into a checkpointable world. */
 static bool prepare_mesh_edit(nmo_engine_t *engine, nmo_object_id_t id)
 {
     if (!engine->region_storage) return true;
@@ -981,10 +981,10 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
     const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
     nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
     nmo_mesh_state_t *state = object != NULL ? (nmo_mesh_state_t *)nmo_object_get_state(object) : NULL;
-    if (module == NULL || module->session == NULL || state == NULL) {
+    if (module == NULL || module->live == NULL || state == NULL) {
         return 0;
     }
-    nmo_arena_t *arena = nmo_session_get_arena(module->session);
+    nmo_arena_t *arena = nmo_document_live_arena(module->live);
     size_t vertices = (size_t)(vertex_count > 0 ? vertex_count : 1);
     size_t faces = (size_t)(face_count > 0 ? face_count : 1);
     state->vertices = (nmo_vertex_t *)nmo_arena_alloc(arena, vertices * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));

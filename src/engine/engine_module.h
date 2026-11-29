@@ -12,21 +12,26 @@
 #include "behavior/nmo_script_model.h"
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_session.h"
+#include "runtime/nmo_document_live.h"
 
 /*
- * A document the engine runs, or part of one: the objects of its session
+ * A document the engine runs, or part of one: the objects of its document
  * whose IDs are in [first_local, last_local]. An engine ID is the document
- * ID plus `offset` (wrapping, so a window far into a session can start right
+ * ID plus `offset` (wrapping, so a window far into a document can start right
  * after the engine's last ID); `limit` is the engine ID of last_local. The
  * first module is the document the engine was made for, then each file
- * loaded since; the copies Object Copy makes in a loaded file's session are
- * a module of their own that shares that session. Its message and attribute
+ * loaded since; the copies Object Copy makes in a loaded file's document are
+ * a module of their own that shares that document. Its message and attribute
  * types map to the engine's.
  */
 typedef struct eng_module {
     const struct nmo_engine *engine;
-    nmo_workspace_t *workspace;
+    /* The document the module reads: the host's, borrowed, or one the engine
+       made, loaded or cloned (and frees with `live`) */
+    nmo_document_t *document;
+    /* The engine's own document, held live for in-place writes; NULL for a
+       borrowed one and for a range over another module's document */
+    nmo_document_live_t *live;
     nmo_object_repository_t *repo;
     nmo_script_model_t *model;
     nmo_object_id_t offset;
@@ -37,8 +42,6 @@ typedef struct eng_module {
     int32_t *attribute_types;
     uint32_t attribute_type_count;
     char *name;              /* a loaded file: the name it was loaded by */
-    nmo_session_t *session;  /* what the engine made (and frees): a loaded file's, the created objects' */
-    nmo_document_t *document;
     bool created;            /* the objects blocks create */
     /* Cache of the module's engine IDs in repository order, made for the window and
        repository size it was made with (the engine never removes repository objects) */
@@ -58,16 +61,15 @@ typedef struct eng_range {
 /* core/module.c */
 /*
  * Add a document: its ID range, script model, and message and attribute
- * types. `session` and `document` are the engine's to free with it (a loaded
- * file), or NULL.
+ * types. With `live` the document is the engine's to free with it (a loaded
+ * file); without, it is borrowed.
  */
-nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_workspace_t *workspace,
-                             nmo_session_t *session, nmo_document_t *document,
-                             int32_t *out_module);
+nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document,
+                             nmo_document_live_t *live, int32_t *out_module);
 void eng_free_modules(nmo_engine_t *engine);
-/* A range of runtime IDs can borrow another module's repository and session. */
+/* A range of runtime IDs can borrow another module's repository and document. */
 int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module);
-/* Give a borrowed module an engine-owned repository before copying into it. */
+/* Give a borrowed module a live copy of its document before writing to it. */
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
 /* Object Load uses the loaded Level or the Add To Scene input to place objects. */
 nmo_status_t eng_load_object_file(nmo_engine_t *engine, const char *name, bool dynamic,
@@ -84,16 +86,16 @@ const void *eng_object_typed_state(const nmo_engine_t *engine, nmo_object_id_t i
 nmo_object_id_t eng_object_named(const nmo_engine_t *engine, const char *name, uint32_t class_id);
 nmo_object_id_t eng_create_object(nmo_engine_t *engine, uint32_t class_id, const char *name);
 nmo_object_id_t eng_create_runtime_object(nmo_engine_t *engine, uint32_t class_id, const char *name);
-/* A generated animation in its model's session, with ordinary local references. */
+/* A generated animation in its model's document, with ordinary local references. */
 nmo_object_id_t eng_create_related_object(nmo_engine_t *engine, nmo_object_id_t model, uint32_t class_id);
-/* A named object in the model's session, with an explicit dynamic flag. */
+/* A named object in the model's document, with an explicit dynamic flag. */
 nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo_object_id_t model,
     uint32_t class_id, const char *name, bool dynamic);
 /* The engine ID of the object a chunk of the module's file names by its own ID (the CK_ID it
    was saved with, as a chunk saved without the file's context has it); the ID itself as the
    module's when no object of the file had it */
 nmo_object_id_t eng_module_file_object(const eng_module_t *module, nmo_object_id_t file_id);
-/* The engine ID of an object of a module's session outside its window */
+/* The engine ID of an object of a module's document outside its window */
 nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_t local);
 /* The engine ID of a document's object ID; 0 stays 0. */
 static inline nmo_object_id_t eng_module_id(const eng_module_t *module, nmo_object_id_t local)

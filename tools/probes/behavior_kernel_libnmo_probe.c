@@ -7,6 +7,7 @@
 #include "engine/engine_internal.h"
 #include "engine/nmo_engine_block.h"
 #include "object/nmo_class_ids.h"
+#include "object/nmo_context.h"
 #include "runtime/nmo_workspace.h"
 #include <stdio.h>
 #include <string.h>

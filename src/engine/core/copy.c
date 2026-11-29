@@ -544,11 +544,11 @@ static nmo_object_id_t copy_of(const copy_set_t *set, const nmo_object_id_t *cop
     return i >= 0 ? copies[i] : 0;
 }
 
-/* The model of a module, built again after its session changed. */
+/* The model of a module, built again after its document changed. */
 static nmo_status_t rebuild_model(eng_module_t *module)
 {
     nmo_script_model_t *model = NULL;
-    nmo_status_t status = nmo_script_model_build(nmo_workspace_get_document(module->workspace), module->engine->region_storage, &model);
+    nmo_status_t status = nmo_script_model_build(module->document, module->engine->region_storage, &model);
     if (status != NMO_OK) {
         return status;
     }
@@ -568,7 +568,7 @@ static int32_t *duplicate_types(nmo_allocator_t *storage, const int32_t *types, 
 
 /*
  * The module the copies are in: the created objects' own (their IDs are in
- * its window), or a new one over the originals' session, for the IDs
+ * its window), or a new one over the originals' document, for the IDs
  * [first, last]. Its index; -1 on failure.
  */
 static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id_t first,
@@ -581,7 +581,7 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
     eng_module_t module;
     memset(&module, 0, sizeof(module));
     module.engine = engine;
-    module.workspace = origin->workspace;
+    module.document = origin->document;
     module.repo = origin->repo;
     module.offset = eng_next_engine_id(engine) - first;
     module.limit = module.offset + last;
@@ -595,7 +595,7 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
     eng_module_t *slot = NULL;
     if (module.message_type_count != origin->message_type_count ||
         module.attribute_type_count != origin->attribute_type_count ||
-        nmo_script_model_build(nmo_workspace_get_document(module.workspace), engine->region_storage, &module.model) != NMO_OK ||
+        nmo_script_model_build(module.document, engine->region_storage, &module.model) != NMO_OK ||
         !ENG_RUNTIME_PUSH(engine, engine->modules, slot)) {
         nmo_script_model_destroy(module.model);
         eng_storage_free(engine->region_storage, module.message_types);
@@ -612,17 +612,17 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
     const eng_module_t *module = eng_module_of(engine, model, NULL);
     if (module == NULL) return 0;
     int32_t source = (int32_t)(module-engine->modules.data);
-    /* A range over an owned session borrows its owner's arena and repository. */
+    /* A range over an owned document borrows its owner's arena and repository. */
     for (size_t i = 0; i < engine->modules.count; i++) {
-        if (engine->modules.data[i].repo == module->repo && engine->modules.data[i].session != NULL) {
+        if (engine->modules.data[i].repo == module->repo && engine->modules.data[i].live != NULL) {
             source = (int32_t)i;
             break;
         }
     }
     if (eng_own_module(engine, source) != NMO_OK) return 0;
     nmo_object_id_t local = 0;
-    if (eng_store_create_object(engine->modules.data[source].session, (nmo_class_id_t)class_id,
-                                name != NULL ? name : "", &local) != NMO_OK) return 0;
+    if (nmo_document_live_create_object(engine->modules.data[source].live, (nmo_class_id_t)class_id,
+                                        name != NULL ? name : "", NMO_GUID(0u, 0u), &local) != NMO_OK) return 0;
     int32_t range = copies_module(engine, source, local, local);
     if (range < 0 || eng_load_range(engine, range, local, local) != NMO_OK) return 0;
     nmo_object_id_t id = eng_module_id(&engine->modules.data[range], local);
@@ -989,7 +989,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source,
     size_t before = 0, after = 0;
     nmo_object_id_t *existing = repository_ids(repo, &before);
     if (existing == NULL && before != 0) goto done;
-    status = eng_store_copy_objects(module->session, locals, count);
+    status = nmo_document_live_copy_objects(module->live, locals, count, 0u, NULL);
     nmo_object_id_t *now = status == NMO_OK ? repository_ids(repo, &after) : NULL;
     if (status == NMO_OK && (now == NULL || after != before + count)) {
         status = now == NULL ? NMO_ERR_NOMEM : NMO_ERR_INVALID_STATE;
@@ -1197,7 +1197,7 @@ nmo_status_t eng_copy_objects(nmo_engine_t *engine, const nmo_object_id_t *ids, 
             goto done;
         }
         int32_t source = eng_module_owner_index(engine, module);
-        if (engine->modules.data[source].session == NULL) {
+        if (engine->modules.data[source].live == NULL) {
             status = eng_own_module(engine, source);
             if (status != NMO_OK) goto done;
         }

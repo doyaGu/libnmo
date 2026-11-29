@@ -49,9 +49,6 @@ struct nmo_engine {
     nmo_memory_region_t *runtime_region;
 #endif
     nmo_context_t *context;
-    /* A workspace over the host document, for the modules that still go
-       through one. Made here, outside any runtime region; freed last. */
-    nmo_workspace_t *host_workspace;
     uintptr_t owner_thread; /* immutable during the engine's lifetime */
     ENG_VEC(eng_module_t) modules; /* the first is the document the engine was made for */
     /* What blocks give the states of a document without a session of its own (the document the

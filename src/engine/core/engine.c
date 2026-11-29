@@ -268,19 +268,12 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     if (ctx == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
-    nmo_workspace_t *workspace = NULL;
-    nmo_status_t workspace_status = nmo_workspace_create(nmo_document_get_context(document), document, &workspace);
-    if (workspace_status != NMO_OK) {
-        return workspace_status;
-    }
 
     nmo_engine_t *engine = allocate_engine(region_capacity);
     if (engine == NULL) {
-        nmo_workspace_destroy(workspace);
         return NMO_ERR_NOMEM;
     }
     engine->context = ctx;
-    engine->host_workspace = workspace;
     engine->owner_thread = (uintptr_t)&engine_thread_token;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
@@ -347,7 +340,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
         status = eng_register_input_lifecycle(engine);
     }
     if (status == NMO_OK) {
-        status = eng_module_open(engine, workspace, NULL, NULL, NULL);
+        status = eng_module_open(engine, document, NULL, NULL);
     }
     /* Blocks can edit document-backed object state. Give each checkpoint world a
      * private primary module before building runtime views into that state. */
@@ -485,8 +478,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_storage_free(engine->region_storage, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
-    /* Outside the region: free it now that no module uses it. */
-    nmo_workspace_destroy(engine->host_workspace);
     if (engine->arena != NULL) {
         nmo_arena_destroy(engine->arena);
     }

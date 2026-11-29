@@ -10,12 +10,12 @@ nmo_arena_t *eng_animation_edit_arena(nmo_engine_t *engine, nmo_object_id_t anim
     const eng_module_t *module = eng_module_of(engine, animation, NULL);
     if (module == NULL) return NULL;
     for (size_t i = 0; i < engine->modules.count; i++) {
-        if (engine->modules.data[i].repo == module->repo && engine->modules.data[i].session != NULL) {
-            return nmo_session_get_arena(engine->modules.data[i].session);
+        if (engine->modules.data[i].repo == module->repo && engine->modules.data[i].live != NULL) {
+            return nmo_document_live_arena(engine->modules.data[i].live);
         }
     }
     int32_t index = (int32_t)(module-engine->modules.data);
-    return eng_own_module(engine,index) == NMO_OK ? nmo_session_get_arena(engine->modules.data[index].session) : NULL;
+    return eng_own_module(engine,index) == NMO_OK ? nmo_document_live_arena(engine->modules.data[index].live) : NULL;
 }
 
 bool eng_animation_local_ref(const nmo_engine_t *engine, nmo_object_id_t owner, nmo_object_id_t target, nmo_ref_t *out)

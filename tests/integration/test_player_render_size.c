@@ -4,6 +4,7 @@
 #include "document/nmo_document_load.h"
 #include "engine/engine_internal.h"
 #include "engine/nmo_engine_render.h"
+#include "object/nmo_context.h"
 #include "object/nmo_class_ids.h"
 #include "runtime/nmo_workspace.h"
 #ifdef NMO_HAS_VIEW
