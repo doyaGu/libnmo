@@ -1,10 +1,11 @@
 /**
  * @file engine_subsystem.h
  * @brief The engine's built-in subsystems as the core sees them: what each
- *        drops when an object is destroyed and frees with the engine.
+ *        drops when an object is destroyed, does at the points of a frame
+ *        and frees with the engine.
  *
- * The core's destroy paths walk the table in core/subsystems.c instead of
- * naming each subsystem. The behavior graphs, parameters, attributes, data
+ * The core's frame and destroy paths walk the table in core/subsystems.c
+ * instead of naming each subsystem. The behavior graphs, parameters, attributes, data
  * arrays, groups, scenes, messages, managers and loaded modules are the
  * core's own and stay out of it.
  */
@@ -24,11 +25,23 @@ typedef struct eng_subsystem {
        other subsystem's, so the order of these does not matter. NULL for
        nothing to free. */
     void (*free)(nmo_engine_t *engine);
+    /* A frame starts, before the console clears and the managers' PreProcess.
+       Touches only the subsystem's own state and the frame time. */
+    void (*begin_frame)(nmo_engine_t *engine);
+    /* After the managers' PreProcess, before a pending scene launches */
+    void (*pre_process)(nmo_engine_t *engine);
+    /* After the messages and the managers' PostProcess, before the dynamic
+       objects are deleted */
+    void (*post_process)(nmo_engine_t *engine);
 } eng_subsystem_t;
 
 /* Every subsystem's forget_object, in table order */
 void eng_subsystems_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 /* Every subsystem's free */
 void eng_subsystems_free(nmo_engine_t *engine);
+/* Every subsystem's begin_frame, pre_process or post_process, in table order */
+void eng_subsystems_begin_frame(nmo_engine_t *engine);
+void eng_subsystems_pre_process(nmo_engine_t *engine);
+void eng_subsystems_post_process(nmo_engine_t *engine);
 
 #endif /* NMO_ENGINE_SUBSYSTEM_H */
