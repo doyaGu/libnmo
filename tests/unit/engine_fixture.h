@@ -34,7 +34,7 @@
 #include "object/nmo_statesave_ids.h"
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 
 #include <string.h>
 

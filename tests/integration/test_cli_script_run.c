@@ -7,8 +7,8 @@
 #include "format/nmo_interface_view.h"
 #include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_runtime_kernel.h"
+#include "../../src/session/nmo_session.h"
 #include "yyjson.h"
 
 #include <stdio.h>

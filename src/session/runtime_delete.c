@@ -1,7 +1,7 @@
-#include "session/nmo_runtime_kernel.h"
+#include "nmo_runtime_kernel.h"
 
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "nmo_session.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_arena_array.h"
 #include "core/nmo_bit_array.h"

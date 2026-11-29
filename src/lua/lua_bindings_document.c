@@ -8,7 +8,7 @@
 #include "lua/nmo_lua_runtime.h"
 #include "object/nmo_object_index.h"
 #include "object/nmo_object_query.h"
-#include "session/nmo_session_pipeline.h"
+#include "../session/nmo_session_pipeline.h"
 #include "lauxlib.h"
 
 static void nmo_lua_document_push_guid_string(lua_State *state, nmo_guid_t guid)

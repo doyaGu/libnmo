@@ -3,7 +3,7 @@
 #include "runtime/nmo_document.h"
 #include "object/nmo_object_query.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "runtime/nmo_document.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_entity_edit.h"

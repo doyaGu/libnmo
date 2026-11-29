@@ -12,7 +12,7 @@
 #include "../test_framework.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document_load.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "core/nmo_error.h"
 #include <stdio.h>
 #include <stdlib.h>

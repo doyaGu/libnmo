@@ -11,7 +11,7 @@
 #include "type/nmo_object_guids.h"
 #include "object/nmo_context.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "core/nmo_array.h"
 #include "../../src/runtime/runtime_internal.h"
 

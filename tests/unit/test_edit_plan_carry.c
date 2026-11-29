@@ -26,7 +26,7 @@
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 

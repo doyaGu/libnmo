@@ -6,8 +6,8 @@
 #include "object/nmo_object_query.h"
 #include "object/nmo_object_refs.h"
 #include "object/nmo_ref_graph.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_session_pipeline.h"
+#include "../session/nmo_runtime_kernel.h"
+#include "../session/nmo_session_pipeline.h"
 
 #include "lauxlib.h"
 

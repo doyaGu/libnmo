@@ -9,7 +9,7 @@
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "type/nmo_type_system.h"
 
 #include <stddef.h>

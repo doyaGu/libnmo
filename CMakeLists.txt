@@ -512,17 +512,6 @@ install(DIRECTORY include/
     PATTERN "*.h"
     PATTERN "app/*" EXCLUDE
     PATTERN "schema" EXCLUDE
-    PATTERN "session/nmo_context.h" EXCLUDE
-    PATTERN "session/nmo_object_system.h" EXCLUDE
-    PATTERN "session/nmo_runtime_delete.h" EXCLUDE
-    PATTERN "session/nmo_runtime_ref_remap.h" EXCLUDE
-    PATTERN "session/nmo_save_id_remap.h" EXCLUDE
-    PATTERN "session/nmo_session_bridge.h" EXCLUDE
-    PATTERN "session/nmo_session_util.h" EXCLUDE
-    PATTERN "session/nmo_session_internal.h" EXCLUDE
-    PATTERN "session/nmo_reference_resolver.h" EXCLUDE
-    PATTERN "session/nmo_ref_graph.h" EXCLUDE
-    PATTERN "session/nmo_ref_enumerate.h" EXCLUDE
     ${_nmo_engine_header_exclusions}
 )
 

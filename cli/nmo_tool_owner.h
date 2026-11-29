@@ -13,10 +13,10 @@
 #include "object/nmo_object_summary.h"
 #include "runtime/nmo_document.h"
 #include "format/nmo_interface_view.h"
-#include "session/nmo_deserializer.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_serializer.h"
-#include "session/nmo_session_pipeline.h"
+#include "../src/session/nmo_deserializer.h"
+#include "../src/session/nmo_runtime_kernel.h"
+#include "../src/session/nmo_serializer.h"
+#include "../src/session/nmo_session_pipeline.h"
 
 #include <stddef.h>
 

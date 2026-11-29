@@ -13,9 +13,9 @@
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_session_pipeline.h"
+#include "../../src/session/nmo_session.h"
+#include "../../src/session/nmo_runtime_kernel.h"
+#include "../../src/session/nmo_session_pipeline.h"
 
 #include <stdint.h>
 #include <string.h>

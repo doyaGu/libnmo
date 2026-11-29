@@ -7,7 +7,7 @@
 #include "behavior/nmo_behavior_analyze.h"
 #include "runtime/nmo_document.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "../../src/edit/script_edit_internal.h"
 #include "../../src/runtime/runtime_internal.h"
 #include "../../src/behavior/behavior_internal.h"

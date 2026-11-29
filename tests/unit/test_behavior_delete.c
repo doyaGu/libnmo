@@ -9,7 +9,7 @@
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_document_edit.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 
 /* Ballanced/Source/CK2 regressions 765778d and 895d6d6. SAFE_DETACH supplies
  * deletion notification semantics here; IO ownership comes from graph membership. */

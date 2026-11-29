@@ -8,7 +8,7 @@
  * Based on: reference/src/CKFile.cpp ResolveReference() (lines 1553-1583)
  */
 
-#include "session/nmo_reference_resolver.h"
+#include "nmo_reference_resolver.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
 #include "core/nmo_logger.h"

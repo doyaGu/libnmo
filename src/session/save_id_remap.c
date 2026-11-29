@@ -3,7 +3,7 @@
  * @brief Save-time runtime ID to file ID remap planning.
  */
 
-#include "session/nmo_serializer.h"
+#include "nmo_serializer.h"
 
 #include "format/nmo_id_remap.h"
 #include "format/nmo_object.h"

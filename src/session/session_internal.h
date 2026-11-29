@@ -1,12 +1,12 @@
 #ifndef NMO_SESSION_INTERNAL_H
 #define NMO_SESSION_INTERNAL_H
 
-#include "session/nmo_session.h"
-#include "session/nmo_session_pipeline.h"
-#include "session/nmo_deserializer.h"
-#include "session/nmo_serializer.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_reference_resolver.h"
+#include "nmo_session.h"
+#include "nmo_session_pipeline.h"
+#include "nmo_deserializer.h"
+#include "nmo_serializer.h"
+#include "nmo_runtime_kernel.h"
+#include "nmo_reference_resolver.h"
 #include "core/nmo_allocator.h"
 #include "core/nmo_arena.h"
 #include "core/nmo_arena_array.h"

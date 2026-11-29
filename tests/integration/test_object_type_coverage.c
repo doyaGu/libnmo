@@ -9,7 +9,7 @@
 #include "../test_framework.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document_load.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "format/nmo_object.h"
 #include "object/nmo_class_ids.h"
 #include "core/nmo_error.h"

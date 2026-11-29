@@ -1,9 +1,9 @@
 #include "test_framework.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_deserializer.h"
-#include "session/nmo_reference_resolver.h"
+#include "../../src/session/nmo_session.h"
+#include "../../src/session/nmo_runtime_kernel.h"
+#include "../../src/session/nmo_deserializer.h"
+#include "../../src/session/nmo_reference_resolver.h"
 
 /**
  * Loading a valid NMO file with NMO_LOAD_STRICT should succeed

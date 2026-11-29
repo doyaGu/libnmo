@@ -3,18 +3,18 @@
  * @brief Phased deserializer pipeline and internal ID-remapping
  */
 
-#include "session/nmo_deserializer.h"
-#include "session/nmo_id_mapping.h"
+#include "nmo_deserializer.h"
+#include "nmo_id_mapping.h"
 #include "session_internal.h"
 
-#include "session/nmo_session.h"
-#include "session/nmo_session_pipeline.h"
+#include "nmo_session.h"
+#include "nmo_session_pipeline.h"
 #include "object/nmo_context.h"
 #include "object/nmo_statesave_ids.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_deserializer.h"
-#include "session/nmo_session_pipeline.h"
-#include "session/nmo_reference_resolver.h"
+#include "nmo_runtime_kernel.h"
+#include "nmo_deserializer.h"
+#include "nmo_session_pipeline.h"
+#include "nmo_reference_resolver.h"
 
 /* Plugin dependency checking uses extension layer (diagnostic only).
  * Session layer accesses this via session getters, not direct include. */

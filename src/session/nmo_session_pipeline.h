@@ -10,7 +10,7 @@
 #ifndef NMO_SESSION_PIPELINE_H
 #define NMO_SESSION_PIPELINE_H
 
-#include "session/nmo_session.h"
+#include "nmo_session.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 
@@ -36,8 +36,6 @@ typedef struct nmo_index_stats nmo_index_stats_t;
  * consumers and in-tree loader/save orchestration, but they are not the
  * default binding-facing workflow contract.
  */
-#define NMO_SESSION_PIPELINE_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
-#define NMO_SESSION_PIPELINE_API_TIER NMO_API_TIER_ADVANCED_C
 
 typedef struct nmo_behavior_interface_diagnostics {
     int attempted;

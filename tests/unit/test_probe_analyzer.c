@@ -16,7 +16,7 @@
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_object_repository.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_query.h"
 

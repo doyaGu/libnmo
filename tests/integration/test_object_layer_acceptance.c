@@ -17,8 +17,8 @@
 
 #include "../test_framework.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
-#include "session/nmo_runtime_kernel.h"
+#include "../../src/session/nmo_session.h"
+#include "../../src/session/nmo_runtime_kernel.h"
 #include "document/nmo_document_compare.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_class_ids.h"

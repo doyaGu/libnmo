@@ -16,7 +16,7 @@
 #include "object/nmo_context.h"
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "../../src/platform/platform.h"
 
 #include <stdarg.h>

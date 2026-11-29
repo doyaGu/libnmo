@@ -19,7 +19,7 @@
 #include "object/builtin/nmo_layer_schemas.h"
 #include "format/nmo_chunk_api.h"
 #include "object/nmo_statesave_ids.h"
-#include "session/nmo_runtime_kernel.h"
+#include "../../src/session/nmo_runtime_kernel.h"
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_object_system.h"
@@ -28,7 +28,7 @@
 #include "type/nmo_type_guids.h"
 #include "type/nmo_param_guids.h"
 #include "object/nmo_object_enum_guids.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 
 #include <stdio.h>
 #include <stdlib.h>

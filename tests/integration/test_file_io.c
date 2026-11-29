@@ -1,5 +1,5 @@
 #include "../test_framework.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "object/nmo_context.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_save.h"

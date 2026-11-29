@@ -9,7 +9,7 @@
 #include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "type/nmo_object_guids.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "runtime/nmo_document_edit.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"

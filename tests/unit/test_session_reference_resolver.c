@@ -1,7 +1,7 @@
 #include "test_framework.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "object/nmo_context.h"
-#include "session/nmo_reference_resolver.h"
+#include "../../src/session/nmo_reference_resolver.h"
 
 TEST(session_reference_resolver, ensure_and_reset) {
     nmo_context_desc_t desc = {0};

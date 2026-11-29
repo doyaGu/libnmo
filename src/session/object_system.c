@@ -4,14 +4,14 @@
  */
 
 #include "../object/object_storage_internal.h"
-#include "session/nmo_deserializer.h"
+#include "nmo_deserializer.h"
 #include "load_diagnostics_internal.h"
 
 #include "object/nmo_object_repository.h"
 #include "format/nmo_id_remap.h"
-#include "session/nmo_session_pipeline.h"
+#include "nmo_session_pipeline.h"
 #include "object/nmo_shadow_storage.h"
-#include "session/nmo_reference_resolver.h"
+#include "nmo_reference_resolver.h"
 #include "session_internal.h"
 #include "object/nmo_ref_enumerate.h"
 

@@ -13,7 +13,7 @@
 #include "runtime/nmo_document.h"
 #include "runtime/nmo_document_live.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_runtime_kernel.h"
+#include "../../src/session/nmo_runtime_kernel.h"
 #include "../../src/behavior/behavior_internal.h"
 #include "../../src/runtime/runtime_internal.h"
 

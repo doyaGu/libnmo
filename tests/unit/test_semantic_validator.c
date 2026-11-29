@@ -25,7 +25,7 @@
 #include "type/nmo_type_guids.h"
 #include "object/nmo_context.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 
 #include <string.h>
 

@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_manager.h"

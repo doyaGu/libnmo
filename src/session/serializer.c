@@ -18,7 +18,7 @@
  *   - Executes manager post-save hooks
  */
 
-#include "session/nmo_serializer.h"
+#include "nmo_serializer.h"
 #include "session_internal.h"
 #include "extension/nmo_extension_registry.h"
 #include "core/nmo_arena.h"

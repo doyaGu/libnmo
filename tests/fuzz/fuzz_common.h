@@ -13,8 +13,8 @@
 
 #include "core/nmo_error.h"
 #include "object/nmo_context.h"
-#include "session/nmo_deserializer.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_deserializer.h"
+#include "../../src/session/nmo_session.h"
 
 #include <stddef.h>
 #include <stdint.h>

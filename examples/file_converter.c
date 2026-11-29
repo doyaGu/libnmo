@@ -9,8 +9,8 @@
  */
 
 #include "nmo.h"
-#include "session/nmo_deserializer.h" /* nmo_load_options_t */
-#include "session/nmo_serializer.h"   /* nmo_save_options_t */
+#include "../src/session/nmo_deserializer.h" /* nmo_load_options_t */
+#include "../src/session/nmo_serializer.h"   /* nmo_save_options_t */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

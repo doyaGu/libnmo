@@ -14,10 +14,10 @@
 #include "document/nmo_document_save.h"
 #include "object/nmo_context.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_deserializer.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_serializer.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_deserializer.h"
+#include "../../src/session/nmo_runtime_kernel.h"
+#include "../../src/session/nmo_serializer.h"
+#include "../../src/session/nmo_session.h"
 #include "../../src/runtime/runtime_internal.h"
 
 #include <stdio.h>

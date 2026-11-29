@@ -8,7 +8,7 @@
 #include "behavior/nmo_behavior_view.h"
 #include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "type/nmo_type_system.h"
 #include "type/nmo_type_guids.h"
 #include "object/nmo_class_ids.h"

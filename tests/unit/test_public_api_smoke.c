@@ -47,13 +47,6 @@
 #include "object/nmo_object_refs.h"
 #include "object/nmo_object_type_common.h"
 #include "object/nmo_object_repository.h"
-#include "session/nmo_reference_resolver.h"
-#include "session/nmo_deserializer.h"
-#include "session/nmo_id_mapping.h"
-#include "session/nmo_session_pipeline.h"
-#include "session/nmo_runtime_kernel.h"
-#include "session/nmo_serializer.h"
-#include "session/nmo_session.h"
 #include "type/nmo_operation_system.h"
 #include "type/nmo_reflection.h"
 #include "type/nmo_type_query.h"
@@ -232,6 +225,9 @@ TEST(public_api_smoke, canonical_umbrella_and_headers_exclude_legacy_worldview) 
 
     char *session_bridge = read_source_text("include/session/nmo_session_bridge.h");
     ASSERT_NULL(session_bridge);
+    /* Sessions are internal: no session header is public. */
+    ASSERT_NULL(read_source_text("include/session/nmo_session.h"));
+    ASSERT_NULL(read_source_text("include/session/nmo_runtime_kernel.h"));
 
     char *script_view = read_source_text("include/behavior/nmo_script_view.h");
     ASSERT_NULL(script_view);
@@ -248,24 +244,8 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_CONTEXT_REGISTRY_ACCESS_API_TIER);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_CONTEXT_RUNTIME_VIEW_API_TIER);
 
-    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_MIXED_TIER, NMO_SESSION_PUBLIC_HEADER_KIND);
-    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_SESSION_WORKFLOW_API_TIER);
-    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_SESSION_EXECUTION_API_TIER);
-    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_SESSION_ACCELERATION_CACHE_API_TIER);
-
-    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_RUNTIME_KERNEL_PUBLIC_HEADER_KIND);
-    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_RUNTIME_KERNEL_API_TIER);
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_LIVE_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_DOCUMENT_LIVE_API_TIER);
-
-    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_REFERENCE_RESOLVER_PUBLIC_HEADER_KIND);
-    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_REFERENCE_RESOLVER_API_TIER);
-
-    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_SERIALIZER_PUBLIC_HEADER_KIND);
-    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_SERIALIZER_API_TIER);
-
-    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_SESSION_PIPELINE_PUBLIC_HEADER_KIND);
-    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_SESSION_PIPELINE_API_TIER);
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_EDIT_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_STABLE_CONSUMER, NMO_DOCUMENT_EDIT_API_TIER);
@@ -394,7 +374,6 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_HEXDUMP_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_HEXDUMP_API_TIER);
-
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_EXTENSION_REGISTRY_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_EXTENSION_REGISTRY_API_TIER);

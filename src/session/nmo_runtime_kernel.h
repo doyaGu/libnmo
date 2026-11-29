@@ -1,7 +1,7 @@
 #ifndef NMO_SESSION_RUNTIME_KERNEL_H
 #define NMO_SESSION_RUNTIME_KERNEL_H
 
-#include "session/nmo_session.h"
+#include "nmo_session.h"
 #include "nmo_types.h"
 #include "core/nmo_error.h"
 #include "core/nmo_guid.h"
@@ -23,8 +23,6 @@ typedef struct nmo_arena nmo_arena_t;
  * Runtime kernel request/ops shaping is kept public for advanced C callers,
  * but it is not the default binding-facing contract.
  */
-#define NMO_RUNTIME_KERNEL_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
-#define NMO_RUNTIME_KERNEL_API_TIER NMO_API_TIER_ADVANCED_C
 
 /**
  * @brief Runtime operation callbacks (set by app layer, called by runtime kernel)

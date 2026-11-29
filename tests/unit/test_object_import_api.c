@@ -11,8 +11,8 @@
 #include "object/nmo_object_repository.h"
 #include "object/builtin/nmo_sound_schemas.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_session.h"
-#include "session/nmo_session_pipeline.h"
+#include "../../src/session/nmo_session.h"
+#include "../../src/session/nmo_session_pipeline.h"
 #include "../../src/runtime/runtime_internal.h"
 #include "type/nmo_reflection.h"
 

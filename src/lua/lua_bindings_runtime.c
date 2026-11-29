@@ -1,7 +1,7 @@
 #include "lua_bindings_internal.h"
 
 #include "core/nmo_arena.h"
-#include "session/nmo_runtime_kernel.h"
+#include "../session/nmo_runtime_kernel.h"
 
 #include "lauxlib.h"
 

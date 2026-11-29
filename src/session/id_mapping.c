@@ -3,7 +3,7 @@
  * @brief File-index to runtime-ID mapping implementation
  */
 
-#include "session/nmo_id_mapping.h"
+#include "nmo_id_mapping.h"
 #include "object/nmo_object_repository.h"
 #include "format/nmo_object.h"
 #include "core/nmo_arena.h"

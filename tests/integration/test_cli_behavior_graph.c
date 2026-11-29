@@ -19,7 +19,7 @@
 #include "object/builtin/nmo_behaviorlink_schemas.h"
 #include "core/nmo_array.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "yyjson.h"
 
 #include <stdio.h>

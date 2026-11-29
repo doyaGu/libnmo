@@ -5,7 +5,7 @@
 
 #include "test_framework.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "document/nmo_document_load.h"
 #include "object/nmo_ref_graph.h"
 #include "object/nmo_object_repository.h"

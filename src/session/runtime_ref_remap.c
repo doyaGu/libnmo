@@ -1,4 +1,4 @@
-#include "session/nmo_runtime_kernel.h"
+#include "nmo_runtime_kernel.h"
 
 #include "format/nmo_id_remap.h"
 #include "format/nmo_interface_chunk.h"

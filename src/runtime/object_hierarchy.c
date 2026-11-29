@@ -2,8 +2,8 @@
 
 #include "runtime_internal.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
-#include "session/nmo_session_pipeline.h"
+#include "../session/nmo_session.h"
+#include "../session/nmo_session_pipeline.h"
 #include "format/nmo_object.h"
 #include "object/nmo_ref_enumerate.h"
 

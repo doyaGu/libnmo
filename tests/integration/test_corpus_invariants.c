@@ -15,8 +15,8 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_object_repository.h"
 #include "object/nmo_context.h"
-#include "session/nmo_deserializer.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_deserializer.h"
+#include "../../src/session/nmo_session.h"
 
 #include <math.h>
 #include <stdio.h>

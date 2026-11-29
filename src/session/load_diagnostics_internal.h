@@ -1,7 +1,7 @@
 #ifndef NMO_LOAD_DIAGNOSTICS_INTERNAL_H
 #define NMO_LOAD_DIAGNOSTICS_INTERNAL_H
 
-#include "session/nmo_deserializer.h"
+#include "nmo_deserializer.h"
 
 typedef struct nmo_object nmo_object_t;
 typedef struct nmo_type_descriptor nmo_type_descriptor_t;

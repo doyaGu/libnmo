@@ -11,7 +11,7 @@
 
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_document.h"
-#include "session/nmo_serializer.h"
+#include "../../src/session/nmo_serializer.h"
 #include "../../src/runtime/runtime_internal.h"
 #include "../../src/session/session_internal.h"
 

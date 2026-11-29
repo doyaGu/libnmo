@@ -7,7 +7,7 @@
  */
 
 #include "session_internal.h"
-#include "session/nmo_deserializer.h"
+#include "nmo_deserializer.h"
 #include "io/nmo_io.h"
 #include "io/nmo_io_file.h"
 #include "io/nmo_io_mmap.h"

@@ -19,7 +19,7 @@
 #include "object/nmo_class_ids.h"
 #include "object/nmo_context.h"
 #include "object/nmo_object_repository.h"
-#include "session/nmo_session.h"
+#include "../../src/session/nmo_session.h"
 #include "../../src/runtime/runtime_internal.h"
 #include "yyjson.h"
 

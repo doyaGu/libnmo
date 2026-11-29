@@ -24,12 +24,6 @@ typedef struct nmo_arena nmo_arena_t;
  * - canonical consumer workflow lives in document/object/behavior
  * - raw session lifecycle and arena access stay here
  */
-#define NMO_SESSION_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_MIXED_TIER
-#define NMO_SESSION_STATE_API_TIER NMO_API_TIER_ADVANCED_C
-#define NMO_SESSION_DIAGNOSTIC_API_TIER NMO_API_TIER_ADVANCED_C
-#define NMO_SESSION_WORKFLOW_API_TIER NMO_API_TIER_ADVANCED_C
-#define NMO_SESSION_EXECUTION_API_TIER NMO_API_TIER_ADVANCED_C
-#define NMO_SESSION_ACCELERATION_CACHE_API_TIER NMO_API_TIER_ADVANCED_C
 
 /*
  * Default consumers should treat this header as advanced C plumbing rather

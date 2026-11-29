@@ -14,7 +14,7 @@
 #include "object/nmo_object_repository.h"
 #include "runtime/nmo_document_edit.h"
 #include "object/nmo_context.h"
-#include "session/nmo_session.h"
+#include "../session/nmo_session.h"
 #include "../runtime/runtime_internal.h"
 #include "lua_pushers_generated.h"
 
