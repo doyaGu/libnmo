@@ -27,10 +27,10 @@ set(NMO_ENGINE_SOURCES
     render/meshes.c
     render/sprites3d.c
     render/textures.c
-    kernel/affine.c
+    kernel/spatial/affine.c
     kernel/array.c
     kernel/array_ports.c
-    kernel/group_queries.c
+    kernel/spatial/group_queries.c
     kernel/attributes.c
     kernel/block.c
     kernel/expression.c
@@ -55,7 +55,7 @@ set(NMO_ENGINE_SOURCES
     kernel/database/manager.c
     kernel/database/tables.c
     kernel/engine.c
-    kernel/entity_queries.c
+    kernel/spatial/entity_queries.c
     kernel/files.c
     kernel/host.c
     kernel/input.c
@@ -113,7 +113,7 @@ set(NMO_ENGINE_SOURCES
     kernel/message.c
     kernel/module.c
     kernel/module_cache.c
-    kernel/object_hierarchy.c
+    kernel/spatial/object_hierarchy.c
     kernel/owner.c
     kernel/param.c
     kernel/param_text.c
@@ -121,7 +121,7 @@ set(NMO_ENGINE_SOURCES
     kernel/physics/runtime.c
     kernel/portal.c
     kernel/portal_visibility.c
-    kernel/place_fit.c
+    kernel/spatial/place_fit.c
     kernel/particles/manager.c
     kernel/particles/emission.c
     kernel/particles/evolution.c
@@ -154,7 +154,7 @@ set(NMO_ENGINE_SOURCES
     kernel/synchro.c
     kernel/time.c
     kernel/toolbox_state.c
-    kernel/transform.c
+    kernel/spatial/transform.c
     kernel/transition.c
 )
 list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")

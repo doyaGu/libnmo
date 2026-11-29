@@ -1,6 +1,6 @@
 /** @file group_queries.c Scene-aware group construction and geometry queries. */
 
-#include "../engine_internal.h"
+#include "../../engine_internal.h"
 #include "engine/nmo_engine_object.h"
 
 #include <float.h>

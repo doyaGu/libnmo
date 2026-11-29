@@ -13,7 +13,7 @@
  * row 3. Nothing is drawn: the matrices are what blocks and operations read.
  */
 
-#include "../engine_internal.h"
+#include "../../engine_internal.h"
 #include "engine/nmo_engine_curve.h"
 
 #include "format/nmo_object.h"

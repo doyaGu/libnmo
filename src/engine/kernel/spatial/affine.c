@@ -8,8 +8,8 @@
  * decomposition recovers stretch before rotation in the engine's row layout.
  * A reflection is kept in the signed principal scales and the rotation is proper.
  */
-#include "../engine_transform.h"
-#include "../../core/rotation.h"
+#include "../../engine_transform.h"
+#include "../../../core/rotation.h"
 
 #include <math.h>
 #include <string.h>
