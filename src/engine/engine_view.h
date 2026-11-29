@@ -36,16 +36,6 @@ void eng_render_project(nmo_engine_t *engine, const nmo_vector_t *world, nmo_vec
 /* The selected camera's inverse-world times projection, and its near-plane origin. */
 bool eng_camera_view_projection(nmo_engine_t *engine, nmo_object_id_t camera,
     nmo_matrix_t *out, nmo_vector_t *near_origin);
-/* CKRasterizerContext::ComputeBoxVisibility through VxTransformBox2D: 0 when all of the box is
-   out of one plane (or it is not a box), 2 when no corner is out of any, else 1; when not 0, its
-   normalized screen bounds in `out` (may be NULL). */
-int eng_box_visibility(const nmo_matrix_t *matrix, const nmo_vector_t *min,
-    const nmo_vector_t *max, nmo_rect_t *out);
-/* The same for up to eight points (a box's corners, a sprite's quad) */
-int eng_points_visibility(const nmo_matrix_t *matrix, const double (*points)[3], int count, nmo_rect_t *out);
-/* VxTransformBox2D: normalized screen bounds, including native near-plane expansion. */
-bool eng_project_box(const nmo_matrix_t *matrix, const nmo_vector_t *min,
-    const nmo_vector_t *max, nmo_rect_t *out);
 /* Billboard's raw local axes mapped to the current view's unit axes. */
 void eng_entity_billboard_matrix(nmo_engine_t *engine, int32_t entity,
     const eng_vector_t *normal, const eng_vector_t *up, eng_matrix_t *out);

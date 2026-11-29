@@ -173,6 +173,7 @@ set(NMO_ENGINE_SOURCES
     kernel/time.c
     kernel/toolbox_state.c
     kernel/spatial/transform.c
+    kernel/spatial/frustum.c
     animation/transition.c
 )
 list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")

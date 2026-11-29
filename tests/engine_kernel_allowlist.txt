@@ -4,6 +4,5 @@ src/engine/kernel/checkpoint.c eng_audio_wave_cache
 src/engine/kernel/checkpoint.c eng_wave_cache_release
 src/engine/kernel/checkpoint.c eng_wave_cache_retain
 src/engine/kernel/spatial/object_hierarchy.c eng_entity_set_current_mesh
-src/engine/kernel/spatial/transform.c eng_box_visibility
 src/engine/kernel/spatial/transform.c eng_mesh_copy_find
 src/engine/kernel/spatial/transform.c eng_sprite3d

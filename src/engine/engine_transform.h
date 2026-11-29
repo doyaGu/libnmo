@@ -212,6 +212,18 @@ bool eng_curve_point_length(nmo_engine_t *engine, nmo_object_id_t point, float *
    lets go of it last, after the modules' pre-delete (kernel/run.c) */
 void eng_entity_pre_delete(nmo_engine_t *engine, nmo_object_id_t id);
 
+/* kernel/spatial/frustum.c */
+/* CKRasterizerContext::ComputeBoxVisibility through VxTransformBox2D: 0 when all of the box is
+   out of one plane (or it is not a box), 2 when no corner is out of any, else 1; when not 0, its
+   normalized screen bounds in `out` (may be NULL). */
+int eng_box_visibility(const nmo_matrix_t *matrix, const nmo_vector_t *min,
+    const nmo_vector_t *max, nmo_rect_t *out);
+/* The same for up to eight points (a box's corners, a sprite's quad) */
+int eng_points_visibility(const nmo_matrix_t *matrix, const double (*points)[3], int count, nmo_rect_t *out);
+/* VxTransformBox2D: normalized screen bounds, including native near-plane expansion. */
+bool eng_project_box(const nmo_matrix_t *matrix, const nmo_vector_t *min,
+    const nmo_vector_t *max, nmo_rect_t *out);
+
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_entities_desc;
 
