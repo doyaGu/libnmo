@@ -1,5 +1,5 @@
 /**
- * @file curve.c
+ * @file curve2d.c
  * @brief 2D curve parameter values (CK2dCurve), as CK2.dll reads and evaluates them.
  *
  * A 2D curve parameter saves its curve in a sub-chunk. The engine reads it

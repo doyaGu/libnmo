@@ -5,7 +5,8 @@
 # kernel/: the CK2 runtime the graphs run in, in layers (kernel_layers in
 # tests/layering_audit.cmake): base/ (containers, trace, text, colors),
 # object/ (modules, objects, classes, object kinds, attributes, arrays,
-# parameters, managers, host), spatial/ (the scene graph), graph/ (the
+# parameters, 2D curve values, managers, host), entity3d/ (3D entities: their
+# matrices, hierarchy, curves, geometry and frustum queries), graph/ (the
 # behavior graph machine: blocks, messages, scheduling, time) and world/ (the
 # engine, its frames, scenes, copies and checkpoints). It reaches everything
 # else through the managers (CKBaseManager) and object kinds: the block packs (src/bb) add theirs, and modules.c, the
@@ -53,10 +54,10 @@ set(NMO_ENGINE_SOURCES
     mesh/meshes.c
     sprite3d/sprites3d.c
     texture/textures.c
-    kernel/spatial/affine.c
+    kernel/entity3d/affine.c
     kernel/object/array.c
     kernel/graph/array_ports.c
-    kernel/spatial/group_queries.c
+    kernel/entity3d/group_queries.c
     kernel/object/attributes.c
     kernel/graph/block.c
     kernel/graph/expression.c
@@ -74,14 +75,14 @@ set(NMO_ENGINE_SOURCES
     scene_effects/toolbox_scene.c
     kernel/object/build.c
     kernel/world/copy.c
-    kernel/spatial/curve.c
-    kernel/spatial/curve_properties.c
-    kernel/spatial/curve_points.c
-    kernel/spatial/curvepoint_properties.c
+    kernel/object/curve2d.c
+    kernel/entity3d/curve_properties.c
+    kernel/entity3d/curve_points.c
+    kernel/entity3d/curvepoint_properties.c
     database/manager.c
     database/tables.c
     kernel/world/engine.c
-    kernel/spatial/entity_queries.c
+    kernel/entity3d/entity_queries.c
     kernel/object/files.c
     kernel/object/host.c
     input/input.c
@@ -138,7 +139,7 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/message.c
     kernel/object/module.c
     kernel/object/module_cache.c
-    kernel/spatial/object_hierarchy.c
+    kernel/entity3d/object_hierarchy.c
     kernel/object/object_visibility.c
     kernel/object/object_kind.c
     kernel/object/classes.c
@@ -185,8 +186,8 @@ set(NMO_ENGINE_SOURCES
     kernel/graph/synchro.c
     kernel/graph/time.c
     kernel/graph/toolbox_state.c
-    kernel/spatial/transform.c
-    kernel/spatial/frustum.c
+    kernel/entity3d/transform.c
+    kernel/entity3d/frustum.c
     animation/transition.c
 )
 list(TRANSFORM NMO_ENGINE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
@@ -215,7 +216,7 @@ endif()
 # Curve and pose results are exposed directly to scripts. Keep the same
 # rounding boundaries as NeMo2's Hermite and quaternion calculations.
 # A path that no longer exists would drop the option silently, so check them.
-set(NMO_ENGINE_EXACT_MATH_SOURCES kernel/spatial/curve.c animation/animation.c)
+set(NMO_ENGINE_EXACT_MATH_SOURCES kernel/object/curve2d.c animation/animation.c)
 list(TRANSFORM NMO_ENGINE_EXACT_MATH_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 foreach(source IN LISTS NMO_ENGINE_EXACT_MATH_SOURCES)
     if(NOT EXISTS "${source}")
