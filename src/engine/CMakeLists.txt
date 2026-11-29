@@ -184,8 +184,15 @@ else()
 endif()
 # Curve and pose results are exposed directly to scripts. Keep the same
 # rounding boundaries as NeMo2's Hermite and quaternion calculations.
-set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/kernel/curve.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/kernel/animation.c"
+# A path that no longer exists would drop the option silently, so check them.
+set(NMO_ENGINE_EXACT_MATH_SOURCES kernel/spatial/curve.c animation/animation.c)
+list(TRANSFORM NMO_ENGINE_EXACT_MATH_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+foreach(source IN LISTS NMO_ENGINE_EXACT_MATH_SOURCES)
+    if(NOT EXISTS "${source}")
+        message(FATAL_ERROR "NMO_ENGINE_EXACT_MATH_SOURCES names a missing file: ${source}")
+    endif()
+endforeach()
+set_source_files_properties(${NMO_ENGINE_EXACT_MATH_SOURCES}
     TARGET_DIRECTORY nmo nmo_engine
     PROPERTIES COMPILE_OPTIONS "$<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
 add_library(nmo::engine ALIAS nmo_engine)
