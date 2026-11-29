@@ -1,4 +1,4 @@
-/* The engine's growable arrays and object maps (engine_base.h) */
+/* The engine's growable arrays and object maps (kernel/base/base.h) */
 #include "../../engine_internal.h"
 
 #include <string.h>

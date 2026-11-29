@@ -14,7 +14,7 @@ may not use a function of a module after it. The kernel is outside that order.
 The engine-wide headers (src/engine/engine_<name>.h) are named for the part
 whose functions they declare: engine_<module>.h and engine_<module>_<x>.h hold
 only functions defined in src/engine/<module>/, every other one only functions
-of the kernel; engine_modules.h is the composition's (src/engine/modules.c).
+of the kernel; engine_internal.h is the composition's (src/engine/modules.c).
 Each one's include guard is ENG_<NAME>_H.
 
 The kernel's layers (kernel_layers in layering_audit.cmake) call no later
@@ -92,8 +92,14 @@ def read_list(source_dir: Path, name: str) -> set[str]:
 
 
 def engine_module(relative: str) -> str | None:
+    """The engine part a source file is in: "kernel", a module's name
+    (src/engine/<group>/<module>/), or None for the composition at src/engine/."""
     parts = relative.split("/")
-    return parts[2] if len(parts) > 3 and parts[:2] == ["src", "engine"] else None
+    if len(parts) < 4 or parts[:2] != ["src", "engine"]:
+        return None
+    if parts[2] == "kernel":
+        return "kernel"
+    return parts[3] if len(parts) > 4 else None
 
 
 def header_declarations(text: str) -> list[str]:
@@ -118,32 +124,27 @@ def header_declarations(text: str) -> list[str]:
     return names
 
 
-def engine_header_part(name: str, modules: list[str]) -> str:
-    """The part an engine-wide header belongs to, from its name."""
-    if name == "engine_modules.h":
-        return COMPOSITION
-    stem = name[len("engine_"):-len(".h")]
-    owners = [module for module in modules if stem == module or stem.startswith(module + "_")]
-    return max(owners, key=len) if owners else "kernel"
-
-
-def audit_engine_headers(source_dir: Path, modules: list[str], owner: dict[str, str]) -> list[str]:
+def audit_engine_headers(source_dir: Path, owner: dict[str, str]) -> list[str]:
+    """Each header declares only its part's functions (src/engine/engine_internal.h, at the root,
+    the kernel's and the composition's), and its guard is ENG_<its path under src/engine>_H."""
     violations = []
-    for path in sorted((source_dir / "src" / "engine").glob("engine_*.h")):
+    engine_dir = source_dir / "src" / "engine"
+    for path in sorted(engine_dir.rglob("*.h")):
+        relative = path.relative_to(source_dir).as_posix()
+        under = path.relative_to(engine_dir).as_posix()
         text = path.read_text(encoding="utf-8", errors="replace")
-        guard = "ENG_" + path.name[len("engine_"):-len(".h")].upper() + "_H"
+        guard = "ENG_" + re.sub(r"[^A-Za-z0-9]", "_", under[:-len(".h")]).upper() + "_H"
         if not re.search(rf"^#ifndef {guard}\n#define {guard}$", text, re.M):
-            violations.append(f"src/engine/{path.name}: its include guard is not {guard}")
-        part = engine_header_part(path.name, modules)
+            violations.append(f"{relative}: its include guard is not {guard}")
+        part = engine_module(relative)
+        allowed = {part} if part is not None else {"kernel", COMPOSITION}
         for name in header_declarations(text):
             defining_file = owner.get(name)
             if defining_file is None:
                 continue
             defining_part = engine_module(defining_file) or COMPOSITION
-            if defining_part != part:
-                violations.append(
-                    f"src/engine/{path.name} (the {part}'s) declares {name}, defined in {defining_file}"
-                )
+            if defining_part not in allowed:
+                violations.append(f"{relative} (the {part or 'root'}'s) declares {name}, defined in {defining_file}")
     return violations
 
 
@@ -302,13 +303,12 @@ def main() -> int:
                           f"{owner[name]} (kernel layer {kernel_layer(owner[name])}, later in kernel_layers)")
     for entry in sorted(allowed_layers - layer_uses):
         violations.append(f"tests/kernel_layer_allowlist.txt: \"{entry}\" is no longer used; remove it")
-    header_violations = audit_engine_headers(source_dir, list(module_rank), owner)
+    header_violations = audit_engine_headers(source_dir, owner)
     if header_violations:
         print("Layering audit failed: an engine-wide header declares another part's functions")
         for line in header_violations:
             print("  " + line)
-        print("Declare the function in engine_<module>.h (or engine_<module>_<x>.h) of the "
-              "module that defines it, or in a kernel header for the kernel's.")
+        print("Declare the function in a header of the part that defines it.")
     if violations:
         print("Layering audit failed: a function used against the layer, engine module or kernel rules")
         for line in violations:

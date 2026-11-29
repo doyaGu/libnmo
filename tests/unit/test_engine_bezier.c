@@ -1,6 +1,6 @@
 #include "engine_fixture.h"
 
-#include "../../src/engine/engine_transform.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
 #include "../fixtures/engine_bezier_samples.h"
 #include "document/nmo_document_load.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

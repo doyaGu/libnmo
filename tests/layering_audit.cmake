@@ -52,6 +52,18 @@ foreach(source_file IN LISTS source_files)
         endif()
         set(include_layer "${CMAKE_MATCH_3}")
         set(include_path "${CMAKE_MATCH_1}${include_layer}/${CMAKE_MATCH_4}")
+        # An include that resolves beside the including file names the layer it
+        # lands in, which its first component need not be (the engine's render/
+        # group is not src/render/); any other names a public header.
+        get_filename_component(source_dir "${source_file}" DIRECTORY)
+        get_filename_component(target "${source_dir}/${include_path}" ABSOLUTE)
+        if(EXISTS "${target}")
+            file(RELATIVE_PATH target_path "${SOURCE_DIR}/src" "${target}")
+            if(NOT target_path MATCHES "^([a-z_]+)/")
+                continue()
+            endif()
+            set(include_layer "${CMAKE_MATCH_1}")
+        endif()
         list(FIND layers "${include_layer}" include_rank)
         if(include_rank EQUAL -1 OR NOT include_rank GREATER file_rank)
             continue()
@@ -156,22 +168,22 @@ endforeach()
 
 # The engine's Parameter Operations (src/engine/operations/) meet the rest
 # of the engine at one seam: the parameter code (src/engine/kernel/object/param.c) finds
-# and runs them through src/engine/engine_operations.h, whose table the
+# and runs them through src/engine/services/operations/operations.h, whose table the
 # engine's composition (src/engine/modules.c) hands it. Nothing else in src/
 # includes that header, and only the operations files include their own.
 file(GLOB_RECURSE engine_sources RELATIVE "${SOURCE_DIR}"
     "${SOURCE_DIR}/src/*.c" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/src/*.cpp")
 set(operation_boundary_violations "")
 foreach(source IN LISTS engine_sources)
-    if(source MATCHES "^src/engine/operations/")
+    if(source MATCHES "^src/engine/services/operations/")
         continue()
     endif()
     file(STRINGS "${SOURCE_DIR}/${source}" operation_includes
-        REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*(engine_operations|operations_internal)[.]h\"")
+        REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*(services/operations/operations|operations_internal)[.]h\"")
     if(source STREQUAL "src/engine/kernel/object/param.c")
-        list(FILTER operation_includes EXCLUDE REGEX "\"([.][.]/)+engine_operations[.]h\"")
+        list(FILTER operation_includes EXCLUDE REGEX "\"([.][.]/)+services/operations/operations[.]h\"")
     elseif(source STREQUAL "src/engine/modules.c")
-        list(FILTER operation_includes EXCLUDE REGEX "\"engine_operations[.]h\"")
+        list(FILTER operation_includes EXCLUDE REGEX "\"services/operations/operations[.]h\"")
     endif()
     foreach(line IN LISTS operation_includes)
         string(APPEND operation_boundary_violations "  ${source}: ${line}\n")
@@ -181,7 +193,7 @@ if(operation_boundary_violations)
     message(FATAL_ERROR
         "Engine/Parameter Operations boundary regression:\n${operation_boundary_violations}"
         "Run operations through eng_operation_run() or eng_operation_execute(); only the parameter code "
-        "(src/engine/kernel/object/param.c) uses engine_operations.h.\n")
+        "(src/engine/kernel/object/param.c) uses services/operations/operations.h.\n")
 endif()
 
 # libnmo is the database the engine runs on. The engine uses its public
@@ -211,10 +223,11 @@ endif()
 # frame from it (frame/ was split from render/ for the module order only):
 # owners are separated by "|".
 set(engine_state_owners
-    audio:audio midi:audio textures:texture materials:material meshes:mesh
-    sprites3d:sprite3d entities2d:entity2d lights:lighting cameras:view portals:visibility
-    animations:animation characters:animation kinematics:kinematic floors:floor grids:grid input:input
-    render:render|frame)
+    audio:io/audio midi:io/audio input:io/input textures:objects/texture materials:objects/material
+    meshes:objects/mesh sprites3d:objects/sprite3d entities2d:objects/entity2d lights:render/lighting
+    cameras:render/view portals:render/visibility render:render/context|render/frame
+    animations:motion/animation characters:motion/animation kinematics:motion/kinematic
+    floors:motion/floor grids:motion/grid)
 set(state_boundary_violations "")
 foreach(entry IN LISTS engine_state_owners)
     string(REPLACE ":" ";" pair "${entry}")
@@ -231,29 +244,40 @@ foreach(entry IN LISTS engine_state_owners)
     endforeach()
 endforeach()
 foreach(source IN LISTS engine_sources)
-    if(NOT source MATCHES "^src/engine/audio/")
+    if(NOT source MATCHES "^src/engine/io/audio/")
         file(STRINGS "${SOURCE_DIR}/${source}" audio_lines
             REGEX "^[ \t]*#[ \t]*include[ \t]*\"[^\"]*audio_internal[.]h\"")
         foreach(line IN LISTS audio_lines)
-            string(APPEND state_boundary_violations "  ${source}: ${line} (audio_internal.h is src/engine/audio/'s)\n")
+            string(APPEND state_boundary_violations "  ${source}: ${line} (audio_internal.h is src/engine/io/audio/'s)\n")
         endforeach()
     endif()
 endforeach()
 if(state_boundary_violations)
     message(FATAL_ERROR
         "Engine module state boundary regression:\n${state_boundary_violations}"
-        "Use the owning module's functions (engine_<module>*.h) or add a manager hook.\n")
+        "Use the owning module's functions (its <module>*.h) or add a manager hook.\n")
 endif()
 
-# Each directory under src/engine/ is one part of the engine: the kernel or a
-# module. A part reaches another only through the engine-wide headers at
-# src/engine/ (engine_*.h) and the managers, never through a header inside
-# the other part's directory.
+# The engine's parts: the kernel (src/engine/kernel/) and its modules, each in
+# a directory of its domain's group (src/engine/<group>/<module>/). A part
+# reaches another only through that part's public headers, <module>.h and
+# <module>_<x>.h (any kernel header), never a *_internal.h, and through the
+# managers and object kinds.
+set(engine_groups objects render motion io services)
+set(engine_parts kernel)
 file(GLOB engine_entries RELATIVE "${SOURCE_DIR}/src/engine" "${SOURCE_DIR}/src/engine/*")
-set(engine_parts "")
 foreach(entry IN LISTS engine_entries)
-    if(IS_DIRECTORY "${SOURCE_DIR}/src/engine/${entry}")
-        list(APPEND engine_parts "${entry}")
+    if(IS_DIRECTORY "${SOURCE_DIR}/src/engine/${entry}" AND NOT entry STREQUAL "kernel")
+        list(FIND engine_groups "${entry}" group_index)
+        if(group_index EQUAL -1)
+            message(FATAL_ERROR "src/engine/${entry} is neither the kernel nor a group in engine_groups (tests/layering_audit.cmake)\n")
+        endif()
+        file(GLOB group_entries RELATIVE "${SOURCE_DIR}/src/engine/${entry}" "${SOURCE_DIR}/src/engine/${entry}/*")
+        foreach(module IN LISTS group_entries)
+            if(IS_DIRECTORY "${SOURCE_DIR}/src/engine/${entry}/${module}")
+                list(APPEND engine_parts "${entry}/${module}")
+            endif()
+        endforeach()
     endif()
 endforeach()
 
@@ -269,10 +293,11 @@ endforeach()
 # copies and checkpoints). layering_calls_audit.py keeps a layer from calling
 # a later one outside tests/kernel_layer_allowlist.txt.
 set(kernel_layers base object entity3d graph world)
-set(engine_modules texture material mesh render sprite3d entity2d audio animation floor view lighting mesh_edit visibility media kinematic collision physics grid input database interface particles scene_effects frame render_effects operations)
+set(engine_modules texture material mesh context sprite3d entity2d audio animation floor view lighting mesh_edit visibility media kinematic collision physics grid input database interface particles environment frame effects operations)
 set(unlisted_engine_parts "")
 foreach(part IN LISTS engine_parts)
-    list(FIND engine_modules "${part}" module_index)
+    get_filename_component(module "${part}" NAME)
+    list(FIND engine_modules "${module}" module_index)
     if(module_index EQUAL -1 AND NOT part STREQUAL "kernel")
         string(APPEND unlisted_engine_parts "  src/engine/${part}\n")
     endif()
@@ -284,10 +309,13 @@ if(unlisted_engine_parts)
 endif()
 set(engine_part_violations "")
 foreach(source IN LISTS engine_sources)
-    if(NOT source MATCHES "^src/engine/([^/]+)/")
+    if(source MATCHES "^src/engine/kernel/")
+        set(part "kernel")
+    elseif(source MATCHES "^src/engine/([^/]+/[^/]+)/")
+        set(part "${CMAKE_MATCH_1}")
+    else()
         continue()
     endif()
-    set(part "${CMAKE_MATCH_1}")
     get_filename_component(source_dir "${source}" DIRECTORY)
     file(STRINGS "${SOURCE_DIR}/${source}" relative_includes
         REGEX "^[ \t]*#[ \t]*include[ \t]*\"[.][.]/")
@@ -295,19 +323,29 @@ foreach(source IN LISTS engine_sources)
         string(REGEX REPLACE "^[^\"]*\"([^\"]+)\".*$" "\\1" include_path "${line}")
         get_filename_component(target "${SOURCE_DIR}/${source_dir}/${include_path}" ABSOLUTE)
         file(RELATIVE_PATH target_path "${SOURCE_DIR}/src/engine" "${target}")
-        if(target_path MATCHES "^([^/.][^/]*)/")
+        if(target_path MATCHES "^kernel/")
+            set(target_part "kernel")
+        elseif(target_path MATCHES "^([^/.][^/]*/[^/]+)/")
             set(target_part "${CMAKE_MATCH_1}")
-            list(FIND engine_parts "${target_part}" target_index)
-            if(NOT target_part STREQUAL part AND target_index GREATER -1)
-                string(APPEND engine_part_violations "  ${source}: ${line}\n")
-            endif()
+        else()
+            continue()
+        endif()
+        list(FIND engine_parts "${target_part}" target_index)
+        if(target_part STREQUAL part OR target_index EQUAL -1)
+            continue()
+        endif()
+        get_filename_component(header "${target_path}" NAME)
+        get_filename_component(module "${target_part}" NAME)
+        if(header MATCHES "_internal[.]h$" OR
+           (NOT target_part STREQUAL "kernel" AND NOT header MATCHES "^${module}(_[a-z0-9_]+)?[.]h$"))
+            string(APPEND engine_part_violations "  ${source}: ${line}\n")
         endif()
     endforeach()
 endforeach()
 if(engine_part_violations)
     message(FATAL_ERROR
         "Engine part boundary regression:\n${engine_part_violations}"
-        "Declare what other parts need in an engine-wide header (src/engine/engine_*.h).\n")
+        "Declare what other parts need in the part's public header (<module>.h, <module>_<x>.h).\n")
 endif()
 
 # The CLI and optional IVP adapter consume the engine and block packs through

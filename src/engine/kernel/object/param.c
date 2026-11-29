@@ -4,7 +4,7 @@
  */
 
 #include "../../engine_internal.h"
-#include "../../engine_operations.h"
+#include "../../services/operations/operations.h"
 #include "../../../type/builtin_operation_table.h"
 
 #include "type/nmo_object_guids.h"

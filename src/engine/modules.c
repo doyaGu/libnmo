@@ -1,14 +1,13 @@
 /**
  * @file modules.c
  * @brief The engine's composition: the only file that names the modules
- *        (engine_modules.h). The kernel reaches them through the managers and
+ *        (engine_internal.h). The kernel reaches them through the managers and
  *        object kinds this adds and never by name (tests/layering_calls_audit.py).
  */
 
 #include "engine_internal.h"
-#include "engine_modules.h"
-#include "engine_operations.h"
-#include "engine_toolbox.h"
+#include "services/operations/operations.h"
+#include "kernel/graph/toolbox.h"
 #include "engine/nmo_engine_toolbox.h"
 
 /* The order the engine hooks run in. forget_object drops the references to a destroyed object

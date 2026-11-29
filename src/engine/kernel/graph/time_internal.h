@@ -1,7 +1,7 @@
 /** @file time_internal.h Private TT time manager interface. */
 
-#ifndef NMO_ENGINE_TIME_INTERNAL_H
-#define NMO_ENGINE_TIME_INTERNAL_H
+#ifndef ENG_KERNEL_GRAPH_TIME_INTERNAL_H
+#define ENG_KERNEL_GRAPH_TIME_INTERNAL_H
 
 #include "../../engine_internal.h"
 #include "engine/nmo_engine_time.h"
@@ -21,4 +21,4 @@ typedef struct eng_tt_time_interface {
 
 nmo_status_t eng_register_toolbox_timer(nmo_engine_t *engine);
 
-#endif /* NMO_ENGINE_TIME_INTERNAL_H */
+#endif /* ENG_KERNEL_GRAPH_TIME_INTERNAL_H */

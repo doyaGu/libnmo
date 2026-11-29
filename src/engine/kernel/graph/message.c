@@ -7,7 +7,7 @@
  * delivers the frame's messages after the behaviors ran.
  */
 
-#include "../../engine_block_util.h"
+#include "block_util.h"
 
 #include "format/nmo_object.h"
 #include "object/nmo_class_ids.h"

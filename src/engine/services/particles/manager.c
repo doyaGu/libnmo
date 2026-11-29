@@ -1,0 +1,229 @@
+/** @file manager.c Emitter lifetime, seeded random streams and frame scheduling. */
+
+#include "particles_internal.h"
+#include "../../kernel/graph/block_util.h"
+
+static void particle_manager_destroy(nmo_engine_t *engine, void *state)
+{
+    eng_particles_t *particles = state;
+    for (size_t i = 0; i < particles->emitters.count; i++) {
+        eng_storage_free(engine->region_storage, particles->emitters.data[i].particles.data);
+        eng_storage_free(engine->region_storage, particles->emitters.data[i].impacts.data);
+    }
+    eng_storage_free(engine->region_storage, particles->emitters.data);
+}
+
+static eng_particles_t *particle_state(const nmo_engine_t *engine);
+
+static void render_emitter(nmo_engine_t *engine, nmo_object_id_t entity, int32_t node, bool transparent)
+{
+    (void)entity;
+    (void)transparent;
+    const eng_particles_t *state = eng_particles_state(engine);
+    for (size_t i = 0; eng_render_scene_view(engine) != NULL && i < state->emitters.count; i++) {
+        if (state->emitters.data[i].node == node) {
+            eng_particle_draw(engine, &state->emitters.data[i], eng_render_scene_view(engine));
+            return;
+        }
+    }
+}
+
+static void particle_manager_render(nmo_engine_t *engine, void *state, eng_render_stage_t stage,
+                                    const eng_render_args_t *args)
+{
+    (void)args;
+    if (stage != ENG_RENDER_PREPARE) {
+        return;
+    }
+    const eng_particles_t *particles = state;
+    for (size_t i = 0; i < particles->emitters.count; i++) {
+        const eng_emitter_t *e = &particles->emitters.data[i];
+        if (e->shown && e->entity != 0) {
+            eng_entity_callback_t callback = {e->entity, ENG_ENTITY_POST_RENDER, render_emitter, e->node, true, NULL};
+            eng_add_entity_callback(engine, &callback);
+        }
+    }
+}
+
+/* ParticleManager */
+static const eng_manager_desc_t particle_manager = {
+    .name = "Particle Manager",
+    .state_size = sizeof(eng_particles_t),
+    .destroy = particle_manager_destroy,
+    .render = particle_manager_render,
+};
+
+static eng_particles_t *particle_state(const nmo_engine_t *engine)
+{
+    return eng_manager_state(engine, &particle_manager);
+}
+
+const eng_particles_t *eng_particles_state(const nmo_engine_t *engine)
+{
+    return particle_state(engine);
+}
+
+nmo_status_t nmo_engine_particles_register(nmo_engine_t *engine)
+{
+    return eng_add_manager(engine, &particle_manager, NULL);
+}
+
+static eng_emitter_t *emitter_find(const nmo_engine_block_t *block)
+{
+    eng_particles_t *state = block != NULL ? particle_state(block->engine) : NULL;
+    for (size_t i = 0; state != NULL && i < state->emitters.count; i++) {
+        if (state->emitters.data[i].node == block->node) {
+            return &state->emitters.data[i];
+        }
+    }
+    return NULL;
+}
+
+static uint32_t emitter_seed_bytes(uint32_t hash, const void *bytes, size_t size)
+{
+    const unsigned char *p = (const unsigned char *)bytes;
+    for (size_t i = 0; i < size; i++) {
+        hash = (hash ^ p[i]) * 16777619u; /* FNV-1a */
+    }
+    return hash;
+}
+
+static uint32_t emitter_seed_text(uint32_t hash, const char *text)
+{
+    hash = emitter_seed_bytes(hash, text != NULL ? text : "", text != NULL ? strlen(text) : 0u);
+    return emitter_seed_bytes(hash, "", 1u);
+}
+
+/*
+ * Where an emitter's random numbers start: from the run's seed and the
+ * emitter's place in the game (its owner's name, and the names and positions
+ * of the block and the graphs holding it), not from engine indexes or object
+ * ids. Objects added to a file elsewhere then leave the particles unchanged,
+ * so two runs of a game and a mod of it compare frame by frame.
+ */
+static uint32_t emitter_seed(nmo_engine_block_t *b)
+{
+    nmo_engine_t *engine = b->engine;
+    uint32_t hash = emitter_seed_bytes(2166136261u, &engine->options.random_seed,
+                                       sizeof(engine->options.random_seed));
+    hash = emitter_seed_text(hash, nmo_engine_object_name(engine, engine->nodes.data[b->node].owner));
+    for (int32_t n = b->node; n >= 0; n = engine->nodes.data[n].parent) {
+        const eng_node_t *node = &engine->nodes.data[n];
+        hash = emitter_seed_text(hash, nmo_engine_object_name(engine, node->id));
+        uint32_t position = 0;
+        if (node->parent >= 0) {
+            const eng_node_t *parent = &engine->nodes.data[node->parent];
+            for (uint32_t i = 0; i < parent->child_count; i++) {
+                if (*eng_index(engine, parent->first_child + i) == n) {
+                    position = i;
+                    break;
+                }
+            }
+        }
+        hash = emitter_seed_bytes(hash, &position, sizeof(position));
+    }
+    return 0x9e3779b9u ^ hash;
+}
+
+bool nmo_engine_block_prepare_particles(nmo_engine_block_t *block)
+{
+    if (block == NULL) {
+        return false;
+    }
+    if (emitter_find(block) != NULL) {
+        return true;
+    }
+    eng_particles_t *state = particle_state(block->engine);
+    eng_emitter_t *emitter = NULL;
+    if (state == NULL || !ENG_RUNTIME_PUSH(block->engine, state->emitters, emitter)) {
+        return false;
+    }
+    emitter->node = block->node;
+    emitter->random = emitter_seed(block);
+    return true;
+}
+
+void nmo_engine_block_reset_particles(nmo_engine_block_t *block)
+{
+    eng_emitter_t *emitter = emitter_find(block);
+    if (emitter != NULL) {
+        emitter->particles.count = 0;
+    }
+}
+
+void nmo_engine_block_show_particles(nmo_engine_block_t *block, bool shown)
+{
+    eng_emitter_t *emitter = emitter_find(block);
+    if (emitter != NULL) {
+        emitter->shown = shown;
+    }
+}
+
+void nmo_engine_block_set_particle_target(nmo_engine_block_t *block, nmo_object_id_t target)
+{
+    eng_emitter_t *emitter = emitter_find(block);
+    if (emitter != NULL) {
+        emitter->entity = target;
+    }
+}
+
+void nmo_engine_block_set_particle_appearance(nmo_engine_block_t *block, nmo_object_id_t texture,
+    int32_t render_mode, int32_t source_blend, int32_t dest_blend, int32_t frame_count)
+{
+    eng_emitter_t *emitter = emitter_find(block);
+    if (emitter != NULL) {
+        emitter->texture = texture;
+        emitter->render_mode = render_mode;
+        emitter->source_blend = source_blend;
+        emitter->dest_blend = dest_blend;
+        emitter->frame_count = frame_count;
+    }
+}
+
+bool nmo_engine_block_next_particle_impact(nmo_engine_block_t *block, nmo_engine_particle_impact_t *impact)
+{
+    eng_emitter_t *emitter = emitter_find(block);
+    if (emitter == NULL || impact == NULL || emitter->current_impact >= emitter->impacts.count) {
+        return false;
+    }
+    *impact = emitter->impacts.data[emitter->current_impact++];
+    return true;
+}
+
+bool nmo_engine_block_has_particles(const nmo_engine_block_t *block)
+{
+    const eng_emitter_t *emitter = emitter_find(block);
+    return emitter != NULL && emitter->particles.count != 0;
+}
+
+bool nmo_engine_block_step_particles(nmo_engine_block_t *block, nmo_engine_particle_shape_t shape,
+    const nmo_engine_particle_settings_t *settings, const nmo_engine_particle_emission_ports_t *ports,
+    float delta, bool emitting, float *emission_time)
+{
+    eng_emitter_t *emitter = emitter_find(block);
+    if (emitter == NULL || settings == NULL || ports == NULL || emission_time == NULL) {
+        return false;
+    }
+    nmo_engine_t *engine = block->engine;
+    if (emitter->updated == engine->frame + 1) {
+        return false;
+    }
+    emitter->updated = engine->frame + 1;
+    if (emitting && shape == NMO_ENGINE_PARTICLE_TIME_POINT) {
+        eng_particle_spawn_trail(block, emitter, settings, ports, delta);
+    } else if (emitting) {
+        float delay = get_in_float(block, ports->delay, 0.0f);
+        float variance = get_in_float(block, ports->delay_variance, 0.0f);
+        delay += variance * eng_particle_rand(emitter);
+        if (delay > 0.0f) {
+            while (*emission_time >= delay) {
+                *emission_time -= delay;
+                eng_particle_spawn(block, emitter, settings, shape, ports->limit);
+            }
+        } else {
+            eng_particle_spawn(block, emitter, settings, shape, ports->limit);
+        }
+    }
+    eng_particle_evolve(engine, emitter, settings, delta, shape == NMO_ENGINE_PARTICLE_WAVE);
+    return true;
+}

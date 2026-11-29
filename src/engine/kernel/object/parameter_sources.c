@@ -1,6 +1,6 @@
 /** @file parameter_sources.c Runtime parameter source lookup and rewiring. */
 
-#include "../../engine_block_util.h"
+#include "../graph/block_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>

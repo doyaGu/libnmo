@@ -1,6 +1,6 @@
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
-#include "../../src/engine/audio/audio_internal.h"
+#include "../../src/engine/io/audio/audio_internal.h"
 #include "object/builtin/nmo_parameterlocal_schemas.h"
 
 #include "engine/nmo_engine_render.h"

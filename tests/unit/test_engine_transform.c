@@ -1,7 +1,7 @@
 #include "engine_fixture.h"
-#include "../../src/engine/engine_array.h"
-#include "../../src/engine/engine_module.h"
-#include "../../src/engine/engine_transform.h"
+#include "../../src/engine/kernel/object/array.h"
+#include "../../src/engine/kernel/object/module.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "../../src/engine/engine_internal.h"
 #endif
@@ -9,7 +9,7 @@
 #include "engine/nmo_engine_render.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
-#include "../../src/engine/engine_curve.h"
+#include "../../src/engine/kernel/entity3d/curve.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_camera_schemas.h"
 #include "object/builtin/nmo_character_schemas.h"

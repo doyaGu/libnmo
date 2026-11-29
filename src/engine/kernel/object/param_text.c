@@ -10,7 +10,7 @@
  * types it knows; other types have no text.
  */
 
-#include "../../engine_block_util.h"
+#include "../graph/block_util.h"
 
 #include "format/nmo_object.h"
 #include "type/nmo_param_guids.h"

@@ -7,9 +7,9 @@
 #include "engine_fixture.h"
 #include <math.h>
 #include "../../src/engine/engine_internal.h"
-#include "../../src/engine/engine_transform.h"
-#include "../../src/engine/engine_texture.h"
-#include "../../src/engine/engine_manager.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
+#include "../../src/engine/objects/texture/texture.h"
+#include "../../src/engine/kernel/object/manager.h"
 
 #include "core/nmo_arena.h"
 #include "engine/nmo_engine_render.h"

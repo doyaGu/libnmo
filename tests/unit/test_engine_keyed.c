@@ -1,6 +1,6 @@
 #include "engine_fixture.h"
-#include "../../src/engine/engine_animation.h"
-#include "../../src/engine/engine_transform.h"
+#include "../../src/engine/motion/animation/animation.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 
 #include <math.h>

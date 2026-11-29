@@ -2,7 +2,7 @@
 #include "../../src/physics_ivp/checkpoint.h"
 #ifdef NMO_HAS_CHECKPOINTS
 #include "../../src/engine/engine_internal.h"
-#include "../../src/engine/audio/audio_internal.h"
+#include "../../src/engine/io/audio/audio_internal.h"
 #endif
 
 #include "engine/nmo_physics_ivp.h"

@@ -465,7 +465,7 @@ static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_
     }
     /* The modules' classes: a target camera's target, a place's portals, a 3D sprite's or 2D
        entity's material, a 2D entity's children, a mesh's or material's dependencies, a
-       character's floor (engine_object_kind.h) */
+       character's floor (kernel/object/object_kind.h) */
     eng_object_kinds_prepare(engine, set, class_id, id, object);
 }
 
@@ -677,7 +677,7 @@ nmo_object_id_t eng_copy_remap(const eng_copy_t *copy, nmo_object_id_t reference
     return mapped != 0 ? mapped : reference;
 }
 
-/* CKObject::RemapDependencies of the modules' classes (engine_object_kind.h), then the
+/* CKObject::RemapDependencies of the modules' classes (kernel/object/object_kind.h), then the
    copy's visibility */
 static void remap_copy(nmo_engine_t *engine, const eng_copy_t *set, nmo_object_id_t original,
                        nmo_object_id_t copy)

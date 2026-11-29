@@ -1,5 +1,5 @@
 #include "engine_fixture.h"
-#include "../../src/engine/engine_transform.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
 #include "../fixtures/engine_scaleaxis_samples.h"
 #include "document/nmo_document_load.h"
 #include "object/builtin/nmo_animation_schemas.h"

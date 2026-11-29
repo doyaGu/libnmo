@@ -1,12 +1,12 @@
 #include "engine_fixture.h"
-#include "../../src/engine/engine_animation.h"
-#include "../../src/engine/engine_module.h"
-#include "../../src/engine/engine_transform.h"
-#include "../../src/engine/engine_animation_character.h"
+#include "../../src/engine/motion/animation/animation.h"
+#include "../../src/engine/kernel/object/module.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
+#include "../../src/engine/motion/animation/animation_character.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "engine/nmo_engine_render.h"
-#include "../../src/engine/engine_scene.h"
+#include "../../src/engine/kernel/world/scene.h"
 
 #include <math.h>
 #include <float.h>

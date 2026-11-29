@@ -9,7 +9,7 @@
  * RemoveAttribute do; the document does not change.
  */
 
-#include "../../engine_block_util.h"
+#include "../graph/block_util.h"
 #include "engine/nmo_engine_attribute.h"
 
 #include "format/nmo_chunk_api.h"

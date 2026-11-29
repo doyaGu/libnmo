@@ -1,0 +1,214 @@
+/**
+ * @file kernel/object/manager.h
+ * @brief The managers block packs add to an engine (CKBaseManager): the
+ *        state each keeps and the points of a frame the engine calls it at.
+ *
+ * The engine's core never names a pack: a pack adds its managers when it is
+ * registered, and the core calls them through these hooks. The engine's own
+ * modules are managers too: src/engine/modules.c adds them to every engine.
+ *
+ * Two kinds of hooks. The CK callbacks (pre_process, reset, ...) run as
+ * CKBaseManager's do: by lifecycle_priority, then in CK's manager table order.
+ * The engine hooks (forget_object, begin_frame, ...) are the engine's own
+ * points; they run in the order the managers were added.
+ */
+
+#ifndef ENG_KERNEL_OBJECT_MANAGER_H
+#define ENG_KERNEL_OBJECT_MANAGER_H
+
+#include "../base/base.h"
+#include "engine/nmo_engine_checkpoint_provider.h"
+
+/* Where in nmo_engine_render_frame() a render hook runs */
+typedef enum eng_render_stage {
+    ENG_RENDER_PREPARE,    /* before the scene's draws are made: meshes a manager changes */
+    ENG_RENDER_BACKGROUND, /* after the background 2D entities, before the 3D entities */
+    ENG_RENDER_SCENE,      /* after the 3D entities */
+    ENG_RENDER_ENTITY_2D,  /* a 2D entity's post render callbacks; `entity` is the entity */
+    ENG_RENDER_OVERLAY,    /* after the foreground 2D entities (the post render callbacks) */
+    ENG_RENDER_POST,       /* the post sprite render callbacks, last */
+    ENG_RENDER_PASSES,     /* after PREPARE, before the frame's draws: the render passes to make */
+    ENG_RENDER_PRE         /* the render context's pre render callbacks: after the background 2D
+                              entities, before BACKGROUND (ExecuteManagersOnPreRender) */
+} eng_render_stage_t;
+
+typedef struct eng_render_args {
+    const float *view;     /* the camera's matrix */
+    float width, height;   /* the render context's size */
+    nmo_object_id_t entity; /* ENG_RENDER_ENTITY_2D's entity, else 0 (the root) */
+    bool pass;             /* drawing a render pass: the temporary callbacks stay for the frame */
+} eng_render_args_t;
+
+typedef enum eng_manager_phase {
+    ENG_MANAGER_RESET,
+    ENG_MANAGER_POST_RESET,
+    ENG_MANAGER_PAUSE,
+    ENG_MANAGER_PLAY,
+    ENG_MANAGER_PRE_LAUNCH_SCENE,
+    ENG_MANAGER_POST_LAUNCH_SCENE,
+    ENG_MANAGER_PRE_PROCESS,
+    ENG_MANAGER_POST_PROCESS,
+    ENG_MANAGER_PRE_SAVE,
+    ENG_MANAGER_SAVE_DATA,
+    ENG_MANAGER_POST_SAVE,
+    ENG_MANAGER_END,
+    ENG_MANAGER_PHASE_COUNT
+} eng_manager_phase_t;
+
+typedef void (*eng_manager_hook_t)(nmo_engine_t *engine, void *state);
+
+/* The first member of a manager's optional service interface. */
+typedef struct eng_manager_interface {
+    nmo_guid_t guid;
+} eng_manager_interface_t;
+
+#ifdef NMO_HAS_CHECKPOINTS
+typedef struct nmo_engine_checkpoint_binding {
+    const nmo_engine_checkpoint_provider_t *ops;
+    void *provider;
+    bool quiescent;
+    bool ready;
+} nmo_engine_checkpoint_binding_t;
+#endif
+
+struct eng_manager_desc {
+    const char *name;
+    nmo_guid_t guid; /* native CKBaseManager identity, if one is modeled */
+    size_t state_size; /* the zeroed state the engine keeps for it */
+    eng_manager_hook_t init; /* OnCKInit after registration */
+    eng_manager_hook_t end;  /* OnCKEnd before manager state is destroyed */
+    /* The engine is destroyed: free what the state holds (not the state) */
+    void (*destroy)(nmo_engine_t *engine, void *state);
+    /* Before the behaviors of a frame run (CKBaseManager::PreProcess) */
+    void (*pre_process)(nmo_engine_t *engine, void *state);
+    /* After the behaviors of a frame ran (CKBaseManager::PostProcess) */
+    void (*post_process)(nmo_engine_t *engine, void *state);
+    void (*render)(nmo_engine_t *engine, void *state, eng_render_stage_t stage,
+                   const eng_render_args_t *args);
+    /* CKBaseManager::OnCKReset, before the behaviors' reset callbacks. */
+    eng_manager_hook_t reset;
+    /* CKBaseManager::OnCKPostReset, after the scene restores initial values. */
+    eng_manager_hook_t post_reset;
+    eng_manager_hook_t pause;
+    eng_manager_hook_t play;
+    /* Active during a scene transition. engine->scene_transition supplies both IDs. */
+    eng_manager_hook_t pre_launch_scene;
+    eng_manager_hook_t post_launch_scene;
+    eng_manager_hook_t pre_save;
+    eng_manager_hook_t save_data;
+    eng_manager_hook_t post_save;
+    /* CKBaseManager::GetFunctionPriority for each lifecycle hook. Higher runs first. */
+    int lifecycle_priority[ENG_MANAGER_PHASE_COUNT];
+    /* Objects in a committed deletion batch are still live for this hook. */
+    void (*sequence_to_be_deleted)(nmo_engine_t *engine, void *state, const nmo_object_id_t *ids,
+                                   size_t count);
+    /* The font manager's (CKFontManager::GetFont(font)->m_FontCoordinates): font `font`'s 256
+       characters as ustart, vstart, uwidth, uprewidth, upostwidth, vwidth; false for no font
+       made. Only the font manager has it. */
+    bool (*font_coordinates)(nmo_engine_t *engine, void *state, int32_t font, float out[256][6]);
+    const eng_manager_interface_t *service;
+#ifdef NMO_HAS_CHECKPOINTS
+    /* Read the active checkpoint provider from this manager's registration. */
+    nmo_engine_checkpoint_binding_t (*checkpoint_binding)(const void *state);
+    /* Immutable data the manager shares between a world and its checkpoints (the wave cache):
+       the data in use now; a checkpoint retains it while it lives and puts it back on restore,
+       retain failing out of memory. shared_stats adds the data's part of a checkpoint's stats,
+       `root` the data of the image it was captured relative to (NULL for none). */
+    void *(*checkpoint_shared)(const nmo_engine_t *engine, const void *state);
+    bool (*retain_shared)(void *data);
+    void (*release_shared)(void *data);
+    void (*shared_stats)(const void *data, const void *root, nmo_engine_checkpoint_stats_t *stats);
+#endif
+
+    /* The engine hooks, in the order the managers were added. NULL for none. */
+    /* `id` is being destroyed: drop what refers to it (the object's own state goes in its
+       kind's pre_delete, right after). After the object's attributes and data array go and
+       before the graphs and scenes let go of it. */
+    void (*forget_object)(nmo_engine_t *engine, void *state, nmo_object_id_t id);
+    /* A frame starts, before the console clears and the CK PreProcess. Touches only the
+       manager's own state and the frame time. */
+    void (*begin_frame)(nmo_engine_t *engine, void *state);
+    /* After the CK PreProcess, before a pending scene launches */
+    void (*after_pre_process)(nmo_engine_t *engine, void *state);
+    /* After the messages and the CK PostProcess, before the dynamic objects are deleted */
+    void (*after_post_process)(nmo_engine_t *engine, void *state);
+    /* A module's objects in `range` are loaded: build the manager's state for them. After the
+       3D entities and before the attributes; the first failure stops the load. */
+    nmo_status_t (*objects_loaded)(nmo_engine_t *engine, void *state, const eng_range_t *range);
+    /* `copy` takes the manager's values of `original`'s class, right after its behavior and
+       parameter state; NMO_ERR_NOMEM fails the copy. A class has at most one such manager. */
+    nmo_status_t (*copy_values)(nmo_engine_t *engine, void *state, nmo_object_id_t original,
+                                nmo_object_id_t copy);
+    /* `copy` takes the manager's state of `original`, after the kernel's own (attributes, 3D
+       sprites, curves, arrays, groups) */
+    void (*copy_state)(nmo_engine_t *engine, void *state, nmo_object_id_t original,
+                       nmo_object_id_t copy, const eng_copy_t *set);
+    /* CKBaseManager::OnPostCopy: every object of the copy has its state, 3D entity state and
+       remapped references; before the links and the scripts' attach */
+    void (*post_copy)(nmo_engine_t *engine, void *state, const eng_copy_t *set);
+    /* The frame is over: its dynamic objects are deleted, and it did not fail */
+    void (*end_frame)(nmo_engine_t *engine, void *state);
+    /* The level's objects go back to how they started (a reset), before their initial
+       conditions are read back */
+    void (*reset_level)(nmo_engine_t *engine, void *state);
+    /* CKScene::ApplyEnvironmentSettings: the level scene's background, ambient light, fog and
+       starting camera become the render context's */
+    void (*apply_scene_environment)(nmo_engine_t *engine, void *state, const eng_scene_t *scene);
+    /* The manager's part of the engine's diagnostic summary (nmo_engine_diagnostics()) */
+    void (*diagnose)(const nmo_engine_t *engine, const void *state, nmo_engine_diagnostic_summary_t *out);
+};
+
+typedef struct eng_manager {
+    const eng_manager_desc_t *desc;
+    void *state;
+    size_t bucket_next; /* manager index plus one, or zero */
+    size_t tie_order;
+    size_t inactive_order;
+    bool active;
+} eng_manager_t;
+
+/* Add a manager once (again: its state as it is); its state in `*out_state` when not NULL */
+nmo_status_t eng_add_manager(nmo_engine_t *engine, const eng_manager_desc_t *desc, void **out_state);
+/* Activate a registered descriptor, replacing its GUID's active provider if necessary. */
+nmo_status_t eng_set_manager_active(nmo_engine_t *engine, const eng_manager_desc_t *desc, bool active);
+/* The state of the manager added with `desc`; NULL when it was not added */
+void *eng_manager_state(const nmo_engine_t *engine, const eng_manager_desc_t *desc);
+/* Resolve the active instance's interface and state. Sharing a GUID alone does
+   not declare support for the interface. */
+const eng_manager_interface_t *eng_active_manager_interface(const nmo_engine_t *engine,
+                                                           nmo_guid_t guid, void **out_state);
+
+/* kernel/object/manager.c: the hooks, for the core */
+void eng_managers_pre_process(nmo_engine_t *engine);
+void eng_managers_reset(nmo_engine_t *engine);
+void eng_managers_lifecycle(nmo_engine_t *engine, eng_manager_phase_t phase);
+void eng_restore_inactive_managers(nmo_engine_t *engine);
+void eng_managers_post_process(nmo_engine_t *engine);
+void eng_managers_sequence_to_be_deleted(nmo_engine_t *engine, const nmo_object_id_t *ids, size_t count);
+void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const eng_render_args_t *args);
+/* A font's character coordinates from the manager that has them, for the packs that cannot
+   reach the font manager; false when no manager has the font */
+bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6]);
+/* Destroy the managers, the last added first */
+void eng_free_managers(nmo_engine_t *engine);
+/* Every active manager's engine hook, in the order the managers were added. objects_loaded and
+   copy_values stop at the first failure and return it. */
+void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_managers_begin_frame(nmo_engine_t *engine);
+void eng_managers_after_pre_process(nmo_engine_t *engine);
+void eng_managers_after_post_process(nmo_engine_t *engine);
+nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t *range);
+nmo_status_t eng_managers_copy_values(nmo_engine_t *engine, nmo_object_id_t original,
+                                      nmo_object_id_t copy);
+void eng_managers_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                             const eng_copy_t *set);
+void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set);
+void eng_managers_end_frame(nmo_engine_t *engine);
+void eng_managers_reset_level(nmo_engine_t *engine);
+void eng_managers_apply_scene_environment(nmo_engine_t *engine, const eng_scene_t *scene);
+void eng_managers_diagnose(const nmo_engine_t *engine, nmo_engine_diagnostic_summary_t *out);
+
+/* kernel/world/lifecycle.c: engine-owned lifecycle hooks. */
+nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine);
+
+#endif /* ENG_KERNEL_OBJECT_MANAGER_H */

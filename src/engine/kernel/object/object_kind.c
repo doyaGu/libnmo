@@ -1,4 +1,4 @@
-/* The object kinds the modules add (engine_object_kind.h) and the saved
+/* The object kinds the modules add (kernel/object/object_kind.h) and the saved
    object state parts they make. */
 #include "../../engine_internal.h"
 #include "type/nmo_type_query.h"

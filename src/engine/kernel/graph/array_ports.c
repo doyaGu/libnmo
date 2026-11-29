@@ -1,6 +1,6 @@
 /** @file array_ports.c Ordered data-array transfers through behavior parameters. */
 
-#include "../../engine_block_util.h"
+#include "block_util.h"
 #include "engine/nmo_engine_array.h"
 #include "object/nmo_object_enum_defs.h"
 #include "type/nmo_object_guids.h"

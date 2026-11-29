@@ -582,7 +582,7 @@ nmo_status_t eng_load_scene_ic(nmo_engine_t *engine, eng_ics_t *ics, nmo_object_
         }
     }
     if (status == NMO_OK && !attributes_only) {
-        /* The modules' members: cameras, materials, lights, 3D sprites (engine_object_kind.h) */
+        /* The modules' members: cameras, materials, lights, 3D sprites (kernel/object/object_kind.h) */
         const eng_state_source_t source = {.id = id, .decoded = &decoded, .chunk = saved,
                                            .module = module, .own_ids = own_ids};
         status = eng_object_kinds_read(engine, &source, &ic.parts);
@@ -641,7 +641,7 @@ static bool eng_capture_state(nmo_engine_t *engine, nmo_object_id_t id, eng_ic_t
     }
     if (eng_curvepoint_get_properties(engine,id,&ic->curvepoint_properties)) ic->curvepoint_mask = ENG_CURVEPOINT_PROPERTIES_ALL;
     /* The modules' members: cameras, materials, lights, 3D sprites, 2D entities, animations,
-       grids (engine_object_kind.h) */
+       grids (kernel/object/object_kind.h) */
     if (eng_object_kinds_capture(engine, id, class_id, &ic->parts) != NMO_OK) {
         eng_release_ic(engine->region_storage, ic);
         return false;
@@ -719,7 +719,7 @@ static void eng_apply_state(nmo_engine_t *engine, nmo_object_id_t id, const eng_
         }
     }
     if (ic->has_matrix) nmo_engine_set_entity_world_matrix(engine, id, ic->world, true);
-    /* The modules' members (engine_object_kind.h) */
+    /* The modules' members (kernel/object/object_kind.h) */
     eng_saved_parts_apply(engine, id, &ic->parts);
     eng_curve_properties_t curve;
     if (ic->has_curve_points) eng_curve_set_points(engine,id,&ic->curve_points);

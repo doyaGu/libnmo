@@ -1,6 +1,6 @@
 /** @file object_hierarchy.c Entity hierarchy ordering and dynamic initial conditions. */
 
-#include "../../engine_block_util.h"
+#include "../graph/block_util.h"
 #include "engine/nmo_engine_object.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_type_query.h"

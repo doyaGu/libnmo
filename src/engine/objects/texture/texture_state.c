@@ -1,0 +1,348 @@
+/**
+ * @file texture_state.c
+ * @brief Runtime texture slots and movie frames.
+ */
+
+#include "../../engine_internal.h"
+#include "engine/nmo_engine_bitmap.h"
+
+#include "object/builtin/nmo_sprite_schemas.h"
+#include "object/builtin/nmo_texture_schemas.h"
+#include "object/nmo_class_ids.h"
+
+#include "../../../platform/platform.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+const eng_screen_mode_t eng_screen_modes[ENG_SCREEN_MODE_COUNT] = {
+    {640, 480, 16}, {640, 480, 32}, {800, 600, 16}, {800, 600, 32}, {1024, 768, 16}, {1024, 768, 32}};
+
+/* The engine's state of texture `id`, made the first time; NULL when `id` is no CKTexture. */
+/* A sprite's own state, or that of the sprite it shares its bitmap with (CKSprite::Load:
+   CopySpriteData); NULL for none */
+static const nmo_sprite_state_t *eng_sprite_bitmap_state(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (int depth = 0; id != 0 && depth < 8; depth++) {
+        nmo_object_t *object = eng_find_object(engine, id);
+        if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_SPRITE) {
+            return NULL;
+        }
+        const nmo_sprite_state_t *state = (const nmo_sprite_state_t *)nmo_object_get_state(object);
+        if (state == NULL || !state->has_sprite_ref) {
+            return state;
+        }
+        id = eng_object_ref(engine, id, &state->sprite_ref);
+    }
+    return NULL;
+}
+
+bool eng_bitmap_view(const nmo_engine_t *engine, nmo_object_id_t id, nmo_bitmap_slots_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
+    uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0;
+    if (class_id == NMO_CID_TEXTURE) {
+        const nmo_texture_state_t *state = (const nmo_texture_state_t *)nmo_object_get_state(object);
+        if (state == NULL) {
+            return false;
+        }
+        out->kind = state->bitmap_kind;
+        out->slot_count = state->slot_count;
+        out->reader_slots = state->reader_slots;
+        out->raw_slots = state->raw_slots;
+        out->bitmap2_slots = state->bitmap2_slots;
+        out->has_slot_filenames = state->has_slot_filenames;
+        out->slot_filenames = state->slot_filenames;
+        out->has_movie_filename = state->has_movie_filename;
+        out->movie_filename = state->movie_filename;
+        return true;
+    }
+    const nmo_sprite_state_t *sprite = class_id == NMO_CID_SPRITE ? eng_sprite_bitmap_state(engine, id) : NULL;
+    if (sprite == NULL) {
+        return false;
+    }
+    if (sprite->has_bitmap_data) {
+        *out = sprite->bitmap;
+    }
+    return true;
+}
+
+eng_texture_t *eng_texture(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (size_t i = 0; i < engine->textures.textures.count; i++) {
+        if (engine->textures.textures.data[i].id == id) {
+            return &engine->textures.textures.data[i];
+        }
+    }
+    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
+    uint32_t class_id = object != NULL ? nmo_object_get_class_id(object) : 0;
+    if (class_id == NMO_CID_SPRITE) {
+        /* A sprite's bitmap, as its file or the sprite it shares it with left it */
+        const nmo_sprite_state_t *sprite = eng_sprite_bitmap_state(engine, id);
+        eng_texture_t *texture = NULL;
+        if (sprite == NULL || !ENG_RUNTIME_PUSH(engine, engine->textures.textures, texture)) {
+            return NULL;
+        }
+        texture->id = id;
+        texture->sprite = true;
+        texture->slot_count = sprite->has_bitmap_data ? (int32_t)sprite->bitmap.slot_count : 0;
+        texture->current_slot = sprite->has_slot ? (int32_t)sprite->current_slot : 0;
+        texture->transparent = sprite->has_transparency && sprite->is_transparent;
+        texture->transparent_color = sprite->has_transparency ? sprite->transparent_color : 0u;
+        return texture;
+    }
+    if (class_id != NMO_CID_TEXTURE) {
+        return NULL;
+    }
+    const nmo_texture_state_t *state = (const nmo_texture_state_t *)nmo_object_get_state(object);
+    eng_texture_t *texture = NULL;
+    if (!ENG_RUNTIME_PUSH(engine, engine->textures.textures, texture)) {
+        return NULL;
+    }
+    texture->id = id;
+    texture->slot_count = state != NULL ? (int32_t)state->slot_count : 0;
+    texture->current_slot = state != NULL && state->has_current_slot ? state->current_slot : 0;
+    /* The file's level count (0xFF stands for every level), an old file's mipmap flag, or
+       saved levels (CKTexture::Load: SetUserMipMapMode, which uses them) */
+    texture->transparent = state != NULL && state->is_transparent;
+    texture->transparent_color = state != NULL && state->has_transparent_color ? state->transparent_color : 0u;
+    texture->mipmap_level = state == NULL ? 0 : state->mipmap_level == 0xFF ? -1 : state->mipmap_level;
+    if (state != NULL && texture->mipmap_level == 0 &&
+        ((state->has_legacy_video_format && state->legacy_use_mipmap != 0) ||
+         (state->has_user_mipmaps && state->user_mipmap_count > 0))) {
+        texture->mipmap_level = -1;
+    }
+    return texture;
+}
+
+bool eng_texture_set_slot(eng_texture_t *texture, int32_t slot)
+{
+    if (slot < 0 || slot >= texture->slot_count) {
+        return false;
+    }
+    texture->current_slot = slot;
+    return true;
+}
+
+void eng_texture_use_mipmap(nmo_engine_t *engine, nmo_object_id_t id, int32_t use)
+{
+    eng_texture_t *texture = eng_texture(engine, id);
+    if (texture != NULL) {
+        texture->mipmap_level = use == 1 || use < 0 ? -1 : use > 1 ? use : 0;
+    }
+}
+
+int32_t nmo_engine_texture_current_slot(const nmo_engine_t *engine, nmo_object_id_t texture_id)
+{
+    for (size_t i = 0; engine != NULL && i < engine->textures.textures.count; i++) {
+        if (engine->textures.textures.data[i].id == texture_id) {
+            return engine->textures.textures.data[i].current_slot;
+        }
+    }
+    nmo_object_t *object = engine != NULL ? eng_find_object(engine, texture_id) : NULL;
+    const nmo_texture_state_t *state =
+        object != NULL && nmo_object_get_class_id(object) == NMO_CID_TEXTURE
+            ? (const nmo_texture_state_t *)nmo_object_get_state(object)
+            : NULL;
+    return state != NULL && state->has_current_slot ? state->current_slot : 0;
+}
+
+/*
+ * The frame count of the AVI movie `name` names (the AVI movie reader's
+ * GetMovieFrameCount, from the main header); -1 when it is none.
+ */
+int32_t eng_movie_frame_count(nmo_engine_t *engine, const char *name)
+{
+    const char *path = eng_resolve_file(engine, name);
+    FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
+    if (file == NULL) {
+        return -1;
+    }
+    /* RIFF <size> AVI  LIST <size> hdrl avih <size> MainAVIHeader */
+    unsigned char header[52];
+    size_t read = fread(header, 1, sizeof(header), file);
+    fclose(file);
+    if (read != sizeof(header) || memcmp(header, "RIFF", 4) != 0 ||
+        memcmp(header + 8, "AVI ", 4) != 0 || memcmp(header + 12, "LIST", 4) != 0 ||
+        memcmp(header + 20, "hdrl", 4) != 0 || memcmp(header + 24, "avih", 4) != 0) {
+        return -1;
+    }
+    int32_t frames = 0;
+    memcpy(&frames, header + 32 + 16, sizeof(frames)); /* dwTotalFrames */
+    return frames > 0 ? frames : -1;
+}
+
+/* Whether the file `name` names is there to read. */
+bool eng_texture_load(nmo_engine_t *engine, eng_texture_t *texture, const char *name, int32_t slot)
+{
+    size_t size = 0;
+    unsigned char *data = slot >= 0 ? eng_read_path_file(engine, name, 0, &size) : NULL;
+    if (data == NULL) {
+        return false;
+    }
+    free(data);
+    char *copy = eng_storage_strdup(engine->region_storage, name);
+    while (copy != NULL && texture->files.count <= (size_t)slot) {
+        char **item = NULL;
+        if (!ENG_RUNTIME_PUSH(engine, texture->files, item)) {
+            eng_storage_free(engine->region_storage, copy);
+            return false;
+        }
+    }
+    if (copy == NULL) {
+        return false;
+    }
+    eng_storage_free(engine->region_storage, texture->files.data[slot]);
+    texture->files.data[slot] = copy;
+    if ((size_t)slot < texture->surfaces.count) {
+        eng_storage_free(engine->region_storage, texture->surfaces.data[slot].rgba); /* the slot is the file's again */
+        texture->surfaces.data[slot] = (eng_surface_t){0, 0, NULL};
+    }
+    if (slot >= texture->slot_count) {
+        texture->slot_count = slot + 1;
+    }
+    eng_texture_changed(engine, texture->id);
+    return true;
+}
+
+bool nmo_engine_bitmap_exists(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    return engine != NULL && eng_texture(engine, id) != NULL;
+}
+
+bool nmo_engine_bitmap_load(nmo_engine_t *engine, nmo_object_id_t id, const char *name, int32_t slot)
+{
+    eng_texture_t *bitmap = engine != NULL ? eng_texture(engine, id) : NULL;
+    return bitmap != NULL && name != NULL && name[0] != '\0' && slot >= 0 && !bitmap->movie &&
+           eng_texture_load(engine, bitmap, name, slot);
+}
+
+static void release_texture_data(nmo_engine_t *engine, eng_texture_t *texture)
+{
+    for (size_t f = 0; f < texture->files.count; f++) eng_storage_free(engine->region_storage, texture->files.data[f]);
+    for (size_t s = 0; s < texture->surfaces.count; s++) eng_storage_free(engine->region_storage, texture->surfaces.data[s].rgba);
+    for (size_t l = 0; l < texture->levels.count; l++) eng_storage_free(engine->region_storage, texture->levels.data[l].rgba);
+    eng_storage_free(engine->region_storage, texture->files.data);
+    eng_storage_free(engine->region_storage, texture->surfaces.data);
+    eng_storage_free(engine->region_storage, texture->levels.data);
+    eng_movie_close(texture->movie_reader);
+}
+
+static bool copy_texture_surface(nmo_engine_t *engine, eng_surface_t *dest, const eng_surface_t *source)
+{
+    *dest = (eng_surface_t){.width = source->width, .height = source->height};
+    if (source->rgba == NULL) return true;
+    if (source->width <= 0 || source->height <= 0 ||
+        (size_t)source->width > SIZE_MAX / 4u / (size_t)source->height) return false;
+    size_t bytes = (size_t)source->width * (size_t)source->height * 4u;
+    dest->rgba = eng_storage_calloc(engine->region_storage, 1, bytes);
+    if (dest->rgba == NULL) return false;
+    memcpy(dest->rgba, source->rgba, bytes);
+    return true;
+}
+
+bool eng_copy_texture(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    const eng_texture_t *source = NULL;
+    for (size_t i = 0; i < engine->textures.textures.count; i++) {
+        if (engine->textures.textures.data[i].id == original) {
+            source = &engine->textures.textures.data[i];
+            break;
+        }
+    }
+    if (source == NULL || source->movie) return true;
+    eng_texture_t staged = {
+        .id = copy, .slot_count = source->slot_count, .current_slot = source->current_slot,
+        .mipmap_level = source->mipmap_level, .transparent = source->transparent,
+        .transparent_color = source->transparent_color, .user_levels = source->user_levels,
+        .sprite = source->sprite,
+    };
+    for (size_t i = 0; i < source->files.count; i++) {
+        char **slot = NULL;
+        if (!ENG_RUNTIME_PUSH(engine, staged.files, slot)) goto fail;
+        const char *file = source->files.data[i];
+        if (file != NULL && (*slot = eng_storage_strdup(engine->region_storage, file)) == NULL) goto fail;
+    }
+    for (size_t i = 0; i < source->surfaces.count; i++) {
+        eng_surface_t *slot = NULL;
+        if (!ENG_RUNTIME_PUSH(engine, staged.surfaces, slot) || !copy_texture_surface(engine, slot, &source->surfaces.data[i])) {
+            goto fail;
+        }
+    }
+    for (size_t i = 0; i < source->levels.count; i++) {
+        eng_surface_t *slot = NULL;
+        if (!ENG_RUNTIME_PUSH(engine, staged.levels, slot) || !copy_texture_surface(engine, slot, &source->levels.data[i])) {
+            goto fail;
+        }
+    }
+    eng_texture_t *dest = eng_texture(engine, copy);
+    if (dest == NULL) goto fail;
+    release_texture_data(engine, dest);
+    *dest = staged;
+    eng_texture_changed(engine, copy);
+    return true;
+fail:
+    release_texture_data(engine, &staged);
+    return false;
+}
+
+static void free_textures(nmo_engine_t *engine, void *manager_state)
+{
+    (void)manager_state;
+    eng_textures_t *textures = &engine->textures;
+    for (size_t i = 0; i < textures->images.count; i++) eng_storage_free(engine->region_storage, textures->images.data[i].rgba);
+    eng_storage_free(engine->region_storage, textures->images.data);
+    for (size_t i = 0; i < textures->user_mipmaps.count; i++) eng_storage_free(engine->region_storage, textures->user_mipmaps.data[i].rgba);
+    eng_storage_free(engine->region_storage, textures->user_mipmaps.data);
+    for (size_t i = 0; i < textures->cube_faces.count; i++) eng_storage_free(engine->region_storage, textures->cube_faces.data[i].rgba);
+    eng_storage_free(engine->region_storage, textures->cube_faces.data);
+    for (size_t i = 0; i < engine->textures.textures.count; i++) {
+        release_texture_data(engine, &engine->textures.textures.data[i]);
+    }
+    eng_storage_free(engine->region_storage, engine->textures.textures.data);
+}
+
+bool eng_media_file_exists(nmo_engine_t *engine, const char *name)
+{
+    const char *path = eng_resolve_file(engine, name);
+    FILE *file = path != NULL ? nmo_platform_fopen(path, "rb") : NULL;
+    if (file != NULL) {
+        fclose(file);
+    }
+    return file != NULL;
+}
+
+/* The copy values of a texture (its manager's copy_values) */
+static nmo_status_t textures_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
+{
+    (void)manager_state;
+    const uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, original);
+    return (!nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_TEXTURE) ||
+           eng_copy_texture(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
+}
+
+const eng_manager_desc_t eng_textures_desc = {
+    .name = "textures",
+    .destroy = free_textures,
+    .copy_values = textures_copy_values,
+};
+
+bool eng_texture_transparent(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    for (size_t i = 0; i < engine->textures.textures.count; i++) {
+        if (engine->textures.textures.data[i].id == id) return engine->textures.textures.data[i].transparent;
+    }
+    return false;
+}
+
+void eng_textures_flushed(nmo_engine_t *engine)
+{
+    ++engine->textures.flush_generation;
+}
+
+uint32_t nmo_engine_texture_flush_generation(const nmo_engine_t *engine)
+{
+    return engine != NULL ? engine->textures.flush_generation : 0;
+}

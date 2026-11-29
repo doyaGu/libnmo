@@ -1,8 +1,8 @@
 #include "engine_fixture.h"
-#include "../../src/engine/engine_animation.h"
-#include "../../src/engine/engine_transform.h"
-#include "../../src/engine/engine_render.h"
-#include "../../src/engine/engine_animation_character.h"
+#include "../../src/engine/motion/animation/animation.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
+#include "../../src/engine/render/context/context.h"
+#include "../../src/engine/motion/animation/animation_character.h"
 #include "object/builtin/nmo_character_schemas.h"
 
 #include <float.h>

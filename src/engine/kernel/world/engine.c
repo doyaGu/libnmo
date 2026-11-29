@@ -5,7 +5,6 @@
 
 #include "../../../platform/platform.h"
 #include "../../engine_internal.h"
-#include "../../engine_modules.h"
 
 #include "core/nmo_arena.h"
 #include "../../../core/allocator_util.h"

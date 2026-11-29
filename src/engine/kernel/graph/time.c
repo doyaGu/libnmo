@@ -1,6 +1,6 @@
 /** @file time.c Native TT timer and elapsed-time formatting. */
 #include "time_internal.h"
-#include "../../engine_toolbox.h"
+#include "toolbox.h"
 
 #include <math.h>
 

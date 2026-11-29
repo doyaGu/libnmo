@@ -1,5 +1,5 @@
 #include "test_framework.h"
-#include "../../src/engine/engine_transform.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
 #include "../fixtures/engine_affine_samples.h"
 
 #include <math.h>

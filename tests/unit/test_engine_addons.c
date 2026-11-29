@@ -5,7 +5,7 @@
 
 #include "engine_fixture.h"
 #include "../../src/engine/engine_internal.h"
-#include "../../src/engine/engine_texture.h"
+#include "../../src/engine/objects/texture/texture.h"
 #include "engine/nmo_engine_render.h"
 #if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
 #include "engine/nmo_physics_ivp.h"
@@ -21,7 +21,7 @@
 #include "object/builtin/nmo_parameter_schemas.h"
 #include "object/nmo_object_edit.h"
 #include "object/nmo_object_enum_defs.h"
-#include "../../src/engine/engine_animation.h"
+#include "../../src/engine/motion/animation/animation.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_type_guids.h"
 #include "object/nmo_ref.h"

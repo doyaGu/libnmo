@@ -9,7 +9,7 @@
 #include "type/nmo_param_guids.h"
 #include "type/nmo_type_query.h"
 #include "../../src/engine/engine_internal.h"
-#include "../../src/engine/engine_transform.h"
+#include "../../src/engine/kernel/entity3d/transform.h"
 
 #include <math.h>
 #include <stdlib.h>

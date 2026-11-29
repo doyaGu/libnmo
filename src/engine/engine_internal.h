@@ -8,42 +8,42 @@
  * state in a member of its own.
  */
 
-#ifndef ENG_INTERNAL_H
-#define ENG_INTERNAL_H
+#ifndef ENG_ENGINE_INTERNAL_H
+#define ENG_ENGINE_INTERNAL_H
 
-#include "engine_animation.h"
-#include "engine_animation_character.h"
-#include "engine_array.h"
-#include "engine_attributes.h"
-#include "engine_audio.h"
-#include "engine_audio_midi.h"
-#include "engine_base.h"
-#include "engine_curve.h"
-#include "engine_floor.h"
-#include "engine_frame.h"
-#include "engine_graph.h"
-#include "engine_grid.h"
-#include "engine_host.h"
-#include "engine_input.h"
-#include "engine_kinematic.h"
-#include "engine_lighting.h"
-#include "engine_manager.h"
-#include "engine_message.h"
-#include "engine_module.h"
-#include "engine_object_kind.h"
-#include "engine_render.h"
-#include "engine_entity2d.h"
-#include "engine_render_effects.h"
-#include "engine_material.h"
-#include "engine_mesh.h"
-#include "engine_sprite3d.h"
-#include "engine_texture.h"
-#include "engine_scene.h"
-#include "engine_scene_effects.h"
-#include "engine_synchro.h"
-#include "engine_transform.h"
-#include "engine_view.h"
-#include "engine_visibility.h"
+#include "motion/animation/animation.h"
+#include "motion/animation/animation_character.h"
+#include "kernel/object/array.h"
+#include "kernel/object/attributes.h"
+#include "io/audio/audio.h"
+#include "io/audio/audio_midi.h"
+#include "kernel/base/base.h"
+#include "kernel/entity3d/curve.h"
+#include "motion/floor/floor.h"
+#include "render/frame/frame.h"
+#include "kernel/graph/graph.h"
+#include "motion/grid/grid.h"
+#include "kernel/object/host.h"
+#include "io/input/input.h"
+#include "motion/kinematic/kinematic.h"
+#include "render/lighting/lighting.h"
+#include "kernel/object/manager.h"
+#include "kernel/graph/message.h"
+#include "kernel/object/module.h"
+#include "kernel/object/object_kind.h"
+#include "render/context/context.h"
+#include "objects/entity2d/entity2d.h"
+#include "render/effects/effects.h"
+#include "objects/material/material.h"
+#include "objects/mesh/mesh.h"
+#include "objects/sprite3d/sprite3d.h"
+#include "objects/texture/texture.h"
+#include "kernel/world/scene.h"
+#include "render/environment/environment.h"
+#include "kernel/graph/synchro.h"
+#include "kernel/entity3d/transform.h"
+#include "render/view/view.h"
+#include "render/visibility/visibility.h"
 
 #include "region/nmo_memory_region.h"
 #include "engine/nmo_engine_checkpoint_provider.h"
@@ -174,7 +174,7 @@ struct nmo_engine {
     /* The object kinds the modules added, in order; fixed once the engine starts */
     ENG_VEC(const eng_object_kind_t *) object_kinds;
     eng_map_t object_kind_masks; /* class -> the bits of its kinds (kernel/object/object_kind.c) */
-    /* The Parameter Operations the engine runs itself (engine_operations.h) */
+    /* The Parameter Operations the engine runs itself (services/operations/operations.h) */
     const struct eng_builtin_operations *builtin_operations;
     size_t *manager_buckets;
     size_t manager_bucket_count, native_manager_count;
@@ -270,4 +270,9 @@ static inline eng_param_t *eng_node_param(nmo_engine_t *engine, uint32_t first, 
     return param >= 0 ? &engine->params.data[param] : NULL;
 }
 
-#endif /* ENG_INTERNAL_H */
+/* modules.c, the engine's composition: the one file that names the modules */
+/* Set up every built-in module for a new engine and add its managers, the
+   kernel's lifecycle managers and the CK managers the engine always has */
+nmo_status_t eng_modules_register(nmo_engine_t *engine);
+
+#endif /* ENG_ENGINE_INTERNAL_H */
