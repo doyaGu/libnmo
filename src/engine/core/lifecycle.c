@@ -156,10 +156,10 @@ static void eng_reset_level_objects(nmo_engine_t *engine)
     }
     for (size_t i = 0; i < engine->modules.count; ++i) {
         const eng_module_t *module = &engine->modules.data[i];
-        size_t count = 0;
-        nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);
-        for (size_t j = 0; objects != NULL && j < count; ++j) {
-            const nmo_object_t *object = objects[j];
+        size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
+        for (size_t j = 0; j < count; ++j) {
+            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, j);
+            if (object == NULL) continue;
             nmo_class_id_t cls = nmo_object_get_class_id(object);
             if (cls != NMO_CID_SYNCHRO && cls != NMO_CID_CRITICALSECTION && cls != NMO_CID_STATE) continue;
             nmo_object_id_t id = nmo_object_get_id(object);

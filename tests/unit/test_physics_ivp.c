@@ -1224,6 +1224,98 @@ TEST(physics_ivp, a_checkpoint_pins_compound_geometry_across_world_teardown)
 {
     assert_offset_ball_collisions(2, true);
 }
+
+TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back)
+{
+    const char *path = NMO_TEST_SCRATCH_FILE("shared_module.cmo");
+    engine_fixture_t source;
+    fixture_begin_document(&source);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(source.document, path, NULL, NULL));
+
+    nmo_engine_module_cache_t *cache = nmo_engine_module_cache_create(source.ctx);
+    ASSERT_NOT_NULL(cache);
+    size_t empty_bytes = nmo_engine_module_cache_bytes(cache);
+    ASSERT_TRUE(empty_bytes > 0u);
+
+    engine_fixture_t a, b;
+    fixture_begin_document(&a);
+    a.region_capacity = 4u * 1024u * 1024u;
+    a.script_id = fixture_add_script(&a, "ScriptA", &a.script_in);
+    fixture_begin_edit(&a);
+    fixture_commit(&a, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_module_cache(a.engine, cache));
+    nmo_physics_ivp_t *phys_a = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(a.engine, &phys_a));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(a.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_engine_set_module_cache(a.engine, NULL));
+    nmo_engine_set_file_resolver(a.engine, resolve_checkpoint_asset, (void *)path);
+
+    fixture_begin_document(&b);
+    b.region_capacity = 4u * 1024u * 1024u;
+    b.script_id = fixture_add_script(&b, "ScriptB", &b.script_in);
+    fixture_begin_edit(&b);
+    fixture_commit(&b, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_module_cache(b.engine, cache));
+    nmo_physics_ivp_t *phys_b = NULL;
+    ASSERT_EQ(NMO_OK, nmo_physics_ivp_attach(b.engine, &phys_b));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(b.engine, NMO_ENGINE_START_ALL));
+    nmo_engine_set_file_resolver(b.engine, resolve_checkpoint_asset, (void *)path);
+
+    int32_t file1 = -1, file2 = -1, file_b = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_load(a.engine, "shared_module.cmo", false, &file1));
+    size_t after_first = nmo_engine_module_cache_bytes(cache);
+    ASSERT_TRUE(after_first > empty_bytes);
+    ASSERT_EQ(NMO_OK, nmo_engine_load(a.engine, "shared_module.cmo", false, &file2));
+    ASSERT_EQ(NMO_OK, nmo_engine_load(b.engine, "shared_module.cmo", false, &file_b));
+    ASSERT_EQ(after_first, nmo_engine_module_cache_bytes(cache));
+
+    ASSERT_NOT_NULL(a.engine->modules.data[file1].shared);
+    ASSERT_TRUE(a.engine->modules.data[file1].shared == a.engine->modules.data[file2].shared);
+    ASSERT_TRUE(a.engine->modules.data[file1].shared == b.engine->modules.data[file_b].shared);
+    ASSERT_TRUE(a.engine->modules.data[file1].owner != a.engine->modules.data[file2].owner);
+
+    nmo_object_id_t id1 = nmo_engine_loaded_object(a.engine, file1, 0);
+    nmo_object_id_t id2 = nmo_engine_loaded_object(a.engine, file2, 0);
+    nmo_object_id_t id_b = nmo_engine_loaded_object(b.engine, file_b, 0);
+    ASSERT_TRUE(id1 != 0 && id2 != 0 && id1 != id2 && id_b != 0);
+    ASSERT_STR_EQ("Owner", nmo_engine_object_name(a.engine, id1));
+    ASSERT_STR_EQ("Owner", nmo_engine_object_name(a.engine, id2));
+    ASSERT_STR_EQ("Owner", nmo_engine_object_name(b.engine, id_b));
+
+    nmo_engine_checkpoint_t *snap = NULL;
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_capture(a.engine, NMO_ENGINE_CHECKPOINT_HOST_MANAGED, &snap));
+    ASSERT_NOT_NULL(snap);
+    /* Caller drops its handle early; engines and checkpoint must keep the cache alive. */
+    nmo_engine_module_cache_destroy(cache);
+
+    /* Renaming a shared-module object overrides the engine name table without COW. */
+    ASSERT_EQ(NMO_OK, eng_set_object_name(a.engine, id1, "Renamed"));
+    ASSERT_STR_EQ("Renamed", nmo_engine_object_name(a.engine, id1));
+    ASSERT_STR_EQ("Owner", nmo_engine_object_name(a.engine, id2));
+    ASSERT_STR_EQ("Owner", nmo_engine_object_name(b.engine, id_b));
+    ASSERT_NOT_NULL(a.engine->modules.data[file1].shared);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(a.engine, snap));
+    ASSERT_STR_EQ("Owner", nmo_engine_object_name(a.engine, id1));
+
+    /* Explicit COW materializes a private module on engine A only and rolls back cleanly. */
+    ASSERT_TRUE(eng_own_object_module(a.engine, id1));
+    ASSERT_NULL(a.engine->modules.data[file1].shared);
+    ASSERT_NOT_NULL(a.engine->modules.data[file2].shared);
+    ASSERT_NOT_NULL(b.engine->modules.data[file_b].shared);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_checkpoint_restore(a.engine, snap));
+    ASSERT_NOT_NULL(a.engine->modules.data[file1].shared);
+    ASSERT_TRUE(a.engine->modules.data[file1].shared == b.engine->modules.data[file_b].shared);
+
+    nmo_physics_ivp_detach(phys_a);
+    nmo_physics_ivp_detach(phys_b);
+    fixture_end(&a);
+    fixture_end(&b);
+    nmo_engine_checkpoint_destroy(snap);
+    fixture_end(&source);
+    ASSERT_EQ(0, remove(path));
+}
 #endif
 
 TEST(physics_ivp, a_moving_body_retains_its_initial_world_scale)
@@ -1639,6 +1731,7 @@ REGISTER_TEST(physics_ivp, removing_the_other_body_ends_a_continuous_contact);
     REGISTER_TEST(physics_ivp, restoring_queued_forces_preserves_installation_order_and_motion);
     REGISTER_TEST(physics_ivp, restoring_both_regions_replays_the_falling_body_each_frame);
     REGISTER_TEST(physics_ivp, deferred_shutdown_retires_checkpoint_access_before_detach);
+    REGISTER_TEST(physics_ivp, shared_module_cache_dedups_renames_and_rolls_back);
 #endif
 REGISTER_TEST(physics_ivp, both_offset_balls_collide_at_their_scaled_centers);
 REGISTER_TEST(physics_ivp, a_single_offset_ball_collides_at_its_scaled_center);

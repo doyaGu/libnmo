@@ -9,6 +9,7 @@
 typedef struct pool_handle {
     struct pool_handle *next;
     uint32_t id, serial;
+    bool marked;
 } pool_handle_t;
 
 typedef struct pool {
@@ -69,10 +70,56 @@ static bool publish(pool_t *pool, uint32_t source, bool capture, yyjson_mut_doc 
         free(handle);
         return false;
     }
-    *handle = (pool_handle_t){pool->handles, id, capture ? id : source};
+    *handle = (pool_handle_t){pool->handles, id, capture ? id : source, false};
     pool->handles = handle;
     pool->issued = id;
     return true;
+}
+
+static const char *release_batch(pool_t *pool, yyjson_val *nodes) {
+    if (!yyjson_is_arr(nodes))
+        return "missing_node";
+    size_t count = yyjson_arr_size(nodes);
+    if (!count)
+        return NULL;
+    pool_handle_t **handles = calloc(count, sizeof(*handles));
+    if (!handles)
+        return "allocation_failed";
+    const char *error = NULL;
+    size_t marked = 0, i, arr_n;
+    yyjson_val *val;
+    yyjson_arr_foreach(nodes, i, arr_n, val) {
+        if (!yyjson_is_uint(val)) {
+            error = "missing_node";
+            break;
+        }
+        pool_handle_t *h = *find_handle(pool, yyjson_get_uint(val));
+        if (!h) {
+            error = "stale_node";
+            break;
+        }
+        if (h->marked) {
+            error = "invalid_request";
+            break;
+        }
+        h->marked = true;
+        handles[marked++] = h;
+    }
+    if (error) {
+        for (size_t k = 0; k < marked; ++k)
+            handles[k]->marked = false;
+        free(handles);
+        return error;
+    }
+    for (size_t k = 0; k < marked; ++k) {
+        pool_handle_t **slot = find_handle(pool, handles[k]->id);
+        if (*slot == handles[k] && !release(pool, slot)) {
+            pool->failed = true;
+            error = "release_failed";
+        }
+    }
+    free(handles);
+    return error;
 }
 
 static const char *string_value(yyjson_val *v) {
@@ -125,11 +172,16 @@ static const char *dispatch(pool_t *pool, yyjson_val *req, yyjson_mut_doc *doc,
         return "invalid_request";
     bool advance = !strcmp(op, "advance"), probe = !strcmp(op, "probe");
     bool clone = !strcmp(op, "clone") || !strcmp(op, "fork");
-    if (!advance && !probe && !clone && strcmp(op, "restore") && strcmp(op, "release") &&
-        strcmp(op, "setup") && strcmp(op, "close") && strcmp(op, "root"))
+    bool batch_release = !strcmp(op, "release_batch");
+    if (!advance && !probe && !clone && !batch_release && strcmp(op, "restore") &&
+        strcmp(op, "release") && strcmp(op, "setup") && strcmp(op, "close") && strcmp(op, "root"))
         return "unknown_operation";
-    if ((commands && !advance && !probe) || (yyjson_obj_get(req, "command") && strcmp(op, "setup")))
+    if ((commands && !advance && !probe) || (yyjson_obj_get(req, "command") && strcmp(op, "setup")) ||
+        (yyjson_obj_get(req, "nodes") && !batch_release) ||
+        (batch_release && (node || observe)))
         return "invalid_request";
+    if (batch_release)
+        return release_batch(pool, yyjson_obj_get(req, "nodes"));
     if (!strcmp(op, "close")) {
         if (node)
             return "invalid_request";

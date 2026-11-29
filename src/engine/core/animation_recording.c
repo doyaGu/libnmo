@@ -53,7 +53,7 @@ static nmo_object_id_t rec_animation(nmo_engine_t *engine, const char *name, nmo
     if (id == 0) {
         id = eng_create_object(engine, NMO_CID_OBJECTANIMATION, name);
     }
-    nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
+    nmo_object_t *object = id != 0 && eng_own_object_module(engine, id) ? eng_find_object(engine, id) : NULL;
     nmo_objectanimation_state_t *state = object != NULL ? (nmo_objectanimation_state_t *)nmo_object_get_state(object) : NULL;
     if (state == NULL) {
         return 0;
@@ -117,7 +117,7 @@ static void rec_add_keys(nmo_engine_t *engine, rec_entry_t *entry, float time, c
 
 static void rec_set_length(nmo_engine_t *engine, nmo_object_id_t animation, float length)
 {
-    nmo_object_t *object = animation != 0 ? eng_find_object(engine, animation) : NULL;
+    nmo_object_t *object = animation != 0 && eng_own_object_module(engine, animation) ? eng_find_object(engine, animation) : NULL;
     if (object == NULL) {
         return;
     }

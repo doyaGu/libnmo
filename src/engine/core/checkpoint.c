@@ -12,6 +12,7 @@ struct nmo_engine_checkpoint {
     uint32_t flags, type_version, operation_version;
     const nmo_engine_checkpoint_provider_t *ops;
     eng_wave_cache_t *waves;
+    nmo_engine_module_cache_t *module_cache;
     nmo_region_image_t *engine;
     void *physics;
 };
@@ -103,6 +104,11 @@ static nmo_status_t capture(nmo_engine_t *engine, uint32_t flags, nmo_engine_che
         return NMO_ERR_NOMEM;
     }
     image->waves = eng_audio_wave_cache(engine);
+    if (!eng_module_cache_retain(engine->module_cache)) {
+        nmo_engine_checkpoint_destroy(image);
+        return NMO_ERR_NOMEM;
+    }
+    image->module_cache = engine->module_cache;
     *out = image;
     return NMO_OK;
 }
@@ -208,9 +214,15 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
         return status;
     if (!eng_wave_cache_retain(image->waves))
         return NMO_ERR_NOMEM;
+    if (!eng_module_cache_retain(image->module_cache)) {
+        eng_wave_cache_release(image->waves);
+        return NMO_ERR_NOMEM;
+    }
     eng_wave_cache_t *previous = eng_audio_wave_cache(engine);
+    nmo_engine_module_cache_t *previous_modules = engine->module_cache;
     measured = measured && nmo_platform_monotonic_ns(&prepared);
     if (!image->ops->restore(binding.provider, image->physics)) {
+        eng_module_cache_release(image->module_cache);
         eng_wave_cache_release(image->waves);
         return NMO_ERR_INVALID_STATE;
     }
@@ -221,6 +233,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
     nmo_memory_region_commit(region, image->engine, source ? source->engine : NULL);
     engine->type_retirement.next = next;
     eng_wave_cache_release(previous);
+    eng_module_cache_release(previous_modules);
     if (measured && nmo_platform_monotonic_ns(&end) &&
         begin <= prepared && prepared <= imported && imported <= end) {
         *timings = (nmo_engine_checkpoint_timings_t){
@@ -236,6 +249,7 @@ nmo_status_t nmo_engine_checkpoint_restore_timed(nmo_engine_t *engine,
 void nmo_engine_checkpoint_destroy(nmo_engine_checkpoint_t *image) {
     if (!image || --image->refs)
         return;
+    eng_module_cache_release(image->module_cache);
     eng_wave_cache_release(image->waves);
     image->ops->destroy(image->physics);
     nmo_region_image_destroy(image->engine);

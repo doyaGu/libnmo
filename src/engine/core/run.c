@@ -60,15 +60,14 @@ static bool eng_object_starts_active(nmo_engine_t *engine, nmo_object_id_t id)
 static nmo_status_t eng_load_level_scene(nmo_engine_t *engine)
 {
     const eng_module_t *module = &engine->modules.data[0];
-    size_t count = 0;
-    nmo_object_t **objects =
-        module->repo != NULL ? nmo_object_repository_get_all(module->repo, &count) : NULL;
+    size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
     const nmo_level_state_t *level = NULL;
-    for (size_t i = 0; objects != NULL && i < count; i++) {
-        if (nmo_object_get_class_id(objects[i]) != NMO_CID_LEVEL) continue;
-        level = nmo_object_get_state(objects[i]);
+    for (size_t i = 0; i < count; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+        if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_LEVEL) continue;
+        level = nmo_object_get_state(object);
         if (level != NULL && level->level_scene_chunk != NULL) {
-            engine->level_id = nmo_object_get_id(objects[i]);
+            engine->level_id = nmo_object_get_id(object);
             break;
         }
     }

@@ -946,8 +946,7 @@ static bool construct_linkers(gp_t *gp, nmo_engine_t *engine, const int32_t *lay
             if (layer == NULL) {
                 continue;
             }
-            const nmo_object_t *layer_object = eng_find_object(engine, layer->id);
-            const char *layer_name = layer_object != NULL ? nmo_object_get_name(layer_object) : NULL;
+            const char *layer_name = nmo_engine_object_name(engine, layer->id);
             for (int32_t x = 0; x < w; ++x) {
                 for (int32_t y = 0; y < l; ++y) {
                     int32_t value = eng_layer_value(grid, layer, x, y);

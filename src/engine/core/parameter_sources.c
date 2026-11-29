@@ -49,7 +49,7 @@ static void replace_named_sources(nmo_engine_t *engine, int32_t node, const char
         char *renamed = length >= 0 ? (char *)malloc((size_t)length + 1) : NULL;
         if (renamed != NULL) {
             snprintf(renamed, (size_t)length + 1, format, pname != NULL ? pname : "(null)");
-            nmo_object_set_name(eng_find_object(engine, source->id), renamed);
+            (void)eng_set_object_name(engine, source->id, renamed);
             free(renamed);
         }
         pin->source = (int32_t)(param - engine->params.data);

@@ -560,7 +560,7 @@ nmo_object_id_t nmo_engine_kinematic_create(nmo_engine_t *engine, nmo_object_id_
     nmo_object_id_t chain = engine != NULL
         ? eng_create_related_object(engine, owner, NMO_CID_KINEMATICCHAIN) : 0;
     if (chain == 0) return 0;
-    if (nmo_object_set_name(eng_find_object(engine, chain), name) != NMO_OK) {
+    if (eng_set_object_name(engine, chain, name) != NMO_OK) {
         nmo_engine_destroy_object(engine, chain);
         return 0;
     }

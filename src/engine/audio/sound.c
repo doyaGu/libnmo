@@ -73,10 +73,10 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
 nmo_status_t eng_load_sounds(nmo_engine_t *engine, const eng_range_t *range)
 {
     const eng_module_t *module = &engine->modules.data[range->module];
-    size_t count = 0;
-    nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);
-    for (size_t i = 0; objects != NULL && i < count; i++) {
-        const nmo_object_t *object = objects[i];
+    size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
+    for (size_t i = 0; i < count; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+        if (object == NULL) continue;
         nmo_object_id_t local = nmo_object_get_id(object);
         if (local >= range->first && local <= range->last &&
             nmo_object_get_class_id(object) == NMO_CID_WAVESOUND &&

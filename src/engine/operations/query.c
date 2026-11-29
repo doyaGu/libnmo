@@ -983,12 +983,12 @@ static nmo_status_t op_get_text(nmo_engine_t *engine, eng_param_t *src1, eng_par
                                 eng_param_t *out)
 {
     (void)src2;
-    const nmo_spritetext_state_t *sprite =
-        (const nmo_spritetext_state_t *)param_state(engine, src1, CKPGUID_SPRITETEXT);
-    if (sprite == NULL || sprite->text_content == NULL) {
+    nmo_object_id_t id = (nmo_object_id_t)param_u32(src1);
+    const char *text = id != 0 ? eng_sprite_text_get(engine, id) : NULL;
+    if (text == NULL) {
         return NMO_OK;
     }
-    return eng_param_write(engine, out, sprite->text_content, strlen(sprite->text_content) + 1u);
+    return eng_param_write(engine, out, text, strlen(text) + 1u);
 }
 
 /* IntGetWidthNoneNone, IntGetHeightNoneNone: the render context's */

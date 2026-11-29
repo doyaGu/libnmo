@@ -115,11 +115,6 @@ static const nmo_specialized_metadata_t *type_metadata(const nmo_engine_t *engin
     return NULL;
 }
 
-static nmo_object_t *engine_object(const nmo_engine_t *engine, nmo_object_id_t id)
-{
-    return id != 0 ? eng_find_object(engine, id) : NULL;
-}
-
 /* ============================================================================
  * GetStringValue
  * ============================================================================ */
@@ -274,8 +269,8 @@ char *eng_param_text(nmo_engine_t *engine, const eng_param_t *param)
         return flags_text(engine, param);
     case TEXT_OBJECT: {
         /* CKObjectStringFunc: the object's name; nothing without a name */
-        nmo_object_t *object = engine_object(engine, (nmo_object_id_t)eng_param_read_int(param));
-        const char *name = object != NULL ? nmo_object_get_name(object) : NULL;
+        nmo_object_id_t id = (nmo_object_id_t)eng_param_read_int(param);
+        const char *name = nmo_engine_object_name(engine, id);
         return name != NULL ? eng_text_copy(name, strlen(name)) : NULL;
     }
     case TEXT_NONE:

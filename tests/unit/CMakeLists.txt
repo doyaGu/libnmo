@@ -485,8 +485,7 @@ if(TARGET nmo_engine)
         if(NMO_ENABLE_CHECKPOINTS)
             target_sources(test_physics_ivp_order PRIVATE
                 "${PROJECT_SOURCE_DIR}/src/physics_ivp/checkpoint.c"
-                "${PROJECT_SOURCE_DIR}/src/physics_ivp/geometry_cache.c"
-                "${PROJECT_SOURCE_DIR}/src/platform/threads.c")
+                "${PROJECT_SOURCE_DIR}/src/physics_ivp/geometry_cache.c")
         endif()
         if(NMO_IVP_HAS_PHANTOM_ROLLBACK)
             target_compile_definitions(test_physics_ivp_order PRIVATE NMO_IVP_HAS_PHANTOM_ROLLBACK=1)

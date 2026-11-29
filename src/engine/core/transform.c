@@ -230,22 +230,21 @@ static void eng_entity_link(nmo_engine_t *engine, int32_t index, int32_t parent_
 nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
 {
     const eng_module_t *owner = &engine->modules.data[range->module];
-    size_t count = 0;
-    nmo_object_t **objects =
-        owner->repo != NULL ? nmo_object_repository_get_all(owner->repo, &count) : NULL;
+    size_t count = owner->repo != NULL ? nmo_object_repository_get_count(owner->repo) : 0u;
     size_t first = engine->entities.count;
-    for (size_t i = 0; objects != NULL && i < count; i++) {
-        if (nmo_object_get_id(objects[i]) < range->first ||
-            nmo_object_get_id(objects[i]) > range->last) {
+    for (size_t i = 0; i < count; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(owner->repo, i);
+        if (object == NULL || nmo_object_get_id(object) < range->first ||
+            nmo_object_get_id(object) > range->last) {
             continue;
         }
         const nmo_3dentity_state_t *state =
             (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                engine->types, objects[i], CKPGUID_3DENTITY);
+                engine->types, object, CKPGUID_3DENTITY);
         if (state == NULL) {
             continue;
         }
-        nmo_object_id_t id = eng_module_id(owner, nmo_object_get_id(objects[i]));
+        nmo_object_id_t id = eng_module_id(owner, nmo_object_get_id(object));
         if (eng_entity_add(engine, id, state->world_matrix, state->moveable_flags) < 0) {
             return NMO_ERR_NOMEM;
         }
@@ -254,19 +253,20 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
         engine->entities.data[engine->entities.count-1].render_priority = nmo_3dentity_effective_z_order(state);
     }
     /* The parents, once every entity of the file is there */
-    for (size_t i = 0; objects != NULL && i < count; i++) {
-        if (nmo_object_get_id(objects[i]) < range->first ||
-            nmo_object_get_id(objects[i]) > range->last) {
+    for (size_t i = 0; i < count; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(owner->repo, i);
+        if (object == NULL || nmo_object_get_id(object) < range->first ||
+            nmo_object_get_id(object) > range->last) {
             continue;
         }
         const nmo_3dentity_state_t *state =
             (const nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                engine->types, objects[i], CKPGUID_3DENTITY);
+                engine->types, object, CKPGUID_3DENTITY);
         nmo_object_id_t parent_local = state != NULL ? nmo_ref_runtime_id(&state->parent) : 0u;
         if (parent_local == 0) {
             continue;
         }
-        int32_t index = eng_entity_index(engine, eng_module_id(owner, nmo_object_get_id(objects[i])));
+        int32_t index = eng_entity_index(engine, eng_module_id(owner, nmo_object_get_id(object)));
         int32_t parent = eng_entity_index(engine, eng_module_id(owner, parent_local));
         if (index >= (int32_t)first && parent >= 0 && parent != index) {
             eng_entity_link(engine, index, parent);

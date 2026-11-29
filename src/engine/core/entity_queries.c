@@ -68,8 +68,7 @@ nmo_object_id_t nmo_engine_curve_named_point(nmo_engine_t *engine, nmo_object_id
     const eng_curve_points_t *points = eng_curve_points(engine, curve);
     if (points == NULL || index < 0 || (size_t)index >= points->count) return 0;
     nmo_object_id_t point = points->ids[index];
-    nmo_object_t *object = eng_find_object(engine, point);
-    if (object != NULL && name != NULL) nmo_object_set_name(object, name);
+    if (name != NULL) (void)eng_set_object_name(engine, point, name);
     return point;
 }
 

@@ -1349,11 +1349,25 @@ static bool run_control_arrived(const run_control_t *control, const run_steer_t 
                STEER_STOP_SPEED;
 }
 
+static bool run_arr_add_real(yyjson_mut_doc *doc, yyjson_mut_val *arr, double value, bool safe)
+{
+    if (safe && !isfinite(value)) return yyjson_mut_arr_add_null(doc, arr);
+    return yyjson_mut_arr_add_real(doc, arr, value);
+}
+
+static bool run_obj_add_real(yyjson_mut_doc *doc, yyjson_mut_val *obj, const char *key,
+                             double value, bool safe)
+{
+    if (safe && !isfinite(value)) return yyjson_mut_obj_add_null(doc, obj, key);
+    return yyjson_mut_obj_add_real(doc, obj, key, value);
+}
+
 #ifdef NMO_HAS_PHYSICS_IVP
 static bool run_control_ivp(yyjson_mut_doc *doc, yyjson_mut_val *root,
-                            const nmo_physics_ivp_t *physics)
+                            const nmo_physics_ivp_t *physics, uint32_t mode)
 {
-    yyjson_mut_val *rows = yyjson_mut_obj_add_arr(doc, root, "ivp");
+    bool bits_mode = mode >= 2u;
+    yyjson_mut_val *rows = yyjson_mut_obj_add_arr(doc, root, bits_mode ? "ivp_bits" : "ivp");
     if (rows == NULL) return false;
     for (size_t i = 0; i < nmo_physics_ivp_body_count(physics); ++i) {
         nmo_physics_ivp_body_state_t body;
@@ -1367,16 +1381,70 @@ static bool run_control_ivp(yyjson_mut_doc *doc, yyjson_mut_val *root,
         const size_t lengths[] = {3, 4, 3, 3};
         for (size_t v = 0; v < 4; ++v) {
             for (size_t k = 0; k < lengths[v]; ++k) {
-                if (!yyjson_mut_arr_add_real(doc, row, vectors[v][k])) return false;
+                if (bits_mode) {
+                    uint64_t bits = 0;
+                    memcpy(&bits, &vectors[v][k], sizeof(bits));
+                    if (!yyjson_mut_arr_add_uint(doc, row, bits)) return false;
+                } else {
+                    if (!yyjson_mut_arr_add_real(doc, row, vectors[v][k])) return false;
+                }
             }
         }
+    }
+    return true;
+}
+
+static bool run_control_diag(yyjson_mut_doc *doc, yyjson_mut_val *root,
+                             const nmo_engine_t *engine, const nmo_physics_ivp_t *physics,
+                             const float *view)
+{
+    nmo_engine_diagnostic_summary_t eng;
+    nmo_physics_ivp_diagnostic_t ivp = {0};
+    if (!nmo_engine_diagnostic_summary(engine, &eng)) return false;
+    if (physics != NULL && !nmo_physics_ivp_diagnostic(physics, &ivp)) return false;
+    yyjson_mut_val *diag = yyjson_mut_obj_add_obj(doc, root, "diag");
+    if (diag == NULL) return false;
+    bool ok = yyjson_mut_obj_add_uint(doc, diag, "engine_time_bits", eng.time_bits) &&
+              yyjson_mut_obj_add_bool(doc, diag, "ivp_has_env", ivp.has_env) &&
+              yyjson_mut_obj_add_uint(doc, diag, "ivp_time_bits", ivp.time_bits) &&
+              yyjson_mut_obj_add_uint(doc, diag, "ivp_next_psi_time_bits", ivp.next_psi_time_bits) &&
+              yyjson_mut_obj_add_int(doc, diag, "ivp_movement_check_countdown",
+                                     ivp.movement_check_countdown) &&
+              yyjson_mut_obj_add_uint(doc, diag, "engine_random_state", eng.random_state) &&
+              yyjson_mut_obj_add_uint(doc, diag, "next_engine_id", eng.next_engine_id) &&
+              yyjson_mut_obj_add_uint(doc, diag, "live_objects", eng.live_object_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "pending_messages", eng.pending_message_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "pending_message_hash", eng.pending_message_hash) &&
+              yyjson_mut_obj_add_uint(doc, diag, "received_messages", eng.received_message_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "received_message_hash", eng.received_message_hash) &&
+              yyjson_mut_obj_add_uint(doc, diag, "delayed_links", eng.delayed_link_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "delayed_link_hash", eng.delayed_link_hash) &&
+              yyjson_mut_obj_add_uint(doc, diag, "waits", eng.wait_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "wait_hash", eng.wait_hash) &&
+              yyjson_mut_obj_add_uint(doc, diag, "active_scripts", eng.active_script_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "active_behaviors", eng.active_behavior_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "joint_count", eng.joint_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "ivp_joint_count", ivp.joint_count) &&
+              yyjson_mut_obj_add_uint(doc, diag, "liquid_count", ivp.liquid_count);
+    if (!ok) return false;
+    if (view != NULL) {
+        yyjson_mut_val *cam = yyjson_mut_obj_add_arr(doc, diag, "camera_matrix_bits");
+        if (cam == NULL) return false;
+        for (int k = 0; k < 16; ++k) {
+            uint32_t bits = 0;
+            memcpy(&bits, &view[k], sizeof(bits));
+            if (!yyjson_mut_arr_add_uint(doc, cam, bits)) return false;
+        }
+    } else if (!yyjson_mut_obj_add_null(doc, diag, "camera_matrix_bits")) {
+        return false;
     }
     return true;
 }
 #endif
 
 static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_engine_t *engine,
-                              const run_control_t *control, const run_steer_t *steer, const float *view)
+                              const run_control_t *control, const run_steer_t *steer, const float *view,
+                              bool safe_floats)
 {
     bool ok = true;
     if (control->ball != 0) {
@@ -1388,8 +1456,8 @@ static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_eng
         yyjson_mut_val *velocity = yyjson_mut_obj_add_arr(doc, ball, "velocity");
         ok = ok && position != NULL && velocity != NULL;
         for (int k = 0; ok && k < 3; k++) {
-            ok = yyjson_mut_arr_add_real(doc, position, control->at[k]) &&
-                 yyjson_mut_arr_add_real(doc, velocity, control->at[k] - control->before[k]);
+            ok = run_arr_add_real(doc, position, control->at[k], safe_floats) &&
+                 run_arr_add_real(doc, velocity, control->at[k] - control->before[k], safe_floats);
         }
     }
     if (ok && control->steering && steer->route.points != NULL) {
@@ -1404,10 +1472,10 @@ static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_eng
             if (rl > 0.0f && fl > 0.0f) {
                 yyjson_mut_val *camera = yyjson_mut_obj_add_arr(doc, root, "camera");
                 ok = camera != NULL &&
-                     yyjson_mut_arr_add_real(doc, camera, fx / fl) &&
-                     yyjson_mut_arr_add_real(doc, camera, fz / fl) &&
-                     yyjson_mut_arr_add_real(doc, camera, rx / rl) &&
-                     yyjson_mut_arr_add_real(doc, camera, rz / rl);
+                     run_arr_add_real(doc, camera, fx / fl, safe_floats) &&
+                     run_arr_add_real(doc, camera, fz / fl, safe_floats) &&
+                     run_arr_add_real(doc, camera, rx / rl, safe_floats) &&
+                     run_arr_add_real(doc, camera, rz / rl, safe_floats);
             }
         }
         ok = ok && yyjson_mut_obj_add_uint(doc, root, "keys",
@@ -1427,12 +1495,12 @@ static bool run_control_world(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_eng
             yyjson_mut_val *body = yyjson_mut_arr_add_arr(doc, bodies);
             ok = body != NULL && yyjson_mut_arr_add_uint(doc, body, object.entity) &&
                  yyjson_mut_arr_add_strcpy(doc, body, name != NULL ? name : "") &&
-                 yyjson_mut_arr_add_real(doc, body, m[12]) &&
-                 yyjson_mut_arr_add_real(doc, body, m[13]) &&
-                 yyjson_mut_arr_add_real(doc, body, m[14]);
+                 run_arr_add_real(doc, body, m[12], safe_floats) &&
+                 run_arr_add_real(doc, body, m[13], safe_floats) &&
+                 run_arr_add_real(doc, body, m[14], safe_floats);
             for (int k = 0; ok && control->bodies > 1 && k < 11; k++) {
                 if (k % 4 != 3) {
-                    ok = yyjson_mut_arr_add_real(doc, body, m[k]);
+                    ok = run_arr_add_real(doc, body, m[k], safe_floats);
                 }
             }
         }
@@ -1444,8 +1512,12 @@ static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_e
                                 const run_args_t *args, const run_state_t *state,
                                 const run_control_t *control, const run_steer_t *steer, const float *view)
 {
+    bool safe_floats = false;
+#ifdef NMO_HAS_PHYSICS_IVP
+    safe_floats = control->report_ivp >= 2u;
+#endif
     bool ok = root != NULL && yyjson_mut_obj_add_uint(doc, root, "frame", nmo_engine_frame(engine)) &&
-              yyjson_mut_obj_add_real(doc, root, "time_ms", nmo_engine_time(engine));
+              run_obj_add_real(doc, root, "time_ms", nmo_engine_time(engine), safe_floats);
 #ifdef NMO_HAS_CHECKPOINT_PROBE
     if (args->region_physics) ok = ok && yyjson_mut_obj_add_str(doc, root, "probe_backend", "checkpoint");
 #endif
@@ -1458,12 +1530,17 @@ static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_e
         yyjson_mut_val *grounded = yyjson_mut_obj_add_arr(doc, gameplay, "grounded");
         ok = grounded != NULL;
         for (int k = 0; ok && k < 3; k++) {
-            ok = yyjson_mut_arr_add_real(doc, grounded, control->grounded[k]);
+            ok = run_arr_add_real(doc, grounded, control->grounded[k], safe_floats);
         }
     }
-    ok = ok && run_control_world(doc, root, engine, control, steer, view);
+    ok = ok && run_control_world(doc, root, engine, control, steer, view, safe_floats);
 #ifdef NMO_HAS_PHYSICS_IVP
-    if (ok && control->report_ivp) ok = run_control_ivp(doc, root, state->physics);
+    if (ok && control->report_ivp) {
+        ok = run_control_ivp(doc, root, state->physics, control->report_ivp);
+        if (ok && control->report_ivp >= 2u) {
+            ok = run_control_diag(doc, root, engine, state->physics, view);
+        }
+    }
 #endif
     yyjson_mut_val *entities = yyjson_mut_obj_add_arr(doc, root, "entities");
     ok = ok && entities != NULL;
@@ -1482,7 +1559,7 @@ static bool run_snapshot_fields(yyjson_mut_doc *doc, yyjson_mut_val *root, nmo_e
         yyjson_mut_val *pose = yyjson_mut_obj_add_arr(doc, item, "matrix");
         ok = ok && pose != NULL;
         for (int k = 0; ok && k < 16; k++) {
-            ok = yyjson_mut_arr_add_real(doc, pose, matrix[k]);
+            ok = run_arr_add_real(doc, pose, matrix[k], safe_floats);
         }
     }
     return ok;
@@ -1826,8 +1903,8 @@ static int run_local_command(nmo_engine_t *engine, run_control_t *control, run_s
         return 0;
     }
 #ifdef NMO_HAS_PHYSICS_IVP
-    if (length == 9 && !strncmp(line, "ivp-state", length) && !*args && count <= 1 && state->physics) {
-        control->report_ivp = count != 0;
+    if (length == 9 && !strncmp(line, "ivp-state", length) && !*args && count <= 2 && state->physics) {
+        control->report_ivp = count;
         return 0;
     }
 #endif
@@ -1931,8 +2008,8 @@ static bool run_pool_full_snapshot(void *context, const run_node_world_t *world,
     *matches_request = control.bodies == 2;
     control.bodies = 2;
 #ifdef NMO_HAS_PHYSICS_IVP
-    *matches_request = *matches_request && control.report_ivp;
-    control.report_ivp = true;
+    *matches_request = *matches_request && control.report_ivp != 0u;
+    if (control.report_ivp == 0u) control.report_ivp = 1u;
 #endif
     run_node_world_t view = *world;
     view.control = &control;
@@ -2359,6 +2436,7 @@ typedef struct run_parallel_host {
 #ifdef NMO_HAS_CHECKPOINT_PROBE
     nmo_platform_mutex_t bootstrap;
     nmo_physics_ivp_geometry_cache_t *geometry;
+    nmo_engine_module_cache_t *modules;
 #endif
     nmo_cmd_ctx_t *source;
     const run_args_t *args;
@@ -2388,6 +2466,9 @@ static int run_world(nmo_cmd_ctx_t *ctx, const run_args_t *args,
         status = nmo_engine_create_worker(host->source->document, ctx->ctx, &options,
                                           256u * 1024u * 1024u, &engine);
         nmo_platform_mutex_unlock(&host->bootstrap);
+        if (status == NMO_OK && host->modules) {
+            status = nmo_engine_set_module_cache(engine, host->modules);
+        }
     } else
 #endif
 #ifdef NMO_HAS_CHECKPOINTS
@@ -2712,6 +2793,12 @@ static uint64_t run_shared_geometry_bytes(void *context)
     return nmo_physics_ivp_geometry_cache_bytes(host->geometry);
 }
 
+static uint64_t run_shared_module_bytes(void *context)
+{
+    run_parallel_host_t *host = context;
+    return nmo_engine_module_cache_bytes(host->modules);
+}
+
 static bool run_launch_worker(void *context, run_pool_lane_t *lane)
 {
     run_parallel_host_t *host = context;
@@ -2729,12 +2816,25 @@ static int run_execute(nmo_cmd_ctx_t *ctx, const run_args_t *args)
 #ifdef NMO_HAS_CHECKPOINT_PROBE
     if (args->pool > 1) {
         run_parallel_host_t host = {.source = ctx, .args = args};
-        if (!nmo_platform_mutex_init(&host.bootstrap)) return NMO_CLI_EXIT_INTERNAL_ERROR;
+        nmo_cmd_ctx_t loader = {.file_path = ctx->file_path, .global = ctx->global};
+        if (!nmo_tool_open_context(&loader.ctx, NULL)) return NMO_CLI_EXIT_INTERNAL_ERROR;
+        if (nmo_cmd_ctx_apply_plugins(&loader) != NMO_CLI_EXIT_SUCCESS) {
+            nmo_context_release(loader.ctx);
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
+        }
+        if (!nmo_platform_mutex_init(&host.bootstrap)) {
+            nmo_context_release(loader.ctx);
+            return NMO_CLI_EXIT_INTERNAL_ERROR;
+        }
         host.geometry = nmo_physics_ivp_geometry_cache_create();
+        host.modules = nmo_engine_module_cache_create(loader.ctx);
+        nmo_context_release(loader.ctx);
         size_t empty_cache = nmo_physics_ivp_geometry_cache_bytes(host.geometry);
-        bool ok = host.geometry && run_pool_scheduler_serve(
-            args->pool, args->pool_cache, run_launch_worker, run_shared_geometry_bytes, &host);
+        bool ok = host.geometry && host.modules && run_pool_scheduler_serve(
+            args->pool, args->pool_cache, run_launch_worker, run_shared_geometry_bytes,
+            run_shared_module_bytes, &host);
         ok = ok && nmo_physics_ivp_geometry_cache_bytes(host.geometry) == empty_cache;
+        nmo_engine_module_cache_destroy(host.modules);
         nmo_physics_ivp_geometry_cache_destroy(host.geometry);
         nmo_platform_mutex_destroy(&host.bootstrap);
         return ok ? NMO_CLI_EXIT_SUCCESS : NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -2776,9 +2876,9 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
          "Write movable physical bodies after every step: CSV frame, id, name, and 16 world matrix values"},
         {"--control", NULL, NMO_OPT_FLAG, "Pause for commands on stdin (step COUNT MASK, steer COUNT PASS POINTS, bodies 0|1|2, "
          "ivp-state 0|1 (with IVP), fork IN OUT, quit) and answer each with a JSON snapshot"},
-        {"--pool", NULL, NMO_OPT_UINT, "Serve checkpoint requests on 1, 4 or 8 worker-owned worlds"},
+        {"--pool", NULL, NMO_OPT_UINT, "Serve checkpoint requests on 1 to 32 worker-owned worlds"},
         {"--pool-cache", NULL, NMO_OPT_UINT,
-         "Maximum resident children per parallel worker, excluding the pinned root (default 64)"},
+         "Maximum resident children per parallel worker, excluding the pinned root (default 128)"},
         {"--observe", NULL, NMO_OPT_STRING, "Report final world matrices of named entities: NAME,NAME,..."},
         {"--observe-array", NULL, NMO_OPT_STRING, "Report the final cells of named data arrays: NAME,NAME,..."},
         {"--record-uses", NULL, NMO_OPT_STRING,
@@ -2964,7 +3064,7 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
 
     const char *physics = nmo_opt_str(&vals[OPT_PHYSICS]);
     out->pool = nmo_opt_uint_or(&vals[OPT_POOL], 0);
-    out->pool_cache = nmo_opt_uint_or(&vals[OPT_POOL_CACHE], 64);
+    out->pool_cache = nmo_opt_uint_or(&vals[OPT_POOL_CACHE], 128);
     if (vals[OPT_POOL_CACHE].present && (out->pool < 2 || !out->pool_cache)) {
         fprintf(stderr, "Error: --pool-cache requires a parallel pool and a positive capacity\n");
         return false;
@@ -2974,10 +3074,10 @@ static bool run_parse_args(nmo_cmd_ctx_t *c, int argc, char **argv, bool expect_
         fprintf(stderr, "Error: --pool requires native IVP checkpoints\n");
         return false;
 #else
-        if ((out->pool != 1 && out->pool != 4 && out->pool != 8) || !out->control ||
+        if (out->pool < 1 || out->pool > 32 || !out->control ||
             (physics && strcmp(physics, "ivp-region")) || out->window || out->shots || out->headless ||
             out->lua || out->record_uses || out->steer_log || out->physics_log) {
-            fprintf(stderr, "Error: use --control --pool 1, 4 or 8 with ivp-region and without external frame callbacks or logs\n");
+            fprintf(stderr, "Error: use --control --pool 1..32 with ivp-region and without external frame callbacks or logs\n");
             return false;
         }
         physics = "ivp-region";

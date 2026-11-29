@@ -100,11 +100,11 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
     uint32_t count_shared = 0;
     for (size_t m = 0; m < engine->modules.count; m++) {
         const eng_module_t *module = &engine->modules.data[m];
-        size_t objects_count = 0;
-        nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &objects_count);
-        for (size_t i = 0; i < objects_count; i++)
-            if (nmo_object_get_class_id(objects[i]) == NMO_CID_OBJECTANIMATION) {
-                nmo_object_id_t local = nmo_object_get_id(objects[i]), *slot = NULL;
+        size_t objects_count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
+        for (size_t i = 0; i < objects_count; i++) {
+            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+            if (object != NULL && nmo_object_get_class_id(object) == NMO_CID_OBJECTANIMATION) {
+                nmo_object_id_t local = nmo_object_get_id(object), *slot = NULL;
                 if (!eng_module_has(module, local)) continue;
                 nmo_object_id_t id = eng_module_id(module, local);
                 if (eng_map_get(&engine->destroyed, id) >= 0) continue;
@@ -114,6 +114,7 @@ nmo_status_t nmo_engine_character_share_animation_keys(nmo_engine_t *engine, nmo
                 }
                 *slot = id;
             }
+        }
     }
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t character = nmo_engine_group_object(engine, group, i);

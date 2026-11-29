@@ -39,11 +39,12 @@ static bool bind_data(nmo_engine_t *engine, nmo_object_id_t animation, eng_anima
 static bool capture_data(nmo_engine_t *engine)
 {
     for (size_t m = 0; m < engine->modules.count; m++) {
-        const eng_module_t *module = &engine->modules.data[m]; size_t count = 0;
-        nmo_object_t **objects = nmo_object_repository_get_all(module->repo,&count);
+        const eng_module_t *module = &engine->modules.data[m];
+        size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
         for (size_t i = 0; i < count; i++) {
-            if (nmo_object_get_class_id(objects[i]) != NMO_CID_OBJECTANIMATION) continue;
-            nmo_object_id_t local = nmo_object_get_id(objects[i]);
+            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+            if (object == NULL || nmo_object_get_class_id(object) != NMO_CID_OBJECTANIMATION) continue;
+            nmo_object_id_t local = nmo_object_get_id(object);
             if (!eng_module_has(module,local)) continue;
             nmo_object_id_t id = eng_module_id(module,local); eng_animation_source_t source;
             if (eng_map_get(&engine->animations.key_map,id) >= 0 || !eng_animation_source(engine,id,&source)) continue;

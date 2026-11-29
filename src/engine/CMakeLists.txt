@@ -109,6 +109,7 @@ set(NMO_ENGINE_SOURCES
     core/movie.c
     core/message.c
     core/module.c
+    core/module_cache.c
     core/object_hierarchy.c
     core/owner.c
     core/param.c

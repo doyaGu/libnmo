@@ -1022,7 +1022,7 @@ bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, n
     /* a module over the same session (a range of objects made at run time) shares its IDs */
     const eng_module_t *mesh_module = mesh != 0 ? eng_module_of(engine, mesh, &local) : NULL;
     if (state == NULL || module == NULL ||
-        (mesh != 0 && (mesh_module == NULL || mesh_module->repo != module->repo))) {
+        (mesh != 0 && (mesh_module == NULL || mesh_module->owner != module->owner))) {
         return false;
     }
     /* RCK3dEntity::SetCurrentMesh: another mesh takes the box set away */
@@ -1067,7 +1067,7 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
     nmo_3dentity_state_t *state = eng_entity_state_of(engine, entity, &module);
     nmo_object_id_t local = 0;
     const eng_module_t *mesh_module = mesh != 0 ? eng_module_of(engine, mesh, &local) : NULL;
-    if (state == NULL || mesh_module == NULL || mesh_module->repo != module->repo) {
+    if (state == NULL || mesh_module == NULL || mesh_module->owner != module->owner) {
         return false;
     }
     for (uint32_t i = 0; i < state->mesh_count; i++) {

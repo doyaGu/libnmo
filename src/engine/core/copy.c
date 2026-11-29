@@ -112,8 +112,14 @@ void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id,
         object != NULL ? (const nmo_parameter_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
                              engine->types, object, CKPGUID_PARAMETER)
                        : NULL;
-    nmo_chunk_t *chunk = state != NULL ? state->subchunk : NULL;
+    nmo_chunk_t *source_chunk = state != NULL ? state->subchunk : NULL;
+    if (source_chunk == NULL) {
+        return;
+    }
+    nmo_arena_t *chunk_arena = nmo_arena_create(NULL, 4096u);
+    nmo_chunk_t *chunk = chunk_arena != NULL ? nmo_chunk_clone(source_chunk, chunk_arena) : NULL;
     if (chunk == NULL || nmo_chunk_start_read(chunk) != NMO_OK) {
+        nmo_arena_destroy(chunk_arena);
         return;
     }
     size_t dwords = 0;
@@ -134,7 +140,7 @@ void eng_dependencies_from_param(nmo_engine_t *engine, nmo_object_id_t param_id,
             }
         }
     }
-    (void)nmo_chunk_start_read(chunk);
+    nmo_arena_destroy(chunk_arena);
 }
 
 /* CKDependenciesContext::GetClassDependencies */
@@ -580,6 +586,7 @@ static int32_t copies_module(nmo_engine_t *engine, int32_t source, nmo_object_id
     eng_module_t module;
     memset(&module, 0, sizeof(module));
     module.engine = engine;
+    module.owner = origin->owner;
     module.document = origin->document;
     module.repo = origin->repo;
     module.offset = eng_next_engine_id(engine) - first;
@@ -610,14 +617,7 @@ nmo_object_id_t eng_create_related_object_with_options(nmo_engine_t *engine, nmo
 {
     const eng_module_t *module = eng_module_of(engine, model, NULL);
     if (module == NULL) return 0;
-    int32_t source = (int32_t)(module-engine->modules.data);
-    /* A range over an owned document borrows its owner's arena and repository. */
-    for (size_t i = 0; i < engine->modules.count; i++) {
-        if (engine->modules.data[i].repo == module->repo && engine->modules.data[i].live != NULL) {
-            source = (int32_t)i;
-            break;
-        }
-    }
+    int32_t source = eng_module_owner_index(engine, module);
     if (eng_own_module(engine, source) != NMO_OK) return 0;
     nmo_object_id_t local = 0;
     if (nmo_document_live_create_object(engine->modules.data[source].live, (nmo_class_id_t)class_id,
@@ -896,14 +896,16 @@ static char *secure_name(const nmo_engine_t *engine, const char *name, uint32_t 
     }
     for (size_t m = 0; m < engine->modules.count; m++) {
         const eng_module_t *module = &engine->modules.data[m];
-        size_t count = 0;
-        nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);
-        for (size_t i = 0; objects != NULL && i < count; i++) {
-            const char *other = nmo_object_get_name(objects[i]);
-            nmo_object_id_t local = nmo_object_get_id(objects[i]);
-            if (other == NULL || (uint32_t)nmo_object_get_class_id(objects[i]) != class_id ||
+        size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
+        for (size_t i = 0; i < count; i++) {
+            const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+            if (object == NULL) continue;
+            nmo_object_id_t local = nmo_object_get_id(object);
+            nmo_object_id_t eng_id = eng_module_id(module, local);
+            const char *other = nmo_engine_object_name(engine, eng_id);
+            if (other == NULL || (uint32_t)nmo_object_get_class_id(object) != class_id ||
                 !eng_module_has(module, local) ||
-                eng_map_get(&engine->destroyed, eng_module_id(module, local)) >= 0 ||
+                eng_map_get(&engine->destroyed, eng_id) >= 0 ||
                 strncmp(other, name, length) != 0) {
                 continue;
             }
@@ -962,10 +964,11 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source,
 {
     const eng_module_t *module = &engine->modules.data[source];
     nmo_object_repository_t *repo = module->repo;
+    int32_t owner = module->owner;
     size_t count = 0;
     for (size_t i = 0; i < set->ids.count; i++) {
         const eng_module_t *origin = eng_module_of(engine, set->ids.data[i], NULL);
-        if (origin != NULL && origin->repo == repo) count++;
+        if (origin != NULL && origin->owner == owner) count++;
     }
     if (count == 0) return NMO_OK;
     nmo_allocator_t *allocator = engine->runtime_allocator;
@@ -977,7 +980,7 @@ static nmo_status_t copy_session(nmo_engine_t *engine, int32_t source,
     for (size_t i = 0; i < set->ids.count; i++) {
         nmo_object_id_t local;
         const eng_module_t *origin = eng_module_of(engine, set->ids.data[i], &local);
-        if (origin != NULL && origin->repo == repo) {
+        if (origin != NULL && origin->owner == owner) {
             indices[selected] = i;
             locals[selected++] = local;
         }

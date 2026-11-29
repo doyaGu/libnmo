@@ -75,6 +75,20 @@ size_t nmo_physics_ivp_body_count(const nmo_physics_ivp_t *physics);
 bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *physics, size_t index,
                                    nmo_physics_ivp_body_state_t *out);
 
+/** Address-independent IVP environment timing and controller diagnostics. */
+typedef struct nmo_physics_ivp_diagnostic {
+    uint64_t time_bits;              /* IEEE-754 binary64 bits of ivp_environment_get_time(env) */
+    uint64_t next_psi_time_bits;     /* IEEE-754 binary64 bits of next PSI timestamp */
+    int32_t movement_check_countdown;/* IVP movement check countdown (driven by IVP RNG) */
+    uint32_t joint_count;            /* live constraints, springs and forces */
+    uint32_t liquid_count;           /* live buoyancy liquid surfaces */
+    bool has_env;
+} nmo_physics_ivp_diagnostic_t;
+
+/** Populate timing and structural diagnostics for an attached IVP provider. */
+bool nmo_physics_ivp_diagnostic(const nmo_physics_ivp_t *physics,
+                                nmo_physics_ivp_diagnostic_t *out);
+
 /** Make the provider and set it on `engine` (nmo_engine_set_physics_provider). */
 nmo_status_t nmo_physics_ivp_attach(nmo_engine_t *engine, nmo_physics_ivp_t **out_physics);
 /** Take the provider off its engine and free it when the engine is between callbacks. */

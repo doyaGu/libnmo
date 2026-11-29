@@ -150,7 +150,7 @@ static void add_layer(nmo_engine_t *engine, nmo_object_id_t id)
     }
     memset(layer, 0, sizeof(*layer));
     layer->id = id;
-    const char *name = nmo_object_get_name(object);
+    const char *name = nmo_engine_object_name(engine, id);
     layer->type = type_from_name(engine, name);
     if (layer->type == 0) {
         layer->type = eng_grid_register_type(engine, name);

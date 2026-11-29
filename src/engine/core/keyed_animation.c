@@ -54,11 +54,12 @@ static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_
 nmo_status_t eng_load_animations(nmo_engine_t *engine, const eng_range_t *range)
 {
     const eng_module_t *module = &engine->modules.data[range->module];
-    size_t count = 0;
-    nmo_object_t **objects = module->repo != NULL ? nmo_object_repository_get_all(module->repo, &count) : NULL;
-    for (size_t i = 0; objects != NULL && i < count; i++) {
-        nmo_object_id_t id = nmo_object_get_id(objects[i]);
-        if (id < range->first || id > range->last || nmo_object_get_class_id(objects[i]) != NMO_CID_KEYEDANIMATION) continue;
+    size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
+    for (size_t i = 0; i < count; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+        if (object == NULL) continue;
+        nmo_object_id_t id = nmo_object_get_id(object);
+        if (id < range->first || id > range->last || nmo_object_get_class_id(object) != NMO_CID_KEYEDANIMATION) continue;
         if (keyed_runtime(engine, eng_module_id(module, id)) == NULL) return NMO_ERR_NOMEM;
     }
     return NMO_OK;

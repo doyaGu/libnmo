@@ -47,6 +47,7 @@
 struct nmo_engine {
 #ifdef NMO_HAS_CHECKPOINTS
     nmo_memory_region_t *runtime_region;
+    nmo_engine_module_cache_t *module_cache;
 #endif
     nmo_context_t *context;
     uintptr_t owner_thread; /* immutable during the engine's lifetime */
@@ -93,6 +94,9 @@ struct nmo_engine {
     eng_kinematics_t kinematics;
     eng_map_t array_map, group_map, entity_map;
     eng_map_t destroyed; /* the objects nmo_engine_destroy_object() deleted */
+    /* Runtime name overrides for objects in read-only shared modules. */
+    eng_map_t object_name_map;
+    ENG_VEC(char *) object_names;
     bool has_level_scene;
     eng_scene_t level_scene;
     ENG_VEC(eng_scene_t) additional_scenes;

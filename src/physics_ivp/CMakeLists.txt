@@ -57,7 +57,7 @@ nmo_check_ivp_phantom_rollback()
 
 add_library(nmo_physics_ivp STATIC "${CMAKE_CURRENT_SOURCE_DIR}/physics_ivp.c")
 if(NMO_ENABLE_CHECKPOINTS)
-    target_sources(nmo_physics_ivp PRIVATE checkpoint.c geometry_cache.c ../platform/threads.c)
+    target_sources(nmo_physics_ivp PRIVATE checkpoint.c geometry_cache.c)
 endif()
 target_compile_options(nmo_physics_ivp PRIVATE ${_nmo_ivp_options})
 # The adapter uses Engine directly. Keep the pack on the consumer link

@@ -106,7 +106,7 @@ static visuals_caster_t *shadow_caster(nmo_engine_t *engine, blk_t *b)
     caster->camera = camera;
     caster->texture = texture;
     caster->material = material;
-    nmo_object_t *object = eng_find_object(engine, camera);
+    nmo_object_t *object = eng_own_object_module(engine, camera) ? eng_find_object(engine, camera) : NULL;
     nmo_camera_state_t *view = object != NULL
         ? (nmo_camera_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_CAMERA)
         : NULL;

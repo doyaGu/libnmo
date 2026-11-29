@@ -153,11 +153,17 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
     nmo_scene_state_t state = {0};
     nmo_status_t status = nmo_scene_vtable.create(&state, NULL, NULL);
     if (status != NMO_OK) return status;
-    status = nmo_chunk_start_read(chunk);
-    if (status == NMO_OK) status = nmo_scene_deserialize(&state, chunk, NULL, NULL);
-    eng_saved_refs_t refs = (chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0
+    nmo_arena_t *chunk_arena = nmo_arena_create(NULL, 4096u);
+    nmo_chunk_t *read_chunk = chunk_arena != NULL ? nmo_chunk_clone(chunk, chunk_arena) : NULL;
+    if (read_chunk == NULL) {
+        nmo_arena_destroy(chunk_arena);
+        nmo_scene_vtable.destroy(&state, NULL, NULL);
+        return NMO_ERR_NOMEM;
+    }
+    status = nmo_chunk_start_read(read_chunk);
+    if (status == NMO_OK) status = nmo_scene_deserialize(&state, read_chunk, NULL, NULL);
+    eng_saved_refs_t refs = (read_chunk->chunk_options & NMO_CHUNK_OPTION_FILE) == 0
         ? ENG_SAVED_REFS_EMBEDDED_FILE_ID : ENG_SAVED_REFS_EMBEDDED_RUNTIME;
-    (void)nmo_chunk_start_read(chunk);
     if (status == NMO_OK) {
         status = eng_scene_import(scene, &state, module, refs);
     }
@@ -173,6 +179,7 @@ nmo_status_t eng_read_level_scene(nmo_engine_t *engine, nmo_object_id_t level_id
         }
     }
     nmo_scene_vtable.destroy(&state, NULL, NULL);
+    nmo_arena_destroy(chunk_arena);
     return status;
 }
 
@@ -186,13 +193,14 @@ void eng_scene_apply_environment(nmo_engine_t *engine, const eng_scene_t *scene)
 nmo_status_t eng_load_scene_memberships(nmo_engine_t *engine, const eng_range_t *range)
 {
     const eng_module_t *module = &engine->modules.data[range->module];
-    size_t count = 0;
-    nmo_object_t **objects = nmo_object_repository_get_all(module->repo, &count);
-    for (size_t i = 0; objects != NULL && i < count; i++) {
-        nmo_object_id_t local = nmo_object_get_id(objects[i]);
+    size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
+    for (size_t i = 0; i < count; i++) {
+        const nmo_object_t *object = nmo_object_repository_get_by_index(module->repo, i);
+        if (object == NULL) continue;
+        nmo_object_id_t local = nmo_object_get_id(object);
         if (local < range->first || local > range->last ||
-            nmo_object_get_class_id(objects[i]) != NMO_CID_SCENE) continue;
-        const nmo_scene_state_t *state = nmo_object_get_state(objects[i]);
+            nmo_object_get_class_id(object) != NMO_CID_SCENE) continue;
+        const nmo_scene_state_t *state = nmo_object_get_state(object);
         if (state == NULL) continue;
         eng_scene_t scene = {.id = eng_module_id(module, local), .objects.allocator = engine->region_storage,
                              .ics.map.allocator = engine->region_storage};
@@ -494,7 +502,7 @@ static nmo_status_t merge_level_as_scene(nmo_engine_t *engine, int32_t module, n
     nmo_object_id_t scene = incoming.id;
     if (status == NMO_OK && eng_find_object(engine, scene) == NULL) status = NMO_ERR_INVALID_STATE;
     if (status == NMO_OK && nmo_engine_object_name(engine, scene) == NULL) {
-        status = nmo_object_set_name(eng_find_object(engine, scene), "Merged Scene");
+        status = eng_set_object_name(engine, scene, "Merged Scene");
     }
     if (status == NMO_OK) {
         eng_scene_t *retained = eng_scene_by_id(engine, scene);

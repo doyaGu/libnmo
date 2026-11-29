@@ -194,6 +194,28 @@ NMO_API nmo_status_t nmo_engine_create_worker(nmo_document_t *source, nmo_contex
                                               const nmo_engine_options_t *options,
                                               size_t capacity, nmo_engine_t **out_engine);
 /**
+ * @brief Thread-safe read-only cache of dynamically loaded modules shared across
+ *        worker engines in a pool.
+ */
+typedef struct nmo_engine_module_cache nmo_engine_module_cache_t;
+/**
+ * @brief Create a shared read-only module cache backed by `context`.
+ * @param context Dedicated loader context (retained by the cache, accessed only
+ *        under the cache's lock) with the same type/plugin definitions as workers.
+ * @return Owned cache handle, or NULL on error.
+ */
+NMO_API nmo_engine_module_cache_t *nmo_engine_module_cache_create(nmo_context_t *context);
+/** @brief Release the caller's reference to `cache`; safe with NULL. */
+NMO_API void nmo_engine_module_cache_destroy(nmo_engine_module_cache_t *cache);
+/** @brief Approximate bytes currently held by `cache`. */
+NMO_API size_t nmo_engine_module_cache_bytes(nmo_engine_module_cache_t *cache);
+/**
+ * @brief Attach (or clear with NULL) a shared read-only module cache before
+ *        starting `engine`. Retained by the engine and its checkpoints.
+ */
+NMO_API nmo_status_t nmo_engine_set_module_cache(nmo_engine_t *engine,
+                                                 nmo_engine_module_cache_t *cache);
+/**
  * @brief Query whether an engine owns checkpointable runtime storage.
  * @param engine Engine to inspect, or NULL.
  * @return True for an engine created with a runtime region.
@@ -1352,6 +1374,33 @@ NMO_API const nmo_engine_missing_operation_t *nmo_engine_missing_operations(cons
 
 /** "execute", "link", ... */
 NMO_API const char *nmo_engine_event_kind_name(nmo_engine_event_kind_t kind);
+
+/**
+ * Address-independent diagnostic summary of cross-frame engine state for
+ * dual-live divergence checks (clock, RNG, object/ID counters, pending and
+ * delayed scheduling queues, active scripts and physics joints).
+ */
+typedef struct nmo_engine_diagnostic_summary {
+    uint64_t time_bits;              /* IEEE-754 binary64 bit pattern of engine->time */
+    uint32_t random_state;           /* engine->random_state */
+    nmo_object_id_t next_engine_id;  /* next runtime object ID */
+    uint32_t live_object_count;      /* non-destroyed objects across loaded modules */
+    uint32_t pending_message_count;  /* messages queued for end-of-frame dispatch */
+    uint64_t pending_message_hash;   /* FNV-1a order hash of queued messages */
+    uint32_t received_message_count; /* messages delivered in the last dispatch */
+    uint64_t received_message_hash;  /* FNV-1a order hash of received messages */
+    uint32_t delayed_link_count;     /* active delayed links across behavior graphs */
+    uint64_t delayed_link_hash;      /* FNV-1a order hash of (graph_id, link_id, delay) */
+    uint32_t wait_count;             /* active message waits */
+    uint64_t wait_hash;              /* FNV-1a order hash of active waits */
+    uint32_t active_script_count;    /* active scripts (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_ACTIVE) */
+    uint32_t active_behavior_count;  /* active behavior nodes */
+    uint32_t joint_count;            /* live physics constraints / springs / forces */
+} nmo_engine_diagnostic_summary_t;
+
+/** Populate an address-independent diagnostic summary of the engine's live state. */
+NMO_API bool nmo_engine_diagnostic_summary(const nmo_engine_t *engine,
+                                           nmo_engine_diagnostic_summary_t *out);
 
 #ifdef __cplusplus
 }

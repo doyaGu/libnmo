@@ -10,9 +10,27 @@
 #include "engine_base.h"
 
 #include "behavior/nmo_script_model.h"
+#include "object/builtin/nmo_attributemanager_schemas.h"
 #include "object/nmo_object_repository.h"
 #include "document/nmo_document.h"
 #include "document/nmo_document_live.h"
+
+/* Immutable parsed file shared across worker engines via nmo_engine_module_cache_t. */
+typedef struct eng_shared_module {
+    uint8_t digest[32];
+    uint64_t file_size;
+    nmo_document_t *document;
+    nmo_object_repository_t *repo;
+    nmo_script_model_t *model;
+    nmo_arena_t *meta_arena;
+    const char **message_names;
+    uint32_t message_name_count;
+    nmo_attributemanager_state_t attributes;
+    bool has_behavior_budget;
+    int32_t behavior_budget;
+    nmo_object_id_t highest_id;
+    struct eng_shared_module *next;
+} eng_shared_module_t;
 
 /*
  * A document the engine runs, or part of one: the objects of its document
@@ -26,6 +44,10 @@
  */
 typedef struct eng_module {
     const struct nmo_engine *engine;
+    /* Index of the module owning this document instance (itself unless a copy range). */
+    int32_t owner;
+    /* Non-NULL while this module borrows an immutable entry from engine->module_cache. */
+    eng_shared_module_t *shared;
     /* The document the module reads: the host's, borrowed, or one the engine
        made, loaded or cloned (and frees with `live`) */
     nmo_document_t *document;
@@ -73,6 +95,16 @@ void eng_free_modules(nmo_engine_t *engine);
 int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module);
 /* Give a borrowed module a live copy of its document before writing to it. */
 nmo_status_t eng_own_module(nmo_engine_t *engine, int32_t module);
+/* Ensure the module owning `id` has a private live copy before mutating its object state. */
+bool eng_own_object_module(nmo_engine_t *engine, nmo_object_id_t id);
+/* Rename `id`: writes in place for owned modules, or records an engine-side override for shared ones. */
+nmo_status_t eng_set_object_name(nmo_engine_t *engine, nmo_object_id_t id, const char *name);
+#ifdef NMO_HAS_CHECKPOINTS
+bool eng_module_cache_retain(nmo_engine_module_cache_t *cache);
+void eng_module_cache_release(nmo_engine_module_cache_t *cache);
+nmo_status_t eng_module_cache_load(nmo_engine_module_cache_t *cache, const char *path,
+                                   eng_shared_module_t **out_entry);
+#endif
 /* Object Load uses the loaded Level or the Add To Scene input to place objects. */
 nmo_status_t eng_load_object_file(nmo_engine_t *engine, const char *name, bool dynamic,
                                    bool add_to_scene, int32_t *out_file);

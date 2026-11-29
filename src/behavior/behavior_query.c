@@ -39,7 +39,6 @@ static nmo_status_t nmo_behavior_query_lookup(
     nmo_behavior_script_view_t *out_view,
     size_t *out_count)
 {
-    nmo_object_t **objects = NULL;
     size_t object_count = 0;
     size_t script_index = 0;
     nmo_type_registry_t *registry = NULL;
@@ -63,18 +62,15 @@ static nmo_status_t nmo_behavior_query_lookup(
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
-    if (nmo_document_internal_get_objects(document, &objects, &object_count) != NMO_OK) {
-        return NMO_ERR_INVALID_STATE;
-    }
-
     registry = (nmo_type_registry_t *)nmo_document_internal_type_registry(document);
     repo = nmo_document_internal_repository(document);
     if (registry == NULL || repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
 
+    object_count = nmo_object_repository_get_count(repo);
     for (size_t i = 0; i < object_count; ++i) {
-        nmo_object_t *owner = objects[i];
+        nmo_object_t *owner = nmo_object_repository_get_by_index(repo, i);
         const nmo_beobject_state_t *be_state = NULL;
         size_t script_count = 0;
 

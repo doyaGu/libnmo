@@ -77,6 +77,27 @@ bool nmo_physics_ivp_body_state_at(const nmo_physics_ivp_t *p, size_t index,
     return true;
 }
 
+bool nmo_physics_ivp_diagnostic(const nmo_physics_ivp_t *p, nmo_physics_ivp_diagnostic_t *out)
+{
+    if (p == NULL || out == NULL) return false;
+    *out = (nmo_physics_ivp_diagnostic_t){0};
+    if (p->env != NULL) {
+        out->has_env = true;
+        double now = ivp_environment_get_time(p->env);
+        double next_psi = ivp_environment_get_next_psi_time(p->env);
+        memcpy(&out->time_bits, &now, sizeof(out->time_bits));
+        memcpy(&out->next_psi_time_bits, &next_psi, sizeof(out->next_psi_time_bits));
+        out->movement_check_countdown = (int32_t)ivp_environment_get_movement_check_countdown(p->env);
+    }
+    for (size_t i = 0; i < p->joint_count; ++i) {
+        if (p->joints[i] != NULL && p->joints[i]->alive) out->joint_count++;
+    }
+    for (size_t i = 0; i < p->liquid_count; ++i) {
+        if (p->liquids[i] != NULL) out->liquid_count++;
+    }
+    return true;
+}
+
 static void *allocate_ivp(size_t size, void *ctx)
 {
     nmo_physics_ivp_t *p = ctx;

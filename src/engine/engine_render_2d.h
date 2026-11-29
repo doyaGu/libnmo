@@ -10,6 +10,8 @@
 
 #include "engine_render.h"
 
+/* CKSpriteText::GetText: the runtime text override or the file's text */
+const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id);
 /* CKSpriteText::SetText: the text its state holds from now on (copied); false for no sprite text */
 bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *text);
 /* The 2D entity drawn no more: the object was destroyed */

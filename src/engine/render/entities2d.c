@@ -59,11 +59,27 @@ eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id)
     return entity;
 }
 
+const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id)
+{
+    if (engine == NULL || id == 0) {
+        return NULL;
+    }
+    for (size_t i = 0; i < engine->render.sprite_texts.count; i++) {
+        if (engine->render.sprite_texts.data[i].id == id) {
+            return engine->render.sprite_texts.data[i].text;
+        }
+    }
+    const nmo_spritetext_state_t *state =
+        (const nmo_spritetext_state_t *)eng_object_typed_state(engine, id, CKPGUID_SPRITETEXT);
+    return state != NULL ? state->text_content : NULL;
+}
+
 bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *text)
 {
+    const eng_module_t *module = id != 0 ? eng_module_of(engine, id, NULL) : NULL;
     nmo_object_t *object = id != 0 ? eng_find_object(engine, id) : NULL;
-    nmo_spritetext_state_t *state =
-        object != NULL ? (nmo_spritetext_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
+    const nmo_spritetext_state_t *state =
+        object != NULL ? (const nmo_spritetext_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
                              engine->types, object, CKPGUID_SPRITETEXT)
                        : NULL;
     if (state == NULL) {
@@ -88,7 +104,9 @@ bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *t
     }
     eng_storage_free(engine->region_storage, owned->text);
     owned->text = copy;
-    state->text_content = copy;
+    if (module != NULL && engine->modules.data[eng_module_owner_index(engine, module)].live != NULL) {
+        ((nmo_spritetext_state_t *)state)->text_content = copy;
+    }
     return true;
 }
 

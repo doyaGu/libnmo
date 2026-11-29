@@ -43,7 +43,7 @@ typedef struct run_gameplay {
 
 typedef struct run_control {
 #ifdef NMO_HAS_PHYSICS_IVP
-    bool report_ivp;
+    uint32_t report_ivp;    /* 0: off, 1: legacy float ivp, 2: uint64 bit patterns + diag */
 #endif
     int remaining;          /* frames left of the command running */
     bool steering;          /* a steer command runs: its points hold the arrow keys */

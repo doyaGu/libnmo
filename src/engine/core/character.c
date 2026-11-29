@@ -604,6 +604,7 @@ static nmo_status_t character_secondary_refresh_gate(nmo_engine_t *engine, eng_s
 
 static void character_secondary_clock(nmo_engine_t *engine, nmo_object_id_t warper, bool linked, float rate)
 {
+    if (!eng_own_object_module(engine, warper)) return;
     nmo_animation_state_t *state = (nmo_animation_state_t *)eng_animation_playback_state(engine,warper);
     state->flags = (state->flags & ~CKANIMATION_LINKTOFRAMERATE) | (linked ? CKANIMATION_LINKTOFRAMERATE : 0);
     state->frame_rate = rate;

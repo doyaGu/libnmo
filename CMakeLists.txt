@@ -193,7 +193,7 @@ if(NMO_ENABLE_CHECKPOINTS)
     target_compile_options(nmo_lz4_objects PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/WX-,-Wno-error>)
     list(APPEND NMO_CORE_SOURCES
         src/core/memory_region.c src/core/region_patch.c src/core/checkpoint_words.c
-        src/platform/checkpoint_pages.c $<TARGET_OBJECTS:nmo_lz4_objects>)
+        src/platform/checkpoint_pages.c src/platform/threads.c $<TARGET_OBJECTS:nmo_lz4_objects>)
 endif()
 
 # IO layer sources

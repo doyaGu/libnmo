@@ -232,20 +232,20 @@ nmo_status_t eng_load_attributes(nmo_engine_t *engine, const eng_range_t *range)
 {
     const eng_module_t *owner = &engine->modules.data[range->module];
     nmo_object_repository_t *repo = owner->repo;
-    size_t count = 0;
-    nmo_object_t **objects = repo != NULL ? nmo_object_repository_get_all(repo, &count) : NULL;
-    for (size_t i = 0; objects != NULL && i < count; i++) {
-        if (nmo_object_get_id(objects[i]) < range->first ||
-            nmo_object_get_id(objects[i]) > range->last) {
+    size_t count = repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
+    for (size_t i = 0; i < count; i++) {
+        nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
+        if (object == NULL || nmo_object_get_id(object) < range->first ||
+            nmo_object_get_id(object) > range->last) {
             continue;
         }
         const nmo_beobject_state_t *be =
             (const nmo_beobject_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(
-                engine->types, objects[i], CKPGUID_BEOBJECT);
+                engine->types, object, CKPGUID_BEOBJECT);
         if (be == NULL) {
             continue;
         }
-        nmo_object_id_t id = eng_module_id(owner, nmo_object_get_id(objects[i]));
+        nmo_object_id_t id = eng_module_id(owner, nmo_object_get_id(object));
         nmo_status_t status = eng_load_object_attributes(engine, owner, id, be, ENG_SAVED_REFS_DECODED);
         if (status != NMO_OK) return status;
     }

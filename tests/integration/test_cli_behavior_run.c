@@ -794,6 +794,128 @@ TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_abse
     remove(scene);
     remove(NMO_TEST_SCRATCH_FILE("probe_asset.cmo"));
 }
+
+TEST(cli_behavior_run, pool_scales_to_16_workers_and_supports_batch_ops)
+{
+    const char *scene = NMO_TEST_SCRATCH_FILE("pool_batch16.cmo");
+    const char *input = NMO_TEST_SCRATCH_FILE("pool_batch16.txt");
+    nmo_object_id_t behavior;
+    write_run_fixture(scene, RUN_OK, &behavior);
+
+    char args[1024];
+    snprintf(args, sizeof(args), "behavior run --pool 33 --control --observe Owner \"%s\"", scene);
+    run_result_t bad = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_ARG_ERROR, bad.exit_code);
+
+    /* --pool 1 supports release_batch atomically. */
+    write_text_file(input,
+        "{\"id\":1,\"op\":\"root\",\"observe\":false}\n"
+        "{\"id\":2,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 1 0\"],\"observe\":false}\n"
+        "{\"id\":3,\"op\":\"advance\",\"node\":1,\"commands\":[\"step 2 0\"],\"observe\":false}\n"
+        "{\"id\":4,\"op\":\"release_batch\",\"nodes\":[2,999]}\n"
+        "{\"id\":5,\"op\":\"release_batch\",\"nodes\":[2,2]}\n"
+        "{\"id\":6,\"op\":\"release_batch\",\"nodes\":[2,3]}\n"
+        "{\"id\":7,\"op\":\"restore\",\"node\":2}\n"
+        "{\"id\":8,\"op\":\"close\"}\n");
+    snprintf(args, sizeof(args), "behavior run --pool 1 --control --observe Owner --start all "
+             "\"%s\" < \"%s\"", scene, input);
+    run_result_t single = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, single.exit_code);
+    uint32_t sid = 0;
+    for (char *line = strtok(single.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc);
+        ++sid;
+        ASSERT_EQ(sid, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        bool expect_ok = sid != 4 && sid != 5 && sid != 7;
+        ASSERT_EQ(expect_ok, yyjson_get_bool(yyjson_obj_get(out, "ok")));
+        if (sid == 4 || sid == 7)
+            ASSERT_STR_EQ("stale_node", yyjson_get_str(yyjson_obj_get(out, "error")));
+        if (sid == 5)
+            ASSERT_STR_EQ("invalid_request", yyjson_get_str(yyjson_obj_get(out, "error")));
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(8u, sid);
+
+    /* --pool 16 with submit_batch, wait_any (including validation), release_batch, and stats. */
+    write_text_file(input,
+        "{\"id\":1,\"op\":\"root\",\"observe\":false}\n"
+        "{\"id\":2,\"op\":\"submit_batch\",\"items\":["
+            "{\"action\":\"advance\",\"node\":1,\"commands\":[\"step 1 0\"]},"
+            "{\"action\":\"advance\",\"node\":999,\"commands\":[\"step 1 0\"]}"
+        "]}\n"
+        "{\"id\":3,\"op\":\"submit_batch\",\"items\":["
+            "{\"action\":\"advance\",\"node\":1,\"worker\":15,\"commands\":[\"step 2 0\"]},"
+            "{\"action\":\"advance\",\"node\":1,\"worker\":7,\"commands\":[\"step 3 0\"]},"
+            "{\"action\":\"probe\",\"node\":1,\"worker\":12,\"commands\":[\"step 1 0\"]},"
+            "{\"action\":\"advance\",\"node\":1,\"worker\":0,\"commands\":[\"step 1 0\"],\"held\":true}"
+        "]}\n"
+        "{\"id\":4,\"op\":\"wait_any\",\"jobs\":[1,1]}\n"
+        "{\"id\":5,\"op\":\"wait_any\",\"jobs\":[4]}\n"
+        "{\"id\":6,\"op\":\"wait_any\",\"jobs\":[999]}\n"
+        "{\"id\":7,\"op\":\"wait\",\"job\":1}\n"
+        "{\"id\":8,\"op\":\"wait\",\"job\":2}\n"
+        "{\"id\":9,\"op\":\"wait\",\"job\":3}\n"
+        "{\"id\":10,\"op\":\"start\",\"job\":4}\n"
+        "{\"id\":11,\"op\":\"wait_any\",\"jobs\":[4]}\n"
+        "{\"id\":12,\"op\":\"release_batch\",\"nodes\":[2,999]}\n"
+        "{\"id\":13,\"op\":\"release_batch\",\"nodes\":[2,3,4]}\n"
+        "{\"id\":14,\"op\":\"stats\"}\n"
+        "{\"id\":15,\"op\":\"close\"}\n");
+    snprintf(args, sizeof(args), "behavior run --pool 16 --control --observe Owner --start all "
+             "\"%s\" < \"%s\"", scene, input);
+    run_result_t result = run_cli(args);
+    ASSERT_EQ(NMO_CLI_EXIT_SUCCESS, result.exit_code);
+    uint32_t id = 0;
+    for (char *line = strtok(result.output, "\n"); line; line = strtok(NULL, "\n")) {
+        yyjson_doc *doc = yyjson_read(line, strlen(line), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *out = yyjson_doc_get_root(doc);
+        ++id;
+        ASSERT_EQ(id, yyjson_get_uint(yyjson_obj_get(out, "id")));
+        bool expect_ok = id != 2 && id != 4 && id != 5 && id != 6 && id != 12;
+        ASSERT_EQ(expect_ok, yyjson_get_bool(yyjson_obj_get(out, "ok")));
+        if (id == 2 || id == 12)
+            ASSERT_STR_EQ("stale_node", yyjson_get_str(yyjson_obj_get(out, "error")));
+        if (id == 3) {
+            yyjson_val *jobs = yyjson_obj_get(out, "jobs");
+            ASSERT_EQ(4u, yyjson_arr_size(jobs));
+            ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(yyjson_arr_get(jobs, 0), "job")));
+            ASSERT_EQ(15u, yyjson_get_uint(yyjson_obj_get(yyjson_arr_get(jobs, 0), "worker")));
+            ASSERT_EQ(4u, yyjson_get_uint(yyjson_obj_get(yyjson_arr_get(jobs, 3), "job")));
+        }
+        if (id == 4)
+            ASSERT_STR_EQ("invalid_request", yyjson_get_str(yyjson_obj_get(out, "error")));
+        if (id == 5)
+            ASSERT_STR_EQ("job_held", yyjson_get_str(yyjson_obj_get(out, "error")));
+        if (id == 6)
+            ASSERT_STR_EQ("stale_job", yyjson_get_str(yyjson_obj_get(out, "error")));
+        if (id == 7) ASSERT_EQ(2u, yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(out, "state"), "frame")));
+        if (id == 8) ASSERT_EQ(3u, yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(out, "state"), "frame")));
+        if (id == 9) ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(out, "state"), "frame")));
+        if (id == 11) {
+            yyjson_val *results = yyjson_obj_get(out, "results");
+            ASSERT_EQ(1u, yyjson_arr_size(results));
+            yyjson_val *r0 = yyjson_arr_get(results, 0);
+            ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(r0, "ok")));
+            ASSERT_EQ(4u, yyjson_get_uint(yyjson_obj_get(r0, "job")));
+            ASSERT_EQ(4u, yyjson_get_uint(yyjson_obj_get(r0, "node")));
+            ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(yyjson_obj_get(r0, "state"), "frame")));
+        }
+        if (id == 14) {
+            ASSERT_EQ(16u, yyjson_arr_size(yyjson_obj_get(out, "workers")));
+            ASSERT_EQ(1u, yyjson_get_uint(yyjson_obj_get(out, "handles")));
+            ASSERT_EQ(0u, yyjson_get_uint(yyjson_obj_get(out, "jobs")));
+            ASSERT_TRUE(yyjson_obj_get(out, "shared_module_bytes") != NULL);
+            ASSERT_TRUE(yyjson_get_uint(yyjson_obj_get(out, "shared_module_bytes")) > 0u);
+        }
+        yyjson_doc_free(doc);
+    }
+    ASSERT_EQ(15u, id);
+    remove(input);
+    remove(scene);
+}
 #endif
 
 TEST(cli_behavior_run, lua_script_watches_the_run_and_fails_it)
@@ -931,6 +1053,7 @@ REGISTER_TEST(cli_behavior_run, pool_rebase_keeps_old_roots_while_reachable);
 REGISTER_TEST(cli_behavior_run, pool_lookahead_is_speculative_and_uses_legacy_probe_fields);
 REGISTER_TEST(cli_behavior_run, checkpoint_control_rejects_malformed_requests);
 REGISTER_TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_absent);
+REGISTER_TEST(cli_behavior_run, pool_scales_to_16_workers_and_supports_batch_ops);
 #endif
 REGISTER_TEST(cli_behavior_run, strict_reports_failures_in_json_even_when_quiet);
 REGISTER_TEST(cli_behavior_run, default_unknown_policy_and_successful_strict_runs_still_succeed);
