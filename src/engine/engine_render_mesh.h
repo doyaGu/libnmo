@@ -84,7 +84,6 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
 /* CK3dEntity::SetCurrentMesh, for a mesh of the entity's own document or of objects made in it
    at run time (a created entity takes a created mesh); 0 for none. False when it cannot refer
    to it. */
-bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
 /* CK3dEntity::GetMeshCount and GetMesh: the entity's meshes (its file's, then blocks') */
 int32_t eng_entity_mesh_count(nmo_engine_t *engine, nmo_object_id_t entity);
 nmo_object_id_t eng_entity_mesh_at(nmo_engine_t *engine, nmo_object_id_t entity, int32_t index);

@@ -263,6 +263,16 @@ static void sprite3d_copy(nmo_engine_t *engine, nmo_object_id_t original, nmo_ob
     eng_copy_sprite3d(engine, original, copy, set->originals, set->copies, set->count);
 }
 
+/* A 3D sprite's quad, flat in its own space */
+static bool sprite3d_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector_t *min, nmo_vector_t *max)
+{
+    const eng_sprite3d_t *sprite = eng_sprite3d(engine, id);
+    if (sprite == NULL) return false;
+    *min = (nmo_vector_t){sprite->min.x, sprite->min.y, 0};
+    *max = (nmo_vector_t){sprite->max.x, sprite->max.y, 0};
+    return true;
+}
+
 const eng_object_kind_t eng_sprite3d_kind = {
     .name = "3d sprite",
     .class_id = NMO_CID_SPRITE3D,
@@ -272,4 +282,5 @@ const eng_object_kind_t eng_sprite3d_kind = {
     .apply = sprite3d_apply,
     .prepare_dependencies = sprite3d_prepare_dependencies,
     .copy = sprite3d_copy,
+    .local_box = sprite3d_local_box,
 };

@@ -754,14 +754,7 @@ static const nmo_mesh_state_t *eng_entity_mesh(nmo_engine_t *engine, int32_t ind
         : NULL;
     if (file == NULL || runtime == NULL) return file;
     *runtime = *file;
-    const eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, mesh_id);
-    if (copy != NULL) {
-        runtime->vertices = copy->vertices;
-        if (copy->geometry_changed) {
-            runtime->bary_center = copy->bary_center;
-            runtime->radius = copy->radius;
-        }
-    }
+    eng_object_kinds_live_state(engine, mesh_id, runtime); /* vertices blocks moved */
     return runtime;
 }
 
@@ -831,12 +824,7 @@ bool eng_entity_local_box(nmo_engine_t *engine, int32_t index, eng_vector_t *min
         *max = entity->user_max;
         return true;
     }
-    const eng_sprite3d_t *sprite = eng_sprite3d(engine,eng_entity_at(engine,index)->id);
-    if (sprite != NULL) {
-        *min = (eng_vector_t){sprite->min.x,sprite->min.y,0};
-        *max = (eng_vector_t){sprite->max.x,sprite->max.y,0};
-        return true;
-    }
+    if (eng_object_kinds_local_box(engine, eng_entity_at(engine, index)->id, min, max)) return true; /* a 3D sprite's */
     nmo_mesh_state_t runtime;
     const nmo_mesh_state_t *mesh = eng_entity_mesh(engine, index, NULL, &runtime);
     float low[3] = {0.0f, 0.0f, 0.0f}, high[3] = {0.0f, 0.0f, 0.0f};
@@ -969,14 +957,16 @@ bool eng_entity_in_view_frustum(nmo_engine_t *engine, int32_t index,
     nmo_rect_t *extents = update ? &screen : NULL;
     nmo_mesh_state_t runtime;
     const nmo_mesh_state_t *mesh = eng_entity_mesh(engine, index, NULL, &runtime);
+    eng_vector_t min, max;
+    bool own_box = false;
     if (engine->entities.data[index].user_box) {
         visibility = eng_box_visibility(&matrix, &engine->entities.data[index].user_min,
                                         &engine->entities.data[index].user_max, extents);
-    } else if (eng_sprite3d(engine, engine->entities.data[index].id) != NULL || mesh != NULL) {
-        if (mesh != NULL && mesh->vertex_count == 0 && eng_sprite3d(engine, engine->entities.data[index].id) == NULL) {
+    } else if ((own_box = eng_object_kinds_local_box(engine, engine->entities.data[index].id, &min, &max)) ||
+               mesh != NULL) {
+        if (mesh != NULL && mesh->vertex_count == 0 && !own_box) {
             return false;
         }
-        eng_vector_t min, max;
         eng_entity_local_box(engine, index, &min, &max);
         visibility = eng_box_visibility(&matrix, &min, &max, extents);
     } else {
@@ -1939,6 +1929,31 @@ nmo_vector_t nmo_engine_block_orient_entity(nmo_engine_block_t *b, nmo_object_id
     }
     nmo_engine_block_set_entity_scale(b, entity, scale, false, true);
     return up;
+}
+
+/* RCK3dEntity::SetCurrentMesh, in the entity's module (owned for the edit) */
+bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
+{
+    nmo_object_id_t local = 0;
+    const eng_module_t *module = eng_module_of(engine, entity, NULL);
+    if (module == NULL || eng_own_module(engine, eng_module_owner_index(engine, module)) != NMO_OK) return false;
+    nmo_object_t *object = entity != 0 ? eng_find_object(engine, entity) : NULL;
+    nmo_3dentity_state_t *state = object != NULL
+        ? (nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
+                                                                                   CKPGUID_3DENTITY)
+        : NULL;
+    /* a module over the same session (a range of objects made at run time) shares its IDs */
+    const eng_module_t *mesh_module = mesh != 0 ? eng_module_of(engine, mesh, &local) : NULL;
+    if (state == NULL || module == NULL ||
+        (mesh != 0 && (mesh_module == NULL || mesh_module->owner != module->owner))) {
+        return false;
+    }
+    /* RCK3dEntity::SetCurrentMesh: another mesh takes the box set away */
+    if (mesh != 0 && nmo_ref_runtime_id(&state->current_mesh) != local) {
+        eng_entity_set_user_box(engine, eng_entity_index(engine, entity), NULL, NULL, false);
+    }
+    state->current_mesh = nmo_ref_from_id(local);
+    return true;
 }
 
 const eng_manager_desc_t eng_entities_desc = {

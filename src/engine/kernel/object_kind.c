@@ -218,6 +218,25 @@ nmo_status_t eng_object_kinds_process(nmo_engine_t *engine, nmo_object_id_t id, 
     return NMO_OK;
 }
 
+void eng_object_kinds_live_state(nmo_engine_t *engine, nmo_object_id_t id, void *state)
+{
+    uint32_t mask = class_kinds(engine, eng_object_class(engine, id));
+    for (size_t i = 0; mask != 0 && i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if ((mask & (1u << i)) && kind->live_state != NULL) kind->live_state(engine, id, state);
+    }
+}
+
+bool eng_object_kinds_local_box(nmo_engine_t *engine, nmo_object_id_t id, nmo_vector_t *min, nmo_vector_t *max)
+{
+    uint32_t mask = class_kinds(engine, eng_object_class(engine, id));
+    for (size_t i = 0; mask != 0 && i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if ((mask & (1u << i)) && kind->local_box != NULL && kind->local_box(engine, id, min, max)) return true;
+    }
+    return false;
+}
+
 void eng_free_object_kinds(nmo_engine_t *engine)
 {
     eng_map_release(&engine->object_kind_masks);

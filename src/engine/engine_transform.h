@@ -212,6 +212,8 @@ bool eng_curve_point_length(nmo_engine_t *engine, nmo_object_id_t point, float *
    lets go of it last, after the modules' pre-delete (kernel/run.c) */
 void eng_entity_pre_delete(nmo_engine_t *engine, nmo_object_id_t id);
 
+bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
+
 /* kernel/spatial/frustum.c */
 /* CKRasterizerContext::ComputeBoxVisibility through VxTransformBox2D: 0 when all of the box is
    out of one plane (or it is not a box), 2 when no corner is out of any, else 1; when not 0, its

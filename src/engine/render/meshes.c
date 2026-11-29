@@ -1009,30 +1009,6 @@ nmo_object_id_t eng_create_mesh(nmo_engine_t *engine, const char *name, int32_t 
     return id;
 }
 
-bool eng_entity_set_current_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh)
-{
-    if (!prepare_mesh_edit(engine, entity)) return false;
-    nmo_object_id_t local = 0;
-    const eng_module_t *module = eng_module_of(engine, entity, NULL);
-    nmo_object_t *object = entity != 0 ? eng_find_object(engine, entity) : NULL;
-    nmo_3dentity_state_t *state = object != NULL
-        ? (nmo_3dentity_state_t *)nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object,
-                                                                                   CKPGUID_3DENTITY)
-        : NULL;
-    /* a module over the same session (a range of objects made at run time) shares its IDs */
-    const eng_module_t *mesh_module = mesh != 0 ? eng_module_of(engine, mesh, &local) : NULL;
-    if (state == NULL || module == NULL ||
-        (mesh != 0 && (mesh_module == NULL || mesh_module->owner != module->owner))) {
-        return false;
-    }
-    /* RCK3dEntity::SetCurrentMesh: another mesh takes the box set away */
-    if (mesh != 0 && nmo_ref_runtime_id(&state->current_mesh) != local) {
-        eng_entity_set_user_box(engine, eng_entity_index(engine, entity), NULL, NULL, false);
-    }
-    state->current_mesh = nmo_ref_from_id(local);
-    return true;
-}
-
 /* The 3D entity state of an entity and its module; NULL for none */
 static nmo_3dentity_state_t *eng_entity_state_of(nmo_engine_t *engine, nmo_object_id_t entity,
                                                  const eng_module_t **module)
@@ -1230,9 +1206,23 @@ static void mesh_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t origin
     }
 }
 
+/* The vertices, center and radius blocks gave a mesh */
+static void mesh_live_state(nmo_engine_t *engine, nmo_object_id_t id, void *state)
+{
+    nmo_mesh_state_t *runtime = state;
+    const eng_mesh_copy_t *copy = eng_mesh_copy_find(engine, id);
+    if (copy == NULL) return;
+    runtime->vertices = copy->vertices;
+    if (copy->geometry_changed) {
+        runtime->bary_center = copy->bary_center;
+        runtime->radius = copy->radius;
+    }
+}
+
 const eng_object_kind_t eng_mesh_kind = {
     .name = "mesh",
     .class_id = NMO_CID_MESH,
     .prepare_dependencies = mesh_prepare_dependencies,
     .remap_dependencies = mesh_remap_dependencies,
+    .live_state = mesh_live_state,
 };
