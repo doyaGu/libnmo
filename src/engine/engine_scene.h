@@ -80,10 +80,22 @@ struct eng_copy {
     const nmo_object_id_t *copies;
     size_t count;
     const eng_dependencies_t *deps;
+    const eng_map_t *index; /* original -> its position */
 };
 
 /* CKDependenciesContext::GetClassDependencies for the copy's options */
 uint32_t eng_copy_class_dependencies(const eng_copy_t *copy, uint32_t class_id);
+/* CKDependenciesContext::Remap: the copy of `reference` when `remap` and the copy has one, else
+   `reference` */
+nmo_object_id_t eng_copy_remap(const eng_copy_t *copy, nmo_object_id_t reference, bool remap);
+
+/* The objects a copy or delete is collecting (CKDependenciesContext while it prepares) */
+/* CKDependenciesContext::AddObjects: `id` joins, with what it brings in turn */
+void eng_copy_prepare_object(eng_copy_prepare_t *prepare, nmo_object_id_t id);
+/* The same for an object a reference of the object being prepared names */
+void eng_copy_prepare_ref(eng_copy_prepare_t *prepare, const nmo_ref_t *ref);
+/* The class's dependency mask for this copy or delete */
+uint32_t eng_copy_prepare_dependencies(const eng_copy_prepare_t *prepare, uint32_t class_id);
 
 typedef struct eng_delete_request {
     struct eng_delete_request *next;

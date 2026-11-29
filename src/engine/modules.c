@@ -40,7 +40,8 @@ static const eng_manager_desc_t *const builtin_managers[] = {
     &eng_render_desc,
 };
 
-/* The object kinds, in the order a saved object state's parts are taken and put back */
+/* The object kinds, in the order their hooks run for an object (a saved state's parts are
+   taken and put back in this order) */
 static const eng_object_kind_t *const builtin_kinds[] = {
     &eng_camera_kind,
     &eng_material_kind,
@@ -49,6 +50,9 @@ static const eng_object_kind_t *const builtin_kinds[] = {
     &eng_entity_2d_kind,
     &eng_animation_kind,
     &eng_grid_kind,
+    &eng_place_kind,
+    &eng_mesh_kind,
+    &eng_character_kind,
 };
 
 nmo_status_t eng_modules_register(nmo_engine_t *engine)

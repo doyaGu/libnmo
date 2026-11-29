@@ -227,6 +227,22 @@ static void light_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *da
     eng_set_light_target(engine, id, saved->target); /* the saved target, with its flags */
 }
 
+static void light_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
+                                     nmo_object_id_t copy, const eng_copy_t *set)
+{
+    const eng_light_t *light = eng_light(engine, original);
+    if (light == NULL) return;
+    eng_light_t state = *light;
+    eng_light_t *dest = eng_light(engine, copy);
+    if (dest == NULL) return;
+    state.id = copy;
+    nmo_object_id_t target = eng_copy_remap(set, state.target,
+                                            (eng_copy_class_dependencies(set, NMO_CID_TARGETLIGHT) & 1u) != 0);
+    state.target = dest->target;
+    *dest = state;
+    eng_set_light_target(engine, copy, target);
+}
+
 const eng_object_kind_t eng_light_kind = {
     .name = "light",
     .class_id = NMO_CID_LIGHT,
@@ -234,4 +250,5 @@ const eng_object_kind_t eng_light_kind = {
     .capture = light_capture,
     .read = light_read,
     .apply = light_apply,
+    .remap_dependencies = light_remap_dependencies,
 };

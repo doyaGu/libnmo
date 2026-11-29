@@ -134,6 +134,9 @@ struct eng_manager_desc {
        sprites, curves, arrays, groups) */
     void (*copy_state)(nmo_engine_t *engine, void *state, nmo_object_id_t original,
                        nmo_object_id_t copy, const eng_copy_t *set);
+    /* CKBaseManager::OnPostCopy: every object of the copy has its state, 3D entity state and
+       remapped references; before the links and the scripts' attach */
+    void (*post_copy)(nmo_engine_t *engine, void *state, const eng_copy_t *set);
 };
 
 typedef struct eng_manager {
@@ -180,6 +183,7 @@ nmo_status_t eng_managers_copy_values(nmo_engine_t *engine, nmo_object_id_t orig
                                       nmo_object_id_t copy);
 void eng_managers_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
                              const eng_copy_t *set);
+void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set);
 
 /* kernel/lifecycle.c: engine-owned lifecycle hooks. */
 nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine);

@@ -691,10 +691,44 @@ static void entity_2d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void
     eng_2d_set_parent(engine, id, parent);
 }
 
+/* RCK2dEntity::PrepareDependencies: its material, and its children */
+static void entity_2d_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
+                                           nmo_object_id_t id, nmo_object_t *object)
+{
+    (void)object;
+    uint32_t mask = eng_copy_prepare_dependencies(prepare, NMO_CID_2DENTITY);
+    const eng_2d_t *entity = eng_2d_entity(engine, id);
+    if (entity != NULL && (mask & 1u)) eng_copy_prepare_object(prepare, entity->material);
+    if (mask & 2u) {
+        eng_load_2d_entities(engine);
+        for (size_t i = 0; i < engine->render.entities_2d.count; i++) {
+            const eng_2d_t *child = &engine->render.entities_2d.data[i];
+            if (!child->destroyed && child->parent == id) eng_copy_prepare_object(prepare, child->id);
+        }
+    }
+}
+
+static void entity_2d_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
+                                         nmo_object_id_t copy, const eng_copy_t *set)
+{
+    const eng_2d_t *entity = eng_2d_entity(engine, original);
+    if (entity == NULL) return;
+    eng_2d_t state = *entity;
+    eng_2d_t *dest = eng_2d_entity(engine, copy);
+    if (dest == NULL) return;
+    uint32_t mask = eng_copy_class_dependencies(set, NMO_CID_2DENTITY);
+    state.id = copy;
+    state.parent = eng_copy_remap(set, state.parent, (mask & 2u) != 0);
+    state.material = eng_copy_remap(set, state.material, (mask & 1u) != 0);
+    *dest = state;
+}
+
 const eng_object_kind_t eng_entity_2d_kind = {
     .name = "2d entity",
     .class_id = NMO_CID_2DENTITY,
     .saved_size = sizeof(eng_2d_t),
     .capture = entity_2d_capture,
     .apply = entity_2d_apply,
+    .prepare_dependencies = entity_2d_prepare_dependencies,
+    .remap_dependencies = entity_2d_remap_dependencies,
 };

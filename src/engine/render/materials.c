@@ -5,6 +5,7 @@
  */
 
 #include "render_internal.h"
+#include "type/nmo_type_query.h"
 
 #include "core/nmo_arena.h"
 #include "format/nmo_chunk.h"
@@ -394,6 +395,34 @@ static void material_apply(nmo_engine_t *engine, nmo_object_id_t id, const void 
     if (material != NULL) material->desc = *(const nmo_engine_material_t *)saved;
 }
 
+/* RCKMaterial::PrepareDependencies: its textures, and its effect parameter always */
+static void material_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
+                                          nmo_object_id_t id, nmo_object_t *object)
+{
+    const nmo_material_state_t *state =
+        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_MATERIAL);
+    if (state == NULL) return;
+    if (eng_copy_prepare_dependencies(prepare, NMO_CID_MATERIAL) & 1u) {
+        for (int i = 0; i < 4; i++) eng_copy_prepare_ref(prepare, &state->textures[i]);
+        nmo_engine_material_t runtime;
+        if (nmo_engine_material(engine, id, &runtime)) eng_copy_prepare_object(prepare, runtime.texture);
+    }
+    eng_copy_prepare_ref(prepare, &state->effect_parameter);
+}
+
+static void material_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
+                                        nmo_object_id_t copy, const eng_copy_t *set)
+{
+    nmo_engine_material_t material;
+    if (!nmo_engine_material(engine, original, &material)) return;
+    eng_material_t *dest = eng_material(engine, copy);
+    if (dest == NULL) return;
+    material.texture = eng_copy_remap(set, material.texture,
+                                      (eng_copy_class_dependencies(set, NMO_CID_MATERIAL) & 1u) != 0);
+    material.texgen_referential = eng_copy_remap(set, material.texgen_referential, true);
+    dest->desc = material;
+}
+
 const eng_object_kind_t eng_material_kind = {
     .name = "material",
     .class_id = NMO_CID_MATERIAL,
@@ -401,4 +430,6 @@ const eng_object_kind_t eng_material_kind = {
     .capture = material_capture,
     .read = material_read,
     .apply = material_apply,
+    .prepare_dependencies = material_prepare_dependencies,
+    .remap_dependencies = material_remap_dependencies,
 };

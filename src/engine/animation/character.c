@@ -956,3 +956,18 @@ const eng_manager_desc_t eng_characters_desc = {
     .objects_loaded = load_characters,
     .copy_state = characters_copy_state,
 };
+
+/* A character brings the floor it stands on */
+static void character_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
+                                           nmo_object_id_t id, nmo_object_t *object)
+{
+    if (nmo_object_get_class_id(object) == NMO_CID_CHARACTER) {
+        eng_copy_prepare_object(prepare, eng_character_floor_reference(engine, id));
+    }
+}
+
+const eng_object_kind_t eng_character_kind = {
+    .name = "character",
+    .class_id = NMO_CID_CHARACTER,
+    .prepare_dependencies = character_prepare_dependencies,
+};

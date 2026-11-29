@@ -389,3 +389,10 @@ void eng_managers_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo
                                                   copy, set);
     }
 }
+
+void eng_managers_post_copy(nmo_engine_t *engine, const eng_copy_t *set)
+{
+    EACH_ACTIVE_MANAGER(post_copy) {
+        engine->managers.data[i].desc->post_copy(engine, engine->managers.data[i].state, set);
+    }
+}

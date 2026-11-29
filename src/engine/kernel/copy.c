@@ -341,51 +341,6 @@ static void prepare_3dentity(copy_set_t *set, nmo_object_t *object, nmo_object_i
     }
 }
 
-/* RCKMesh::PrepareDependencies: its materials */
-static void prepare_mesh(copy_set_t *set, nmo_object_t *object)
-{
-    nmo_engine_t *engine = set->engine;
-    const nmo_mesh_state_t *state = (const nmo_mesh_state_t *)ancestor_state(engine, object, CKPGUID_MESH);
-    if (state == NULL || (class_dependencies(set->deps, NMO_CID_MESH) & 1u) == 0) {
-        return;
-    }
-    nmo_object_id_t id = eng_module_id(set->current, nmo_object_get_id(object));
-    const eng_mesh_copy_t *live = eng_mesh_copy_find(engine, id);
-    if (live != NULL && live->groups != NULL) {
-        for (int32_t i = 0; i < live->group_count; i++) prepare(set, live->groups[i]);
-    } else {
-        for (uint32_t i = 0; i < state->material_group_count; i++) {
-            prepare_ref(set, &state->material_groups[i].material);
-        }
-    }
-    if (live != NULL) {
-        for (size_t i = 0; i < live->channels.count; i++) prepare(set, live->channels.data[i].material);
-    } else {
-        for (uint32_t i = 0; i < state->material_channel_count; i++) {
-            prepare_ref(set, &state->material_channels[i].material);
-        }
-    }
-}
-
-/* RCKMaterial::PrepareDependencies: its textures, and its effect parameter always */
-static void prepare_material(copy_set_t *set, nmo_object_t *object)
-{
-    const nmo_material_state_t *state = (const nmo_material_state_t *)ancestor_state(
-        set->engine, object, CKPGUID_MATERIAL);
-    if (state == NULL) {
-        return;
-    }
-    if (class_dependencies(set->deps, NMO_CID_MATERIAL) & 1u) {
-        for (int i = 0; i < 4; i++) {
-            prepare_ref(set, &state->textures[i]);
-        }
-        nmo_engine_material_t runtime;
-        nmo_object_id_t id = eng_module_id(set->current, nmo_object_get_id(object));
-        if (nmo_engine_material(set->engine, id, &runtime)) prepare(set, runtime.texture);
-    }
-    prepare_ref(set, &state->effect_parameter);
-}
-
 /* CKGroup::PrepareDependencies: its objects (the engine's); deleting, not a level or scene */
 static void prepare_group(copy_set_t *set, nmo_object_id_t id)
 {
@@ -503,43 +458,30 @@ static void prepare_object(copy_set_t *set, nmo_object_t *object, nmo_object_id_
     prepare_beobject(set, object);
     if (derives(engine, class_id, NMO_CID_3DENTITY)) {
         prepare_3dentity(set, object, id);
-        if (derives(engine,class_id,NMO_CID_TARGETCAMERA) && (class_dependencies(set->deps,NMO_CID_TARGETCAMERA) & 1u)) {
-            prepare(set,eng_camera_target(engine,id));
-        }
-        if (derives(engine,class_id,NMO_CID_PLACE) && (class_dependencies(set->deps,NMO_CID_PLACE) & 1u)) {
-            for (size_t i = 0; ; i++) {
-                const eng_portal_list_t *links = eng_place_portals(engine,id);
-                if (links == NULL || i >= links->count) break;
-                prepare(set,links->data[i].portal);
-            }
-        }
-        const nmo_sprite3d_state_t *sprite = derives(engine, class_id, NMO_CID_SPRITE3D)
-            ? (const nmo_sprite3d_state_t *)ancestor_state(engine, object, CKPGUID_SPRITE3D)
-            : NULL;
-        if (sprite != NULL && (class_dependencies(set->deps, NMO_CID_SPRITE3D) & 1u)) {
-            prepare_ref(set, &sprite->material);
-        }
-    } else if (derives(engine, class_id, NMO_CID_2DENTITY)) {
-        uint32_t mask = class_dependencies(set->deps, NMO_CID_2DENTITY);
-        const eng_2d_t *entity = eng_2d_entity(engine, id);
-        if (entity != NULL && (mask & 1u)) prepare(set, entity->material);
-        if (mask & 2u) {
-            eng_load_2d_entities(engine);
-            for (size_t i = 0; i < engine->render.entities_2d.count; i++) {
-                const eng_2d_t *child = &engine->render.entities_2d.data[i];
-                if (!child->destroyed && child->parent == id) prepare(set, child->id);
-            }
-        }
-    } else if (derives(engine, class_id, NMO_CID_MESH)) {
-        prepare_mesh(set, object);
-    } else if (derives(engine, class_id, NMO_CID_MATERIAL)) {
-        prepare_material(set, object);
     } else if (derives(engine, class_id, NMO_CID_GROUP)) {
         prepare_group(set, id);
     } else if (derives(engine, class_id, NMO_CID_DATAARRAY)) {
         prepare_array(set, id);
     }
-    if (class_id == NMO_CID_CHARACTER) prepare(set,eng_character_floor_reference(engine,id));
+    /* The modules' classes: a target camera's target, a place's portals, a 3D sprite's or 2D
+       entity's material, a 2D entity's children, a mesh's or material's dependencies, a
+       character's floor (engine_object_kind.h) */
+    eng_object_kinds_prepare(engine, set, class_id, id, object);
+}
+
+void eng_copy_prepare_object(eng_copy_prepare_t *prepare_set, nmo_object_id_t id)
+{
+    prepare(prepare_set, id);
+}
+
+void eng_copy_prepare_ref(eng_copy_prepare_t *prepare_set, const nmo_ref_t *ref)
+{
+    prepare_ref(prepare_set, ref);
+}
+
+uint32_t eng_copy_prepare_dependencies(const eng_copy_prepare_t *prepare_set, uint32_t class_id)
+{
+    return class_dependencies(prepare_set->deps, class_id);
 }
 
 /* ============================================================================
@@ -728,63 +670,19 @@ static void copy_entity(nmo_engine_t *engine, const copy_set_t *set, const nmo_o
     eng_entity_set_world_matrix(engine, to, &world, true);
 }
 
-static nmo_object_id_t remap_copy_reference(const copy_set_t *set, const nmo_object_id_t *copies,
-                                             nmo_object_id_t reference, bool remap)
+nmo_object_id_t eng_copy_remap(const eng_copy_t *copy, nmo_object_id_t reference, bool remap)
 {
-    nmo_object_id_t mapped = remap ? copy_of(set, copies, reference) : 0;
+    int32_t i = remap && reference != 0 ? eng_map_get(copy->index, reference) : -1;
+    nmo_object_id_t mapped = i >= 0 ? copy->copies[i] : 0;
     return mapped != 0 ? mapped : reference;
 }
 
-static void copy_render_values(nmo_engine_t *engine, const copy_set_t *set,
-                               const nmo_object_id_t *copies, nmo_object_id_t original,
-                               nmo_object_id_t copy)
+/* CKObject::RemapDependencies of the modules' classes (engine_object_kind.h), then the
+   copy's visibility */
+static void remap_copy(nmo_engine_t *engine, const eng_copy_t *set, nmo_object_id_t original,
+                       nmo_object_id_t copy)
 {
-    eng_mesh_copy_t *mesh = eng_mesh_copy_find(engine, copy);
-    if (mesh != NULL && (class_dependencies(set->deps, NMO_CID_MESH) & 1u) != 0) {
-        for (int32_t i = 0; mesh->groups != NULL && i < mesh->group_count; i++) {
-            mesh->groups[i] = remap_copy_reference(set, copies, mesh->groups[i], true);
-        }
-        for (size_t i = 0; i < mesh->channels.count; i++) {
-            nmo_engine_channel_t *channel = &mesh->channels.data[i];
-            channel->material = remap_copy_reference(set, copies, channel->material, true);
-        }
-    }
-    nmo_engine_material_t material;
-    if (nmo_engine_material(engine, original, &material)) {
-        eng_material_t *dest = eng_material(engine, copy);
-        if (dest != NULL) {
-            material.texture = remap_copy_reference(set, copies, material.texture,
-                (class_dependencies(set->deps, NMO_CID_MATERIAL) & 1u) != 0);
-            material.texgen_referential = remap_copy_reference(set, copies,
-                                                               material.texgen_referential, true);
-            dest->desc = material;
-        }
-    }
-    const eng_light_t *light = eng_light(engine, original);
-    if (light != NULL) {
-        eng_light_t state = *light;
-        eng_light_t *dest = eng_light(engine, copy);
-        if (dest != NULL) {
-            state.id = copy;
-            nmo_object_id_t target = remap_copy_reference(set, copies, state.target,
-                (class_dependencies(set->deps, NMO_CID_TARGETLIGHT) & 1u) != 0);
-            state.target = dest->target;
-            *dest = state;
-            eng_set_light_target(engine, copy, target);
-        }
-    }
-    const eng_2d_t *entity = eng_2d_entity(engine, original);
-    if (entity != NULL) {
-        eng_2d_t state = *entity;
-        eng_2d_t *dest = eng_2d_entity(engine, copy);
-        if (dest != NULL) {
-            uint32_t mask = class_dependencies(set->deps, NMO_CID_2DENTITY);
-            state.id = copy;
-            state.parent = remap_copy_reference(set, copies, state.parent, (mask & 2u) != 0);
-            state.material = remap_copy_reference(set, copies, state.material, (mask & 1u) != 0);
-            *dest = state;
-        }
-    }
+    eng_object_kinds_remap(engine, nmo_engine_object_class(engine, original), original, copy, set);
     int32_t visibility = eng_object_visibility(engine, original);
     if (visibility != eng_object_visibility(engine, copy)) {
         eng_set_object_visibility(engine, copy, visibility);
@@ -1065,7 +963,7 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     }
 
     /* Each copy takes its original's state (Copy, then RemapDependencies) */
-    const eng_copy_t manager_copy = {set->ids.data, copies, n, deps};
+    const eng_copy_t manager_copy = {set->ids.data, copies, n, deps, &set->index};
     for (size_t i = 0; i < n; i++) {
         nmo_object_id_t original = set->ids.data[i], copy = copies[i];
         copy_behavior_state(engine, set, copies, original, copy);
@@ -1074,7 +972,7 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
         status = eng_managers_copy_values(engine, original, copy);
         if (status != NMO_OK) goto done;
         eng_copy_attributes(engine, original, copy, set->ids.data, copies, n);
-        eng_copy_sprite3d(engine, original, copy, set->ids.data, copies, n);
+        eng_object_kinds_copy(engine, nmo_engine_object_class(engine, original), original, copy, &manager_copy);
         eng_copy_curve_properties(engine, original, copy);
         eng_copy_curve_points(engine, original, copy, set->ids.data, copies, n);
         eng_copy_curvepoint_properties(engine, original, copy);
@@ -1092,10 +990,10 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     }
     for (size_t i = 0; i < n; i++) {
         copy_entity(engine, set, copies, set->ids.data[i], copies[i]);
-        copy_render_values(engine, set, copies, set->ids.data[i], copies[i]);
+        remap_copy(engine, &manager_copy, set->ids.data[i], copies[i]);
     }
     /* Target setters update entity flags after the copied entity state is in place. */
-    for (size_t i = 0; i < n; i++) eng_copy_camera_target(engine,set->ids.data[i],copies[i],set->ids.data,copies,n);
+    eng_managers_post_copy(engine, &manager_copy);
     status = copy_links(engine, set, copies, first_link);
     if (status != NMO_OK) goto done;
 

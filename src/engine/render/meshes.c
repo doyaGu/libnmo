@@ -1190,3 +1190,49 @@ const eng_manager_desc_t eng_meshes_desc = {
     .name = "meshes",
     .copy_values = meshes_copy_values,
 };
+
+/* RCKMesh::PrepareDependencies: its materials */
+static void mesh_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
+                                      nmo_object_id_t id, nmo_object_t *object)
+{
+    const nmo_mesh_state_t *state =
+        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_MESH);
+    if (state == NULL || (eng_copy_prepare_dependencies(prepare, NMO_CID_MESH) & 1u) == 0) return;
+    const eng_mesh_copy_t *live = eng_mesh_copy_find(engine, id);
+    if (live != NULL && live->groups != NULL) {
+        for (int32_t i = 0; i < live->group_count; i++) eng_copy_prepare_object(prepare, live->groups[i]);
+    } else {
+        for (uint32_t i = 0; i < state->material_group_count; i++) {
+            eng_copy_prepare_ref(prepare, &state->material_groups[i].material);
+        }
+    }
+    if (live != NULL) {
+        for (size_t i = 0; i < live->channels.count; i++) eng_copy_prepare_object(prepare, live->channels.data[i].material);
+    } else {
+        for (uint32_t i = 0; i < state->material_channel_count; i++) {
+            eng_copy_prepare_ref(prepare, &state->material_channels[i].material);
+        }
+    }
+}
+
+static void mesh_remap_dependencies(nmo_engine_t *engine, nmo_object_id_t original,
+                                    nmo_object_id_t copy, const eng_copy_t *set)
+{
+    (void)original;
+    eng_mesh_copy_t *mesh = eng_mesh_copy_find(engine, copy);
+    if (mesh == NULL || (eng_copy_class_dependencies(set, NMO_CID_MESH) & 1u) == 0) return;
+    for (int32_t i = 0; mesh->groups != NULL && i < mesh->group_count; i++) {
+        mesh->groups[i] = eng_copy_remap(set, mesh->groups[i], true);
+    }
+    for (size_t i = 0; i < mesh->channels.count; i++) {
+        nmo_engine_channel_t *channel = &mesh->channels.data[i];
+        channel->material = eng_copy_remap(set, channel->material, true);
+    }
+}
+
+const eng_object_kind_t eng_mesh_kind = {
+    .name = "mesh",
+    .class_id = NMO_CID_MESH,
+    .prepare_dependencies = mesh_prepare_dependencies,
+    .remap_dependencies = mesh_remap_dependencies,
+};

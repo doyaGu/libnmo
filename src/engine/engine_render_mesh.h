@@ -98,4 +98,7 @@ bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t *c
 /* The module's manager, which src/engine/modules.c adds to every engine */
 extern const eng_manager_desc_t eng_meshes_desc;
 
+/* The module's object kind, which src/engine/modules.c adds to every engine */
+extern const eng_object_kind_t eng_mesh_kind;
+
 #endif /* ENG_RENDER_MESH_H */

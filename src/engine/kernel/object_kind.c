@@ -17,7 +17,8 @@ const void *eng_state_source_ancestor(nmo_engine_t *engine, const eng_state_sour
 
 nmo_status_t eng_add_object_kind(nmo_engine_t *engine, const eng_object_kind_t *kind)
 {
-    if (engine == NULL || kind == NULL || kind->saved_size == 0) return NMO_ERR_INVALID_ARGUMENT;
+    if (engine == NULL || kind == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    if ((kind->capture != NULL || kind->read != NULL) && kind->saved_size == 0) return NMO_ERR_INVALID_ARGUMENT;
     if (engine->started) return NMO_ERR_INVALID_STATE;
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         if (engine->object_kinds.data[i] == kind) return NMO_OK;
@@ -36,20 +37,27 @@ static bool kind_applies(nmo_engine_t *engine, const eng_object_kind_t *kind, nm
 typedef nmo_status_t (*fill_part_fn)(nmo_engine_t *engine, const eng_object_kind_t *kind,
                                      const void *from, void *saved);
 
+/* Whether the kind takes part in a capture (or a read): it has that hook */
+static bool kind_fills(const eng_object_kind_t *kind, bool reading)
+{
+    return reading ? kind->read != NULL : kind->capture != NULL;
+}
+
 static nmo_status_t make_parts(nmo_engine_t *engine, nmo_class_id_t class_id, fill_part_fn fill,
-                               const void *from, eng_saved_parts_t *out)
+                               bool reading, const void *from, eng_saved_parts_t *out)
 {
     *out = (eng_saved_parts_t){0};
     uint32_t room = 0;
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
-        if (kind_applies(engine, engine->object_kinds.data[i], class_id)) room++;
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if (kind_fills(kind, reading) && kind_applies(engine, kind, class_id)) room++;
     }
     if (room == 0) return NMO_OK;
     out->data = eng_storage_calloc(engine->region_storage, room, sizeof(*out->data));
     if (out->data == NULL) return NMO_ERR_NOMEM;
     for (size_t i = 0; i < engine->object_kinds.count; i++) {
         const eng_object_kind_t *kind = engine->object_kinds.data[i];
-        if (!kind_applies(engine, kind, class_id)) continue;
+        if (!kind_fills(kind, reading) || !kind_applies(engine, kind, class_id)) continue;
         void *saved = eng_storage_calloc(engine->region_storage, 1, kind->saved_size);
         if (saved == NULL) return NMO_ERR_NOMEM;
         nmo_status_t status = fill(engine, kind, from, saved);
@@ -67,26 +75,25 @@ static nmo_status_t make_parts(nmo_engine_t *engine, nmo_class_id_t class_id, fi
 static nmo_status_t capture_part(nmo_engine_t *engine, const eng_object_kind_t *kind,
                                  const void *from, void *saved)
 {
-    return kind->capture != NULL ? kind->capture(engine, *(const nmo_object_id_t *)from, saved)
-                                 : NMO_ERR_NOT_FOUND;
+    return kind->capture(engine, *(const nmo_object_id_t *)from, saved);
 }
 
 static nmo_status_t read_part(nmo_engine_t *engine, const eng_object_kind_t *kind,
                               const void *from, void *saved)
 {
-    return kind->read != NULL ? kind->read(engine, from, saved) : NMO_ERR_NOT_FOUND;
+    return kind->read(engine, from, saved);
 }
 
 nmo_status_t eng_object_kinds_capture(nmo_engine_t *engine, nmo_object_id_t id,
                                       nmo_class_id_t class_id, eng_saved_parts_t *out)
 {
-    return make_parts(engine, class_id, capture_part, &id, out);
+    return make_parts(engine, class_id, capture_part, false, &id, out);
 }
 
 nmo_status_t eng_object_kinds_read(nmo_engine_t *engine, const eng_state_source_t *source,
                                    eng_saved_parts_t *out)
 {
-    return make_parts(engine, source->decoded->class_id, read_part, source, out);
+    return make_parts(engine, source->decoded->class_id, read_part, true, source, out);
 }
 
 void eng_saved_parts_apply(nmo_engine_t *engine, nmo_object_id_t id, const eng_saved_parts_t *parts)
@@ -106,6 +113,37 @@ void eng_saved_parts_release(nmo_allocator_t *storage, eng_saved_parts_t *parts)
     }
     eng_storage_free(storage, parts->data);
     *parts = (eng_saved_parts_t){0};
+}
+
+void eng_object_kinds_prepare(nmo_engine_t *engine, eng_copy_prepare_t *prepare, nmo_class_id_t class_id,
+                              nmo_object_id_t id, nmo_object_t *object)
+{
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if (kind->prepare_dependencies != NULL && kind_applies(engine, kind, class_id)) {
+            kind->prepare_dependencies(engine, prepare, id, object);
+        }
+    }
+}
+
+void eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
+                           nmo_object_id_t copy, const eng_copy_t *set)
+{
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if (kind->copy != NULL && kind_applies(engine, kind, class_id)) kind->copy(engine, original, copy, set);
+    }
+}
+
+void eng_object_kinds_remap(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
+                            nmo_object_id_t copy, const eng_copy_t *set)
+{
+    for (size_t i = 0; i < engine->object_kinds.count; i++) {
+        const eng_object_kind_t *kind = engine->object_kinds.data[i];
+        if (kind->remap_dependencies != NULL && kind_applies(engine, kind, class_id)) {
+            kind->remap_dependencies(engine, original, copy, set);
+        }
+    }
 }
 
 void eng_free_object_kinds(nmo_engine_t *engine)

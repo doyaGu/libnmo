@@ -5,6 +5,7 @@
  */
 
 #include "render_internal.h"
+#include "type/nmo_type_query.h"
 #include "format/nmo_chunk_api.h"
 #include "object/nmo_statesave_ids.h"
 
@@ -99,7 +100,7 @@ bool eng_sprite3d_set_offset(nmo_engine_t *engine, nmo_object_id_t id, nmo_vecto
     return true;
 }
 
-void eng_copy_sprite3d(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
+static void eng_copy_sprite3d(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
 {
     const eng_sprite3d_t *sprite = eng_sprite3d(engine,source);
@@ -244,6 +245,24 @@ static void sprite3d_apply(nmo_engine_t *engine, nmo_object_id_t id, const void 
     if (sprite != NULL) *sprite = *(const eng_sprite3d_t *)saved;
 }
 
+/* RCKSprite3D::PrepareDependencies: its material */
+static void sprite3d_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
+                                          nmo_object_id_t id, nmo_object_t *object)
+{
+    (void)id;
+    const nmo_sprite3d_state_t *sprite =
+        nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_SPRITE3D);
+    if (sprite != NULL && (eng_copy_prepare_dependencies(prepare, NMO_CID_SPRITE3D) & 1u)) {
+        eng_copy_prepare_ref(prepare, &sprite->material);
+    }
+}
+
+static void sprite3d_copy(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                          const eng_copy_t *set)
+{
+    eng_copy_sprite3d(engine, original, copy, set->originals, set->copies, set->count);
+}
+
 const eng_object_kind_t eng_sprite3d_kind = {
     .name = "3d sprite",
     .class_id = NMO_CID_SPRITE3D,
@@ -251,4 +270,6 @@ const eng_object_kind_t eng_sprite3d_kind = {
     .capture = sprite3d_capture,
     .read = sprite3d_read,
     .apply = sprite3d_apply,
+    .prepare_dependencies = sprite3d_prepare_dependencies,
+    .copy = sprite3d_copy,
 };

@@ -13,6 +13,8 @@
 #define ENG_OBJECT_KIND_H
 
 #include "engine_base.h"
+
+typedef struct copy_set eng_copy_prepare_t;
 #include "engine_module.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_object.h"
@@ -49,6 +51,19 @@ struct eng_object_kind {
     void (*apply)(nmo_engine_t *engine, nmo_object_id_t id, const void *saved);
     /* Free what the part owns (not the part); NULL for nothing */
     void (*release)(void *saved);
+
+    /* CKObject::PrepareDependencies: the objects a copy or delete of this one brings, after the
+       kernel's (its attributes, a 3D entity's children and mesh, a group's or array's objects) */
+    void (*prepare_dependencies)(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
+                                 nmo_object_id_t id, nmo_object_t *object);
+    /* CKObject::Copy: `copy` takes the run time members of `original`, after the kernel's
+       attributes and before its curves */
+    void (*copy)(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                 const eng_copy_t *set);
+    /* CKObject::RemapDependencies: once the copy's 3D entity state is in place, the members of
+       `copy` that name objects of the copy name their copies */
+    void (*remap_dependencies)(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                               const eng_copy_t *set);
 };
 
 /* One kind's part of a saved object state, and the parts of one state in the order the
@@ -74,6 +89,13 @@ nmo_status_t eng_object_kinds_read(nmo_engine_t *engine, const eng_state_source_
 /* Each part back onto the object, in order */
 void eng_saved_parts_apply(nmo_engine_t *engine, nmo_object_id_t id, const eng_saved_parts_t *parts);
 void eng_saved_parts_release(nmo_allocator_t *storage, eng_saved_parts_t *parts);
+/* Every kind of the class's prepare_dependencies, copy or remap_dependencies, in order */
+void eng_object_kinds_prepare(nmo_engine_t *engine, eng_copy_prepare_t *prepare, nmo_class_id_t class_id,
+                              nmo_object_id_t id, nmo_object_t *object);
+void eng_object_kinds_copy(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
+                           nmo_object_id_t copy, const eng_copy_t *set);
+void eng_object_kinds_remap(nmo_engine_t *engine, nmo_class_id_t class_id, nmo_object_id_t original,
+                            nmo_object_id_t copy, const eng_copy_t *set);
 /* The engine is destroyed */
 void eng_free_object_kinds(nmo_engine_t *engine);
 

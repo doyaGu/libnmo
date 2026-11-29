@@ -81,7 +81,7 @@ bool eng_set_camera_target(nmo_engine_t *engine, nmo_object_id_t camera, nmo_obj
     return true;
 }
 
-void eng_copy_camera_target(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
+static void eng_copy_camera_target(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
     const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count)
 {
     if (eng_target_camera(engine, source) == NULL) return;
@@ -302,10 +302,21 @@ static void cameras_copy_state(nmo_engine_t *engine, void *manager_state, nmo_ob
     eng_copy_camera_state(engine, original, copy);
 }
 
+/* Target setters update entity flags, so the copies' targets are set once every copied
+   entity's state is in place */
+static void cameras_post_copy(nmo_engine_t *engine, void *manager_state, const eng_copy_t *set)
+{
+    (void)manager_state;
+    for (size_t i = 0; i < set->count; i++) {
+        eng_copy_camera_target(engine, set->originals[i], set->copies[i], set->originals, set->copies, set->count);
+    }
+}
+
 const eng_manager_desc_t eng_cameras_desc = {
     .name = "cameras",
     .forget_object = camera_forget_object,
     .copy_state = cameras_copy_state,
+    .post_copy = cameras_post_copy,
 };
 
 /* A camera's members in a saved object state, and a target camera's target */
@@ -371,6 +382,16 @@ static void camera_apply(nmo_engine_t *engine, nmo_object_id_t id, const void *d
     if (saved->has_planes) eng_set_camera_planes(engine, id, saved->near_plane, saved->far_plane);
 }
 
+/* RCKTargetCamera::PrepareDependencies: its target */
+static void camera_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
+                                        nmo_object_id_t id, nmo_object_t *object)
+{
+    if (eng_is_child_class(engine, nmo_object_get_class_id(object), NMO_CID_TARGETCAMERA) &&
+        (eng_copy_prepare_dependencies(prepare, NMO_CID_TARGETCAMERA) & 1u)) {
+        eng_copy_prepare_object(prepare, eng_camera_target(engine, id));
+    }
+}
+
 const eng_object_kind_t eng_camera_kind = {
     .name = "camera",
     .class_id = NMO_CID_CAMERA,
@@ -378,4 +399,5 @@ const eng_object_kind_t eng_camera_kind = {
     .capture = camera_capture,
     .read = camera_read,
     .apply = camera_apply,
+    .prepare_dependencies = camera_prepare_dependencies,
 };

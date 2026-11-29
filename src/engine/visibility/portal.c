@@ -135,3 +135,22 @@ const eng_manager_desc_t eng_portals_desc = {
     .destroy = free_portals,
     .copy_state = portals_copy_state,
 };
+
+/* RCKPlace::PrepareDependencies: its portals */
+static void place_prepare_dependencies(nmo_engine_t *engine, eng_copy_prepare_t *prepare,
+                                       nmo_object_id_t id, nmo_object_t *object)
+{
+    (void)object;
+    if ((eng_copy_prepare_dependencies(prepare, NMO_CID_PLACE) & 1u) == 0) return;
+    for (size_t i = 0; ; i++) {
+        const eng_portal_list_t *links = eng_place_portals(engine, id);
+        if (links == NULL || i >= links->count) break;
+        eng_copy_prepare_object(prepare, links->data[i].portal);
+    }
+}
+
+const eng_object_kind_t eng_place_kind = {
+    .name = "place",
+    .class_id = NMO_CID_PLACE,
+    .prepare_dependencies = place_prepare_dependencies,
+};
