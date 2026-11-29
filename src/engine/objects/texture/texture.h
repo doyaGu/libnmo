@@ -8,9 +8,19 @@
 #define ENG_OBJECTS_TEXTURE_TEXTURE_H
 
 #include "../../kernel/base/base.h"
-#include "../../render/context/context.h"
+#include "../../kernel/entity3d/transform.h"
+#include "engine/nmo_engine_render.h"
 
 #include "object/builtin/nmo_bitmap_slots.h"
+
+/* An image of a texture's slot, decoded the first time the host asks for it */
+typedef struct eng_image {
+    nmo_object_id_t texture;
+    int32_t slot;
+    int32_t width, height;
+    uint8_t *rgba;
+    uint32_t version;
+} eng_image_t;
 
 /* An AVI movie's frames, decoded as they are asked for */
 typedef struct eng_movie eng_movie_t;

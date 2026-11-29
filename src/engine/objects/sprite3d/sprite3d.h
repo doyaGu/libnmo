@@ -6,9 +6,19 @@
 #ifndef ENG_OBJECTS_SPRITE3D_SPRITE3D_H
 #define ENG_OBJECTS_SPRITE3D_SPRITE3D_H
 
-#include "../../render/context/context.h"
+#include "../../kernel/base/base.h"
+#include "../../kernel/entity3d/transform.h"
+#include "engine/nmo_engine_render.h"
 
 #include "object/builtin/nmo_sprite3d_schemas.h"
+
+/* CKSprite3D keeps size in its local box; signed extents are preserved. */
+typedef struct eng_sprite3d {
+    nmo_object_id_t id, material;
+    uint32_t mode;
+    nmo_vector2_t min, max, offset;
+    nmo_rect_t uv_rect;
+} eng_sprite3d_t;
 
 /* The 3D sprite module's state (the engine's sprites3d) */
 typedef struct eng_sprites3d {

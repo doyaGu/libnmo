@@ -5,6 +5,21 @@
 
 #include "../context/context.h"
 
+/* A CKLight's state the blocks change: its color, activity and VxLight data, and a target light's target */
+typedef struct eng_light {
+    nmo_object_id_t id;
+    float color[4];
+    bool active;
+    int32_t type;          /* VXLIGHT_TYPE */
+    float range;
+    float attenuation[3];  /* constant, linear, quadratic */
+    float hot_spot;        /* the inner cone (InnerSpotCone) */
+    float fall_off;        /* the outer cone (OuterSpotCone) */
+    float fall_off_shape;  /* Falloff */
+    bool specular;
+    nmo_object_id_t target; /* CKTargetLight's; 0 for none */
+} eng_light_t;
+
 /* The lighting module's state (the engine's lights): lights as blocks change them */
 typedef struct eng_lights {
     ENG_VEC(eng_light_t) lights;

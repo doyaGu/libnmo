@@ -8,7 +8,52 @@
 #ifndef ENG_OBJECTS_MESH_MESH_H
 #define ENG_OBJECTS_MESH_MESH_H
 
-#include "../../render/context/context.h"
+#include "../../kernel/base/base.h"
+#include "../../kernel/entity3d/transform.h"
+#include "engine/nmo_engine_render.h"
+#include "object/builtin/nmo_mesh_schemas.h"
+
+/* A mesh made at run time (TT Sky's), with what CKMesh would hold */
+typedef struct eng_mesh {
+    nmo_object_id_t id;
+    int32_t vertex_count;
+    nmo_vertex_t *vertices;
+    uint32_t *colors;
+    uint32_t *speculars; /* the prelit vertices' specular colors; NULL for black */
+    uint32_t version;    /* eng_mesh_next_version() when a block changes its colors */
+    int32_t face_count;
+    uint16_t *indices;
+    nmo_face_t *faces;
+    int32_t material_count;
+    nmo_object_id_t *materials;
+    bool prelit;
+} eng_mesh_t;
+/*
+ * A file mesh as it is at run time: its vertices (with the normals CK
+ * rebuilds on load when the file stored none) and colors, once a block
+ * changed them or the normals had to be built.
+ */
+typedef struct eng_mesh_copy {
+    nmo_allocator_t *storage;
+    nmo_object_id_t mesh;
+    nmo_vertex_t *vertices;
+    uint32_t *colors;   /* NULL: the file's */
+    uint32_t *speculars; /* the vertices' specular colors; NULL: the file's */
+    bool prelit;
+    uint32_t version;   /* bumped by each change */
+    bool geometry_changed;
+    nmo_vector_t bary_center;
+    float radius;
+    /* Its material channels: the file's, then the ones blocks added; each channel's
+       uvs (owned) are NULL when it uses the mesh's own */
+    ENG_VEC(nmo_engine_channel_t) channels;
+    /* Its faces and material groups once a block changed them (ApplyGlobalMaterial,
+       ReplaceMaterial); NULL: the file's. Each group is its material, 0 for none. */
+    nmo_face_t *faces;
+    nmo_object_id_t *groups;
+    int32_t group_count;
+    uint32_t flags; /* VXMESH_FLAGS as blocks set them (wrap, forced transparency) */
+} eng_mesh_copy_t;
 
 /* The mesh module's state (the engine's meshes): the meshes the engine made, and the file meshes
    blocks changed */

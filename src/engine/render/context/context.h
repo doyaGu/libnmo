@@ -1,16 +1,14 @@
 /**
  * @file render/context/context.h
- * @brief The render manager and render context as the blocks change them:
- *        what is shown, the attached camera, materials, 2D entities and
- *        lights in their run time state, the background, the fog, the
- *        screen mode. The host draws (nmo_engine_render.h).
+ * @brief The render context as the blocks change it: the attached camera, the
+ *        settings, the background, ambient light and fog, the viewport and
+ *        screen mode, the stencil, and the frame's vertices and draws. The host
+ *        draws (nmo_engine_render.h).
  *
- *        Textures, materials, meshes, 3D sprites and 2D entities are their
- *        own modules (objects/texture/texture.h, objects/material/material.h, objects/mesh/mesh.h,
- *        objects/sprite3d/sprite3d.h, objects/entity2d/entity2d.h); cameras and projection the
- *        view's (render/view/view.h), lights the lighting's (render/lighting/lighting.h),
- *        render passes the frame's (render/frame/frame.h). Their run time state still
- *        sits in eng_render_t.
+ *        The classes it draws keep their own types and state: textures,
+ *        materials, meshes, 3D sprites and 2D entities (objects/), cameras
+ *        (render/view/view.h), lights (render/lighting/lighting.h); render
+ *        passes are the frame's (render/frame/frame.h).
  */
 
 #ifndef ENG_RENDER_CONTEXT_CONTEXT_H
@@ -24,49 +22,6 @@
 #include "engine/nmo_engine_block.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 
-/* A mesh made at run time (TT Sky's), with what CKMesh would hold */
-typedef struct eng_mesh {
-    nmo_object_id_t id;
-    int32_t vertex_count;
-    nmo_vertex_t *vertices;
-    uint32_t *colors;
-    uint32_t *speculars; /* the prelit vertices' specular colors; NULL for black */
-    uint32_t version;    /* eng_mesh_next_version() when a block changes its colors */
-    int32_t face_count;
-    uint16_t *indices;
-    nmo_face_t *faces;
-    int32_t material_count;
-    nmo_object_id_t *materials;
-    bool prelit;
-} eng_mesh_t;
-
-/*
- * A file mesh as it is at run time: its vertices (with the normals CK
- * rebuilds on load when the file stored none) and colors, once a block
- * changed them or the normals had to be built.
- */
-typedef struct eng_mesh_copy {
-    nmo_allocator_t *storage;
-    nmo_object_id_t mesh;
-    nmo_vertex_t *vertices;
-    uint32_t *colors;   /* NULL: the file's */
-    uint32_t *speculars; /* the vertices' specular colors; NULL: the file's */
-    bool prelit;
-    uint32_t version;   /* bumped by each change */
-    bool geometry_changed;
-    nmo_vector_t bary_center;
-    float radius;
-    /* Its material channels: the file's, then the ones blocks added; each channel's
-       uvs (owned) are NULL when it uses the mesh's own */
-    ENG_VEC(nmo_engine_channel_t) channels;
-    /* Its faces and material groups once a block changed them (ApplyGlobalMaterial,
-       ReplaceMaterial); NULL: the file's. Each group is its material, 0 for none. */
-    nmo_face_t *faces;
-    nmo_object_id_t *groups;
-    int32_t group_count;
-    uint32_t flags; /* VXMESH_FLAGS as blocks set them (wrap, forced transparency) */
-} eng_mesh_copy_t;
-
 /* A screen mode of the engine's one render driver (4:3, in 16 and 32 bits) */
 typedef struct eng_screen_mode {
     int32_t width, height, bpp;
@@ -78,70 +33,6 @@ extern const eng_screen_mode_t eng_screen_modes[ENG_SCREEN_MODE_COUNT];
 typedef struct eng_render_size {
     int32_t width, height;
 } eng_render_size_t;
-
-typedef struct eng_camera_target {
-    nmo_object_id_t id, target;
-} eng_camera_target_t;
-
-/* A camera's runtime projection members, initialized from the file on first write. */
-typedef struct eng_camera_state {
-    nmo_object_id_t id;
-    float fov, orthographic_zoom, near_plane, far_plane;
-    uint32_t projection_type;
-} eng_camera_state_t;
-
-/* A CKMaterial once a block changed it or the host asked for it: the file's, then the changes */
-typedef struct eng_material {
-    nmo_object_id_t id;
-    nmo_engine_material_t desc;
-} eng_material_t;
-
-/* A CK2dEntity as CK2_3D keeps it (RCK2dEntity's members) */
-typedef struct eng_2d {
-    nmo_object_id_t id;
-    uint32_t flags;          /* CK_2DENTITY_FLAGS */
-    nmo_rect_t rect;         /* m_Rect, in render context pixels */
-    nmo_rect_t homogeneous;  /* m_HomogeneousRect, with CK_2DENTITY_USEHOMOGENEOUSCOORD */
-    nmo_rect_t source;       /* m_SourceRect */
-    int32_t z_order;
-    nmo_object_id_t material;
-    nmo_object_id_t parent;  /* 0: a child of the background or foreground root */
-    nmo_rect_t extents;      /* m_VtxPos, as UpdateExtents left it */
-    nmo_rect_t source_extents; /* m_SrcRect */
-    bool destroyed;
-} eng_2d_t;
-
-/* A CKLight's state the blocks change: its color, activity and VxLight data, and a target light's target */
-typedef struct eng_light {
-    nmo_object_id_t id;
-    float color[4];
-    bool active;
-    int32_t type;          /* VXLIGHT_TYPE */
-    float range;
-    float attenuation[3];  /* constant, linear, quadratic */
-    float hot_spot;        /* the inner cone (InnerSpotCone) */
-    float fall_off;        /* the outer cone (OuterSpotCone) */
-    float fall_off_shape;  /* Falloff */
-    bool specular;
-    nmo_object_id_t target; /* CKTargetLight's; 0 for none */
-} eng_light_t;
-
-/* CKSprite3D keeps size in its local box; signed extents are preserved. */
-typedef struct eng_sprite3d {
-    nmo_object_id_t id, material;
-    uint32_t mode;
-    nmo_vector2_t min, max, offset;
-    nmo_rect_t uv_rect;
-} eng_sprite3d_t;
-
-/* An image of a texture's slot, decoded the first time the host asks for it */
-typedef struct eng_image {
-    nmo_object_id_t texture;
-    int32_t slot;
-    int32_t width, height;
-    uint8_t *rgba;
-    uint32_t version;
-} eng_image_t;
 
 /*
  * An Environment Mapping block's pre-render callback (temporary: the next
@@ -201,16 +92,6 @@ typedef struct eng_transparent {
     uint32_t frame;   /* the frame that last added it (m_TimeFpsCalc) */
 } eng_transparent_t;
 
-typedef struct eng_sprite_text_owned {
-    nmo_object_id_t id;
-    char *text;
-} eng_sprite_text_owned_t;
-
-typedef struct eng_effect_port {
-    nmo_guid_t type;
-    const char *name;
-} eng_effect_port_t;
-
 typedef struct eng_render {
     int32_t screen_mode;      /* the render context's mode, of the engine's driver's list */
     eng_render_size_t player_size; /* explicitly supplied by a host */
@@ -234,7 +115,6 @@ typedef struct eng_render {
     int32_t open_pass;
     bool pass_eye_set;
     float pass_eye[16];
-
 
     /* The render context (CKRenderContext / CKRenderedScene) */
     nmo_object_id_t camera; /* AttachViewpointToCamera */

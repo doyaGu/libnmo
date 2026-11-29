@@ -7,9 +7,21 @@
 #ifndef ENG_OBJECTS_MATERIAL_MATERIAL_H
 #define ENG_OBJECTS_MATERIAL_MATERIAL_H
 
-#include "../../render/context/context.h"
+#include "../../kernel/base/base.h"
+#include "../../kernel/entity3d/transform.h"
+#include "engine/nmo_engine_render.h"
 
 #include "object/builtin/nmo_material_schemas.h"
+
+typedef struct eng_effect_port {
+    nmo_guid_t type;
+    const char *name;
+} eng_effect_port_t;
+/* A CKMaterial once a block changed it or the host asked for it: the file's, then the changes */
+typedef struct eng_material {
+    nmo_object_id_t id;
+    nmo_engine_material_t desc;
+} eng_material_t;
 
 /* The material module's state (the engine's materials) */
 typedef struct eng_materials {

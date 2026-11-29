@@ -8,7 +8,28 @@
 #ifndef ENG_OBJECTS_ENTITY2D_ENTITY2D_H
 #define ENG_OBJECTS_ENTITY2D_ENTITY2D_H
 
-#include "../../render/context/context.h"
+#include "../../kernel/base/base.h"
+#include "../../kernel/entity3d/transform.h"
+#include "engine/nmo_engine_render.h"
+
+/* A CK2dEntity as CK2_3D keeps it (RCK2dEntity's members) */
+typedef struct eng_2d {
+    nmo_object_id_t id;
+    uint32_t flags;          /* CK_2DENTITY_FLAGS */
+    nmo_rect_t rect;         /* m_Rect, in render context pixels */
+    nmo_rect_t homogeneous;  /* m_HomogeneousRect, with CK_2DENTITY_USEHOMOGENEOUSCOORD */
+    nmo_rect_t source;       /* m_SourceRect */
+    int32_t z_order;
+    nmo_object_id_t material;
+    nmo_object_id_t parent;  /* 0: a child of the background or foreground root */
+    nmo_rect_t extents;      /* m_VtxPos, as UpdateExtents left it */
+    nmo_rect_t source_extents; /* m_SrcRect */
+    bool destroyed;
+} eng_2d_t;
+typedef struct eng_sprite_text_owned {
+    nmo_object_id_t id;
+    char *text;
+} eng_sprite_text_owned_t;
 
 /* The 2D entity module's state (the engine's entities2d) */
 typedef struct eng_entities2d {

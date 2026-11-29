@@ -10,6 +10,16 @@
 
 #include "../context/context.h"
 
+typedef struct eng_camera_target {
+    nmo_object_id_t id, target;
+} eng_camera_target_t;
+/* A camera's runtime projection members, initialized from the file on first write. */
+typedef struct eng_camera_state {
+    nmo_object_id_t id;
+    float fov, orthographic_zoom, near_plane, far_plane;
+    uint32_t projection_type;
+} eng_camera_state_t;
+
 /* The view module's state (the engine's cameras): cameras' live members and target attachments */
 typedef struct eng_cameras {
     ENG_VEC(eng_camera_state_t) camera_states;
