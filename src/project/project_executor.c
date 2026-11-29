@@ -1510,21 +1510,13 @@ nmo_status_t nmo_project_executor_execute_to_file_in(
 
     nmo_context_retain(ctx); /* released with the rest below */
 
-    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    const nmo_file_info_t generated_info = {.file_version = 9u};
+    nmo_document_t *document = nmo_document_create(
+        ctx, &(nmo_document_desc_t){.file_info = &generated_info});
     if (!document) {
         nmo_context_release(ctx);
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to create generated document");
-    }
-    status = nmo_document_set_file_info(
-        document,
-        &(nmo_file_info_t){
-            .file_version = 9u,
-        });
-    if (status != NMO_OK) {
-        nmo_document_release(document);
-        nmo_context_release(ctx);
-        return status;
     }
 
     nmo_document_edit_t *edit = NULL;

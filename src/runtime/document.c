@@ -304,9 +304,9 @@ nmo_context_t *nmo_document_get_context(const nmo_document_t *document)
     return document != NULL ? nmo_session_get_context(document->session) : NULL;
 }
 
-nmo_object_repository_t *nmo_document_get_repository(const nmo_document_t *document)
+const nmo_object_repository_t *nmo_document_get_repository(const nmo_document_t *document)
 {
-    return document != NULL ? nmo_session_get_repository(document->session) : NULL;
+    return nmo_document_internal_repository(document);
 }
 
 nmo_session_t *nmo_document_internal_session(nmo_document_t *document)
@@ -386,7 +386,7 @@ nmo_context_t *nmo_document_internal_context(const nmo_document_t *document)
 
 nmo_object_repository_t *nmo_document_internal_repository(const nmo_document_t *document)
 {
-    return nmo_document_get_repository(document);
+    return document != NULL ? nmo_session_get_repository(document->session) : NULL;
 }
 
 const nmo_type_registry_t *nmo_document_internal_type_registry(

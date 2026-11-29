@@ -220,6 +220,18 @@ nmo_status_t nmo_session_replace_included_file(
 nmo_status_t nmo_session_remove_included_file(
     nmo_session_t *session,
     uint32_t index);
+/* A copy of the file info, the included files with their owners and the
+ * shadow copy of the included-file blob, for restoring after a rolled-back
+ * edit. Names and payloads stay in the session arena, which an edit never
+ * rewinds below what it found. */
+typedef struct nmo_session_file_state_snapshot nmo_session_file_state_snapshot_t;
+nmo_session_file_state_snapshot_t *nmo_session_snapshot_file_state(
+    const nmo_session_t *session);
+nmo_status_t nmo_session_restore_file_state(
+    nmo_session_t *session,
+    const nmo_session_file_state_snapshot_t *snapshot);
+void nmo_session_file_state_snapshot_free(
+    nmo_session_file_state_snapshot_t *snapshot);
 const nmo_file_state_t *nmo_session_get_file_state(const nmo_session_t *session);
 nmo_file_info_t nmo_session_get_file_info(const nmo_session_t *session);
 const nmo_header_t *nmo_session_get_header(const nmo_session_t *session);

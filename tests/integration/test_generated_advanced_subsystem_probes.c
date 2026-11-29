@@ -20,6 +20,7 @@
 #include <string.h>
 #if !defined(_WIN32)
 #include <sys/wait.h>
+#include "../../src/runtime/runtime_internal.h"
 #endif
 
 #if defined(__MINGW32__) || defined(__MINGW64__)
@@ -140,7 +141,7 @@ static nmo_object_t *find_named_object(
     nmo_document_t *document,
     const char *name)
 {
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     return repo ? nmo_object_repository_find_by_name(repo, name) : NULL;
 }
 

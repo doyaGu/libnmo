@@ -17,38 +17,8 @@ NMO_API nmo_included_file_t *nmo_document_get_included_files(
     const nmo_document_t *document,
     uint32_t *out_count);
 
-NMO_API nmo_status_t nmo_document_set_file_info(
-    nmo_document_t *document,
-    const nmo_file_info_t *info);
-
-NMO_API nmo_status_t nmo_document_add_included_file(
-    nmo_document_t *document,
-    const char *name,
-    const void *data,
-    uint32_t size);
-
-NMO_API nmo_status_t nmo_document_add_included_file_ex(
-    nmo_document_t *document,
-    const char *name,
-    const void *data,
-    uint32_t size,
-    const nmo_included_file_metadata_t *meta);
-
-NMO_API nmo_status_t nmo_document_set_included_file_owners(
-    nmo_document_t *document,
-    uint32_t index,
-    const nmo_object_id_t *owner_ids,
-    uint32_t owner_count);
-
-NMO_API nmo_status_t nmo_document_replace_included_file(
-    nmo_document_t *document,
-    uint32_t index,
-    const void *new_data,
-    uint32_t new_size);
-
-NMO_API nmo_status_t nmo_document_remove_included_file(
-    nmo_document_t *document,
-    uint32_t index);
+/* Changing the file info or the included files is an edit: see the
+ * nmo_document_edit_*_file* functions in runtime/nmo_document_edit.h. */
 
 #ifdef __cplusplus
 }

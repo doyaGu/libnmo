@@ -22,6 +22,7 @@
 #include "format/nmo_header1.h"
 #include "object/nmo_edit_flags.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define DEFAULT_CHUNK_POOL_CAPACITY 128
@@ -428,6 +429,112 @@ nmo_status_t nmo_session_remove_included_file(
         nmo_shadow_capture_included_files(session->shadow_storage, NULL, 0);
     }
 
+    return NMO_OK;
+}
+
+struct nmo_session_file_state_snapshot {
+    nmo_file_info_t info;
+    uint32_t count;
+    nmo_included_file_t *entries;
+    nmo_object_id_t **owner_ids;
+    uint32_t *owner_counts;
+    void *shadow;
+    size_t shadow_size;
+};
+
+void nmo_session_file_state_snapshot_free(nmo_session_file_state_snapshot_t *snapshot)
+{
+    if (snapshot == NULL) {
+        return;
+    }
+    for (uint32_t i = 0; snapshot->owner_ids != NULL && i < snapshot->count; ++i) {
+        free(snapshot->owner_ids[i]);
+    }
+    free(snapshot->owner_ids);
+    free(snapshot->owner_counts);
+    free(snapshot->entries);
+    free(snapshot->shadow);
+    free(snapshot);
+}
+
+nmo_session_file_state_snapshot_t *nmo_session_snapshot_file_state(const nmo_session_t *session)
+{
+    if (session == NULL) {
+        return NULL;
+    }
+    nmo_session_file_state_snapshot_t *snapshot =
+        (nmo_session_file_state_snapshot_t *)calloc(1, sizeof(*snapshot));
+    if (snapshot == NULL) {
+        return NULL;
+    }
+    snapshot->info = session->file_state.info;
+    snapshot->count = (uint32_t)session->included_files.count;
+    if (snapshot->count > 0) {
+        snapshot->entries = (nmo_included_file_t *)calloc(snapshot->count, sizeof(*snapshot->entries));
+        snapshot->owner_ids = (nmo_object_id_t **)calloc(snapshot->count, sizeof(*snapshot->owner_ids));
+        snapshot->owner_counts = (uint32_t *)calloc(snapshot->count, sizeof(*snapshot->owner_counts));
+        if (snapshot->entries == NULL || snapshot->owner_ids == NULL || snapshot->owner_counts == NULL) {
+            nmo_session_file_state_snapshot_free(snapshot);
+            return NULL;
+        }
+        memcpy(snapshot->entries, session->included_files.data,
+               snapshot->count * sizeof(*snapshot->entries));
+    }
+    for (uint32_t i = 0; i < snapshot->count; ++i) {
+        const nmo_arena_array_t *owners = &snapshot->entries[i].owner_ids;
+        if (owners->count == 0) {
+            continue;
+        }
+        snapshot->owner_ids[i] = (nmo_object_id_t *)malloc(owners->count * sizeof(nmo_object_id_t));
+        if (snapshot->owner_ids[i] == NULL) {
+            nmo_session_file_state_snapshot_free(snapshot);
+            return NULL;
+        }
+        memcpy(snapshot->owner_ids[i], owners->data, owners->count * sizeof(nmo_object_id_t));
+        snapshot->owner_counts[i] = (uint32_t)owners->count;
+    }
+    size_t shadow_size = 0;
+    const void *shadow = nmo_shadow_get_included_files(session->shadow_storage, &shadow_size);
+    if (shadow != NULL && shadow_size > 0) {
+        snapshot->shadow = malloc(shadow_size);
+        if (snapshot->shadow == NULL) {
+            nmo_session_file_state_snapshot_free(snapshot);
+            return NULL;
+        }
+        memcpy(snapshot->shadow, shadow, shadow_size);
+        snapshot->shadow_size = shadow_size;
+    }
+    return snapshot;
+}
+
+nmo_status_t nmo_session_restore_file_state(
+    nmo_session_t *session,
+    const nmo_session_file_state_snapshot_t *snapshot)
+{
+    if (session == NULL || snapshot == NULL) {
+        return NMO_ERR_INVALID_ARGUMENT;
+    }
+    session->file_state.info = snapshot->info;
+    nmo_arena_array_clear(&session->included_files);
+    for (uint32_t i = 0; i < snapshot->count; ++i) {
+        nmo_included_file_t *entry = NULL;
+        if (nmo_arena_array_extend(&session->included_files, 1, (void **)&entry) != NMO_OK || entry == NULL) {
+            return NMO_ERR_NOMEM;
+        }
+        *entry = snapshot->entries[i];
+        if (nmo_arena_array_init(&entry->owner_ids, sizeof(nmo_object_id_t), 0, session->arena) != NMO_OK) {
+            return NMO_ERR_NOMEM;
+        }
+        if (snapshot->owner_counts[i] > 0 &&
+            nmo_arena_array_append_array(&entry->owner_ids, snapshot->owner_ids[i],
+                                         snapshot->owner_counts[i]) != NMO_OK) {
+            return NMO_ERR_NOMEM;
+        }
+    }
+    if (session->shadow_storage != NULL) {
+        return nmo_shadow_capture_included_files(session->shadow_storage, snapshot->shadow,
+                                                 snapshot->shadow_size);
+    }
     return NMO_OK;
 }
 

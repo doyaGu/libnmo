@@ -68,7 +68,7 @@ int main(int argc, char *argv[]) {
     }
 
     // Get object repository
-    nmo_object_repository_t *repo =
+    const nmo_object_repository_t *repo =
         nmo_document_get_repository(document);
 
     if (repo == NULL) {

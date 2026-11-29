@@ -41,7 +41,7 @@ static bool find_pin_visitor(nmo_object_id_t behavior_id,
     if (!state) return true;
 
     nmo_document_t *document = fctx->document;
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     for (size_t i = 0; i < state->in_parameters.count; ++i) {
         nmo_object_id_t pin_id = nmo_behavior_ref_array_get_id(
             &state->in_parameters, i);

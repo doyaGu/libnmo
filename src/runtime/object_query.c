@@ -794,7 +794,7 @@ nmo_status_t nmo_object_query_count(
     }
 
     if (query == NULL) {
-        nmo_object_repository_t *repository =
+        const nmo_object_repository_t *repository =
             nmo_document_get_repository(document);
         *out_count = repository != NULL
             ? nmo_object_repository_get_count(repository)
@@ -876,7 +876,7 @@ nmo_status_t nmo_object_query_resolve_one(
 
     nmo_object_t *object = NULL;
     if (selector->has_id) {
-        nmo_object_repository_t *repository =
+        const nmo_object_repository_t *repository =
             nmo_document_get_repository(document);
         if (repository == NULL) {
             return NMO_ERR_INVALID_STATE;

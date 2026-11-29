@@ -12,6 +12,7 @@
 #include "core/nmo_error.h"
 #include "object/nmo_edit_flags.h"
 #include "runtime/nmo_document.h"
+#include "format/nmo_file_state.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -50,6 +51,34 @@ NMO_API nmo_status_t nmo_document_edit_snapshot_object_chunk(
 NMO_API void nmo_document_edit_mark(
     nmo_document_edit_t *edit,
     uint32_t flags);
+
+/*
+ * File state: the file info and the included files the document saves.
+ * Rolling the edit back restores all of it as the edit found it.
+ */
+NMO_API nmo_status_t nmo_document_edit_set_file_info(
+    nmo_document_edit_t *edit,
+    const nmo_file_info_t *info);
+/** Add a copy of `data` as an included file; `meta` (owners, attributes) may be NULL. */
+NMO_API nmo_status_t nmo_document_edit_add_included_file(
+    nmo_document_edit_t *edit,
+    const char *name,
+    const void *data,
+    uint32_t size,
+    const nmo_included_file_metadata_t *meta);
+NMO_API nmo_status_t nmo_document_edit_set_included_file_owners(
+    nmo_document_edit_t *edit,
+    uint32_t index,
+    const nmo_object_id_t *owner_ids,
+    uint32_t owner_count);
+NMO_API nmo_status_t nmo_document_edit_replace_included_file(
+    nmo_document_edit_t *edit,
+    uint32_t index,
+    const void *data,
+    uint32_t size);
+NMO_API nmo_status_t nmo_document_edit_remove_included_file(
+    nmo_document_edit_t *edit,
+    uint32_t index);
 
 /** Invalidate what an edit outside a transaction changed (NMO_DOCUMENT_EDIT_* flags). */
 NMO_API nmo_status_t nmo_document_apply_edit_flags(

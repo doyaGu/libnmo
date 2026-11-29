@@ -115,7 +115,7 @@ TEST(script_edit_graph, preserves_explicit_parameter_types)
 
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     ASSERT_NOT_NULL(repo);
     ASSERT_NOT_NULL(registry);
@@ -236,7 +236,7 @@ TEST(script_edit_graph, resolves_alias_and_query_handles_to_one_node)
 
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, nmo_session_borrow_document(session, &document));
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     nmo_beobject_state_t *owner = (nmo_beobject_state_t *)
         nmo_type_query_object_get_ancestor_state_by_guid(

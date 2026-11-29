@@ -19,7 +19,7 @@
 
 static nmo_object_t *document_object(const nmo_document_t *document, nmo_object_id_t id)
 {
-    nmo_object_repository_t *repo = document != NULL ? nmo_document_get_repository(document) : NULL;
+    const nmo_object_repository_t *repo = document != NULL ? nmo_document_get_repository(document) : NULL;
     return repo != NULL && id != NMO_OBJECT_ID_NONE ? nmo_object_repository_find_by_id(repo, id) : NULL;
 }
 
@@ -31,13 +31,13 @@ static const nmo_type_registry_t *document_types(const nmo_document_t *document)
 
 size_t nmo_document_object_count(const nmo_document_t *document)
 {
-    nmo_object_repository_t *repo = document != NULL ? nmo_document_get_repository(document) : NULL;
+    const nmo_object_repository_t *repo = document != NULL ? nmo_document_get_repository(document) : NULL;
     return repo != NULL ? nmo_object_repository_get_count(repo) : 0u;
 }
 
 nmo_object_id_t nmo_document_object_at(const nmo_document_t *document, size_t index)
 {
-    nmo_object_repository_t *repo = document != NULL ? nmo_document_get_repository(document) : NULL;
+    const nmo_object_repository_t *repo = document != NULL ? nmo_document_get_repository(document) : NULL;
     nmo_object_t *object = repo != NULL && index < nmo_object_repository_get_count(repo)
         ? nmo_object_repository_get_by_index(repo, index) : NULL;
     return object != NULL ? nmo_object_get_id(object) : NMO_OBJECT_ID_NONE;

@@ -252,7 +252,7 @@ int nmo_core_object_query_run(const nmo_cmd_ctx_t *c,
         .user = user
     };
     nmo_object_query_context_t query_ctx = {
-        .repository = nmo_document_get_repository(c->document),
+        .repository = nmo_tool_owner_repository(c->document),
         .index = NULL,
         .registry = c->registry
     };

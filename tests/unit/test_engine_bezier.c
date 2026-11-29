@@ -234,7 +234,7 @@ TEST(engine_bezier, saved_global_animation_plays_variable_size_keys_without_chan
     for (size_t i = 0; i < COUNT(members); i++) {
         ASSERT_FLOAT_EQ(end[i], world[members[i]], 0.0001f);
     }
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     const nmo_objectanimation_state_t *saved = nmo_object_get_state(
         nmo_object_repository_find_by_id(repo, loaded_part));
     ASSERT_NOT_NULL(saved);

@@ -193,7 +193,7 @@ nmo_status_t nmo_document_stats_collect(
 
     memset(out_stats, 0, sizeof(nmo_file_stats_t));
 
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }

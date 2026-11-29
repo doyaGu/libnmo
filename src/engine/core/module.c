@@ -87,7 +87,8 @@ int32_t eng_message_type_add(nmo_engine_t *engine, const char *name)
  * types in their order (duplicates too, so its indexes stay); a later one's
  * map to the engine's types of the same name, new names added.
  */
-static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *module, bool first)
+static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *module,
+                                        const nmo_document_t *file, bool first)
 {
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
     if (arena == NULL) {
@@ -97,7 +98,7 @@ static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *modu
     uint32_t count = 0;
     nmo_status_t status = NMO_OK;
     /* A file without a message manager declares no message types */
-    if (nmo_document_message_names(module->document, arena, &names, &count) == NMO_OK &&
+    if (nmo_document_message_names(file, arena, &names, &count) == NMO_OK &&
         count > 0) {
         module->message_types = eng_storage_calloc(engine->region_storage, count, sizeof(int32_t));
         if (module->message_types == NULL) {
@@ -118,25 +119,28 @@ static nmo_status_t module_map_messages(nmo_engine_t *engine, eng_module_t *modu
     return status;
 }
 
-static nmo_status_t module_map_attribute_types(nmo_engine_t *engine, eng_module_t *module, bool first,
+static nmo_status_t module_map_attribute_types(nmo_engine_t *engine, eng_module_t *module,
+                                               const nmo_document_t *file, bool first,
                                                nmo_arena_t *arena);
 
 /* The document's attribute types, mapped like its message types. */
-static nmo_status_t module_map_attributes(nmo_engine_t *engine, eng_module_t *module, bool first)
+static nmo_status_t module_map_attributes(nmo_engine_t *engine, eng_module_t *module,
+                                          const nmo_document_t *file, bool first)
 {
     /* A scratch arena: the types are copied out below, the document is only read. */
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096u);
     if (arena == NULL) return NMO_ERR_NOMEM;
-    nmo_status_t status = module_map_attribute_types(engine, module, first, arena);
+    nmo_status_t status = module_map_attribute_types(engine, module, file, first, arena);
     nmo_arena_destroy(arena);
     return status;
 }
 
-static nmo_status_t module_map_attribute_types(nmo_engine_t *engine, eng_module_t *module, bool first,
+static nmo_status_t module_map_attribute_types(nmo_engine_t *engine, eng_module_t *module,
+                                               const nmo_document_t *file, bool first,
                                                nmo_arena_t *arena)
 {
     nmo_attributemanager_state_t types;
-    if (nmo_document_attribute_types(module->document, arena, &types) != NMO_OK ||
+    if (nmo_document_attribute_types(file, arena, &types) != NMO_OK ||
         types.attribute_count == 0) {
         return NMO_OK;
     }
@@ -206,10 +210,13 @@ static nmo_status_t module_load_behavior_budget(nmo_engine_t *engine, const nmo_
     return NMO_OK;
 }
 
-nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document,
-                             nmo_document_live_t *live, int32_t *out_module)
+/* `file` holds the manager data to read: the document itself, or the source of
+ * a clone, which keeps objects but no file state. */
+static nmo_status_t module_open(nmo_engine_t *engine, nmo_document_t *document,
+                                nmo_document_live_t *live, const nmo_document_t *file,
+                                int32_t *out_module)
 {
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    nmo_object_repository_t *repo = nmo_document_live_repository(live);
     if (repo == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
@@ -240,16 +247,22 @@ nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document,
     int32_t index = (int32_t)engine->modules.count - 1;
     nmo_status_t status = nmo_script_model_build(document, engine->region_storage, &module->model);
     if (status == NMO_OK) {
-        status = module_map_messages(engine, &engine->modules.data[index], first);
+        status = module_map_messages(engine, &engine->modules.data[index], file, first);
     }
     if (status == NMO_OK) {
-        status = module_map_attributes(engine, &engine->modules.data[index], first);
+        status = module_map_attributes(engine, &engine->modules.data[index], file, first);
     }
-    if (status == NMO_OK) status = module_load_behavior_budget(engine, document);
+    if (status == NMO_OK) status = module_load_behavior_budget(engine, file);
     if (out_module != NULL) {
         *out_module = index;
     }
     return status;
+}
+
+nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document,
+                             nmo_document_live_t *live, int32_t *out_module)
+{
+    return module_open(engine, document, live, document, out_module);
 }
 
 void eng_free_modules(nmo_engine_t *engine)
@@ -264,6 +277,20 @@ void eng_free_modules(nmo_engine_t *engine)
         if (module->live != NULL) module_release_document(module->document, module->live);
     }
     eng_storage_free(engine->region_storage, engine->modules.data);
+}
+
+nmo_status_t eng_module_open_copy(nmo_engine_t *engine, const nmo_document_t *source)
+{
+    const nmo_document_desc_t desc = module_document_desc(engine);
+    nmo_document_t *document = NULL;
+    nmo_status_t status = nmo_document_clone(engine->context, source, &desc, &document);
+    if (status != NMO_OK) return status;
+    nmo_document_live_t *live = module_go_live(document);
+    if (live == NULL) return NMO_ERR_INVALID_STATE;
+    size_t before = engine->modules.count;
+    status = module_open(engine, document, live, source, NULL);
+    if (engine->modules.count == before) module_release_document(document, live);
+    return status;
 }
 
 int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module)

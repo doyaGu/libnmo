@@ -68,7 +68,7 @@ NMO_API nmo_status_t nmo_document_attribute_types(const nmo_document_t *document
                                                   struct nmo_attributemanager_state *out_state);
 
 NMO_API nmo_context_t *nmo_document_get_context(const nmo_document_t *document);
-NMO_API nmo_object_repository_t *nmo_document_get_repository(
+NMO_API const nmo_object_repository_t *nmo_document_get_repository(
     const nmo_document_t *document);
 
 #ifdef __cplusplus

@@ -201,7 +201,7 @@ TEST(export_gltf, writes_the_entities_meshes_and_embedded_textures)
     }
     ASSERT_TRUE(with_parent > 0u);
     const nmo_type_registry_t *types = nmo_context_get_type_registry(ctx);
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     size_t node = 0;
     for (size_t i = 0; i < nmo_object_repository_get_count(repo); ++i) {
         nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);

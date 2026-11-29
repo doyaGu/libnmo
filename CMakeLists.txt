@@ -357,6 +357,7 @@ set(NMO_RUNTIME_SOURCES
     src/runtime/document_edit_behavior.c
     src/runtime/document_edit_common.c
     src/runtime/document_edit_entity.c
+    src/runtime/document_edit_file.c
     src/runtime/document_edit_manager.c
     src/runtime/document_edit_object.c
     src/runtime/document_edit_param.c

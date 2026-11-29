@@ -12,6 +12,7 @@
 #include "runtime/nmo_document.h"
 
 #include <string.h>
+#include "../../src/runtime/runtime_internal.h"
 
 #define CLONE_FIXTURE "data/Ballance/Camera.nmo"
 
@@ -77,12 +78,12 @@ TEST(document_clone, is_independent_of_its_source)
         if (nmo_document_object_name(source, candidate) != NULL) id = candidate;
     }
     ASSERT_TRUE(id != 0);
-    ASSERT_EQ(NMO_OK, nmo_object_repository_rename(nmo_document_get_repository(clone), id, "Renamed In Clone"));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_rename(nmo_document_internal_repository(clone), id, "Renamed In Clone"));
     ASSERT_STR_EQ("Renamed In Clone", nmo_document_object_name(clone, id));
     ASSERT_TRUE(strcmp("Renamed In Clone", nmo_document_object_name(source, id)) != 0);
 
     nmo_document_release(source);
-    ASSERT_EQ(NMO_OK, nmo_object_repository_rename(nmo_document_get_repository(clone), id,
+    ASSERT_EQ(NMO_OK, nmo_object_repository_rename(nmo_document_internal_repository(clone), id,
                                                    nmo_document_object_name(reference, id)));
     assert_same_objects(reference, clone);
 

@@ -60,12 +60,14 @@ typedef struct eng_range {
 
 /* core/module.c */
 /*
- * Add a document: its ID range, script model, and message and attribute
- * types. With `live` the document is the engine's to free with it (a loaded
- * file); without, it is borrowed.
+ * Add a document the engine holds live: its ID range, script model, and
+ * message and attribute types. Once added, the engine frees the document with
+ * the module.
  */
 nmo_status_t eng_module_open(nmo_engine_t *engine, nmo_document_t *document,
                              nmo_document_live_t *live, int32_t *out_module);
+/* Add a live clone of `source`, which keeps its IDs; `source` is only read. */
+nmo_status_t eng_module_open_copy(nmo_engine_t *engine, const nmo_document_t *source);
 void eng_free_modules(nmo_engine_t *engine);
 /* A range of runtime IDs can borrow another module's repository and document. */
 int32_t eng_module_owner_index(const nmo_engine_t *engine, const eng_module_t *module);

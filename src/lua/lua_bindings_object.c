@@ -235,7 +235,7 @@ static int nmo_lua_object_incoming_edge_count(lua_State *state)
 static int nmo_lua_object_count(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_object_repository_t *repository = NULL;
+    const nmo_object_repository_t *repository = NULL;
     nmo_status_t status =
         nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {
@@ -252,7 +252,7 @@ static int nmo_lua_object_at(lua_State *state)
 {
     nmo_document_t *document = NULL;
     nmo_lua_handle_scope_t *document_scope = NULL;
-    nmo_object_repository_t *repository = NULL;
+    const nmo_object_repository_t *repository = NULL;
     nmo_object_t *object = NULL;
     lua_Integer lua_index = 0;
     nmo_status_t status =
@@ -287,7 +287,7 @@ static int nmo_lua_object_at(lua_State *state)
 static int nmo_lua_object_count_class(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    nmo_object_repository_t *repository = NULL;
+    const nmo_object_repository_t *repository = NULL;
     nmo_class_id_t class_id = 0;
     nmo_status_t status =
         nmo_lua_check_document_handle(state, 1, &document, NULL);
@@ -321,7 +321,7 @@ static int nmo_lua_object_at_class(lua_State *state)
 {
     nmo_document_t *document = NULL;
     nmo_lua_handle_scope_t *document_scope = NULL;
-    nmo_object_repository_t *repository = NULL;
+    const nmo_object_repository_t *repository = NULL;
     nmo_class_id_t class_id = 0;
     nmo_object_t *object = NULL;
     lua_Integer lua_index = 0;

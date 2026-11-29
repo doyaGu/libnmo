@@ -2148,12 +2148,12 @@ nmo_status_t nmo_diff_objects(
     diff_side_t s1 = {
         .ctx = ctx1,
         .registry = nmo_context_get_type_registry(ctx1),
-        .repo = nmo_document_get_repository(document1),
+        .repo = nmo_document_internal_repository(document1),
     };
     diff_side_t s2 = {
         .ctx = ctx2,
         .registry = nmo_context_get_type_registry(ctx2),
-        .repo = nmo_document_get_repository(document2),
+        .repo = nmo_document_internal_repository(document2),
     };
 
     graph_side_t g1 = {0};

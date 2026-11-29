@@ -335,7 +335,7 @@ nmo_status_t nmo_lua_check_object_handle(lua_State *state,
                          "Lua object handle has no owning document");
     }
 
-    nmo_object_repository_t *repository =
+    const nmo_object_repository_t *repository =
         nmo_document_get_repository(handle->document);
     if (repository == NULL) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_STATE, NMO_SEVERITY_ERROR,

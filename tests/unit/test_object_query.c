@@ -670,7 +670,7 @@ TEST(object_query, owner_query_api_tracks_direct_repository_mutation)
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *obj = make_object(&allocator, 10, NMO_CID_OBJECT, "SessionObject");
@@ -736,7 +736,7 @@ TEST(object_query, owner_query_api_tracks_type_guid_mutation)
     ASSERT_NOT_NULL(document);
     nmo_session_t *session = nmo_document_internal_session(document);
     ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *obj = make_object(&allocator, 20, NMO_CID_OBJECT, "GuidObject");
@@ -774,7 +774,7 @@ TEST(object_query, stable_owner_count_and_find_first_facades)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *alpha = make_object(&allocator, 31, NMO_CID_OBJECT, "AlphaStable");
@@ -811,7 +811,7 @@ TEST(object_query, stable_owner_resolve_one_matches_selector)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *alpha = make_object(&allocator, 41, NMO_CID_OBJECT, "Alpha");

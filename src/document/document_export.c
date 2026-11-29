@@ -5,6 +5,7 @@
 
 #include "document/nmo_document_export.h"
 #include "object/nmo_context.h"
+#include "../runtime/runtime_internal.h"
 
 nmo_status_t nmo_document_export_gltf(
     nmo_document_t *document,
@@ -16,7 +17,7 @@ nmo_status_t nmo_document_export_gltf(
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_context_t *ctx = nmo_document_get_context(document);
-    return nmo_export_gltf(nmo_document_get_repository(document),
+    return nmo_export_gltf(nmo_document_internal_repository(document),
                            ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL,
                            path, options, out_stats);
 }

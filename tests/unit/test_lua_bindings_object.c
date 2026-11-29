@@ -7,6 +7,7 @@
 #include "object/nmo_object_edit.h"
 
 #include <stdio.h>
+#include "../../src/runtime/runtime_internal.h"
 
 static void assert_lua_ok(nmo_lua_runtime_t *runtime, const char *script)
 {
@@ -152,13 +153,13 @@ TEST(lua_bindings_object, deleted_instance_cannot_write_or_destroy_reused_id)
     nmo_object_t *imported = nmo_object_create(nmo_context_get_allocator(context), id, 1);
     ASSERT_NOT_NULL(imported);
     ASSERT_EQ(NMO_OK, nmo_object_set_name(imported, "Imported"));
-    ASSERT_EQ(NMO_OK, nmo_object_repository_add(nmo_document_get_repository(document), &imported));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(nmo_document_internal_repository(document), &imported));
     assert_lua_ok(runtime,
         "local imported = assert(o.find_object_by_name(doc, 'Imported')); assert(o.id(imported) == id)\n"
         "stale(o.id, old); stale(o.destroy_objects, ws, {old})\n"
         "assert(o.name(imported) == 'Imported'); assert(o.destroy_objects(ws, {imported}) == 1)");
     /* Clearing this now-empty repository resets its numeric ID allocator. */
-    ASSERT_EQ(NMO_OK, nmo_object_repository_clear(nmo_document_get_repository(document)));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_clear(nmo_document_internal_repository(document)));
     assert_lua_ok(runtime,
         "local fresh = o.create_object(ws, 30, 'Replacement'); assert(o.id(fresh) == id)\n"
         "t.set_field(fresh, 'specular_power', '7'); stale(t.set_field, old, 'specular_power', '9')\n"

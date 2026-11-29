@@ -32,6 +32,16 @@
 
 static int nmo_cmd_resource_extract_in_session(nmo_cmd_ctx_t *ctx, int argc, char **argv);
 
+/* Commit `edit` if `status` is NMO_OK, else roll it back. */
+static nmo_status_t resource_edit_finish(nmo_document_edit_t *edit, nmo_status_t status)
+{
+    if (status == NMO_OK) {
+        return nmo_document_edit_commit(edit);
+    }
+    nmo_document_edit_rollback(edit);
+    return status;
+}
+
 static nmo_included_file_t *resource_files_from_ctx(nmo_cmd_ctx_t *ctx, uint32_t *out_count)
 {
     nmo_document_t *document = ctx ? ctx->document : NULL;
@@ -805,12 +815,13 @@ static int resource_import_mutate(
         return NMO_CLI_EXIT_INTERNAL_ERROR;
     }
 
-    int add_rc = nmo_document_add_included_file_ex(
-        document,
-        args->res_name,
-        args->file_data,
-        args->file_size,
-        &meta);
+    nmo_document_edit_t *edit = NULL;
+    int add_rc = nmo_document_edit_begin(document, "resource add", &edit);
+    if (add_rc == NMO_OK) {
+        add_rc = resource_edit_finish(
+            edit, nmo_document_edit_add_included_file(
+                      edit, args->res_name, args->file_data, args->file_size, &meta));
+    }
     if (add_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to add resource: %s\n", nmo_error_string(add_rc));
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -1016,11 +1027,13 @@ static int resource_replace_mutate(
         (resource_has_texture_owner(c, res) ||
          resource_name_matches_texture_object(c, args->res_name));
 
-    int rep_rc = nmo_document_replace_included_file(
-        document,
-        res_index,
-        args->file_data,
-        args->file_size);
+    nmo_document_edit_t *edit = NULL;
+    int rep_rc = nmo_document_edit_begin(document, "resource replace", &edit);
+    if (rep_rc == NMO_OK) {
+        rep_rc = resource_edit_finish(
+            edit, nmo_document_edit_replace_included_file(
+                      edit, res_index, args->file_data, args->file_size));
+    }
     if (rep_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to replace resource: %s\n", nmo_error_string(rep_rc));
         return NMO_CLI_EXIT_INTERNAL_ERROR;
@@ -1217,7 +1230,11 @@ static int resource_remove_mutate(
         return NMO_CLI_EXIT_SUCCESS;
     }
 
-    int rm_rc = nmo_document_remove_included_file(document, res_index);
+    nmo_document_edit_t *edit = NULL;
+    int rm_rc = nmo_document_edit_begin(document, "resource remove", &edit);
+    if (rm_rc == NMO_OK) {
+        rm_rc = resource_edit_finish(edit, nmo_document_edit_remove_included_file(edit, res_index));
+    }
     if (rm_rc != NMO_OK) {
         fprintf(stderr, "Error: Failed to remove resource: %s\n", nmo_error_string(rm_rc));
         return NMO_CLI_EXIT_INTERNAL_ERROR;

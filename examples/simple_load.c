@@ -49,7 +49,7 @@ int main(int argc, char *argv[]) {
 
     // Step 3: Access loaded data
     printf("File contents:\n");
-    nmo_object_repository_t *repo =
+    const nmo_object_repository_t *repo =
         nmo_document_get_repository(document);
     if (repo != NULL) {
         size_t count = nmo_object_repository_get_count(repo);

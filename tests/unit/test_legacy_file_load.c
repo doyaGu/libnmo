@@ -240,7 +240,7 @@ static void assert_loaded(nmo_document_t *document,
                           const legacy_object_t *objects,
                           size_t count)
 {
-    nmo_object_repository_t *repo = nmo_document_get_repository(document);
+    const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     ASSERT_NOT_NULL(repo);
     size_t with_chunk = 0;
     for (size_t i = 0; i < count; ++i) {

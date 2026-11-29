@@ -277,6 +277,16 @@ static void assert_captured_read_ok_contains(nmo_repl_context_t *repl,
     remove(path);
 }
 
+
+static void add_included_file(nmo_document_t *document, const char *name,
+                              const void *data, uint32_t size)
+{
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "add included file", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_add_included_file(edit, name, data, size, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+}
+
 TEST(repl_read, object_grouped_read_commands_use_cli_shape) {
     TEST_REQUIRE_FIXTURE("Ballance/Camera.nmo");
     nmo_repl_context_t repl;
@@ -387,11 +397,7 @@ TEST(repl_read, cli_read_option_values_with_file_suffix_are_not_file_operands) {
     assert_read_ok(&repl, "object show --name ReplSuffixProbe.nmo");
 
     const char payload[] = "resource suffix probe";
-    ASSERT_EQ(NMO_OK,
-              nmo_document_add_included_file(repl.document,
-                                            "repl_suffix_probe.bin",
-                                            payload,
-                                            (uint32_t)sizeof(payload)));
+    add_included_file(repl.document, "repl_suffix_probe.bin", payload, (uint32_t)sizeof(payload));
     repl.dirty = false;
 
     remove("test_repl_resource_extract.nmo/repl_suffix_probe.bin");
@@ -464,11 +470,7 @@ TEST(repl_read, resource_and_texture_extract_use_session_core) {
     open_repl(&repl, NMO_TEST_DATA_FILE("Ballance/Camera.nmo"));
 
     const char payload[] = "resource extract probe";
-    ASSERT_EQ(NMO_OK,
-              nmo_document_add_included_file(repl.document,
-                                            "repl_extract_probe.bin",
-                                            payload,
-                                            (uint32_t)sizeof(payload)));
+    add_included_file(repl.document, "repl_extract_probe.bin", payload, (uint32_t)sizeof(payload));
     repl.dirty = false;
 
     remove("test_repl_resource_extract/repl_extract_probe.bin");
@@ -754,11 +756,7 @@ TEST(repl_read, domain_cli_read_groups_are_available) {
     open_repl(&repl, NMO_TEST_DATA_FILE("Ballance/Camera.nmo"));
 
     const char payload[] = "resource probe";
-    ASSERT_EQ(NMO_OK,
-              nmo_document_add_included_file(repl.document,
-                                            "repl_probe.bin",
-                                            payload,
-                                            (uint32_t)sizeof(payload)));
+    add_included_file(repl.document, "repl_probe.bin", payload, (uint32_t)sizeof(payload));
     repl.dirty = false;
 
     assert_read_ok(&repl, "resource list");

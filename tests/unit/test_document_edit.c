@@ -29,6 +29,7 @@
 #include "object/builtin/nmo_parameterout_schemas.h"
 #include "format/nmo_interface_chunk.h"
 #include "format/nmo_data.h"
+#include "document/nmo_document_file_state.h"
 #include "format/nmo_chunk.h"
 #include "format/nmo_chunk_api.h"
 #include "format/nmo_object.h"
@@ -959,6 +960,55 @@ TEST(document_edit, parameter_write_resolves_message_manager_names_with_policy) 
     ASSERT_EQ(0u, state->manager_value);
 
     nmo_session_destroy(session);
+    nmo_context_release(ctx);
+}
+
+/* File info and included files change only inside an edit, and a rollback
+ * puts back the info, the files, their owners and their payloads. */
+TEST(document_edit, file_state_rolls_back_with_the_edit) {
+    nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
+    ASSERT_NOT_NULL(ctx);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+
+    const nmo_object_id_t owners[2] = {5u, 6u};
+    const nmo_included_file_metadata_t meta = {.owner_ids = owners, .owner_count = 2u};
+    nmo_document_edit_t *edit = NULL;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "file state", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_set_file_info(edit, &(nmo_file_info_t){.file_version = 7u}));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_add_included_file(edit, "a.bin", "first", 5u, &meta));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_commit(edit));
+
+    uint32_t count = 0;
+    nmo_included_file_t *files = nmo_document_get_included_files(document, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(7u, nmo_document_get_file_info(document).file_version);
+    ASSERT_EQ(2u, (uint32_t)files[0].owner_ids.count);
+
+    ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "file state rollback", &edit));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_set_file_info(edit, &(nmo_file_info_t){.file_version = 9u}));
+    const nmo_object_id_t other = 7u;
+    ASSERT_EQ(NMO_OK, nmo_document_edit_set_included_file_owners(edit, 0u, &other, 1u));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_replace_included_file(edit, 0u, "second!", 7u));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_add_included_file(edit, "b.bin", "b", 1u, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_edit_remove_included_file(edit, 0u));
+    files = nmo_document_get_included_files(document, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_STR_EQ("b.bin", files[0].name);
+    nmo_document_edit_rollback(edit);
+
+    files = nmo_document_get_included_files(document, &count);
+    ASSERT_EQ(1u, count);
+    ASSERT_EQ(7u, nmo_document_get_file_info(document).file_version);
+    ASSERT_STR_EQ("a.bin", files[0].name);
+    ASSERT_EQ(5u, files[0].size);
+    ASSERT_EQ(0, memcmp(files[0].data, "first", 5u));
+    ASSERT_EQ(2u, (uint32_t)files[0].owner_ids.count);
+    const nmo_object_id_t *restored = (const nmo_object_id_t *)files[0].owner_ids.data;
+    ASSERT_EQ(5u, restored[0]);
+    ASSERT_EQ(6u, restored[1]);
+
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -2515,6 +2565,7 @@ TEST(document_edit, snapshot_object_chunk_rollback_restores_null_chunk) {
 TEST_MAIN_BEGIN()
 REGISTER_TEST(document_edit, begin_commit_roundtrip);
 REGISTER_TEST(document_edit, rollback_keeps_the_last_error);
+REGISTER_TEST(document_edit, file_state_rolls_back_with_the_edit);
 REGISTER_TEST(document_edit, rejects_overlapping_edits_for_same_document);
 REGISTER_TEST(document_edit, set_reference_field_commit_invalidates_ref_graph);
 REGISTER_TEST(document_edit, set_fields_uses_explicit_object_type);

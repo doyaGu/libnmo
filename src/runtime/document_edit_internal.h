@@ -22,6 +22,7 @@ struct nmo_document_edit {
     uint32_t flags;
     bool finished;
     bool owns_active_edit;
+    bool file_state_saved; /* the journal holds a file-state snapshot */
 };
 
 typedef struct array_id_action {

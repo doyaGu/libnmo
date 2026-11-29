@@ -388,7 +388,17 @@ int nmo_cmd_convert_version(int argc, char **argv, const nmo_cli_global_opts_t *
     if (from_version != CONVERT_WRITTEN_FILE_VERSION) {
         nmo_file_info_t upgraded = info;
         upgraded.file_version = CONVERT_WRITTEN_FILE_VERSION;
-        if (nmo_document_set_file_info(c.document, &upgraded) != NMO_OK) {
+        nmo_document_edit_t *edit = NULL;
+        nmo_status_t set_rc = nmo_document_edit_begin(c.document, "convert version", &edit);
+        if (set_rc == NMO_OK) {
+            set_rc = nmo_document_edit_set_file_info(edit, &upgraded);
+            if (set_rc == NMO_OK) {
+                set_rc = nmo_document_edit_commit(edit);
+            } else {
+                nmo_document_edit_rollback(edit);
+            }
+        }
+        if (set_rc != NMO_OK) {
             fprintf(stderr, "Error: cannot set the file version to write\n");
             return nmo_cmd_ctx_done(&c, NMO_CLI_EXIT_INTERNAL_ERROR);
         }

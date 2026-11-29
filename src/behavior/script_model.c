@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../runtime/runtime_internal.h"
 
 /* ============================================================================
  * Growable arrays and the id -> index map
@@ -905,7 +906,7 @@ nmo_status_t nmo_script_model_build(nmo_document_t *document, nmo_allocator_t *a
     model->allocator = storage;
     nmo_context_t *ctx = nmo_document_get_context(document);
     model->document = document;
-    model->repo = nmo_document_get_repository(document);
+    model->repo = nmo_document_internal_repository(document);
     model->registry = ctx != NULL ? nmo_context_get_type_registry(ctx) : NULL;
     model->bb_registry = ctx != NULL ? nmo_context_get_bb_registry(ctx) : NULL;
     if (model->repo == NULL || model->registry == NULL) {

@@ -512,8 +512,8 @@ int nmo_document_compare_objects(const nmo_document_t *document1,
         return 0;
     }
 
-    nmo_object_repository_t *repo1 = nmo_document_get_repository(document1);
-    nmo_object_repository_t *repo2 = nmo_document_get_repository(document2);
+    nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+    nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
     
     if (repo1 == NULL || repo2 == NULL) {
         return 0;
@@ -728,8 +728,8 @@ static int nmo_document_compare_managers(const nmo_document_t *document1,
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
     nmo_id_remap_t *remap2to1 = NULL;
     if (arena != NULL) {
-        nmo_object_repository_t *repo1 = nmo_document_get_repository(document1);
-        nmo_object_repository_t *repo2 = nmo_document_get_repository(document2);
+        nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+        nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
         if (repo1 != NULL && repo2 != NULL) {
             size_t object_count1 = 0;
             size_t object_count2 = 0;
@@ -953,8 +953,8 @@ static int nmo_document_compare_shadow(const nmo_document_t *document1,
     const nmo_id_remap_t *remap1to2 = NULL;
     const nmo_id_remap_t *remap2to1 = NULL;
     if (arena != NULL) {
-        nmo_object_repository_t *repo1 = nmo_document_get_repository(document1);
-        nmo_object_repository_t *repo2 = nmo_document_get_repository(document2);
+        nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+        nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
         if (repo1 != NULL && repo2 != NULL) {
             size_t object_count1 = 0;
             size_t object_count2 = 0;

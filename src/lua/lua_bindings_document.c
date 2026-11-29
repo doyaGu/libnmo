@@ -398,6 +398,16 @@ static int nmo_lua_document_included_files(lua_State *state)
     return 1;
 }
 
+/* Commit `edit` if `status` is NMO_OK, else roll it back. */
+static nmo_status_t lua_document_edit_finish(nmo_document_edit_t *edit, nmo_status_t status)
+{
+    if (status == NMO_OK) {
+        return nmo_document_edit_commit(edit);
+    }
+    nmo_document_edit_rollback(edit);
+    return status;
+}
+
 static int nmo_lua_document_add_included_file(lua_State *state)
 {
     nmo_document_t *document = NULL;
@@ -460,11 +470,13 @@ static int nmo_lua_document_add_included_file(lua_State *state)
         }
     }
 
-    status = nmo_document_add_included_file_ex(document,
-                                               name,
-                                               data,
-                                               (uint32_t)data_size,
-                                               owner_count > 0u ? &meta : NULL);
+    nmo_document_edit_t *edit = NULL;
+    status = nmo_document_edit_begin(document, "add included file", &edit);
+    if (status == NMO_OK) {
+        status = lua_document_edit_finish(
+            edit, nmo_document_edit_add_included_file(edit, name, data, (uint32_t)data_size,
+                                                      owner_count > 0u ? &meta : NULL));
+    }
     if (arena != NULL) {
         nmo_arena_destroy(arena);
     }
@@ -495,10 +507,13 @@ static int nmo_lua_document_replace_included_file(lua_State *state)
                                         "Included file payload is too large");
     }
 
-    status = nmo_document_replace_included_file(document,
-                                                file_index,
-                                                data,
-                                                (uint32_t)data_size);
+    nmo_document_edit_t *edit = NULL;
+    status = nmo_document_edit_begin(document, "replace included file", &edit);
+    if (status == NMO_OK) {
+        status = lua_document_edit_finish(
+            edit, nmo_document_edit_replace_included_file(edit, file_index, data,
+                                                          (uint32_t)data_size));
+    }
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state,
                                         status,
@@ -557,10 +572,13 @@ static int nmo_lua_document_set_included_file_owners(lua_State *state)
         }
     }
 
-    status = nmo_document_set_included_file_owners(document,
-                                                   file_index,
-                                                   owner_ids,
-                                                   (uint32_t)owner_count);
+    nmo_document_edit_t *edit = NULL;
+    status = nmo_document_edit_begin(document, "set included file owners", &edit);
+    if (status == NMO_OK) {
+        status = lua_document_edit_finish(
+            edit, nmo_document_edit_set_included_file_owners(edit, file_index, owner_ids,
+                                                             (uint32_t)owner_count));
+    }
     if (arena != NULL) {
         nmo_arena_destroy(arena);
     }
@@ -584,7 +602,12 @@ static int nmo_lua_document_remove_included_file(lua_State *state)
     }
 
     file_index = nmo_lua_document_check_included_file_index(state, 2);
-    status = nmo_document_remove_included_file(document, file_index);
+    nmo_document_edit_t *edit = NULL;
+    status = nmo_document_edit_begin(document, "remove included file", &edit);
+    if (status == NMO_OK) {
+        status = lua_document_edit_finish(
+            edit, nmo_document_edit_remove_included_file(edit, file_index));
+    }
     if (status != NMO_OK) {
         return nmo_lua_raise_last_error(state,
                                         status,

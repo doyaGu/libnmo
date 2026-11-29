@@ -91,33 +91,26 @@ int main(int argc, char *argv[]) {
 
     // Step 6: Create objects with the custom manager
     printf("Creating objects with custom manager...\n");
-    nmo_object_id_t object_id = 1;
-    nmo_class_id_t class_id = 1; /* CKObject */
-    const nmo_allocator_t *allocator = nmo_context_get_allocator(nmo_document_get_context(document));
-    nmo_object_t *obj = nmo_object_create(allocator, object_id, class_id);
-    int obj_added_to_repo = 0;
-
-    if (obj == NULL) {
+    nmo_document_edit_t *edit = NULL;
+    nmo_object_id_t object_id = 0;
+    nmo_status_t created = nmo_document_edit_begin(document, "create object", &edit);
+    if (created == NMO_OK) {
+        nmo_object_create_desc_t desc = {.class_id = 1 /* CKObject */, .name = "CustomObject"};
+        created = nmo_object_edit_create(edit, &desc, &object_id);
+        if (created == NMO_OK) {
+            created = nmo_document_edit_commit(edit);
+        } else {
+            nmo_document_edit_rollback(edit);
+        }
+    }
+    if (created != NMO_OK) {
         fprintf(stderr, "Error: Failed to create object\n");
     } else {
-        nmo_object_set_name(obj, "CustomObject");
-        nmo_object_t *repo_obj = obj;
-        nmo_object_repository_t *repo = nmo_document_get_repository(document);
-        if (repo != NULL) {
-            obj_added_to_repo = (nmo_object_repository_add(repo, &obj) == NMO_OK);
-            if (obj_added_to_repo) {
-                obj = repo_obj;
-            }
-        }
-        printf("Object created successfully (ID: %u)\n\n",
-               nmo_object_get_id(obj));
+        printf("Object created successfully (ID: %u)\n\n", object_id);
     }
 
     // Clean up
     printf("Cleaning up...\n");
-    if (obj != NULL && !obj_added_to_repo) {
-        nmo_object_destroy(obj);
-    }
     nmo_document_release(document);
     nmo_manager_destroy(custom_manager);
     nmo_context_release(ctx);

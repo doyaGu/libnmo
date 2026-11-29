@@ -131,7 +131,7 @@ TEST(entity_edit, character_without_root_takes_its_first_child)
         edit, &(nmo_object_create_desc_t){.class_id = NMO_CID_BODYPART, .name = "Second"},
         &second_id));
 
-    nmo_object_repository_t *repository = nmo_document_get_repository(fixture.document);
+    const nmo_object_repository_t *repository = nmo_document_get_repository(fixture.document);
     const nmo_object_t *character = find_object(fixture.document, character_id);
     ASSERT_NOT_NULL(repository);
     ASSERT_NOT_NULL(character);
