@@ -3,11 +3,15 @@
 #include "../../src/platform/threads.h"
 #include "nmo_run_pool_local.h"
 #include "../../src/platform/platform.h"
+#include "engine/nmo_engine.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 enum { MAX_WORKERS = 8 };
+/* Lane choice prices a cached-ancestor replay in frames. A replayed edge also
+ * pays for a full observation and a capture, worth about this many frames. */
+enum { EDGE_COST = 16 };
 
 typedef struct scheduler scheduler_t;
 typedef struct logical logical_t;
@@ -17,8 +21,11 @@ struct logical {
     run_logical_node_t view;
     logical_t *parent, *reclaim_next[MAX_WORKERS];
     size_t refs, pending_forget, command_bytes;
+    uint64_t frame;   /* the world's frame at this node, once known */
     uint32_t origin;
-    bool published;
+    uint32_t present; /* lanes reporting a cached image (scheduling hint only) */
+    uint32_t planned; /* lanes with a queued or running job using this source */
+    bool published, root;
 };
 
 typedef struct handle {
@@ -28,7 +35,7 @@ typedef struct handle {
 } logical_handle_t;
 
 typedef enum job_state { HELD, QUEUED, RUNNING, DONE } job_state_t;
-typedef enum action { SETUP, ROOT, ADVANCE, PROBE, RESTORE } action_t;
+typedef enum action { SETUP, ROOT, REBASE, UNROOT, ADVANCE, PROBE, RESTORE } action_t;
 
 struct job {
     job_t *next, *queue_next;
@@ -39,20 +46,20 @@ struct job {
     const char *setup_command, *error;
     run_pool_observation_t *observation;
     yyjson_mut_doc *reply;
-    uint64_t queued_at;
+    uint64_t queued_at, estimate, frame;
     uint32_t id, serial;
     action_t action;
     job_state_t state;
-    bool observe, detached;
+    bool observe, detached, keep;
 };
 
 struct run_pool_lane {
     scheduler_t *pool;
     nmo_platform_thread_t thread;
-    job_t *head, *tail;
+    job_t *head, *tail, *active;
     logical_t *reclaim;
     run_pool_local_stats_t stats;
-    uint64_t executed, queue_wait_ns;
+    uint64_t executed, queue_wait_ns, busy_ns, backlog;
     size_t load;
     uint32_t index;
     bool started, ready, exited, retired, running, clean_exit;
@@ -68,7 +75,8 @@ struct scheduler {
     uint32_t count, cache_limit, next_handle, next_serial, next_job, cursor;
     logical_handle_t *handles;
     job_t *jobs;
-    logical_t *root;
+    logical_t *roots[RUN_POOL_ROOT_LIMIT]; /* oldest first, each an ancestor of the next */
+    size_t root_count;
     size_t logical_count, reclaim_count;
     uint64_t cancelled;
     bool stopping, broken;
@@ -229,10 +237,23 @@ static void free_job(scheduler_t *p, job_t *job) {
     free(job);
 }
 
+static void clear_planned(const run_pool_lane_t *lane, logical_t *source) {
+    if (!source)
+        return;
+    if (lane->active && lane->active->source == source)
+        return;
+    for (const job_t *j = lane->head; j; j = j->queue_next)
+        if (j->source == source)
+            return;
+    source->planned &= ~(1u << lane->index);
+}
+
 static void enqueue(job_t *job) {
     run_pool_lane_t *lane = job->lane;
     job->state = QUEUED;
     (void)nmo_platform_monotonic_ns(&job->queued_at);
+    if (job->source)
+        job->source->planned |= 1u << lane->index;
     if (lane->tail)
         lane->tail->queue_next = job;
     else
@@ -258,20 +279,41 @@ static void unqueue(job_t *job) {
 static void execute(run_pool_local_t *local, job_t *job) {
     yyjson_mut_doc *doc = job->reply;
     yyjson_mut_val *out = yyjson_mut_doc_get_root(doc);
-    if (run_pool_local_retired(local)) {
+    if (job->action == UNROOT) {
+        /* Releasing memory is still useful on a retired worker. */
+        if (!run_pool_local_unroot(local, job->serial))
+            job->error = "release_failed";
+    } else if (run_pool_local_retired(local)) {
         job->error = "worker_retired";
     } else if (job->action == SETUP) {
         job->error = run_pool_local_setup(local, job->setup_command, job->observe, doc, out);
     } else if (job->action == ROOT) {
         job->error = run_pool_local_root(local, job->serial, job->observe, doc, out,
                                          &job->observation);
+    } else if (job->action == REBASE) {
+        job->error = run_pool_local_rebase(local, &job->source->view, job->keep, doc, out);
     } else {
         const char *op = job->action == ADVANCE ? "advance" :
                          job->action == PROBE ? "probe" : "restore";
-        job->error = run_pool_local_execute(local, op, &job->source->view, job->serial,
+        job->error = run_pool_local_execute(local, op, &job->source->view,
+                                            job->child ? &job->child->view : NULL,
                                             (const char *const *)job->commands, job->count,
                                             job->observe, doc, out, &job->observation);
     }
+}
+
+/* Presence only steers lane choice. Once shutdown starts, nodes may be freed
+ * without per-lane forgets, so later reports are ignored. */
+static void note_presence(void *context, const run_logical_node_t *view, bool present) {
+    run_pool_lane_t *lane = context;
+    scheduler_t *p = lane->pool;
+    nmo_platform_mutex_lock(&p->mutex);
+    if (!p->stopping) {
+        logical_t *node = (logical_t *)(void *)view;
+        uint32_t bit = 1u << lane->index;
+        node->present = present ? node->present | bit : node->present & ~bit;
+    }
+    nmo_platform_mutex_unlock(&p->mutex);
 }
 
 bool run_pool_lane_serve(run_pool_lane_t *lane, run_pool_worker_t *worker) {
@@ -279,6 +321,7 @@ bool run_pool_lane_serve(run_pool_lane_t *lane, run_pool_worker_t *worker) {
     run_pool_local_t *local = run_pool_local_create(worker, p->cache_limit);
     if (!local)
         return false;
+    run_pool_local_set_presence(local, note_presence, lane);
     nmo_platform_mutex_lock(&p->mutex);
     lane->ready = true;
     nmo_platform_cond_broadcast(&p->changed);
@@ -308,23 +351,33 @@ bool run_pool_lane_serve(run_pool_lane_t *lane, run_pool_worker_t *worker) {
         }
         unqueue(job);
         job->state = RUNNING;
+        lane->active = job;
         lane->running = true;
-        uint64_t now;
-        if (job->queued_at && nmo_platform_monotonic_ns(&now) && now >= job->queued_at)
+        uint64_t now = 0;
+        if (nmo_platform_monotonic_ns(&now) && job->queued_at && now >= job->queued_at)
             lane->queue_wait_ns += now - job->queued_at;
-        bool retired = lane->retired;
+        bool retired = lane->retired && job->action != UNROOT;
+        uint64_t began = now, ended;
         nmo_platform_mutex_unlock(&p->mutex);
         if (retired)
             job->error = "worker_retired";
         else
             execute(local, job);
+        if (!job->error)
+            job->frame = nmo_engine_frame(worker->world.engine);
+        bool timed = nmo_platform_monotonic_ns(&ended) && ended >= began;
         nmo_platform_mutex_lock(&p->mutex);
+        if (timed)
+            lane->busy_ns += ended - began;
         lane->retired |= run_pool_local_retired(local);
         run_pool_local_stats(local, &lane->stats);
         ++lane->executed;
         --lane->load;
+        lane->backlog -= job->estimate;
+        lane->active = NULL;
         lane->running = false;
         job->state = DONE;
+        clear_planned(lane, job->source);
         if (job->detached)
             free_job(p, job);
         nmo_platform_cond_broadcast(&p->changed);
@@ -367,7 +420,7 @@ static job_t *new_job(action_t action, run_pool_lane_t *lane, bool observe) {
 
 static const char *broadcast(scheduler_t *p, bool root, const char *command, bool observe,
                              yyjson_mut_doc **out) {
-    if (p->root)
+    if (p->root_count)
         return root ? "invalid_root" : "invalid_setup";
     job_t *jobs[MAX_WORKERS] = {0};
     logical_t *node = root ? new_node(p, NULL, 0) : NULL;
@@ -400,9 +453,11 @@ static const char *broadcast(scheduler_t *p, bool root, const char *command, boo
             take_doc(out, jobs[0]);
             if (root) {
                 node->view.observation = jobs[0]->observation;
+                node->frame = jobs[0]->frame;
                 jobs[0]->observation = NULL;
                 if (publish(p, node, *out)) {
-                    p->root = node;
+                    node->root = true;
+                    p->roots[p->root_count++] = node;
                     node = NULL;
                 } else {
                     error = "allocation_failed";
@@ -424,21 +479,59 @@ static const char *broadcast(scheduler_t *p, bool root, const char *command, boo
     return error;
 }
 
-static run_pool_lane_t *choose_lane(scheduler_t *p, yyjson_val *requested, logical_t *source) {
+/* Frames a lane would replay to rebuild node from its closest cached ancestor. */
+static uint64_t replay_cost(const logical_t *node, uint32_t lane) {
+    const logical_t *top = node;
+    uint64_t edges = 0;
+    while (!top->root && !((top->present | top->planned) & (1u << lane)) && top->parent) {
+        top = top->parent;
+        ++edges;
+    }
+    return (node->frame > top->frame ? node->frame - top->frame : 0) + edges * EDGE_COST;
+}
+
+/* An upper bound on the frames a command list runs, plus its own observation. */
+static uint64_t command_cost(char *const *commands, size_t count) {
+    uint64_t frames = EDGE_COST;
+    for (size_t i = 0; i < count; ++i) {
+        const char *s = strchr(commands[i], ' ');
+        char *end;
+        unsigned long long hold = s ? strtoull(s + 1, &end, 10) : 0, after = 0;
+        if (s && !strncmp(commands[i], "lookahead ", 10) && *end == ' ')
+            after = strtoull(end + 1, NULL, 10);
+        frames += (uint64_t)hold + (uint64_t)after;
+    }
+    return frames;
+}
+
+/* Choose the lane expected to finish this job first: its backlog plus any replay
+ * the source needs there. Ties prefer the source's publisher, then rotate. */
+static run_pool_lane_t *choose_lane(scheduler_t *p, yyjson_val *requested, logical_t *source,
+                                    uint64_t *replay) {
     if (requested) {
         if (!yyjson_is_uint(requested) || yyjson_get_uint(requested) >= p->count)
             return NULL;
-        return &p->lanes[yyjson_get_uint(requested)];
+        run_pool_lane_t *lane = &p->lanes[yyjson_get_uint(requested)];
+        *replay = replay_cost(source, lane->index);
+        return lane;
     }
     run_pool_lane_t *best = NULL;
+    uint64_t best_cost = 0;
     for (uint32_t n = 0; n < p->count; ++n) {
         run_pool_lane_t *lane = &p->lanes[(p->cursor + n) % p->count];
-        if (!lane->retired && (!best || lane->load < best->load ||
-                              (lane->load == best->load && source->origin == lane->index)))
+        if (lane->retired)
+            continue;
+        uint64_t cost = replay_cost(source, lane->index);
+        if (!best || lane->backlog + cost < best->backlog + best_cost ||
+            (lane->backlog + cost == best->backlog + best_cost &&
+             source->origin == lane->index)) {
             best = lane;
+            best_cost = cost;
+        }
     }
     if (best)
         p->cursor = (best->index + 1) % p->count;
+    *replay = best_cost;
     return best;
 }
 
@@ -455,6 +548,7 @@ static const char *finish(scheduler_t *p, job_t *job, yyjson_mut_doc **out) {
         if (!job->observation)
             return "snapshot_failed";
         node->view.observation = job->observation;
+        node->frame = job->frame;
         job->observation = NULL;
         node->view.commands = (const char *const *)job->commands;
         node->view.count = job->count;
@@ -470,7 +564,8 @@ static const char *schedule(scheduler_t *p, yyjson_val *req, logical_t *source, 
                             bool async, bool observe, yyjson_mut_doc **out) {
     yyjson_val *worker = yyjson_obj_get(req, "worker");
     yyjson_val *held = yyjson_obj_get(req, "held");
-    run_pool_lane_t *lane = choose_lane(p, worker, source);
+    uint64_t replay = 0;
+    run_pool_lane_t *lane = choose_lane(p, worker, source, &replay);
     if (worker && !lane)
         return "invalid_worker";
     if (!lane || lane->retired)
@@ -507,7 +602,9 @@ static const char *schedule(scheduler_t *p, yyjson_val *req, logical_t *source, 
         free_job(p, job);
         return error;
     }
+    job->estimate = replay + (job->commands ? command_cost(job->commands, job->count) : 0);
     ++lane->load;
+    lane->backlog += job->estimate;
     if (async) {
         job->id = ++p->next_job;
         job->next = p->jobs;
@@ -523,15 +620,149 @@ static const char *schedule(scheduler_t *p, yyjson_val *req, logical_t *source, 
     return error;
 }
 
+/* An unroot runs after every job already queued on the lane. A failed release
+ * retires the lane, whose remaining work then reports worker_retired. */
+static bool unroot_lanes(scheduler_t *p, const logical_t *root) {
+    job_t *jobs[MAX_WORKERS] = {0};
+    for (uint32_t i = 0; i < p->count; ++i) {
+        run_pool_lane_t *lane = &p->lanes[i];
+        if (lane->exited)
+            continue;
+        if (!(jobs[i] = new_job(UNROOT, lane, false))) {
+            for (uint32_t j = 0; j < i; ++j)
+                free_job(p, jobs[j]);
+            return false;
+        }
+        jobs[i]->serial = root->view.serial;
+        jobs[i]->detached = true;
+    }
+    for (uint32_t i = 0; i < p->count; ++i) {
+        if (jobs[i]) {
+            ++jobs[i]->lane->load;
+            enqueue(jobs[i]);
+        }
+    }
+    return true;
+}
+
+/* A root stays installed while a live reference reaches it without passing through
+ * the next root: a handle, job or child anywhere on the path between the two. */
+static bool root_needed(const logical_t *root, const logical_t *next) {
+    for (const logical_t *n = next->parent; n != root; n = n->parent)
+        if (n->refs != 1)
+            return true;
+    return root->refs != 2; /* the root list and the path toward next */
+}
+
+static void retire_roots(scheduler_t *p) {
+    for (size_t k = 0; k + 1 < p->root_count;) {
+        logical_t *root = p->roots[k];
+        if (root_needed(root, p->roots[k + 1])) {
+            ++k;
+            continue;
+        }
+        if (!unroot_lanes(p, root))
+            return; /* Retry after the next request. */
+        root->root = false;
+        root->present = 0;
+        memmove(&p->roots[k], &p->roots[k + 1], (p->root_count - k - 1) * sizeof(*p->roots));
+        --p->root_count;
+        drop(p, root);
+    }
+}
+
+/* Every live lane captures node as its new encoding root. Only a strict descendant
+ * of the newest root moves it; any other node leaves the roots as they are. A lane
+ * that fails while others succeed is retired so that all remaining lanes share one
+ * root chain. If no lane succeeds, the earlier roots remain the baseline. */
+static const char *rebase(scheduler_t *p, logical_t *node, yyjson_mut_doc **out) {
+    if (!p->root_count)
+        return "invalid_root";
+    logical_t *newest = p->roots[p->root_count - 1];
+    const logical_t *above = node->parent;
+    while (above && above != newest)
+        above = above->parent;
+    yyjson_mut_val *result = yyjson_mut_doc_get_root(*out);
+    bool moved = above != NULL;
+    if (moved) {
+        /* Without other users, every lane releases the current root before capturing. */
+        bool keep = root_needed(newest, node);
+        if (keep && p->root_count == RUN_POOL_ROOT_LIMIT)
+            return "root_limit";
+        job_t *jobs[MAX_WORKERS] = {0};
+        const char *error = NULL;
+        uint32_t succeeded = 0;
+        for (uint32_t i = 0; i < p->count && !error; ++i) {
+            run_pool_lane_t *lane = &p->lanes[i];
+            if (lane->retired)
+                continue;
+            if (!(jobs[i] = new_job(REBASE, lane, false)) || !retain(node)) {
+                free_job(p, jobs[i]);
+                jobs[i] = NULL;
+                error = "allocation_failed";
+                break;
+            }
+            jobs[i]->source = node;
+            jobs[i]->serial = node->view.serial;
+            jobs[i]->keep = keep;
+            jobs[i]->estimate = replay_cost(node, i);
+        }
+        for (uint32_t i = 0; i < p->count && !error; ++i) {
+            if (jobs[i]) {
+                ++jobs[i]->lane->load;
+                jobs[i]->lane->backlog += jobs[i]->estimate;
+                enqueue(jobs[i]);
+            }
+        }
+        const char *failure = error ? error : "worker_retired";
+        for (uint32_t i = 0; i < p->count && !error; ++i) {
+            if (!jobs[i])
+                continue;
+            wait_done(p, jobs[i]);
+            if (jobs[i]->error)
+                failure = jobs[i]->error;
+            else
+                ++succeeded;
+        }
+        for (uint32_t i = 0; i < p->count && !error; ++i) {
+            if (jobs[i] && jobs[i]->error && succeeded)
+                p->lanes[i].retired = true;
+        }
+        for (uint32_t i = 0; i < p->count; ++i)
+            free_job(p, jobs[i]);
+        if (!succeeded)
+            return failure;
+        if (!retain(node))
+            return "allocation_failed";
+        if (!keep) {
+            newest->root = false;
+            newest->present = 0;
+            --p->root_count;
+            drop(p, newest);
+        }
+        node->root = true;
+        p->roots[p->root_count++] = node;
+    }
+    retire_roots(p);
+    return yyjson_mut_obj_add_bool(*out, result, "rebased", moved) &&
+                   yyjson_mut_obj_add_uint(*out, result, "roots", p->root_count)
+               ? NULL
+               : "allocation_failed";
+}
+
 static void discard_job(scheduler_t *p, job_t *job) {
     if (job->state == RUNNING) {
         job->detached = true;
         return;
     }
-    if (job->state == QUEUED)
+    if (job->state == QUEUED) {
         unqueue(job);
-    if (job->state != DONE)
+        clear_planned(job->lane, job->source);
+    }
+    if (job->state != DONE) {
         --job->lane->load;
+        job->lane->backlog -= job->estimate;
+    }
     free_job(p, job);
 }
 
@@ -582,7 +813,7 @@ static bool stats(scheduler_t *p, yyjson_mut_doc *doc) {
     yyjson_mut_val *out = yyjson_mut_doc_get_root(doc);
     yyjson_mut_val *workers = yyjson_mut_obj_add_arr(doc, out, "workers");
     size_t handles = 0, jobs = 0, held = 0, queued = 0, running = 0, completed = 0;
-    uint64_t queue_wait_ns = 0;
+    uint64_t queue_wait_ns = 0, busy_ns = 0;
     run_pool_local_stats_t totals = {0};
     if (!workers)
         return false;
@@ -599,6 +830,7 @@ static bool stats(scheduler_t *p, yyjson_mut_doc *doc) {
         const run_pool_local_stats_t *s = &lane->stats;
         running += lane->running;
         queue_wait_ns += lane->queue_wait_ns;
+        busy_ns += lane->busy_ns;
         totals.local_hits += s->local_hits;
         totals.ancestor_hits += s->ancestor_hits;
         totals.replayed_edges += s->replayed_edges;
@@ -612,11 +844,13 @@ static bool stats(scheduler_t *p, yyjson_mut_doc *doc) {
             !yyjson_mut_obj_add_bool(doc, item, "retired", lane->retired) ||
             !yyjson_mut_obj_add_uint(doc, item, "jobs_executed", lane->executed) ||
             !yyjson_mut_obj_add_uint(doc, item, "queue_wait_ns", lane->queue_wait_ns) ||
+            !yyjson_mut_obj_add_uint(doc, item, "busy_ns", lane->busy_ns) ||
             !cache_stats(doc, item, s))
             return false;
     }
     uint64_t geometry = p->shared_geometry_bytes ? p->shared_geometry_bytes(p->context) : 0;
     return yyjson_mut_obj_add_uint(doc, out, "shared_geometry_bytes", geometry) &&
+           yyjson_mut_obj_add_uint(doc, out, "roots", p->root_count) &&
            yyjson_mut_obj_add_uint(doc, out, "handles", handles) &&
            yyjson_mut_obj_add_uint(doc, out, "logical_nodes", p->logical_count) &&
            yyjson_mut_obj_add_uint(doc, out, "pending_reclaims", p->reclaim_count) &&
@@ -627,6 +861,7 @@ static bool stats(scheduler_t *p, yyjson_mut_doc *doc) {
            yyjson_mut_obj_add_uint(doc, out, "completed", completed) &&
            yyjson_mut_obj_add_uint(doc, out, "cancelled", p->cancelled) &&
            yyjson_mut_obj_add_uint(doc, out, "queue_wait_ns", queue_wait_ns) &&
+           yyjson_mut_obj_add_uint(doc, out, "busy_ns", busy_ns) &&
            cache_stats(doc, out, &totals);
 }
 
@@ -646,7 +881,7 @@ static const char *dispatch(scheduler_t *p, yyjson_val *req, yyjson_mut_doc **re
     if (!setup && !root && !advance && !probe && !submit && !restore && !clone && !release &&
         !status && !manage && !stop)
         return "unknown_operation";
-    if ((node && (setup || root || status || manage || stop)) ||
+    if ((node && (setup || status || manage || stop)) ||
         (yyjson_obj_get(req, "worker") && !advance && !probe && !restore && !submit) ||
         (yyjson_obj_get(req, "commands") && !advance && !probe && !submit) ||
         (yyjson_obj_get(req, "command") && !setup) || (yyjson_obj_get(req, "job") && !manage) ||
@@ -662,7 +897,7 @@ static const char *dispatch(scheduler_t *p, yyjson_val *req, yyjson_mut_doc **re
         return "pool_unavailable";
     if (manage)
         return manage_job(p, op, yyjson_obj_get(req, "job"), reply);
-    if (setup || root) {
+    if (setup || (root && !node)) {
         yyjson_val *value = yyjson_obj_get(req, "command");
         const char *command = string_field(value);
         if (value && !command)
@@ -675,6 +910,8 @@ static const char *dispatch(scheduler_t *p, yyjson_val *req, yyjson_mut_doc **re
     logical_handle_t *h = *slot;
     if (!h)
         return "stale_node";
+    if (root)
+        return rebase(p, h->node, reply);
     if (clone)
         return publish(p, h->node, *reply) ? NULL : "clone_failed";
     if (release) {
@@ -712,8 +949,11 @@ static bool stop_lanes(scheduler_t *p) {
         drop(p, h->node);
         free(h);
     }
-    drop(p, p->root);
-    p->root = NULL;
+    while (p->root_count) {
+        logical_t *root = p->roots[--p->root_count];
+        root->root = false;
+        drop(p, root);
+    }
     nmo_platform_cond_broadcast(&p->changed);
     nmo_platform_mutex_unlock(&p->mutex);
     bool ok = true;
@@ -786,6 +1026,9 @@ bool run_pool_scheduler_serve(uint32_t count, uint32_t cache_limit, run_pool_lau
         if (reply && yyjson_is_uint(id)) {
             nmo_platform_mutex_lock(&pool.mutex);
             error = dispatch(&pool, req, &reply, &closed);
+            /* Releases, cancellations and completed waits can free an older root. */
+            if (!closed && pool.root_count > 1)
+                retire_roots(&pool);
             nmo_platform_mutex_unlock(&pool.mutex);
         }
         if (closed && !stop_lanes(&pool)) {

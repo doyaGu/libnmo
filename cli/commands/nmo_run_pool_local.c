@@ -49,18 +49,29 @@ size_t run_pool_observation_bytes(const run_pool_observation_t *observation) {
                        : 0;
 }
 
+/* node identifies a live logical node to the presence callback only. It stays valid
+ * while this entry exists because the scheduler frees a node after every lane forgets it. */
 typedef struct cached_node {
     struct cached_node *next;
-    uint32_t serial;
+    const run_logical_node_t *node;
+    uint32_t serial, base; /* base: the root serial the image was encoded against */
     uint64_t bytes;
 } cached_node_t;
+
+typedef struct local_root {
+    uint32_t serial;
+    run_pool_observation_t *observation;
+    uint64_t bytes;
+} local_root_t;
 
 struct run_pool_local {
     run_pool_worker_t *worker;
     cached_node_t *recent;
     size_t capacity;
-    uint32_t root;
-    run_pool_observation_t *root_observation;
+    local_root_t roots[RUN_POOL_ROOT_LIMIT]; /* oldest first; the last encodes new captures */
+    size_t root_count;
+    run_pool_presence_fn presence;
+    void *presence_context;
     bool retired;
     run_pool_local_stats_t stats;
 };
@@ -85,6 +96,28 @@ void run_pool_local_stats(const run_pool_local_t *local, run_pool_local_stats_t 
     *out = local->stats;
 }
 
+void run_pool_local_set_presence(run_pool_local_t *local, run_pool_presence_fn presence,
+                                 void *context) {
+    local->presence = presence;
+    local->presence_context = context;
+}
+
+static void report(run_pool_local_t *local, const run_logical_node_t *node, bool present) {
+    if (local->presence && node)
+        local->presence(local->presence_context, node, present);
+}
+
+static local_root_t *find_root(run_pool_local_t *local, uint32_t serial) {
+    for (size_t i = 0; i < local->root_count; ++i)
+        if (local->roots[i].serial == serial)
+            return &local->roots[i];
+    return NULL;
+}
+
+static uint32_t encoding_root(const run_pool_local_t *local) {
+    return local->roots[local->root_count - 1].serial;
+}
+
 static cached_node_t **find_cached(run_pool_local_t *local, uint32_t serial) {
     cached_node_t **link = &local->recent;
     while (*link && (*link)->serial != serial)
@@ -92,8 +125,10 @@ static cached_node_t **find_cached(run_pool_local_t *local, uint32_t serial) {
     return link;
 }
 
-static bool drop(run_pool_local_t *local, cached_node_t **link) {
+static bool drop(run_pool_local_t *local, cached_node_t **link, bool live) {
     cached_node_t *entry = *link;
+    if (live)
+        report(local, entry->node, false);
     bool ok = run_node_drop(local->worker->store, entry->serial);
     *link = entry->next;
     local->stats.cache_bytes -= entry->bytes;
@@ -106,7 +141,7 @@ static bool drop(run_pool_local_t *local, cached_node_t **link) {
 
 bool run_pool_local_forget(run_pool_local_t *local, uint32_t serial) {
     cached_node_t **link = find_cached(local, serial);
-    return !*link || drop(local, link);
+    return !*link || drop(local, link, false);
 }
 
 bool run_pool_local_destroy(run_pool_local_t *local) {
@@ -118,7 +153,8 @@ bool run_pool_local_destroy(run_pool_local_t *local) {
         free(entry);
     }
     bool ok = run_node_store_close(local->worker->store);
-    free(local->root_observation);
+    for (size_t i = 0; i < local->root_count; ++i)
+        free(local->roots[i].observation);
     free(local);
     return ok;
 }
@@ -132,7 +168,7 @@ static bool trim_cache(run_pool_local_t *local) {
     while ((*oldest)->next)
         oldest = &(*oldest)->next;
     ++local->stats.evictions;
-    return drop(local, oldest);
+    return drop(local, oldest, true);
 }
 
 static const char *restore(run_pool_local_t *local, uint32_t serial, bool rollback) {
@@ -207,6 +243,13 @@ static const char *verify_state(run_pool_local_t *local, const run_pool_observat
     return error;
 }
 
+static uint64_t roots_bytes(const run_pool_local_t *local) {
+    uint64_t bytes = nmo_platform_heap_bytes(local, sizeof(*local));
+    for (size_t i = 0; i < local->root_count; ++i)
+        bytes += local->roots[i].bytes;
+    return bytes;
+}
+
 static uint64_t node_bytes(const run_node_metrics_t *m) {
     return m->host + m->image.engine_bytes + m->image.physics_bytes + m->image.handle_bytes +
            m->image.wave_bytes + m->image.geometry_bytes;
@@ -225,7 +268,7 @@ const char *run_pool_local_setup(run_pool_local_t *local, const char *command, b
                                  yyjson_mut_doc *doc, yyjson_mut_val *out) {
     if (local->retired)
         return "worker_retired";
-    if (local->root_observation)
+    if (local->root_count)
         return "invalid_setup";
     run_pool_worker_t *w = local->worker;
     if (command) {
@@ -244,7 +287,7 @@ const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool o
     *observation = NULL;
     if (local->retired)
         return "worker_retired";
-    if (local->root_observation)
+    if (local->root_count)
         return "invalid_root";
     run_pool_observation_t *observed = NULL;
     const char *error = observe_state(local, doc, out, observe, &observed);
@@ -260,10 +303,9 @@ const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool o
         return "capture_failed";
     }
     memcpy(copy, observed, length);
-    local->root = serial;
-    local->root_observation = copy;
-    local->stats.root_bytes = node_bytes(&m) + nmo_platform_heap_bytes(local, sizeof(*local)) +
-                              run_pool_observation_bytes(copy);
+    uint64_t bytes = node_bytes(&m) + run_pool_observation_bytes(copy);
+    local->roots[local->root_count++] = (local_root_t){serial, copy, bytes};
+    local->stats.root_bytes = roots_bytes(local);
     if (!add_metrics(doc, out, &m, local->stats.root_bytes)) {
         free(observed);
         local->retired = true;
@@ -273,8 +315,9 @@ const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool o
     return NULL;
 }
 
-static const char *save_child(run_pool_local_t *local, uint32_t serial, yyjson_mut_doc *doc,
-                              yyjson_mut_val *out) {
+static const char *save_child(run_pool_local_t *local, const run_logical_node_t *node,
+                              yyjson_mut_doc *doc, yyjson_mut_val *out) {
+    uint32_t serial = node->serial;
     cached_node_t *entry = malloc(sizeof(*entry));
     if (!entry)
         return "allocation_failed";
@@ -285,15 +328,16 @@ static const char *save_child(run_pool_local_t *local, uint32_t serial, yyjson_m
         return "capture_failed";
     }
     uint64_t bytes = node_bytes(&m) + nmo_platform_heap_bytes(entry, sizeof(*entry));
-    *entry = (cached_node_t){local->recent, serial, bytes};
+    *entry = (cached_node_t){local->recent, node, serial, encoding_root(local), bytes};
     local->recent = entry;
     ++local->stats.cached_nodes;
     local->stats.cache_bytes += bytes;
     if (out && !add_metrics(doc, out, &m, bytes)) {
-        if (!drop(local, &local->recent))
+        if (!drop(local, &local->recent, false))
             return "release_failed";
         return "allocation_failed";
     }
+    report(local, node, true);
     return NULL;
 }
 
@@ -322,7 +366,7 @@ static const char *replay_edge(run_pool_local_t *local, const run_logical_node_t
     if (!error)
         error = verify_state(local, node->observation);
     if (!error)
-        error = save_child(local, node->serial, NULL, NULL);
+        error = save_child(local, node, NULL, NULL);
     if (error && mutated) {
         const char *rollback = restore(local, node->parent->serial, true);
         if (rollback)
@@ -341,15 +385,16 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
      * An exact hit uses no temporary path allocation. */
     const run_logical_node_t *ancestor = source;
     cached_node_t **link = find_cached(local, ancestor->serial);
+    local_root_t *root = *link ? NULL : find_root(local, ancestor->serial);
     size_t depth = 0;
-    while (!*link && ancestor->parent) {
+    while (!*link && !root && ancestor->parent) {
         ++depth;
         ancestor = ancestor->parent;
         link = find_cached(local, ancestor->serial);
+        root = *link ? NULL : find_root(local, ancestor->serial);
     }
-    if (!ancestor->parent &&
-        (ancestor->serial != local->root ||
-         !run_pool_observation_equal(ancestor->observation, local->root_observation))) {
+    if (!*link && (!root || !run_pool_observation_equal(ancestor->observation,
+                                                        root->observation))) {
         local->retired = true;
         return "root_mismatch";
     }
@@ -367,7 +412,7 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
     if (!error) {
         if (!depth)
             ++local->stats.local_hits;
-        else if (ancestor->parent)
+        else if (!root)
             ++local->stats.ancestor_hits;
         if (*link) {
             cached_node_t *entry = *link;
@@ -382,6 +427,114 @@ static const char *materialize(run_pool_local_t *local, const run_logical_node_t
     return error;
 }
 
+/* Children encoded against a full root keep its bytes alive. */
+static bool drop_encoded_against(run_pool_local_t *local, uint32_t base) {
+    bool ok = true;
+    for (cached_node_t **link = &local->recent; *link;) {
+        if ((*link)->base == base)
+            ok &= drop(local, link, true);
+        else
+            link = &(*link)->next;
+    }
+    return ok;
+}
+
+static void remove_root(run_pool_local_t *local, local_root_t *root) {
+    free(root->observation);
+    size_t index = (size_t)(root - local->roots);
+    memmove(root, root + 1, (local->root_count - index - 1) * sizeof(*root));
+    --local->root_count;
+}
+
+/* Re-encode each older root against the newest one so that only one full image
+ * stays resident. A rejected restore leaves that root as it was. Once its image
+ * has been dropped, a failed capture loses it, which retires the worker. */
+static void compact_roots(run_pool_local_t *local) {
+    run_pool_worker_t *w = local->worker;
+    for (size_t i = 0; i + 1 < local->root_count && !local->retired; ++i) {
+        local_root_t *root = &local->roots[i];
+        run_node_metrics_t m;
+        if (restore(local, root->serial, false))
+            continue;
+        if (!run_node_drop(w->store, root->serial) ||
+            !run_node_capture(w->store, &w->world, root->serial, &m)) {
+            local->retired = true;
+            return;
+        }
+        root->bytes = node_bytes(&m) + run_pool_observation_bytes(root->observation);
+    }
+}
+
+const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_node_t *node,
+                                  bool keep_previous, yyjson_mut_doc *doc,
+                                  yyjson_mut_val *out) {
+    if (local->retired)
+        return "worker_retired";
+    if (!node || !local->root_count)
+        return "missing_node";
+    if (find_root(local, node->serial))
+        return NULL;
+    if (keep_previous && local->root_count == RUN_POOL_ROOT_LIMIT)
+        return "root_limit";
+    size_t length = sizeof(run_pool_observation_t) + node->observation->stored_size;
+    run_pool_observation_t *copy = malloc(length);
+    if (!copy)
+        return "allocation_failed";
+    memcpy(copy, node->observation, length);
+    /* A cached hit restores without a replay proof. Check the live state before it
+     * becomes the exact restore source for every later capture on this worker. */
+    const char *error = materialize(local, node);
+    if (!error)
+        error = verify_state(local, node->observation);
+    if (error) {
+        free(copy);
+        return error;
+    }
+    /* The store keeps one image per serial. The new root replaces the cached child,
+     * which leaves the live world at the same verified state. Every cached child is
+     * encoded against the current full root, so neither survives a release. */
+    local_root_t *previous = &local->roots[local->root_count - 1];
+    cached_node_t **link = find_cached(local, node->serial);
+    if ((*link && !drop(local, link, true)) ||
+        (!keep_previous && !drop_encoded_against(local, previous->serial))) {
+        free(copy);
+        local->retired = true;
+        return "release_failed";
+    }
+    run_node_metrics_t m;
+    run_pool_worker_t *w = local->worker;
+    if (!run_node_rebase(w->store, &w->world, node->serial, !keep_previous, &m)) {
+        free(copy);
+        if (!keep_previous)
+            local->retired = true; /* No root remains. */
+        return keep_previous ? "capture_failed" : "rebase_failed";
+    }
+    if (!keep_previous)
+        remove_root(local, previous);
+    else if (!drop_encoded_against(local, previous->serial))
+        local->retired = true;
+    uint64_t bytes = node_bytes(&m) + run_pool_observation_bytes(copy);
+    local->roots[local->root_count++] = (local_root_t){node->serial, copy, bytes};
+    compact_roots(local);
+    local->stats.root_bytes = roots_bytes(local);
+    if (local->retired)
+        return "release_failed";
+    return add_metrics(doc, out, &m, bytes) ? NULL : "allocation_failed";
+}
+
+bool run_pool_local_unroot(run_pool_local_t *local, uint32_t serial) {
+    local_root_t *root = find_root(local, serial);
+    if (!root || root == &local->roots[local->root_count - 1])
+        return root == NULL;
+    bool ok = drop_encoded_against(local, serial) &&
+              run_node_drop(local->worker->store, serial);
+    remove_root(local, root);
+    local->stats.root_bytes = roots_bytes(local);
+    if (!ok)
+        local->retired = true;
+    return ok;
+}
+
 static const char *elapsed(yyjson_mut_doc *doc, yyjson_mut_val *out, const char *key,
                            uint64_t start) {
     uint64_t end;
@@ -391,16 +544,19 @@ static const char *elapsed(yyjson_mut_doc *doc, yyjson_mut_val *out, const char 
 }
 
 const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
-                                   const run_logical_node_t *source, uint32_t serial,
+                                   const run_logical_node_t *source,
+                                   const run_logical_node_t *child,
                                    const char *const *commands, size_t count, bool observe,
                                    yyjson_mut_doc *doc, yyjson_mut_val *out,
                                    run_pool_observation_t **observation) {
     *observation = NULL;
     if (local->retired)
         return "worker_retired";
-    if (!source || !local->root_observation)
+    if (!source || !local->root_count)
         return "missing_node";
     bool advance = !strcmp(action, "advance"), probe = !strcmp(action, "probe");
+    if (advance != (child != NULL) || (child && child->parent != source))
+        return "invalid_request";
     if (!advance && !probe && strcmp(action, "restore"))
         return "unknown_operation";
     if ((advance || probe) && (!commands || !count))
@@ -430,7 +586,7 @@ const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
             error = observe_state(local, doc, out, observe, advance ? &observed : NULL);
     }
     if (!error && advance)
-        error = save_child(local, serial, doc, out);
+        error = save_child(local, child, doc, out);
     if (mutated && (probe || error)) {
         /* A clock failure still requires rollback of speculative world and file effects. */
         bool timed = nmo_platform_monotonic_ns(&start);

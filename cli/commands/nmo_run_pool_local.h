@@ -22,6 +22,12 @@ typedef struct run_logical_node {
 } run_logical_node_t;
 
 typedef struct run_pool_local run_pool_local_t;
+/* Older roots stay restorable until the scheduler retires them. */
+enum { RUN_POOL_ROOT_LIMIT = 8 };
+/* Reports a verified child entering or leaving this worker's cache. Roots are not
+ * reported. Calls run on the worker thread while it owns the world. */
+typedef void (*run_pool_presence_fn)(void *context, const run_logical_node_t *node,
+                                     bool present);
 typedef struct run_pool_local_stats {
     /* Hits distinguish an exact match (including the root) from a nonroot ancestor.
      * Edges count verified replays; frames include work discarded on mismatch. */
@@ -36,6 +42,8 @@ bool run_pool_local_destroy(run_pool_local_t *local);
 bool run_pool_local_forget(run_pool_local_t *local, uint32_t serial);
 bool run_pool_local_retired(const run_pool_local_t *local);
 void run_pool_local_stats(const run_pool_local_t *local, run_pool_local_stats_t *out);
+void run_pool_local_set_presence(run_pool_local_t *local, run_pool_presence_fn presence,
+                                 void *context);
 
 /* On success root and advance return a malloc-owned full observation, also for
  * observe=false. Pass a valid observation output for every root or execute call.
@@ -45,10 +53,23 @@ const char *run_pool_local_setup(run_pool_local_t *local, const char *command, b
 const char *run_pool_local_root(run_pool_local_t *local, uint32_t serial, bool observe,
                                 yyjson_mut_doc *doc, yyjson_mut_val *out,
                                 run_pool_observation_t **observation);
+/* child is the unpublished node an advance creates (its parent is source), else NULL. */
 const char *run_pool_local_execute(run_pool_local_t *local, const char *action,
-                                   const run_logical_node_t *source, uint32_t serial,
+                                   const run_logical_node_t *source,
+                                   const run_logical_node_t *child,
                                    const char *const *commands, size_t count, bool observe,
                                    yyjson_mut_doc *doc, yyjson_mut_val *out,
                                    run_pool_observation_t **observation);
+/* Materialize and verify a published node, then capture it as this worker's only
+ * full root. Cached children are dropped with the old full root. keep_previous keeps
+ * each earlier root restorable, re-encoded against the new one; otherwise the previous
+ * root is released before the capture. A failure before the capture leaves the earlier
+ * roots in use; a replay mismatch, failed rollback or lost root retires the worker. */
+const char *run_pool_local_rebase(run_pool_local_t *local, const run_logical_node_t *node,
+                                  bool keep_previous, yyjson_mut_doc *doc,
+                                  yyjson_mut_val *out);
+/* Drop an older root that no live node needs. The newest root cannot be dropped.
+ * An unknown serial is not an error. */
+bool run_pool_local_unroot(run_pool_local_t *local, uint32_t serial);
 #endif
 #endif
