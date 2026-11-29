@@ -121,6 +121,7 @@ set(NMO_ENGINE_SOURCES
     core/render/textures.c
     core/render_overlay.c
     core/sprite_coordinates.c
+    core/subsystems.c
     core/texture_files.c
     core/render_effects/manager.c
     core/render_effects/entities.c

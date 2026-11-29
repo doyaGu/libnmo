@@ -4,6 +4,7 @@
  */
 
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 #include "engine/nmo_engine_scene.h"
 
 #include "format/nmo_chunk_api.h"
@@ -677,19 +678,9 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     eng_retire_object_attributes(engine, id);
     eng_array_t *array = eng_find_array(engine, id);
     if (array != NULL) eng_retire_array(engine, array);
-    eng_camera_forget_object(engine,id);
-    eng_curve_forget_object(engine, id);
-    eng_portals_forget_object(engine, id);
-    eng_entity_destroy(engine, id);
-    eng_2d_destroy(engine, id);
-    for (size_t i = 0; i < engine->render.materials.count; i++) {
-        nmo_engine_material_t *material = &engine->render.materials.data[i].desc;
-        if (material->texture == id) material->texture = 0;
-    }
+    eng_subsystems_forget_object(engine, id);
     eng_retire_graph_object(engine, id, nmo_engine_object_class(engine, id));
-    eng_synchros_forget_object(engine, id);
     eng_forget_object(engine, id);
-    eng_sound_forget_object(engine, id);
     eng_remove_scene_memberships(engine, id, 0);
     int32_t index = eng_map_get(&engine->object_map, id);
     if (index >= 0) {

@@ -355,3 +355,11 @@ void nmo_engine_material_assign_texture(nmo_engine_t *engine, nmo_object_id_t id
         material->desc.texture = texture;
     }
 }
+
+void eng_material_forget_texture(nmo_engine_t *engine, nmo_object_id_t texture)
+{
+    for (size_t i = 0; i < engine->render.materials.count; i++) {
+        nmo_engine_material_t *material = &engine->render.materials.data[i].desc;
+        if (material->texture == texture) material->texture = 0;
+    }
+}

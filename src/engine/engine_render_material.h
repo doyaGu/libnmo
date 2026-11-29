@@ -21,5 +21,7 @@ void eng_material_from_state(const nmo_engine_t *engine, nmo_object_id_t id,
 eng_material_t *eng_material_new(nmo_engine_t *engine, nmo_object_id_t id);
 /* A texture with a transparent color: RCKTexture::SetAsCurrent tests alpha > 0 with it */
 bool eng_texture_keyed(const nmo_engine_t *engine, nmo_object_id_t texture);
+/* The texture was destroyed: the materials that use it use none */
+void eng_material_forget_texture(nmo_engine_t *engine, nmo_object_id_t texture);
 
 #endif /* NMO_ENGINE_RENDER_MATERIAL_H */

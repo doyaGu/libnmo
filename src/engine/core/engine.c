@@ -5,6 +5,7 @@
 
 #include "../../platform/platform.h"
 #include "../engine_internal.h"
+#include "../engine_subsystem.h"
 
 #include "core/nmo_arena.h"
 #include "../../core/allocator_util.h"
@@ -450,10 +451,8 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     }
     eng_storage_free(engine->region_storage, engine->nodes.data);
     eng_free_managers(engine);
-    eng_free_sounds(engine);
-    eng_free_midi(engine);
+    eng_subsystems_free(engine);
     eng_storage_free(engine->region_storage, engine->missing_operations.data);
-    eng_free_textures(engine);
     eng_storage_free(engine->region_storage, engine->op_lookups.data);
     eng_storage_free(engine->region_storage, engine->ios.data);
     eng_storage_free(engine->region_storage, engine->links.data);
@@ -468,17 +467,7 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_free_messages(engine);
     eng_free_saved_states(engine);
     eng_free_arrays(engine);
-    eng_free_entities(engine);
-    eng_free_curves(engine);
-    eng_free_portals(engine);
-    eng_free_synchros(engine);
-    eng_free_animations(engine);
-    eng_free_characters(engine);
-    eng_free_kinematics(engine);
     eng_free_attributes(engine);
-    eng_free_floors(engine);
-    eng_free_grids(engine);
-    eng_free_host(engine);
     eng_map_release(&engine->node_map);
     eng_map_release(&engine->io_map);
     eng_map_release(&engine->param_map);
@@ -486,7 +475,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_map_release(&engine->object_map);
     eng_free_scene_memberships(engine);
     eng_map_release(&engine->destroyed);
-    eng_free_render(engine);
     eng_storage_free(engine->region_storage, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
