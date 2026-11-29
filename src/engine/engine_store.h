@@ -44,7 +44,6 @@ nmo_status_t eng_store_copy_objects(nmo_session_t *session, const nmo_object_id_
 void eng_store_destroy_object_state(nmo_session_t *session, nmo_object_t *object);
 nmo_object_repository_t *eng_store_session_repository(const nmo_session_t *session);
 nmo_object_repository_t *eng_store_workspace_repository(const nmo_workspace_t *workspace);
-nmo_context_t *eng_store_workspace_context(const nmo_workspace_t *workspace);
 /* The file state the document was loaded with */
 const nmo_file_state_t *eng_store_file_state(const nmo_document_t *document);
 

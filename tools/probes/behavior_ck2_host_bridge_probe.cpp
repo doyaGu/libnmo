@@ -54,7 +54,7 @@ static void exchange_arrays(nmo_ck2_bridge_t *bridge, const char *path) {
     require(nmo_workspace_create(context.get(), document.get(), &created) == NMO_OK, "libnmo workspace");
     std::unique_ptr<nmo_workspace_t, decltype(&nmo_workspace_destroy)> workspace(created, nmo_workspace_destroy);
     nmo_engine_t *built = nullptr;
-    require(nmo_engine_create(workspace.get(), nullptr, &built) == NMO_OK, "libnmo engine");
+    require(nmo_engine_create(nmo_workspace_get_document(workspace.get()), nullptr, &built) == NMO_OK, "libnmo engine");
     std::unique_ptr<nmo_engine_t, decltype(&nmo_engine_destroy)> engine(built, nmo_engine_destroy);
     require(nmo_engine_start(engine.get(), NMO_ENGINE_START_NONE) == NMO_OK, "start libnmo engine");
     auto id = nmo_engine_object_named(engine.get(), "Bridge Values", CKCID_DATAARRAY);

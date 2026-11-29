@@ -52,11 +52,6 @@ nmo_object_repository_t *eng_store_workspace_repository(const nmo_workspace_t *w
     return nmo_workspace_internal_repository(workspace);
 }
 
-nmo_context_t *eng_store_workspace_context(const nmo_workspace_t *workspace)
-{
-    return nmo_workspace_internal_context(workspace);
-}
-
 const nmo_file_state_t *eng_store_file_state(const nmo_document_t *document)
 {
     return nmo_document_internal_file_state(document);

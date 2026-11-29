@@ -84,7 +84,7 @@ TEST(engine_set_scale, sprite_sizes_update_drawn_geometry_boxes_and_radius_witho
     ASSERT_TRUE(nmo_engine_entity_world_matrix(g.f.engine,g.sprite,after)); ASSERT_EQ(0,memcmp(before,after,sizeof(after)));
     ASSERT_TRUE(nmo_engine_entity_world_matrix(g.f.engine,g.child,after)); ASSERT_EQ(0,memcmp(child,after,sizeof(after)));
     const nmo_sprite3d_state_t *state = fixture_state(&g.f,g.sprite); ASSERT_FLOAT_EQ(2,state->half_width,0); ASSERT_FLOAT_EQ(3,state->half_height,0);
-    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.workspace,NULL,&second)); sprite_size(second,g.sprite,4,6); nmo_engine_destroy(second); fixture_end(&g.f);
+    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&second)); sprite_size(second,g.sprite,4,6); nmo_engine_destroy(second); fixture_end(&g.f);
 }
 
 TEST(engine_set_scale, sprite_zero_and_negative_sizes_keep_signed_native_extents)

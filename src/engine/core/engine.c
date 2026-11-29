@@ -257,23 +257,30 @@ static nmo_engine_t *allocate_engine(size_t region_capacity)
     return calloc(1, sizeof(nmo_engine_t));
 }
 
-static nmo_status_t create_engine(nmo_workspace_t *workspace, nmo_context_t *ctx,
+static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
                                   const nmo_engine_options_t *options,
                                   size_t region_capacity, nmo_engine_t **out_engine)
 {
-    if (workspace == NULL || out_engine == NULL) {
+    if (document == NULL || out_engine == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     *out_engine = NULL;
     if (ctx == NULL) {
         return NMO_ERR_INVALID_STATE;
     }
+    nmo_workspace_t *workspace = NULL;
+    nmo_status_t workspace_status = nmo_workspace_create(nmo_document_get_context(document), document, &workspace);
+    if (workspace_status != NMO_OK) {
+        return workspace_status;
+    }
 
     nmo_engine_t *engine = allocate_engine(region_capacity);
     if (engine == NULL) {
+        nmo_workspace_destroy(workspace);
         return NMO_ERR_NOMEM;
     }
     engine->context = ctx;
+    engine->host_workspace = workspace;
     engine->owner_thread = (uintptr_t)&engine_thread_token;
     engine->reset_pending = true; /* a fresh CKContext starts reset */
     engine->types = nmo_context_get_type_registry(ctx);
@@ -356,22 +363,22 @@ static nmo_status_t create_engine(nmo_workspace_t *workspace, nmo_context_t *ctx
     return NMO_OK;
 }
 
-nmo_status_t nmo_engine_create(nmo_workspace_t *workspace, const nmo_engine_options_t *options,
+nmo_status_t nmo_engine_create(nmo_document_t *document, const nmo_engine_options_t *options,
                                nmo_engine_t **out_engine)
 {
-    return create_engine(workspace, eng_store_workspace_context(workspace), options, 0, out_engine);
+    return create_engine(document, nmo_document_get_context(document), options, 0, out_engine);
 }
 
 #ifdef NMO_HAS_CHECKPOINTS
-nmo_status_t nmo_engine_create_with_region(nmo_workspace_t *workspace,
+nmo_status_t nmo_engine_create_with_region(nmo_document_t *document,
                                            const nmo_engine_options_t *options,
                                            size_t capacity, nmo_engine_t **out_engine)
 {
-    return nmo_engine_create_worker(workspace, eng_store_workspace_context(workspace),
+    return nmo_engine_create_worker(document, nmo_document_get_context(document),
                                     options, capacity, out_engine);
 }
 
-nmo_status_t nmo_engine_create_worker(nmo_workspace_t *source, nmo_context_t *context,
+nmo_status_t nmo_engine_create_worker(nmo_document_t *source, nmo_context_t *context,
                                       const nmo_engine_options_t *options, size_t capacity,
                                       nmo_engine_t **out_engine)
 {
@@ -478,6 +485,8 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     eng_storage_free(engine->region_storage, engine->dynamic.objects.data);
     eng_free_deferred_deletions(engine);
     eng_free_modules(engine);
+    /* Outside the region: free it now that no module uses it. */
+    nmo_workspace_destroy(engine->host_workspace);
     if (engine->arena != NULL) {
         nmo_arena_destroy(engine->arena);
     }

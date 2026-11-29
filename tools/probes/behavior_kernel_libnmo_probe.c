@@ -287,7 +287,7 @@ int main(int argc, char **argv)
     int status = 1;
     if (context && nmo_document_load_file(context, argv[file], NULL, NULL, &doc) == NMO_OK &&
         nmo_workspace_create(context, doc, &workspace) == NMO_OK &&
-        nmo_engine_create(workspace, NULL, &engine) == NMO_OK &&
+        nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine) == NMO_OK &&
         (!parameters || nmo_bb_virtools_register(engine) == NMO_OK) &&
         nmo_engine_start(engine, NMO_ENGINE_START_NONE) == NMO_OK)
         status = visits(engine, argc - file - 1, argv + file + 1);

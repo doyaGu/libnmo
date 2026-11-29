@@ -282,11 +282,11 @@ static inline void fixture_make_engine(engine_fixture_t *f, const nmo_engine_opt
     ASSERT_EQ(NMO_OK, nmo_workspace_create(f->ctx, f->document, &f->workspace));
 #ifdef NMO_HAS_CHECKPOINTS
     if (f->region_capacity) {
-        ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f->workspace, options, f->region_capacity, &f->engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(nmo_workspace_get_document(f->workspace), options, f->region_capacity, &f->engine));
     } else
 #endif
     {
-        ASSERT_EQ(NMO_OK, nmo_engine_create(f->workspace, options, &f->engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(f->workspace), options, &f->engine));
     }
     if (packs) {
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(f->engine));

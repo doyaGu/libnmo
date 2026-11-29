@@ -280,7 +280,7 @@ static void run_replay(nmo_workspace_t *workspace, uint32_t seed, bool render, r
     options.random_seed = seed;
     options.fail_on = NMO_ENGINE_FAIL_ALL;
     nmo_engine_t *engine = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_create(workspace, &options, &engine));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(workspace), &options, &engine));
     ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
     nmo_object_id_t owner = nmo_engine_object_named(engine, "Owner", NMO_CID_3DENTITY);
     nmo_object_id_t table = nmo_engine_object_named(engine, "Table", NMO_CID_DATAARRAY);

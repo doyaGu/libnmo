@@ -92,7 +92,7 @@ TEST(engine_remove_control_point, removal_changes_curve_order_but_preserves_poin
     eng_entity_set_position(g.f.engine,eng_entity_index(g.f.engine,g.curve),&(eng_vector_t){20,10,5},-1,false);
     vector(eng_entity_position(g.f.engine,eng_entity_index(g.f.engine,g.points[1]),-1),(eng_vector_t){120,110,5});
     const nmo_curve_state_t *loaded = fixture_state(&g.f,g.curve); ASSERT_EQ(3u,loaded->control_point_count); ASSERT_EQ(g.points[1],nmo_ref_runtime_id(&loaded->control_point_ids[1]));
-    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.workspace,NULL,&second)); points(second,g.curve,g.points,3); nmo_engine_destroy(second); fixture_end(&g.f);
+    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&second)); points(second,g.curve,g.points,3); nmo_engine_destroy(second); fixture_end(&g.f);
 }
 
 TEST(engine_remove_control_point, every_removal_recomputes_open_closed_tcb_explicit_and_fitted_curves)

@@ -66,7 +66,7 @@ TEST(engine_camera_target, runtime_targets_override_file_references_and_follow_m
     eng_vector_t moved = {0,10,10}; eng_entity_set_position(g.f.engine,eng_entity_index(g.f.engine,g.second),&moved,-1,false); direction(&g,(eng_vector_t){0,h,h});
     const nmo_targetcamera_state_t *source = fixture_state(&g.f,g.camera); ASSERT_EQ(g.first,nmo_ref_runtime_id(&source->target));
     ASSERT_EQ(CK_3DENTITY_TARGETCAMERA,((nmo_3dentity_state_t *)fixture_state(&g.f,g.first))->entity_flags);
-    nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.workspace,NULL,&other)); ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL));
+    nmo_engine_t *other = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&other)); ASSERT_EQ(NMO_OK,nmo_engine_start(other,NMO_ENGINE_START_ALL));
     ASSERT_EQ(g.first,eng_camera_target(other,g.camera)); nmo_engine_destroy(other); fixture_end(&g.f);
 }
 

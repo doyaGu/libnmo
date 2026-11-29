@@ -389,7 +389,7 @@ TEST(engine_animation_lod, ignored_selected_entities_keep_their_pose_and_charact
     ASSERT_TRUE(eng_character_set_animation_lod(f.engine, copy, 0.75f));
     ASSERT_FLOAT_EQ(-1, eng_character_animation_lod(f.engine, character), 0);
     nmo_engine_t *other = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_create(f.workspace, NULL, &other));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(f.workspace), NULL, &other));
     ASSERT_FLOAT_EQ(1, eng_character_animation_lod(other, character), 0);
     nmo_engine_destroy(other);
     fixture_end(&f);

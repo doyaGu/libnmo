@@ -305,7 +305,7 @@ static nmo_status_t player_open(player_t *player)
     status = nmo_workspace_create(player->ctx, player->document, &player->workspace);
     nmo_engine_options_t options = nmo_engine_options_default();
     if (status == NMO_OK) {
-        status = nmo_engine_create(player->workspace, &options, &player->engine);
+        status = nmo_engine_create(nmo_workspace_get_document(player->workspace), &options, &player->engine);
     }
     /* The block packs, as a player loads the building block DLLs */
     if (status == NMO_OK) {

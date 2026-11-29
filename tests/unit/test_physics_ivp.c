@@ -753,7 +753,7 @@ TEST(physics_ivp, sibling_worlds_keep_their_own_portals_waiters_and_registration
 
     nmo_engine_t *world = NULL;
     nmo_physics_ivp_t *physics = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(f.workspace, NULL, f.region_capacity, &world));
+    ASSERT_EQ(NMO_OK, nmo_engine_create_with_region(nmo_workspace_get_document(f.workspace), NULL, f.region_capacity, &world));
     ASSERT_EQ(NMO_OK, nmo_bb_physics_register(world));
     const nmo_engine_block_desc_t external = {GUID_NOP, "Host callback", host_checkpoint_block, NULL, NULL};
     ASSERT_EQ(NMO_OK, nmo_engine_register_block(world, &external));

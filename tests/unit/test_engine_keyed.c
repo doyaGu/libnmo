@@ -93,7 +93,7 @@ TEST(engine_keyed, saved_vectors_transfer_once_in_list_order_and_only_offset_the
     ASSERT_FLOAT_EQ(-2, source->root_pos.x, 0);
     /* A second engine transfers its own copy of the saved pending vectors. */
     nmo_engine_t *second = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_create(f.workspace, NULL, &second));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(f.workspace), NULL, &second));
     ASSERT_TRUE(eng_animation_set_step(second, keyed, 0.5f));
     position(second, f.owner_id, 2,8,2);
     nmo_engine_destroy(second);
@@ -223,7 +223,7 @@ TEST(engine_keyed, centering_samples_absolute_frames_without_moving_entities_or_
     ASSERT_FLOAT_EQ(-20, source->root_pos.x, 0);
     /* Centering belongs to one engine; another starts from the saved vector. */
     nmo_engine_t *other = NULL;
-    ASSERT_EQ(NMO_OK, nmo_engine_create(f.workspace, NULL, &other));
+    ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(f.workspace), NULL, &other));
     ASSERT_TRUE(eng_animation_set_step(other, keyed, 0.5f));
     position(other, f.owner_id, -16,38,-28);
     nmo_engine_destroy(other);

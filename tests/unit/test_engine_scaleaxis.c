@@ -253,7 +253,7 @@ TEST(engine_scaleaxis, saved_playback_supports_controller_and_legacy_axis_layout
         nmo_engine_t *engine = NULL;
         ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));
         ASSERT_EQ(NMO_OK, nmo_workspace_create(f.ctx, document, &workspace));
-        ASSERT_EQ(NMO_OK, nmo_engine_create(workspace, NULL, &engine));
+        ASSERT_EQ(NMO_OK, nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine));
         ASSERT_EQ(NMO_OK, nmo_bb_virtools_register(engine));
         ASSERT_EQ(NMO_OK, nmo_engine_start(engine, NMO_ENGINE_START_ALL));
         ASSERT_EQ(NMO_OK, nmo_engine_step(engine, 4));

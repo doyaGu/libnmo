@@ -92,7 +92,7 @@ int main(int argc, char **argv)
     nmo_engine_t *engine = NULL;
     bool ok = context && nmo_document_load_file(context, argv[1], NULL, NULL, &doc) == NMO_OK &&
               nmo_workspace_create(context, doc, &workspace) == NMO_OK &&
-              nmo_engine_create(workspace, NULL, &engine) == NMO_OK &&
+              nmo_engine_create(nmo_workspace_get_document(workspace), NULL, &engine) == NMO_OK &&
               nmo_engine_start(engine, NMO_ENGINE_START_NONE) == NMO_OK;
     if (argc == 2) ok = ok && replay(engine);
 #ifdef NMO_HAS_VIEW

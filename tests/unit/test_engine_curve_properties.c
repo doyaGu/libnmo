@@ -86,7 +86,7 @@ TEST(engine_curve_properties, runtime_properties_preserve_native_defaults_and_le
     curve_fixture_t g; begin(&g,3); commit(&g); properties(g.f.engine,g.curve,1,100,0); length(g.f.engine,g.curve,14);
     set(g.f.engine,g.curve,0,-7,.5f); properties(g.f.engine,g.curve,0,-7,.5f); length(g.f.engine,g.curve,6);
     const nmo_curve_state_t *source = fixture_state(&g.f,g.curve); ASSERT_EQ(1u,source->opened); ASSERT_EQ(100u,source->step_count); ASSERT_FLOAT_EQ(0,source->fitting_coeff,0);
-    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(g.f.workspace,NULL,&second));
+    nmo_engine_t *second = NULL; ASSERT_EQ(NMO_OK,nmo_engine_create(nmo_workspace_get_document(g.f.workspace),NULL,&second));
     properties(second,g.curve,1,100,0); length(second,g.curve,14); nmo_engine_destroy(second); fixture_end(&g.f);
 }
 

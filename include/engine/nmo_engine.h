@@ -61,6 +61,7 @@ extern "C" {
 
 typedef struct nmo_context nmo_context_t;
 typedef struct nmo_workspace nmo_workspace_t;
+typedef struct nmo_document nmo_document_t;
 typedef struct nmo_script_model nmo_script_model_t;
 typedef struct nmo_script_node nmo_script_node_t;
 typedef struct nmo_engine nmo_engine_t;
@@ -159,18 +160,17 @@ typedef struct nmo_engine_event {
 typedef void (*nmo_engine_trace_fn)(const nmo_engine_event_t *event, void *user_data);
 
 /**
- * Create an engine for the workspace's document. The engine keeps the
- * workspace pointer for the operation and type registries and must not
- * outlive it; the document is read once, here. Register the block packs
+ * Create an engine for the document. The engine borrows the document, which
+ * must outlive it; its objects are read here. Register the block packs
  * before the engine starts.
  */
-NMO_API nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
+NMO_API nmo_status_t nmo_engine_create(nmo_document_t *document,
                                        const nmo_engine_options_t *options,
                                        nmo_engine_t **out_engine);
 #ifdef NMO_HAS_CHECKPOINTS
 /**
  * @brief Create an engine with fixed-address storage for its mutable state.
- * @param workspace Borrowed workspace that must outlive the engine.
+ * @param document Borrowed document that must outlive the engine.
  * @param options Engine options, or NULL for the defaults.
  * @param capacity Maximum number of bytes in the engine region, including allocator metadata.
  * @param out_engine Receives the owned engine on success.
@@ -178,12 +178,12 @@ NMO_API nmo_status_t nmo_engine_create(nmo_workspace_t *workspace,
  *
  * An attached IVP provider owns its own region. The host retains the context allocator.
  */
-NMO_API nmo_status_t nmo_engine_create_with_region(nmo_workspace_t *workspace,
+NMO_API nmo_status_t nmo_engine_create_with_region(nmo_document_t *document,
                                                    const nmo_engine_options_t *options,
                                                    size_t capacity, nmo_engine_t **out_engine);
 /**
  * @brief Copy a parsed primary module into a worker's private runtime region.
- * @param source Parsed workspace, borrowed exclusively during construction.
+ * @param source Parsed document, borrowed exclusively during construction.
  * @param context Worker-owned context with the same type and operation definitions
  *        as the source. It must outlive the engine and its outstanding checkpoints.
  * @param options Engine options, or NULL for the defaults.
@@ -191,7 +191,7 @@ NMO_API nmo_status_t nmo_engine_create_with_region(nmo_workspace_t *workspace,
  * @param out_engine Receives the owned engine on success.
  * @return NMO_OK on success or the engine creation error.
  */
-NMO_API nmo_status_t nmo_engine_create_worker(nmo_workspace_t *source, nmo_context_t *context,
+NMO_API nmo_status_t nmo_engine_create_worker(nmo_document_t *source, nmo_context_t *context,
                                               const nmo_engine_options_t *options,
                                               size_t capacity, nmo_engine_t **out_engine);
 /**
