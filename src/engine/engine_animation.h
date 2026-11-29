@@ -122,13 +122,8 @@ bool eng_animation_set_frame(nmo_engine_t *engine, nmo_object_id_t animation, fl
 bool eng_animation_next_frame(nmo_engine_t *engine, nmo_object_id_t animation, float delta, float *out);
 float eng_animation_length(const nmo_animation_state_t *state);
 
-nmo_status_t eng_load_animations(nmo_engine_t *engine, const eng_range_t *range);
-void eng_free_animations(nmo_engine_t *engine);
 void eng_copy_animation(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
                           const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
-/* The copy state of an animation and its keys (subsystem copy_state) */
-void eng_animations_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                               const eng_copy_t *set);
 bool eng_keyed_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step);
 /* Sample raw position keys at an absolute frame, without parent centering. */
 bool eng_animation_position(nmo_engine_t *engine, nmo_object_id_t animation, float frame, nmo_vector_t *out);
@@ -179,5 +174,8 @@ bool eng_object_animation_apply_step(nmo_engine_t *engine, nmo_object_id_t anima
 bool eng_object_animation_set_frame(nmo_engine_t *engine, nmo_object_id_t animation, float frame, bool force);
 /* CKAnimation::SetStep: an object animation's, or each of a keyed animation's */
 bool eng_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animation, float step);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_animations_desc;
 
 #endif /* ENG_ANIMATION_H */

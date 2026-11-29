@@ -202,8 +202,8 @@ if(internal_header_violations)
 endif()
 
 # The sound and MIDI managers (src/engine/audio/) own their state: the rest of
-# src/ reaches it through engine_audio.h, engine_audio_midi.h and the subsystem
-# table, never through the engine's audio or midi members or audio_internal.h.
+# src/ reaches it through engine_audio.h, engine_audio_midi.h and their
+# managers, never through the engine's audio or midi members or audio_internal.h.
 set(audio_boundary_violations "")
 foreach(source IN LISTS engine_sources)
     if(source MATCHES "^src/engine/audio/")
@@ -223,8 +223,8 @@ endif()
 
 # Each directory under src/engine/ is one part of the engine: the kernel or a
 # module. A part reaches another only through the engine-wide headers at
-# src/engine/ (engine_*.h) and the subsystem table, never through a header
-# inside the other part's directory.
+# src/engine/ (engine_*.h) and the managers, never through a header inside
+# the other part's directory.
 file(GLOB engine_entries RELATIVE "${SOURCE_DIR}/src/engine" "${SOURCE_DIR}/src/engine/*")
 set(engine_parts "")
 foreach(entry IN LISTS engine_entries)

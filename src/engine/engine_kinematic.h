@@ -18,15 +18,14 @@ bool eng_kinematic_effectors(const nmo_engine_t *engine, nmo_object_id_t chain,
     nmo_object_id_t *start, nmo_object_id_t *end);
 void eng_copy_kinematic_chain(nmo_engine_t *engine, nmo_object_id_t source,
     nmo_object_id_t target, const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
-/* The copy state of a kinematic chain (subsystem copy_state) */
-void eng_kinematics_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                               const eng_copy_t *set);
-void eng_free_kinematics(nmo_engine_t *engine);
 
 /* CKKinematicChain::IKSetEffectorPos in world space. Only the connected
  * BodyPart hierarchy from start to end participates; the pivot and local
  * translations remain fixed. Failed constraint steps restore the pose. */
 bool eng_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t start,
     nmo_object_id_t end, const eng_vector_t *position);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_kinematics_desc;
 
 #endif /* ENG_KINEMATIC_H */

@@ -4,7 +4,13 @@
  *        state each keeps and the points of a frame the engine calls it at.
  *
  * The engine's core never names a pack: a pack adds its managers when it is
- * registered, and the core calls them through these hooks.
+ * registered, and the core calls them through these hooks. The engine's own
+ * modules are managers too: src/engine/modules.c adds them to every engine.
+ *
+ * Two kinds of hooks. The CK callbacks (pre_process, reset, ...) run as
+ * CKBaseManager's do: by lifecycle_priority, then in CK's manager table order.
+ * The engine hooks (forget_object, begin_frame, ...) are the engine's own
+ * points; they run in the order the managers were added.
  */
 
 #ifndef ENG_MANAGER_H
@@ -65,7 +71,7 @@ typedef struct nmo_engine_checkpoint_binding {
 } nmo_engine_checkpoint_binding_t;
 #endif
 
-typedef struct eng_manager_desc {
+struct eng_manager_desc {
     const char *name;
     nmo_guid_t guid; /* native CKBaseManager identity, if one is modeled */
     size_t state_size; /* the zeroed state the engine keeps for it */
@@ -105,7 +111,30 @@ typedef struct eng_manager_desc {
     /* Read the active checkpoint provider from this manager's registration. */
     nmo_engine_checkpoint_binding_t (*checkpoint_binding)(const void *state);
 #endif
-} eng_manager_desc_t;
+
+    /* The engine hooks, in the order the managers were added. NULL for none. */
+    /* `id` is being destroyed: drop what refers to it. After the object's attributes and data
+       array go and before the graphs and scenes let go of it. */
+    void (*forget_object)(nmo_engine_t *engine, void *state, nmo_object_id_t id);
+    /* A frame starts, before the console clears and the CK PreProcess. Touches only the
+       manager's own state and the frame time. */
+    void (*begin_frame)(nmo_engine_t *engine, void *state);
+    /* After the CK PreProcess, before a pending scene launches */
+    void (*after_pre_process)(nmo_engine_t *engine, void *state);
+    /* After the messages and the CK PostProcess, before the dynamic objects are deleted */
+    void (*after_post_process)(nmo_engine_t *engine, void *state);
+    /* A module's objects in `range` are loaded: build the manager's state for them. After the
+       3D entities and before the attributes; the first failure stops the load. */
+    nmo_status_t (*objects_loaded)(nmo_engine_t *engine, void *state, const eng_range_t *range);
+    /* `copy` takes the manager's values of `original`'s class, right after its behavior and
+       parameter state; NMO_ERR_NOMEM fails the copy. A class has at most one such manager. */
+    nmo_status_t (*copy_values)(nmo_engine_t *engine, void *state, nmo_object_id_t original,
+                                nmo_object_id_t copy);
+    /* `copy` takes the manager's state of `original`, after the kernel's own (attributes, 3D
+       sprites, curves, arrays, groups) */
+    void (*copy_state)(nmo_engine_t *engine, void *state, nmo_object_id_t original,
+                       nmo_object_id_t copy, const eng_copy_t *set);
+};
 
 typedef struct eng_manager {
     const eng_manager_desc_t *desc;
@@ -140,6 +169,17 @@ void eng_managers_render(nmo_engine_t *engine, eng_render_stage_t stage, const e
 bool eng_font_coordinates(nmo_engine_t *engine, int32_t font, float out[256][6]);
 /* Destroy the managers, the last added first */
 void eng_free_managers(nmo_engine_t *engine);
+/* Every active manager's engine hook, in the order the managers were added. objects_loaded and
+   copy_values stop at the first failure and return it. */
+void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
+void eng_managers_begin_frame(nmo_engine_t *engine);
+void eng_managers_after_pre_process(nmo_engine_t *engine);
+void eng_managers_after_post_process(nmo_engine_t *engine);
+nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t *range);
+nmo_status_t eng_managers_copy_values(nmo_engine_t *engine, nmo_object_id_t original,
+                                      nmo_object_id_t copy);
+void eng_managers_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                             const eng_copy_t *set);
 
 /* kernel/lifecycle.c: engine-owned lifecycle hooks. */
 nmo_status_t eng_register_lifecycle_managers(nmo_engine_t *engine);

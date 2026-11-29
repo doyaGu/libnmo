@@ -283,8 +283,9 @@ nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range)
     return NMO_OK;
 }
 
-void eng_free_entities(nmo_engine_t *engine)
+static void free_entities(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_storage_free(engine->region_storage, engine->entities.data);
     eng_map_release(&engine->entity_map);
 }
@@ -1330,8 +1331,9 @@ bool eng_entity_set_parent(nmo_engine_t *engine, int32_t index, int32_t parent,
 }
 
 /* CKContext::DestroyObject of an entity: its children keep their place without it. */
-void eng_entity_destroy(nmo_engine_t *engine, nmo_object_id_t id)
+static void entity_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
 {
+    (void)manager_state;
     int32_t index = eng_entity_index(engine, id);
     if (index < 0) {
         return;
@@ -1939,3 +1941,9 @@ nmo_vector_t nmo_engine_block_orient_entity(nmo_engine_block_t *b, nmo_object_id
     nmo_engine_block_set_entity_scale(b, entity, scale, false, true);
     return up;
 }
+
+const eng_manager_desc_t eng_entities_desc = {
+    .name = "entities",
+    .forget_object = entity_forget_object,
+    .destroy = free_entities,
+};

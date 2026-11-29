@@ -5,7 +5,7 @@
 
 #include "../../platform/platform.h"
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
+#include "../engine_modules.h"
 
 #include "core/nmo_arena.h"
 #include "../../core/allocator_util.h"
@@ -332,14 +332,7 @@ static nmo_status_t create_engine(nmo_document_t *document, nmo_context_t *ctx,
     /* CKTimeManager's constructor */
     engine->time_settings = (nmo_engine_time_settings_t){0x10u | 0x1u, 60.0f, 60.0f, 1.0f, 1.0f,
                                                          200.0f};
-    eng_floors_init(engine);
-    nmo_status_t status = eng_grids_init(engine) ? eng_register_lifecycle_managers(engine) : NMO_ERR_NOMEM;
-    if (status == NMO_OK) {
-        status = eng_register_sound_lifecycle(engine);
-    }
-    if (status == NMO_OK) {
-        status = eng_register_input_lifecycle(engine);
-    }
+    nmo_status_t status = eng_modules_register(engine);
     if (status == NMO_OK) {
         /* Blocks edit document-backed object state in place. Every engine runs
          * on a private live clone of the host document, so the host document is
@@ -452,7 +445,6 @@ void nmo_engine_destroy(nmo_engine_t *engine)
     }
     eng_storage_free(engine->region_storage, engine->nodes.data);
     eng_free_managers(engine);
-    eng_subsystems_free(engine);
     eng_storage_free(engine->region_storage, engine->missing_operations.data);
     eng_storage_free(engine->region_storage, engine->op_lookups.data);
     eng_storage_free(engine->region_storage, engine->ios.data);

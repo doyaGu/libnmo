@@ -5,7 +5,6 @@
  *        views a host reads (a physics provider's shapes).
  */
 
-#include "../engine_subsystem.h"
 #include "render_internal.h"
 
 #include "core/nmo_arena.h"
@@ -1180,7 +1179,14 @@ bool nmo_engine_mesh_face(const nmo_engine_t *engine, nmo_object_id_t mesh, int3
     return true;
 }
 
-bool eng_meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+/* The copy values of a mesh (its manager's copy_values) */
+static nmo_status_t meshes_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
 {
-    return nmo_engine_object_class(engine, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy);
+    (void)manager_state;
+    return (nmo_engine_object_class(engine, original) != NMO_CID_MESH || eng_copy_mesh_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
+
+const eng_manager_desc_t eng_meshes_desc = {
+    .name = "meshes",
+    .copy_values = meshes_copy_values,
+};

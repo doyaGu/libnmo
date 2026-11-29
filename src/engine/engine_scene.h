@@ -92,6 +92,18 @@ typedef struct eng_dependencies {
     uint32_t classes[ENG_DEPENDENCY_CLASSES];
 } eng_dependencies_t;
 
+/* An object copy as the managers see it (kernel/copy.c): the originals and
+   their copies in the same order, and the dependency options of the copy */
+struct eng_copy {
+    const nmo_object_id_t *originals;
+    const nmo_object_id_t *copies;
+    size_t count;
+    const eng_dependencies_t *deps;
+};
+
+/* CKDependenciesContext::GetClassDependencies for the copy's options */
+uint32_t eng_copy_class_dependencies(const eng_copy_t *copy, uint32_t class_id);
+
 typedef struct eng_delete_request {
     struct eng_delete_request *next;
     int32_t count;

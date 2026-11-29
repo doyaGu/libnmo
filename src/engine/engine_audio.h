@@ -122,21 +122,11 @@ typedef struct eng_audio {
     size_t voice_tones_capacity;
 } eng_audio_t;
 
-/* The sounds move on by the frame time (the sound manager's frame). */
-void eng_sounds_begin_frame(nmo_engine_t *engine);
 nmo_status_t eng_register_sound_lifecycle(nmo_engine_t *engine);
-/* DX7SoundManager::PostProcess: CKWaveSound::UpdatePosition of each playing sound but a background one */
-void eng_sounds_end_frame(nmo_engine_t *engine);
-void eng_free_sounds(nmo_engine_t *engine);
-void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
-/* Capture the selected manager as wave objects enter the engine. */
-nmo_status_t eng_load_sounds(nmo_engine_t *engine, const eng_range_t *range);
 /* The engine's state of sound `id`; NULL when `id` is no CKWaveSound. */
 eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id);
 /* CKWaveSound::Copy keeps the original's manager across a manager switch. */
 bool eng_copy_sound_manager(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
-/* The copy values of a wave sound (subsystem copy_values) */
-bool eng_sounds_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* The sound's own manager supplies its listener, even when another manager is active. */
 nmo_object_id_t eng_wave_listener(const nmo_engine_t *engine, const eng_sound_t *sound);
 /* The samples a second the WAV file `name` names records (CKWaveFormat::nSamplesPerSec); 0 when none */
@@ -150,5 +140,8 @@ void eng_sound_stop(eng_sound_t *sound, float fade_out);
 eng_wave_cache_t *eng_audio_wave_cache(const nmo_engine_t *engine);
 /* Room for one more sound, so that creating a CKWaveSound cannot fail after the object exists */
 bool eng_audio_reserve_sound(nmo_engine_t *engine);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_sounds_desc;
 
 #endif /* ENG_AUDIO_H */

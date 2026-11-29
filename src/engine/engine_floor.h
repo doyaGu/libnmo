@@ -39,7 +39,6 @@ typedef nmo_engine_floor_contact_t eng_floor_point_t;
 typedef nmo_engine_floor_settings_t eng_floor_settings_t;
 
 void eng_floors_init(nmo_engine_t *engine);
-void eng_free_floors(nmo_engine_t *engine);
 
 /* The Floor attribute's type; -1 when the engine has none */
 int32_t eng_floor_attribute(const nmo_engine_t *engine);
@@ -60,5 +59,8 @@ int eng_floor_nearest(nmo_engine_t *engine, const eng_vector_t *position, eng_fl
    at each radius step from `old` to `position`), in `out`; false when it touches none */
 bool eng_floor_constrain(nmo_engine_t *engine, const eng_vector_t *old, const eng_vector_t *position,
                          float radius, eng_vector_t *out, int32_t exclude_attribute);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_floors_desc;
 
 #endif /* ENG_FLOOR_H */

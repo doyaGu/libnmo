@@ -356,10 +356,17 @@ void nmo_engine_material_assign_texture(nmo_engine_t *engine, nmo_object_id_t id
     }
 }
 
-void eng_material_forget_texture(nmo_engine_t *engine, nmo_object_id_t texture)
+/* The texture was destroyed: the materials that use it use none */
+static void material_forget_texture(nmo_engine_t *engine, void *manager_state, nmo_object_id_t texture)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->render.materials.count; i++) {
         nmo_engine_material_t *material = &engine->render.materials.data[i].desc;
         if (material->texture == texture) material->texture = 0;
     }
 }
+
+const eng_manager_desc_t eng_materials_desc = {
+    .name = "materials",
+    .forget_object = material_forget_texture,
+};

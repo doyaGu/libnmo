@@ -17,7 +17,6 @@
  */
 
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 #include "../../core/allocator_util.h"
 #include "object/builtin/nmo_grid_schemas.h"
 #include "object/builtin/nmo_layer_schemas.h"
@@ -46,8 +45,9 @@ bool eng_grids_init(nmo_engine_t *engine)
            append_grid_type(engine, ENG_DEFAULT_LAYER_NAME, CKPGUID_INT);
 }
 
-void eng_free_grids(nmo_engine_t *engine)
+static void free_grids(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->grids.type_names.count; i++) {
         eng_storage_free(engine->region_storage, engine->grids.type_names.data[i]);
     }
@@ -468,8 +468,16 @@ void eng_layer_set_value(const eng_grid_t *grid, eng_layer_t *layer, int32_t x, 
     }
 }
 
-bool eng_grids_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+/* The copy values of a grid or layer (its manager's copy_values) */
+static nmo_status_t grids_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
 {
+    (void)manager_state;
     const int32_t class_id = nmo_engine_object_class(engine, original);
-    return (class_id != NMO_CID_GRID && class_id != NMO_CID_LAYER) || eng_grid_copy_values(engine, original, copy);
+    return ((class_id != NMO_CID_GRID && class_id != NMO_CID_LAYER) || eng_grid_copy_values(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
+
+const eng_manager_desc_t eng_grids_desc = {
+    .name = "grids",
+    .destroy = free_grids,
+    .copy_values = grids_copy_values,
+};

@@ -16,8 +16,6 @@ eng_mesh_copy_t *eng_mesh_copy(nmo_engine_t *engine, nmo_object_id_t mesh);
 /* Look up a mesh copy without allocating one. */
 eng_mesh_copy_t *eng_mesh_copy_find(const nmo_engine_t *engine, nmo_object_id_t mesh);
 bool eng_copy_mesh_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
-/* The copy values of a mesh (subsystem copy_values) */
-bool eng_meshes_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 /* CKMesh::GetChannelByMaterial; -1 for none */
 int32_t eng_mesh_channel(const eng_mesh_copy_t *copy, nmo_object_id_t material);
 /* CKMesh::AddChannel(material, FALSE): UVs of its own, every face; -1 out of memory */
@@ -96,5 +94,8 @@ bool eng_entity_add_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_objec
 bool eng_entity_remove_mesh(nmo_engine_t *engine, nmo_object_id_t entity, nmo_object_id_t mesh);
 /* CKMesh::GetBaryCenter and GetRadius, in the mesh's space; false for no mesh */
 bool eng_mesh_sphere(nmo_engine_t *engine, nmo_object_id_t mesh, nmo_vector_t *center, float *radius);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_meshes_desc;
 
 #endif /* ENG_RENDER_MESH_H */

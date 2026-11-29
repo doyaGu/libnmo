@@ -48,8 +48,9 @@ bool nmo_engine_block_monotonic_ns(const nmo_engine_block_t *block, uint64_t *ou
     return true;
 }
 
-void eng_free_host(nmo_engine_t *engine)
+static void free_host(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_clear_player_messages(engine);
     eng_clear_console(engine);
     eng_storage_free(engine->region_storage, engine->host.console.data);
@@ -562,3 +563,8 @@ bool nmo_engine_in_interface_mode(const nmo_engine_t *engine)
 {
     return engine != NULL && engine->host.interface_mode;
 }
+
+const eng_manager_desc_t eng_host_desc = {
+    .name = "host",
+    .destroy = free_host,
+};

@@ -1,6 +1,5 @@
 /* CKKinematicChain's constrained Jacobian solver and native SVD cutoff. */
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 #include "engine/nmo_engine_kinematic.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/builtin/nmo_kinematicchain_schemas.h"
@@ -84,8 +83,9 @@ void eng_copy_kinematic_chain(nmo_engine_t *engine, nmo_object_id_t source,
     eng_kinematic_set_effectors(engine,target,remapped_start,remapped_end);
 }
 
-void eng_free_kinematics(nmo_engine_t *engine)
+static void free_kinematics(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_storage_free(engine->region_storage, engine->kinematics.chains.data);
     eng_map_release(&engine->kinematics.map);
 }
@@ -585,8 +585,16 @@ bool nmo_engine_kinematic_set_position(nmo_engine_t *engine, nmo_object_id_t sta
     return engine != NULL && position != NULL && eng_kinematic_set_position(engine, start, end, position);
 }
 
-void eng_kinematics_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+/* The copy state of a kinematic chain (its manager's copy_state) */
+static void kinematics_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
                                const eng_copy_t *set)
 {
+    (void)manager_state;
     eng_copy_kinematic_chain(engine, original, copy, set->originals, set->copies, set->count);
 }
+
+const eng_manager_desc_t eng_kinematics_desc = {
+    .name = "kinematics",
+    .destroy = free_kinematics,
+    .copy_state = kinematics_copy_state,
+};

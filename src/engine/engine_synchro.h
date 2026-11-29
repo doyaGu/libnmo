@@ -33,7 +33,8 @@ bool eng_rendezvous_pass(nmo_engine_t *engine, eng_synchro_t *synchro, nmo_objec
 /* CKCriticalSectionObject::EnterCriticalSection and LeaveCriticalSection */
 bool eng_critical_enter(eng_synchro_t *section, nmo_object_id_t asker);
 bool eng_critical_leave(eng_synchro_t *section, nmo_object_id_t asker);
-void eng_synchros_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
-void eng_free_synchros(nmo_engine_t *engine);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_synchros_desc;
 
 #endif /* ENG_SYNCHRO_H */

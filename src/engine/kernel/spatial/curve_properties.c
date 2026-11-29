@@ -71,13 +71,3 @@ void eng_copy_curve_properties(nmo_engine_t *engine, nmo_object_id_t source, nmo
     if (eng_curve_get_properties(engine,source,&properties)) eng_curve_set_properties(engine,target,&properties);
 }
 
-void eng_free_curves(nmo_engine_t *engine)
-{
-    eng_storage_free(engine->region_storage, engine->curves.overrides.data);
-    eng_map_release(&engine->curves.map);
-    eng_storage_free(engine->region_storage, engine->curves.point_overrides.data);
-    eng_map_release(&engine->curves.point_map);
-    for (size_t i = 0; i < engine->curves.topologies.count; i++) eng_storage_free(engine->region_storage, engine->curves.topologies.data[i].points.ids);
-    eng_storage_free(engine->region_storage, engine->curves.topologies.data);
-    eng_map_release(&engine->curves.topology_map);
-}

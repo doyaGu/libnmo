@@ -14,7 +14,13 @@ may not use a function of a module after it. The kernel is outside that order.
 The engine-wide headers (src/engine/engine_<name>.h) are named for the part
 whose functions they declare: engine_<module>.h and engine_<module>_<x>.h hold
 only functions defined in src/engine/<module>/, every other one only functions
-of the kernel. Each one's include guard is ENG_<NAME>_H.
+of the kernel; engine_modules.h is the composition's (src/engine/modules.c).
+Each one's include guard is ENG_<NAME>_H.
+
+The kernel names no module: it reaches them through the managers that
+src/engine/modules.c, the engine's composition, adds. The uses that predate the
+rule are listed in tests/engine_kernel_allowlist.txt; a new one fails, and so
+does an entry that is no longer needed.
 
 Usage: layering_calls_audit.py [SOURCE_DIR]
 """
@@ -40,6 +46,8 @@ MACRO_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)\(([^)]*)\)((?:[
 INVOCATION_RE = re.compile(r"^([A-Za-z_]\w*)\s*\(", re.M)
 MAX_EXPANSION_DEPTH = 8
 KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "do", "else"}
+# The files directly in src/engine/: the engine's composition
+COMPOSITION = "composition"
 
 
 def read_layers(source_dir: Path) -> list[str]:
@@ -87,6 +95,8 @@ def header_declarations(text: str) -> list[str]:
 
 def engine_header_part(name: str, modules: list[str]) -> str:
     """The part an engine-wide header belongs to, from its name."""
+    if name == "engine_modules.h":
+        return COMPOSITION
     stem = name[len("engine_"):-len(".h")]
     owners = [module for module in modules if stem == module or stem.startswith(module + "_")]
     return max(owners, key=len) if owners else "kernel"
@@ -104,12 +114,22 @@ def audit_engine_headers(source_dir: Path, modules: list[str], owner: dict[str, 
             defining_file = owner.get(name)
             if defining_file is None:
                 continue
-            defining_part = engine_module(defining_file)
+            defining_part = engine_module(defining_file) or COMPOSITION
             if defining_part != part:
                 violations.append(
                     f"src/engine/{path.name} (the {part}'s) declares {name}, defined in {defining_file}"
                 )
     return violations
+
+
+def read_kernel_allowlist(source_dir: Path) -> set[str]:
+    path = source_dir / "tests" / "engine_kernel_allowlist.txt"
+    entries = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            entries.add(line)
+    return entries
 
 
 def strip_code(text: str) -> str:
@@ -215,6 +235,7 @@ def main() -> int:
                 owner.setdefault(name, relative)
 
     violations = []
+    kernel_uses: set[str] = set()
     for relative, (layer, text) in files.items():
         for name in sorted(set(IDENTIFIER_RE.findall(text)) - local[relative]):
             defining_file = owner.get(name)
@@ -227,6 +248,8 @@ def main() -> int:
                 )
                 continue
             user_module, defining_module = engine_module(relative), engine_module(defining_file)
+            if user_module == "kernel" and defining_module in module_rank:
+                kernel_uses.add(f"{relative} {name}")
             if (user_module in module_rank and defining_module in module_rank
                     and module_rank[defining_module] > module_rank[user_module]):
                 violations.append(
@@ -234,6 +257,13 @@ def main() -> int:
                     f"{defining_file} (engine module {defining_module}, later in engine_modules)"
                 )
 
+    allowed = read_kernel_allowlist(source_dir)
+    for entry in sorted(kernel_uses - allowed):
+        file_name, name = entry.split()
+        violations.append(f"{file_name} (kernel) uses {name}, defined in {owner[name]}: add a manager "
+                          f"hook instead, or let src/engine/modules.c pass it in")
+    for entry in sorted(allowed - kernel_uses):
+        violations.append(f"tests/engine_kernel_allowlist.txt: \"{entry}\" is no longer used; remove it")
     header_violations = audit_engine_headers(source_dir, list(module_rank), owner)
     if header_violations:
         print("Layering audit failed: an engine-wide header declares another part's functions")
@@ -242,7 +272,7 @@ def main() -> int:
         print("Declare the function in engine_<module>.h (or engine_<module>_<x>.h) of the "
               "module that defines it, or in a kernel header for the kernel's.")
     if violations:
-        print("Layering audit failed: function(s) of a higher layer used")
+        print("Layering audit failed: a function used against the layer, engine module or kernel rules")
         for line in violations:
             print("  " + line)
         print("Move the function down the stack, or let the higher layer pass it in "

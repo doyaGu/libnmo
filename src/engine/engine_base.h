@@ -19,10 +19,11 @@
 
 /* Every index the engine keeps is a position in the engine array of that kind; -1 is none. */
 
-/* Types several engine headers name: a module's object ID window (engine_module.h)
-   and an object copy as the subsystems see it (engine_subsystem.h) */
+/* Types several engine headers name: a module's object ID window (engine_module.h), an
+   object copy as the managers see it (engine_scene.h) and a manager (engine_manager.h) */
 typedef struct eng_range eng_range_t;
 typedef struct eng_copy eng_copy_t;
+typedef struct eng_manager_desc eng_manager_desc_t;
 
 #define ENG_VEC(type) struct { type *data; size_t count; size_t capacity; }
 

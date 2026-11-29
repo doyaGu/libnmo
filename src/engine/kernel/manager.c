@@ -326,3 +326,66 @@ void eng_free_managers(nmo_engine_t *engine)
     engine->managers.data = NULL;
     engine->managers.count = 0;
 }
+
+/* The engine hooks walk the managers by index: a hook may add a manager. */
+#define EACH_ACTIVE_MANAGER(hook)                                                           \
+    for (size_t i = 0; i < engine->managers.count; i++)                                     \
+        if (engine->managers.data[i].active && engine->managers.data[i].desc->hook != NULL)
+
+void eng_managers_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
+{
+    EACH_ACTIVE_MANAGER(forget_object) {
+        engine->managers.data[i].desc->forget_object(engine, engine->managers.data[i].state, id);
+    }
+}
+
+void eng_managers_begin_frame(nmo_engine_t *engine)
+{
+    EACH_ACTIVE_MANAGER(begin_frame) {
+        engine->managers.data[i].desc->begin_frame(engine, engine->managers.data[i].state);
+    }
+}
+
+void eng_managers_after_pre_process(nmo_engine_t *engine)
+{
+    EACH_ACTIVE_MANAGER(after_pre_process) {
+        engine->managers.data[i].desc->after_pre_process(engine, engine->managers.data[i].state);
+    }
+}
+
+void eng_managers_after_post_process(nmo_engine_t *engine)
+{
+    EACH_ACTIVE_MANAGER(after_post_process) {
+        engine->managers.data[i].desc->after_post_process(engine, engine->managers.data[i].state);
+    }
+}
+
+nmo_status_t eng_managers_objects_loaded(nmo_engine_t *engine, const eng_range_t *range)
+{
+    EACH_ACTIVE_MANAGER(objects_loaded) {
+        nmo_status_t status =
+            engine->managers.data[i].desc->objects_loaded(engine, engine->managers.data[i].state, range);
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
+}
+
+nmo_status_t eng_managers_copy_values(nmo_engine_t *engine, nmo_object_id_t original,
+                                      nmo_object_id_t copy)
+{
+    EACH_ACTIVE_MANAGER(copy_values) {
+        nmo_status_t status = engine->managers.data[i].desc->copy_values(
+            engine, engine->managers.data[i].state, original, copy);
+        if (status != NMO_OK) return status;
+    }
+    return NMO_OK;
+}
+
+void eng_managers_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+                             const eng_copy_t *set)
+{
+    EACH_ACTIVE_MANAGER(copy_state) {
+        engine->managers.data[i].desc->copy_state(engine, engine->managers.data[i].state, original,
+                                                  copy, set);
+    }
+}

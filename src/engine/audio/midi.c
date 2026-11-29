@@ -15,8 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-void eng_free_midi(nmo_engine_t *engine)
+static void free_midi(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_midi_t *midi = &engine->midi;
     eng_storage_free(engine->region_storage, midi->incoming.data);
     eng_storage_free(engine->region_storage, midi->current.data);
@@ -172,8 +173,10 @@ bool nmo_engine_midi_frame_message(const nmo_engine_t *engine, size_t index,
     return true;
 }
 
-void eng_midi_pre_process(nmo_engine_t *engine)
+/* MidiManager::PreProcess: this frame's messages are those received since the last */
+static void midi_pre_process(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_midi_t *midi = &engine->midi;
     /* listFromCallBack.Swap(listForBehaviors): the behaviors' list was emptied after the last frame */
     eng_midi_message_t *data = midi->current.data;
@@ -186,8 +189,10 @@ void eng_midi_pre_process(nmo_engine_t *engine)
     midi->incoming.capacity = capacity;
 }
 
-void eng_midi_post_process(nmo_engine_t *engine)
+/* MidiManager::PostProcess: the messages dropped; a port asked for opened in place of the open one */
+static void midi_post_process(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_midi_t *midi = &engine->midi;
     midi->current.count = 0;
     if (midi->open && midi->current_port != midi->desired_port) {
@@ -319,8 +324,10 @@ bool nmo_engine_midi_sound_control(nmo_engine_t *engine, nmo_object_id_t id,
     return true;
 }
 
-void eng_midi_sounds_begin_frame(nmo_engine_t *engine)
+/* The midi sounds move on by the frame time */
+static void midi_sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->midi.sounds.count; i++) {
         eng_midi_sound_t *sound = &engine->midi.sounds.data[i];
         if (sound->state == ENG_MIDI_PLAYING) {
@@ -348,3 +355,11 @@ const nmo_engine_midi_voice_t *nmo_engine_midi_voices(nmo_engine_t *engine, size
     }
     return midi->voices.data;
 }
+
+const eng_manager_desc_t eng_midi_desc = {
+    .name = "midi",
+    .destroy = free_midi,
+    .begin_frame = midi_sounds_begin_frame,
+    .after_pre_process = midi_pre_process,
+    .after_post_process = midi_post_process,
+};

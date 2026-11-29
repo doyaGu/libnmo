@@ -123,8 +123,10 @@ bool nmo_engine_joystick_state(const nmo_engine_t *engine, int32_t slot,
     return attached;
 }
 
-void eng_input_begin_frame(nmo_engine_t *engine)
+/* InputManager::PreProcess: the host's state becomes the frame's. */
+static void input_begin_frame(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_input_t *in = &engine->input;
     if (!in->attached) return;
     in->buffer_count = 0;
@@ -263,3 +265,8 @@ bool nmo_engine_is_mouse_button_down(const nmo_engine_t *engine, int32_t button)
 {
     return engine != NULL && button >= 0 && button < 3 && engine->input.buttons[button];
 }
+
+const eng_manager_desc_t eng_input_desc = {
+    .name = "input",
+    .begin_frame = input_begin_frame,
+};

@@ -1,6 +1,5 @@
 /* Keyed animation membership, root selection and runtime centering offsets. */
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 
 #include "object/nmo_class_ids.h"
 #include "object/builtin/nmo_character_schemas.h"
@@ -52,8 +51,9 @@ static eng_keyed_animation_t *keyed_runtime(nmo_engine_t *engine, nmo_object_id_
     return runtime;
 }
 
-nmo_status_t eng_load_animations(nmo_engine_t *engine, const eng_range_t *range)
+static nmo_status_t load_animations(nmo_engine_t *engine, void *manager_state, const eng_range_t *range)
 {
+    (void)manager_state;
     const eng_module_t *module = &engine->modules.data[range->module];
     size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
     for (size_t i = 0; i < count; i++) {
@@ -66,8 +66,9 @@ nmo_status_t eng_load_animations(nmo_engine_t *engine, const eng_range_t *range)
     return NMO_OK;
 }
 
-void eng_free_animations(nmo_engine_t *engine)
+static void free_animations(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_free_animation_keys(engine);
     for (size_t i = 0; i < engine->animations.keyed.count; i++) {
         eng_storage_free(engine->region_storage, engine->animations.keyed.data[i].members.data);
@@ -386,10 +387,19 @@ bool eng_keyed_animation_set_step(nmo_engine_t *engine, nmo_object_id_t animatio
     return eng_animation_set_current_step(engine, animation, step);
 }
 
-void eng_animations_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+/* The copy state of an animation and its keys (its manager's copy_state) */
+static void animations_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
                                const eng_copy_t *set)
 {
+    (void)manager_state;
     eng_copy_animation(engine, original, copy, set->originals, set->copies, set->count);
     eng_copy_animation_keys(engine, original, copy,
                             (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
 }
+
+const eng_manager_desc_t eng_animations_desc = {
+    .name = "animations",
+    .destroy = free_animations,
+    .objects_loaded = load_animations,
+    .copy_state = animations_copy_state,
+};

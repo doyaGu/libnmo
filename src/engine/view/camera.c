@@ -4,7 +4,6 @@
  */
 
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 #include "engine/nmo_engine_camera.h"
 
 #include "object/builtin/nmo_camera_schemas.h"
@@ -95,8 +94,9 @@ void eng_copy_camera_target(nmo_engine_t *engine, nmo_object_id_t source, nmo_ob
     }
 }
 
-void eng_camera_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
+static void camera_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
 {
+    (void)manager_state;
     if (eng_entity_index(engine, id) < 0) return;
     for (size_t i = 0; i < engine->entities.count; ++i) {
         nmo_object_id_t camera = engine->entities.data[i].id;
@@ -290,9 +290,17 @@ void nmo_engine_camera_set_clipping(nmo_engine_t *engine, nmo_object_id_t camera
     if (engine != NULL) eng_set_camera_planes(engine, camera, near_plane, far_plane);
 }
 
-void eng_cameras_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+/* The copy state of a camera (its manager's copy_state) */
+static void cameras_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
                             const eng_copy_t *set)
 {
+    (void)manager_state;
     (void)set;
     eng_copy_camera_state(engine, original, copy);
 }
+
+const eng_manager_desc_t eng_cameras_desc = {
+    .name = "cameras",
+    .forget_object = camera_forget_object,
+    .copy_state = cameras_copy_state,
+};

@@ -4,7 +4,6 @@
  */
 
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 #include "engine/nmo_engine_scene.h"
 
 #include "format/nmo_chunk_api.h"
@@ -676,7 +675,7 @@ void eng_destroy_object_now(nmo_engine_t *engine, nmo_object_id_t id)
     eng_retire_object_attributes(engine, id);
     eng_array_t *array = eng_find_array(engine, id);
     if (array != NULL) eng_retire_array(engine, array);
-    eng_subsystems_forget_object(engine, id);
+    eng_managers_forget_object(engine, id);
     eng_retire_graph_object(engine, id, nmo_engine_object_class(engine, id));
     eng_forget_object(engine, id);
     eng_remove_scene_memberships(engine, id, 0);
@@ -765,11 +764,11 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
     engine->profile.last = engine->profile.frame;
     engine->profile.last.frame_time = raw_ms;
     memset(&engine->profile.frame, 0, sizeof(engine->profile.frame));
-    eng_subsystems_begin_frame(engine); /* input, sound and MIDI */
+    eng_managers_begin_frame(engine); /* input, sound and MIDI */
     eng_clear_console(engine);
     eng_entities_save_last_frame(engine); /* CKRenderManager::PreProcess */
     eng_managers_pre_process(engine);
-    eng_subsystems_pre_process(engine); /* MidiManager::PreProcess */
+    eng_managers_after_pre_process(engine); /* MidiManager::PreProcess */
     nmo_status_t status = engine->scene_launch ? eng_launch_pending_scene(engine) : NMO_OK;
     if (status == NMO_OK && !engine->shutdown_requested) {
         eng_emit(engine, NMO_ENGINE_EVENT_FRAME_BEGIN, -1, 0, 0);
@@ -784,7 +783,7 @@ static nmo_status_t step_frame(nmo_engine_t *engine, float raw_ms, float delta_m
         eng_managers_post_process(engine); /* the packs' managers' PostProcess */
     }
     if (status == NMO_OK && !engine->shutdown_requested) {
-        eng_subsystems_post_process(engine); /* DX7SoundManager, then MidiManager::PostProcess */
+        eng_managers_after_post_process(engine); /* DX7SoundManager, then MidiManager::PostProcess */
         status = eng_delete_dynamic_objects(engine); /* CKObjectManager::PostProcess */
         if (status == NMO_OK && !engine->failed) eng_animations_end_frame(engine);
     }

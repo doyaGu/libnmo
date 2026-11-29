@@ -35,8 +35,6 @@ typedef struct eng_characters {
     eng_map_t map;
 } eng_characters_t;
 
-nmo_status_t eng_load_characters(nmo_engine_t *engine, const eng_range_t *range);
-void eng_free_characters(nmo_engine_t *engine);
 bool eng_character_align_root(nmo_engine_t *engine, nmo_object_id_t character);
 size_t eng_character_animation_count(nmo_engine_t *engine, nmo_object_id_t character);
 nmo_object_id_t eng_character_animation(nmo_engine_t *engine, nmo_object_id_t character, size_t index);
@@ -72,8 +70,8 @@ nmo_object_id_t eng_character_secondary_animation(nmo_engine_t *engine, nmo_obje
 nmo_object_id_t eng_character_secondary_warper(nmo_engine_t *engine, nmo_object_id_t character, size_t index);
 void eng_copy_character(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
                           const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count, bool copy_next);
-/* The copy state of a character (subsystem copy_state) */
-void eng_characters_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
-                               const eng_copy_t *set);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_characters_desc;
 
 #endif /* ENG_ANIMATION_CHARACTER_H */

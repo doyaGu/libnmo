@@ -3,7 +3,6 @@
  * @brief Wave sound playback, source lifetime and WAV data.
  */
 
-#include "../engine_subsystem.h"
 #include "audio_internal.h"
 
 #include "object/builtin/nmo_sound_schemas.h"
@@ -71,8 +70,10 @@ eng_sound_t *eng_sound(nmo_engine_t *engine, nmo_object_id_t id)
     return sound;
 }
 
-nmo_status_t eng_load_sounds(nmo_engine_t *engine, const eng_range_t *range)
+/* Capture the selected manager as wave objects enter the engine. */
+static nmo_status_t load_sounds(nmo_engine_t *engine, void *manager_state, const eng_range_t *range)
 {
+    (void)manager_state;
     const eng_module_t *module = &engine->modules.data[range->module];
     size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0u;
     for (size_t i = 0; i < count; i++) {
@@ -130,8 +131,9 @@ static void free_sound_instances(nmo_engine_t *engine)
     engine->audio.instances.count = 0;
 }
 
-void eng_free_sounds(nmo_engine_t *engine)
+static void free_sounds(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         eng_storage_free(engine->region_storage, engine->audio.sounds.data[i].file);
     }
@@ -164,8 +166,10 @@ void eng_wave_cache_release(eng_wave_cache_t *cache)
     }
 }
 
-void eng_sounds_begin_frame(nmo_engine_t *engine)
+/* The sounds move on by the frame time (the sound manager's frame). */
+static void sounds_begin_frame(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         eng_sound_t *sound = &engine->audio.sounds.data[i];
         if (!sound->playing || sound->paused) {
@@ -274,8 +278,9 @@ static void sounds_pre_launch(nmo_engine_t *engine, void *state)
     engine->audio.instances.count = kept;
 }
 
-void eng_sound_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
+static void sound_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         eng_sound_t *sound = &engine->audio.sounds.data[i];
         if (sound->id == id) eng_sound_stop(sound, 0);
@@ -473,8 +478,10 @@ static void eng_voice_place(nmo_engine_t *engine, const eng_sound_t *sound, nmo_
  * change since the last update divided by the time step in seconds, and
  * keeps the position for the next update.
  */
-void eng_sounds_end_frame(nmo_engine_t *engine)
+/* DX7SoundManager::PostProcess: CKWaveSound::UpdatePosition of each playing sound but a background one */
+static void sounds_end_frame(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     const float seconds = engine->delta * 0.001f;
     for (size_t i = 0; i < engine->audio.sounds.count; i++) {
         eng_sound_t *sound = &engine->audio.sounds.data[i];
@@ -808,8 +815,20 @@ bool eng_audio_reserve_sound(nmo_engine_t *engine)
     return ENG_RUNTIME_RESERVE(engine, engine->audio.sounds, engine->audio.sounds.count + 1u);
 }
 
-bool eng_sounds_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+/* The copy values of a wave sound (its manager's copy_values) */
+static nmo_status_t sounds_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
 {
-    return nmo_engine_object_class(engine, original) != NMO_CID_WAVESOUND ||
-           eng_copy_sound_manager(engine, original, copy);
+    (void)manager_state;
+    return (nmo_engine_object_class(engine, original) != NMO_CID_WAVESOUND ||
+           eng_copy_sound_manager(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
+
+const eng_manager_desc_t eng_sounds_desc = {
+    .name = "sounds",
+    .forget_object = sound_forget_object,
+    .destroy = free_sounds,
+    .begin_frame = sounds_begin_frame,
+    .after_post_process = sounds_end_frame,
+    .objects_loaded = load_sounds,
+    .copy_values = sounds_copy_values,
+};

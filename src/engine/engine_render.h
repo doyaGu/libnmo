@@ -295,7 +295,6 @@ typedef struct eng_render {
     ENG_VEC(eng_sprite_text_owned_t) sprite_texts;
 } eng_render_t;
 
-void eng_free_render(nmo_engine_t *engine);
 /* The render context's render options and global render mode, CK's defaults the first time
    (CK_RENDER_DEFAULTSETTINGS, Gouraud shading, textures, no wireframe) */
 eng_render_t *eng_render_settings(nmo_engine_t *engine);
@@ -356,5 +355,8 @@ bool eng_run_entity_callbacks(nmo_engine_t *engine, nmo_object_id_t entity,
 void eng_drop_temporary_callbacks(nmo_engine_t *engine);
 /* Whether a 3D entity or one of its parents is hidden with its children */
 bool eng_hidden_by_parent(const nmo_engine_t *engine, const eng_entity_t *entity);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_render_desc;
 
 #endif /* ENG_RENDER_H */

@@ -1,6 +1,5 @@
 /* CKCharacter playback, generated primary transitions and secondary gates. */
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 #include "object/builtin/nmo_character_schemas.h"
 #include "object/nmo_class_ids.h"
 #include "format/nmo_object.h"
@@ -166,8 +165,9 @@ bool eng_character_set_floor_reference(nmo_engine_t *engine, nmo_object_id_t cha
     return true;
 }
 
-nmo_status_t eng_load_characters(nmo_engine_t *engine, const eng_range_t *range)
+static nmo_status_t load_characters(nmo_engine_t *engine, void *manager_state, const eng_range_t *range)
 {
+    (void)manager_state;
     const eng_module_t *module = &engine->modules.data[range->module];
     size_t count = module->repo != NULL ? nmo_object_repository_get_count(module->repo) : 0;
     for (size_t i = 0; i < count; i++) {
@@ -193,8 +193,9 @@ nmo_status_t eng_load_characters(nmo_engine_t *engine, const eng_range_t *range)
     return NMO_OK;
 }
 
-void eng_free_characters(nmo_engine_t *engine)
+static void free_characters(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->characters.entries.count; i++) {
         eng_character_t *runtime = &engine->characters.entries.data[i];
         for (size_t j = 0; j < runtime->secondary.count; j++) {
@@ -939,10 +940,19 @@ nmo_status_t eng_character_process(nmo_engine_t *engine, nmo_object_id_t charact
     return NMO_OK;
 }
 
-void eng_characters_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+/* The copy state of a character (its manager's copy_state) */
+static void characters_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
                                const eng_copy_t *set)
 {
+    (void)manager_state;
     eng_copy_character(engine, original, copy, set->originals, set->copies, set->count,
                        (eng_copy_class_dependencies(set, NMO_CID_3DENTITY) & 4u) != 0 ||
                        (eng_copy_class_dependencies(set, NMO_CID_CHARACTER) & 1u) != 0);
 }
+
+const eng_manager_desc_t eng_characters_desc = {
+    .name = "characters",
+    .destroy = free_characters,
+    .objects_loaded = load_characters,
+    .copy_state = characters_copy_state,
+};

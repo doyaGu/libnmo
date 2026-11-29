@@ -45,7 +45,6 @@ typedef struct eng_host {
 } eng_host_t;
 
 /* kernel/host.c */
-void eng_free_host(nmo_engine_t *engine);
 const char *eng_resolve_file(nmo_engine_t *engine, const char *name);
 /* The whole file a name resolves to; NULL when it is not there. */
 unsigned char *eng_read_file(nmo_engine_t *engine, const char *name, size_t *out_size);
@@ -63,5 +62,8 @@ bool eng_send_player_command(nmo_engine_t *engine, const nmo_engine_player_messa
 void eng_console(nmo_engine_t *engine, const char *text, bool beep);
 /* The environment variable of that name; NULL when the host set none */
 eng_registry_value_t *eng_environment_find(nmo_engine_t *engine, const char *name);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_host_desc;
 
 #endif /* ENG_HOST_H */

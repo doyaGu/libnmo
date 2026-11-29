@@ -46,14 +46,10 @@ typedef struct eng_midi {
 } eng_midi_t;
 
 /* kernel/midi.c */
-void eng_free_midi(nmo_engine_t *engine);
-/* MidiManager::PreProcess: this frame's messages are those received since the last */
-void eng_midi_pre_process(nmo_engine_t *engine);
-/* MidiManager::PostProcess: the messages dropped; a port asked for opened in place of the open one */
-void eng_midi_post_process(nmo_engine_t *engine);
-/* The midi sounds move on by the frame time */
-void eng_midi_sounds_begin_frame(nmo_engine_t *engine);
 /* MidiManager::IsNoteActive: the note (clamped to 0-127) held on the channel (0-15) */
 bool eng_midi_note_active(const nmo_engine_t *engine, int32_t note, int32_t channel);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_midi_desc;
 
 #endif /* ENG_AUDIO_MIDI_H */

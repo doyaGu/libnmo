@@ -97,7 +97,6 @@ void eng_matrix_from_rotation(eng_matrix_t *result, const eng_vector_t *axis, fl
 void eng_matrix_from_euler(eng_matrix_t *result, float ax, float ay, float az);
 void eng_matrix_to_euler(const eng_matrix_t *m, float *ax, float *ay, float *az);
 nmo_status_t eng_load_entities(nmo_engine_t *engine, const eng_range_t *range);
-void eng_free_entities(nmo_engine_t *engine);
 nmo_status_t eng_add_entity(nmo_engine_t *engine, nmo_object_id_t id);
 int32_t eng_entity_index(const nmo_engine_t *engine, nmo_object_id_t id);
 void eng_entity_set_world_matrix(nmo_engine_t *engine, int32_t index, const eng_matrix_t *m,
@@ -143,7 +142,6 @@ void eng_entity_look_at(nmo_engine_t *engine, int32_t index, const eng_vector_t 
                         int32_t ref, bool keep_children);
 bool eng_entity_set_parent(nmo_engine_t *engine, int32_t index, int32_t parent,
                            bool keep_world_position);
-void eng_entity_destroy(nmo_engine_t *engine, nmo_object_id_t id);
 bool eng_entity_bary_center(nmo_engine_t *engine, int32_t index, eng_vector_t *out);
 bool eng_entity_has_mesh(nmo_engine_t *engine, int32_t index);
 float eng_entity_radius(nmo_engine_t *engine, int32_t index);
@@ -209,5 +207,8 @@ bool eng_curve_point_tangents(nmo_engine_t *engine, nmo_object_id_t point, eng_v
 /* CKCurvePoint::GetLength: the curve's length up to the point, in its curve's space; false when it
    is on no curve */
 bool eng_curve_point_length(nmo_engine_t *engine, nmo_object_id_t point, float *out);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_entities_desc;
 
 #endif /* ENG_TRANSFORM_H */

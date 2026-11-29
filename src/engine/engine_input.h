@@ -45,10 +45,11 @@ typedef struct eng_input {
     void *pick_user_data;
 } eng_input_t;
 
-/* InputManager::PreProcess: the host's state becomes the frame's. */
-void eng_input_begin_frame(nmo_engine_t *engine);
 nmo_status_t eng_register_input_lifecycle(nmo_engine_t *engine);
 /* CKInputManager::IsMouseClicked: down this frame and not the last */
 bool eng_mouse_clicked(const nmo_engine_t *engine, int32_t button);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_input_desc;
 
 #endif /* ENG_INPUT_H */

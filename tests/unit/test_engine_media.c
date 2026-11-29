@@ -1091,7 +1091,7 @@ TEST(engine_media, rewinding_restores_midi_queues_notes_and_playback)
     ASSERT_NOT_NULL(root);
     for (unsigned pass = 0; pass < 2; ++pass) {
         ASSERT_TRUE(eng_midi_note_active(f.engine, 60, 2));
-        eng_midi_pre_process(f.engine);
+        eng_managers_after_pre_process(f.engine);
         size_t count = 0;
         const eng_midi_message_t *messages = eng_midi_messages(f.engine, &count);
         ASSERT_EQ(1u, count);
@@ -1100,7 +1100,7 @@ TEST(engine_media, rewinding_restores_midi_queues_notes_and_playback)
         for (unsigned j = 0; j < 100; ++j) {
             ASSERT_EQ(NMO_OK, nmo_engine_midi_input(f.engine, 0x00003c82, 200 + j));
         }
-        eng_midi_pre_process(f.engine);
+        eng_managers_after_pre_process(f.engine);
         messages = eng_midi_messages(f.engine, &count);
         ASSERT_EQ(100u, count);
         ASSERT_EQ(299u, messages[99].time);

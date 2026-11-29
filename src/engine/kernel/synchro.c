@@ -179,8 +179,9 @@ static size_t remove_participant(nmo_object_id_t *ids, size_t count, nmo_object_
     return kept;
 }
 
-void eng_synchros_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
+static void synchros_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->synchros.entries.count; i++) {
         eng_synchro_t *state = &engine->synchros.entries.data[i];
         if (state->in_section == id) state->in_section = 0;
@@ -189,8 +190,9 @@ void eng_synchros_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
     }
 }
 
-void eng_free_synchros(nmo_engine_t *engine)
+static void free_synchros(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->synchros.entries.count; i++) {
         eng_storage_free(engine->region_storage, engine->synchros.entries.data[i].arrived.data);
         eng_storage_free(engine->region_storage, engine->synchros.entries.data[i].passed.data);
@@ -221,3 +223,9 @@ nmo_status_t nmo_engine_critical_section(nmo_engine_t *engine, nmo_object_id_t i
     *passed = enter ? eng_critical_enter(section, target) : eng_critical_leave(section, target);
     return NMO_OK;
 }
+
+const eng_manager_desc_t eng_synchros_desc = {
+    .name = "synchros",
+    .forget_object = synchros_forget_object,
+    .destroy = free_synchros,
+};

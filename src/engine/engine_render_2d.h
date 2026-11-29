@@ -14,8 +14,6 @@
 const char *eng_sprite_text_get(const nmo_engine_t *engine, nmo_object_id_t id);
 /* CKSpriteText::SetText: the text its state holds from now on (copied); false for no sprite text */
 bool eng_sprite_text_set(nmo_engine_t *engine, nmo_object_id_t id, const char *text);
-/* The 2D entity drawn no more: the object was destroyed */
-void eng_2d_destroy(nmo_engine_t *engine, nmo_object_id_t id);
 /* The 2D entity's run time state; NULL for no CK2dEntity */
 eng_2d_t *eng_2d_entity(nmo_engine_t *engine, nmo_object_id_t id);
 /* CK2dEntity::Render in a render callback: the entity's draws (when it is shown and in the
@@ -53,5 +51,8 @@ void eng_render_use_stencil_bits(nmo_engine_t *engine, uint32_t bits);
 void eng_render_push_quads(nmo_engine_t *engine, nmo_object_id_t object, const nmo_vector_t *corners,
                            const float (*uvs)[2], const uint32_t *colors, int32_t quads,
                            nmo_object_id_t texture, int32_t source_blend, int32_t dest_blend);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_entities_2d_desc;
 
 #endif /* ENG_RENDER_2D_H */

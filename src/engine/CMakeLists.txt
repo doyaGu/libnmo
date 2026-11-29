@@ -4,11 +4,13 @@
 
 # kernel/: the CK2 runtime the graphs run in: the world and frame driver, the
 # behavior graph machine, parameters, modules and copies, checkpoints, scenes,
-# the scene graph, the subsystem table and the manager hooks the block packs
-# (src/bb) add theirs through. Subsystems that are not this live in their own
-# directories beside it. The engine registers no blocks.
-# audio/: the sound and MIDI managers, which the kernel reaches through the
-# subsystem table and engine_audio.h / engine_audio_midi.h.
+# the scene graph and the managers (CKBaseManager) through which it reaches
+# everything else: the block packs (src/bb) add theirs, and modules.c, the
+# engine's composition and the only file that names a module, adds the
+# modules'. What is not the kernel lives in a directory of its own beside it.
+# The engine registers no blocks.
+# audio/: the sound and MIDI managers, which the kernel reaches through their
+# managers and engine_audio.h / engine_audio_midi.h.
 # operations/: the Parameter Operations the engine runs itself, which the
 # parameter code reaches through engine_operations.h.
 # render/: the render state blocks change (what is shown, the draw list,
@@ -23,10 +25,11 @@
 # (fonts, bitmap edits and effects, texture files), particles/, render_effects/,
 # scene_effects/ (sky, environment), input/, database/, interface/.
 # A part reaches another through the engine-wide headers here (engine_*.h)
-# and the kernel's subsystem table, never through a header in its directory.
+# and the managers, never through a header in its directory.
 # engine_<module>[_x].h declares only the module's functions, the others only
 # the kernel's (tests/layering_calls_audit.py).
 set(NMO_ENGINE_SOURCES
+    modules.c
     audio/midi.c
     audio/sound.c
     audio/sound_control.c
@@ -147,7 +150,6 @@ set(NMO_ENGINE_SOURCES
     kernel/registry.c
     render/overlay.c
     view/sprite_coordinates.c
-    kernel/subsystems.c
     media/texture_files.c
     render_effects/manager.c
     render_effects/entities.c

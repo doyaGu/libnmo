@@ -33,8 +33,9 @@ void eng_floors_init(nmo_engine_t *engine)
     engine->floors.cache_threshold = 0.1f;
 }
 
-void eng_free_floors(nmo_engine_t *engine)
+static void free_floors(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->floors.edges.count; i++) {
         eng_storage_free(engine->region_storage, engine->floors.edges.data[i].edges);
     }
@@ -695,3 +696,8 @@ bool eng_floor_constrain(nmo_engine_t *engine, const eng_vector_t *old, const en
     }
     return constrain_point(engine, position, radius, out, exclude_attribute);
 }
+
+const eng_manager_desc_t eng_floors_desc = {
+    .name = "floors",
+    .destroy = free_floors,
+};

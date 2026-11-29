@@ -1,5 +1,4 @@
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 #include "object/nmo_class_ids.h"
 #include "engine/nmo_engine_portal.h"
 #include "object/builtin/nmo_place_schemas.h"
@@ -99,8 +98,9 @@ void eng_copy_place_portals(nmo_engine_t *engine, nmo_object_id_t source, nmo_ob
     eng_storage_free(engine->region_storage, copy->data); *copy = saved;
 }
 
-void eng_portals_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
+static void portals_forget_object(nmo_engine_t *engine, void *manager_state, nmo_object_id_t id)
 {
+    (void)manager_state;
     if (id == 0) return;
     for (size_t i = 0; i < engine->portals.places.count; i++) {
         eng_place_portals_t *place = &engine->portals.places.data[i];
@@ -113,15 +113,25 @@ void eng_portals_forget_object(nmo_engine_t *engine, nmo_object_id_t id)
     }
 }
 
-void eng_free_portals(nmo_engine_t *engine)
+static void free_portals(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->portals.places.count; i++) eng_storage_free(engine->region_storage, engine->portals.places.data[i].links.data);
     eng_storage_free(engine->region_storage, engine->portals.places.data); eng_map_release(&engine->portals.map);
 }
 
-void eng_portals_copy_state(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy,
+/* The copy state of a place's portals (its manager's copy_state) */
+static void portals_copy_state(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy,
                             const eng_copy_t *set)
 {
+    (void)manager_state;
     eng_copy_place_portals(engine, original, copy, set->originals, set->copies, set->count,
                            (eng_copy_class_dependencies(set, NMO_CID_PLACE) & 1u) != 0);
 }
+
+const eng_manager_desc_t eng_portals_desc = {
+    .name = "portals",
+    .forget_object = portals_forget_object,
+    .destroy = free_portals,
+    .copy_state = portals_copy_state,
+};

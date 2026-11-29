@@ -41,13 +41,10 @@ eng_grid_snapshot_t *eng_grid_capture(nmo_engine_t *engine, nmo_object_id_t id);
 void eng_grid_release_snapshot(eng_grid_snapshot_t *snapshot);
 void eng_grid_restore(nmo_engine_t *engine, nmo_object_id_t id, const eng_grid_snapshot_t *snapshot);
 bool eng_grid_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
-/* The copy values of a grid or layer (subsystem copy_values) */
-bool eng_grids_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy);
 
 #define ENG_DEFAULT_LAYER_NAME "- default -"
 
 bool eng_grids_init(nmo_engine_t *engine);
-void eng_free_grids(nmo_engine_t *engine);
 
 /* GetTypeFromName: the layer type of that name, 0 for none */
 int32_t eng_grid_type_from_name(nmo_engine_t *engine, const char *name);
@@ -79,5 +76,8 @@ eng_layer_t *eng_grid_layer(nmo_engine_t *engine, const eng_grid_t *grid, int32_
    outside the layer reads 0 and is not written */
 int32_t eng_layer_value(const eng_grid_t *grid, const eng_layer_t *layer, int32_t x, int32_t y);
 void eng_layer_set_value(const eng_grid_t *grid, eng_layer_t *layer, int32_t x, int32_t y, int32_t value);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_grids_desc;
 
 #endif /* ENG_GRID_H */

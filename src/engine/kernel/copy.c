@@ -20,7 +20,6 @@
  */
 
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 #include "engine/nmo_engine_object.h"
 
 #include "format/nmo_chunk_api.h"
@@ -1066,16 +1065,14 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
     }
 
     /* Each copy takes its original's state (Copy, then RemapDependencies) */
-    const eng_copy_t subsystem_copy = {set->ids.data, copies, n, deps};
+    const eng_copy_t manager_copy = {set->ids.data, copies, n, deps};
     for (size_t i = 0; i < n; i++) {
         nmo_object_id_t original = set->ids.data[i], copy = copies[i];
         copy_behavior_state(engine, set, copies, original, copy);
         copy_param_value(engine, set, copies, original, copy);
         /* grid, mesh, wave sound or texture values */
-        if (!eng_subsystems_copy_values(engine, original, copy)) {
-            status = NMO_ERR_NOMEM;
-            goto done;
-        }
+        status = eng_managers_copy_values(engine, original, copy);
+        if (status != NMO_OK) goto done;
         eng_copy_attributes(engine, original, copy, set->ids.data, copies, n);
         eng_copy_sprite3d(engine, original, copy, set->ids.data, copies, n);
         eng_copy_curve_properties(engine, original, copy);
@@ -1084,7 +1081,7 @@ static nmo_status_t finish_copy(nmo_engine_t *engine, const copy_set_t *set,
         if (arrays != NULL && arrays[i].id != 0) eng_install_array_copy(engine, copy, &arrays[i]);
         eng_copy_group(engine, original, copy, set->ids.data, copies, n);
         /* camera, portal, animation, kinematic and character state */
-        eng_subsystems_copy_state(engine, original, copy, &subsystem_copy);
+        eng_managers_copy_state(engine, original, copy, &manager_copy);
     }
     if ((class_dependencies(deps, NMO_CID_BEOBJECT) & 4u) != 0) {
         for (size_t i = 0; i < n; i++) {

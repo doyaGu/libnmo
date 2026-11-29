@@ -49,7 +49,6 @@ typedef struct eng_curves {
 bool eng_curve_get_properties(const nmo_engine_t *engine, nmo_object_id_t curve, eng_curve_properties_t *out);
 bool eng_curve_set_properties(nmo_engine_t *engine, nmo_object_id_t curve, const eng_curve_properties_t *properties);
 void eng_copy_curve_properties(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target);
-void eng_free_curves(nmo_engine_t *engine);
 bool eng_curvepoint_get_properties(const nmo_engine_t *engine, nmo_object_id_t point, eng_curvepoint_properties_t *out);
 bool eng_curvepoint_set_properties(nmo_engine_t *engine, nmo_object_id_t point, const eng_curvepoint_properties_t *properties);
 void eng_copy_curvepoint_properties(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target);
@@ -62,10 +61,12 @@ bool eng_curve_remove_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_obj
 bool eng_curve_insert_point(nmo_engine_t *engine, nmo_object_id_t curve, nmo_object_id_t precursor, nmo_object_id_t point);
 void eng_copy_curve_points(nmo_engine_t *engine, nmo_object_id_t source, nmo_object_id_t target,
                             const nmo_object_id_t *originals, const nmo_object_id_t *copies, size_t count);
-void eng_curve_forget_object(nmo_engine_t *engine, nmo_object_id_t id);
 
 /* CK2dCurve::GetLength and GetPos on a 2D curve parameter value (curve.c); false for no curve */
 bool eng_curve2d_length(const void *curve, size_t size, float *out_length);
 bool eng_curve2d_pos(const void *curve, size_t size, float step, float out[2]);
+
+/* The module's manager, which src/engine/modules.c adds to every engine */
+extern const eng_manager_desc_t eng_curves_desc;
 
 #endif /* ENG_CURVE_H */

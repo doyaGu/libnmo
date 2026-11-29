@@ -4,7 +4,6 @@
  */
 
 #include "../engine_internal.h"
-#include "../engine_subsystem.h"
 #include "engine/nmo_engine_bitmap.h"
 
 #include "object/builtin/nmo_sprite_schemas.h"
@@ -305,8 +304,9 @@ fail:
     return false;
 }
 
-void eng_free_textures(nmo_engine_t *engine)
+static void free_textures(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     for (size_t i = 0; i < engine->media.textures.count; i++) {
         release_texture_data(engine, &engine->media.textures.data[i]);
     }
@@ -323,9 +323,17 @@ bool eng_media_file_exists(nmo_engine_t *engine, const char *name)
     return file != NULL;
 }
 
-bool eng_textures_copy_values(nmo_engine_t *engine, nmo_object_id_t original, nmo_object_id_t copy)
+/* The copy values of a texture (its manager's copy_values) */
+static nmo_status_t textures_copy_values(nmo_engine_t *engine, void *manager_state, nmo_object_id_t original, nmo_object_id_t copy)
 {
+    (void)manager_state;
     const uint32_t class_id = (uint32_t)nmo_engine_object_class(engine, original);
-    return !nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_TEXTURE) ||
-           eng_copy_texture(engine, original, copy);
+    return (!nmo_type_registry_is_class_derived_from(engine->types, class_id, NMO_CID_TEXTURE) ||
+           eng_copy_texture(engine, original, copy)) ? NMO_OK : NMO_ERR_NOMEM;
 }
+
+const eng_manager_desc_t eng_textures_desc = {
+    .name = "textures",
+    .destroy = free_textures,
+    .copy_values = textures_copy_values,
+};

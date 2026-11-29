@@ -22,8 +22,9 @@
 
 /* CK_OBJECT_SHOWOPTION */
 
-void eng_free_render(nmo_engine_t *engine)
+static void free_render(nmo_engine_t *engine, void *manager_state)
 {
+    (void)manager_state;
     eng_render_t *render = &engine->render;
     for (size_t i = 0; i < render->custom_effect_ports.count; i++) {
         eng_storage_free(engine->region_storage, (char *)render->custom_effect_ports.data[i].name);
@@ -579,3 +580,8 @@ void nmo_engine_render_set_depth_only(nmo_engine_t *engine, const char *attribut
 
     }
 }
+
+const eng_manager_desc_t eng_render_desc = {
+    .name = "render",
+    .destroy = free_render,
+};
