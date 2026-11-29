@@ -313,9 +313,6 @@ void eng_render_request_view(nmo_engine_t *engine, const eng_view_request_t *req
 /* CKTexture::CopyContext into `face`: the next frame's buffer copies get it */
 void eng_render_copy_buffer(nmo_engine_t *engine, nmo_object_id_t texture, int32_t face, const float src[4],
                             const float dest[4]);
-/* The engine ID an object's reference names, in the object's document */
-nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,
-                               const nmo_ref_t *ref);
 /* CKObject::Show (CKSHOW, CKHIDE or CKHIERARCHICALHIDE); a group shows its objects too. */
 void eng_show(nmo_engine_t *engine, nmo_object_id_t id, int32_t show);
 /* The object's CK_OBJECT_VISIBLE and HIERACHICALHIDE flags, and setting them on it alone */

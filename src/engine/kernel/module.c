@@ -395,6 +395,17 @@ nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, eng_saved_refs
     return eng_module_id(module, nmo_ref_runtime_id(ref));
 }
 
+nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,
+                               const nmo_ref_t *ref)
+{
+    nmo_object_id_t local = nmo_ref_runtime_id(ref);
+    if (local == 0) {
+        return 0;
+    }
+    nmo_object_id_t id = eng_module_id(eng_module_of(engine, owner, NULL), local);
+    return eng_find_object(engine, id) != NULL && eng_map_get(&engine->destroyed, id) < 0 ? id : 0;
+}
+
 nmo_object_id_t eng_module_id_outside(const eng_module_t *module, nmo_object_id_t local)
 {
     const nmo_engine_t *engine = module->engine;

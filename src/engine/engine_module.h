@@ -153,6 +153,10 @@ typedef enum eng_saved_refs {
 } eng_saved_refs_t;
 
 nmo_object_id_t eng_resolve_saved_ref(const eng_module_t *module, eng_saved_refs_t refs, const nmo_ref_t *ref);
+/* The engine ID an object's reference names in the object's document; 0 for none or a
+   destroyed object */
+nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,
+                               const nmo_ref_t *ref);
 nmo_object_id_t eng_next_engine_id(const nmo_engine_t *engine);
 /* The whole window of a module */
 eng_range_t eng_module_range(const nmo_engine_t *engine, int32_t module);

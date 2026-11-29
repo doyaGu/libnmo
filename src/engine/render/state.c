@@ -120,17 +120,6 @@ eng_render_t *eng_render_settings(nmo_engine_t *engine)
     return render;
 }
 
-nmo_object_id_t eng_object_ref(const nmo_engine_t *engine, nmo_object_id_t owner,
-                               const nmo_ref_t *ref)
-{
-    nmo_object_id_t local = nmo_ref_runtime_id(ref);
-    if (local == 0) {
-        return 0;
-    }
-    nmo_object_id_t id = eng_module_id(eng_module_of(engine, owner, NULL), local);
-    return eng_find_object(engine, id) != NULL && eng_map_get(&engine->destroyed, id) < 0 ? id : 0;
-}
-
 void eng_color_floats(uint32_t argb, float out[4])
 {
     out[0] = (float)((argb >> 16) & 0xFFu) / 255.0f;
