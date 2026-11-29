@@ -129,8 +129,8 @@ static nmo_status_t script_edit_capture_broken_ref_baseline(nmo_script_edit_tx_t
 }
 
 static bool script_edit_interface_diag_matches(
-    const nmo_session_behavior_interface_diagnostics_t *lhs,
-    const nmo_session_behavior_interface_diagnostics_t *rhs)
+    const nmo_behavior_interface_diagnostics_t *lhs,
+    const nmo_behavior_interface_diagnostics_t *rhs)
 {
     if (!lhs || !rhs) {
         return lhs == rhs;
@@ -1128,7 +1128,7 @@ NMO_API nmo_status_t nmo_script_edit_validate(nmo_script_edit_tx_t *tx,
     nmo_object_repository_t *repo = NULL;
     nmo_behavior_index_t *index = NULL;
     nmo_ref_graph_t *ref_graph = NULL;
-    nmo_session_behavior_interface_diagnostics_t interface_diag;
+    nmo_behavior_interface_diagnostics_t interface_diag;
     nmo_script_edit_report_t edit_report = {0};
     size_t broken_ref_count = 0;
     nmo_status_t rc = NMO_OK;

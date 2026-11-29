@@ -456,7 +456,7 @@ int nmo_document_internal_has_materialized_load_state(const nmo_document_t *docu
     return session != NULL ? nmo_session_has_materialized_load_state(session) : 0;
 }
 
-const nmo_session_plugin_diagnostics_t *nmo_document_internal_plugin_diagnostics(
+const nmo_plugin_diagnostics_t *nmo_document_internal_plugin_diagnostics(
     const nmo_document_t *document)
 {
     const nmo_session_t *session = nmo_document_internal_session_const(document);
@@ -489,7 +489,7 @@ nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document)
 
 void nmo_document_internal_get_behavior_interface_diagnostics(
     nmo_document_t *document,
-    nmo_session_behavior_interface_diagnostics_t *out_diag)
+    nmo_behavior_interface_diagnostics_t *out_diag)
 {
     nmo_session_t *session = nmo_document_internal_session(document);
     if (out_diag != NULL) {
@@ -605,7 +605,7 @@ static nmo_session_t *session_create(nmo_context_t *ctx, nmo_allocator_t allocat
     }
 
     if (nmo_arena_array_init(&session->plugin_diag_entries,
-                            sizeof(nmo_session_plugin_dependency_status_t),
+                            sizeof(nmo_plugin_dependency_status_t),
                             0,
                             session->arena) != NMO_OK) {
         nmo_object_repository_destroy(session->repository);
@@ -754,7 +754,7 @@ void nmo_session_destroy(nmo_session_t *session) {
 
 void nmo_session_get_behavior_interface_diagnostics(
     const nmo_session_t *session,
-    nmo_session_behavior_interface_diagnostics_t *out_diag)
+    nmo_behavior_interface_diagnostics_t *out_diag)
 {
     if (!out_diag) {
         return;

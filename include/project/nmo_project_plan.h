@@ -52,7 +52,7 @@ typedef struct nmo_project_object_spec {
     nmo_guid_t type_guid;
     const char *name;
     uint32_t flags;
-    const nmo_session_field_edit_t *fields;
+    const nmo_object_field_edit_t *fields;
     size_t field_count;
     bool has_position;
     float position[3];
@@ -111,7 +111,7 @@ typedef struct nmo_project_object_desc {
     const char *name;
     const char *source_path;
     uint32_t flags;
-    const nmo_session_field_edit_t *fields;
+    const nmo_object_field_edit_t *fields;
     size_t field_count;
     bool has_position;
     float position[3];

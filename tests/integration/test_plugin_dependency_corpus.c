@@ -64,7 +64,7 @@ static void scan_plugin_dependencies_for_file(
 
     stats->files_loaded++;
 
-    const nmo_session_plugin_diagnostics_t *diag =
+    const nmo_plugin_diagnostics_t *diag =
         nmo_session_get_plugin_diagnostics(session);
     if (diag == NULL) {
         stats->load_errors++;
@@ -81,7 +81,7 @@ static void scan_plugin_dependencies_for_file(
     }
 
     for (size_t i = 0; i < diag->entry_count; i++) {
-        const nmo_session_plugin_dependency_status_t *entry = &diag->entries[i];
+        const nmo_plugin_dependency_status_t *entry = &diag->entries[i];
         if (nmo_guid_is_null(entry->guid)) {
             stats->files_with_null_guid++;
             record_first_error(stats, "%s exposes null GUID plugin dependency", path);

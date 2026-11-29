@@ -65,7 +65,7 @@ static nmo_status_t nmo_interface_view_get_data(
     nmo_object_repository_t *repository = NULL;
     nmo_object_t *object = NULL;
     const nmo_behavior_state_t *state = NULL;
-    nmo_session_behavior_interface_diagnostics_t diagnostics = {0};
+    nmo_behavior_interface_diagnostics_t diagnostics = {0};
     nmo_status_t status = NMO_OK;
 
     if (session == NULL || out_data == NULL) {

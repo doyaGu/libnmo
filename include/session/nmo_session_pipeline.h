@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 typedef struct nmo_object_index nmo_object_index_t;
-typedef struct nmo_session_plugin_dependency_status nmo_session_plugin_dependency_status_t;
+typedef struct nmo_plugin_dependency_status nmo_plugin_dependency_status_t;
 typedef struct nmo_extension_registry nmo_extension_registry_t;
 typedef struct nmo_chunk_pool nmo_chunk_pool_t;
 typedef struct nmo_shadow_storage nmo_shadow_storage_t;
@@ -39,7 +39,7 @@ typedef struct nmo_index_stats nmo_index_stats_t;
 #define NMO_SESSION_PIPELINE_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_SESSION_PIPELINE_API_TIER NMO_API_TIER_ADVANCED_C
 
-typedef struct nmo_session_behavior_interface_diagnostics {
+typedef struct nmo_behavior_interface_diagnostics {
     int attempted;
     int available;
     nmo_status_t status;
@@ -54,7 +54,7 @@ typedef struct nmo_session_behavior_interface_diagnostics {
     uint32_t first_error_data_version;
     size_t first_error_reader_offset;
     size_t first_error_chunk_dwords;
-} nmo_session_behavior_interface_diagnostics_t;
+} nmo_behavior_interface_diagnostics_t;
 
 NMO_API nmo_chunk_pool_t *nmo_session_get_chunk_pool(
     const nmo_session_t *session);

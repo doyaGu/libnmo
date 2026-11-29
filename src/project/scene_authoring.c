@@ -425,7 +425,7 @@ nmo_status_t nmo_project_author_scenes(
 
         nmo_object_id_t object_id = authored_objects[i].object_id;
         if (object.field_count > 0u) {
-            nmo_session_field_edit_result_t field_result = {0};
+            nmo_object_field_edit_result_t field_result = {0};
             status = nmo_object_edit_set_fields(
                 edit,
                 object_id,
@@ -608,7 +608,7 @@ nmo_status_t nmo_project_author_groups(
         NMO_RETURN_IF_ERROR(nmo_object_edit_set_fields(
             edit,
             group_id,
-            &(nmo_session_field_edit_t){
+            &(nmo_object_field_edit_t){
                 .field_name = "has_group_data",
                 .value_str = "1",
             },

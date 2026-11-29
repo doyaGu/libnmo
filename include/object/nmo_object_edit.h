@@ -18,15 +18,15 @@ extern "C" {
 typedef struct nmo_arena nmo_arena_t;
 typedef struct nmo_type_registry nmo_type_registry_t;
 
-typedef struct nmo_session_field_edit {
+typedef struct nmo_object_field_edit {
     const char *field_name;
     const char *value_str;
-} nmo_session_field_edit_t;
+} nmo_object_field_edit_t;
 
-typedef struct nmo_session_field_edit_result {
+typedef struct nmo_object_field_edit_result {
     size_t applied;
     size_t failed;
-} nmo_session_field_edit_result_t;
+} nmo_object_field_edit_result_t;
 
 typedef struct nmo_object_create_desc {
     nmo_class_id_t class_id;
@@ -90,9 +90,9 @@ static inline nmo_manager_entry_options_t nmo_manager_entry_options_default(void
 NMO_API nmo_status_t nmo_object_edit_set_fields(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
-    const nmo_session_field_edit_t *fields,
+    const nmo_object_field_edit_t *fields,
     size_t field_count,
-    nmo_session_field_edit_result_t *out_result);
+    nmo_object_field_edit_result_t *out_result);
 
 NMO_API nmo_status_t nmo_object_edit_create(
     nmo_document_edit_t *edit,

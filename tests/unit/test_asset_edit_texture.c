@@ -256,12 +256,12 @@ TEST(asset_edit_texture, sets_material_render_flags_preserving_unset_bits)
                   &(nmo_object_create_desc_t){.class_id = NMO_CID_CAMERA, .name = "Camera"},
                   &camera_id));
 
-    nmo_session_field_edit_result_t field_result = {0};
+    nmo_object_field_edit_result_t field_result = {0};
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_fields(
                   edit,
                   material_id,
-                  (const nmo_session_field_edit_t[]){
+                  (const nmo_object_field_edit_t[]){
                       {"packed_modes", "2947768352"},
                       {"packed_flags", "2852126720"},
                   },

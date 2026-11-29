@@ -108,7 +108,7 @@ static void nmo_lua_document_push_runtime_load_stats(
 
 static void nmo_lua_document_push_plugin_diagnostics(
     lua_State *state,
-    const nmo_session_plugin_diagnostics_t *diag)
+    const nmo_plugin_diagnostics_t *diag)
 {
     size_t i = 0u;
     lua_createtable(state, 0, 5);
@@ -120,7 +120,7 @@ static void nmo_lua_document_push_plugin_diagnostics(
 
     lua_createtable(state, (int)diag->entry_count, 0);
     for (i = 0u; i < diag->entry_count; ++i) {
-        const nmo_session_plugin_dependency_status_t *entry = &diag->entries[i];
+        const nmo_plugin_dependency_status_t *entry = &diag->entries[i];
         lua_createtable(state, 0, 7);
         nmo_lua_document_push_guid_string(state, entry->guid);
         lua_setfield(state, -2, "guid");
@@ -360,7 +360,7 @@ static int nmo_lua_document_runtime_load_stats(lua_State *state)
 static int nmo_lua_document_plugin_diagnostics(lua_State *state)
 {
     nmo_document_t *document = NULL;
-    const nmo_session_plugin_diagnostics_t *diag = NULL;
+    const nmo_plugin_diagnostics_t *diag = NULL;
     nmo_status_t status =
         nmo_lua_check_document_handle(state, 1, &document, NULL);
     if (status != NMO_OK) {

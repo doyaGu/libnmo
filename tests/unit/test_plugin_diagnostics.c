@@ -57,14 +57,14 @@ TEST(plugin_diagnostics, missing_plugin_sets_status_flags) {
 
     ASSERT_EQ(NMO_OK, nmo_session_set_plugin_dependencies(session, deps, 1));
 
-    const nmo_session_plugin_diagnostics_t *diag = nmo_session_get_plugin_diagnostics(session);
+    const nmo_plugin_diagnostics_t *diag = nmo_session_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(1u, diag->entry_count);
     ASSERT_NOT_NULL(diag->entries);
     ASSERT_EQ(1u, diag->missing_count);
     ASSERT_EQ(0u, diag->outdated_count);
 
-    const nmo_session_plugin_dependency_status_t *entry = &diag->entries[0];
+    const nmo_plugin_dependency_status_t *entry = &diag->entries[0];
     ASSERT_TRUE((entry->status_flags & NMO_SESSION_PLUGIN_DEP_STATUS_MISSING) != 0);
     ASSERT_EQ(deps[0].version, entry->required_version);
     ASSERT_EQ(NMO_PLUGIN_MANAGER_DLL, entry->category);
@@ -110,12 +110,12 @@ TEST(plugin_diagnostics, outdated_plugin_marks_version) {
 
     ASSERT_EQ(NMO_OK, nmo_session_set_plugin_dependencies(session, deps, 1));
 
-    const nmo_session_plugin_diagnostics_t *diag = nmo_session_get_plugin_diagnostics(session);
+    const nmo_plugin_diagnostics_t *diag = nmo_session_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(1u, diag->entry_count);
     ASSERT_NOT_NULL(diag->entries);
 
-    const nmo_session_plugin_dependency_status_t *entry = &diag->entries[0];
+    const nmo_plugin_dependency_status_t *entry = &diag->entries[0];
     ASSERT_TRUE((entry->status_flags & NMO_SESSION_PLUGIN_DEP_STATUS_VERSION_TOO_OLD) != 0);
     ASSERT_EQ(deps[0].version, entry->required_version);
     ASSERT_EQ(registered_version, entry->resolved_version);
@@ -154,7 +154,7 @@ TEST(plugin_diagnostics, mismatched_category_is_unsatisfied) {
     };
     ASSERT_EQ(NMO_OK, nmo_session_set_plugin_dependencies(session, &dep, 1));
 
-    const nmo_session_plugin_diagnostics_t *diag =
+    const nmo_plugin_diagnostics_t *diag =
         nmo_session_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(1u, diag->missing_count);
@@ -195,7 +195,7 @@ TEST(plugin_diagnostics, custom_category_accepts_registered_plugin) {
     };
     ASSERT_EQ(NMO_OK, nmo_session_set_plugin_dependencies(session, &dep, 1));
 
-    const nmo_session_plugin_diagnostics_t *diag =
+    const nmo_plugin_diagnostics_t *diag =
         nmo_session_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(0u, diag->missing_count);
@@ -233,7 +233,7 @@ TEST(plugin_diagnostics, registered_plugin_name_is_optional) {
     };
     ASSERT_EQ(NMO_OK, nmo_session_set_plugin_dependencies(session, &dep, 1));
 
-    const nmo_session_plugin_diagnostics_t *diag =
+    const nmo_plugin_diagnostics_t *diag =
         nmo_session_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(1u, diag->entry_count);

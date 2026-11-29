@@ -239,8 +239,8 @@ TEST(document_edit, set_reference_field_commit_invalidates_ref_graph) {
 
     char parent_text[32];
     snprintf(parent_text, sizeof(parent_text), "%u", parent_id);
-    nmo_session_field_edit_t field = {"parent", parent_text};
-    nmo_session_field_edit_result_t result = {0};
+    nmo_object_field_edit_t field = {"parent", parent_text};
+    nmo_object_field_edit_result_t result = {0};
     document_edit_scope_t edit_scope = {0};
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_document_edit_for_session(ctx, session, "set parent", &edit_scope, &edit));
@@ -279,7 +279,7 @@ TEST(document_edit, set_reference_field_rollback_restores_without_invalidating_c
 
     char parent_text[32];
     snprintf(parent_text, sizeof(parent_text), "%u", parent_id);
-    nmo_session_field_edit_t field = {"parent", parent_text};
+    nmo_object_field_edit_t field = {"parent", parent_text};
     document_edit_scope_t edit_scope = {0};
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_document_edit_for_session(ctx, session, "set parent rollback", &edit_scope, &edit));
@@ -1052,7 +1052,7 @@ TEST(document_edit, set_fields_uses_explicit_object_type) {
     ASSERT_EQ(NMO_OK, nmo_session_create_object(
         session, 0, "typed-object", CKPGUID_OBJECT, &object_id, NULL));
 
-    nmo_session_field_edit_t field = {"visibility_flags", "123"};
+    nmo_object_field_edit_t field = {"visibility_flags", "123"};
     document_edit_scope_t edit_scope = {0};
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, begin_document_edit_for_session(
@@ -1093,11 +1093,11 @@ TEST(document_edit, set_fields_failure_reclaims_transaction_allocations) {
     uint8_t *before = (uint8_t *)nmo_document_edit_alloc(edit, 1u, 1u);
     ASSERT_NOT_NULL(before);
 
-    nmo_session_field_edit_t fields[] = {
+    nmo_object_field_edit_t fields[] = {
         {"visibility_flags", "123"},
         {"missing_field", "456"},
     };
-    nmo_session_field_edit_result_t result = {0};
+    nmo_object_field_edit_result_t result = {0};
     ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_object_edit_set_fields(
         edit, object_id, fields, 2u, &result));
     ASSERT_EQ(1u, result.applied);

@@ -234,7 +234,7 @@ TEST(generated_advanced_probes, wavesound_field_semantics_save_load_validate)
     remove(output_path);
     remove("test_generated_wavesound_probe.cmo.tmp");
 
-    nmo_session_field_edit_t sound_fields[] = {
+    nmo_object_field_edit_t sound_fields[] = {
         {.field_name = "has_wave_file_name", .value_str = "true"},
         {.field_name = "wave_file_name", .value_str = "\"tone.wav\""},
         {.field_name = "has_duration", .value_str = "true"},
@@ -354,7 +354,7 @@ TEST(generated_advanced_probes, sound_field_semantics_save_load_validate)
     remove(output_path);
     remove("test_generated_sound_probe.cmo.tmp");
 
-    nmo_session_field_edit_t sound_fields[] = {
+    nmo_object_field_edit_t sound_fields[] = {
         {.field_name = "save_options", .value_str = "1"},
         {.field_name = "file_name", .value_str = "\"assets/tone.wav\""},
     };
@@ -471,7 +471,7 @@ TEST(generated_advanced_probes, midisound_file_field_probe_stays_gated)
     remove(output_path);
     remove("test_generated_midisound_file_probe.cmo.tmp");
 
-    nmo_session_field_edit_t sound_fields[] = {
+    nmo_object_field_edit_t sound_fields[] = {
         {.field_name = "has_midi_file_name", .value_str = "1"},
         {.field_name = "midi_file_name", .value_str = "\"song.mid\""},
     };
@@ -672,7 +672,7 @@ TEST(generated_advanced_probes, objectanimation_field_semantics_save_load_valida
     remove(output_path);
     remove("test_generated_objectanimation_probe.cmo.tmp");
 
-    nmo_session_field_edit_t animation_fields[] = {
+    nmo_object_field_edit_t animation_fields[] = {
         {.field_name = "format", .value_str = "2"},
         {.field_name = "root_pos", .value_str = "(1, 2, 3)"},
         {.field_name = "flags", .value_str = "1"},
@@ -929,7 +929,7 @@ TEST(generated_advanced_probes, material_packed_flag_semantics_save_load_validat
     remove(output_path);
     remove("test_generated_material_flags_probe.cmo.tmp");
 
-    nmo_session_field_edit_t material_fields[] = {
+    nmo_object_field_edit_t material_fields[] = {
         {.field_name = "packed_modes", .value_str = "858149412"},
         {.field_name = "packed_flags", .value_str = "17171465"},
     };

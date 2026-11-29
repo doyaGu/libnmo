@@ -862,7 +862,7 @@ static int nmo_lua_session_invalidate_object_query(lua_State *state)
 
 static void nmo_lua_session_push_behavior_interface_diagnostics(
     lua_State *state,
-    const nmo_session_behavior_interface_diagnostics_t *diag)
+    const nmo_behavior_interface_diagnostics_t *diag)
 {
     lua_createtable(state, 0, 12);
     nmo_lua_set_boolean_field(state, "attempted", diag->attempted);
@@ -900,7 +900,7 @@ static void nmo_lua_session_push_behavior_interface_diagnostics(
 static int nmo_lua_session_behavior_interface_diagnostics(lua_State *state)
 {
     nmo_session_t *session = NULL;
-    nmo_session_behavior_interface_diagnostics_t diag = {0};
+    nmo_behavior_interface_diagnostics_t diag = {0};
     nmo_status_t status =
         nmo_lua_check_session_handle(state, 1, &session, NULL);
     if (status != NMO_OK) {

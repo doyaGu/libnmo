@@ -88,7 +88,7 @@ typedef struct nmo_session {
     int finish_references_counted; /* finish_stats.references holds counts */
 
     /* Plugin dependency diagnostics */
-    nmo_session_plugin_diagnostics_t plugin_diag;
+    nmo_plugin_diagnostics_t plugin_diag;
     int plugin_diag_valid;
 
     /* Backing store for plugin diagnostics entries (arena-backed) */
@@ -156,7 +156,7 @@ void nmo_session_set_runtime_load_stats(
     const nmo_runtime_load_stats_t *stats);
 void nmo_session_set_plugin_diagnostics(
     nmo_session_t *session,
-    const nmo_session_plugin_dependency_status_t *entries,
+    const nmo_plugin_dependency_status_t *entries,
     size_t entry_count,
     size_t missing_count,
     size_t outdated_count,
@@ -240,7 +240,7 @@ int nmo_session_has_materialized_load_state(const nmo_session_t *session);
 nmo_status_t nmo_session_get_runtime_load_stats(
     const nmo_session_t *session,
     nmo_runtime_load_stats_t *out_stats);
-const nmo_session_plugin_diagnostics_t *nmo_session_get_plugin_diagnostics(
+const nmo_plugin_diagnostics_t *nmo_session_get_plugin_diagnostics(
     const nmo_session_t *session);
 /* The load and save pipelines (session_load.c, serializer.c); the session
    reaches them through its runtime ops. */

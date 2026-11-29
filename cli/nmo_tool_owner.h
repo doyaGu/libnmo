@@ -24,11 +24,11 @@
 extern "C" {
 #endif
 
-typedef nmo_session_field_edit_t nmo_tool_field_edit_t;
-typedef nmo_session_field_edit_result_t nmo_tool_field_edit_result_t;
-typedef nmo_session_plugin_diagnostics_t nmo_tool_plugin_diagnostics_t;
-typedef nmo_session_plugin_dependency_status_t nmo_tool_plugin_dependency_status_t;
-typedef nmo_session_behavior_interface_diagnostics_t nmo_tool_behavior_interface_diagnostics_t;
+typedef nmo_object_field_edit_t nmo_tool_field_edit_t;
+typedef nmo_object_field_edit_result_t nmo_tool_field_edit_result_t;
+typedef nmo_plugin_diagnostics_t nmo_tool_plugin_diagnostics_t;
+typedef nmo_plugin_dependency_status_t nmo_tool_plugin_dependency_status_t;
+typedef nmo_behavior_interface_diagnostics_t nmo_tool_behavior_interface_diagnostics_t;
 
 #define NMO_TOOL_PLUGIN_DEP_STATUS_MISSING \
     NMO_SESSION_PLUGIN_DEP_STATUS_MISSING

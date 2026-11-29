@@ -256,7 +256,7 @@ TEST(beh_idx, ensure_reports_interface_parse_failure)
 
     ASSERT_EQ(NMO_OK,
               nmo_session_ensure_behavior_acceleration(session));
-    nmo_session_behavior_interface_diagnostics_t diag;
+    nmo_behavior_interface_diagnostics_t diag;
     nmo_session_get_behavior_interface_diagnostics(session, &diag);
     ASSERT_TRUE(diag.attempted);
     ASSERT_FALSE(diag.available);

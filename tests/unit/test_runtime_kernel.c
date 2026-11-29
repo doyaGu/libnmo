@@ -225,7 +225,7 @@ TEST(runtime_kernel, plugin_dependency_failure_preserves_state) {
     };
     ASSERT_EQ(NMO_OK,
               nmo_session_set_plugin_dependencies(session, &original, 1));
-    const nmo_session_plugin_diagnostics_t *diagnostics =
+    const nmo_plugin_diagnostics_t *diagnostics =
         nmo_session_get_plugin_diagnostics(session);
     ASSERT_NOT_NULL(diagnostics);
     ASSERT_EQ(1u, diagnostics->entry_count);

@@ -1749,7 +1749,7 @@ static nmo_status_t manifest_count_fields(
 
 static nmo_status_t manifest_fill_fields(
     yyjson_val *fields,
-    nmo_session_field_edit_t *out_fields)
+    nmo_object_field_edit_t *out_fields)
 {
     if (!fields || !out_fields) {
         NMO_RETURN_OK();
@@ -2091,7 +2091,7 @@ static nmo_status_t manifest_parse_object_declare(
     const char *name = NULL;
     const char *class_name = NULL;
     nmo_class_id_t class_id = 0;
-    nmo_session_field_edit_t *fields = NULL;
+    nmo_object_field_edit_t *fields = NULL;
     size_t field_count = 0u;
     uint32_t object_handle = 0u;
 
@@ -2124,7 +2124,7 @@ static nmo_status_t manifest_parse_object_declare(
     yyjson_val *fields_obj = yyjson_obj_get(object, "fields");
     NMO_RETURN_IF_ERROR(manifest_count_fields(fields_obj, &field_count));
     if (field_count > 0u) {
-        fields = (nmo_session_field_edit_t *)calloc(field_count, sizeof(*fields));
+        fields = (nmo_object_field_edit_t *)calloc(field_count, sizeof(*fields));
         if (!fields) {
             NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                              "failed to allocate manifest object fields");

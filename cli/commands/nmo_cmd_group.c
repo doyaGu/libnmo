@@ -348,7 +348,7 @@ static int group_change_find_group(nmo_cmd_ctx_t *c,
                 st = nmo_object_edit_set_fields(
                     edit,
                     args->resolved_group,
-                    &(nmo_session_field_edit_t){
+                    &(nmo_object_field_edit_t){
                         .field_name = "has_group_data",
                         .value_str = "1",
                     },

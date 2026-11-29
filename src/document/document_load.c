@@ -73,7 +73,7 @@ nmo_status_t nmo_document_get_runtime_load_stats(
     return nmo_document_internal_get_runtime_load_stats(document, out_stats);
 }
 
-const nmo_session_plugin_diagnostics_t *nmo_document_get_plugin_diagnostics(
+const nmo_plugin_diagnostics_t *nmo_document_get_plugin_diagnostics(
     const nmo_document_t *document)
 {
     return nmo_document_internal_plugin_diagnostics(document);

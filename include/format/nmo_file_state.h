@@ -85,26 +85,26 @@ typedef struct nmo_runtime_load_stats {
     uint32_t manager_errors;
 } nmo_runtime_load_stats_t;
 
-typedef struct nmo_session_plugin_dependency_status {
+typedef struct nmo_plugin_dependency_status {
     nmo_guid_t guid;
     nmo_plugin_category_t category;
     uint32_t required_version;
     uint32_t resolved_version;
     const char *resolved_name;
     uint32_t status_flags;
-} nmo_session_plugin_dependency_status_t;
+} nmo_plugin_dependency_status_t;
 
 #define NMO_SESSION_PLUGIN_DEP_STATUS_MISSING             0x00000001u
 #define NMO_SESSION_PLUGIN_DEP_STATUS_VERSION_TOO_OLD     0x00000002u
 #define NMO_SESSION_PLUGIN_DEP_STATUS_MANAGER_UNAVAILABLE 0x00000004u
 
-typedef struct nmo_session_plugin_diagnostics {
-    const nmo_session_plugin_dependency_status_t *entries;
+typedef struct nmo_plugin_diagnostics {
+    const nmo_plugin_dependency_status_t *entries;
     size_t entry_count;
     size_t missing_count;
     size_t outdated_count;
     int extension_registry_available;
-} nmo_session_plugin_diagnostics_t;
+} nmo_plugin_diagnostics_t;
 
 typedef struct nmo_included_file {
     const char *name;

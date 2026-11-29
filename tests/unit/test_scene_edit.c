@@ -223,12 +223,12 @@ TEST(scene_edit, sets_environment_preserving_unset_fields) {
 
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(fixture.document, "scene environment", &edit));
-    nmo_session_field_edit_result_t field_result = {0};
+    nmo_object_field_edit_result_t field_result = {0};
     ASSERT_EQ(NMO_OK,
               nmo_object_edit_set_fields(
                   edit,
                   scene_id,
-                  (const nmo_session_field_edit_t[]){
+                  (const nmo_object_field_edit_t[]){
                       {"background_color", "(0,0,0,1)"},
                       {"ambient_light_color", "(0.4,0.5,0.6,1)"},
                       {"fog_mode", "3"},

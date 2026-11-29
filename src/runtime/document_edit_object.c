@@ -511,11 +511,11 @@ nmo_status_t nmo_object_edit_find_script_owner(
 nmo_status_t nmo_object_edit_set_fields(
     nmo_document_edit_t *edit,
     nmo_object_id_t object_id,
-    const nmo_session_field_edit_t *fields,
+    const nmo_object_field_edit_t *fields,
     size_t field_count,
-    nmo_session_field_edit_result_t *out_result)
+    nmo_object_field_edit_result_t *out_result)
 {
-    nmo_session_field_edit_result_t result = {0, 0};
+    nmo_object_field_edit_result_t result = {0, 0};
     if (out_result != NULL) {
         *out_result = result;
     }

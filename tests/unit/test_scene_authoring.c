@@ -155,7 +155,7 @@ TEST(scene_authoring, clones_generic_object_metadata)
     ASSERT_EQ(NMO_OK, nmo_project_plan_create(&plan));
     ASSERT_EQ(NMO_OK, nmo_project_plan_add_scene(plan, "Level", &scene_handle));
 
-    nmo_session_field_edit_t fields[] = {
+    nmo_object_field_edit_t fields[] = {
         {.field_name = "some_reflected_field", .value_str = "42"},
     };
     nmo_project_object_spec_t object_spec = {

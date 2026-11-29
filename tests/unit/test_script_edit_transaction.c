@@ -410,7 +410,7 @@ TEST(script_edit_transaction, rollback_restores_original_state_after_validation_
 
     snprintf(parent_text, sizeof(parent_text), "%u", parent_id);
     {
-        nmo_session_field_edit_t field = {"parent", parent_text};
+        nmo_object_field_edit_t field = {"parent", parent_text};
         ASSERT_EQ(NMO_OK,
                   nmo_object_edit_set_fields(
                       nmo_script_edit_document_edit(tx), child_id, &field, 1, NULL));
@@ -1261,7 +1261,7 @@ TEST(script_edit_transaction,
     nmo_context_t *ctx = NULL;
     nmo_session_t *session = NULL;
     nmo_script_edit_tx_t *tx = NULL;
-    nmo_session_behavior_interface_diagnostics_t diag = {0};
+    nmo_behavior_interface_diagnostics_t diag = {0};
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = "data" });
     ASSERT_NOT_NULL(ctx);

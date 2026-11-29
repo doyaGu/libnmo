@@ -34,7 +34,7 @@ typedef struct project_object_record {
     char *name;
     char *source_path;
     uint32_t flags;
-    nmo_session_field_edit_t *fields;
+    nmo_object_field_edit_t *fields;
     size_t field_count;
     bool has_position;
     float position[3];
@@ -186,7 +186,7 @@ static char *project_plan_strdup(const char *src)
 }
 
 static void project_plan_free_fields(
-    nmo_session_field_edit_t *fields,
+    nmo_object_field_edit_t *fields,
     size_t field_count)
 {
     if (!fields) {
@@ -201,9 +201,9 @@ static void project_plan_free_fields(
 }
 
 static nmo_status_t project_plan_clone_fields(
-    const nmo_session_field_edit_t *src_fields,
+    const nmo_object_field_edit_t *src_fields,
     size_t field_count,
-    nmo_session_field_edit_t **out_fields)
+    nmo_object_field_edit_t **out_fields)
 {
     if (!out_fields) {
         NMO_RETURN_ERROR(NMO_ERR_INVALID_ARGUMENT, NMO_SEVERITY_ERROR,
@@ -219,8 +219,8 @@ static nmo_status_t project_plan_clone_fields(
                          "field array is required when field_count is non-zero");
     }
 
-    nmo_session_field_edit_t *fields =
-        (nmo_session_field_edit_t *)calloc(field_count, sizeof(*fields));
+    nmo_object_field_edit_t *fields =
+        (nmo_object_field_edit_t *)calloc(field_count, sizeof(*fields));
     if (!fields) {
         NMO_RETURN_ERROR(NMO_ERR_NOMEM, NMO_SEVERITY_ERROR,
                          "failed to allocate project object field edits");
@@ -2714,7 +2714,7 @@ nmo_status_t nmo_project_plan_add_object(
                          "failed to allocate project object name");
     }
 
-    nmo_session_field_edit_t *fields_copy = NULL;
+    nmo_object_field_edit_t *fields_copy = NULL;
     nmo_status_t status = project_plan_clone_fields(
         spec->fields,
         spec->field_count,

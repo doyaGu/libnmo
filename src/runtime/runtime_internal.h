@@ -109,7 +109,7 @@ nmo_status_t nmo_session_preview_destroy(
     size_t *out_expanded_count);
 void nmo_session_get_behavior_interface_diagnostics(
     const nmo_session_t *session,
-    nmo_session_behavior_interface_diagnostics_t *out_diag);
+    nmo_behavior_interface_diagnostics_t *out_diag);
 
 nmo_context_t *nmo_document_internal_context(const nmo_document_t *document);
 nmo_object_repository_t *nmo_document_internal_repository(
@@ -133,7 +133,7 @@ nmo_status_t nmo_document_internal_get_runtime_load_stats(
 int nmo_document_internal_is_partial_load(const nmo_document_t *document);
 int nmo_document_internal_has_materialized_load_state(
     const nmo_document_t *document);
-const nmo_session_plugin_diagnostics_t *nmo_document_internal_plugin_diagnostics(
+const nmo_plugin_diagnostics_t *nmo_document_internal_plugin_diagnostics(
     const nmo_document_t *document);
 nmo_status_t nmo_document_internal_load_file(
     nmo_document_t *document,
@@ -146,7 +146,7 @@ nmo_status_t nmo_document_internal_save_file(
 nmo_ref_graph_t *nmo_document_internal_ref_graph(nmo_document_t *document);
 void nmo_document_internal_get_behavior_interface_diagnostics(
     nmo_document_t *document,
-    nmo_session_behavior_interface_diagnostics_t *out_diag);
+    nmo_behavior_interface_diagnostics_t *out_diag);
 nmo_status_t nmo_document_internal_apply_edit_flags(
     nmo_document_t *document,
     uint32_t flags);

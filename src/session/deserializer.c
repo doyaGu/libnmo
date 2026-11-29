@@ -1018,13 +1018,13 @@ nmo_status_t nmo_deserializer_parse_objects(nmo_deserializer_t *ds)
         nmo_log(logger, NMO_LOG_WARN, "  Plugin dependencies present but extension registry is unavailable");
     }
 
-    const nmo_session_plugin_diagnostics_t *diag = nmo_session_get_plugin_diagnostics(session);
+    const nmo_plugin_diagnostics_t *diag = nmo_session_get_plugin_diagnostics(session);
     size_t missing_plugins = (diag != NULL) ? diag->missing_count : 0;
     size_t outdated_plugins = (diag != NULL) ? diag->outdated_count : 0;
     (void)outdated_plugins;
     if (diag != NULL && diag->entries != NULL) {
         for (size_t i = 0; i < diag->entry_count; i++) {
-            const nmo_session_plugin_dependency_status_t *entry = &diag->entries[i];
+            const nmo_plugin_dependency_status_t *entry = &diag->entries[i];
             char guid_buffer[32];
             nmo_guid_format(entry->guid, guid_buffer, sizeof(guid_buffer));
 

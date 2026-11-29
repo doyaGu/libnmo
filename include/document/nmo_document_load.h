@@ -38,7 +38,7 @@ NMO_API int nmo_document_has_materialized_load_state(const nmo_document_t *docum
 NMO_API nmo_status_t nmo_document_get_runtime_load_stats(
     const nmo_document_t *document,
     nmo_runtime_load_stats_t *out_stats);
-NMO_API const nmo_session_plugin_diagnostics_t *nmo_document_get_plugin_diagnostics(
+NMO_API const nmo_plugin_diagnostics_t *nmo_document_get_plugin_diagnostics(
     const nmo_document_t *document);
 /**
  * @brief Parse the state of one object of a document loaded with

@@ -36,7 +36,7 @@ struct nmo_script_edit_tx {
     nmo_array_t changed_object_ids;
     nmo_ref_edge_t *baseline_broken_refs;
     size_t baseline_broken_ref_count;
-    nmo_session_behavior_interface_diagnostics_t baseline_interface_diag;
+    nmo_behavior_interface_diagnostics_t baseline_interface_diag;
     nmo_array_t removed_io_refs;
     bool finished;
 };

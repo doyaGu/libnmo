@@ -690,7 +690,7 @@ void nmo_session_set_runtime_load_stats(
 
 void nmo_session_set_plugin_diagnostics(
     nmo_session_t *session,
-    const nmo_session_plugin_dependency_status_t *entries,
+    const nmo_plugin_dependency_status_t *entries,
     size_t entry_count,
     size_t missing_count,
     size_t outdated_count,
@@ -715,7 +715,7 @@ static bool nmo_session_plugin_category_matches(
     return required == NMO_PLUGIN_CUSTOM_DLL || required == registered;
 }
 
-const nmo_session_plugin_diagnostics_t *nmo_session_get_plugin_diagnostics(
+const nmo_plugin_diagnostics_t *nmo_session_get_plugin_diagnostics(
     const nmo_session_t *session
 ) {
     if (session == NULL || !session->plugin_diag_valid) {
@@ -758,7 +758,7 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
     }
 
     size_t entries_size = 0;
-    nmo_session_plugin_dependency_status_t *entries = NULL;
+    nmo_plugin_dependency_status_t *entries = NULL;
     if (entry_count > 0) {
         if (!nmo_safe_mul_size(
                 entry_count, sizeof(*entries), &entries_size)) {
@@ -767,7 +767,7 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
         entries = nmo_alloc(
             &session->allocator,
             entries_size,
-            alignof(nmo_session_plugin_dependency_status_t));
+            alignof(nmo_plugin_dependency_status_t));
         if (entries == NULL) {
             return NMO_ERR_NOMEM;
         }
@@ -781,7 +781,7 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
             continue;
         }
 
-        nmo_session_plugin_dependency_status_t *entry = &entries[entry_index++];
+        nmo_plugin_dependency_status_t *entry = &entries[entry_index++];
 
         entry->guid = dep->guid;
         entry->category = (nmo_plugin_category_t) dep->category;
@@ -856,9 +856,9 @@ static nmo_status_t nmo_session_build_plugin_diagnostics(
     session->plugin_diag_entries.count = entry_count;
     nmo_free(&session->allocator, entries);
 
-    const nmo_session_plugin_dependency_status_t *published_entries =
+    const nmo_plugin_dependency_status_t *published_entries =
         entry_count > 0
-            ? (const nmo_session_plugin_dependency_status_t *)
+            ? (const nmo_plugin_dependency_status_t *)
                   session->plugin_diag_entries.data
             : NULL;
     nmo_session_set_plugin_diagnostics(
