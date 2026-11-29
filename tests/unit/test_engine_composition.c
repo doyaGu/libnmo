@@ -140,7 +140,7 @@ TEST(engine_composition, loaded_shared_references_resolve_inside_their_module)
     fixture_begin_edit(&f);
     fixture_commit(&f, NULL);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_shared.cmo");
-    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     engine_fixture_t host;
     fixture_begin_document(&host);
     fixture_begin_edit(&host);

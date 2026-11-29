@@ -112,19 +112,19 @@ static void try_load_truncated(const char *path, size_t trunc_size) {
         return;
     }
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         remove(temp_path);
         return;
     }
 
     /* Suppress logging for expected errors */
-    int load_result = nmo_load_file(session, temp_path, NULL);
+    int load_result = nmo_load_file(document, temp_path, NULL);
     if (load_result == NMO_OK) {
         const char *saved_path = "fuzz_trunc_roundtrip.tmp";
         remove(saved_path);
-        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(session, saved_path, NULL, NULL));
+        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(document, saved_path, NULL, NULL));
 
         nmo_document_t *reload = nmo_document_create(ctx, NULL);
         ASSERT_NOT_NULL(reload);
@@ -133,7 +133,7 @@ static void try_load_truncated(const char *path, size_t trunc_size) {
         remove(saved_path);
     }
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     remove(temp_path);
 

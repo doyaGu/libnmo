@@ -1,6 +1,6 @@
 /**
- * @file test_session.c
- * @brief Unit tests for session management
+ * @file test_document_basics.c
+ * @brief Unit tests for document basics
  */
 
 #include "test_framework.h"
@@ -10,15 +10,15 @@
 #include "object/nmo_object_query.h"
 #include "../../src/document/document_internal.h"
 
-static nmo_object_t *create_session_object(
-    nmo_document_t *session,
+static nmo_object_t *create_document_object(
+    nmo_document_t *document,
     nmo_object_id_t id,
     nmo_class_id_t class_id,
     const char *name
 ) {
-    nmo_context_t *ctx = nmo_document_get_context(session);
+    nmo_context_t *ctx = nmo_document_get_context(document);
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *object = nmo_object_create(allocator, id, class_id);
     if (object == NULL) {
         return NULL;
@@ -40,21 +40,16 @@ static nmo_object_t *create_session_object(
     return repo_object;
 }
 
-static size_t count_session_objects_by_class(
-    nmo_document_t *session,
+static size_t count_document_objects_by_class(
+    nmo_document_t *document,
     nmo_class_id_t class_id)
 {
-    nmo_document_t *document = NULL;
     nmo_object_query_t query = {
         .class_id = class_id,
         .include_derived_classes = false
     };
     size_t count = 0;
-    if ((document = nmo_document_retain(session)) == NULL) {
-        return (size_t)-1;
-    }
     nmo_status_t status = nmo_object_query_count(document, &query, &count);
-    nmo_document_release(document);
     if (status != NMO_OK) {
         return (size_t)-1;
     }
@@ -62,113 +57,108 @@ static size_t count_session_objects_by_class(
 }
 
 /**
- * Test session creation and destruction
+ * Test document creation and destruction
  */
-TEST(session, create) {
+TEST(document, create) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
     
-    nmo_document_t* session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t* document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 /**
- * Test getting context from session
+ * Test getting context from document
  */
-TEST(session, get_context) {
+TEST(document, get_context) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
     
-    nmo_document_t* session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t* document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     
-    nmo_context_t* retrieved_ctx = nmo_document_get_context(session);
+    nmo_context_t* retrieved_ctx = nmo_document_get_context(document);
     ASSERT_EQ(retrieved_ctx, ctx);
     
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
-TEST(session, index_incremental_updates) {
+TEST(document, index_incremental_updates) {
     nmo_context_desc_t desc = {0};
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    nmo_object_t *obj1 = create_session_object(session, 10, 42, "Alpha");
+    nmo_object_t *obj1 = create_document_object(document, 10, 42, "Alpha");
     ASSERT_NOT_NULL(obj1);
-    ASSERT_NOT_NULL(create_session_object(session, 11, 42, "Beta"));
+    ASSERT_NOT_NULL(create_document_object(document, 11, 42, "Beta"));
 
-    ASSERT_EQ(NMO_OK, nmo_document_internal_rebuild_indexes(session, NMO_INDEX_BUILD_ALL));
-    ASSERT_EQ(2u, count_session_objects_by_class(session, 42));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_rebuild_indexes(document, NMO_INDEX_BUILD_ALL));
+    ASSERT_EQ(2u, count_document_objects_by_class(document, 42));
 
-    ASSERT_NOT_NULL(create_session_object(session, 12, 42, "Gamma"));
-    ASSERT_EQ(3u, count_session_objects_by_class(session, 42));
+    ASSERT_NOT_NULL(create_document_object(document, 12, 42, "Gamma"));
+    ASSERT_EQ(3u, count_document_objects_by_class(document, 42));
 
     nmo_object_query_t gamma_query = {
         .name = "Gamma",
         .name_mode = NMO_OBJECT_QUERY_NAME_EXACT,
         .name_case_insensitive = false
     };
-    nmo_document_t *document = NULL;
     nmo_object_t *found = NULL;
-    document = nmo_document_retain(session);
     ASSERT_EQ(NMO_OK, nmo_object_query_find_first(document, &gamma_query, &found, NULL));
     ASSERT_NOT_NULL(found);
     ASSERT_EQ(12, found->id);
-    nmo_document_release(document);
 
     ASSERT_EQ(NMO_OK, nmo_object_repository_remove(
-        nmo_document_internal_repository(session), obj1->id));
-    ASSERT_EQ(2u, count_session_objects_by_class(session, 42));
+        nmo_document_internal_repository(document), obj1->id));
+    ASSERT_EQ(2u, count_document_objects_by_class(document, 42));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
-TEST(session, object_index_stats) {
+TEST(document, object_index_stats) {
     nmo_context_desc_t desc = {0};
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    ASSERT_NOT_NULL(create_session_object(session, 1, 100, "First"));
-    ASSERT_NOT_NULL(create_session_object(session, 2, 200, "Second"));
+    ASSERT_NOT_NULL(create_document_object(document, 1, 100, "First"));
+    ASSERT_NOT_NULL(create_document_object(document, 2, 200, "Second"));
 
     nmo_index_stats_t stats;
-    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_internal_get_object_index_stats(session, &stats));
+    ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_document_internal_get_object_index_stats(document, &stats));
 
-    ASSERT_EQ(NMO_OK, nmo_document_internal_rebuild_indexes(session, NMO_INDEX_BUILD_CLASS | NMO_INDEX_BUILD_NAME));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_get_object_index_stats(session, &stats));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_rebuild_indexes(document, NMO_INDEX_BUILD_CLASS | NMO_INDEX_BUILD_NAME));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_get_object_index_stats(document, &stats));
     ASSERT_EQ(2u, stats.total_objects);
     ASSERT_EQ(2u, stats.name_index_entries);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
-TEST(session, borrowed_document_query_facade) {
+TEST(document, borrowed_document_query_facade) {
     nmo_context_desc_t desc = {0};
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    ASSERT_NOT_NULL(create_session_object(session, 21, 100, "Alpha"));
-    ASSERT_NOT_NULL(create_session_object(session, 22, 100, "Beta"));
+    ASSERT_NOT_NULL(create_document_object(document, 21, 100, "Alpha"));
+    ASSERT_NOT_NULL(create_document_object(document, 22, 100, "Beta"));
 
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
 
     size_t count = 0;
     ASSERT_EQ(NMO_OK, nmo_object_query_count(document, NULL, &count));
@@ -184,24 +174,21 @@ TEST(session, borrowed_document_query_facade) {
     ASSERT_EQ(22, found->id);
 
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
-TEST(session, stable_object_owner_facade) {
+TEST(document, stable_object_owner_facade) {
     nmo_context_desc_t desc = {0};
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
+
     ASSERT_NOT_NULL(document);
 
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
-
-    ASSERT_NOT_NULL(create_session_object(session, 31, 100, "Gamma"));
-    ASSERT_NOT_NULL(create_session_object(session, 32, 100, "Delta"));
+    ASSERT_NOT_NULL(create_document_object(document, 31, 100, "Gamma"));
+    ASSERT_NOT_NULL(create_document_object(document, 32, 100, "Delta"));
 
     size_t count = 0;
     ASSERT_EQ(NMO_OK, nmo_object_query_count(document, NULL, &count));
@@ -220,12 +207,12 @@ TEST(session, stable_object_owner_facade) {
 }
 
 TEST_MAIN_BEGIN()
-    REGISTER_TEST(session, create);
-    REGISTER_TEST(session, get_context);
-    REGISTER_TEST(session, index_incremental_updates);
-    REGISTER_TEST(session, object_index_stats);
-    REGISTER_TEST(session, borrowed_document_query_facade);
-    REGISTER_TEST(session, stable_object_owner_facade);
+    REGISTER_TEST(document, create);
+    REGISTER_TEST(document, get_context);
+    REGISTER_TEST(document, index_incremental_updates);
+    REGISTER_TEST(document, object_index_stats);
+    REGISTER_TEST(document, borrowed_document_query_facade);
+    REGISTER_TEST(document, stable_object_owner_facade);
 TEST_MAIN_END()
 
 

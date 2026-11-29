@@ -32,7 +32,7 @@ TEST(orphan_reach, invalid_args) {
                                      &out_ids, &out_count));
 
     /* NULL arena */
-    /* We can't pass a real graph easily without a session, so just test NULL graph */
+    /* We can't pass a real graph easily without a document, so just test NULL graph */
 
     /* NULL out params */
     /* NULL graph still dominates; verified above */
@@ -48,13 +48,13 @@ TEST(orphan_reach, empty_root_set) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_arena_t *arena = nmo_arena_create(NULL, 65536);
     ASSERT_NOT_NULL(arena);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     nmo_ref_graph_t *graph = nmo_ref_graph_create(repo, registry, arena);
     ASSERT_NOT_NULL(graph);
@@ -77,7 +77,7 @@ TEST(orphan_reach, empty_root_set) {
 
     nmo_ref_graph_destroy(graph);
     nmo_arena_destroy(arena);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -115,22 +115,22 @@ TEST(orphan_reach, all_reachable_from_root) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     const char *loaded_file = NULL;
 
     for (int f = 0; candidates[f]; f++) {
-        session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
-        int rc = nmo_load_file(session, candidates[f], NULL);
+        document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
+        int rc = nmo_load_file(document, candidates[f], NULL);
         if (rc == NMO_OK) {
             loaded_file = candidates[f];
             break;
         }
-        nmo_document_release(session);
-        session = NULL;
+        nmo_document_release(document);
+        document = NULL;
     }
 
-    if (!session) {
+    if (!document) {
         printf("  [SKIP] no test data files loadable\n");
         nmo_context_release(ctx);
         return;
@@ -139,7 +139,7 @@ TEST(orphan_reach, all_reachable_from_root) {
     nmo_arena_t *arena = nmo_arena_create(NULL, 1 << 20);
     ASSERT_NOT_NULL(arena);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
 
     size_t object_count = 0;
@@ -156,7 +156,7 @@ TEST(orphan_reach, all_reachable_from_root) {
     if (root_count == 0) {
         printf("  [SKIP] %s has no CKLevel roots\n", loaded_file);
         nmo_arena_destroy(arena);
-        nmo_document_release(session);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return;
     }
@@ -179,7 +179,7 @@ TEST(orphan_reach, all_reachable_from_root) {
 
     nmo_ref_graph_destroy(graph);
     nmo_arena_destroy(arena);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -199,17 +199,17 @@ TEST(orphan_reach, reachable_superset_of_zero_incoming) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     for (int f = 0; candidates[f]; f++) {
-        session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
-        int rc = nmo_load_file(session, candidates[f], NULL);
+        document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
+        int rc = nmo_load_file(document, candidates[f], NULL);
         if (rc == NMO_OK) break;
-        nmo_document_release(session);
-        session = NULL;
+        nmo_document_release(document);
+        document = NULL;
     }
 
-    if (!session) {
+    if (!document) {
         printf("  [SKIP] no test data files loadable\n");
         nmo_context_release(ctx);
         return;
@@ -218,7 +218,7 @@ TEST(orphan_reach, reachable_superset_of_zero_incoming) {
     nmo_arena_t *arena = nmo_arena_create(NULL, 1 << 20);
     ASSERT_NOT_NULL(arena);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
 
     size_t object_count = 0;
@@ -279,16 +279,16 @@ TEST(orphan_reach, reachable_superset_of_zero_incoming) {
 
     nmo_ref_graph_destroy(graph);
     nmo_arena_destroy(arena);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(orphan_reach, explicit_group_type_is_a_root) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *group = nmo_object_create(NULL, 1u, 0);
@@ -317,7 +317,7 @@ TEST(orphan_reach, explicit_group_type_is_a_root) {
 
     nmo_ref_graph_destroy(graph);
     nmo_arena_destroy(arena);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

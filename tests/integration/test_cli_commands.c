@@ -318,14 +318,14 @@ static bool read_behavior_link_delay_by_ios(const char *path,
     if (ctx == NULL) {
         return false;
     }
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
     bool ok = false;
-    if (nmo_document_internal_load_file(session, path, NULL, NULL) == NMO_OK) {
-        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    if (nmo_document_internal_load_file(document, path, NULL, NULL) == NMO_OK) {
+        nmo_object_repository_t *repo = nmo_document_internal_repository(document);
         size_t object_count = 0u;
         nmo_object_t **objects = repo != NULL
             ? nmo_object_repository_get_all(repo, &object_count)
@@ -347,7 +347,7 @@ static bool read_behavior_link_delay_by_ios(const char *path,
             }
         }
     }
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -359,18 +359,18 @@ static bool saved_object_exists(const char *path, nmo_object_id_t object_id) {
     if (ctx == NULL) {
         return false;
     }
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
     bool ok = false;
-    if (nmo_document_internal_load_file(session, path, NULL, NULL) == NMO_OK) {
-        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    if (nmo_document_internal_load_file(document, path, NULL, NULL) == NMO_OK) {
+        nmo_object_repository_t *repo = nmo_document_internal_repository(document);
         ok = repo != NULL &&
              nmo_object_repository_find_by_id(repo, object_id) != NULL;
     }
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -1079,8 +1079,8 @@ static bool create_dangling_reference_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     if (!ctx) return false;
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         return false;
     }
@@ -1088,12 +1088,12 @@ static bool create_dangling_reference_fixture(const char *path) {
     nmo_object_id_t group_id = 0;
     bool ok = false;
 
-    if (nmo_document_internal_create_object(session, NMO_CID_GROUP, "dangling-group",
+    if (nmo_document_internal_create_object(document, NMO_CID_GROUP, "dangling-group",
             (nmo_guid_t){0, 0}, &group_id, NULL) != NMO_OK) {
         goto cleanup;
     }
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
     if (!group_obj || !group_obj->state) {
         goto cleanup;
@@ -1111,10 +1111,10 @@ static bool create_dangling_reference_fixture(const char *path) {
     refs[0] = nmo_ref_from_raw(99999u);
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    ok = (nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK);
+    ok = (nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK);
 
 cleanup:
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -1122,8 +1122,8 @@ cleanup:
 static bool create_typed_dangling_reference_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (ctx == NULL) return false;
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
@@ -1131,12 +1131,12 @@ static bool create_typed_dangling_reference_fixture(const char *path) {
     nmo_object_id_t behavior_id = 0;
     bool ok = false;
     if (nmo_document_internal_create_object(
-            session, NMO_CID_BEHAVIOR, "typed-dangling-behavior",
+            document, NMO_CID_BEHAVIOR, "typed-dangling-behavior",
             (nmo_guid_t){0, 0}, &behavior_id, NULL) != NMO_OK) {
         goto cleanup;
     }
     nmo_object_t *object = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), behavior_id);
+        nmo_document_internal_repository(document), behavior_id);
     if (object == NULL || object->state == NULL) goto cleanup;
 
     nmo_behavior_state_t *behavior = (nmo_behavior_state_t *)object->state;
@@ -1151,10 +1151,10 @@ static bool create_typed_dangling_reference_fixture(const char *path) {
     behavior->has_save_flags = true;
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    ok = nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK;
+    ok = nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK;
 
 cleanup:
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -1162,8 +1162,8 @@ cleanup:
 static bool create_behavior_input_parameter_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (ctx == NULL) return false;
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
@@ -1172,16 +1172,16 @@ static bool create_behavior_input_parameter_fixture(const char *path) {
     nmo_object_id_t behavior_id = 0;
     bool ok = false;
     if (nmo_document_internal_create_object(
-            session, NMO_CID_PARAMETERIN, "input",
+            document, NMO_CID_PARAMETERIN, "input",
             (nmo_guid_t){0, 0}, &input_id, NULL) != NMO_OK ||
         nmo_document_internal_create_object(
-            session, NMO_CID_BEHAVIOR, "behavior",
+            document, NMO_CID_BEHAVIOR, "behavior",
             (nmo_guid_t){0, 0}, &behavior_id, NULL) != NMO_OK) {
         goto cleanup;
     }
 
     nmo_object_t *object = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), behavior_id);
+        nmo_document_internal_repository(document), behavior_id);
     if (object == NULL || object->state == NULL) goto cleanup;
 
     nmo_behavior_state_t *behavior = (nmo_behavior_state_t *)object->state;
@@ -1193,10 +1193,10 @@ static bool create_behavior_input_parameter_fixture(const char *path) {
     behavior->has_save_flags = true;
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    ok = nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK;
+    ok = nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK;
 
 cleanup:
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -1204,8 +1204,8 @@ cleanup:
 static bool create_nested_dangling_reference_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (ctx == NULL) return false;
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
@@ -1213,12 +1213,12 @@ static bool create_nested_dangling_reference_fixture(const char *path) {
     nmo_object_id_t scene_id = 0;
     bool ok = false;
     if (nmo_document_internal_create_object(
-            session, NMO_CID_SCENE, "nested-dangling-scene",
+            document, NMO_CID_SCENE, "nested-dangling-scene",
             (nmo_guid_t){0, 0}, &scene_id, NULL) != NMO_OK) {
         goto cleanup;
     }
     nmo_object_t *object = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), scene_id);
+        nmo_document_internal_repository(document), scene_id);
     if (object == NULL || object->state == NULL) goto cleanup;
 
     nmo_scene_object_desc_t desc = {0};
@@ -1230,10 +1230,10 @@ static bool create_nested_dangling_reference_fixture(const char *path) {
     }
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    ok = nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK;
+    ok = nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK;
 
 cleanup:
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -1241,8 +1241,8 @@ cleanup:
 static bool create_skin_dangling_reference_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (ctx == NULL) return false;
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
@@ -1250,12 +1250,12 @@ static bool create_skin_dangling_reference_fixture(const char *path) {
     nmo_object_id_t entity_id = 0;
     bool ok = false;
     if (nmo_document_internal_create_object(
-            session, NMO_CID_3DENTITY, "skin-dangling-entity",
+            document, NMO_CID_3DENTITY, "skin-dangling-entity",
             (nmo_guid_t){0, 0}, &entity_id, NULL) != NMO_OK) {
         goto cleanup;
     }
     nmo_object_t *object = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), entity_id);
+        nmo_document_internal_repository(document), entity_id);
     if (object == NULL || object->state == NULL) goto cleanup;
 
     nmo_3dentity_skin_bone_t bone = {0};
@@ -1267,11 +1267,11 @@ static bool create_skin_dangling_reference_fixture(const char *path) {
     state->skin = &skin;
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    ok = nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK;
+    ok = nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK;
     state->skin = NULL;
 
 cleanup:
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -1279,8 +1279,8 @@ cleanup:
 static bool create_dataarray_dangling_reference_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (ctx == NULL) return false;
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
@@ -1288,12 +1288,12 @@ static bool create_dataarray_dangling_reference_fixture(const char *path) {
     nmo_object_id_t dataarray_id = 0;
     bool ok = false;
     if (nmo_document_internal_create_object(
-            session, NMO_CID_DATAARRAY, "dataarray-dangling-object",
+            document, NMO_CID_DATAARRAY, "dataarray-dangling-object",
             (nmo_guid_t){0, 0}, &dataarray_id, NULL) != NMO_OK) {
         goto cleanup;
     }
     nmo_object_t *object = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), dataarray_id);
+        nmo_document_internal_repository(document), dataarray_id);
     if (object == NULL || object->state == NULL) goto cleanup;
 
     nmo_dataarray_column_format_t format = {
@@ -1313,10 +1313,10 @@ static bool create_dataarray_dangling_reference_fixture(const char *path) {
     state->rows = &row;
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    ok = nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK;
+    ok = nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK;
 
 cleanup:
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -1324,8 +1324,8 @@ cleanup:
 static bool create_class_mismatch_reference_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (ctx == NULL) return false;
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
@@ -1334,24 +1334,24 @@ static bool create_class_mismatch_reference_fixture(const char *path) {
     nmo_object_id_t material_id = 0;
     bool ok = false;
     if (nmo_document_internal_create_object(
-            session, NMO_CID_3DENTITY, "mismatched-entity",
+            document, NMO_CID_3DENTITY, "mismatched-entity",
             (nmo_guid_t){0, 0}, &entity_id, NULL) != NMO_OK ||
         nmo_document_internal_create_object(
-            session, NMO_CID_MATERIAL, "not-a-mesh",
+            document, NMO_CID_MATERIAL, "not-a-mesh",
             (nmo_guid_t){0, 0}, &material_id, NULL) != NMO_OK) {
         goto cleanup;
     }
     nmo_object_t *entity = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), entity_id);
+        nmo_document_internal_repository(document), entity_id);
     if (entity == NULL || entity->state == NULL) goto cleanup;
     ((nmo_3dentity_state_t *)entity->state)->current_mesh =
         nmo_ref_from_id(material_id);
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    ok = nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK;
+    ok = nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK;
 
 cleanup:
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -1359,8 +1359,8 @@ cleanup:
 static bool create_typed_scalar_class_mismatch_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (ctx == NULL) return false;
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return false;
     }
@@ -1369,16 +1369,16 @@ static bool create_typed_scalar_class_mismatch_fixture(const char *path) {
     nmo_object_id_t camera_id = 0;
     bool ok = false;
     if (nmo_document_internal_create_object(
-            session, NMO_CID_MATERIAL, "not-an-entity",
+            document, NMO_CID_MATERIAL, "not-an-entity",
             (nmo_guid_t){0, 0}, &material_id, NULL) != NMO_OK ||
         nmo_document_internal_create_object(
-            session, NMO_CID_TARGETCAMERA, "mismatched-target-camera",
+            document, NMO_CID_TARGETCAMERA, "mismatched-target-camera",
             (nmo_guid_t){0, 0}, &camera_id, NULL) != NMO_OK) {
         goto cleanup;
     }
 
     nmo_object_t *camera = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), camera_id);
+        nmo_document_internal_repository(document), camera_id);
     if (camera == NULL || camera->state == NULL) goto cleanup;
     nmo_targetcamera_state_t *state =
         (nmo_targetcamera_state_t *)camera->state;
@@ -1386,10 +1386,10 @@ static bool create_typed_scalar_class_mismatch_fixture(const char *path) {
     state->target = nmo_ref_from_id(material_id);
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    ok = nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK;
+    ok = nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK;
 
 cleanup:
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
@@ -3421,8 +3421,8 @@ static bool create_rename_test_fixture(const char *path) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     if (!ctx) return false;
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         return false;
     }
@@ -3430,21 +3430,21 @@ static bool create_rename_test_fixture(const char *path) {
     nmo_runtime_report_t report = {0};
     nmo_object_id_t id1 = 0, id2 = 0;
 
-    if (nmo_document_internal_create_object(session, 1, "Alpha", (nmo_guid_t){0, 0}, &id1, &report) != NMO_OK) {
-        nmo_document_release(session);
+    if (nmo_document_internal_create_object(document, 1, "Alpha", (nmo_guid_t){0, 0}, &id1, &report) != NMO_OK) {
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return false;
     }
-    if (nmo_document_internal_create_object(session, 1, "Beta", (nmo_guid_t){0, 0}, &id2, &report) != NMO_OK) {
-        nmo_document_release(session);
+    if (nmo_document_internal_create_object(document, 1, "Beta", (nmo_guid_t){0, 0}, &id2, &report) != NMO_OK) {
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return false;
     }
 
     nmo_save_options_t save_opts = nmo_save_options_default();
-    int rc = nmo_document_internal_save_file(session, path, &save_opts, NULL);
+    int rc = nmo_document_internal_save_file(document, path, &save_opts, NULL);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return rc == NMO_OK;
 }
@@ -3459,8 +3459,8 @@ static bool create_parameter_hex_fixture(const char *path, nmo_object_id_t *out_
     nmo_context_t *ctx = nmo_context_create(&desc);
     if (!ctx) return false;
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         return false;
     }
@@ -3468,7 +3468,7 @@ static bool create_parameter_hex_fixture(const char *path, nmo_object_id_t *out_
     nmo_runtime_report_t report = {0};
     nmo_object_id_t param_id = 0;
     bool ok = nmo_document_internal_create_object(
-        session,
+        document,
         NMO_CID_PARAMETER,
         "HexParam",
         (nmo_guid_t){0, 0},
@@ -3476,7 +3476,7 @@ static bool create_parameter_hex_fixture(const char *path, nmo_object_id_t *out_
         &report) == NMO_OK;
 
     if (ok) {
-        nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+        nmo_object_repository_t *repo = nmo_document_internal_repository(document);
         nmo_object_t *param = repo ? nmo_object_repository_find_by_id(repo, param_id) : NULL;
         nmo_parameter_state_t *state = param ? nmo_parameter_get_mutable_state(param) : NULL;
         ok = state != NULL;
@@ -3494,10 +3494,10 @@ static bool create_parameter_hex_fixture(const char *path, nmo_object_id_t *out_
 
     if (ok) {
         nmo_save_options_t save_opts = nmo_save_options_default();
-        ok = nmo_document_internal_save_file(session, path, &save_opts, NULL) == NMO_OK;
+        ok = nmo_document_internal_save_file(document, path, &save_opts, NULL) == NMO_OK;
     }
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     if (ok) {
         *out_param_id = param_id;

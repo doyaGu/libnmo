@@ -1,6 +1,6 @@
 /**
- * @file test_context_session.c
- * @brief Test suite for context and session (Phase 8)
+ * @file test_context_document.c
+ * @brief Test suite for context and document
  */
 
 #include "test_framework.h"
@@ -38,7 +38,7 @@ static void test_log_counter(void *user_data, nmo_log_level_t level, const char 
 /**
  * Test context creation with default settings
  */
-TEST(context_session, create_default) {
+TEST(context_document, create_default) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
@@ -71,7 +71,7 @@ TEST(context_session, create_default) {
 /**
  * Test context creation with custom settings
  */
-TEST(context_session, create_custom) {
+TEST(context_document, create_custom) {
     int alloc_tag = 123;
     int log_counter = 0;
 
@@ -128,7 +128,7 @@ TEST(context_session, create_custom) {
 /**
  * Test context reference counting
  */
-TEST(context_session, refcounting) {
+TEST(context_document, refcounting) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
@@ -161,36 +161,36 @@ TEST(context_session, refcounting) {
 }
 
 /**
- * Test session creation
+ * Test document creation
  */
-TEST(context_session, session_create) {
+TEST(context_document, document_create) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t* session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t* document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    /* Verify session retains context */
-    nmo_context_t* retained_ctx = nmo_document_get_context(session);
+    /* Verify document retains context */
+    nmo_context_t* retained_ctx = nmo_document_get_context(document);
     ASSERT_EQ(ctx, retained_ctx);
 
-    /* Verify session has arena */
-    nmo_arena_t* arena = nmo_document_internal_arena(session);
+    /* Verify document has arena */
+    nmo_arena_t* arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
 
-    /* Verify session has repository */
-    nmo_object_repository_t* repo = nmo_document_internal_repository(session);
+    /* Verify document has repository */
+    nmo_object_repository_t* repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 /**
- * Test session retain/release behavior for context
+ * Test document retain/release behavior for context
  */
-TEST(context_session, session_retains_context) {
+TEST(context_document, document_retains_context) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
@@ -198,16 +198,16 @@ TEST(context_session, session_retains_context) {
     int initial_refcount = nmo_context_get_refcount(ctx);
     ASSERT_EQ(1, initial_refcount);
 
-    nmo_document_t* session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t* document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    /* Session creation retains one reference */
-    int refcount_after_session = nmo_context_get_refcount(ctx);
-    ASSERT_EQ(2, refcount_after_session);
+    /* Document creation retains one reference */
+    int refcount_after_document = nmo_context_get_refcount(ctx);
+    ASSERT_EQ(2, refcount_after_document);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
 
-    /* Session destroy releases its retained reference */
+    /* Releasing the document releases its reference */
     int refcount_after_destroy = nmo_context_get_refcount(ctx);
     ASSERT_EQ(1, refcount_after_destroy);
 
@@ -215,63 +215,63 @@ TEST(context_session, session_retains_context) {
 }
 
 /**
- * Test multiple sessions with same context
+ * Test multiple documents with same context
  */
-TEST(context_session, multiple_sessions) {
+TEST(context_document, multiple_documents) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t* session1 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session1);
+    nmo_document_t* document1 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document1);
 
-    nmo_document_t* session2 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session2);
+    nmo_document_t* document2 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document2);
 
-    nmo_document_t* session3 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session3);
+    nmo_document_t* document3 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document3);
 
-    /* All sessions should share the same context */
-    ASSERT_EQ(ctx, nmo_document_get_context(session1));
-    ASSERT_EQ(ctx, nmo_document_get_context(session2));
-    ASSERT_EQ(ctx, nmo_document_get_context(session3));
+    /* All documents should share the same context */
+    ASSERT_EQ(ctx, nmo_document_get_context(document1));
+    ASSERT_EQ(ctx, nmo_document_get_context(document2));
+    ASSERT_EQ(ctx, nmo_document_get_context(document3));
 
     /* But each should have its own arena and repository */
-    nmo_arena_t* arena1 = nmo_document_internal_arena(session1);
-    nmo_arena_t* arena2 = nmo_document_internal_arena(session2);
-    nmo_arena_t* arena3 = nmo_document_internal_arena(session3);
+    nmo_arena_t* arena1 = nmo_document_internal_arena(document1);
+    nmo_arena_t* arena2 = nmo_document_internal_arena(document2);
+    nmo_arena_t* arena3 = nmo_document_internal_arena(document3);
 
     ASSERT_NE(arena1, arena2);
     ASSERT_NE(arena2, arena3);
     ASSERT_NE(arena1, arena3);
 
-    nmo_object_repository_t* repo1 = nmo_document_internal_repository(session1);
-    nmo_object_repository_t* repo2 = nmo_document_internal_repository(session2);
-    nmo_object_repository_t* repo3 = nmo_document_internal_repository(session3);
+    nmo_object_repository_t* repo1 = nmo_document_internal_repository(document1);
+    nmo_object_repository_t* repo2 = nmo_document_internal_repository(document2);
+    nmo_object_repository_t* repo3 = nmo_document_internal_repository(document3);
 
     ASSERT_NE(repo1, repo2);
     ASSERT_NE(repo2, repo3);
     ASSERT_NE(repo1, repo3);
 
-    nmo_document_release(session1);
-    nmo_document_release(session2);
-    nmo_document_release(session3);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
+    nmo_document_release(document3);
     nmo_context_release(ctx);
 }
 
 /**
- * Test session file info
+ * Test document file info
  */
-TEST(context_session, session_file_info) {
+TEST(context_document, document_file_info) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t* session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t* document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     /* Get default file info (should be all zeros) */
-    nmo_file_info_t info = nmo_document_get_file_info(session);
+    nmo_file_info_t info = nmo_document_get_file_info(document);
     ASSERT_EQ(0, info.file_version);
     ASSERT_EQ(0, info.file_version2);
     ASSERT_EQ(0, info.product_version);
@@ -291,11 +291,11 @@ TEST(context_session, session_file_info) {
         .write_mode = 0x01
     };
 
-    int result = nmo_document_internal_set_file_info(session, &new_info);
+    int result = nmo_document_internal_set_file_info(document, &new_info);
     ASSERT_EQ(NMO_OK, result);
 
     /* Verify file info was set */
-    info = nmo_document_get_file_info(session);
+    info = nmo_document_get_file_info(document);
     ASSERT_EQ(8, info.file_version);
     ASSERT_EQ(1, info.file_version2);
     ASSERT_EQ(0x13022002, info.ck_version);
@@ -306,36 +306,36 @@ TEST(context_session, session_file_info) {
     ASSERT_EQ(3, info.manager_count);
     ASSERT_EQ(0x01, info.write_mode);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 /**
- * Test context/session with NULL inputs
+ * Test context/document with NULL inputs
  */
-TEST(context_session, null_inputs) {
+TEST(context_document, null_inputs) {
     /* NULL context descriptor is valid */
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
     nmo_context_release(ctx);
 
-    /* NULL context for session creation should fail */
-    nmo_document_t* session = nmo_document_create(NULL, NULL);
-    ASSERT_NULL(session);
+    /* NULL context for document creation should fail */
+    nmo_document_t* document = nmo_document_create(NULL, NULL);
+    ASSERT_NULL(document);
 
     /* NULL context retain/release should be safe */
     nmo_context_retain(NULL);
     nmo_context_release(NULL);
 
-    /* NULL session destroy should be safe */
+    /* NULL document destroy should be safe */
     nmo_document_release(NULL);
 }
 
 /**
  * Test type registry access from context (replaces deprecated schema_registry_access)
  */
-TEST(context_session, type_registry_access) {
+TEST(context_document, type_registry_access) {
     nmo_context_desc_t desc = {0};  // Zero-initialized for defaults
     nmo_context_t* ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
@@ -343,12 +343,12 @@ TEST(context_session, type_registry_access) {
     nmo_type_registry_t* registry = nmo_context_get_type_registry(ctx);
     ASSERT_NOT_NULL(registry);
 
-    /* Registry should be shared across all sessions using this context */
-    nmo_document_t* session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t* session2 = nmo_document_create(ctx, NULL);
+    /* Registry should be shared across all documents using this context */
+    nmo_document_t* document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t* document2 = nmo_document_create(ctx, NULL);
 
-    nmo_context_t* ctx1 = nmo_document_get_context(session1);
-    nmo_context_t* ctx2 = nmo_document_get_context(session2);
+    nmo_context_t* ctx1 = nmo_document_get_context(document1);
+    nmo_context_t* ctx2 = nmo_document_get_context(document2);
 
     nmo_type_registry_t* reg1 = nmo_context_get_type_registry(ctx1);
     nmo_type_registry_t* reg2 = nmo_context_get_type_registry(ctx2);
@@ -356,12 +356,12 @@ TEST(context_session, type_registry_access) {
     ASSERT_EQ(registry, reg1);
     ASSERT_EQ(registry, reg2);
 
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
-TEST(context_session, operation_registry_access) {
+TEST(context_document, operation_registry_access) {
     nmo_context_desc_t desc = {0};
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
@@ -369,11 +369,11 @@ TEST(context_session, operation_registry_access) {
     nmo_operation_registry_t *registry = nmo_context_get_operation_registry(ctx);
     ASSERT_NOT_NULL(registry);
 
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
 
-    nmo_context_t *ctx1 = nmo_document_get_context(session1);
-    nmo_context_t *ctx2 = nmo_document_get_context(session2);
+    nmo_context_t *ctx1 = nmo_document_get_context(document1);
+    nmo_context_t *ctx2 = nmo_document_get_context(document2);
 
     nmo_operation_registry_t *reg1 = nmo_context_get_operation_registry(ctx1);
     nmo_operation_registry_t *reg2 = nmo_context_get_operation_registry(ctx2);
@@ -381,13 +381,13 @@ TEST(context_session, operation_registry_access) {
     ASSERT_EQ(registry, reg1);
     ASSERT_EQ(registry, reg2);
 
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
 /* A document lives until its last holder lets go */
-TEST(context_session, document_release_frees_after_last_holder) {
+TEST(context_document, document_release_frees_after_last_holder) {
     nmo_allocator_stats_t stats = {0};
     nmo_allocator_tracking_t tracking;
     nmo_allocator_t allocator = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
@@ -409,7 +409,7 @@ TEST(context_session, document_release_frees_after_last_holder) {
 }
 
 /* Everything a document allocates comes from its descriptor's allocator */
-TEST(context_session, document_uses_its_descriptor_allocator) {
+TEST(context_document, document_uses_its_descriptor_allocator) {
     nmo_allocator_stats_t stats = {0};
     nmo_allocator_tracking_t tracking;
     nmo_allocator_t allocator = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
@@ -434,7 +434,7 @@ TEST(context_session, document_uses_its_descriptor_allocator) {
 }
 
 /* A borrowing document leaves the context's count alone; a default one holds it */
-TEST(context_session, document_borrow_context_takes_no_reference) {
+TEST(context_document, document_borrow_context_takes_no_reference) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     const int initial = nmo_context_get_refcount(ctx);
@@ -454,7 +454,7 @@ TEST(context_session, document_borrow_context_takes_no_reference) {
 }
 
 /* A descriptor's file info is the new document's */
-TEST(context_session, document_desc_sets_initial_file_info) {
+TEST(context_document, document_desc_sets_initial_file_info) {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
     const nmo_file_info_t info = {.file_version = 9u, .ck_version = 0x13022002u};
@@ -474,19 +474,19 @@ TEST(context_session, document_desc_sets_initial_file_info) {
 }
 
 TEST_MAIN_BEGIN()
-    REGISTER_TEST(context_session, create_default);
-    REGISTER_TEST(context_session, create_custom);
-    REGISTER_TEST(context_session, refcounting);
-    REGISTER_TEST(context_session, session_create);
-    REGISTER_TEST(context_session, session_retains_context);
-    REGISTER_TEST(context_session, multiple_sessions);
-    REGISTER_TEST(context_session, session_file_info);
-    REGISTER_TEST(context_session, null_inputs);
-    REGISTER_TEST(context_session, type_registry_access);
-    REGISTER_TEST(context_session, operation_registry_access);
-    REGISTER_TEST(context_session, document_release_frees_after_last_holder);
-    REGISTER_TEST(context_session, document_uses_its_descriptor_allocator);
-    REGISTER_TEST(context_session, document_borrow_context_takes_no_reference);
-    REGISTER_TEST(context_session, document_desc_sets_initial_file_info);
+    REGISTER_TEST(context_document, create_default);
+    REGISTER_TEST(context_document, create_custom);
+    REGISTER_TEST(context_document, refcounting);
+    REGISTER_TEST(context_document, document_create);
+    REGISTER_TEST(context_document, document_retains_context);
+    REGISTER_TEST(context_document, multiple_documents);
+    REGISTER_TEST(context_document, document_file_info);
+    REGISTER_TEST(context_document, null_inputs);
+    REGISTER_TEST(context_document, type_registry_access);
+    REGISTER_TEST(context_document, operation_registry_access);
+    REGISTER_TEST(context_document, document_release_frees_after_last_holder);
+    REGISTER_TEST(context_document, document_uses_its_descriptor_allocator);
+    REGISTER_TEST(context_document, document_borrow_context_takes_no_reference);
+    REGISTER_TEST(context_document, document_desc_sets_initial_file_info);
 TEST_MAIN_END()
 

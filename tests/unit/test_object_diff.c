@@ -79,8 +79,6 @@ typedef struct {
 
 typedef struct {
     nmo_context_t *ctx;
-    nmo_document_t *ses1;
-    nmo_document_t *ses2;
     nmo_document_t *doc1;
     nmo_document_t *doc2;
 } diff_fixture_t;
@@ -320,14 +318,9 @@ static bool fixture_init(diff_fixture_t *fx) {
         fixture_destroy(fx);
         return false;
     }
-    fx->ses1 = nmo_document_create(fx->ctx, NULL);
-    fx->ses2 = nmo_document_create(fx->ctx, NULL);
-    if (!fx->ses1 || !fx->ses2) {
-        fixture_destroy(fx);
-        return false;
-    }
-    if ((fx->doc1 = nmo_document_retain(fx->ses1)) == NULL ||
-        (fx->doc2 = nmo_document_retain(fx->ses2)) == NULL) {
+    fx->doc1 = nmo_document_create(fx->ctx, NULL);
+    fx->doc2 = nmo_document_create(fx->ctx, NULL);
+    if (!fx->doc1 || !fx->doc2) {
         fixture_destroy(fx);
         return false;
     }
@@ -337,8 +330,6 @@ static bool fixture_init(diff_fixture_t *fx) {
 static void fixture_destroy(diff_fixture_t *fx) {
     if (fx->doc1) nmo_document_release(fx->doc1);
     if (fx->doc2) nmo_document_release(fx->doc2);
-    if (fx->ses1) nmo_document_release(fx->ses1);
-    if (fx->ses2) nmo_document_release(fx->ses2);
     if (fx->ctx) nmo_context_release(fx->ctx);
     memset(fx, 0, sizeof(*fx));
 }
@@ -378,8 +369,8 @@ TEST(object_diff, pure_rename_not_add_remove_not_identical) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
 
-    nmo_object_t *o1 = add_object(fx.ctx, fx.ses1, 1, CID_PAIR, "OldName", sizeof(pair_state_t));
-    nmo_object_t *o2 = add_object(fx.ctx, fx.ses2, 101, CID_PAIR, "NewName", sizeof(pair_state_t));
+    nmo_object_t *o1 = add_object(fx.ctx, fx.doc1, 1, CID_PAIR, "OldName", sizeof(pair_state_t));
+    nmo_object_t *o2 = add_object(fx.ctx, fx.doc2, 101, CID_PAIR, "NewName", sizeof(pair_state_t));
     ASSERT_NOT_NULL(o1);
     ASSERT_NOT_NULL(o2);
 
@@ -404,8 +395,8 @@ TEST(object_diff, rename_and_changed_both_reported) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
 
-    nmo_object_t *o1 = add_object(fx.ctx, fx.ses1, 1, CID_PAIR, "Before", sizeof(pair_state_t));
-    nmo_object_t *o2 = add_object(fx.ctx, fx.ses2, 101, CID_PAIR, "After", sizeof(pair_state_t));
+    nmo_object_t *o1 = add_object(fx.ctx, fx.doc1, 1, CID_PAIR, "Before", sizeof(pair_state_t));
+    nmo_object_t *o2 = add_object(fx.ctx, fx.doc2, 101, CID_PAIR, "After", sizeof(pair_state_t));
     ASSERT_NOT_NULL(o1);
     ASSERT_NOT_NULL(o2);
 
@@ -432,16 +423,16 @@ TEST(object_diff, topology_disambiguates_unnamed_nodes) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
 
-    nmo_object_t *oa1 = add_object(fx.ctx, fx.ses1, 1, CID_OWNER, "OwnerA", sizeof(owner_state_t));
-    nmo_object_t *ob1 = add_object(fx.ctx, fx.ses1, 2, CID_OWNER, "OwnerB", sizeof(owner_state_t));
-    nmo_object_t *na1 = add_object(fx.ctx, fx.ses1, 10, CID_NODE, NULL, sizeof(node_state_t));
-    nmo_object_t *nb1 = add_object(fx.ctx, fx.ses1, 11, CID_NODE, NULL, sizeof(node_state_t));
+    nmo_object_t *oa1 = add_object(fx.ctx, fx.doc1, 1, CID_OWNER, "OwnerA", sizeof(owner_state_t));
+    nmo_object_t *ob1 = add_object(fx.ctx, fx.doc1, 2, CID_OWNER, "OwnerB", sizeof(owner_state_t));
+    nmo_object_t *na1 = add_object(fx.ctx, fx.doc1, 10, CID_NODE, NULL, sizeof(node_state_t));
+    nmo_object_t *nb1 = add_object(fx.ctx, fx.doc1, 11, CID_NODE, NULL, sizeof(node_state_t));
     ASSERT_NOT_NULL(oa1); ASSERT_NOT_NULL(ob1); ASSERT_NOT_NULL(na1); ASSERT_NOT_NULL(nb1);
 
-    nmo_object_t *oa2 = add_object(fx.ctx, fx.ses2, 101, CID_OWNER, "OwnerA", sizeof(owner_state_t));
-    nmo_object_t *ob2 = add_object(fx.ctx, fx.ses2, 102, CID_OWNER, "OwnerB", sizeof(owner_state_t));
-    nmo_object_t *na2 = add_object(fx.ctx, fx.ses2, 210, CID_NODE, NULL, sizeof(node_state_t));
-    nmo_object_t *nb2 = add_object(fx.ctx, fx.ses2, 211, CID_NODE, NULL, sizeof(node_state_t));
+    nmo_object_t *oa2 = add_object(fx.ctx, fx.doc2, 101, CID_OWNER, "OwnerA", sizeof(owner_state_t));
+    nmo_object_t *ob2 = add_object(fx.ctx, fx.doc2, 102, CID_OWNER, "OwnerB", sizeof(owner_state_t));
+    nmo_object_t *na2 = add_object(fx.ctx, fx.doc2, 210, CID_NODE, NULL, sizeof(node_state_t));
+    nmo_object_t *nb2 = add_object(fx.ctx, fx.doc2, 211, CID_NODE, NULL, sizeof(node_state_t));
     ASSERT_NOT_NULL(oa2); ASSERT_NOT_NULL(ob2); ASSERT_NOT_NULL(na2); ASSERT_NOT_NULL(nb2);
 
     ((owner_state_t *)nmo_object_get_state(oa1))->child = 10;
@@ -478,10 +469,10 @@ TEST(object_diff, hungarian_beats_greedy_trap) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
 
-    nmo_object_t *a = add_object(fx.ctx, fx.ses1, 1, CID_TRAP, NULL, sizeof(trap_state_t));
-    nmo_object_t *b = add_object(fx.ctx, fx.ses1, 2, CID_TRAP, NULL, sizeof(trap_state_t));
-    nmo_object_t *x = add_object(fx.ctx, fx.ses2, 101, CID_TRAP, NULL, sizeof(trap_state_t));
-    nmo_object_t *y = add_object(fx.ctx, fx.ses2, 102, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *a = add_object(fx.ctx, fx.doc1, 1, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *b = add_object(fx.ctx, fx.doc1, 2, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *x = add_object(fx.ctx, fx.doc2, 101, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *y = add_object(fx.ctx, fx.doc2, 102, CID_TRAP, NULL, sizeof(trap_state_t));
     ASSERT_NOT_NULL(a); ASSERT_NOT_NULL(b); ASSERT_NOT_NULL(x); ASSERT_NOT_NULL(y);
 
     *(trap_state_t *)nmo_object_get_state(a) = (trap_state_t){0, 0, 0, 0, 0};
@@ -511,10 +502,10 @@ TEST(object_diff, reference_target_rename_compares_equal) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
 
-    nmo_object_t *t1 = add_object(fx.ctx, fx.ses1, 10, CID_PAIR, "TargetOld", sizeof(pair_state_t));
-    nmo_object_t *h1 = add_object(fx.ctx, fx.ses1, 20, CID_REFHOLDER, "Holder", sizeof(ref_state_t));
-    nmo_object_t *t2 = add_object(fx.ctx, fx.ses2, 110, CID_PAIR, "TargetNew", sizeof(pair_state_t));
-    nmo_object_t *h2 = add_object(fx.ctx, fx.ses2, 120, CID_REFHOLDER, "Holder", sizeof(ref_state_t));
+    nmo_object_t *t1 = add_object(fx.ctx, fx.doc1, 10, CID_PAIR, "TargetOld", sizeof(pair_state_t));
+    nmo_object_t *h1 = add_object(fx.ctx, fx.doc1, 20, CID_REFHOLDER, "Holder", sizeof(ref_state_t));
+    nmo_object_t *t2 = add_object(fx.ctx, fx.doc2, 110, CID_PAIR, "TargetNew", sizeof(pair_state_t));
+    nmo_object_t *h2 = add_object(fx.ctx, fx.doc2, 120, CID_REFHOLDER, "Holder", sizeof(ref_state_t));
     ASSERT_NOT_NULL(t1); ASSERT_NOT_NULL(h1); ASSERT_NOT_NULL(t2); ASSERT_NOT_NULL(h2);
 
     ((pair_state_t *)nmo_object_get_state(t1))->a = 1;
@@ -541,9 +532,9 @@ TEST(object_diff, counted_pointer_array_changes_are_reported) {
     ASSERT_TRUE(fixture_init(&fx));
 
     nmo_object_t *o1 = add_object(
-        fx.ctx, fx.ses1, 1, CID_COUNTED, "Array", sizeof(counted_state_t));
+        fx.ctx, fx.doc1, 1, CID_COUNTED, "Array", sizeof(counted_state_t));
     nmo_object_t *o2 = add_object(
-        fx.ctx, fx.ses2, 101, CID_COUNTED, "Array", sizeof(counted_state_t));
+        fx.ctx, fx.doc2, 101, CID_COUNTED, "Array", sizeof(counted_state_t));
     ASSERT_NOT_NULL(o1);
     ASSERT_NOT_NULL(o2);
 
@@ -579,13 +570,13 @@ TEST(object_diff, ref_record_arrays_use_matches_and_preserve_invalid_raw_ids) {
     ASSERT_TRUE(fixture_init(&fx));
 
     nmo_object_t *target1 = add_object(
-        fx.ctx, fx.ses1, 10, CID_PAIR, "Target", sizeof(pair_state_t));
+        fx.ctx, fx.doc1, 10, CID_PAIR, "Target", sizeof(pair_state_t));
     nmo_object_t *holder1 = add_object(
-        fx.ctx, fx.ses1, 20, CID_REFARRAY, "Holder", sizeof(ref_array_state_t));
+        fx.ctx, fx.doc1, 20, CID_REFARRAY, "Holder", sizeof(ref_array_state_t));
     nmo_object_t *target2 = add_object(
-        fx.ctx, fx.ses2, 110, CID_PAIR, "Target", sizeof(pair_state_t));
+        fx.ctx, fx.doc2, 110, CID_PAIR, "Target", sizeof(pair_state_t));
     nmo_object_t *holder2 = add_object(
-        fx.ctx, fx.ses2, 120, CID_REFARRAY, "Holder", sizeof(ref_array_state_t));
+        fx.ctx, fx.doc2, 120, CID_REFARRAY, "Holder", sizeof(ref_array_state_t));
     ASSERT_NOT_NULL(target1);
     ASSERT_NOT_NULL(holder1);
     ASSERT_NOT_NULL(target2);
@@ -631,10 +622,10 @@ TEST(object_diff, scalar_ref_records_preserve_invalid_raw_ids) {
     ASSERT_TRUE(fixture_init(&fx));
 
     nmo_object_t *holder1 = add_object(
-        fx.ctx, fx.ses1, 20, CID_REFRECORD, "Holder",
+        fx.ctx, fx.doc1, 20, CID_REFRECORD, "Holder",
         sizeof(ref_record_state_t));
     nmo_object_t *holder2 = add_object(
-        fx.ctx, fx.ses2, 120, CID_REFRECORD, "Holder",
+        fx.ctx, fx.doc2, 120, CID_REFRECORD, "Holder",
         sizeof(ref_record_state_t));
     ASSERT_NOT_NULL(holder1);
     ASSERT_NOT_NULL(holder2);
@@ -664,14 +655,14 @@ TEST(object_diff, character_parts_compare_refs_and_chunk_contents) {
     ASSERT_TRUE(fixture_init(&fx));
 
     nmo_object_t *target1 = add_object(
-        fx.ctx, fx.ses1, 10, CID_PAIR, "Target", sizeof(pair_state_t));
+        fx.ctx, fx.doc1, 10, CID_PAIR, "Target", sizeof(pair_state_t));
     nmo_object_t *holder1 = add_object(
-        fx.ctx, fx.ses1, 20, NMO_CID_CHARACTER, "Holder",
+        fx.ctx, fx.doc1, 20, NMO_CID_CHARACTER, "Holder",
         sizeof(nmo_character_state_t));
     nmo_object_t *target2 = add_object(
-        fx.ctx, fx.ses2, 110, CID_PAIR, "Target", sizeof(pair_state_t));
+        fx.ctx, fx.doc2, 110, CID_PAIR, "Target", sizeof(pair_state_t));
     nmo_object_t *holder2 = add_object(
-        fx.ctx, fx.ses2, 120, NMO_CID_CHARACTER, "Holder",
+        fx.ctx, fx.doc2, 120, NMO_CID_CHARACTER, "Holder",
         sizeof(nmo_character_state_t));
     ASSERT_NOT_NULL(target1);
     ASSERT_NOT_NULL(holder1);
@@ -737,8 +728,8 @@ TEST(object_diff, min_similarity_rejects_low_pairs) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
 
-    nmo_object_t *a = add_object(fx.ctx, fx.ses1, 1, CID_TRAP, NULL, sizeof(trap_state_t));
-    nmo_object_t *b = add_object(fx.ctx, fx.ses2, 101, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *a = add_object(fx.ctx, fx.doc1, 1, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *b = add_object(fx.ctx, fx.doc2, 101, CID_TRAP, NULL, sizeof(trap_state_t));
     ASSERT_NOT_NULL(a); ASSERT_NOT_NULL(b);
 
     *(trap_state_t *)nmo_object_get_state(a) = (trap_state_t){0, 0, 0, 0, 0};
@@ -763,10 +754,10 @@ TEST(object_diff, result_stable_across_repeated_runs) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
 
-    nmo_object_t *a = add_object(fx.ctx, fx.ses1, 1, CID_TRAP, NULL, sizeof(trap_state_t));
-    nmo_object_t *b = add_object(fx.ctx, fx.ses1, 2, CID_TRAP, NULL, sizeof(trap_state_t));
-    nmo_object_t *x = add_object(fx.ctx, fx.ses2, 101, CID_TRAP, NULL, sizeof(trap_state_t));
-    nmo_object_t *y = add_object(fx.ctx, fx.ses2, 102, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *a = add_object(fx.ctx, fx.doc1, 1, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *b = add_object(fx.ctx, fx.doc1, 2, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *x = add_object(fx.ctx, fx.doc2, 101, CID_TRAP, NULL, sizeof(trap_state_t));
+    nmo_object_t *y = add_object(fx.ctx, fx.doc2, 102, CID_TRAP, NULL, sizeof(trap_state_t));
     ASSERT_NOT_NULL(a); ASSERT_NOT_NULL(b); ASSERT_NOT_NULL(x); ASSERT_NOT_NULL(y);
 
     *(trap_state_t *)nmo_object_get_state(a) = (trap_state_t){0, 0, 0, 0, 0};
@@ -797,7 +788,7 @@ TEST(object_diff, format_path_prefers_explicit_type_view_name) {
     diff_fixture_t fx;
     ASSERT_TRUE(fixture_init(&fx));
 
-    nmo_object_t *obj = add_object(fx.ctx, fx.ses1, 1, CID_PAIR, "AliasTarget", sizeof(pair_state_t));
+    nmo_object_t *obj = add_object(fx.ctx, fx.doc1, 1, CID_PAIR, "AliasTarget", sizeof(pair_state_t));
     ASSERT_NOT_NULL(obj);
     ASSERT_EQ(NMO_OK, nmo_object_set_type_guid(obj, GUID_PAIR_ALIAS));
 

@@ -30,7 +30,6 @@
 
 typedef struct semantic_fixture {
     nmo_context_t *ctx;
-    nmo_document_t *session;
     nmo_document_t *document;
 } semantic_fixture_t;
 
@@ -51,10 +50,9 @@ static void semantic_fixture_init(semantic_fixture_t *fixture)
     fixture->ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->session =
+    fixture->document =
         nmo_document_internal_load(fixture->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(fixture->session);
-    fixture->document = nmo_document_retain(fixture->session);
+    ASSERT_NOT_NULL(fixture->document);
 }
 
 static void semantic_fixture_init_path(semantic_fixture_t *fixture,
@@ -64,9 +62,8 @@ static void semantic_fixture_init_path(semantic_fixture_t *fixture,
     fixture->ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->session = nmo_document_internal_load(fixture->ctx, path);
-    ASSERT_NOT_NULL(fixture->session);
-    fixture->document = nmo_document_retain(fixture->session);
+    fixture->document = nmo_document_internal_load(fixture->ctx, path);
+    ASSERT_NOT_NULL(fixture->document);
 }
 
 static void semantic_fixture_init_empty(semantic_fixture_t *fixture)
@@ -75,18 +72,14 @@ static void semantic_fixture_init_empty(semantic_fixture_t *fixture)
     fixture->ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->session = nmo_document_create(fixture->ctx, NULL);
-    ASSERT_NOT_NULL(fixture->session);
-    fixture->document = nmo_document_retain(fixture->session);
+    fixture->document = nmo_document_create(fixture->ctx, NULL);
+    ASSERT_NOT_NULL(fixture->document);
 }
 
 static void semantic_fixture_dispose(semantic_fixture_t *fixture)
 {
     if (fixture->document) {
-        nmo_document_release(fixture->document);
-    }
-    if (fixture->session) {
-        nmo_document_internal_close_with_context(fixture->ctx, fixture->session);
+        nmo_document_internal_close_with_context(fixture->ctx, fixture->document);
         fixture->ctx = NULL;
     }
     if (fixture->ctx) {
@@ -105,7 +98,7 @@ static void semantic_create_object(
     *out_id = 0u;
     ASSERT_EQ(NMO_OK,
               nmo_document_internal_create_object(
-                  fixture->session,
+                  fixture->document,
                   class_id,
                   name,
                   NMO_GUID_NULL,
@@ -115,11 +108,11 @@ static void semantic_create_object(
 }
 
 static void semantic_install_message_manager(
-    nmo_document_t *session,
+    nmo_document_t *document,
     const char *const *names,
     uint32_t name_count)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -139,18 +132,18 @@ static void semantic_install_message_manager(
     manager_data->guid = NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_document_internal_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(document, manager_data, 1u);
 }
 
 static void semantic_install_attribute_manager(
-    nmo_document_t *session,
+    nmo_document_t *document,
     const char *category_name,
     const char *attribute_name,
     nmo_guid_t attribute_type_guid,
     uint32_t compatible_class_id,
     uint32_t flags)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -177,14 +170,14 @@ static void semantic_install_attribute_manager(
     manager_data->guid = NMO_MANAGER_GUID_ATTRIBUTE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_document_internal_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(document, manager_data, 1u);
 }
 
 static void semantic_install_cross_section_manager(
-    nmo_document_t *session,
+    nmo_document_t *document,
     bool attribute_manager)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -219,7 +212,7 @@ static void semantic_install_cross_section_manager(
         : NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_document_internal_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(document, manager_data, 1u);
 }
 
 static const nmo_behavior_semantic_risk_t *find_risk(
@@ -366,7 +359,7 @@ TEST(semantic_validator, detects_missing_symbolic_message_parameter_value)
     semantic_create_object(&fixture, NMO_CID_PARAMETER, "Message Param",
                            &param_id);
     nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(fixture.session), param_id);
+        nmo_document_internal_repository(fixture.document), param_id);
     ASSERT_NOT_NULL(param_obj);
     nmo_parameter_state_t *state = nmo_parameter_get_mutable_state(param_obj);
     ASSERT_NOT_NULL(state);
@@ -428,7 +421,7 @@ TEST(semantic_validator, rejects_manager_entry_schema_type_mismatch)
     semantic_create_object(&fixture, NMO_CID_PARAMETER, "Message Param",
                            &param_id);
     nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(fixture.session), param_id);
+        nmo_document_internal_repository(fixture.document), param_id);
     ASSERT_NOT_NULL(param_obj);
     nmo_parameter_state_t *state = nmo_parameter_get_mutable_state(param_obj);
     ASSERT_NOT_NULL(state);
@@ -476,7 +469,7 @@ TEST(semantic_validator, accepts_attribute_manager_create_schema)
     semantic_create_object(&fixture, NMO_CID_PARAMETER, "Attribute Param",
                            &param_id);
     nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(fixture.session), param_id);
+        nmo_document_internal_repository(fixture.document), param_id);
     ASSERT_NOT_NULL(param_obj);
     nmo_parameter_state_t *state = nmo_parameter_get_mutable_state(param_obj);
     ASSERT_NOT_NULL(state);
@@ -533,7 +526,7 @@ TEST(semantic_validator, rejects_incomplete_attribute_manager_create_schema)
     semantic_create_object(&fixture, NMO_CID_PARAMETER, "Attribute Param",
                            &param_id);
     nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(fixture.session), param_id);
+        nmo_document_internal_repository(fixture.document), param_id);
     ASSERT_NOT_NULL(param_obj);
     nmo_parameter_state_t *state = nmo_parameter_get_mutable_state(param_obj);
     ASSERT_NOT_NULL(state);
@@ -584,13 +577,13 @@ TEST(semantic_validator, manager_entry_key_drives_attribute_lookup)
     semantic_fixture_t fixture;
     semantic_fixture_init_empty(&fixture);
     semantic_install_attribute_manager(
-        fixture.session, "Custom", "ExistingAttr", CKPGUID_FLOAT, 19u, 5u);
+        fixture.document, "Custom", "ExistingAttr", CKPGUID_FLOAT, 19u, 5u);
 
     nmo_object_id_t param_id = 0u;
     semantic_create_object(&fixture, NMO_CID_PARAMETER, "Attribute Param",
                            &param_id);
     nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(fixture.session), param_id);
+        nmo_document_internal_repository(fixture.document), param_id);
     ASSERT_NOT_NULL(param_obj);
     nmo_parameter_state_t *state = nmo_parameter_get_mutable_state(param_obj);
     ASSERT_NOT_NULL(state);
@@ -635,7 +628,7 @@ TEST(semantic_validator, rejects_manager_entry_schema_guid_mismatch)
     semantic_create_object(&fixture, NMO_CID_PARAMETER, "Message Param",
                            &param_id);
     nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(fixture.session), param_id);
+        nmo_document_internal_repository(fixture.document), param_id);
     ASSERT_NOT_NULL(param_obj);
     nmo_parameter_state_t *state = nmo_parameter_get_mutable_state(param_obj);
     ASSERT_NOT_NULL(state);
@@ -683,7 +676,7 @@ TEST(semantic_validator, rejects_unknown_guid_manager_entry_creation)
     semantic_create_object(&fixture, NMO_CID_PARAMETER, "Message Param",
                            &param_id);
     nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(fixture.session), param_id);
+        nmo_document_internal_repository(fixture.document), param_id);
     ASSERT_NOT_NULL(param_obj);
     nmo_parameter_state_t *state = nmo_parameter_get_mutable_state(param_obj);
     ASSERT_NOT_NULL(state);
@@ -727,13 +720,13 @@ TEST(semantic_validator, manager_entry_key_drives_message_lookup)
     semantic_fixture_t fixture;
     semantic_fixture_init_empty(&fixture);
     const char *messages[] = {"ExistingMessage"};
-    semantic_install_message_manager(fixture.session, messages, 1u);
+    semantic_install_message_manager(fixture.document, messages, 1u);
 
     nmo_object_id_t param_id = 0u;
     semantic_create_object(&fixture, NMO_CID_PARAMETER, "Message Param",
                            &param_id);
     nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(fixture.session), param_id);
+        nmo_document_internal_repository(fixture.document), param_id);
     ASSERT_NOT_NULL(param_obj);
     nmo_parameter_state_t *state = nmo_parameter_get_mutable_state(param_obj);
     ASSERT_NOT_NULL(state);
@@ -1233,7 +1226,7 @@ TEST(semantic_validator, edit_plan_reports_nested_control_endpoint_scope)
     semantic_create_object(&fixture, NMO_CID_BEHAVIORIO, "Root IO", &root_io_id);
     semantic_create_object(&fixture, NMO_CID_BEHAVIORIO, "Nested IO", &nested_io_id);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(fixture.session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(fixture.document);
     nmo_object_t *root_obj = nmo_object_repository_find_by_id(repo, root_id);
     nmo_object_t *child_obj = nmo_object_repository_find_by_id(repo, child_id);
     nmo_object_t *grandchild_obj = nmo_object_repository_find_by_id(repo, grandchild_id);
@@ -1293,7 +1286,7 @@ TEST(semantic_validator, edit_plan_reports_unowned_control_endpoint)
     semantic_create_object(&fixture, NMO_CID_BEHAVIORIO, "Root IO", &root_io_id);
     semantic_create_object(&fixture, NMO_CID_BEHAVIORIO, "Unowned IO", &unowned_io_id);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(fixture.session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(fixture.document);
     nmo_object_t *root_obj = nmo_object_repository_find_by_id(repo, root_id);
     ASSERT_NOT_NULL(root_obj);
     nmo_behavior_state_t *root_state = (nmo_behavior_state_t *)nmo_object_get_state(root_obj);
@@ -1350,7 +1343,7 @@ TEST(semantic_validator, edit_plan_reports_rewire_control_endpoint_scope)
     semantic_create_object(&fixture, NMO_CID_BEHAVIORIO, "Nested IO", &nested_io_id);
     semantic_create_object(&fixture, NMO_CID_BEHAVIORLINK, "Link", &link_id);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(fixture.session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(fixture.document);
     nmo_object_t *root_obj = nmo_object_repository_find_by_id(repo, root_id);
     nmo_object_t *child_obj = nmo_object_repository_find_by_id(repo, child_id);
     nmo_object_t *grandchild_obj = nmo_object_repository_find_by_id(repo, grandchild_id);
@@ -1436,13 +1429,13 @@ TEST(semantic_validator, cross_section_manager_names_are_missing)
         semantic_fixture_t fixture;
         semantic_fixture_init_empty(&fixture);
         semantic_install_cross_section_manager(
-            fixture.session, attribute_manager != 0u);
+            fixture.document, attribute_manager != 0u);
 
         nmo_object_id_t param_id = 0u;
         semantic_create_object(
             &fixture, NMO_CID_PARAMETER, "Manager Param", &param_id);
         nmo_object_t *param_obj = nmo_object_repository_find_by_id(
-            nmo_document_internal_repository(fixture.session), param_id);
+            nmo_document_internal_repository(fixture.document), param_id);
         ASSERT_NOT_NULL(param_obj);
         nmo_parameter_state_t *state =
             nmo_parameter_get_mutable_state(param_obj);
@@ -1496,10 +1489,10 @@ TEST(semantic_validator, edit_plan_accepts_explicit_behavior_control_scope)
     nmo_object_id_t root_io_id = 0u;
     nmo_object_id_t child_io_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed root", CKPGUID_BEHAVIOR,
+        fixture.document, 0, "Typed root", CKPGUID_BEHAVIOR,
         &root_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed child", CKPGUID_BEHAVIOR,
+        fixture.document, 0, "Typed child", CKPGUID_BEHAVIOR,
         &child_id, NULL));
     semantic_create_object(
         &fixture, NMO_CID_BEHAVIORIO, "Root IO", &root_io_id);
@@ -1507,7 +1500,7 @@ TEST(semantic_validator, edit_plan_accepts_explicit_behavior_control_scope)
         &fixture, NMO_CID_BEHAVIORIO, "Child IO", &child_io_id);
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     const nmo_type_registry_t *registry =
         nmo_context_get_type_registry(fixture.ctx);
     nmo_object_t *root_object =
@@ -1566,14 +1559,14 @@ TEST(semantic_validator, edit_plan_accepts_explicit_parameter_types)
     nmo_object_id_t source_id = 0u;
     nmo_object_id_t target_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed source", CKPGUID_PARAMETEROUT,
+        fixture.document, 0, "Typed source", CKPGUID_PARAMETEROUT,
         &source_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed target", CKPGUID_PARAMETERIN,
+        fixture.document, 0, "Typed target", CKPGUID_PARAMETERIN,
         &target_id, NULL));
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     const nmo_type_registry_t *registry =
         nmo_context_get_type_registry(fixture.ctx);
     nmo_object_t *source_object =
@@ -1621,7 +1614,7 @@ TEST(semantic_validator, edit_plan_honors_explicit_parameter_type_precedence)
 
     nmo_object_id_t object_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         NMO_CID_PARAMETER,
         "Conflicting parameter type",
         CKPGUID_BEHAVIORIO,
@@ -1827,7 +1820,7 @@ TEST(semantic_validator, edit_plan_reports_scene_sensitive_parameter_ref)
         &scene_parameter_id);
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     ASSERT_NOT_NULL(repo);
     nmo_object_t *parameter_obj =
         nmo_object_repository_find_by_id(repo, scene_parameter_id);
@@ -1914,14 +1907,14 @@ TEST(semantic_validator, edit_plan_validates_explicit_operation_state)
     nmo_object_id_t parameter_id = 0u;
     nmo_object_id_t operation_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed string", CKPGUID_PARAMETER,
+        fixture.document, 0, "Typed string", CKPGUID_PARAMETER,
         &parameter_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed operation", CKPGUID_PARAMETEROPERATION,
+        fixture.document, 0, "Typed operation", CKPGUID_PARAMETEROPERATION,
         &operation_id, NULL));
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     const nmo_type_registry_t *registry =
         nmo_context_get_type_registry(fixture.ctx);
     nmo_object_t *parameter_object =
@@ -2136,7 +2129,7 @@ TEST(semantic_validator, edit_plan_reports_rewire_operation_type_mismatch)
     semantic_fixture_init(&fixture);
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t string_parameter_id = 0u;
@@ -2199,7 +2192,7 @@ TEST(semantic_validator, edit_plan_reports_rewire_operation_existing_slot_dangli
     semantic_fixture_init(&fixture);
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t operation_id = 0u;
@@ -2257,7 +2250,7 @@ TEST(semantic_validator, edit_plan_reports_rewire_operation_type_mismatch_with_h
     semantic_fixture_init_path(&fixture, NMO_TEST_DATA_FILE("Nop.cmo"));
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t operation_id = 0u;
@@ -2412,8 +2405,8 @@ TEST(semantic_validator, edit_plan_reports_dangling_data_cell_reference)
     semantic_create_object(&fixture, NMO_CID_DATAARRAY, "Object Cells", &dataarray_id);
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
-    nmo_arena_t *arena = nmo_document_internal_arena(fixture.session);
+        nmo_document_internal_repository(fixture.document);
+    nmo_arena_t *arena = nmo_document_internal_arena(fixture.document);
     ASSERT_NOT_NULL(repo);
     ASSERT_NOT_NULL(arena);
     nmo_object_t *data_obj =
@@ -2536,7 +2529,7 @@ TEST(semantic_validator, edit_plan_reports_targetable_behavior_missing_target)
     semantic_fixture_init(&fixture);
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t behavior_id = 0u;
@@ -2586,7 +2579,7 @@ TEST(semantic_validator, edit_plan_reports_target_parameter_class_mismatch)
     semantic_fixture_init(&fixture);
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t behavior_id = 0u;
@@ -2651,7 +2644,7 @@ TEST(semantic_validator, edit_plan_reports_prototype_save_flags_mismatch)
     semantic_fixture_init(&fixture);
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t behavior_id = 0u;
@@ -2704,11 +2697,11 @@ TEST(semantic_validator, edit_plan_checks_explicit_behavior_prototype)
 
     nmo_object_id_t behavior_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed BB", CKPGUID_BEHAVIOR,
+        fixture.document, 0, "Typed BB", CKPGUID_BEHAVIOR,
         &behavior_id, NULL));
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     const nmo_type_registry_t *registry =
         nmo_context_get_type_registry(fixture.ctx);
     nmo_object_t *behavior_object =

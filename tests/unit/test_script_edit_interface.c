@@ -31,39 +31,32 @@ static void remove_file_if_exists(const char *path)
     }
 }
 
-static bool save_session_to_path(nmo_document_t *session, const char *path)
+static bool save_document_to_path(nmo_document_t *document, const char *path)
 {
     nmo_save_options_t save_opts = nmo_save_options_default();
     remove_file_if_exists(path);
-    return nmo_save_file(session, path, &save_opts) == NMO_OK;
+    return nmo_save_file(document, path, &save_opts) == NMO_OK;
 }
 
 static nmo_status_t begin_test_script_edit(
     nmo_context_t *ctx,
-    nmo_document_t *session,
+    nmo_document_t *document,
     const char *label,
     nmo_script_edit_tx_t **out_tx)
 {
-    nmo_document_t *document = NULL;
     nmo_status_t rc = NMO_OK;
 
-    if (!ctx || !session || !label || !out_tx) {
+    if (!ctx || !document || !label || !out_tx) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     *out_tx = NULL;
-    document = nmo_document_retain(session);
-    rc = document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
-    if (rc != NMO_OK) {
-        return rc;
-    }
     rc = nmo_script_edit_begin(document, label, out_tx);
-    nmo_document_release(document);
     return rc;
 }
 
 static nmo_behavior_state_t *find_behavior_state(
-    nmo_document_t *session,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id,
     nmo_object_t **out_object)
 {
@@ -73,7 +66,7 @@ static nmo_behavior_state_t *find_behavior_state(
     if (out_object != NULL) {
         *out_object = NULL;
     }
-    repo = nmo_document_internal_repository(session);
+    repo = nmo_document_internal_repository(document);
     obj = repo ? nmo_object_repository_find_by_id(repo, behavior_id) : NULL;
     if (obj == NULL) {
         return NULL;
@@ -89,7 +82,7 @@ static bool create_interface_sub_fixture(const char *input_path,
                                          uint32_t behavior_id)
 {
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_t *obj = NULL;
     nmo_behavior_state_t *state = NULL;
     nmo_interface_behavior_t *subs = NULL;
@@ -100,17 +93,17 @@ static bool create_interface_sub_fixture(const char *input_path,
     if (!ctx) {
         return false;
     }
-    session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         return false;
     }
-    if (nmo_document_internal_load_file(session, input_path, NULL, NULL) != NMO_OK ||
-        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
+    if (nmo_document_internal_load_file(document, input_path, NULL, NULL) != NMO_OK ||
+        nmo_document_internal_ensure_behavior_acceleration(document) != NMO_OK) {
         goto cleanup;
     }
 
-    state = find_behavior_state(session, NMO_SCRIPT_INTERFACE_TARGET_ID, &obj);
+    state = find_behavior_state(document, NMO_SCRIPT_INTERFACE_TARGET_ID, &obj);
     if (!state || !obj || !state->interface_data || state->interface_data->sub_count == 0u) {
         goto cleanup;
     }
@@ -136,11 +129,11 @@ static bool create_interface_sub_fixture(const char *input_path,
     state->interface_data->subs = subs;
     state->interface_data->sub_count += 1u;
 
-    ok = save_session_to_path(session, output_path);
+    ok = save_document_to_path(document, output_path);
 
 cleanup:
-    if (session) {
-        nmo_document_release(session);
+    if (document) {
+        nmo_document_release(document);
     }
     if (ctx) {
         nmo_context_release(ctx);
@@ -154,7 +147,7 @@ static bool create_interface_graph_io_fixture(const char *input_path,
                                               int32_t input_index)
 {
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_t *obj = NULL;
     nmo_behavior_state_t *state = NULL;
     nmo_interface_behavior_t *subs = NULL;
@@ -168,17 +161,17 @@ static bool create_interface_graph_io_fixture(const char *input_path,
     if (!ctx) {
         return false;
     }
-    session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         return false;
     }
-    if (nmo_document_internal_load_file(session, input_path, NULL, NULL) != NMO_OK ||
-        nmo_document_internal_ensure_behavior_acceleration(session) != NMO_OK) {
+    if (nmo_document_internal_load_file(document, input_path, NULL, NULL) != NMO_OK ||
+        nmo_document_internal_ensure_behavior_acceleration(document) != NMO_OK) {
         goto cleanup;
     }
 
-    state = find_behavior_state(session, NMO_SCRIPT_INTERFACE_TARGET_ID, &obj);
+    state = find_behavior_state(document, NMO_SCRIPT_INTERFACE_TARGET_ID, &obj);
     if (!state || !obj || !state->interface_data) {
         goto cleanup;
     }
@@ -231,11 +224,11 @@ static bool create_interface_graph_io_fixture(const char *input_path,
     target_sub->body.graph_io->outward_inputs = inputs;
     target_sub->body.graph_io->outward_input_count += 1u;
 
-    ok = save_session_to_path(session, output_path);
+    ok = save_document_to_path(document, output_path);
 
 cleanup:
-    if (session) {
-        nmo_document_release(session);
+    if (document) {
+        nmo_document_release(document);
     }
     if (ctx) {
         nmo_context_release(ctx);
@@ -263,7 +256,7 @@ TEST(script_edit_interface, remove_io_canonicalize_updates_interface_data_in_mem
     const char *io_add_path = "test_script_edit_interface_io_add.cmo";
     const char *iface_io_path = "test_script_edit_interface_io_present.cmo";
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_behavior_state_t *owner_state = NULL;
     nmo_behavior_state_t *root_state = NULL;
@@ -277,19 +270,19 @@ TEST(script_edit_interface, remove_io_canonicalize_updates_interface_data_in_mem
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, NMO_SCRIPT_INTERFACE_FIXTURE, NULL, NULL));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "io add", &tx));
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, NMO_SCRIPT_INTERFACE_FIXTURE, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "io add", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_io(tx, 229u, NMO_SCRIPT_EDIT_IO_INPUT, "IfaceIo", &io_id));
     ASSERT_TRUE(io_id != 0u);
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
     tx = NULL;
-    ASSERT_TRUE(save_session_to_path(session, io_add_path));
+    ASSERT_TRUE(save_document_to_path(document, io_add_path));
 
-    owner_state = find_behavior_state(session, 229u, NULL);
+    owner_state = find_behavior_state(document, 229u, NULL);
     ASSERT_NOT_NULL(owner_state);
     ASSERT_TRUE(owner_state->inputs.count > 1u);
     {
@@ -302,20 +295,20 @@ TEST(script_edit_interface, remove_io_canonicalize_updates_interface_data_in_mem
     }
     ASSERT_TRUE(io_index != 0u);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
-    session = NULL;
+    document = NULL;
     ctx = NULL;
 
     ASSERT_TRUE(create_interface_graph_io_fixture(io_add_path, iface_io_path, 229u, (int32_t)io_index));
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, iface_io_path, NULL, NULL));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "io remove", &tx));
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, iface_io_path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "io remove", &tx));
     ASSERT_EQ(NMO_OK, nmo_script_edit_remove_io(tx, io_id, false));
     ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_ROUNDTRIP_READY));
     ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_REFERENCES));
@@ -325,7 +318,7 @@ TEST(script_edit_interface, remove_io_canonicalize_updates_interface_data_in_mem
                                                      NMO_SCRIPT_INTERFACE_TARGET_ID,
                                                      NMO_SCRIPT_EDIT_INTERFACE_CANONICALIZE));
 
-    root_state = find_behavior_state(session, NMO_SCRIPT_INTERFACE_TARGET_ID, &root_obj);
+    root_state = find_behavior_state(document, NMO_SCRIPT_INTERFACE_TARGET_ID, &root_obj);
     ASSERT_NOT_NULL(root_state);
     ASSERT_NOT_NULL(root_obj);
     ASSERT_NOT_NULL(root_state->interface_data);
@@ -339,7 +332,7 @@ TEST(script_edit_interface, remove_io_canonicalize_updates_interface_data_in_mem
     ASSERT_FALSE(body_contains_outward_input_index(body, (int32_t)io_index));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -350,7 +343,7 @@ TEST(script_edit_interface, remove_node_canonicalize_roundtrips_after_save)
     const char *iface_node_path = "test_script_edit_interface_node_present.cmo";
     const char *node_remove_path = "test_script_edit_interface_node_remove.cmo";
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_behavior_state_t *root_state = NULL;
     nmo_object_id_t node_id = 0u;
@@ -362,11 +355,11 @@ TEST(script_edit_interface, remove_node_canonicalize_roundtrips_after_save)
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, NMO_SCRIPT_INTERFACE_FIXTURE, NULL, NULL));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "node add", &tx));
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, NMO_SCRIPT_INTERFACE_FIXTURE, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "node add", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_node(tx,
                                        NMO_SCRIPT_INTERFACE_TARGET_ID,
@@ -376,21 +369,21 @@ TEST(script_edit_interface, remove_node_canonicalize_roundtrips_after_save)
     ASSERT_TRUE(node_id != 0u);
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
     tx = NULL;
-    ASSERT_TRUE(save_session_to_path(session, node_add_path));
-    nmo_document_release(session);
+    ASSERT_TRUE(save_document_to_path(document, node_add_path));
+    nmo_document_release(document);
     nmo_context_release(ctx);
-    session = NULL;
+    document = NULL;
     ctx = NULL;
 
     ASSERT_TRUE(create_interface_sub_fixture(node_add_path, iface_node_path, node_id));
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, iface_node_path, NULL, NULL));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "node remove", &tx));
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, iface_node_path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "node remove", &tx));
     ASSERT_EQ(NMO_OK, nmo_script_edit_remove_node(tx, NMO_SCRIPT_INTERFACE_TARGET_ID, node_id, 0u));
     ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_ROUNDTRIP_READY));
     ASSERT_EQ(NMO_OK, nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_REFERENCES));
@@ -400,7 +393,7 @@ TEST(script_edit_interface, remove_node_canonicalize_roundtrips_after_save)
                                                      NMO_SCRIPT_INTERFACE_TARGET_ID,
                                                      NMO_SCRIPT_EDIT_INTERFACE_CANONICALIZE));
 
-    root_state = find_behavior_state(session, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
+    root_state = find_behavior_state(document, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
     ASSERT_NOT_NULL(root_state);
     ASSERT_NOT_NULL(root_state->interface_data);
     for (size_t i = 0; i < root_state->interface_data->sub_count; ++i) {
@@ -413,23 +406,23 @@ TEST(script_edit_interface, remove_node_canonicalize_roundtrips_after_save)
 
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
     tx = NULL;
-    ASSERT_TRUE(save_session_to_path(session, node_remove_path));
-    nmo_document_release(session);
+    ASSERT_TRUE(save_document_to_path(document, node_remove_path));
+    nmo_document_release(document);
     nmo_context_release(ctx);
-    session = NULL;
+    document = NULL;
     ctx = NULL;
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, node_remove_path, NULL, NULL));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
-    root_state = find_behavior_state(session, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, node_remove_path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
+    root_state = find_behavior_state(document, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
     ASSERT_NOT_NULL(root_state);
     ASSERT_NOT_NULL(root_state->interface_data);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -437,7 +430,7 @@ TEST(script_edit_interface, canonicalize_resolves_explicit_interface_objects)
 {
     TEST_REQUIRE_FIXTURE("BBSamples/Collisions/Prevent Collision.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *root_object = NULL;
@@ -454,15 +447,15 @@ TEST(script_edit_interface, canonicalize_resolves_explicit_interface_objects)
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, NMO_SCRIPT_INTERFACE_FIXTURE, NULL, NULL));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, NMO_SCRIPT_INTERFACE_FIXTURE, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
 
-    repo = nmo_document_internal_repository(session);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     root_state = find_behavior_state(
-        session, NMO_SCRIPT_INTERFACE_TARGET_ID, &root_object);
+        document, NMO_SCRIPT_INTERFACE_TARGET_ID, &root_object);
     ASSERT_NOT_NULL(root_state);
     ASSERT_NOT_NULL(root_object);
     ASSERT_NOT_NULL(root_state->interface_data);
@@ -496,7 +489,7 @@ TEST(script_edit_interface, canonicalize_resolves_explicit_interface_objects)
 
     ASSERT_EQ(NMO_OK,
               nmo_document_internal_create_object(
-                  session,
+                  document,
                   0,
                   "Typed interface operation",
                   CKPGUID_PARAMETEROPERATION,
@@ -538,7 +531,7 @@ TEST(script_edit_interface, canonicalize_resolves_explicit_interface_objects)
                   repo, local_parameter_id, CKPGUID_PARAMETERLOCAL));
     parameter_object->class_id = 0;
 
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "raw interface ids", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "raw interface ids", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_validate_interface_refs(tx, NMO_SCRIPT_INTERFACE_TARGET_ID));
     ASSERT_EQ(NMO_OK,
@@ -546,7 +539,7 @@ TEST(script_edit_interface, canonicalize_resolves_explicit_interface_objects)
                                                      NMO_SCRIPT_INTERFACE_TARGET_ID,
                                                      NMO_SCRIPT_EDIT_INTERFACE_CANONICALIZE));
 
-    root_state = find_behavior_state(session, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
+    root_state = find_behavior_state(document, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
     ASSERT_NOT_NULL(root_state);
     ASSERT_NOT_NULL(root_state->interface_data);
     ASSERT_TRUE(root_state->interface_ids_are_runtime);
@@ -561,7 +554,7 @@ TEST(script_edit_interface, canonicalize_resolves_explicit_interface_objects)
               nmo_script_edit_validate_interface_refs(tx, NMO_SCRIPT_INTERFACE_TARGET_ID));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -569,19 +562,19 @@ TEST(script_edit_interface, removes_interface_from_explicit_behavior_type)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t behavior_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session,
+        document,
         0,
         "Typed behavior",
         CKPGUID_BEHAVIOR,
         &behavior_id,
         NULL));
     nmo_object_t *object = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), behavior_id);
+        nmo_document_internal_repository(document), behavior_id);
     nmo_behavior_state_t *state = (nmo_behavior_state_t *)
         nmo_type_query_object_get_ancestor_state_by_guid(
             nmo_context_get_type_registry(ctx),
@@ -592,14 +585,14 @@ TEST(script_edit_interface, removes_interface_from_explicit_behavior_type)
 
     nmo_script_edit_tx_t *tx = NULL;
     ASSERT_EQ(NMO_OK, begin_test_script_edit(
-        ctx, session, "remove typed interface", &tx));
+        ctx, document, "remove typed interface", &tx));
     ASSERT_EQ(NMO_OK, nmo_script_edit_apply_interface_policy(
         tx, behavior_id, NMO_SCRIPT_EDIT_INTERFACE_REMOVE));
     ASSERT_FALSE(state->has_interface);
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
     ASSERT_EQ(0, nmo_object_get_class_id(object));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -621,12 +614,12 @@ TEST(script_edit_interface, rollback_restores_the_interface_the_policy_canonical
 
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, NMO_SCRIPT_INTERFACE_FIXTURE, NULL, NULL));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, NMO_SCRIPT_INTERFACE_FIXTURE, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
 
-    nmo_behavior_state_t *state = find_behavior_state(session, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
+    nmo_behavior_state_t *state = find_behavior_state(document, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
     ASSERT_NOT_NULL(state);
     ASSERT_NOT_NULL(state->interface_data);
     const size_t interface_subs_before = state->interface_data->sub_count;
@@ -640,7 +633,7 @@ TEST(script_edit_interface, rollback_restores_the_interface_the_policy_canonical
 
     /* Remove a node and canonicalize: the interface drops the node's entry. */
     nmo_script_edit_tx_t *tx = NULL;
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "interface rollback", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "interface rollback", &tx));
     const nmo_object_id_t node_id = nmo_behavior_ref_array_get_id(&state->sub_behaviors, 0u);
     ASSERT_EQ(NMO_OK, nmo_script_edit_remove_node(tx, NMO_SCRIPT_INTERFACE_TARGET_ID, node_id, 0u));
     ASSERT_EQ(NMO_OK, nmo_script_edit_apply_interface_policy(
@@ -653,7 +646,7 @@ TEST(script_edit_interface, rollback_restores_the_interface_the_policy_canonical
     nmo_script_edit_rollback(tx);
 
     /* The graph came back, and so did the interface that describes it. */
-    state = find_behavior_state(session, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
+    state = find_behavior_state(document, NMO_SCRIPT_INTERFACE_TARGET_ID, NULL);
     ASSERT_NOT_NULL(state);
     ASSERT_EQ(graph_subs_before, state->sub_behaviors.count);
     ASSERT_NOT_NULL(state->interface_data);
@@ -663,7 +656,7 @@ TEST(script_edit_interface, rollback_restores_the_interface_the_policy_canonical
     ASSERT_TRUE(nmo_chunk_equivalent_to_tracked(before, after));
 
     nmo_arena_destroy(arena);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

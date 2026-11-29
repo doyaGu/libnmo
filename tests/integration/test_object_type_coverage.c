@@ -28,10 +28,10 @@
 #define MAX_CID 64
 static int g_cid_seen[MAX_CID];
 
-static void scan_session_objects(nmo_document_t *session) {
+static void scan_document_objects(nmo_document_t *document) {
     nmo_object_t **objects = NULL;
     size_t count = 0;
-    if (nmo_document_internal_get_objects(session, &objects, &count) != NMO_OK) {
+    if (nmo_document_internal_get_objects(document, &objects, &count) != NMO_OK) {
         return;
     }
     for (size_t i = 0; i < count; i++) {
@@ -46,18 +46,18 @@ static int load_and_scan(const char *path) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (!ctx) return 0;
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         return 0;
     }
 
-    int result = nmo_load_file(session, path, NULL);
+    int result = nmo_load_file(document, path, NULL);
     if (result == NMO_OK) {
-        scan_session_objects(session);
+        scan_document_objects(document);
     }
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return (result == NMO_OK) ? 1 : 0;
 }

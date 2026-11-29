@@ -50,7 +50,7 @@ static nmo_object_id_t clip(engine_fixture_t *f, const char *name, nmo_object_id
 {
     *channel = fixture_create(f,NMO_CID_OBJECTANIMATION,"Bone");
     nmo_objectanimation_state_t *part = fixture_state(f,*channel);
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     float *keys = nmo_arena_alloc(arena,8*sizeof(float),_Alignof(float));
     nmo_objanim_controller_t *controller = nmo_arena_alloc(arena,sizeof(*controller),_Alignof(nmo_objanim_controller_t));
     nmo_ref_t *reference = nmo_arena_alloc(arena,sizeof(*reference),_Alignof(nmo_ref_t));
@@ -228,7 +228,7 @@ TEST(engine_animation_binding, duplicate_channel_slots_share_the_exact_match_mar
     ASSERT_TRUE(bodypart(&f,target,"Bone001") != 0);
     nmo_object_id_t channel, animation = clip(&f,"Clip",old,old_body,&channel);
     nmo_keyedanimation_state_t *state = fixture_state(&f,animation);
-    state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f.session),2*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
+    state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f.document),2*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
     ASSERT_NOT_NULL(state->animation_ids);
     state->animation_ids[0] = state->animation_ids[1] = nmo_ref_from_id(channel); state->animation_count = 2;
     nmo_object_id_t block = add_block(&f,target,animation); ASSERT_TRUE(block != 0); strict_commit(&f);
@@ -271,7 +271,7 @@ static void channel_format(engine_fixture_t *f, nmo_object_id_t channel, nmo_obj
         part->controllers = NULL; part->controller_count = 0;
     } else if (format == CKOBJANIM_FORMAT_LEGACY) {
         nmo_object_t *object = nmo_object_repository_find_by_id(f->repo,channel);
-        object->chunk = nmo_chunk_create(nmo_document_internal_arena(f->session));
+        object->chunk = nmo_chunk_create(nmo_document_internal_arena(f->document));
         ASSERT_NOT_NULL(object->chunk);
         object->chunk->class_id = NMO_CID_OBJECTANIMATION; object->chunk->data_version = 0;
     }
@@ -293,7 +293,7 @@ TEST(engine_animation_binding, loaded_animation_transfers_keep_cross_module_warp
         *(nmo_ref_t *)saved_actor->animations.data = nmo_ref_from_id(animation);
         fixture_begin_edit(&source); fixture_commit_bare(&source,NULL);
         const char *path = NMO_TEST_SCRATCH_FILE("engine_add_animation.cmo");
-        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.document,path,NULL,NULL));
         engine_fixture_t host; fixture_begin_document(&host);
         nmo_object_id_t body, target = character(&host,"Target",&body), spare = bodypart(&host,target,"Other");
         nmo_object_id_t a_channel, a = clip(&host,"Primary",target,body,&a_channel);
@@ -359,7 +359,7 @@ TEST(engine_animation_binding, empty_target_characters_adopt_an_imported_root_fo
     clip(&source,"Incoming",old,old_body,&channel);
     fixture_begin_edit(&source); fixture_commit_bare(&source,NULL);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_adopt_animation_root.cmo");
-    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.session,path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.document,path,NULL,NULL));
     engine_fixture_t host; fixture_begin_document(&host);
     nmo_object_id_t body, target = character(&host,"Target",&body);
     ((nmo_character_state_t *)fixture_state(&host,target))->root_body_part = nmo_ref_from_id(0);

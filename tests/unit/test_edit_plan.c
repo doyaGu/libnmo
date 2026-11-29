@@ -37,14 +37,14 @@
 #include <string.h>
 
 static void create_object_or_fail(
-    nmo_document_t *session,
+    nmo_document_t *document,
     nmo_class_id_t class_id,
     const char *name,
     nmo_object_id_t *out_id)
 {
     ASSERT_EQ(NMO_OK,
               nmo_document_internal_create_object(
-                  session, class_id, name, (nmo_guid_t){0, 0}, out_id, NULL));
+                  document, class_id, name, (nmo_guid_t){0, 0}, out_id, NULL));
     ASSERT_TRUE(*out_id != 0);
 }
 
@@ -61,7 +61,6 @@ static nmo_edit_handle_ref_t edit_plan_test_handle_ref(
 
 typedef struct edit_plan_fixture {
     nmo_context_t *ctx;
-    nmo_document_t *session;
     nmo_document_t *document;
     nmo_object_repository_t *repo;
 } edit_plan_fixture_t;
@@ -72,20 +71,16 @@ static void edit_plan_fixture_init(edit_plan_fixture_t *fixture)
     fixture->ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->session = nmo_document_create(fixture->ctx, NULL);
-    ASSERT_NOT_NULL(fixture->session);
-    fixture->repo = nmo_document_internal_repository(fixture->session);
+    fixture->document = nmo_document_create(fixture->ctx, NULL);
+    ASSERT_NOT_NULL(fixture->document);
+    fixture->repo = nmo_document_internal_repository(fixture->document);
     ASSERT_NOT_NULL(fixture->repo);
-    fixture->document = nmo_document_retain(fixture->session);
 }
 
 static void edit_plan_fixture_dispose(edit_plan_fixture_t *fixture)
 {
     if (fixture->document != NULL) {
         nmo_document_release(fixture->document);
-    }
-    if (fixture->session != NULL) {
-        nmo_document_release(fixture->session);
     }
     if (fixture->ctx != NULL) {
         nmo_context_release(fixture->ctx);
@@ -101,7 +96,7 @@ static void create_string_parameter(
 {
     ASSERT_NOT_NULL(out_state);
     *out_state = NULL;
-    create_object_or_fail(fixture->session, NMO_CID_PARAMETER, "param", out_param_id);
+    create_object_or_fail(fixture->document, NMO_CID_PARAMETER, "param", out_param_id);
     nmo_object_t *param_obj =
         nmo_object_repository_find_by_id(fixture->repo, *out_param_id);
     ASSERT_NOT_NULL(param_obj);
@@ -127,7 +122,7 @@ static void create_manager_parameter(
 {
     ASSERT_NOT_NULL(out_state);
     *out_state = NULL;
-    create_object_or_fail(fixture->session, NMO_CID_PARAMETER,
+    create_object_or_fail(fixture->document, NMO_CID_PARAMETER,
                           "manager-param", out_param_id);
     nmo_object_t *param_obj =
         nmo_object_repository_find_by_id(fixture->repo, *out_param_id);
@@ -150,7 +145,7 @@ static void create_int_parameter_with_buffer_size(
 {
     ASSERT_NOT_NULL(out_state);
     *out_state = NULL;
-    create_object_or_fail(fixture->session, NMO_CID_PARAMETER, "int-param", out_param_id);
+    create_object_or_fail(fixture->document, NMO_CID_PARAMETER, "int-param", out_param_id);
     nmo_object_t *param_obj =
         nmo_object_repository_find_by_id(fixture->repo, *out_param_id);
     ASSERT_NOT_NULL(param_obj);
@@ -177,7 +172,7 @@ static void create_object_reference_parameter(
 {
     ASSERT_NOT_NULL(out_state);
     *out_state = NULL;
-    create_object_or_fail(fixture->session, NMO_CID_PARAMETER,
+    create_object_or_fail(fixture->document, NMO_CID_PARAMETER,
                           "object-param", out_param_id);
     nmo_object_t *param_obj =
         nmo_object_repository_find_by_id(fixture->repo, *out_param_id);
@@ -208,11 +203,11 @@ static nmo_object_id_t find_named_parameter_in_ids(
 }
 
 static bool find_message_manager_value(
-    nmo_document_t *session,
+    nmo_document_t *document,
     const char *message_name,
     uint32_t *out_value)
 {
-    const nmo_file_state_t *file_state = nmo_document_get_file_state(session);
+    const nmo_file_state_t *file_state = nmo_document_get_file_state(document);
     if (!file_state || !file_state->manager_data || !message_name || !out_value) {
         return false;
     }
@@ -225,7 +220,7 @@ static bool find_message_manager_value(
         }
 
         nmo_chunk_t *chunk =
-            nmo_chunk_clone(manager->chunk, nmo_document_internal_arena(session));
+            nmo_chunk_clone(manager->chunk, nmo_document_internal_arena(document));
         if (chunk == NULL ||
             nmo_chunk_start_read(chunk) != NMO_OK ||
             nmo_chunk_seek_identifier(chunk, 0x53u) != NMO_OK) {
@@ -250,11 +245,11 @@ static bool find_message_manager_value(
 }
 
 static void install_message_manager_or_fail(
-    nmo_document_t *session,
+    nmo_document_t *document,
     const char *const *names,
     uint32_t name_count)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -274,14 +269,14 @@ static void install_message_manager_or_fail(
     manager_data->guid = NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_document_internal_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(document, manager_data, 1u);
 }
 
 static void install_truncated_manager_or_fail(
-    nmo_document_t *session,
+    nmo_document_t *document,
     bool attribute_manager)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -305,14 +300,14 @@ static void install_truncated_manager_or_fail(
         : NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_document_internal_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(document, manager_data, 1u);
 }
 
 static void install_invalid_identifier_manager_or_fail(
-    nmo_document_t *session,
+    nmo_document_t *document,
     bool attribute_manager)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -337,14 +332,14 @@ static void install_invalid_identifier_manager_or_fail(
         : NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_document_internal_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(document, manager_data, 1u);
 }
 
 static void install_cross_section_manager_or_fail(
-    nmo_document_t *session,
+    nmo_document_t *document,
     bool attribute_manager)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
@@ -374,7 +369,7 @@ static void install_cross_section_manager_or_fail(
         : NMO_MANAGER_GUID_MESSAGE;
     manager_data->chunk = chunk;
     manager_data->data_size = (uint32_t)nmo_chunk_get_size(chunk);
-    nmo_document_internal_set_manager_data(session, manager_data, 1u);
+    nmo_document_internal_set_manager_data(document, manager_data, 1u);
 }
 
 static bool report_contains_object_id(
@@ -848,7 +843,7 @@ TEST(edit_plan, executor_rolls_back_created_handle_chain_failure) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -895,7 +890,7 @@ TEST(edit_plan, executor_rolls_back_output_destination_and_grown_value) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -955,7 +950,7 @@ TEST(edit_plan, executor_adds_moves_and_removes_scripts) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t group_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_GROUP, "Owner", &group_id);
+    create_object_or_fail(fixture.document, NMO_CID_GROUP, "Owner", &group_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -1181,7 +1176,7 @@ TEST(edit_plan, executor_writes_object_reference_display_values) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t target_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR,
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR,
                           "Referenced Object", &target_id);
 
     nmo_object_id_t param_id = 0;
@@ -1228,7 +1223,7 @@ TEST(edit_plan, executor_adds_node_with_created_object_report) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -1341,7 +1336,7 @@ TEST(edit_plan, executor_materializes_building_block_defaults) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -1408,7 +1403,7 @@ TEST(edit_plan, executor_materializes_targetable_beobject_target) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -1494,10 +1489,10 @@ TEST(edit_plan, executor_materializes_common_building_block_prototypes) {
         ASSERT_STR_EQ(cases[c].label, proto->name);
 
         nmo_object_id_t root_id = 0;
-        create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+        create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
         const char *const messages[] = {"", "Start", "OnClick"};
         install_message_manager_or_fail(
-            fixture.session,
+            fixture.document,
             messages,
             (uint32_t)(sizeof(messages) / sizeof(messages[0])));
 
@@ -1605,11 +1600,11 @@ TEST(edit_plan, executor_matches_authored_2d_text_golden_shape) {
     nmo_context_t *golden_ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(golden_ctx);
-    nmo_document_t *golden_session =
+    nmo_document_t *golden_document =
         nmo_document_internal_load(golden_ctx, NMO_TEST_DATA_FILE("Ballance/2D Text.nmo"));
-    ASSERT_NOT_NULL(golden_session);
+    ASSERT_NOT_NULL(golden_document);
     nmo_object_repository_t *golden_repo =
-        nmo_document_internal_repository(golden_session);
+        nmo_document_internal_repository(golden_document);
     ASSERT_NOT_NULL(golden_repo);
 
     const nmo_guid_t text_guid = NMO_GUID_INIT(0x055B29FEu, 0x662D5CA0u);
@@ -1621,7 +1616,7 @@ TEST(edit_plan, executor_matches_authored_2d_text_golden_shape) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
     ASSERT_EQ(NMO_OK, nmo_edit_report_init(&report));
@@ -1675,7 +1670,7 @@ TEST(edit_plan, executor_matches_authored_2d_text_golden_shape) {
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
     edit_plan_fixture_dispose(&fixture);
-    nmo_document_internal_close_with_context(golden_ctx, golden_session);
+    nmo_document_internal_close_with_context(golden_ctx, golden_document);
 }
 
 TEST(edit_plan, executor_resolves_symbolic_message_default_from_manager_data) {
@@ -1684,16 +1679,16 @@ TEST(edit_plan, executor_resolves_symbolic_message_default_from_manager_data) {
 
     const char *const messages[] = {"", "Start", "OnClick"};
     install_message_manager_or_fail(
-        fixture.session,
+        fixture.document,
         messages,
         (uint32_t)(sizeof(messages) / sizeof(messages[0])));
     uint32_t onclick_value = 0u;
     ASSERT_TRUE(find_message_manager_value(
-        fixture.session, "OnClick", &onclick_value));
+        fixture.document, "OnClick", &onclick_value));
     ASSERT_TRUE(onclick_value != 0u);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     static const struct {
         const char *guid;
@@ -1762,7 +1757,7 @@ TEST(edit_plan, executor_creates_missing_symbolic_message_default_when_opted_in)
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "root", &root_id);
 
     nmo_edit_plan_t *strict_plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&strict_plan));
@@ -1782,7 +1777,7 @@ TEST(edit_plan, executor_creates_missing_symbolic_message_default_when_opted_in)
     ASSERT_EQ(0u, strict_report.operations[0].result_id);
     uint32_t missing_value = 0;
     ASSERT_FALSE(find_message_manager_value(
-        fixture.session, "OnClick", &missing_value));
+        fixture.document, "OnClick", &missing_value));
     nmo_edit_report_dispose(&strict_report);
     nmo_edit_plan_destroy(strict_plan);
 
@@ -1808,7 +1803,7 @@ TEST(edit_plan, executor_creates_missing_symbolic_message_default_when_opted_in)
 
     uint32_t onclick_value = UINT32_MAX;
     ASSERT_TRUE(find_message_manager_value(
-        fixture.session, "OnClick", &onclick_value));
+        fixture.document, "OnClick", &onclick_value));
     ASSERT_EQ(0u, onclick_value);
     ASSERT_TRUE(report_contains_object_id(
         report.changed_objects,
@@ -1824,7 +1819,7 @@ TEST(edit_plan, executor_resolves_parameter_value_from_prior_handle) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -1860,7 +1855,7 @@ TEST(edit_plan, executor_materializes_input_source_for_handle_value) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -1930,7 +1925,7 @@ TEST(edit_plan, executor_materializes_input_source_for_handle_bytes) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     static const uint8_t trace_bytes[] = {
         'r', 'a', 'w', ' ', 't', 'r', 'a', 'c', 'e', '\0',
@@ -2007,8 +2002,8 @@ TEST(edit_plan, executor_connects_parameter_to_prior_node_handle) {
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
     nmo_object_id_t source_parameter_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -2131,8 +2126,8 @@ TEST(edit_plan, executor_wires_graph_through_handles_only) {
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
     nmo_beobject_state_t *owner_state = (nmo_beobject_state_t *)nmo_object_get_state(
         nmo_object_repository_find_by_id(fixture.repo, owner_id));
     nmo_behavior_state_t *root_state = (nmo_behavior_state_t *)nmo_object_get_state(
@@ -2202,9 +2197,9 @@ TEST(edit_plan, executor_resolves_behavior_link_io_handles) {
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -2412,9 +2407,9 @@ TEST(edit_plan, executor_reports_remove_node_detached_link_impact) {
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -2517,9 +2512,9 @@ TEST(edit_plan, executor_reports_remove_node_parameter_edge_impact) {
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -2606,9 +2601,9 @@ TEST(edit_plan, executor_detaches_removed_node_parameter_edges) {
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -2694,10 +2689,10 @@ TEST(edit_plan, executor_reports_nested_removed_node_impact) {
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
     nmo_object_id_t grandchild_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -2781,10 +2776,10 @@ TEST(edit_plan, executor_reports_nested_removed_node_parameter_impact) {
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
     nmo_object_id_t grandchild_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -2871,9 +2866,9 @@ TEST(edit_plan, executor_reports_removed_node_operation_impact) {
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -2997,10 +2992,10 @@ TEST(edit_plan, executor_reports_removed_node_control_link_impact) {
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
     nmo_object_id_t grandchild_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -3089,10 +3084,10 @@ TEST(edit_plan, executor_deletes_nested_removed_node_operations) {
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
     nmo_object_id_t grandchild_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -3225,10 +3220,10 @@ TEST(edit_plan, executor_detaches_nested_removed_node_control_links) {
     nmo_object_id_t root_id = 0;
     nmo_object_id_t child_id = 0;
     nmo_object_id_t grandchild_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Child", &child_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Child", &child_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Grandchild", &grandchild_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -3366,8 +3361,8 @@ TEST(edit_plan, executor_reports_rewire_operation_slot_parameter_impact) {
 
     nmo_object_id_t root_id = 0;
     nmo_object_id_t owner_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -3465,8 +3460,8 @@ TEST(edit_plan, executor_reports_add_operation_slot_parameter_impact) {
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -3639,8 +3634,8 @@ TEST(edit_plan, executor_reports_remove_parameter_operation_slot_impact) {
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -3737,8 +3732,8 @@ TEST(edit_plan, executor_reports_remove_parameter_edge_impact) {
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
     nmo_object_t *owner_obj =
         nmo_object_repository_find_by_id(fixture.repo, owner_id);
     nmo_object_t *root_obj =
@@ -3841,7 +3836,7 @@ TEST(edit_plan, executor_runs_script_ops_and_records_validation) {
     edit_plan_fixture_init(&fixture);
 
     nmo_object_id_t root_id = 0;
-    create_object_or_fail(fixture.session, NMO_CID_BEHAVIOR, "Root", &root_id);
+    create_object_or_fail(fixture.document, NMO_CID_BEHAVIOR, "Root", &root_id);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -3882,7 +3877,7 @@ TEST(edit_plan, executor_reports_explicit_dataarray_cell_values) {
 
     nmo_object_id_t dataarray_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         0,
         "Typed data array",
         CKPGUID_DATAARRAY,
@@ -3896,7 +3891,7 @@ TEST(edit_plan, executor_reports_explicit_dataarray_cell_values) {
     nmo_dataarray_state_t *state = (nmo_dataarray_state_t *)
         nmo_type_query_object_get_ancestor_state_by_guid(
             registry, object, CKPGUID_DATAARRAY);
-    nmo_arena_t *arena = nmo_document_internal_arena(fixture.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(fixture.document);
     ASSERT_NOT_NULL(state);
     ASSERT_NOT_NULL(arena);
 
@@ -3963,7 +3958,7 @@ TEST(edit_plan, executor_rejects_truncated_manager_counts) {
         edit_plan_fixture_t fixture;
         edit_plan_fixture_init(&fixture);
         install_truncated_manager_or_fail(
-            fixture.session, attribute_manager != 0u);
+            fixture.document, attribute_manager != 0u);
 
         nmo_object_id_t param_id = 0u;
         nmo_parameter_state_t *state = NULL;
@@ -3997,7 +3992,7 @@ TEST(edit_plan, executor_rejects_invalid_manager_identifier_links) {
         edit_plan_fixture_t fixture;
         edit_plan_fixture_init(&fixture);
         install_invalid_identifier_manager_or_fail(
-            fixture.session, attribute_manager != 0u);
+            fixture.document, attribute_manager != 0u);
 
         nmo_object_id_t param_id = 0u;
         nmo_parameter_state_t *state = NULL;
@@ -4029,7 +4024,7 @@ TEST(edit_plan, executor_rejects_cross_section_manager_strings) {
         edit_plan_fixture_t fixture;
         edit_plan_fixture_init(&fixture);
         install_cross_section_manager_or_fail(
-            fixture.session, attribute_manager != 0u);
+            fixture.document, attribute_manager != 0u);
 
         nmo_object_id_t param_id = 0u;
         nmo_parameter_state_t *state = NULL;
@@ -4061,7 +4056,7 @@ TEST(edit_plan, executor_reports_explicit_behavior_interface_policy) {
 
     nmo_object_id_t behavior_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         0,
         "Typed behavior",
         CKPGUID_BEHAVIOR,
@@ -4118,7 +4113,7 @@ TEST(edit_plan, executor_reports_explicit_behavior_link_delay) {
 
     nmo_object_id_t link_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         0,
         "Typed behavior link",
         CKPGUID_BEHAVIORLINK,
@@ -4179,16 +4174,16 @@ TEST(edit_plan, executor_reports_explicit_parameter_operation_removal) {
     nmo_object_id_t behavior_id = 0u;
     nmo_object_id_t operation_id = 0u;
     create_object_or_fail(
-        fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
+        fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         0,
         "Typed behavior",
         CKPGUID_BEHAVIOR,
         &behavior_id,
         NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         0,
         "Typed parameter operation",
         CKPGUID_PARAMETEROPERATION,
@@ -4276,25 +4271,25 @@ TEST(edit_plan, executor_detaches_explicit_parameter_connections) {
     nmo_object_id_t target_id = 0u;
     nmo_object_id_t operation_id = 0u;
     create_object_or_fail(
-        fixture.session, NMO_CID_3DENTITY, "Owner", &owner_id);
+        fixture.document, NMO_CID_3DENTITY, "Owner", &owner_id);
     create_object_or_fail(
-        fixture.session, NMO_CID_BEHAVIOR, "Behavior", &behavior_id);
+        fixture.document, NMO_CID_BEHAVIOR, "Behavior", &behavior_id);
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         0,
         "Typed output",
         CKPGUID_PARAMETEROUT,
         &source_id,
         NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         0,
         "Typed input",
         CKPGUID_PARAMETERIN,
         &target_id,
         NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         0,
         "Typed operation",
         CKPGUID_PARAMETEROPERATION,
@@ -4437,11 +4432,9 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_edit_plan_t *plan = NULL;
     nmo_edit_report_t report;
@@ -4467,7 +4460,7 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
     ASSERT_EQ(1u, report.changed_object_count);
     ASSERT_EQ(343u, report.changed_objects[0].id);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *object = nmo_object_repository_find_by_id(repo, 343u);
     nmo_behavior_state_t *state = object
         ? (nmo_behavior_state_t *)nmo_object_get_state(object)
@@ -4477,8 +4470,7 @@ TEST(edit_plan, executor_replaces_leaf_bb_in_transaction) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
@@ -4486,13 +4478,11 @@ TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
+    ASSERT_NOT_NULL(document);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *object = nmo_object_repository_find_by_id(repo, 343u);
     nmo_behavior_state_t *state = object
         ? (nmo_behavior_state_t *)nmo_object_get_state(object)
@@ -4529,8 +4519,7 @@ TEST(edit_plan, executor_replace_bb_dry_run_rolls_back) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
@@ -4538,11 +4527,9 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t fold_nodes[] = {
         4166u, 4140u, 4147u, 4157u, 4165u,
@@ -4573,7 +4560,7 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
     ASSERT_EQ(NMO_OK, report.operations[0].status);
     ASSERT_EQ(4166u, report.operations[0].result_id);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *anchor = nmo_object_repository_find_by_id(repo, 4166u);
     nmo_behavior_state_t *state = anchor
         ? (nmo_behavior_state_t *)nmo_object_get_state(anchor)
@@ -4584,8 +4571,7 @@ TEST(edit_plan, executor_folds_closed_graph_in_transaction) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(edit_plan, executor_fold_dry_run_rolls_back) {
@@ -4593,13 +4579,11 @@ TEST(edit_plan, executor_fold_dry_run_rolls_back) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
+    ASSERT_NOT_NULL(document);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *anchor = nmo_object_repository_find_by_id(repo, 4166u);
     nmo_behavior_state_t *anchor_state = anchor
         ? (nmo_behavior_state_t *)nmo_object_get_state(anchor)
@@ -4643,8 +4627,7 @@ TEST(edit_plan, executor_fold_dry_run_rolls_back) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
@@ -4652,11 +4635,9 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t fold_nodes[] = {237u, 358u};
     nmo_behavior_fold_desc_t fold = {
@@ -4695,8 +4676,7 @@ TEST(edit_plan, executor_fold_dry_run_reports_semantic_risks) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(edit_plan, array_sizing_checks_counts_and_growth_before_allocation)
@@ -4930,11 +4910,9 @@ TEST(edit_plan, executor_merges_edit_plan_semantic_validation) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_edit_plan_t *plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
@@ -4967,19 +4945,16 @@ TEST(edit_plan, executor_merges_edit_plan_semantic_validation) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(edit_plan, executor_reports_generic_activation_delay_risk) {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Nop.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_edit_plan_t *plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
@@ -5005,8 +4980,7 @@ TEST(edit_plan, executor_reports_generic_activation_delay_risk) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
@@ -5014,11 +4988,9 @@ TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t fold_nodes[] = {2364u, 2208u};
     nmo_behavior_fold_map_t input_maps[] = {
@@ -5062,8 +5034,7 @@ TEST(edit_plan, executor_fold_failure_reports_operation_diagnostic) {
 
     nmo_edit_report_dispose(&report);
     nmo_edit_plan_destroy(plan);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(edit_plan, stores_probe_selector_analysis_metadata) {

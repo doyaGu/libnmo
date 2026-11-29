@@ -204,14 +204,14 @@ static nmo_status_t resave(nmo_context_t *ctx, const char *source, const char *t
     if (data == NULL) {
         return NMO_ERR_FILE_NOT_FOUND;
     }
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    nmo_status_t status = session != NULL ? fuzz_load_memory(session, data, size, NULL)
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    nmo_status_t status = document != NULL ? fuzz_load_memory(document, data, size, NULL)
                                           : NMO_ERR_NOMEM;
     nmo_save_options_t options = save_options(compressed);
     if (status == NMO_OK) {
-        status = nmo_document_internal_save_file(session, target, &options, NULL);
+        status = nmo_document_internal_save_file(document, target, &options, NULL);
     }
-    nmo_document_release(session);
+    nmo_document_release(document);
     free(data);
     return status;
 }
@@ -225,11 +225,11 @@ static size_t write_chunks(nmo_context_t *ctx, const char *source, const char *c
         return 0;
     }
     size_t written = 0;
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     nmo_arena_t *arena = nmo_arena_create(NULL, 0);
-    if (session != NULL && arena != NULL &&
-        fuzz_load_memory(session, data, size, NULL) == NMO_OK) {
-        nmo_object_repository_t *repository = nmo_document_internal_repository(session);
+    if (document != NULL && arena != NULL &&
+        fuzz_load_memory(document, data, size, NULL) == NMO_OK) {
+        nmo_object_repository_t *repository = nmo_document_internal_repository(document);
         size_t count = nmo_object_repository_get_count(repository);
         for (size_t i = 0; i < count; i++) {
             nmo_object_t *object = nmo_object_repository_get_by_index(repository, i);
@@ -249,7 +249,7 @@ static size_t write_chunks(nmo_context_t *ctx, const char *source, const char *c
         }
     }
     nmo_arena_destroy(arena);
-    nmo_document_release(session);
+    nmo_document_release(document);
     free(data);
     return written;
 }

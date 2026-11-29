@@ -44,8 +44,8 @@ static void scan_plugin_dependencies_for_file(
 {
     stats->files_seen++;
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         stats->load_errors++;
         record_first_error(stats, "failed to create session for %s", path);
         return;
@@ -54,22 +54,22 @@ static void scan_plugin_dependencies_for_file(
     nmo_load_options_t opts = nmo_load_options_default();
     opts.profile = NMO_LOAD_PROFILE_METADATA;
 
-    nmo_status_t st = nmo_load_file(session, path, &opts);
+    nmo_status_t st = nmo_load_file(document, path, &opts);
     if (st != NMO_OK) {
         stats->load_errors++;
         record_first_error(stats, "metadata load failed for %s with status %d", path, (int)st);
-        nmo_document_release(session);
+        nmo_document_release(document);
         return;
     }
 
     stats->files_loaded++;
 
     const nmo_plugin_diagnostics_t *diag =
-        nmo_document_get_plugin_diagnostics(session);
+        nmo_document_get_plugin_diagnostics(document);
     if (diag == NULL) {
         stats->load_errors++;
         record_first_error(stats, "plugin diagnostics unavailable for %s", path);
-        nmo_document_release(session);
+        nmo_document_release(document);
         return;
     }
 
@@ -89,7 +89,7 @@ static void scan_plugin_dependencies_for_file(
         }
     }
 
-    nmo_document_release(session);
+    nmo_document_release(document);
 }
 
 typedef struct plugin_corpus_scan {

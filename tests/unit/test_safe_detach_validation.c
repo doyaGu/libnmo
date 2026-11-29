@@ -55,19 +55,19 @@ TEST(safe_detach_validation, rejects_missing_remap_hook) {
     nmo_type_remap_dependencies_fn old_remap = group_vt->remap_dependencies;
     group_vt->remap_dependencies = NULL;
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     /* Create member + group referencing it */
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "member",
             (nmo_guid_t){0, 0}, &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group",
+        nmo_document_internal_create_object(document, NMO_CID_GROUP, "group",
             (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
@@ -77,7 +77,7 @@ TEST(safe_detach_validation, rejects_missing_remap_hook) {
     /* Delete member with SAFE_DETACH + STRICT - should fail validation */
     nmo_runtime_report_t report = {0};
     int result = nmo_document_internal_destroy_objects(
-        session, &member_id, 1,
+        document, &member_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report);
 
@@ -88,7 +88,7 @@ TEST(safe_detach_validation, rejects_missing_remap_hook) {
     /* Member must still be in the repository */
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, member_id));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -100,18 +100,18 @@ TEST(safe_detach_validation, accepts_with_remap_hook) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "member",
             (nmo_guid_t){0, 0}, &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group",
+        nmo_document_internal_create_object(document, NMO_CID_GROUP, "group",
             (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
@@ -121,7 +121,7 @@ TEST(safe_detach_validation, accepts_with_remap_hook) {
     /* CKGroup has remap_dependencies by default - should succeed */
     nmo_runtime_report_t report = {0};
     int result = nmo_document_internal_destroy_objects(
-        session, &member_id, 1,
+        document, &member_id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report);
 
@@ -132,7 +132,7 @@ TEST(safe_detach_validation, accepts_with_remap_hook) {
     ASSERT_NULL(nmo_object_repository_find_by_id(repo, member_id));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, group_id));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -144,24 +144,24 @@ TEST(safe_detach_validation, no_referrers_succeeds) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "orphan",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "orphan",
             (nmo_guid_t){0, 0}, &id, NULL));
 
     nmo_runtime_report_t report = {0};
     int result = nmo_document_internal_destroy_objects(
-        session, &id, 1,
+        document, &id, 1,
         NMO_RUNTIME_REQUEST_STRICT | NMO_RUNTIME_REQUEST_SAFE_DETACH,
         &report);
 
     ASSERT_EQ(NMO_OK, result);
     ASSERT_EQ(1u, report.deleted_objects);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

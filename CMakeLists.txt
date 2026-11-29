@@ -341,7 +341,7 @@ set(NMO_EXTENSION_SOURCES
     src/extension/virtools_loader.c
 )
 
-# Runtime/session layer sources
+# Document layer sources
 set(NMO_RUNTIME_SOURCES
     src/document/object_hierarchy.c
     src/document/object_query.c
@@ -349,7 +349,7 @@ set(NMO_RUNTIME_SOURCES
     src/document/object_refs.c
     src/document/object_summary.c
     src/document/document.c
-    src/document/session_util.c
+    src/document/document_open.c
     src/document/document_edit_journal.c
     src/document/document_edit.c
     src/document/document_edit_animation.c
@@ -365,8 +365,8 @@ set(NMO_RUNTIME_SOURCES
     src/document/document_edit_sound.c
     src/document/object_system.c
     src/document/serializer.c
-    src/document/session_load.c
-    src/document/session.c
+    src/document/load_file.c
+    src/document/document_state.c
     src/document/deserializer.c
     src/document/id_mapping.c
     src/document/save_id_remap.c

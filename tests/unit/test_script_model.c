@@ -18,21 +18,21 @@
 #include <stdint.h>
 #include <string.h>
 
-static nmo_object_id_t test_create_object(nmo_document_t *session,
+static nmo_object_id_t test_create_object(nmo_document_t *document,
                                           nmo_class_id_t class_id,
                                           const char *name)
 {
     nmo_object_id_t id = 0;
-    if (nmo_document_internal_create_object(session, class_id, name, (nmo_guid_t){0, 0}, &id, NULL) !=
+    if (nmo_document_internal_create_object(document, class_id, name, (nmo_guid_t){0, 0}, &id, NULL) !=
         NMO_OK) {
         return 0;
     }
     return id;
 }
 
-static void *test_state(nmo_document_t *session, nmo_object_id_t id)
+static void *test_state(nmo_document_t *document, nmo_object_id_t id)
 {
-    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(session), id);
+    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(document), id);
     return object != NULL ? nmo_object_get_state(object) : NULL;
 }
 
@@ -43,24 +43,19 @@ static void test_append_id(nmo_array_t *array, nmo_object_id_t id)
 
 static nmo_status_t test_open_document(const char *path,
                                         nmo_context_t **out_ctx,
-                                        nmo_document_t **out_session,
                                         nmo_document_t **out_document)
 {
     char errbuf[256] = {0};
-    if (!nmo_document_internal_open_file_with_context(path, out_ctx, out_session, errbuf,
-                                            sizeof(errbuf))) {
+    if (!nmo_document_internal_open_file_with_context(path, out_ctx, out_document, errbuf,
+                                                      sizeof(errbuf))) {
         return NMO_ERR_CANT_OPEN_FILE;
     }
-    *out_document = nmo_document_retain(*out_session);
-    nmo_status_t st = *out_document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
-    return st;
+    return NMO_OK;
 }
 
-static void test_close_document(nmo_context_t *ctx, nmo_document_t *session,
-                                 nmo_document_t *document)
+static void test_close_document(nmo_context_t *ctx, nmo_document_t *document)
 {
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 /* The data edge of graph `graph_id` from `source_id` to `target_id`, or NULL. */
@@ -84,23 +79,23 @@ static const nmo_script_data_edge_t *test_find_edge(const nmo_script_model_t *mo
 TEST(script_model, models_a_graph_no_script_holds) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    nmo_object_id_t graph = test_create_object(session, NMO_CID_BEHAVIOR, "Graph");
-    nmo_object_id_t child = test_create_object(session, NMO_CID_BEHAVIOR, "Child");
-    nmo_object_id_t graph_in = test_create_object(session, NMO_CID_BEHAVIORIO, "Start");
-    nmo_object_id_t child_in = test_create_object(session, NMO_CID_BEHAVIORIO, "In");
-    nmo_object_id_t child_out = test_create_object(session, NMO_CID_BEHAVIORIO, "Out");
-    nmo_object_id_t local = test_create_object(session, NMO_CID_PARAMETERLOCAL, "Speed");
-    nmo_object_id_t pin = test_create_object(session, NMO_CID_PARAMETERIN, "Value");
-    nmo_object_id_t link = test_create_object(session, NMO_CID_BEHAVIORLINK, "Link");
+    nmo_object_id_t graph = test_create_object(document, NMO_CID_BEHAVIOR, "Graph");
+    nmo_object_id_t child = test_create_object(document, NMO_CID_BEHAVIOR, "Child");
+    nmo_object_id_t graph_in = test_create_object(document, NMO_CID_BEHAVIORIO, "Start");
+    nmo_object_id_t child_in = test_create_object(document, NMO_CID_BEHAVIORIO, "In");
+    nmo_object_id_t child_out = test_create_object(document, NMO_CID_BEHAVIORIO, "Out");
+    nmo_object_id_t local = test_create_object(document, NMO_CID_PARAMETERLOCAL, "Speed");
+    nmo_object_id_t pin = test_create_object(document, NMO_CID_PARAMETERIN, "Value");
+    nmo_object_id_t link = test_create_object(document, NMO_CID_BEHAVIORLINK, "Link");
     ASSERT_TRUE(graph && child && graph_in && child_in && child_out && local && pin && link);
 
-    nmo_behavior_state_t *graph_state = (nmo_behavior_state_t *)test_state(session, graph);
-    nmo_behavior_state_t *child_state = (nmo_behavior_state_t *)test_state(session, child);
-    nmo_behaviorlink_state_t *link_state = (nmo_behaviorlink_state_t *)test_state(session, link);
-    nmo_parameterin_state_t *pin_state = (nmo_parameterin_state_t *)test_state(session, pin);
+    nmo_behavior_state_t *graph_state = (nmo_behavior_state_t *)test_state(document, graph);
+    nmo_behavior_state_t *child_state = (nmo_behavior_state_t *)test_state(document, child);
+    nmo_behaviorlink_state_t *link_state = (nmo_behaviorlink_state_t *)test_state(document, link);
+    nmo_parameterin_state_t *pin_state = (nmo_parameterin_state_t *)test_state(document, pin);
     ASSERT_NOT_NULL(graph_state);
     ASSERT_NOT_NULL(child_state);
     ASSERT_NOT_NULL(link_state);
@@ -119,8 +114,6 @@ TEST(script_model, models_a_graph_no_script_holds) {
     nmo_behaviorlink_set_out_io_id(link_state, child_in);
     link_state->activation_delay = 2;
 
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
 
     nmo_script_model_t *model = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
@@ -187,7 +180,6 @@ TEST(script_model, models_a_graph_no_script_holds) {
 
     nmo_script_model_destroy(model);
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -204,18 +196,16 @@ TEST(script_model, separates_role_from_function_metadata) {
     for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++) {
         nmo_context_t *ctx = nmo_context_create(NULL);
         ASSERT_NOT_NULL(ctx);
-        nmo_document_t *session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
-        nmo_object_id_t id = test_create_object(session, NMO_CID_BEHAVIOR, "Behavior");
-        nmo_behavior_state_t *state = test_state(session, id);
+        nmo_document_t *document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
+        nmo_object_id_t id = test_create_object(document, NMO_CID_BEHAVIOR, "Behavior");
+        nmo_behavior_state_t *state = test_state(document, id);
         ASSERT_NOT_NULL(state);
         state->flags = flags[i];
         state->block_guid = prototype;
         state->block_version = 0x00010000u;
 
-        nmo_document_t *document = NULL;
         nmo_script_model_t *model = NULL;
-        document = nmo_document_retain(session);
         ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
         const nmo_script_node_t *node = nmo_script_model_find_node(model, id);
         ASSERT_NOT_NULL(node);
@@ -227,7 +217,7 @@ TEST(script_model, separates_role_from_function_metadata) {
             ASSERT_TRUE(nmo_guid_is_null(node->prototype_guid));
         }
         nmo_script_model_destroy(model);
-        test_close_document(ctx, session, document);
+        test_close_document(ctx, document);
     }
 }
 
@@ -235,37 +225,34 @@ TEST(script_model, rejects_cyclic_and_multiple_parent_hierarchies) {
     for (unsigned mode = 0; mode < 3; mode++) {
         nmo_context_t *ctx = nmo_context_create(NULL);
         ASSERT_NOT_NULL(ctx);
-        nmo_document_t *session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
-        nmo_object_id_t a = test_create_object(session, NMO_CID_BEHAVIOR, "A");
-        nmo_object_id_t b = test_create_object(session, NMO_CID_BEHAVIOR, "B");
-        nmo_object_id_t c = test_create_object(session, NMO_CID_BEHAVIOR, "C");
-        nmo_behavior_state_t *sa = test_state(session, a), *sb = test_state(session, b);
+        nmo_document_t *document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
+        nmo_object_id_t a = test_create_object(document, NMO_CID_BEHAVIOR, "A");
+        nmo_object_id_t b = test_create_object(document, NMO_CID_BEHAVIOR, "B");
+        nmo_object_id_t c = test_create_object(document, NMO_CID_BEHAVIOR, "C");
+        nmo_behavior_state_t *sa = test_state(document, a), *sb = test_state(document, b);
         test_append_id(&sa->sub_behaviors, b);
         if (mode == 0) { /* no root */
             test_append_id(&sb->sub_behaviors, a);
         } else if (mode == 1) { /* a reachable cycle */
             test_append_id(&sb->sub_behaviors, b);
         } else { /* two parents */
-            nmo_behavior_state_t *sc = test_state(session, c);
+            nmo_behavior_state_t *sc = test_state(document, c);
             test_append_id(&sc->sub_behaviors, b);
         }
-        nmo_document_t *document = NULL;
         nmo_script_model_t *model = NULL;
-        document = nmo_document_retain(session);
         ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_script_model_build(document, NULL, &model));
         ASSERT_NULL(model);
-        test_close_document(ctx, session, document);
+        test_close_document(ctx, document);
     }
 }
 
 TEST(script_model, models_ballance_base_scripts) {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, test_open_document(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-                                          &ctx, &session, &document));
+                                          &ctx, &document));
     nmo_script_model_t *model = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
 
@@ -333,16 +320,15 @@ TEST(script_model, models_ballance_base_scripts) {
     ASSERT_EQ(0u, writer_count);
 
     nmo_script_model_destroy(model);
-    test_close_document(ctx, session, document);
+    test_close_document(ctx, document);
 }
 
 TEST(script_model, names_the_holder_of_an_exported_input) {
     TEST_REQUIRE_FIXTURE("Ballance/Menu.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, test_open_document(NMO_TEST_DATA_FILE("Ballance/Menu.nmo"),
-                                          &ctx, &session, &document));
+                                          &ctx, &document));
     nmo_script_model_t *model = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
 
@@ -362,7 +348,7 @@ TEST(script_model, names_the_holder_of_an_exported_input) {
     ASSERT_EQ(NMO_SCRIPT_REACH_ANCESTOR_LOCAL, inner->source_reach);
 
     nmo_script_model_destroy(model);
-    test_close_document(ctx, session, document);
+    test_close_document(ctx, document);
 }
 
 /* The use of building block `node_id`, or NULL. */
@@ -382,10 +368,9 @@ static const nmo_script_use_t *test_find_use(const nmo_script_index_t *index,
 TEST(script_index, indexes_messages_arrays_and_scripts) {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, test_open_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                                          &ctx, &session, &document));
+                                          &ctx, &document));
     nmo_script_model_t *model = NULL;
     nmo_script_index_t *index = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
@@ -446,18 +431,18 @@ TEST(script_index, indexes_messages_arrays_and_scripts) {
 
     nmo_script_index_destroy(index);
     nmo_script_model_destroy(model);
-    test_close_document(ctx, session, document);
+    test_close_document(ctx, document);
 }
 
 TEST(script_index, indexes_function_scripts_without_changing_their_role) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_id_t id = test_create_object(session, NMO_CID_BEHAVIOR, "Function Script");
-    nmo_object_id_t input = test_create_object(session, NMO_CID_PARAMETERIN, "Message");
-    nmo_behavior_state_t *state = test_state(session, id);
-    nmo_parameterin_state_t *pin = test_state(session, input);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_id_t id = test_create_object(document, NMO_CID_BEHAVIOR, "Function Script");
+    nmo_object_id_t input = test_create_object(document, NMO_CID_PARAMETERIN, "Message");
+    nmo_behavior_state_t *state = test_state(document, id);
+    nmo_parameterin_state_t *pin = test_state(document, input);
     ASSERT_NOT_NULL(state);
     ASSERT_NOT_NULL(pin);
     state->flags = CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION;
@@ -465,10 +450,8 @@ TEST(script_index, indexes_function_scripts_without_changing_their_role) {
     pin->type_guid = CKPGUID_MESSAGE;
     nmo_parameterin_set_owner_id(pin, id);
     test_append_id(&state->in_parameters, input);
-    nmo_document_t *document = NULL;
     nmo_script_model_t *model = NULL;
     nmo_script_index_t *index = NULL;
-    document = nmo_document_retain(session);
     ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
     ASSERT_EQ(NMO_SCRIPT_NODE_SCRIPT, nmo_script_model_find_node(model, id)->kind);
     ASSERT_EQ(NMO_OK, nmo_script_index_build(document, model, &index));
@@ -479,16 +462,15 @@ TEST(script_index, indexes_function_scripts_without_changing_their_role) {
     ASSERT_EQ(input, use->key_param_id);
     nmo_script_index_destroy(index);
     nmo_script_model_destroy(model);
-    test_close_document(ctx, session, document);
+    test_close_document(ctx, document);
 }
 
 TEST(script_model, decodes_saved_values_as_data) {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, test_open_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                                          &ctx, &session, &document));
+                                          &ctx, &document));
     nmo_script_model_t *model = NULL;
     ASSERT_EQ(NMO_OK, nmo_script_model_build(document, NULL, &model));
 
@@ -530,7 +512,7 @@ TEST(script_model, decodes_saved_values_as_data) {
     ASSERT_EQ(NMO_SCRIPT_DATUM_NONE, datum.kind);
 
     nmo_script_model_destroy(model);
-    test_close_document(ctx, session, document);
+    test_close_document(ctx, document);
 }
 
 TEST_MAIN_BEGIN()

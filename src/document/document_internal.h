@@ -260,7 +260,7 @@ nmo_status_t nmo_document_internal_restore_file_state(
     const nmo_document_file_state_snapshot_t *snapshot);
 void nmo_document_internal_file_state_snapshot_free(
     nmo_document_file_state_snapshot_t *snapshot);
-/* The load and save pipelines (session_load.c, serializer.c); the document
+/* The load and save pipelines (load_file.c, serializer.c); the document
    reaches them through its runtime ops. */
 nmo_status_t nmo_load_file(
     nmo_document_t *document,

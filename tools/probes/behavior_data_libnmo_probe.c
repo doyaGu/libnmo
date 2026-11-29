@@ -10,7 +10,7 @@
 static nmo_object_id_t table(engine_fixture_t *f, CK_ARRAYTYPE type, nmo_object_id_t source) {
     nmo_object_id_t id = fixture_create(f, NMO_CID_DATAARRAY, "Table");
     nmo_dataarray_state_t *s = fixture_state(f, id);
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     s->column_count = s->row_count = 1;
     s->column_formats = nmo_arena_alloc(arena, sizeof(*s->column_formats), _Alignof(nmo_dataarray_column_format_t));
     s->rows = nmo_arena_alloc(arena, sizeof(*s->rows), _Alignof(nmo_dataarray_row_t));

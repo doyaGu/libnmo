@@ -860,7 +860,7 @@ TEST(engine_messages, restored_gate_graph_clones_and_deletes_with_the_same_id)
 #endif
 
 #ifdef NMO_HAS_CHECKPOINTS
-TEST(engine_messages, created_object_session_and_next_id_follow_the_branch)
+TEST(engine_messages, created_object_document_and_next_id_follow_the_branch)
 {
     engine_fixture_t f;
     begin(&f);
@@ -944,7 +944,7 @@ TEST(engine_messages, restore_resumes_waits_with_the_captured_queue)
 TEST_MAIN_BEGIN()
 #ifdef NMO_HAS_CHECKPOINTS
 REGISTER_TEST(engine_messages, restored_gate_graph_clones_and_deletes_with_the_same_id);
-REGISTER_TEST(engine_messages, created_object_session_and_next_id_follow_the_branch);
+REGISTER_TEST(engine_messages, created_object_document_and_next_id_follow_the_branch);
 REGISTER_TEST(engine_messages, restore_resumes_waits_with_the_captured_queue);
 #endif
 REGISTER_TEST(engine_messages, gate_replay_preserves_delivery_order_and_copy_identity);

@@ -927,7 +927,7 @@ static nmo_object_id_t small_mesh(engine_fixture_t *f)
     if (state == NULL) {
         return 0;
     }
-    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f->session),
+    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f->document),
                                                       sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     if (state->vertices == NULL) {
         return 0;

@@ -20,10 +20,10 @@ static nmo_object_id_t morph_mesh(engine_fixture_t *f, uint32_t count)
     nmo_3dentity_state_t *entity = fixture_state(f, f->owner_id);
     if (state == NULL || entity == NULL) return 0;
     state->vertex_count = count;
-    state->vertices = nmo_arena_alloc(nmo_document_internal_arena(f->session),
+    state->vertices = nmo_arena_alloc(nmo_document_internal_arena(f->document),
                                       count * sizeof(*state->vertices), _Alignof(nmo_vertex_t));
-    state->vertex_colors = nmo_arena_alloc(nmo_document_internal_arena(f->session), count * sizeof(uint32_t), 4);
-    state->vertex_specular = nmo_arena_alloc(nmo_document_internal_arena(f->session), count * sizeof(uint32_t), 4);
+    state->vertex_colors = nmo_arena_alloc(nmo_document_internal_arena(f->document), count * sizeof(uint32_t), 4);
+    state->vertex_specular = nmo_arena_alloc(nmo_document_internal_arena(f->document), count * sizeof(uint32_t), 4);
     if (state->vertices == NULL || state->vertex_colors == NULL || state->vertex_specular == NULL) return 0;
     memset(state->vertices, 0, count * sizeof(*state->vertices));
     for (uint32_t v = 0; v < count; v++) {
@@ -48,7 +48,7 @@ static nmo_vector_t expected_normal(uint32_t word)
  * normal sections, with conflicting COMP data to check conversion precedence. */
 static bool separate_morph(engine_fixture_t *f, nmo_objectanimation_state_t *state, int mode)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     nmo_objanim_controller_t controller = {NMO_OBJANIM_CONTROLLER_MORPH, 0,
                                            sizeof(PackedNormalsWords), (void *)PackedNormalsWords};
     nmo_objanim_morph_info_t info;
@@ -111,7 +111,7 @@ TEST(engine_morph, controller_positions_and_packed_normals_match_reference_sampl
         nmo_objectanimation_state_t *state = fixture_state(&f, animation);
         ASSERT_TRUE(mesh != 0 && state != NULL);
         /* Exercise unaligned wire bytes as well as strided destination vertices. */
-        uint8_t *bytes = nmo_arena_alloc(nmo_document_internal_arena(f.session), input->bytes + 1, 1);
+        uint8_t *bytes = nmo_arena_alloc(nmo_document_internal_arena(f.document), input->bytes + 1, 1);
         ASSERT_NOT_NULL(bytes);
         memcpy(bytes + 1, input->words, input->bytes);
         nmo_objanim_controller_t controller = {NMO_OBJANIM_CONTROLLER_MORPH, 0, input->bytes, bytes + 1};
@@ -350,7 +350,7 @@ TEST(engine_morph, saved_global_playback_supports_all_morph_storage_formats)
         }
         if (c == 3) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f.repo, part);
-            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.document));
             ASSERT_NOT_NULL(object->chunk);
             object->chunk->class_id = NMO_CID_OBJECTANIMATION;
             object->chunk->data_version = 0;
@@ -374,7 +374,7 @@ TEST(engine_morph, saved_global_playback_supports_all_morph_storage_formats)
         }
         fixture_commit(&f, NULL);
         const char *path = NMO_TEST_SCRATCH_FILE("engine_morph.cmo");
-        nmo_status_t status = nmo_document_internal_save_file(f.session, path, NULL, NULL);
+        nmo_status_t status = nmo_document_internal_save_file(f.document, path, NULL, NULL);
         if (status != NMO_OK) fprintf(stderr, "Morph format %zu save: %s\n", c, nmo_last_error_message());
         ASSERT_EQ(NMO_OK, status);
         nmo_document_t *document = NULL;
@@ -665,7 +665,7 @@ TEST(engine_morph, loaded_global_composition_blends_pose_and_mesh_in_all_formats
         }
         if (formats[c] == CKOBJANIM_FORMAT_LEGACY) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f.repo, merged);
-            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.document));
             ASSERT_NOT_NULL(object->chunk);
             object->chunk->class_id = NMO_CID_OBJECTANIMATION;
             object->chunk->data_version = 0;
@@ -689,7 +689,7 @@ TEST(engine_morph, loaded_global_composition_blends_pose_and_mesh_in_all_formats
         }
         fixture_commit(&f, NULL);
         const char *path = NMO_TEST_SCRATCH_FILE("engine_composition.cmo");
-        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
+        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
         nmo_document_t *document = NULL;
         nmo_engine_t *engine = NULL;
         ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));

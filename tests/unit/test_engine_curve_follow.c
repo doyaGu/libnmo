@@ -48,7 +48,7 @@ static void begin(follow_fixture_t *g, bool frames, bool legacy, bool loop)
     child->world_matrix[12] = 5; child->world_matrix[13] = 7; child->world_matrix[14] = 9;
     g->path = fixture_create(&g->f,NMO_CID_CURVE,"Path"); nmo_curve_state_t *path = fixture_state(&g->f,g->path);
     path->opened = 1; path->control_point_count = 2;
-    path->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(g->f.session),2*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); ASSERT_NOT_NULL(path->control_point_ids);
+    path->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(g->f.document),2*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); ASSERT_NOT_NULL(path->control_point_ids);
     for (size_t i = 0; i < 2; i++) {
         g->points[i] = fixture_create(&g->f,NMO_CID_CURVEPOINT,i ? "End" : "Start");
         nmo_curvepoint_state_t *point = fixture_state(&g->f,g->points[i]); ASSERT_NOT_NULL(point);
@@ -91,7 +91,7 @@ static void position(follow_fixture_t *g, nmo_object_id_t id, float x, float y, 
 
 static void save_curve(follow_fixture_t *g, const float points[][2], size_t count)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(g->f.session); nmo_parameter_state_t *state = fixture_state(&g->f,g->curve);
+    nmo_arena_t *arena = nmo_document_internal_arena(g->f.document); nmo_parameter_state_t *state = fixture_state(&g->f,g->curve);
     nmo_chunk_t *curve = nmo_chunk_create(arena), *saved = nmo_chunk_create(arena); ASSERT_NOT_NULL(curve); ASSERT_NOT_NULL(saved);
     nmo_chunk_start_write(curve); nmo_chunk_set_data_version(curve,7); nmo_chunk_write_identifier(curve,0x100);
     nmo_chunk_write_int(curve,(int32_t)count);
@@ -330,7 +330,7 @@ TEST(engine_curve_follow, loaded_and_copied_graphs_keep_cursors_curves_and_paths
         owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
         nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-        const char *path = NMO_TEST_SCRATCH_FILE("engine_curve_follow.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
+        const char *path = NMO_TEST_SCRATCH_FILE("engine_curve_follow.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.document,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
             nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);

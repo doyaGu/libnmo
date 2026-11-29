@@ -22,15 +22,15 @@ static int file_exists(const char *path) {
     return 1;
 }
 
-static int collect_runtime_load_stats(const nmo_document_t *session,
+static int collect_runtime_load_stats(const nmo_document_t *document,
                                       const char *path,
                                       nmo_runtime_load_stats_t *out_stats) {
-    if (session == NULL || out_stats == NULL) {
+    if (document == NULL || out_stats == NULL) {
         return 1;
     }
 
     memset(out_stats, 0, sizeof(*out_stats));
-    int stats_result = nmo_document_get_runtime_load_stats(session, out_stats);
+    int stats_result = nmo_document_get_runtime_load_stats(document, out_stats);
     if (stats_result != NMO_OK) {
         printf("FAILED: runtime load stats unavailable (%s, error %d)\n",
                path, stats_result);
@@ -78,12 +78,12 @@ static int validate_runtime_load_no_regression(
     return 0;
 }
 
-static uint32_t find_object_class_id(const nmo_document_t *session, uint32_t object_id) {
-    if (session == NULL || object_id == 0) {
+static uint32_t find_object_class_id(const nmo_document_t *document, uint32_t object_id) {
+    if (document == NULL || object_id == 0) {
         return 0;
     }
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (repo == NULL) {
         return 0;
     }
@@ -96,8 +96,8 @@ static uint32_t find_object_class_id(const nmo_document_t *session, uint32_t obj
     return obj->class_id;
 }
 
-static int has_behavior_chunk_diff(const nmo_document_t *session1,
-                                   const nmo_document_t *session2,
+static int has_behavior_chunk_diff(const nmo_document_t *document1,
+                                   const nmo_document_t *document2,
                                    const nmo_comparison_result_t *result) {
     if (result == NULL) {
         return 0;
@@ -110,9 +110,9 @@ static int has_behavior_chunk_diff(const nmo_document_t *session1,
             continue;
         }
 
-        uint32_t class_id = find_object_class_id(session1, diff->object_id);
+        uint32_t class_id = find_object_class_id(document1, diff->object_id);
         if (class_id == 0) {
-            class_id = find_object_class_id(session2, diff->object_id);
+            class_id = find_object_class_id(document2, diff->object_id);
         }
 
         if (class_id == NMO_CID_BEHAVIOR) {

@@ -1,5 +1,5 @@
 /**
- * @file session_load.c
+ * @file load_file.c
  * @brief High-level file load into a document
  *
  * Selects the IO (mmap for uncompressed files) and delegates to the phased

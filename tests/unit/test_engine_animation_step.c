@@ -23,7 +23,7 @@ static nmo_object_id_t channel(engine_fixture_t *f, const char *name, nmo_object
 {
     nmo_object_id_t id = fixture_create(f,NMO_CID_OBJECTANIMATION,name);
     nmo_objectanimation_state_t *state = fixture_state(f,id);
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     const float values[] = {0,0,0,0, 8,8,16,24};
     float *keys = nmo_arena_alloc(arena,sizeof(values),_Alignof(float));
     if (state == NULL || keys == NULL) return 0;
@@ -101,7 +101,7 @@ static nmo_object_id_t group(engine_fixture_t *f, const nmo_object_id_t *channel
     nmo_object_id_t id = fixture_create(f,NMO_CID_KEYEDANIMATION,"Keyed Animation");
     nmo_keyedanimation_state_t *state = fixture_state(f,id);
     if (state == NULL) return 0;
-    state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
+    state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f->document),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
     if (state->animation_ids == NULL) return 0;
     for (size_t i = 0; i < count; i++) state->animation_ids[i] = nmo_ref_from_id(channels[i]);
     state->animation_count = (uint32_t)count;
@@ -323,7 +323,7 @@ TEST(engine_animation_step, loaded_and_copied_graphs_remap_animation_bindings_an
         nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
         const char *path = NMO_TEST_SCRATCH_FILE("engine_animation_step.cmo");
-        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.document,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
             nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);

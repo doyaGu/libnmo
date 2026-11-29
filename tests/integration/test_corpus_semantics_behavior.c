@@ -1845,11 +1845,11 @@ static void check_file(const char *path, void *user)
     corpus_semantics_t *stats = (corpus_semantics_t *)user;
     stats->files++;
 
-    nmo_document_t *session = nmo_document_create(stats->ctx, NULL);
-    if (session == NULL || nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
+    nmo_document_t *document = nmo_document_create(stats->ctx, NULL);
+    if (document == NULL || nmo_document_internal_load_file(document, path, NULL, NULL) != NMO_OK) {
         stats->load_errors++;
         printf("  %s: load failed\n", path);
-        nmo_document_release(session);
+        nmo_document_release(document);
         return;
     }
 
@@ -1857,8 +1857,8 @@ static void check_file(const char *path, void *user)
     memset(&file, 0, sizeof(file));
     file.stats = stats;
     file.path = path;
-    file.repo = nmo_document_internal_repository(session);
-    file.arena = nmo_document_internal_arena(session);
+    file.repo = nmo_document_internal_repository(document);
+    file.arena = nmo_document_internal_arena(document);
     file.types = nmo_context_get_type_registry(stats->ctx);
     file.ops = nmo_context_get_operation_registry(stats->ctx);
     file.bbs = nmo_context_get_bb_registry(stats->ctx);
@@ -1913,7 +1913,7 @@ static void check_file(const char *path, void *user)
 
     free(file.facts);
     free(file.slots);
-    nmo_document_release(session);
+    nmo_document_release(document);
 }
 
 TEST(corpus_semantics_behavior, decoded_graphs_and_parameters_satisfy_engine_guarantees)

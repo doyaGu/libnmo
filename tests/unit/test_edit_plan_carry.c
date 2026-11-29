@@ -34,7 +34,6 @@
 
 typedef struct carry_fixture {
     nmo_context_t *ctx;
-    nmo_document_t *session;
     nmo_document_t *document;
     nmo_object_repository_t *repo;
 } carry_fixture_t;
@@ -44,17 +43,15 @@ static void carry_fixture_init(carry_fixture_t *f)
     memset(f, 0, sizeof(*f));
     f->ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(f->ctx);
-    f->session = nmo_document_create(f->ctx, NULL);
-    ASSERT_NOT_NULL(f->session);
-    f->repo = nmo_document_internal_repository(f->session);
+    f->document = nmo_document_create(f->ctx, NULL);
+    ASSERT_NOT_NULL(f->document);
+    f->repo = nmo_document_internal_repository(f->document);
     ASSERT_NOT_NULL(f->repo);
-    f->document = nmo_document_retain(f->session);
 }
 
 static void carry_fixture_dispose(carry_fixture_t *f)
 {
     if (f->document != NULL) nmo_document_release(f->document);
-    if (f->session != NULL) nmo_document_release(f->session);
     if (f->ctx != NULL) nmo_context_release(f->ctx);
     memset(f, 0, sizeof(*f));
 }
@@ -84,7 +81,7 @@ typedef struct carry_graph {
 static void carry_make_graph(carry_fixture_t *f, bool with_io, carry_graph_t *out)
 {
     carry_graph_t g = {0};
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(f->session, NMO_CID_GROUP, "Owner",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(f->document, NMO_CID_GROUP, "Owner",
                                                 (nmo_guid_t){0, 0}, &g.group, NULL));
     nmo_edit_plan_t *plan = NULL;
     ASSERT_EQ(NMO_OK, nmo_edit_plan_create(&plan));
@@ -113,7 +110,7 @@ static nmo_behavior_state_t *carry_behavior(carry_fixture_t *f, nmo_object_id_t 
 static void carry_string_parameter(carry_fixture_t *f, nmo_object_id_t *out_id,
                                    nmo_parameter_state_t **out_state)
 {
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(f->session, NMO_CID_PARAMETER, "param",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(f->document, NMO_CID_PARAMETER, "param",
                                                 (nmo_guid_t){0, 0}, out_id, NULL));
     nmo_object_t *object = nmo_object_repository_find_by_id(f->repo, *out_id);
     ASSERT_NOT_NULL(object);

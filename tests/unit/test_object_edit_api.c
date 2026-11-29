@@ -13,16 +13,12 @@ TEST(object_edit_api, rename_through_document_owner) {
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
-    nmo_document_t *session = NULL;
     ASSERT_NOT_NULL(document);
-    ASSERT_NOT_NULL(document);
-    session = document;
-    ASSERT_NOT_NULL(session);
 
     nmo_object_id_t object_id = 0;
     ASSERT_EQ(NMO_OK,
               nmo_document_internal_create_object(
-                  session, NMO_CID_OBJECT, "old-name", (nmo_guid_t){0, 0}, &object_id, NULL));
+                  document, NMO_CID_OBJECT, "old-name", (nmo_guid_t){0, 0}, &object_id, NULL));
 
     nmo_document_edit_t *edit = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "rename object", &edit));

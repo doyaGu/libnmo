@@ -17,7 +17,7 @@
 
 typedef struct write_semantic_probe {
     nmo_context_t *ctx;
-    nmo_document_t *session;
+    nmo_document_t *document;
 } write_semantic_probe_t;
 
 nmo_status_t write_probe_open(write_semantic_probe_t *probe, const char *path);

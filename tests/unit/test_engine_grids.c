@@ -60,7 +60,7 @@ static nmo_object_id_t layer_of(engine_fixture_t *f, nmo_object_id_t grid, const
     state->has_layer_data = 1;
     state->grid = nmo_ref_from_id(grid);
     state->format = 0;
-    state->square_data = nmo_arena_alloc(nmo_document_internal_arena(f->session), count * sizeof(int32_t),
+    state->square_data = nmo_arena_alloc(nmo_document_internal_arena(f->document), count * sizeof(int32_t),
                                          _Alignof(int32_t));
     if (state->square_data == NULL) {
         return 0;
@@ -333,7 +333,7 @@ TEST(engine_grids, switch_on_layer_and_entity_fill)
     nmo_mesh_state_t *shape = mesh != 0 ? (nmo_mesh_state_t *)fixture_state(&f, mesh) : NULL;
     ASSERT_TRUE(grid && mover && block && shape);
     ASSERT_TRUE(layer_of(&f, grid, "Zone", zone, 16) && layer_of(&f, grid, "Solid", solid, 16));
-    shape->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f.session), 8u * sizeof(nmo_vertex_t),
+    shape->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f.document), 8u * sizeof(nmo_vertex_t),
                                                       _Alignof(nmo_vertex_t));
     ASSERT_NOT_NULL(shape->vertices);
     memset(shape->vertices, 0, 8u * sizeof(nmo_vertex_t));

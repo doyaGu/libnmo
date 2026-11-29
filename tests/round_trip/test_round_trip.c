@@ -47,15 +47,15 @@ static int file_exists(const char *path) {
     return 1;
 }
 
-static int collect_runtime_load_stats(const nmo_document_t *session,
+static int collect_runtime_load_stats(const nmo_document_t *document,
                                       const char *path,
                                       nmo_runtime_load_stats_t *out_stats) {
-    if (session == NULL || out_stats == NULL) {
+    if (document == NULL || out_stats == NULL) {
         return 1;
     }
 
     memset(out_stats, 0, sizeof(*out_stats));
-    int stats_result = nmo_document_get_runtime_load_stats(session, out_stats);
+    int stats_result = nmo_document_get_runtime_load_stats(document, out_stats);
     if (stats_result != NMO_OK) {
         printf("  FAILED: runtime load stats unavailable for %s (error %d)\n",
                path, stats_result);

@@ -90,7 +90,7 @@ static void texture(billboard_fixture_t *g)
     g->material = fixture_create(&g->f,NMO_CID_MATERIAL,"Material"); g->texture = fixture_create(&g->f,NMO_CID_TEXTURE,"Texture"); ASSERT_TRUE(g->material != 0 && g->texture != 0);
     nmo_material_state_t *material = fixture_state(&g->f,g->material); material->has_material_data = 1; material->textures[0] = nmo_ref_from_id(g->texture);
     nmo_texture_state_t *state = fixture_state(&g->f,g->texture); state->slot_count = 1; state->bitmap_kind = CKTEXTURE_BITMAP_RAW;
-    nmo_arena_t *arena = nmo_document_internal_arena(g->f.session); state->raw_slots = nmo_arena_alloc(arena,sizeof(*state->raw_slots),_Alignof(nmo_texture_raw_slot_t)); ASSERT_NOT_NULL(state->raw_slots); memset(state->raw_slots,0,sizeof(*state->raw_slots));
+    nmo_arena_t *arena = nmo_document_internal_arena(g->f.document); state->raw_slots = nmo_arena_alloc(arena,sizeof(*state->raw_slots),_Alignof(nmo_texture_raw_slot_t)); ASSERT_NOT_NULL(state->raw_slots); memset(state->raw_slots,0,sizeof(*state->raw_slots));
     nmo_texture_raw_slot_t *slot = state->raw_slots; slot->width = 32; slot->height = 64; slot->bits_per_pixel = 32;
     slot->red_size = slot->green_size = slot->blue_size = 32*64;
     slot->red_data = nmo_arena_alloc(arena,32*64,1); slot->green_data = nmo_arena_alloc(arena,32*64,1); slot->blue_data = nmo_arena_alloc(arena,32*64,1); ASSERT_TRUE(slot->red_data != NULL && slot->green_data != NULL && slot->blue_data != NULL);
@@ -100,7 +100,7 @@ static void texture(billboard_fixture_t *g)
 static void mesh(billboard_fixture_t *g, bool textured)
 {
     if (textured) texture(g);
-    g->mesh = fixture_create(&g->f,NMO_CID_MESH,"Mesh"); ASSERT_TRUE(g->mesh != 0); nmo_mesh_state_t *state = fixture_state(&g->f,g->mesh); nmo_arena_t *arena = nmo_document_internal_arena(g->f.session);
+    g->mesh = fixture_create(&g->f,NMO_CID_MESH,"Mesh"); ASSERT_TRUE(g->mesh != 0); nmo_mesh_state_t *state = fixture_state(&g->f,g->mesh); nmo_arena_t *arena = nmo_document_internal_arena(g->f.document);
     state->vertex_count = 3; state->face_count = 1; state->vertices = nmo_arena_alloc(arena,3*sizeof(nmo_vertex_t),_Alignof(nmo_vertex_t)); state->faces = nmo_arena_alloc(arena,sizeof(nmo_face_t),_Alignof(nmo_face_t)); state->face_vertex_indices = nmo_arena_alloc(arena,3*sizeof(uint16_t),_Alignof(uint16_t)); ASSERT_TRUE(state->vertices != NULL && state->faces != NULL && state->face_vertex_indices != NULL);
     const nmo_vertex_t vertices[] = {{{-1,-1,0},{0,0,1},{0,1}},{{1,-1,0},{0,0,1},{1,1}},{{1,1,0},{0,0,1},{1,0}}}; memcpy(state->vertices,vertices,sizeof(vertices)); *state->faces = (nmo_face_t){.normal = {0,0,1}};
     for (int i = 0; i < 3; i++) state->face_vertex_indices[i] = (uint16_t)i;
@@ -297,7 +297,7 @@ TEST(engine_billboard, loaded_and_copied_graphs_remap_cameras_sprites_and_textur
     ASSERT_EQ(NMO_OK,nmo_script_edit_remove_behavior_link(g.f.tx,g.f.script_id,g.entry)); fixture_link(&g.f,g.f.script_in,BLOCK_IN(&g.f,activate,0),0); fixture_link(&g.f,BLOCK_OUT(&g.f,activate,0),BLOCK_IN(&g.f,g.block,0),0);
     char text[32]; snprintf(text,sizeof(text),"%u",g.target); ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(g.f.tx,source(&g,fixture_target(&g.f,g.block)),text)); snprintf(text,sizeof(text),"%u",g.camera); ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(g.f.tx,source(&g,fixture_target(&g.f,activate)),text)); fixture_commit_bare(&g.f,NULL);
     nmo_beobject_state_t *owner = fixture_state(&g.f,g.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE; nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id); script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_billboard.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,file_path,NULL,NULL));
+    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_billboard.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.document,file_path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options); if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL));
         nmo_engine_set_file_resolver(host.engine,resolve_file,(void *)file_path); int32_t file = -1; ASSERT_EQ(NMO_OK,nmo_engine_load(host.engine,"billboard.cmo",true,&file)); if (!started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_SCENE_DEFAULT));

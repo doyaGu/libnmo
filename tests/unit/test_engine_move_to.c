@@ -99,7 +99,7 @@ static void set_position(move_fixture_t *g, nmo_object_id_t id, eng_vector_t p)
 
 static void save_curve(move_fixture_t *g, const float points[][2], size_t count)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(g->f.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(g->f.document);
     nmo_parameter_state_t *state = fixture_state(&g->f,g->curve);
     nmo_chunk_t *curve = nmo_chunk_create(arena), *saved = nmo_chunk_create(arena); ASSERT_NOT_NULL(curve); ASSERT_NOT_NULL(saved);
     nmo_chunk_start_write(curve); nmo_chunk_set_data_version(curve,7); nmo_chunk_write_identifier(curve,0x100);
@@ -333,7 +333,7 @@ TEST(engine_move_to, loaded_and_copied_graphs_keep_curves_cursors_and_reference_
         owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
         nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-        const char *path = NMO_TEST_SCRATCH_FILE("engine_move_to.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
+        const char *path = NMO_TEST_SCRATCH_FILE("engine_move_to.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.document,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
             nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;

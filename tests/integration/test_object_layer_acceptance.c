@@ -536,16 +536,16 @@ TEST(object_layer_acceptance, deep_validation) {
         filename = filename ? filename + 1 : filepath;
 
         /* Load file */
-        nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-        if (!session1) {
+        nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+        if (!document1) {
             files_failed++;
             continue;
         }
 
-        int load_result = nmo_document_internal_load_file(session1, filepath, NULL, NULL);
+        int load_result = nmo_document_internal_load_file(document1, filepath, NULL, NULL);
         if (load_result != NMO_OK) {
             printf("File: %s\n  ERROR: Load failed\n\n", filename);
-            nmo_document_release(session1);
+            nmo_document_release(document1);
             files_failed++;
             continue;
         }
@@ -553,7 +553,7 @@ TEST(object_layer_acceptance, deep_validation) {
         files_loaded++;
 
         /* Get repository */
-        nmo_object_repository_t *repo1 = nmo_document_internal_repository(session1);
+        nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
         size_t object_count = nmo_object_repository_get_count(repo1);
         total_objects += object_count;
 
@@ -605,25 +605,25 @@ TEST(object_layer_acceptance, deep_validation) {
                  (unsigned long)getpid(), i);
 #endif
 
-        int save_result = nmo_document_internal_save_file(session1, temp_path, NULL, NULL);
+        int save_result = nmo_document_internal_save_file(document1, temp_path, NULL, NULL);
         size_t rt_matched = 0;
         size_t rt_mismatched = 0;
 
         if (save_result == NMO_OK) {
             /* Reload */
-            nmo_document_t *session2 = nmo_document_create(ctx, NULL);
-            if (session2) {
-                int reload_result = nmo_document_internal_load_file(session2, temp_path, NULL, NULL);
+            nmo_document_t *document2 = nmo_document_create(ctx, NULL);
+            if (document2) {
+                int reload_result = nmo_document_internal_load_file(document2, temp_path, NULL, NULL);
                 if (reload_result == NMO_OK) {
                     /* Compare using comparison API */
                     nmo_comparison_result_t cmp;
                     nmo_comparison_result_init(&cmp);
                     nmo_document_t *doc1 = NULL;
                     nmo_document_t *doc2 = NULL;
-                    doc1 = nmo_document_retain(session1);
+                    doc1 = nmo_document_retain(document1);
                     nmo_status_t cmp_status = doc1 != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
                     if (cmp_status == NMO_OK) {
-                        doc2 = nmo_document_retain(session2);
+                        doc2 = nmo_document_retain(document2);
                         cmp_status = doc2 != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
                     }
                     if (cmp_status == NMO_OK) {
@@ -660,7 +660,7 @@ TEST(object_layer_acceptance, deep_validation) {
                         }
                     }
                 }
-                nmo_document_release(session2);
+                nmo_document_release(document2);
             }
             remove(temp_path);
         }
@@ -679,7 +679,7 @@ TEST(object_layer_acceptance, deep_validation) {
         add_file_result(filename, object_count, valid_states, invalid_states,
                        refs_checked, refs_broken, rt_matched, rt_mismatched);
 
-        nmo_document_release(session1);
+        nmo_document_release(document1);
     }
 
     nmo_context_release(ctx);

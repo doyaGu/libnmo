@@ -166,8 +166,8 @@ static bool create_group_fixture(void)
     if (!ctx) {
         return false;
     }
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         return false;
     }
@@ -175,15 +175,15 @@ static bool create_group_fixture(void)
     nmo_object_id_t members[MEMBER_COUNT] = {0};
     bool ok = true;
     for (size_t i = 0; ok && i < MEMBER_COUNT; ++i) {
-        ok = nmo_document_internal_create_object(session, NMO_CID_3DOBJECT, k_member_names[i],
+        ok = nmo_document_internal_create_object(document, NMO_CID_3DOBJECT, k_member_names[i],
                                        (nmo_guid_t){0, 0}, &members[i], NULL) == NMO_OK;
     }
     nmo_object_id_t group_id = 0;
-    ok = ok && nmo_document_internal_create_object(session, NMO_CID_GROUP, MEMBER_GROUP_NAME,
+    ok = ok && nmo_document_internal_create_object(document, NMO_CID_GROUP, MEMBER_GROUP_NAME,
                                          (nmo_guid_t){0, 0}, &group_id, NULL) == NMO_OK;
 
     nmo_object_t *group = ok ? nmo_object_repository_find_by_id(
-                                   nmo_document_internal_repository(session), group_id)
+                                   nmo_document_internal_repository(document), group_id)
                              : NULL;
     nmo_group_state_t *state = group ? (nmo_group_state_t *)group->state : NULL;
     nmo_ref_t *refs = NULL;
@@ -195,36 +195,36 @@ static bool create_group_fixture(void)
         refs[0] = nmo_ref_from_id(members[0]);
         refs[1] = nmo_ref_from_id(members[2]);
         refs[2] = nmo_ref_from_id(members[3]);
-        ok = nmo_document_internal_save_file(session, INPUT_FILE, NULL, NULL) == NMO_OK;
+        ok = nmo_document_internal_save_file(document, INPUT_FILE, NULL, NULL) == NMO_OK;
     } else {
         ok = false;
     }
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }
 
 typedef struct loaded_group {
     nmo_context_t *ctx;
-    nmo_document_t *session;
+    nmo_document_t *document;
     nmo_object_id_t group_id;
     nmo_object_id_t member_ids[MEMBER_COUNT];
     const nmo_ref_t *refs;
     size_t ref_count;
 } loaded_group_t;
 
-static nmo_object_id_t find_id_by_name(nmo_document_t *session, const char *name)
+static nmo_object_id_t find_id_by_name(nmo_document_t *document, const char *name)
 {
     nmo_object_t *object = nmo_object_repository_find_by_name(
-        nmo_document_internal_repository(session), name);
+        nmo_document_internal_repository(document), name);
     return object ? nmo_object_get_id(object) : NMO_OBJECT_ID_NONE;
 }
 
 static void unload_group(loaded_group_t *group)
 {
-    if (group->session) {
-        nmo_document_release(group->session);
+    if (group->document) {
+        nmo_document_release(group->document);
     }
     if (group->ctx) {
         nmo_context_release(group->ctx);
@@ -237,19 +237,19 @@ static bool load_group(const char *path, loaded_group_t *out)
 {
     memset(out, 0, sizeof(*out));
     out->ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    out->session = out->ctx ? nmo_document_create(out->ctx, NULL) : NULL;
-    if (!out->session ||
-        nmo_document_internal_load_file(out->session, path, NULL, NULL) != NMO_OK) {
+    out->document = out->ctx ? nmo_document_create(out->ctx, NULL) : NULL;
+    if (!out->document ||
+        nmo_document_internal_load_file(out->document, path, NULL, NULL) != NMO_OK) {
         unload_group(out);
         return false;
     }
 
     for (size_t i = 0; i < MEMBER_COUNT; ++i) {
-        out->member_ids[i] = find_id_by_name(out->session, k_member_names[i]);
+        out->member_ids[i] = find_id_by_name(out->document, k_member_names[i]);
     }
-    out->group_id = find_id_by_name(out->session, MEMBER_GROUP_NAME);
+    out->group_id = find_id_by_name(out->document, MEMBER_GROUP_NAME);
     nmo_object_t *group = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(out->session), out->group_id);
+        nmo_document_internal_repository(out->document), out->group_id);
     const nmo_group_state_t *state =
         group ? (const nmo_group_state_t *)group->state : NULL;
     if (!state) {
@@ -299,11 +299,11 @@ TEST(generated_ref_array_export, cli_shows_and_round_trips_session_ids)
     ASSERT_EQ(a, nmo_ref_runtime_id(&loaded.refs[0]));
     ASSERT_EQ(c, nmo_ref_runtime_id(&loaded.refs[1]));
     ASSERT_EQ(d, nmo_ref_runtime_id(&loaded.refs[2]));
-    /* The file ids differ from the session ids, or the views could not tell them apart. */
+    /* The file ids differ from the document ids, or the views could not tell them apart. */
     ASSERT_NE(loaded.refs[0].raw_id, loaded.refs[0].id);
     unload_group(&loaded);
 
-    /* object show: the array preview names the session ids. */
+    /* object show: the array preview names the document ids. */
     char *args = format_dup("object show %u \"%s\"", group_id, INPUT_FILE);
     char *expected = format_dup("#%u, #%u, #%u", a, c, d);
     char *output = run_cli_ok(args);
@@ -324,7 +324,7 @@ TEST(generated_ref_array_export, cli_shows_and_round_trips_session_ids)
     free(expected);
     free(args);
 
-    /* object export: items are session ids. */
+    /* object export: items are document ids. */
     args = format_dup("-f json object export --id %u \"%s\" > \"%s\"",
                       group_id, INPUT_FILE, EXPORT_FILE);
     output = run_cli_ok(args);

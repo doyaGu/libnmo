@@ -85,18 +85,18 @@ static int benchmark_load_ms(
 
     double start = test_get_time_ms();
     for (size_t i = 0; i < iterations; i++) {
-        nmo_document_t *session = nmo_document_create(ctx, NULL);
-        if (session == NULL) {
+        nmo_document_t *document = nmo_document_create(ctx, NULL);
+        if (document == NULL) {
             return 0;
         }
 
-        int status = nmo_load_file(session, path, NULL);
+        int status = nmo_load_file(document, path, NULL);
         if (status != NMO_OK) {
-            nmo_document_release(session);
+            nmo_document_release(document);
             return 0;
         }
 
-        nmo_document_release(session);
+        nmo_document_release(document);
     }
     *out_ms = (test_get_time_ms() - start) / (double)iterations;
     return 1;
@@ -113,12 +113,12 @@ static int benchmark_save_ms(
         return 0;
     }
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         return 0;
     }
-    if (nmo_load_file(session, path, NULL) != NMO_OK) {
-        nmo_document_release(session);
+    if (nmo_load_file(document, path, NULL) != NMO_OK) {
+        nmo_document_release(document);
         return 0;
     }
 
@@ -130,9 +130,9 @@ static int benchmark_save_ms(
 
         nmo_save_options_t save_opts = nmo_save_options_default();
         save_opts.flags |= NMO_SAVE_REQUIRE_SCHEMA;
-        int status = nmo_save_file(session, output_path, &save_opts);
+        int status = nmo_save_file(document, output_path, &save_opts);
         if (status != NMO_OK) {
-            nmo_document_release(session);
+            nmo_document_release(document);
             remove(output_path);
             return 0;
         }
@@ -140,7 +140,7 @@ static int benchmark_save_ms(
     }
 
     *out_ms = (test_get_time_ms() - start) / (double)iterations;
-    nmo_document_release(session);
+    nmo_document_release(document);
     return 1;
 }
 

@@ -23,10 +23,10 @@
 
 static bool open_test_file(const char *path,
                            nmo_context_t **out_ctx,
-                           nmo_document_t **out_session)
+                           nmo_document_t **out_document)
 {
     char errbuf[256] = {0};
-    return nmo_document_internal_open_file_with_context(path, out_ctx, out_session,
+    return nmo_document_internal_open_file_with_context(path, out_ctx, out_document,
                                               errbuf, sizeof(errbuf));
 }
 
@@ -34,14 +34,12 @@ TEST(script_edit_graph, build_reports_edit_ready_graph_for_ballance_root)
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (!open_test_file(NMO_TEST_DATA_FILE("Ballance/base.cmo"),
-                        &ctx, &session)) {
+                        &ctx, &document)) {
         return;
     }
 
-    document = nmo_document_retain(session);
 
     nmo_script_edit_graph_t *graph = NULL;
     nmo_status_t rc = nmo_script_edit_graph_build(document, 237u,
@@ -53,7 +51,7 @@ TEST(script_edit_graph, build_reports_edit_ready_graph_for_ballance_root)
     ASSERT_TRUE(nmo_script_edit_graph_owner_index_available(graph));
     ASSERT_TRUE(nmo_script_edit_graph_edit_ready(graph));
 
-    const nmo_behavior_index_t *index = nmo_document_internal_behavior_index(session);
+    const nmo_behavior_index_t *index = nmo_document_internal_behavior_index(document);
     ASSERT_NOT_NULL(index);
 
     size_t control_edge_count = 0;
@@ -85,36 +83,33 @@ TEST(script_edit_graph, build_reports_edit_ready_graph_for_ballance_root)
     ASSERT_EQ(0u, broken_ref_count);
 
     nmo_script_edit_graph_destroy(graph);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_edit_graph, preserves_explicit_parameter_types)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t behavior_id = 0;
     nmo_object_id_t input_id = 0;
     nmo_object_id_t output_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BEOBJECT, "Owner", (nmo_guid_t){0, 0},
+        document, NMO_CID_BEOBJECT, "Owner", (nmo_guid_t){0, 0},
         &owner_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed behavior", CKPGUID_BEHAVIOR,
+        document, 0, "Typed behavior", CKPGUID_BEHAVIOR,
         &behavior_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed input", CKPGUID_PARAMETERIN,
+        document, 0, "Typed input", CKPGUID_PARAMETERIN,
         &input_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed output", CKPGUID_PARAMETEROUT,
+        document, 0, "Typed output", CKPGUID_PARAMETEROUT,
         &output_id, NULL));
 
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
     const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     ASSERT_NOT_NULL(repo);
@@ -179,7 +174,6 @@ TEST(script_edit_graph, preserves_explicit_parameter_types)
 
     nmo_script_edit_graph_destroy(graph);
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
@@ -214,8 +208,8 @@ TEST(script_edit_graph, resolves_alias_and_query_handles_to_one_node)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t owner_id = 0;
     nmo_object_id_t behavior_id = 0;
@@ -223,19 +217,17 @@ TEST(script_edit_graph, resolves_alias_and_query_handles_to_one_node)
     const char *input_names[3] = {"Typed input", "Same", "Same"};
     nmo_object_id_t output_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BEOBJECT, "Owner", (nmo_guid_t){0, 0}, &owner_id, NULL));
+        document, NMO_CID_BEOBJECT, "Owner", (nmo_guid_t){0, 0}, &owner_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Script", CKPGUID_BEHAVIOR, &behavior_id, NULL));
+        document, 0, "Script", CKPGUID_BEHAVIOR, &behavior_id, NULL));
     for (size_t i = 0; i < 3u; ++i) {
         ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-            session, 0, input_names[i], CKPGUID_PARAMETERIN, &input_ids[i], NULL));
+            document, 0, input_names[i], CKPGUID_PARAMETERIN, &input_ids[i], NULL));
     }
     /* With a class id, so that a query can name the class. */
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_PARAMETEROUT, "Result", CKPGUID_PARAMETEROUT, &output_id, NULL));
+        document, NMO_CID_PARAMETEROUT, "Result", CKPGUID_PARAMETEROUT, &output_id, NULL));
 
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
     const nmo_object_repository_t *repo = nmo_document_get_repository(document);
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     nmo_beobject_state_t *owner = (nmo_beobject_state_t *)
@@ -334,7 +326,6 @@ TEST(script_edit_graph, resolves_alias_and_query_handles_to_one_node)
 
     nmo_script_edit_graph_destroy(graph);
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

@@ -313,7 +313,7 @@ static nmo_object_id_t cube_texture(engine_fixture_t *f)
 {
     nmo_object_id_t id = fixture_create(f, NMO_CID_TEXTURE, "Cube");
     nmo_texture_state_t *state = id != 0 ? (nmo_texture_state_t *)fixture_state(f, id) : NULL;
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     nmo_texture_raw_slot_t *slots = state != NULL ? (nmo_texture_raw_slot_t *)nmo_arena_alloc(
                                                         arena, 6u * sizeof(*slots), _Alignof(nmo_texture_raw_slot_t))
                                                   : NULL;

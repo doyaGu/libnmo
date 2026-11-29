@@ -86,17 +86,16 @@ TEST(document_live, holds_back_derived_caches)
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = NULL;
     load(ctx, &document);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(session));
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(document));
     ASSERT_NOT_NULL(nmo_document_internal_behavior_index(document));
 
     nmo_document_live_t *live = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_live_begin(document, &live));
-    ASSERT_NULL(nmo_document_internal_ref_graph(session));
+    ASSERT_NULL(nmo_document_internal_ref_graph(document));
     ASSERT_NULL(nmo_document_internal_behavior_index(document));
     nmo_document_live_end(live);
 
-    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(session));
+    ASSERT_NOT_NULL(nmo_document_internal_ref_graph(document));
     ASSERT_NOT_NULL(nmo_document_internal_behavior_index(document));
     nmo_document_release(document);
     nmo_context_release(ctx);

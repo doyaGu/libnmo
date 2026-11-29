@@ -27,20 +27,20 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
 
     nmo_context_t *ctx = fuzz_context();
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         fuzz_fail("cannot create a session", NMO_ERR_NOMEM);
     }
 
-    /* A save refuses a session without objects, on purpose, so a file whose
+    /* A save refuses a document without objects, on purpose, so a file whose
      * entries all come to nothing has no round trip. */
-    if (fuzz_load_memory(session, data, size, NULL) == NMO_OK &&
-        nmo_object_repository_get_count(nmo_document_internal_repository(session)) > 0) {
+    if (fuzz_load_memory(document, data, size, NULL) == NMO_OK &&
+        nmo_object_repository_get_count(nmo_document_internal_repository(document)) > 0) {
         remove(scratch);
         /* The default save, without the flush to disk that makes it durable. */
         nmo_save_options_t options = nmo_save_options_default();
         options.durability = NMO_SAVE_DURABILITY_FAST;
-        nmo_status_t status = nmo_document_internal_save_file(session, scratch, &options, NULL);
+        nmo_status_t status = nmo_document_internal_save_file(document, scratch, &options, NULL);
         if (status != NMO_OK) {
             fuzz_fail("a file that loads does not save", status);
         }
@@ -63,6 +63,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         remove(scratch);
     }
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     return 0;
 }

@@ -860,15 +860,15 @@ static void check_file(const char *path, void *user)
     corpus_semantics_t *stats = (corpus_semantics_t *)user;
     stats->files++;
 
-    nmo_document_t *session = nmo_document_create(stats->ctx, NULL);
-    if (session == NULL || nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
+    nmo_document_t *document = nmo_document_create(stats->ctx, NULL);
+    if (document == NULL || nmo_document_internal_load_file(document, path, NULL, NULL) != NMO_OK) {
         stats->load_errors++;
         printf("  %s: load failed\n", path);
-        nmo_document_release(session);
+        nmo_document_release(document);
         return;
     }
 
-    nmo_object_repository_t *repository = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repository = nmo_document_internal_repository(document);
     size_t count = nmo_object_repository_get_count(repository);
     for (size_t i = 0; i < count; i++) {
         const nmo_object_t *object = nmo_object_repository_get_by_index(repository, i);
@@ -907,7 +907,7 @@ static void check_file(const char *path, void *user)
         }
     }
 
-    nmo_document_release(session);
+    nmo_document_release(document);
 }
 
 TEST(corpus_semantics_media, decoded_values_satisfy_engine_guarantees)

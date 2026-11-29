@@ -46,7 +46,7 @@ static nmo_object_id_t box(engine_fixture_t *f, const char *name, float x, float
     entity->world_matrix[13] = y;
     entity->world_matrix[14] = z;
     entity->current_mesh = nmo_ref_from_id(mesh);
-    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_session_get_arena(f->session),
+    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f->document),
                                                       8u * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     if (state->vertices == NULL) {
         return 0;
@@ -803,7 +803,7 @@ TEST(physics_ivp, a_loaded_document_and_its_object_ids_follow_the_frame)
     nmo_allocator_t allocator = nmo_allocator_tracking_init(&tracking, nmo_allocator_default(), &stats);
     engine_fixture_t f;
     fixture_begin_document_with_allocator(&f, &allocator);
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     f.region_capacity = 4u * 1024u * 1024u;
     f.script_id = fixture_add_script(&f, "Script", &f.script_in);
     fixture_begin_edit(&f);
@@ -880,7 +880,7 @@ TEST(physics_ivp, dynamic_schema_arrays_follow_their_world_across_siblings) {
     uint8_t *bytes = NULL;
     ASSERT_EQ(NMO_OK, nmo_array_extend(&value->buffer_data, 4, (void **)&bytes));
     bytes[0] = 19;
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
 
     f.region_capacity = 4u * 1024u * 1024u;
     fixture_begin_edit(&f);

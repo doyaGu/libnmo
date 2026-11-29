@@ -71,7 +71,7 @@ static nmo_object_id_t create_array(engine_fixture_t *f, int32_t key_column, uin
 {
     nmo_object_id_t id = fixture_create(f, NMO_CID_DATAARRAY, "Table");
     nmo_dataarray_state_t *state = (nmo_dataarray_state_t *)fixture_state(f, id);
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     if (state == NULL) {
         return 0;
     }
@@ -837,7 +837,7 @@ TEST(engine_arrays, insert_column_default_parameter_type_saves)
     fixture_commit(&f, NULL);
 
     const char *path = NMO_TEST_SCRATCH_FILE("engine_insert_column_default.cmo");
-    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     nmo_document_t *loaded = nmo_document_create(f.ctx, NULL);
     ASSERT_NOT_NULL(loaded);
     ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(loaded, path, NULL, NULL));

@@ -56,14 +56,14 @@ TEST(lifetime_audit, deleted_object_has_no_runtime_class) {
 TEST(lifetime_audit, copied_interface_remaps_behavior_identity) {
   engine_fixture_t f; fixture_begin(&f);
   nmo_behavior_state_t *s=fixture_state(&f,f.script_id);
-  nmo_interface_data_t *layout=nmo_arena_alloc(nmo_document_internal_arena(f.session),sizeof(*layout),_Alignof(nmo_interface_data_t));
+  nmo_interface_data_t *layout=nmo_arena_alloc(nmo_document_internal_arena(f.document),sizeof(*layout),_Alignof(nmo_interface_data_t));
   ASSERT_NOT_NULL(layout); memset(layout,0,sizeof(*layout));
   layout->version=NMO_INTERFACE_VERSION_MAX;
   layout->script.behavior_id=f.script_id;
   s->interface_data=layout; s->has_interface=true; s->interface_ids_are_runtime=true;
   ASSERT_EQ(NMO_OK,nmo_script_edit_commit(f.tx)); f.tx=NULL;
   nmo_object_id_t original=f.script_id;
-  ASSERT_EQ(NMO_OK,nmo_document_internal_copy_objects(f.session,&original,1,0,NULL));
+  ASSERT_EQ(NMO_OK,nmo_document_internal_copy_objects(f.document,&original,1,0,NULL));
   nmo_object_id_t newest=0;
   for(size_t i=0;i<nmo_object_repository_get_count(f.repo);i++) {
     nmo_object_t *o=nmo_object_repository_get_by_index(f.repo,i);

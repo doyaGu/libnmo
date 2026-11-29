@@ -35,9 +35,9 @@
 
 #include <stdio.h>
 
-static void destroy_ctx_session(nmo_context_t *ctx, nmo_document_t *session) {
-    if (session != NULL) {
-        nmo_document_release(session);
+static void destroy_ctx_document(nmo_context_t *ctx, nmo_document_t *document) {
+    if (document != NULL) {
+        nmo_document_release(document);
     }
     if (ctx != NULL) {
         nmo_context_release(ctx);
@@ -48,15 +48,15 @@ static int load_fixture_with_profile(
     const char *path,
     nmo_load_profile_t profile,
     nmo_context_t **out_ctx,
-    nmo_document_t **out_session,
+    nmo_document_t **out_document,
     nmo_load_perf_stats_t *out_stats
 ) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     if (ctx == NULL) {
         return NMO_ERR_NOMEM;
     }
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return NMO_ERR_NOMEM;
     }
@@ -66,14 +66,14 @@ static int load_fixture_with_profile(
     opts.collect_perf_stats = true;
     opts.perf_stats = out_stats;
 
-    int st = nmo_document_internal_load_file(session, path, &opts, NULL);
+    int st = nmo_document_internal_load_file(document, path, &opts, NULL);
     if (st != NMO_OK) {
-        destroy_ctx_session(ctx, session);
+        destroy_ctx_document(ctx, document);
         return st;
     }
 
     *out_ctx = ctx;
-    *out_session = session;
+    *out_document = document;
     return NMO_OK;
 }
 
@@ -82,228 +82,225 @@ TEST(load_options, metadata_profile_stops_after_header_and_rejects_mutation)
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_load_perf_stats_t stats = {0};
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
 
     int st = load_fixture_with_profile(
         "data/Ballance/Gameplay.nmo",
         NMO_LOAD_PROFILE_METADATA,
         &ctx,
-        &session,
+        &document,
         &stats);
     if (st != NMO_OK) {
         return;
     }
 
-    nmo_file_info_t info = nmo_document_get_file_info(session);
+    nmo_file_info_t info = nmo_document_get_file_info(document);
     ASSERT_TRUE(info.object_count > 0);
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_HEADER1_READ].calls > 0);
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_HEADER1_PARSE].calls > 0);
-    ASSERT_TRUE(nmo_document_get_file_state(session)->plugin_dep_count > 0u);
+    ASSERT_TRUE(nmo_document_get_file_state(document)->plugin_dep_count > 0u);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_DATA_READ].calls);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_DATA_PARSE].calls);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_OBJECT_CREATE].calls);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_OBJECT_DESERIALIZE].calls);
-    ASSERT_TRUE(nmo_document_is_partial_load(session));
+    ASSERT_TRUE(nmo_document_is_partial_load(document));
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     ASSERT_EQ((size_t)0, nmo_object_repository_get_count(repo));
 
-    const char *session_save_path =
+    const char *document_save_path =
         NMO_TEST_SCRATCH_FILE("test_metadata_profile_should_not_save.nmo");
     const char *direct_save_path =
         NMO_TEST_SCRATCH_FILE("test_metadata_profile_direct_save_should_not_save.nmo");
-    remove(session_save_path);
+    remove(document_save_path);
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_document_internal_save_file(session,
-                                    session_save_path,
+              nmo_document_internal_save_file(document,
+                                    document_save_path,
                                     NULL,
                                     NULL));
     remove(direct_save_path);
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_save_file(session,
+              nmo_save_file(document,
                             direct_save_path,
                             NULL));
 
     nmo_object_id_t created_id = 0;
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_document_internal_create_object(session,
+              nmo_document_internal_create_object(document,
                                         NMO_CID_OBJECT,
                                         "blocked",
                                         (nmo_guid_t){0, 0},
                                         &created_id,
                                         NULL));
 
-    nmo_document_t *document = NULL;
     nmo_document_edit_t *edit = NULL;
-    document = nmo_document_retain(session);
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
               nmo_document_edit_begin(document, "blocked", &edit));
     ASSERT_NULL(edit);
-    nmo_document_release(document);
 
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
-TEST(load_options, partial_profile_rejects_non_empty_session)
+TEST(load_options, partial_profile_rejects_non_empty_document)
 {
     TEST_REQUIRE_FILE("data/Ballance/Camera.nmo");
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    int st = nmo_load_file(session, "data/Ballance/Gameplay.nmo", NULL);
+    int st = nmo_load_file(document, "data/Ballance/Gameplay.nmo", NULL);
     if (st != NMO_OK) {
-        destroy_ctx_session(ctx, session);
+        destroy_ctx_document(ctx, document);
         return;
     }
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     size_t original_count = nmo_object_repository_get_count(repo);
     ASSERT_TRUE(original_count > 0);
-    ASSERT_FALSE(nmo_document_is_partial_load(session));
+    ASSERT_FALSE(nmo_document_is_partial_load(document));
 
     nmo_load_options_t opts = nmo_load_options_default();
     opts.profile = NMO_LOAD_PROFILE_METADATA;
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_load_file(session, "data/Ballance/Camera.nmo", &opts));
-    ASSERT_FALSE(nmo_document_is_partial_load(session));
+              nmo_load_file(document, "data/Ballance/Camera.nmo", &opts));
+    ASSERT_FALSE(nmo_document_is_partial_load(document));
     ASSERT_EQ(original_count, nmo_object_repository_get_count(repo));
 
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
-TEST(load_options, partial_profile_rejects_non_object_session_state)
+TEST(load_options, partial_profile_rejects_non_object_document_state)
 {
     TEST_REQUIRE_FILE("data/Ballance/Camera.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     const char payload[] = "stale";
     ASSERT_EQ(NMO_OK,
-              nmo_document_internal_add_included_file(session,
+              nmo_document_internal_add_included_file(document,
                                             "stale.bin",
                                             payload,
                                             (uint32_t)sizeof(payload)));
     uint32_t included_count = 0;
-    ASSERT_NOT_NULL(nmo_document_get_included_files(session, &included_count));
+    ASSERT_NOT_NULL(nmo_document_get_included_files(document, &included_count));
     ASSERT_EQ((uint32_t)1, included_count);
 
     nmo_load_options_t opts = nmo_load_options_default();
     opts.profile = NMO_LOAD_PROFILE_METADATA;
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_load_file(session, "data/Ballance/Camera.nmo", &opts));
-    ASSERT_FALSE(nmo_document_is_partial_load(session));
+              nmo_load_file(document, "data/Ballance/Camera.nmo", &opts));
+    ASSERT_FALSE(nmo_document_is_partial_load(document));
     included_count = 0;
-    ASSERT_NOT_NULL(nmo_document_get_included_files(session, &included_count));
+    ASSERT_NOT_NULL(nmo_document_get_included_files(document, &included_count));
     ASSERT_EQ((uint32_t)1, included_count);
 
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
-TEST(load_options, phased_partial_profile_rejects_non_empty_session)
+TEST(load_options, phased_partial_profile_rejects_non_empty_document)
 {
     TEST_REQUIRE_FILE("data/Ballance/Camera.nmo");
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    int st = nmo_load_file(session, "data/Ballance/Gameplay.nmo", NULL);
+    int st = nmo_load_file(document, "data/Ballance/Gameplay.nmo", NULL);
     if (st != NMO_OK) {
-        destroy_ctx_session(ctx, session);
+        destroy_ctx_document(ctx, document);
         return;
     }
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     size_t original_count = nmo_object_repository_get_count(repo);
     ASSERT_TRUE(original_count > 0);
-    ASSERT_FALSE(nmo_document_is_partial_load(session));
+    ASSERT_FALSE(nmo_document_is_partial_load(document));
 
     nmo_load_options_t opts = nmo_load_options_default();
     opts.profile = NMO_LOAD_PROFILE_METADATA;
     nmo_io_interface_t *io = nmo_file_io_open("data/Ballance/Camera.nmo", NMO_IO_READ);
     ASSERT_NOT_NULL(io);
-    nmo_deserializer_t *ds = nmo_deserializer_create(session, io, &opts);
+    nmo_deserializer_t *ds = nmo_deserializer_create(document, io, &opts);
     ASSERT_NOT_NULL(ds);
 
     nmo_status_t parse_result = nmo_deserializer_parse_header(ds);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, parse_result);
-    ASSERT_FALSE(nmo_document_is_partial_load(session));
+    ASSERT_FALSE(nmo_document_is_partial_load(document));
     ASSERT_EQ(original_count, nmo_object_repository_get_count(repo));
 
     nmo_deserializer_destroy(ds);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
-TEST(load_options, phased_partial_profile_rejects_non_object_session_state)
+TEST(load_options, phased_partial_profile_rejects_non_object_document_state)
 {
     TEST_REQUIRE_FILE("data/Ballance/Camera.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     const char payload[] = "stale";
     ASSERT_EQ(NMO_OK,
-              nmo_document_internal_add_included_file(session,
+              nmo_document_internal_add_included_file(document,
                                             "stale.bin",
                                             payload,
                                             (uint32_t)sizeof(payload)));
     uint32_t included_count = 0;
-    ASSERT_NOT_NULL(nmo_document_get_included_files(session, &included_count));
+    ASSERT_NOT_NULL(nmo_document_get_included_files(document, &included_count));
     ASSERT_EQ((uint32_t)1, included_count);
 
     nmo_load_options_t opts = nmo_load_options_default();
     opts.profile = NMO_LOAD_PROFILE_METADATA;
     nmo_io_interface_t *io = nmo_file_io_open("data/Ballance/Camera.nmo", NMO_IO_READ);
     ASSERT_NOT_NULL(io);
-    nmo_deserializer_t *ds = nmo_deserializer_create(session, io, &opts);
+    nmo_deserializer_t *ds = nmo_deserializer_create(document, io, &opts);
     ASSERT_NOT_NULL(ds);
 
     nmo_status_t parse_result = nmo_deserializer_parse_header(ds);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, parse_result);
-    ASSERT_FALSE(nmo_document_is_partial_load(session));
+    ASSERT_FALSE(nmo_document_is_partial_load(document));
     included_count = 0;
-    ASSERT_NOT_NULL(nmo_document_get_included_files(session, &included_count));
+    ASSERT_NOT_NULL(nmo_document_get_included_files(document, &included_count));
     ASSERT_EQ((uint32_t)1, included_count);
 
     nmo_deserializer_destroy(ds);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
-TEST(load_options, two_phase_serializer_rejects_partial_session)
+TEST(load_options, two_phase_serializer_rejects_partial_document)
 {
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_load_perf_stats_t stats = {0};
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
 
     int st = load_fixture_with_profile(
         "data/Ballance/Gameplay.nmo",
         NMO_LOAD_PROFILE_METADATA,
         &ctx,
-        &session,
+        &document,
         &stats);
     if (st != NMO_OK) {
         return;
     }
 
-    ASSERT_TRUE(nmo_document_is_partial_load(session));
+    ASSERT_TRUE(nmo_document_is_partial_load(document));
     nmo_save_options_t save_opts = nmo_save_options_default();
-    nmo_serializer_t *serializer = nmo_serializer_create(session, &save_opts);
+    nmo_serializer_t *serializer = nmo_serializer_create(document, &save_opts);
     ASSERT_NOT_NULL(serializer);
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_serializer_layout(serializer));
 
     nmo_serializer_destroy(serializer);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
 TEST(load_options, header_only_profile_stops_after_header)
@@ -311,29 +308,29 @@ TEST(load_options, header_only_profile_stops_after_header)
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_load_perf_stats_t stats = {0};
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
 
     int st = load_fixture_with_profile(
         "data/Ballance/Gameplay.nmo",
         NMO_LOAD_PROFILE_HEADER_ONLY,
         &ctx,
-        &session,
+        &document,
         &stats);
     if (st != NMO_OK) {
         return;
     }
 
-    nmo_file_info_t info = nmo_document_get_file_info(session);
+    nmo_file_info_t info = nmo_document_get_file_info(document);
     ASSERT_TRUE(info.object_count > 0);
-    ASSERT_TRUE(nmo_document_get_header(session) != NULL);
+    ASSERT_TRUE(nmo_document_get_header(document) != NULL);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_HEADER1_READ].calls);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_HEADER1_PARSE].calls);
-    ASSERT_EQ(0u, nmo_document_get_file_state(session)->plugin_dep_count);
+    ASSERT_EQ(0u, nmo_document_get_file_state(document)->plugin_dep_count);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_DATA_READ].calls);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_OBJECT_CREATE].calls);
-    ASSERT_TRUE(nmo_document_is_partial_load(session));
+    ASSERT_TRUE(nmo_document_is_partial_load(document));
 
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
 TEST(load_options, objects_profile_builds_the_table_and_parses_states_on_request)
@@ -342,26 +339,24 @@ TEST(load_options, objects_profile_builds_the_table_and_parses_states_on_request
     TEST_REQUIRE_FILE(path);
     nmo_load_perf_stats_t stats = {0};
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     ASSERT_EQ(NMO_OK, load_fixture_with_profile(
-        path, NMO_LOAD_PROFILE_OBJECTS, &ctx, &session, &stats));
+        path, NMO_LOAD_PROFILE_OBJECTS, &ctx, &document, &stats));
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_DATA_PARSE].calls > 0);
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_OBJECT_CREATE].calls > 0);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_OBJECT_DESERIALIZE].calls);
     ASSERT_EQ((uint64_t)0, stats.phases[NMO_LOAD_PERF_INDEX_REBUILD].calls);
-    ASSERT_TRUE(nmo_document_is_partial_load(session));
+    ASSERT_TRUE(nmo_document_is_partial_load(document));
 
     nmo_document_t *full = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(full);
     ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(full, path, NULL, NULL));
-    nmo_document_t *document = NULL;
     nmo_document_t *full_document = NULL;
-    document = nmo_document_retain(session);
     full_document = nmo_document_retain(full);
 
     /* Each object is there as a full load has it, without a state until one
      * is asked for; that state then serializes as the full load's does. */
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_repository_t *full_repo = nmo_document_internal_repository(full);
     const size_t count = nmo_object_repository_get_count(full_repo);
     ASSERT_TRUE(count > 0u);
@@ -413,17 +408,16 @@ TEST(load_options, objects_profile_builds_the_table_and_parses_states_on_request
 
     /* The table is read only */
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_save_file(session, NMO_TEST_SCRATCH_FILE("objects_profile_should_not_save.nmo"),
+              nmo_save_file(document, NMO_TEST_SCRATCH_FILE("objects_profile_should_not_save.nmo"),
                             NULL));
     nmo_object_id_t created_id = 0u;
     ASSERT_EQ(NMO_ERR_INVALID_STATE,
-              nmo_document_internal_create_object(session, NMO_CID_OBJECT, "blocked",
+              nmo_document_internal_create_object(document, NMO_CID_OBJECT, "blocked",
                                         (nmo_guid_t){0, 0}, &created_id, NULL));
 
-    nmo_document_release(document);
     nmo_document_release(full_document);
     nmo_document_release(full);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
 TEST(load_options, full_profile_is_default)
@@ -431,13 +425,13 @@ TEST(load_options, full_profile_is_default)
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_load_perf_stats_t stats = {0};
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
 
     int st = load_fixture_with_profile(
         "data/Ballance/Gameplay.nmo",
         NMO_LOAD_PROFILE_FULL,
         &ctx,
-        &session,
+        &document,
         &stats);
     if (st != NMO_OK) {
         return;
@@ -446,13 +440,13 @@ TEST(load_options, full_profile_is_default)
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_DATA_READ].calls > 0);
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_OBJECT_CREATE].calls > 0);
     ASSERT_TRUE(stats.phases[NMO_LOAD_PERF_OBJECT_DESERIALIZE].calls > 0);
-    ASSERT_FALSE(nmo_document_is_partial_load(session));
+    ASSERT_FALSE(nmo_document_is_partial_load(document));
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     ASSERT_TRUE(nmo_object_repository_get_count(repo) > 0);
 
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 }
 
 static nmo_status_t parse_memory_header(const void *data,
@@ -463,29 +457,29 @@ static nmo_status_t parse_memory_header(const void *data,
     if (ctx == NULL) {
         return NMO_ERR_NOMEM;
     }
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) {
         nmo_context_release(ctx);
         return NMO_ERR_NOMEM;
     }
     nmo_io_interface_t *io = nmo_memory_io_open_read(data, size);
     if (io == NULL) {
-        destroy_ctx_session(ctx, session);
+        destroy_ctx_document(ctx, document);
         return NMO_ERR_NOMEM;
     }
-    nmo_deserializer_t *ds = nmo_deserializer_create(session, io, NULL);
+    nmo_deserializer_t *ds = nmo_deserializer_create(document, io, NULL);
     if (ds == NULL) {
         nmo_io_close(io);
-        destroy_ctx_session(ctx, session);
+        destroy_ctx_document(ctx, document);
         return NMO_ERR_NOMEM;
     }
 
     nmo_status_t result = nmo_deserializer_parse_header(ds);
     if (out_materialized != NULL) {
-        *out_materialized = nmo_document_has_materialized_load_state(session);
+        *out_materialized = nmo_document_has_materialized_load_state(document);
     }
     nmo_deserializer_destroy(ds);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     return result;
 }
 
@@ -554,18 +548,18 @@ static nmo_status_t parse_data_payload(const void *payload,
     }
 
     nmo_context_t *ctx = nmo_context_create(NULL);
-    nmo_document_t *session = ctx != NULL ? nmo_document_create(ctx, NULL) : NULL;
-    nmo_io_interface_t *read_io = session != NULL
+    nmo_document_t *document = ctx != NULL ? nmo_document_create(ctx, NULL) : NULL;
+    nmo_io_interface_t *read_io = document != NULL
         ? nmo_memory_io_open_read(data, size)
         : NULL;
     nmo_deserializer_t *ds = read_io != NULL
-        ? nmo_deserializer_create(session, read_io, NULL)
+        ? nmo_deserializer_create(document, read_io, NULL)
         : NULL;
     if (ds == NULL) {
         if (read_io != NULL) {
             nmo_io_close(read_io);
         }
-        destroy_ctx_session(ctx, session);
+        destroy_ctx_document(ctx, document);
         nmo_io_close(write_io);
         return NMO_ERR_NOMEM;
     }
@@ -575,7 +569,7 @@ static nmo_status_t parse_data_payload(const void *payload,
         result = nmo_deserializer_parse_objects(ds);
     }
     nmo_deserializer_destroy(ds);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     nmo_io_close(write_io);
     return result;
 }
@@ -644,18 +638,18 @@ static nmo_status_t parse_included_payload_with_options(const void *payload,
     nmo_allocator_t allocator = nmo_allocator_custom(bounded_alloc, bounded_free, &allocation);
     const nmo_context_desc_t desc = {.allocator = &allocator};
     nmo_context_t *ctx = nmo_context_create(&desc);
-    nmo_document_t *session = ctx != NULL ? nmo_document_create(ctx, NULL) : NULL;
-    nmo_io_interface_t *read_io = session != NULL
+    nmo_document_t *document = ctx != NULL ? nmo_document_create(ctx, NULL) : NULL;
+    nmo_io_interface_t *read_io = document != NULL
         ? nmo_memory_io_open_read(data, size)
         : NULL;
     nmo_deserializer_t *ds = read_io != NULL
-        ? nmo_deserializer_create(session, read_io, options)
+        ? nmo_deserializer_create(document, read_io, options)
         : NULL;
     if (ds == NULL) {
         if (read_io != NULL) {
             nmo_io_close(read_io);
         }
-        destroy_ctx_session(ctx, session);
+        destroy_ctx_document(ctx, document);
         nmo_io_close(write_io);
         return NMO_ERR_NOMEM;
     }
@@ -665,10 +659,10 @@ static nmo_status_t parse_included_payload_with_options(const void *payload,
         result = nmo_deserializer_parse_objects(ds);
     }
     if (out_loaded_count != NULL) {
-        (void)nmo_document_get_included_files(session, out_loaded_count);
+        (void)nmo_document_get_included_files(document, out_loaded_count);
     }
     nmo_deserializer_destroy(ds);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     nmo_io_close(write_io);
     if (out_large_requests != NULL) *out_large_requests = allocation.large_requests;
     return result;
@@ -852,12 +846,12 @@ TEST(load_options, changed_object_save_preserves_unlisted_chunks)
 
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK, nmo_load_file(
-        session, "data/Ballance/Camera.nmo", NULL));
+        document, "data/Ballance/Camera.nmo", NULL));
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     nmo_object_t *object = NULL;
     const size_t count = nmo_object_repository_get_count(repo);
@@ -880,36 +874,36 @@ TEST(load_options, changed_object_save_preserves_unlisted_chunks)
     nmo_save_options_t changed_only = nmo_save_options_default();
     changed_only.flags |= NMO_SAVE_CHANGED_OBJECTS_ONLY;
     ASSERT_EQ(NMO_OK, nmo_save_file(
-        session, preserved_path, &changed_only));
+        document, preserved_path, &changed_only));
 
     nmo_save_options_t defaults = nmo_save_options_default();
-    ASSERT_EQ(NMO_OK, nmo_save_file(session, default_path, &defaults));
-    destroy_ctx_session(ctx, session);
+    ASSERT_EQ(NMO_OK, nmo_save_file(document, default_path, &defaults));
+    destroy_ctx_document(ctx, document);
 
     nmo_context_t *preserved_ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(preserved_ctx);
-    nmo_document_t *preserved_session = nmo_document_create(preserved_ctx, NULL);
-    ASSERT_NOT_NULL(preserved_session);
+    nmo_document_t *preserved_document = nmo_document_create(preserved_ctx, NULL);
+    ASSERT_NOT_NULL(preserved_document);
     ASSERT_EQ(NMO_OK, nmo_load_file(
-        preserved_session, preserved_path, NULL));
+        preserved_document, preserved_path, NULL));
     nmo_object_t *preserved_object = nmo_object_repository_find_by_file_id(
-        nmo_document_internal_repository(preserved_session), file_id);
+        nmo_document_internal_repository(preserved_document), file_id);
     ASSERT_NOT_NULL(preserved_object);
     ASSERT_EQ(original_visibility,
               ((nmo_object_state_t *)preserved_object->state)->visibility_flags);
-    destroy_ctx_session(preserved_ctx, preserved_session);
+    destroy_ctx_document(preserved_ctx, preserved_document);
 
     nmo_context_t *default_ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(default_ctx);
-    nmo_document_t *default_session = nmo_document_create(default_ctx, NULL);
-    ASSERT_NOT_NULL(default_session);
-    ASSERT_EQ(NMO_OK, nmo_load_file(default_session, default_path, NULL));
+    nmo_document_t *default_document = nmo_document_create(default_ctx, NULL);
+    ASSERT_NOT_NULL(default_document);
+    ASSERT_EQ(NMO_OK, nmo_load_file(default_document, default_path, NULL));
     nmo_object_t *default_object = nmo_object_repository_find_by_file_id(
-        nmo_document_internal_repository(default_session), file_id);
+        nmo_document_internal_repository(default_document), file_id);
     ASSERT_NOT_NULL(default_object);
     ASSERT_EQ(changed_visibility,
               ((nmo_object_state_t *)default_object->state)->visibility_flags);
-    destroy_ctx_session(default_ctx, default_session);
+    destroy_ctx_document(default_ctx, default_document);
 
     ASSERT_EQ(0, remove(preserved_path));
     ASSERT_EQ(0, remove(default_path));
@@ -1001,15 +995,15 @@ TEST(load_options, section_preflight_preserves_the_cursor_and_streaming_support)
         nmo_write_u32_le(bytes + 60u, 4u);
         nmo_context_t *ctx = nmo_context_create(NULL);
         ASSERT_NOT_NULL(ctx);
-        nmo_document_t *session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
+        nmo_document_t *document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
         nmo_io_interface_t *io = nmo_memory_io_open_read(bytes, sizeof(bytes));
         ASSERT_NOT_NULL(io);
         if (streaming) {
             io->seek = NULL;
             io->tell = NULL;
         }
-        nmo_deserializer_t *ds = nmo_deserializer_create(session, io, NULL);
+        nmo_deserializer_t *ds = nmo_deserializer_create(document, io, NULL);
         ASSERT_NOT_NULL(ds);
         const nmo_status_t header_status = nmo_deserializer_parse_header(ds);
         ASSERT_EQ(NMO_OK, header_status);
@@ -1017,7 +1011,7 @@ TEST(load_options, section_preflight_preserves_the_cursor_and_streaming_support)
         const nmo_status_t object_status = nmo_deserializer_parse_objects(ds);
         ASSERT_EQ(NMO_OK, object_status);
         nmo_deserializer_destroy(ds);
-        destroy_ctx_session(ctx, session);
+        destroy_ctx_document(ctx, document);
     }
 }
 
@@ -1038,10 +1032,10 @@ TEST(load_options, load_file_preserves_header_errors)
 
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_ERR_INVALID_SIGNATURE,
-              nmo_load_file(session, path, NULL));
+              nmo_load_file(document, path, NULL));
 
     file = fopen(path, "wb");
     ASSERT_NOT_NULL(file);
@@ -1051,9 +1045,9 @@ TEST(load_options, load_file_preserves_header_errors)
     close_rc = fclose(file);
     ASSERT_EQ(0, close_rc);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK,
-              nmo_load_file(session, path, NULL));
+              nmo_load_file(document, path, NULL));
 
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     ASSERT_EQ(0, remove(path));
 }
 
@@ -1149,21 +1143,21 @@ static nmo_status_t capture_save_layout(void *user_data, const nmo_save_object_l
     return capture->status;
 }
 
-TEST(load_options, public_two_phase_serializer_can_save_a_full_session)
+TEST(load_options, public_two_phase_serializer_can_save_a_full_document)
 {
     const char *path = NMO_TEST_SCRATCH_FILE("two_phase_serializer.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t id = 0u;
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT, "two phase",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT, "two phase",
                                                (nmo_guid_t){0, 0}, &id, NULL));
     save_layout_capture_t layout = {0};
     nmo_save_options_t save = nmo_save_options_default();
     save.layout_fn = capture_save_layout;
     save.layout_user_data = &layout;
-    nmo_serializer_t *serializer = nmo_serializer_create(session, &save);
+    nmo_serializer_t *serializer = nmo_serializer_create(document, &save);
     ASSERT_NOT_NULL(serializer);
     const nmo_status_t layout_status = nmo_serializer_layout(serializer);
     ASSERT_EQ(NMO_OK, layout_status);
@@ -1177,19 +1171,19 @@ TEST(load_options, public_two_phase_serializer_can_save_a_full_session)
     const nmo_status_t commit_status = nmo_serializer_commit(serializer, path);
     ASSERT_EQ(NMO_OK, commit_status);
     nmo_serializer_destroy(serializer);
-    nmo_document_release(session);
+    nmo_document_release(document);
 
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    const nmo_status_t load_status = nmo_load_file(session, path, NULL);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    const nmo_status_t load_status = nmo_load_file(document, path, NULL);
     ASSERT_EQ(NMO_OK, load_status);
-    ASSERT_EQ(1u, nmo_object_repository_get_count(nmo_document_internal_repository(session)));
+    ASSERT_EQ(1u, nmo_object_repository_get_count(nmo_document_internal_repository(document)));
     const nmo_object_t *loaded = nmo_object_repository_get_by_index(
-        nmo_document_internal_repository(session), 0u);
+        nmo_document_internal_repository(document), 0u);
     ASSERT_NOT_NULL(loaded);
     ASSERT_EQ(layout.objects[0].file_id, loaded->file_id);
     ASSERT_STR_EQ("two phase", loaded->name);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     const int remove_status = remove(path);
     ASSERT_EQ(0, remove_status);
 }
@@ -1200,20 +1194,20 @@ TEST(load_options, edit_delta_reports_fixed_ids_and_reused_chunks)
     const char *output_path = NMO_TEST_SCRATCH_FILE("save_layout_edited.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t order[3] = {0};
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT, "first",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT, "first",
                                                (nmo_guid_t){0, 0}, &order[0], NULL));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT, "second",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT, "second",
                                                (nmo_guid_t){0, 0}, &order[1], NULL));
-    ASSERT_EQ(NMO_OK, nmo_save_file(session, base_path, NULL));
-    nmo_document_release(session);
+    ASSERT_EQ(NMO_OK, nmo_save_file(document, base_path, NULL));
+    nmo_document_release(document);
 
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_load_file(session, base_path, NULL));
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_load_file(document, base_path, NULL));
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_id_t file_ids[3] = {0, 0, 90001u};
     for (size_t i = 0; i < 2; ++i) {
         const nmo_object_t *original = nmo_object_repository_get_by_index(repo, i);
@@ -1222,9 +1216,9 @@ TEST(load_options, edit_delta_reports_fixed_ids_and_reused_chunks)
         order[i] = original->id;
         file_ids[i] = original->file_id;
     }
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT, "inserted",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT, "inserted",
                                                (nmo_guid_t){0, 0}, &order[2], NULL));
-    nmo_id_remap_t *fixed = nmo_id_remap_create(nmo_document_internal_arena(session));
+    nmo_id_remap_t *fixed = nmo_id_remap_create(nmo_document_internal_arena(document));
     ASSERT_NOT_NULL(fixed);
     ASSERT_EQ(NMO_OK, nmo_id_remap_add(fixed, order[2], file_ids[2]));
 
@@ -1238,15 +1232,15 @@ TEST(load_options, edit_delta_reports_fixed_ids_and_reused_chunks)
     save.new_object_file_ids = fixed;
     save.layout_fn = capture_save_layout;
     save.layout_user_data = &layout;
-    ASSERT_EQ(NMO_OK, nmo_save_file(session, output_path, &save));
+    ASSERT_EQ(NMO_OK, nmo_save_file(document, output_path, &save));
     ASSERT_EQ(1u, layout.calls);
     ASSERT_EQ(3u, layout.count);
-    nmo_document_release(session);
+    nmo_document_release(document);
 
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_load_file(session, output_path, NULL));
-    repo = nmo_document_internal_repository(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_load_file(document, output_path, NULL));
+    repo = nmo_document_internal_repository(document);
     ASSERT_EQ(3u, nmo_object_repository_get_count(repo));
     for (size_t i = 0; i < 3; ++i) {
         const nmo_object_t *loaded = nmo_object_repository_get_by_index(repo, i);
@@ -1259,7 +1253,7 @@ TEST(load_options, edit_delta_reports_fixed_ids_and_reused_chunks)
                   layout.objects[i].chunk_source);
         ASSERT_FALSE(layout.objects[i].reference_only);
     }
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     ASSERT_EQ(0, remove(output_path));
     ASSERT_EQ(0, remove(base_path));
 }
@@ -1275,26 +1269,26 @@ TEST(load_options, save_layout_rejection_preserves_destination)
 
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t id = 0;
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT, "candidate",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT, "candidate",
                                                (nmo_guid_t){0, 0}, &id, NULL));
 
     save_layout_capture_t layout = {0};
     nmo_save_options_t save = nmo_save_options_default();
     save.layout_fn = capture_save_layout;
     save.layout_user_data = &layout;
-    nmo_serializer_t *serializer = nmo_serializer_create(session, &save);
+    nmo_serializer_t *serializer = nmo_serializer_create(document, &save);
     ASSERT_NOT_NULL(serializer);
     ASSERT_EQ(NMO_OK, nmo_serializer_layout(serializer));
     layout.status = NMO_ERR_VALIDATION_FAILED;
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_serializer_layout(serializer));
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_serializer_commit(serializer, path));
     nmo_serializer_destroy(serializer);
-    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_save_file(session, path, &save));
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_save_file(document, path, &save));
     ASSERT_EQ(3u, layout.calls);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
 
     file = fopen(path, "rb");
     ASSERT_NOT_NULL(file);
@@ -1311,30 +1305,30 @@ TEST(load_options, limits_refuse_files_that_exceed_them)
     const char *path = NMO_TEST_SCRATCH_FILE("load_limits.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     static const char *const names[] = {"first", "second", "third"};
     for (size_t i = 0u; i < 3u; ++i) {
         nmo_object_id_t id = 0u;
-        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT, names[i],
+        ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT, names[i],
                                                    (nmo_guid_t){0, 0}, &id, NULL));
     }
-    nmo_serializer_t *serializer = nmo_serializer_create(session, NULL);
+    nmo_serializer_t *serializer = nmo_serializer_create(document, NULL);
     ASSERT_NOT_NULL(serializer);
     ASSERT_EQ(NMO_OK, nmo_serializer_layout(serializer));
     ASSERT_EQ(NMO_OK, nmo_serializer_commit(serializer, path));
     nmo_serializer_destroy(serializer);
-    nmo_document_release(session);
+    nmo_document_release(document);
 
     nmo_load_perf_stats_t stats = {0};
     nmo_load_options_t options = nmo_load_options_default();
     options.collect_perf_stats = true;
     options.perf_stats = &stats;
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_load_file(session, path, &options));
-    ASSERT_EQ(3u, nmo_object_repository_get_count(nmo_document_internal_repository(session)));
-    nmo_document_release(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_load_file(document, path, &options));
+    ASSERT_EQ(3u, nmo_object_repository_get_count(nmo_document_internal_repository(document)));
+    nmo_document_release(document);
     const uint64_t unpacked = (uint64_t)stats.unpacked_header1_bytes + stats.unpacked_data_bytes;
     ASSERT_GT(unpacked, 0u);
 
@@ -1353,14 +1347,14 @@ TEST(load_options, limits_refuse_files_that_exceed_them)
         options = nmo_load_options_default();
         options.max_unpacked_size = cases[i].max_unpacked_size;
         options.max_object_count = cases[i].max_object_count;
-        session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
-        ASSERT_EQ(cases[i].expected, nmo_load_file(session, path, &options));
+        document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
+        ASSERT_EQ(cases[i].expected, nmo_load_file(document, path, &options));
         if (cases[i].expected != NMO_OK) {
-            ASSERT_FALSE(nmo_document_has_materialized_load_state(session));
-            ASSERT_EQ(0u, nmo_object_repository_get_count(nmo_document_internal_repository(session)));
+            ASSERT_FALSE(nmo_document_has_materialized_load_state(document));
+            ASSERT_EQ(0u, nmo_object_repository_get_count(nmo_document_internal_repository(document)));
         }
-        nmo_document_release(session);
+        nmo_document_release(document);
     }
     ASSERT_STR_EQ("Limit exceeded", nmo_error_string(NMO_ERR_LIMIT_EXCEEDED));
 
@@ -1373,16 +1367,16 @@ TEST(load_options, save_lists_the_plugin_of_a_manager_that_saves_data)
     const char *path = NMO_TEST_SCRATCH_FILE("manager_plugin_dependency.nmo");
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t id = 0u;
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT, "owner",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT, "owner",
                                                (nmo_guid_t){0, 0}, &id, NULL));
 
     /* The Floor Manager of Collisions.dll is a plugin: a file with its data
        lists it, as CK2 does for each manager that saves data */
     const nmo_guid_t floor_manager = {0x420936F9u, 0u};
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
@@ -1394,19 +1388,19 @@ TEST(load_options, save_lists_the_plugin_of_a_manager_that_saves_data)
     memset(managers, 0, sizeof(*managers));
     managers[0].guid = floor_manager;
     managers[0].chunk = chunk;
-    nmo_document_internal_set_manager_data(session, managers, 1u);
+    nmo_document_internal_set_manager_data(document, managers, 1u);
 
-    nmo_serializer_t *serializer = nmo_serializer_create(session, NULL);
+    nmo_serializer_t *serializer = nmo_serializer_create(document, NULL);
     ASSERT_NOT_NULL(serializer);
     ASSERT_EQ(NMO_OK, nmo_serializer_layout(serializer));
     ASSERT_EQ(NMO_OK, nmo_serializer_commit(serializer, path));
     nmo_serializer_destroy(serializer);
-    nmo_document_release(session);
+    nmo_document_release(document);
 
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, path, NULL, NULL));
-    const nmo_file_state_t *state = nmo_document_get_file_state(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, path, NULL, NULL));
+    const nmo_file_state_t *state = nmo_document_get_file_state(document);
     size_t listed = 0u;
     for (uint32_t i = 0u; i < state->plugin_dep_count; ++i) {
         if (nmo_guid_equals(state->plugin_deps[i].guid, floor_manager)) {
@@ -1415,7 +1409,7 @@ TEST(load_options, save_lists_the_plugin_of_a_manager_that_saves_data)
         }
     }
     ASSERT_EQ(1u, listed);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     ASSERT_EQ(0, remove(path));
 }
 
@@ -1425,15 +1419,15 @@ TEST(load_options, included_payload_sizes_are_validated_during_save_layout)
     static const uint8_t borrowed_byte = 7u;
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t object_id = 0u;
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT, "included owner",
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT, "included owner",
                                                (nmo_guid_t){0, 0}, &object_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_add_included_file_borrowed(
-        session, "payload.bin", &borrowed_byte, 1u));
+        document, "payload.bin", &borrowed_byte, 1u));
     uint32_t count = 0u;
-    nmo_included_file_t *files = nmo_document_get_included_files(session, &count);
+    nmo_included_file_t *files = nmo_document_get_included_files(document, &count);
     ASSERT_EQ(1u, count);
     ASSERT_NOT_NULL(files);
     for (size_t i = 0u; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
@@ -1443,7 +1437,7 @@ TEST(load_options, included_payload_sizes_are_validated_during_save_layout)
                 (mode == 1u ? NMO_INCLUDED_FILE_ATTR_METADATA_ONLY : 0u);
             nmo_save_options_t options = nmo_save_options_default();
             if (mode == 2u) options.flags |= NMO_SAVE_STRIP_INCLUDED_FILES;
-            nmo_serializer_t *serializer = nmo_serializer_create(session, &options);
+            nmo_serializer_t *serializer = nmo_serializer_create(document, &options);
             ASSERT_NOT_NULL(serializer);
             /* Layout never dereferences the borrowed payload. A high-bit wire
              * length must be rejected before commit can try to read it. */
@@ -1457,7 +1451,7 @@ TEST(load_options, included_payload_sizes_are_validated_during_save_layout)
      * A rejected commit must leave an existing destination untouched. */
     files[0].size = 1u;
     files[0].attributes = NMO_INCLUDED_FILE_ATTR_BORROWED;
-    nmo_serializer_t *serializer = nmo_serializer_create(session, NULL);
+    nmo_serializer_t *serializer = nmo_serializer_create(document, NULL);
     ASSERT_NOT_NULL(serializer);
     const nmo_status_t layout_status = nmo_serializer_layout(serializer);
     ASSERT_EQ(NMO_OK, layout_status);
@@ -1481,7 +1475,7 @@ TEST(load_options, included_payload_sizes_are_validated_during_save_layout)
     ASSERT_EQ(0, read_close);
     ASSERT_EQ(0, memcmp(marker, actual, sizeof(marker)));
     nmo_serializer_destroy(serializer);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     const int remove_status = remove(path);
     ASSERT_EQ(0, remove_status);
 }
@@ -1491,16 +1485,16 @@ TEST(load_options, save_statistics_include_every_written_byte)
     const char *path = NMO_TEST_SCRATCH_FILE("save_complete_size.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t id = 0u;
-    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(session, NMO_CID_OBJECT,
+    ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(document, NMO_CID_OBJECT,
         "size owner", NMO_NULL_GUID, &id, NULL));
     const uint8_t payload[] = {1u, 2u, 3u, 4u, 5u};
     ASSERT_EQ(NMO_OK, nmo_document_internal_add_included_file_borrowed(
-        session, "folder/payload.bin", payload, sizeof(payload)));
+        document, "folder/payload.bin", payload, sizeof(payload)));
     uint32_t count = 0u;
-    nmo_included_file_t *files = nmo_document_get_included_files(session, &count);
+    nmo_included_file_t *files = nmo_document_get_included_files(document, &count);
     ASSERT_EQ(1u, count);
     for (int mode = 0; mode < 4; ++mode) {
         files[0].attributes = NMO_INCLUDED_FILE_ATTR_BORROWED |
@@ -1509,7 +1503,7 @@ TEST(load_options, save_statistics_include_every_written_byte)
         options.compress_header = mode != 3;
         options.compress_data = mode != 3;
         if (mode == 2) options.flags |= NMO_SAVE_STRIP_INCLUDED_FILES;
-        nmo_serializer_t *serializer = nmo_serializer_create(session, &options);
+        nmo_serializer_t *serializer = nmo_serializer_create(document, &options);
         ASSERT_NOT_NULL(serializer);
         ASSERT_EQ(NMO_OK, nmo_serializer_layout(serializer));
         ASSERT_EQ(NMO_OK, nmo_serializer_commit(serializer, path));
@@ -1531,20 +1525,20 @@ TEST(load_options, save_statistics_include_every_written_byte)
     }
     /* Loading with shadow preservation exercises the separate verbatim-tail
        write path rather than rebuilding included entries. */
-    nmo_document_release(session);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_release(document);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_load_options_t load_options = nmo_load_options_default();
     load_options.flags |= NMO_LOAD_PRESERVE_SHADOW;
-    ASSERT_EQ(NMO_OK, nmo_load_file(session, path, &load_options));
-    nmo_shadow_storage_t *shadow = nmo_document_internal_shadow_storage(session);
+    ASSERT_EQ(NMO_OK, nmo_load_file(document, path, &load_options));
+    nmo_shadow_storage_t *shadow = nmo_document_internal_shadow_storage(document);
     ASSERT_TRUE(nmo_shadow_has_included_files(shadow));
-    files = nmo_document_get_included_files(session, &count);
+    files = nmo_document_get_included_files(document, &count);
     ASSERT_EQ(1u, count);
     ASSERT_TRUE((files[0].attributes & NMO_INCLUDED_FILE_ATTR_BORROWED) != 0u);
     size_t shadow_bytes = 0u;
     ASSERT_NOT_NULL(nmo_shadow_get_included_files(shadow, &shadow_bytes));
-    nmo_serializer_t *preserved = nmo_serializer_create(session, NULL);
+    nmo_serializer_t *preserved = nmo_serializer_create(document, NULL);
     ASSERT_NOT_NULL(preserved);
     ASSERT_EQ(NMO_OK, nmo_serializer_layout(preserved));
     ASSERT_EQ(NMO_OK, nmo_serializer_commit(preserved, path));
@@ -1560,7 +1554,7 @@ TEST(load_options, save_statistics_include_every_written_byte)
     ASSERT_EQ(0, preserved_close);
     ASSERT_EQ((size_t)preserved_size, preserved_stats.total_file_size);
     nmo_serializer_destroy(preserved);
-    destroy_ctx_session(ctx, session);
+    destroy_ctx_document(ctx, document);
     const int remove_result = remove(path);
     ASSERT_EQ(0, remove_result);
 }
@@ -1568,15 +1562,15 @@ TEST(load_options, save_statistics_include_every_written_byte)
 TEST_MAIN_BEGIN()
     REGISTER_TEST(load_options, save_statistics_include_every_written_byte);
     REGISTER_TEST(load_options, included_payload_sizes_are_validated_during_save_layout);
-    REGISTER_TEST(load_options, public_two_phase_serializer_can_save_a_full_session);
+    REGISTER_TEST(load_options, public_two_phase_serializer_can_save_a_full_document);
     REGISTER_TEST(load_options, edit_delta_reports_fixed_ids_and_reused_chunks);
     REGISTER_TEST(load_options, save_layout_rejection_preserves_destination);
     REGISTER_TEST(load_options, metadata_profile_stops_after_header_and_rejects_mutation);
-    REGISTER_TEST(load_options, partial_profile_rejects_non_empty_session);
-    REGISTER_TEST(load_options, partial_profile_rejects_non_object_session_state);
-    REGISTER_TEST(load_options, phased_partial_profile_rejects_non_empty_session);
-    REGISTER_TEST(load_options, phased_partial_profile_rejects_non_object_session_state);
-    REGISTER_TEST(load_options, two_phase_serializer_rejects_partial_session);
+    REGISTER_TEST(load_options, partial_profile_rejects_non_empty_document);
+    REGISTER_TEST(load_options, partial_profile_rejects_non_object_document_state);
+    REGISTER_TEST(load_options, phased_partial_profile_rejects_non_empty_document);
+    REGISTER_TEST(load_options, phased_partial_profile_rejects_non_object_document_state);
+    REGISTER_TEST(load_options, two_phase_serializer_rejects_partial_document);
     REGISTER_TEST(load_options, changed_object_save_preserves_unlisted_chunks);
     REGISTER_TEST(load_options, header_only_profile_stops_after_header);
     REGISTER_TEST(load_options, full_profile_is_default);

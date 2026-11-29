@@ -144,10 +144,10 @@ add_unit_test(test_nmo_baseline)
 set_tests_properties(test_nmo_baseline PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 # Reference-resolver is internal in runtime clean-break.
 # add_unit_test(test_reference_resolver)
-# add_unit_test(test_session_reference_resolver)
+# add_unit_test(test_document_reference_resolver)
 # add_unit_test(test_save_pipeline)  # Uses old schema system - DISABLED
 add_unit_test(test_deserializer_id_remap)
-add_unit_test(test_session)
+add_unit_test(test_document_basics)
 add_unit_test(test_document_edit)
 add_unit_test(test_object_edit_create)
 add_unit_test(test_scene_edit)
@@ -528,8 +528,8 @@ set_tests_properties(test_behavior_rewrite PROPERTIES WORKING_DIRECTORY "${CMAKE
 add_unit_test(test_param_chain)
 set_tests_properties(test_param_chain PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
-# Context and session integration
-add_unit_test(test_context_session)
+# Context and document integration
+add_unit_test(test_context_document)
 add_unit_test(test_context_threadsafe)  # Thread-safety tests
 
 # Phase 2.1: Dual-Track IO API tests
@@ -554,7 +554,7 @@ add_unit_test(test_behavior_delete)
 add_unit_test(test_bulk_destroy)
 add_unit_test(test_delete_rollback)
 add_unit_test(test_safe_detach_validation)
-add_unit_test(test_session_ref_graph_cache)
+add_unit_test(test_document_ref_graph_cache)
 add_unit_test(test_strict_load)
 add_unit_test(test_count_field_metadata)
 add_unit_test(test_strip_preview)

@@ -18,7 +18,7 @@ typedef struct manager_lane_tracker {
     uint32_t consumed_chunk_count;
 } manager_lane_tracker_t;
 
-static int manager_lane_on_event(void *session_ptr, const nmo_runtime_event_ctx_t *ctx, void *user_data) {
+static int manager_lane_on_event(void *document_ptr, const nmo_runtime_event_ctx_t *ctx, void *user_data) {
     manager_lane_tracker_t *tracker = (manager_lane_tracker_t *)user_data;
     if (ctx == NULL || tracker == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
@@ -44,9 +44,9 @@ static int manager_lane_on_event(void *session_ptr, const nmo_runtime_event_ctx_
     }
     if (ctx->event == NMO_RUNTIME_EVENT_PRE_SAVE) {
         tracker->pre_save_count++;
-        if (ctx->manager_chunk_out != NULL && session_ptr != NULL) {
-            nmo_document_t *session = (nmo_document_t *)session_ptr;
-            nmo_arena_t *arena = nmo_document_internal_arena(session);
+        if (ctx->manager_chunk_out != NULL && document_ptr != NULL) {
+            nmo_document_t *document = (nmo_document_t *)document_ptr;
+            nmo_arena_t *arena = nmo_document_internal_arena(document);
             nmo_chunk_t *chunk = nmo_chunk_create(arena);
             if (chunk != NULL) {
                 if (nmo_chunk_start_write(chunk) == NMO_OK &&
@@ -114,8 +114,8 @@ TEST(manager_lane_runtime_events, manager_chunk_roundtrip_and_event_order) {
 }
 
 /* A hook that takes its chunk when a file is loaded but gives none back. */
-static int manager_lane_on_event_takes_only(void *session_ptr, const nmo_runtime_event_ctx_t *ctx, void *user_data) {
-    (void)session_ptr;
+static int manager_lane_on_event_takes_only(void *document_ptr, const nmo_runtime_event_ctx_t *ctx, void *user_data) {
+    (void)document_ptr;
     (void)user_data;
     (void)ctx;
     return NMO_OK;
@@ -157,11 +157,11 @@ TEST(manager_lane_runtime_events, chunk_survives_a_manager_that_writes_none) {
         ASSERT_EQ(NMO_OK, nmo_manager_set_on_event_hook(manager, manager_lane_on_event_takes_only));
         ASSERT_EQ(NMO_OK, nmo_manager_registry_register(
             nmo_context_get_manager_registry(ctx), 900, manager));
-        nmo_document_t *session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
-        ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, first_file, NULL, NULL));
-        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(session, second_file, NULL, NULL));
-        nmo_document_release(session);
+        nmo_document_t *document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
+        ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, first_file, NULL, NULL));
+        ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(document, second_file, NULL, NULL));
+        nmo_document_release(document);
         nmo_context_release(ctx);
     }
 
@@ -177,11 +177,11 @@ TEST(manager_lane_runtime_events, chunk_survives_a_manager_that_writes_none) {
         ASSERT_EQ(NMO_OK, nmo_manager_set_on_event_hook(manager, manager_lane_on_event));
         ASSERT_EQ(NMO_OK, nmo_manager_registry_register(
             nmo_context_get_manager_registry(ctx), 900, manager));
-        nmo_document_t *session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
-        ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, second_file, NULL, NULL));
+        nmo_document_t *document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
+        ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, second_file, NULL, NULL));
         ASSERT_TRUE(tracker.consumed_chunk_count >= 1);
-        nmo_document_release(session);
+        nmo_document_release(document);
         nmo_context_release(ctx);
     }
     remove(first_file);

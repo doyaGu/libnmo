@@ -205,7 +205,7 @@ TEST(engine_ik_position, loaded_and_copied_graphs_keep_independent_live_chains_a
     owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
     nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *path = NMO_TEST_SCRATCH_FILE("engine_ik_position.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,path,NULL,NULL));
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_ik_position.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.document,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host);
         nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
@@ -248,7 +248,7 @@ static nmo_object_id_t hand_animation(position_fixture_t *g, nmo_object_id_t *ch
 {
     *channel = fixture_create(&g->f,NMO_CID_OBJECTANIMATION,"Hand channel");
     nmo_objectanimation_state_t *part = fixture_state(&g->f,*channel);
-    nmo_arena_t *arena = nmo_document_internal_arena(g->f.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(g->f.document);
     float *keys = nmo_arena_alloc(arena,8*sizeof(float),_Alignof(float));
     nmo_objanim_controller_t *controller = nmo_arena_alloc(arena,sizeof(*controller),_Alignof(nmo_objanim_controller_t));
     nmo_ref_t *reference = nmo_arena_alloc(arena,sizeof(*reference),_Alignof(nmo_ref_t));

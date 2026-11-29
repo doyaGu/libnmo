@@ -23,7 +23,7 @@ static nmo_object_id_t curve(engine_fixture_t *f, const eng_vector_t *points, si
     if (state == NULL) return 0;
     if (world != NULL) memcpy(state->base.world_matrix,world,16*sizeof(float));
     state->control_point_count = (uint32_t)count;
-    state->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
+    state->control_point_ids = nmo_arena_alloc(nmo_document_internal_arena(f->document),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
     if (count != 0 && state->control_point_ids == NULL) return 0;
     for (size_t i = 0; i < count; i++) {
         nmo_object_id_t point = fixture_create(f,NMO_CID_CURVEPOINT,"Point");
@@ -288,7 +288,7 @@ TEST(engine_character_curve, loaded_followers_rebind_messages_and_copies_keep_in
     nmo_behavior_state_t *script = fixture_state(&source.f,source.f.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     const char *path = NMO_TEST_SCRATCH_FILE("engine_character_curve.cmo");
-    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.session,path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.document,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         follow_fixture_t host = {0}; fixture_begin_document(&host.f);
         const char *names[] = {"Host Only","Another","Joy_Up"}; fixture_install_messages(&host.f,names,COUNT(names));

@@ -351,7 +351,7 @@ static void native_collection(engine_fixture_t *f, nmo_object_id_t block,
 {
     nmo_parameter_state_t *state = fixture_state(f,local(f,block,0));
     state->mode = CKPARAM_MODE_SUBCHUNK;
-    state->subchunk = nmo_chunk_create(nmo_document_internal_arena(f->session));
+    state->subchunk = nmo_chunk_create(nmo_document_internal_arena(f->document));
     ASSERT_NOT_NULL(state->subchunk);
     state->subchunk->class_id = NMO_CID_OBJECTARRAY;
     ASSERT_EQ(NMO_OK,nmo_chunk_start_write(state->subchunk));
@@ -397,7 +397,7 @@ TEST(engine_animation_sync, loaded_native_collections_rebind_messages_and_copies
     nmo_behavior_state_t *script = fixture_state(&f,f.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     const char *path = NMO_TEST_SCRATCH_FILE("engine_animation_sync.cmo");
-    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f.session,path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f.document,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host;
         fixture_begin_document(&host);

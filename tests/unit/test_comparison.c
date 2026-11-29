@@ -58,35 +58,15 @@ static int has_diff_type(const nmo_comparison_result_t *result, nmo_diff_type_t 
     return 0;
 }
 
-static int compare_sessions(const nmo_document_t *session1,
-                            const nmo_document_t *session2,
-                            nmo_compare_flags_t flags,
-                            nmo_comparison_result_t *result)
+static int compare_documents(const nmo_document_t *document1,
+                             const nmo_document_t *document2,
+                             nmo_compare_flags_t flags,
+                             nmo_comparison_result_t *result)
 {
-    nmo_document_t *document1 = NULL;
-    nmo_document_t *document2 = NULL;
-    nmo_status_t status = NMO_OK;
-
-    if (session1 == NULL || session2 == NULL || result == NULL) {
+    if (document1 == NULL || document2 == NULL || result == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
-
-    document1 = nmo_document_retain((nmo_document_t *)session1);
-    status = document1 != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
-    if (status != NMO_OK) {
-        return status;
-    }
-    document2 = nmo_document_retain((nmo_document_t *)session2);
-    status = document2 != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
-    if (status != NMO_OK) {
-        nmo_document_release(document1);
-        return status;
-    }
-
-    status = nmo_document_compare(document1, document2, flags, result);
-    nmo_document_release(document1);
-    nmo_document_release(document2);
-    return status;
+    return nmo_document_compare(document1, document2, flags, result);
 }
 
 /* ============================================================================
@@ -150,17 +130,17 @@ TEST(comparison, add_diff_null_context) {
 }
 
 /* ============================================================================
- * Session Comparison Tests
+ * Document Comparison Tests
  * ============================================================================ */
 
-TEST(comparison, identical_empty_sessions) {
+TEST(comparison, identical_empty_documents) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
     
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session1);
-    ASSERT_NOT_NULL(session2);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document1);
+    ASSERT_NOT_NULL(document2);
     
     /* Set identical file info */
     nmo_file_info_t info = {
@@ -169,19 +149,19 @@ TEST(comparison, identical_empty_sessions) {
         .object_count = 0,
         .manager_count = 0,
     };
-    nmo_document_internal_set_file_info(session1, &info);
-    nmo_document_internal_set_file_info(session2, &info);
+    nmo_document_internal_set_file_info(document1, &info);
+    nmo_document_internal_set_file_info(document2, &info);
     
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
     
-    int err = compare_sessions(session1, session2, NMO_COMPARE_DEFAULT, &result);
+    int err = compare_documents(document1, document2, NMO_COMPARE_DEFAULT, &result);
     ASSERT_EQ(err, NMO_OK);
     ASSERT_EQ(result.match, 1);
     ASSERT_EQ(result.diff_count, 0);
     
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
@@ -189,25 +169,25 @@ TEST(comparison, different_file_versions) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
     
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
     
     nmo_file_info_t info1 = { .file_version = 8 };
     nmo_file_info_t info2 = { .file_version = 9 };
-    nmo_document_internal_set_file_info(session1, &info1);
-    nmo_document_internal_set_file_info(session2, &info2);
+    nmo_document_internal_set_file_info(document1, &info1);
+    nmo_document_internal_set_file_info(document2, &info2);
     
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
     
-    compare_sessions(session1, session2, NMO_COMPARE_FILE_INFO, &result);
+    compare_documents(document1, document2, NMO_COMPARE_FILE_INFO, &result);
     
     ASSERT_EQ(result.match, 0);
     ASSERT_TRUE(result.diff_count > 0);
     ASSERT_EQ(result.diffs[0].type, NMO_DIFF_FILE_VERSION);
     
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
@@ -215,37 +195,37 @@ TEST(comparison, different_object_counts) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
     
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
     
     nmo_file_info_t info1 = { .object_count = 5 };
     nmo_file_info_t info2 = { .object_count = 10 };
-    nmo_document_internal_set_file_info(session1, &info1);
-    nmo_document_internal_set_file_info(session2, &info2);
+    nmo_document_internal_set_file_info(document1, &info1);
+    nmo_document_internal_set_file_info(document2, &info2);
     
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
     
-    compare_sessions(session1, session2, NMO_COMPARE_FILE_INFO, &result);
+    compare_documents(document1, document2, NMO_COMPARE_FILE_INFO, &result);
     
     ASSERT_EQ(result.match, 0);
     
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
-TEST(comparison, sessions_with_objects) {
+TEST(comparison, documents_with_objects) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
     
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
     
-    nmo_object_repository_t *repo1 = nmo_document_internal_repository(session1);
-    nmo_object_repository_t *repo2 = nmo_document_internal_repository(session2);
+    nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+    nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
     
-    /* Add identical objects to both sessions */
+    /* Add identical objects to both documents */
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
     nmo_object_t *obj1 = create_test_object(allocator, 1, 0x10000001, "TestObject");
     nmo_object_t *obj2 = create_test_object(allocator, 1, 0x10000001, "TestObject");
@@ -258,72 +238,72 @@ TEST(comparison, sessions_with_objects) {
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
     
-    compare_sessions(session1, session2,
+    compare_documents(document1, document2,
                      NMO_COMPARE_NAMES | NMO_COMPARE_CLASS_IDS, &result);
     
     ASSERT_EQ(result.match, 1);
     ASSERT_EQ(result.objects_compared, 1);
     ASSERT_EQ(result.objects_matched, 1);
     
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
 TEST(comparison, chunk_class_metadata_is_compared) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session1);
-    ASSERT_NOT_NULL(session2);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document1);
+    ASSERT_NOT_NULL(document2);
 
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
     nmo_object_t *obj1 = create_test_object(allocator, 1, 41, "Box");
     nmo_object_t *obj2 = create_test_object(allocator, 1, 41, "Box");
     ASSERT_NOT_NULL(obj1);
     ASSERT_NOT_NULL(obj2);
-    nmo_chunk_t *chunk1 = nmo_chunk_create(nmo_document_internal_arena(session1));
-    nmo_chunk_t *chunk2 = nmo_chunk_create(nmo_document_internal_arena(session2));
+    nmo_chunk_t *chunk1 = nmo_chunk_create(nmo_document_internal_arena(document1));
+    nmo_chunk_t *chunk2 = nmo_chunk_create(nmo_document_internal_arena(document2));
     ASSERT_NOT_NULL(chunk1);
     ASSERT_NOT_NULL(chunk2);
     chunk1->class_id = 33;
     chunk2->class_id = 41;
     ASSERT_EQ(NMO_OK, nmo_object_set_chunk(obj1, chunk1));
     ASSERT_EQ(NMO_OK, nmo_object_set_chunk(obj2, chunk2));
-    ASSERT_EQ(NMO_OK, nmo_object_repository_add(nmo_document_internal_repository(session1), &obj1));
-    ASSERT_EQ(NMO_OK, nmo_object_repository_add(nmo_document_internal_repository(session2), &obj2));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(nmo_document_internal_repository(document1), &obj1));
+    ASSERT_EQ(NMO_OK, nmo_object_repository_add(nmo_document_internal_repository(document2), &obj2));
 
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
-    ASSERT_EQ(NMO_OK, compare_sessions(session1, session2, NMO_COMPARE_CHUNKS, &result));
+    ASSERT_EQ(NMO_OK, compare_documents(document1, document2, NMO_COMPARE_CHUNKS, &result));
     ASSERT_FALSE(result.match);
     ASSERT_TRUE(has_diff_type(&result, NMO_DIFF_OBJECT_CHUNK_METADATA));
 
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
 TEST(comparison, plugin_dependencies_are_compared) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session1);
-    ASSERT_NOT_NULL(session2);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document1);
+    ASSERT_NOT_NULL(document2);
     nmo_plugin_dep_t dep = {0};
     dep.guid.d1 = 1;
-    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(session2, &dep, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(document2, &dep, 1));
 
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
-    ASSERT_EQ(NMO_OK, compare_sessions(session1, session2, NMO_COMPARE_FILE_INFO, &result));
+    ASSERT_EQ(NMO_OK, compare_documents(document1, document2, NMO_COMPARE_FILE_INFO, &result));
     ASSERT_FALSE(result.match);
     ASSERT_TRUE(has_diff_type(&result, NMO_DIFF_PLUGIN_DEPENDENCIES));
 
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
@@ -331,11 +311,11 @@ TEST(comparison, different_object_names) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
     
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
     
-    nmo_object_repository_t *repo1 = nmo_document_internal_repository(session1);
-    nmo_object_repository_t *repo2 = nmo_document_internal_repository(session2);
+    nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+    nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
     
     /* Add objects with different names */
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
@@ -350,13 +330,13 @@ TEST(comparison, different_object_names) {
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
     
-    compare_sessions(session1, session2, NMO_COMPARE_NAMES, &result);
+    compare_documents(document1, document2, NMO_COMPARE_NAMES, &result);
     
     ASSERT_EQ(result.match, 0);
     ASSERT_EQ(result.diffs[0].type, NMO_DIFF_OBJECT_NAME);
     
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
@@ -364,13 +344,13 @@ TEST(comparison, ignore_order_matches_by_file_id) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session1);
-    ASSERT_NOT_NULL(session2);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document1);
+    ASSERT_NOT_NULL(document2);
 
-    nmo_object_repository_t *repo1 = nmo_document_internal_repository(session1);
-    nmo_object_repository_t *repo2 = nmo_document_internal_repository(session2);
+    nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+    nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
 
     nmo_object_t *a1 = create_test_object(allocator, 100, 0x10000001, "A");
@@ -393,9 +373,9 @@ TEST(comparison, ignore_order_matches_by_file_id) {
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
 
-    int err = compare_sessions(
-        session1,
-        session2,
+    int err = compare_documents(
+        document1,
+        document2,
         NMO_COMPARE_NAMES | NMO_COMPARE_CLASS_IDS | NMO_COMPARE_CHUNKS | NMO_COMPARE_IGNORE_ORDER,
         &result);
 
@@ -404,8 +384,8 @@ TEST(comparison, ignore_order_matches_by_file_id) {
     ASSERT_EQ(result.diff_count, 0);
     ASSERT_EQ(result.objects_matched, 2u);
 
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
@@ -413,13 +393,13 @@ TEST(comparison, order_mismatch_reported_without_ignore_order) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session1);
-    ASSERT_NOT_NULL(session2);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document1);
+    ASSERT_NOT_NULL(document2);
 
-    nmo_object_repository_t *repo1 = nmo_document_internal_repository(session1);
-    nmo_object_repository_t *repo2 = nmo_document_internal_repository(session2);
+    nmo_object_repository_t *repo1 = nmo_document_internal_repository(document1);
+    nmo_object_repository_t *repo2 = nmo_document_internal_repository(document2);
     const nmo_allocator_t *allocator = nmo_context_get_allocator(ctx);
 
     nmo_object_t *a1 = create_test_object(allocator, 10, 0x10000001, "A");
@@ -442,9 +422,9 @@ TEST(comparison, order_mismatch_reported_without_ignore_order) {
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
 
-    int err = compare_sessions(
-        session1,
-        session2,
+    int err = compare_documents(
+        document1,
+        document2,
         NMO_COMPARE_NAMES | NMO_COMPARE_CLASS_IDS,
         &result);
 
@@ -452,8 +432,8 @@ TEST(comparison, order_mismatch_reported_without_ignore_order) {
     ASSERT_EQ(result.match, 0);
     ASSERT_TRUE(has_diff_type(&result, NMO_DIFF_OBJECT_ORDER));
 
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
@@ -461,10 +441,10 @@ TEST(comparison, managers_match_by_guid_independent_of_order) {
     nmo_context_t *ctx = create_test_context();
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session1 = nmo_document_create(ctx, NULL);
-    nmo_document_t *session2 = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session1);
-    ASSERT_NOT_NULL(session2);
+    nmo_document_t *document1 = nmo_document_create(ctx, NULL);
+    nmo_document_t *document2 = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document1);
+    ASSERT_NOT_NULL(document2);
 
     nmo_manager_data_t mgrs1[2];
     nmo_manager_data_t mgrs2[2];
@@ -476,20 +456,20 @@ TEST(comparison, managers_match_by_guid_independent_of_order) {
     mgrs2[0].guid = mgrs1[1].guid; /* reversed order */
     mgrs2[1].guid = mgrs1[0].guid;
 
-    nmo_document_internal_set_manager_data(session1, mgrs1, 2);
-    nmo_document_internal_set_manager_data(session2, mgrs2, 2);
+    nmo_document_internal_set_manager_data(document1, mgrs1, 2);
+    nmo_document_internal_set_manager_data(document2, mgrs2, 2);
 
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
 
-    int err = compare_sessions(session1, session2, NMO_COMPARE_MANAGERS, &result);
+    int err = compare_documents(document1, document2, NMO_COMPARE_MANAGERS, &result);
     ASSERT_EQ(err, NMO_OK);
     ASSERT_EQ(result.match, 1);
     ASSERT_EQ(result.diff_count, 0);
     ASSERT_EQ(result.managers_matched, 2u);
 
-    nmo_document_release(session1);
-    nmo_document_release(session2);
+    nmo_document_release(document1);
+    nmo_document_release(document2);
     nmo_context_release(ctx);
 }
 
@@ -523,22 +503,22 @@ TEST(comparison, format_report_mismatch) {
  * Null Safety Tests
  * ============================================================================ */
 
-TEST(comparison, compare_null_sessions) {
+TEST(comparison, compare_null_documents) {
     nmo_comparison_result_t result;
     nmo_comparison_result_init(&result);
     
-    int err = compare_sessions(NULL, NULL, NMO_COMPARE_DEFAULT, &result);
+    int err = compare_documents(NULL, NULL, NMO_COMPARE_DEFAULT, &result);
     ASSERT_EQ(err, NMO_ERR_INVALID_ARGUMENT);
 }
 
 TEST(comparison, compare_null_result) {
     nmo_context_t *ctx = create_test_context();
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
     
-    int err = compare_sessions(session, session, NMO_COMPARE_DEFAULT, NULL);
+    int err = compare_documents(document, document, NMO_COMPARE_DEFAULT, NULL);
     ASSERT_EQ(err, NMO_ERR_INVALID_ARGUMENT);
     
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -558,11 +538,11 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(comparison, add_diff_overflow);
     REGISTER_TEST(comparison, add_diff_null_context);
     
-    /* Session comparison */
-    REGISTER_TEST(comparison, identical_empty_sessions);
+    /* Document comparison */
+    REGISTER_TEST(comparison, identical_empty_documents);
     REGISTER_TEST(comparison, different_file_versions);
     REGISTER_TEST(comparison, different_object_counts);
-    REGISTER_TEST(comparison, sessions_with_objects);
+    REGISTER_TEST(comparison, documents_with_objects);
     REGISTER_TEST(comparison, different_object_names);
     REGISTER_TEST(comparison, ignore_order_matches_by_file_id);
     REGISTER_TEST(comparison, order_mismatch_reported_without_ignore_order);
@@ -573,7 +553,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(comparison, format_report_mismatch);
     
     /* Null safety */
-    REGISTER_TEST(comparison, compare_null_sessions);
+    REGISTER_TEST(comparison, compare_null_documents);
     REGISTER_TEST(comparison, compare_null_result);
 TEST_MAIN_END()
 

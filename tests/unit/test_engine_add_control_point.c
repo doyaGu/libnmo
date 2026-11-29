@@ -25,7 +25,7 @@ static nmo_object_id_t path(engine_fixture_t *f, const char *name, const eng_vec
     if (curve == NULL) return 0;
     curve->base.has_entityndata_chunk = 1; curve->has_curve_data = curve->has_curveonly_chunk = 1;
     curve->control_point_count = (uint32_t)count;
-    curve->control_point_ids = count != 0 ? nmo_arena_alloc(nmo_document_internal_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)) : NULL;
+    curve->control_point_ids = count != 0 ? nmo_arena_alloc(nmo_document_internal_arena(f->document),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t)) : NULL;
     if (count != 0 && curve->control_point_ids == NULL) return 0;
     for (size_t i = 0; i < count; i++) {
         char point_name[64]; snprintf(point_name,sizeof(point_name),"%s Point %zu",name,i);
@@ -128,7 +128,7 @@ TEST(engine_add_control_point, empty_curves_accept_points_and_live_initial_condi
     nmo_engine_destroy_object(g.f.engine,a); eng_restore_ic(g.f.engine,g.curve); points(g.f.engine,g.curve,&b,1); fixture_end(&g.f);
 }
 
-TEST(engine_add_control_point, created_points_share_the_curve_session_and_remap_with_its_copy)
+TEST(engine_add_control_point, created_points_share_the_curve_document_and_remap_with_its_copy)
 {
     curve_fixture_t g; begin(&g); commit(&g); nmo_object_id_t added = new_point(&g,(eng_vector_t){12,3,0},true); ASSERT_TRUE(added != 0); ASSERT_TRUE(eng_curve_insert_point(g.f.engine,g.curve,0,added));
     const eng_module_t *origin = eng_module_of(g.f.engine,g.curve,NULL), *created = eng_module_of(g.f.engine,added,NULL); ASSERT_TRUE(origin->repo == created->repo); ASSERT_TRUE(dynamic(g.f.engine,added));
@@ -377,7 +377,7 @@ TEST(engine_add_control_point, loaded_and_copied_graphs_remap_generated_points_a
     fixture_commit_bare(&g.f,NULL);
     nmo_beobject_state_t *owner = fixture_state(&g.f,g.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
     nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id); script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_add_control_point.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.session,file_path,NULL,NULL));
+    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_add_control_point.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(g.f.document,file_path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options);
         if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL));
@@ -411,7 +411,7 @@ TEST_MAIN_BEGIN()
 REGISTER_TEST(engine_add_control_point, insertion_uses_native_order_rejects_duplicates_and_keeps_world_transform);
 REGISTER_TEST(engine_add_control_point, inserted_default_points_recompute_open_closed_tcb_and_fitted_curves);
 REGISTER_TEST(engine_add_control_point, empty_curves_accept_points_and_live_initial_conditions_restore_their_membership);
-REGISTER_TEST(engine_add_control_point, created_points_share_the_curve_session_and_remap_with_its_copy);
+REGISTER_TEST(engine_add_control_point, created_points_share_the_curve_document_and_remap_with_its_copy);
 REGISTER_TEST(engine_add_control_point, explicit_dynamic_flags_duplicate_names_and_invalid_insertions_preserve_other_state);
 REGISTER_TEST(engine_add_control_point, block_defaults_append_unique_dynamic_points_and_preserve_percentage_without_scheduling);
 REGISTER_TEST(engine_add_control_point, block_accepts_negative_and_end_indices_but_rejects_indices_beyond_live_count);

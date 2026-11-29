@@ -236,14 +236,14 @@ static void compare_repositories(
     }
 }
 
-static nmo_document_t *load_session(nmo_context_t *ctx, const char *path)
+static nmo_document_t *load_document(nmo_context_t *ctx, const char *path)
 {
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session != NULL && nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
-        nmo_document_release(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document != NULL && nmo_document_internal_load_file(document, path, NULL, NULL) != NMO_OK) {
+        nmo_document_release(document);
         return NULL;
     }
-    return session;
+    return document;
 }
 
 static void check_file_roundtrip(const char *path, void *user)
@@ -251,10 +251,10 @@ static void check_file_roundtrip(const char *path, void *user)
     corpus_chunk_stats_t *stats = (corpus_chunk_stats_t *)user;
     stats->files++;
 
-    /* Saving rewrites parts of the chunks of the session it saves, so the
+    /* Saving rewrites parts of the chunks of the document it saves, so the
      * reference is a second load of the original file that is never saved. */
-    nmo_document_t *pristine = load_session(stats->ctx, path);
-    nmo_document_t *saved = load_session(stats->ctx, path);
+    nmo_document_t *pristine = load_document(stats->ctx, path);
+    nmo_document_t *saved = load_document(stats->ctx, path);
     nmo_document_t *reloaded = NULL;
     if (pristine == NULL || saved == NULL) {
         stats->load_errors++;
@@ -272,7 +272,7 @@ static void check_file_roundtrip(const char *path, void *user)
         goto done;
     }
 
-    reloaded = load_session(stats->ctx, SCRATCH_FILE);
+    reloaded = load_document(stats->ctx, SCRATCH_FILE);
     if (reloaded == NULL) {
         stats->reload_errors++;
         printf("  %s: reload of the saved file failed\n", path);
@@ -401,8 +401,8 @@ static void check_deletion_keeps_the_others(nmo_context_t *ctx, const char *path
                                             nmo_class_id_t victim_class, size_t min_objects,
                                             const nmo_class_id_t *may_change, size_t may_change_count)
 {
-    nmo_document_t *pristine = load_session(ctx, path);
-    nmo_document_t *edited = load_session(ctx, path);
+    nmo_document_t *pristine = load_document(ctx, path);
+    nmo_document_t *edited = load_document(ctx, path);
     ASSERT_NOT_NULL(pristine);
     ASSERT_NOT_NULL(edited);
 
@@ -444,7 +444,7 @@ static void check_deletion_keeps_the_others(nmo_context_t *ctx, const char *path
         printf("  save failed (%d): %s\n", (int)save_status, detail);
     }
     ASSERT_EQ(NMO_OK, save_status);
-    nmo_document_t *reloaded = load_session(ctx, SCRATCH_FILE);
+    nmo_document_t *reloaded = load_document(ctx, SCRATCH_FILE);
     ASSERT_NOT_NULL(reloaded);
 
     nmo_object_repository_t *before = nmo_document_internal_repository(pristine);

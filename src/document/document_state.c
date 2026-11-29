@@ -1,5 +1,5 @@
 /**
- * @file session.c
+ * @file document_state.c
  * @brief The document's state: what one loaded file holds (repository, file
  *        state, included files, indexes, caches) and the accessors of that state
  *

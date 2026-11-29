@@ -39,7 +39,7 @@ static void write_run_fixture(const char *path, run_fixture_kind_t kind,
     if (kind == RUN_UNKNOWN) {
         ((nmo_behavior_state_t *)fixture_state(&f, block))->block_guid = GUID_UNKNOWN;
     }
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     *out_behavior = kind == RUN_LOOP ? f.script_id : block;
     fixture_end(&f);
 }
@@ -165,7 +165,7 @@ TEST(cli_behavior_run, finite_steering_returns_arrow_keys_to_the_player)
     const uint8_t up[] = {0xc8, 0, 0, 0};
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_bytes(f.tx, source, up, sizeof(up)));
     fixture_commit(&f, NULL);
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     fixture_end(&f);
 
     /* The injected keys use the same input state as the window. Check
@@ -691,7 +691,7 @@ TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_abse
     ASSERT_TRUE(snprintf(saved, sizeof(saved), "%s/%s", write_dir, copy_name) < (int)sizeof(saved));
     engine_fixture_t f;
     fixture_begin_document(&f);
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, NMO_TEST_SCRATCH_FILE("probe_asset.cmo"), NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, NMO_TEST_SCRATCH_FILE("probe_asset.cmo"), NULL, NULL));
     fixture_end(&f);
     fixture_begin_document(&f);
     static const char *const messages[] = {"OnClick", "Level_Finish"};
@@ -718,7 +718,7 @@ TEST(cli_behavior_run, probes_load_their_own_copy_and_leave_the_parent_file_abse
     ASSERT_EQ(NMO_OK, nmo_script_edit_ensure_input_parameter_source(f.tx, BLOCK_PIN(&f, send, 1), &recipient));
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_object(f.tx, recipient, f.owner_id));
     fixture_commit(&f, NULL);
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, scene, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, scene, NULL, NULL));
     fixture_end(&f);
     const char *right = "step 1 8\nstep 1 8\nstep 1 8\nstep 1 8\nquit\n";
     const char *backends[] = {
@@ -893,7 +893,7 @@ TEST(cli_behavior_run, record_uses_names_activated_scripts)
     snprintf(value, sizeof(value), "#%u", (unsigned)other);
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, source, value));
     fixture_commit(&f, NULL);
-    ASSERT_EQ(NMO_OK, nmo_session_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     fixture_end(&f);
 
     remove(uses);

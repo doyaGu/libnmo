@@ -11,11 +11,11 @@
 #include "fuzz_common.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-    nmo_document_t *session = nmo_document_create(fuzz_context(), NULL);
-    if (session == NULL) {
+    nmo_document_t *document = nmo_document_create(fuzz_context(), NULL);
+    if (document == NULL) {
         fuzz_fail("cannot create a session", NMO_ERR_NOMEM);
     }
-    (void)fuzz_load_memory(session, data, size, NULL);
-    nmo_document_release(session);
+    (void)fuzz_load_memory(document, data, size, NULL);
+    nmo_document_release(document);
     return 0;
 }

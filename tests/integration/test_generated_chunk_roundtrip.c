@@ -166,10 +166,10 @@ static int add_unmodeled_data(nmo_chunk_t *chunk, extra_flavor_t flavor)
 static int generate_foreign(nmo_context_t *ctx, const char *source, const char *path,
                             extra_flavor_t flavor, size_t *out_with_residue)
 {
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (session == NULL) return NMO_ERR_NOMEM;
-    int status = nmo_document_internal_load_file(session, source, NULL, NULL);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (document == NULL) return NMO_ERR_NOMEM;
+    int status = nmo_document_internal_load_file(document, source, NULL, NULL);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     size_t modified = 0;
     for (size_t i = 0; status == NMO_OK && i < nmo_object_repository_get_count(repo); i++) {
         nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
@@ -184,9 +184,9 @@ static int generate_foreign(nmo_context_t *ctx, const char *source, const char *
     }
     if (status == NMO_OK) {
         nmo_save_options_t options = nmo_save_options_default();
-        status = nmo_document_internal_save_file(session, path, &options, NULL);
+        status = nmo_document_internal_save_file(document, path, &options, NULL);
     }
-    nmo_document_release(session);
+    nmo_document_release(document);
     if (out_with_residue != NULL) *out_with_residue = stats.with_residue;
     if (status == NMO_OK && modified == 0) status = NMO_ERR_VALIDATION_FAILED;
     if (status != NMO_OK) {
@@ -210,15 +210,15 @@ static int chunk_contains_word(const nmo_chunk_t *chunk, uint32_t word)
 /* Objects of `path` whose chunk holds `word`. */
 static size_t count_chunks_with_word(nmo_context_t *ctx, const char *path, uint32_t word)
 {
-    nmo_document_t *session = load_session(ctx, path);
-    if (session == NULL) return 0;
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = load_document(ctx, path);
+    if (document == NULL) return 0;
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     size_t found = 0;
     for (size_t i = 0; i < nmo_object_repository_get_count(repo); i++) {
         const nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
         found += object != NULL && object->chunk != NULL && chunk_contains_word(object->chunk, word);
     }
-    nmo_document_release(session);
+    nmo_document_release(document);
     return found;
 }
 
@@ -257,9 +257,9 @@ static const char *const generated_files[] = {
 
 static size_t count_distinct_classes(nmo_context_t *ctx, const char *path)
 {
-    nmo_document_t *session = load_session(ctx, path);
-    if (session == NULL) return 0;
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = load_document(ctx, path);
+    if (document == NULL) return 0;
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     unsigned char seen[256] = {0};
     size_t distinct = 0;
     for (size_t i = 0; i < nmo_object_repository_get_count(repo); i++) {
@@ -269,7 +269,7 @@ static size_t count_distinct_classes(nmo_context_t *ctx, const char *path)
             distinct++;
         }
     }
-    nmo_document_release(session);
+    nmo_document_release(document);
     return distinct;
 }
 
@@ -377,8 +377,8 @@ TEST(generated_chunk_roundtrip, deleting_an_object_keeps_the_others_intact)
 static void check_edit_keeps_unmodeled_data(nmo_context_t *ctx, const char *path,
                                             uint32_t marker)
 {
-    nmo_document_t *pristine = load_session(ctx, path);
-    nmo_document_t *edited = load_session(ctx, path);
+    nmo_document_t *pristine = load_document(ctx, path);
+    nmo_document_t *edited = load_document(ctx, path);
     ASSERT_NOT_NULL(pristine);
     ASSERT_NOT_NULL(edited);
 
@@ -402,7 +402,7 @@ static void check_edit_keeps_unmodeled_data(nmo_context_t *ctx, const char *path
 
     nmo_save_options_t options = nmo_save_options_default();
     ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(edited, SCRATCH_FILE, &options, NULL));
-    nmo_document_t *reloaded = load_session(ctx, SCRATCH_FILE);
+    nmo_document_t *reloaded = load_document(ctx, SCRATCH_FILE);
     ASSERT_NOT_NULL(reloaded);
 
     const nmo_object_t *saved =

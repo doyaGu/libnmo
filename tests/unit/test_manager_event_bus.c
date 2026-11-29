@@ -7,8 +7,8 @@ typedef struct event_counter {
     uint32_t post_save;
 } event_counter_t;
 
-static int test_on_event(void *session, const nmo_runtime_event_ctx_t *ctx, void *user_data) {
-    (void)session;
+static int test_on_event(void *document, const nmo_runtime_event_ctx_t *ctx, void *user_data) {
+    (void)document;
     event_counter_t *counter = (event_counter_t *)user_data;
     if (counter == NULL || ctx == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;

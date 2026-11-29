@@ -24,7 +24,6 @@
 
 typedef struct probe_fixture {
     nmo_context_t *ctx;
-    nmo_document_t *session;
     nmo_document_t *document;
 } probe_fixture_t;
 
@@ -34,10 +33,9 @@ static void probe_fixture_init(probe_fixture_t *fixture)
     fixture->ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->session =
+    fixture->document =
         nmo_document_internal_load(fixture->ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(fixture->session);
-    fixture->document = nmo_document_retain(fixture->session);
+    ASSERT_NOT_NULL(fixture->document);
 }
 
 static void probe_fixture_init_empty(probe_fixture_t *fixture)
@@ -46,18 +44,14 @@ static void probe_fixture_init_empty(probe_fixture_t *fixture)
     fixture->ctx = nmo_context_create(
         &(nmo_context_desc_t){.data_dir = NMO_TEST_DATA_DIR});
     ASSERT_NOT_NULL(fixture->ctx);
-    fixture->session = nmo_document_create(fixture->ctx, NULL);
-    ASSERT_NOT_NULL(fixture->session);
-    fixture->document = nmo_document_retain(fixture->session);
+    fixture->document = nmo_document_create(fixture->ctx, NULL);
+    ASSERT_NOT_NULL(fixture->document);
 }
 
 static void probe_fixture_dispose(probe_fixture_t *fixture)
 {
     if (fixture->document) {
-        nmo_document_release(fixture->document);
-    }
-    if (fixture->session) {
-        nmo_document_internal_close_with_context(fixture->ctx, fixture->session);
+        nmo_document_internal_close_with_context(fixture->ctx, fixture->document);
         fixture->ctx = NULL;
     }
     if (fixture->ctx) {
@@ -70,7 +64,7 @@ static nmo_behavior_state_t *probe_behavior_state(probe_fixture_t *fixture,
                                                   nmo_object_id_t behavior_id)
 {
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture->session);
+        nmo_document_internal_repository(fixture->document);
     if (repo == NULL) {
         return NULL;
     }
@@ -86,7 +80,7 @@ static nmo_object_id_t probe_create_behavior(probe_fixture_t *fixture,
                                              const char *name)
 {
     nmo_object_id_t id = 0u;
-    if (nmo_document_internal_create_object(fixture->session,
+    if (nmo_document_internal_create_object(fixture->document,
                                   NMO_CID_BEHAVIOR,
                                   name,
                                   NMO_GUID_NULL,
@@ -149,23 +143,23 @@ TEST(probe_analyzer, selects_explicit_message_graph_types)
     nmo_object_id_t child_io_id = 0u;
     nmo_object_id_t link_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed root", CKPGUID_BEHAVIOR,
+        fixture.document, 0, "Typed root", CKPGUID_BEHAVIOR,
         &root_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed sender", CKPGUID_BEHAVIOR,
+        fixture.document, 0, "Typed sender", CKPGUID_BEHAVIOR,
         &child_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, NMO_CID_BEHAVIORIO, "Root IO", NMO_GUID_NULL,
+        fixture.document, NMO_CID_BEHAVIORIO, "Root IO", NMO_GUID_NULL,
         &root_io_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, NMO_CID_BEHAVIORIO, "Child IO", NMO_GUID_NULL,
+        fixture.document, NMO_CID_BEHAVIORIO, "Child IO", NMO_GUID_NULL,
         &child_io_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed link", CKPGUID_BEHAVIORLINK,
+        fixture.document, 0, "Typed link", CKPGUID_BEHAVIORLINK,
         &link_id, NULL));
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     const nmo_type_registry_t *registry =
         nmo_context_get_type_registry(fixture.ctx);
     nmo_behavior_state_t *root = (nmo_behavior_state_t *)
@@ -224,7 +218,7 @@ TEST(probe_analyzer, honors_explicit_behavior_type_precedence)
 
     nmo_object_id_t object_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session,
+        fixture.document,
         NMO_CID_BEHAVIOR,
         "Not a behavior",
         CKPGUID_DATAARRAY,
@@ -419,32 +413,32 @@ TEST(probe_analyzer, analyzes_explicit_operation_value_flow)
     nmo_object_id_t operation_id = 0u;
     nmo_object_id_t dataarray_id = 0u;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed root", CKPGUID_BEHAVIOR,
+        fixture.document, 0, "Typed root", CKPGUID_BEHAVIOR,
         &root_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, NMO_CID_BEHAVIORIO, "Input IO", NMO_GUID_NULL,
+        fixture.document, NMO_CID_BEHAVIORIO, "Input IO", NMO_GUID_NULL,
         &in_io_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, NMO_CID_BEHAVIORIO, "Output IO", NMO_GUID_NULL,
+        fixture.document, NMO_CID_BEHAVIORIO, "Output IO", NMO_GUID_NULL,
         &out_io_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed link", CKPGUID_BEHAVIORLINK,
+        fixture.document, 0, "Typed link", CKPGUID_BEHAVIORLINK,
         &link_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed input", CKPGUID_PARAMETERIN,
+        fixture.document, 0, "Typed input", CKPGUID_PARAMETERIN,
         &input_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed output", CKPGUID_PARAMETEROUT,
+        fixture.document, 0, "Typed output", CKPGUID_PARAMETEROUT,
         &output_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed operation", CKPGUID_PARAMETEROPERATION,
+        fixture.document, 0, "Typed operation", CKPGUID_PARAMETEROPERATION,
         &operation_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        fixture.session, 0, "Typed array", CKPGUID_DATAARRAY,
+        fixture.document, 0, "Typed array", CKPGUID_DATAARRAY,
         &dataarray_id, NULL));
 
     nmo_object_repository_t *repo =
-        nmo_document_internal_repository(fixture.session);
+        nmo_document_internal_repository(fixture.document);
     const nmo_type_registry_t *registry =
         nmo_context_get_type_registry(fixture.ctx);
     nmo_behavior_state_t *root = (nmo_behavior_state_t *)

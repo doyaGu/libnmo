@@ -70,7 +70,7 @@ static nmo_object_id_t block_on(engine_fixture_t *f, nmo_guid_t guid, const char
 static nmo_object_id_t face_object(engine_fixture_t *f, const char *name, nmo_object_id_t material,
                                    nmo_object_id_t *out_mesh)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     nmo_object_id_t object = fixture_create(f, NMO_CID_3DOBJECT, name);
     nmo_object_id_t mesh = fixture_create(f, NMO_CID_MESH, name);
     nmo_3dentity_state_t *entity = (nmo_3dentity_state_t *)fixture_state(f, object);
@@ -435,7 +435,7 @@ static nmo_object_id_t straight_curve(engine_fixture_t *f)
     state->opened = 1;
     state->step_count = 100;
     state->control_point_count = 2;
-    state->control_point_ids = (nmo_ref_t *)nmo_arena_alloc(nmo_document_internal_arena(f->session),
+    state->control_point_ids = (nmo_ref_t *)nmo_arena_alloc(nmo_document_internal_arena(f->document),
                                                             2 * sizeof(nmo_ref_t), _Alignof(nmo_ref_t));
     if (state->control_point_ids == NULL) {
         return 0;
@@ -722,7 +722,7 @@ TEST(engine_visuals, diagnostic_render_reads_operations_in_order_and_consumes_it
 /* A 10x10 floor in the XZ plane at the origin, with the Floor attribute. After fixture_begin_edit(). */
 static nmo_object_id_t floor_object(engine_fixture_t *f, nmo_object_id_t *out_mesh)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     nmo_object_id_t id = fixture_create(f, NMO_CID_3DOBJECT, "Floor");
     nmo_object_id_t mesh = fixture_create(f, NMO_CID_MESH, "Floor Mesh");
     nmo_3dentity_state_t *entity = (nmo_3dentity_state_t *)fixture_state(f, id);

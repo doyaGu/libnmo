@@ -59,10 +59,10 @@ static nmo_status_t legacy_plugin_init(const nmo_extension_host_t *host, void *h
     return NMO_OK;
 }
 
-static int ext_manager_on_event(void *session,
+static int ext_manager_on_event(void *document,
                                 const nmo_runtime_event_ctx_t *ctx,
                                 void *user_data) {
-    (void)session;
+    (void)document;
     int *hits = (int *)user_data;
     if (hits != NULL && ctx != NULL &&
         ctx->event == NMO_RUNTIME_EVENT_PRE_LOAD) {

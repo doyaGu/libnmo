@@ -82,7 +82,6 @@ static void save_budget_file(const char *name, int32_t budget, int mode)
     engine_fixture_t f;
     fixture_begin_document(&f);
     if (mode != 0) fixture_install_behavior_budget(&f, budget, mode == 1);
-    f.document = nmo_document_retain(f.session);
     char path[512];
     snprintf(path, sizeof(path), "%s/%s", NMO_TEST_SCRATCH_DIR, name);
     ASSERT_EQ(NMO_OK, nmo_document_save_file(f.document, path, NULL));
@@ -223,7 +222,7 @@ static void add_level_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
         descs[i].ref = nmo_ref_from_id(ids[i] != 0 ? ids[i] : level_id);
         descs[i].flags = flags[i];
     }
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(chunk);
     chunk->class_id = NMO_CID_SCENE;
@@ -460,7 +459,7 @@ static void add_merge_ref(engine_fixture_t *f, const char *name, nmo_guid_t type
 static nmo_chunk_t *save_merge_ic(engine_fixture_t *f, nmo_class_id_t class_id,
                                   const nmo_type_vtable_t *vtable, const void *state)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     nmo_chunk_t *chunk = nmo_chunk_create(arena);
     if (chunk == NULL) return NULL;
     chunk->class_id = class_id;
@@ -564,7 +563,7 @@ TEST(engine_loading, merged_level_and_default_scene_transfer_attributes_and_obje
     src.script_id = group_script;
     add_merge_ref(&src, "Group Script Scene", CKPGUID_SCENE, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &saved);
     set_saved_scene_local(&src, &embedded, group_script, saved, scene);
-    ASSERT_EQ(NMO_OK, nmo_level_scene_set(level_state, nmo_document_internal_arena(src.session), &embedded));
+    ASSERT_EQ(NMO_OK, nmo_level_scene_set(level_state, nmo_document_internal_arena(src.document), &embedded));
     nmo_scene_vtable.destroy(&embedded, NULL, NULL);
     fixture_commit(&src, NULL);
     ASSERT_EQ(NMO_OK, nmo_document_save_file(src.document, resolve_scratch(NULL, "merge-refs.nmo"), NULL));
@@ -853,7 +852,7 @@ static void check_merged_custom_initial_value(custom_chunk_encoding_t encoding)
     fixture_begin_edit(&src);
     nmo_object_id_t local = 0;
     add_merge_ref(&src, "Saved Collection", CKPGUID_OBJECTARRAY, NMO_SCRIPT_EDIT_PARAM_LOCAL, 0, &local);
-    nmo_arena_t *arena = nmo_document_internal_arena(src.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(src.document);
     nmo_chunk_t *custom = nmo_chunk_create(arena);
     ASSERT_NOT_NULL(custom);
     custom->class_id = NMO_CID_OBJECTARRAY;

@@ -46,18 +46,12 @@ static void fail_after_free(void *user_data, void *ptr)
     free(ptr);
 }
 
-static nmo_status_t collect_scripts_from_session(
-    nmo_document_t *session,
+static nmo_status_t collect_scripts_from_document(
+    nmo_document_t *document,
     nmo_array_t *scripts)
 {
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
-    nmo_status_t st = document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
-    if (st != NMO_OK) {
-        return st;
-    }
+    nmo_status_t st = NMO_OK;
     st = nmo_behavior_query_collect_scripts(document, scripts);
-    nmo_document_release(document);
     return st;
 }
 
@@ -125,12 +119,12 @@ TEST(script_walker, dump_text_null_args) {
 TEST(script_walker, find_scripts_with_file) {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     char errbuf[256] = {0};
 
     const char *file = NMO_TEST_DATA_FILE("Nop.cmo");
     bool ok = nmo_document_internal_open_file_with_context(
-        file, &ctx, &session, errbuf, sizeof(errbuf));
+        file, &ctx, &document, errbuf, sizeof(errbuf));
     if (!ok) {
         /* Test data not available - skip gracefully */
         return;
@@ -139,7 +133,7 @@ TEST(script_walker, find_scripts_with_file) {
     nmo_array_t scripts;
     nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 4, NULL);
 
-    nmo_status_t st = collect_scripts_from_session(session, &scripts);
+    nmo_status_t st = collect_scripts_from_document(document, &scripts);
     ASSERT_EQ(NMO_OK, st);
     /* Nop.cmo should have at least one script */
     ASSERT_TRUE(scripts.count > 0);
@@ -152,18 +146,18 @@ TEST(script_walker, find_scripts_with_file) {
     ASSERT_NE(0, (long long)entry->owner_id);
 
     nmo_array_dispose(&scripts);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_walker, find_scripts_reports_append_oom) {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     char errbuf[256] = {0};
 
     const char *file = NMO_TEST_DATA_FILE("Nop.cmo");
     bool ok = nmo_document_internal_open_file_with_context(
-        file, &ctx, &session, errbuf, sizeof(errbuf));
+        file, &ctx, &document, errbuf, sizeof(errbuf));
     if (!ok) {
         return;
     }
@@ -175,41 +169,39 @@ TEST(script_walker, find_scripts_reports_append_oom) {
     nmo_array_t scripts;
     ASSERT_EQ(NMO_OK, nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 0, &fail_alloc));
 
-    nmo_status_t st = collect_scripts_from_session(session, &scripts);
+    nmo_status_t st = collect_scripts_from_document(document, &scripts);
     ASSERT_EQ(NMO_ERR_NOMEM, st);
     ASSERT_EQ(0u, scripts.count);
 
     nmo_array_dispose(&scripts);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_walker, walk_with_file) {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     char errbuf[256] = {0};
 
     const char *file = NMO_TEST_DATA_FILE("Nop.cmo");
     bool ok = nmo_document_internal_open_file_with_context(
-        file, &ctx, &session, errbuf, sizeof(errbuf));
+        file, &ctx, &document, errbuf, sizeof(errbuf));
     if (!ok) return;
 
     /* Find scripts first */
     nmo_array_t scripts;
     nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 4, NULL);
-    collect_scripts_from_session(session, &scripts);
+    collect_scripts_from_document(document, &scripts);
 
     if (scripts.count == 0) {
         nmo_array_dispose(&scripts);
-        nmo_document_internal_close_with_context(ctx, session);
+        nmo_document_internal_close_with_context(ctx, document);
         return;
     }
 
     const nmo_behavior_script_view_t *entry =
         (const nmo_behavior_script_view_t *)nmo_array_get(&scripts, 0);
 
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
 
     /* Walk the first script; NULL visitor should fail */
     nmo_status_t st = nmo_behavior_walk(
@@ -217,33 +209,30 @@ TEST(script_walker, walk_with_file) {
     /* NULL visitor should be caught */
     ASSERT_NE(NMO_OK, st);
 
-    nmo_document_release(document);
     nmo_array_dispose(&scripts);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_walker, dump_text_with_file) {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     char errbuf[256] = {0};
 
     const char *file = NMO_TEST_DATA_FILE("Nop.cmo");
     bool ok = nmo_document_internal_open_file_with_context(
-        file, &ctx, &session, errbuf, sizeof(errbuf));
+        file, &ctx, &document, errbuf, sizeof(errbuf));
     if (!ok) return;
 
     /* Find scripts */
     nmo_array_t scripts;
     nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 4, NULL);
-    collect_scripts_from_session(session, &scripts);
+    collect_scripts_from_document(document, &scripts);
 
     if (scripts.count > 0) {
         const nmo_behavior_script_view_t *entry =
             (const nmo_behavior_script_view_t *)nmo_array_get(&scripts, 0);
 
-        nmo_document_t *document = NULL;
-        document = nmo_document_retain(session);
 
         /* Dump to /dev/null to verify no crashes */
         FILE *devnull = fopen("/dev/null", "w");
@@ -254,26 +243,23 @@ TEST(script_walker, dump_text_with_file) {
             fclose(devnull);
         }
 
-        nmo_document_release(document);
     }
 
     nmo_array_dispose(&scripts);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_walker, walks_explicit_behavior_type) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t behavior_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed behavior", CKPGUID_BEHAVIOR,
+        document, 0, "Typed behavior", CKPGUID_BEHAVIOR,
         &behavior_id, NULL));
 
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
 
     walk_capture_t capture = {0};
     ASSERT_EQ(NMO_OK, nmo_behavior_walk(
@@ -283,27 +269,24 @@ TEST(script_walker, walks_explicit_behavior_type) {
     ASSERT_NOT_NULL(capture.state);
 
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 
 TEST(script_walker, traces_explicit_parameter_input_type) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t input_id = 0;
     nmo_object_id_t source_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed input", CKPGUID_PARAMETERIN,
+        document, 0, "Typed input", CKPGUID_PARAMETERIN,
         &input_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed source", CKPGUID_PARAMETEROUT,
+        document, 0, "Typed source", CKPGUID_PARAMETEROUT,
         &source_id, NULL));
 
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
 
     nmo_object_t *input = nmo_object_repository_find_by_id(
         nmo_document_get_repository(document), input_id);
@@ -329,7 +312,6 @@ TEST(script_walker, traces_explicit_parameter_input_type) {
 
     nmo_array_dispose(&chain);
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

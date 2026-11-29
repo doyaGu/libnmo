@@ -40,10 +40,10 @@ TEST(plugin_diagnostics, missing_plugin_sets_status_flags) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
 
     nmo_plugin_dep_t *deps = (nmo_plugin_dep_t *) nmo_arena_alloc(
@@ -55,9 +55,9 @@ TEST(plugin_diagnostics, missing_plugin_sets_status_flags) {
     deps[0].category = NMO_PLUGIN_MANAGER_DLL;
     deps[0].version = 5;
 
-    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(session, deps, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(document, deps, 1));
 
-    const nmo_plugin_diagnostics_t *diag = nmo_document_get_plugin_diagnostics(session);
+    const nmo_plugin_diagnostics_t *diag = nmo_document_get_plugin_diagnostics(document);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(1u, diag->entry_count);
     ASSERT_NOT_NULL(diag->entries);
@@ -70,7 +70,7 @@ TEST(plugin_diagnostics, missing_plugin_sets_status_flags) {
     ASSERT_EQ(NMO_PLUGIN_MANAGER_DLL, entry->category);
     ASSERT_EQ(0u, entry->resolved_version);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -93,10 +93,10 @@ TEST(plugin_diagnostics, outdated_plugin_marks_version) {
         NMO_OK,
         nmo_extension_registry_register_static(registry, &plugin, 1));
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    nmo_arena_t *arena = nmo_document_internal_arena(session);
+    nmo_arena_t *arena = nmo_document_internal_arena(document);
     ASSERT_NOT_NULL(arena);
 
     nmo_plugin_dep_t *deps = (nmo_plugin_dep_t *) nmo_arena_alloc(
@@ -108,9 +108,9 @@ TEST(plugin_diagnostics, outdated_plugin_marks_version) {
     deps[0].category = NMO_PLUGIN_MANAGER_DLL;
     deps[0].version = registered_version + 3;
 
-    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(session, deps, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(document, deps, 1));
 
-    const nmo_plugin_diagnostics_t *diag = nmo_document_get_plugin_diagnostics(session);
+    const nmo_plugin_diagnostics_t *diag = nmo_document_get_plugin_diagnostics(document);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(1u, diag->entry_count);
     ASSERT_NOT_NULL(diag->entries);
@@ -122,7 +122,7 @@ TEST(plugin_diagnostics, outdated_plugin_marks_version) {
     ASSERT_TRUE(entry->resolved_name != NULL);
     ASSERT_TRUE(strcmp(entry->resolved_name, plugin.name) == 0);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -144,18 +144,18 @@ TEST(plugin_diagnostics, mismatched_category_is_unsatisfied) {
         NMO_OK,
         nmo_extension_registry_register_static(registry, &plugin, 1));
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_plugin_dep_t dep = {
         .guid = TEST_GUID_B,
         .category = NMO_PLUGIN_BEHAVIOR_DLL,
         .version = 1
     };
-    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(session, &dep, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(document, &dep, 1));
 
     const nmo_plugin_diagnostics_t *diag =
-        nmo_document_get_plugin_diagnostics(session);
+        nmo_document_get_plugin_diagnostics(document);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(1u, diag->missing_count);
     ASSERT_EQ(0u, diag->outdated_count);
@@ -163,7 +163,7 @@ TEST(plugin_diagnostics, mismatched_category_is_unsatisfied) {
         (diag->entries[0].status_flags &
          NMO_PLUGIN_DEP_STATUS_MISSING) != 0);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -185,24 +185,24 @@ TEST(plugin_diagnostics, custom_category_accepts_registered_plugin) {
         NMO_OK,
         nmo_extension_registry_register_static(registry, &plugin, 1));
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_plugin_dep_t dep = {
         .guid = TEST_GUID_B,
         .category = NMO_PLUGIN_CUSTOM_DLL,
         .version = 1
     };
-    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(session, &dep, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(document, &dep, 1));
 
     const nmo_plugin_diagnostics_t *diag =
-        nmo_document_get_plugin_diagnostics(session);
+        nmo_document_get_plugin_diagnostics(document);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(0u, diag->missing_count);
     ASSERT_EQ(0u, diag->outdated_count);
     ASSERT_EQ(0u, diag->entries[0].status_flags);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -223,24 +223,24 @@ TEST(plugin_diagnostics, registered_plugin_name_is_optional) {
         NMO_OK,
         nmo_extension_registry_register_static(registry, &plugin, 1));
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_plugin_dep_t dep = {
         .guid = TEST_GUID_B,
         .category = NMO_PLUGIN_MANAGER_DLL,
         .version = 7,
     };
-    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(session, &dep, 1));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_set_plugin_dependencies(document, &dep, 1));
 
     const nmo_plugin_diagnostics_t *diag =
-        nmo_document_get_plugin_diagnostics(session);
+        nmo_document_get_plugin_diagnostics(document);
     ASSERT_NOT_NULL(diag);
     ASSERT_EQ(1u, diag->entry_count);
     ASSERT_EQ(0u, diag->missing_count);
     ASSERT_NULL(diag->entries[0].resolved_name);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

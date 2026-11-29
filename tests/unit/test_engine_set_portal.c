@@ -110,7 +110,7 @@ static nmo_object_id_t geometry(portal_fixture_t *g, nmo_object_id_t place, cons
     char mesh_name[96]; snprintf(mesh_name,sizeof(mesh_name),"%s Mesh",name);
     nmo_object_id_t entity = fixture_create(&g->f,NMO_CID_3DENTITY,name), mesh = fixture_create(&g->f,NMO_CID_MESH,mesh_name);
     if (entity == 0 || mesh == 0) return 0;
-    nmo_arena_t *arena = nmo_document_internal_arena(g->f.session); nmo_3dentity_state_t *e = fixture_state(&g->f,entity); nmo_mesh_state_t *m = fixture_state(&g->f,mesh);
+    nmo_arena_t *arena = nmo_document_internal_arena(g->f.document); nmo_3dentity_state_t *e = fixture_state(&g->f,entity); nmo_mesh_state_t *m = fixture_state(&g->f,mesh);
     e->has_entityndata_chunk = e->has_mesh_chunk = 1; e->parent = nmo_ref_from_id(place); e->current_mesh = nmo_ref_from_id(mesh); e->mesh_count = 1;
     e->mesh_ids = nmo_arena_alloc(arena,sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); if (e->mesh_ids == NULL) return 0; e->mesh_ids[0] = nmo_ref_from_id(mesh);
     m->vertex_count = (uint32_t)count; m->vertices = count != 0 ? nmo_arena_alloc(arena,count*sizeof(nmo_vertex_t),_Alignof(nmo_vertex_t)) : NULL;
@@ -318,7 +318,7 @@ TEST(engine_set_portal, loaded_and_copied_graphs_remap_live_connections_and_fit_
     for (int pos = -1; pos < 2; pos++) { char text[32]; snprintf(text,sizeof(text),"%u",values[pos+1]); ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(g.f.tx,source(&g,pos < 0 ? fixture_target(&g.f,g.block) : BLOCK_PIN(&g.f,g.block,pos)),text)); }
     ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(g.f.tx,source(&g,BLOCK_PIN(&g.f,g.block,2)),"TRUE")); fixture_commit_bare(&g.f,NULL);
     nmo_beobject_state_t *owner = fixture_state(&g.f,g.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE; nmo_behavior_state_t *script = fixture_state(&g.f,g.f.script_id); script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_set_portal.cmo"); nmo_status_t saved = nmo_document_internal_save_file(g.f.session,file_path,NULL,NULL); if (saved != NMO_OK) fprintf(stderr,"Portal graph save: %s\n",nmo_last_error_message()); ASSERT_EQ(NMO_OK,saved);
+    const char *file_path = NMO_TEST_SCRATCH_FILE("engine_set_portal.cmo"); nmo_status_t saved = nmo_document_internal_save_file(g.f.document,file_path,NULL,NULL); if (saved != NMO_OK) fprintf(stderr,"Portal graph save: %s\n",nmo_last_error_message()); ASSERT_EQ(NMO_OK,saved);
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options); if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL));
         nmo_engine_set_file_resolver(host.engine,resolve_file,(void *)file_path); int32_t file = -1; ASSERT_EQ(NMO_OK,nmo_engine_load(host.engine,"set-portal.cmo",true,&file)); if (!started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_SCENE_DEFAULT));

@@ -144,16 +144,16 @@ static void check_file(const char *path, void *user)
 {
     copy_stats_t *stats = (copy_stats_t *)user;
     stats->files++;
-    nmo_document_t *session = nmo_document_create(stats->ctx, NULL);
-    if (session == NULL || nmo_document_internal_load_file(session, path, NULL, NULL) != NMO_OK) {
+    nmo_document_t *document = nmo_document_create(stats->ctx, NULL);
+    if (document == NULL || nmo_document_internal_load_file(document, path, NULL, NULL) != NMO_OK) {
         stats->load_errors++;
         printf("  %s: load failed\n", path);
-        nmo_document_release(session);
+        nmo_document_release(document);
         return;
     }
 
     nmo_type_registry_t *registry = nmo_context_get_type_registry(stats->ctx);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     const size_t count = nmo_object_repository_get_count(repo);
     for (size_t i = 0; i < count; i++) {
         const nmo_object_t *object = nmo_object_repository_get_by_index(repo, i);
@@ -174,7 +174,7 @@ static void check_file(const char *path, void *user)
         check_copy(stats, path, object, type, repo, 0);
         check_copy(stats, path, object, type, repo, 1);
     }
-    nmo_document_release(session);
+    nmo_document_release(document);
 }
 
 TEST(corpus_state_copy, every_object_state_copies_like_its_original)

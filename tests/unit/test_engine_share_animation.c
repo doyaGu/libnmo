@@ -48,7 +48,7 @@ static nmo_object_id_t channel(engine_fixture_t *f, const char *name, nmo_object
     nmo_object_id_t id = fixture_create(f,NMO_CID_OBJECTANIMATION,name); nmo_objectanimation_state_t *state = fixture_state(f,id); if (state == NULL) return 0;
     state->format = CKOBJANIM_FORMAT_CONTROLLERS; state->entity = nmo_ref_from_id(entity); state->has_length = 1; state->length = length;
     if (type != 0) {
-        nmo_arena_t *arena = nmo_document_internal_arena(f->session); state->controllers = nmo_arena_alloc(arena,sizeof(*state->controllers),_Alignof(nmo_objanim_controller_t)); void *copy = size != 0 ? nmo_arena_alloc(arena,size,_Alignof(float)) : NULL;
+        nmo_arena_t *arena = nmo_document_internal_arena(f->document); state->controllers = nmo_arena_alloc(arena,sizeof(*state->controllers),_Alignof(nmo_objanim_controller_t)); void *copy = size != 0 ? nmo_arena_alloc(arena,size,_Alignof(float)) : NULL;
         if (state->controllers == NULL || (size != 0 && copy == NULL)) return 0;
         if (size != 0) memcpy(copy,data,size);
         state->controller_count = 1; *state->controllers = (nmo_objanim_controller_t){type,count,size,copy};
@@ -121,7 +121,7 @@ TEST(engine_share_animation, generated_transitions_update_shared_payloads_withou
 TEST(engine_share_animation, morph_comparison_preserves_native_directional_optional_payloads)
 {
     engine_fixture_t f; fixture_begin_document(&f); uint8_t blob[32] = {0}; const uint32_t header[] = {1,1,1}; memcpy(blob,header,sizeof(header)); const float positions[] = {0,1,2,3}; memcpy(blob+12,positions,sizeof(positions)); uint32_t normal = 0x00100020u; memcpy(blob+28,&normal,4);
-    nmo_object_id_t full = channel(&f,"Morph Full",f.owner_id,NMO_OBJANIM_CONTROLLER_MORPH,blob,sizeof(blob),0,10), optional = channel(&f,"Morph Optional",f.owner_id,0,NULL,0,0,10); nmo_objectanimation_state_t *state = fixture_state(&f,optional); state->format = CKOBJANIM_FORMAT_NEWDATA; state->has_morph_counts = 1; state->morph_vertex_count = state->morph_key_count = state->morph_key_parsed_count = 1; state->morph_keys = nmo_arena_alloc(nmo_document_internal_arena(f.session),sizeof(*state->morph_keys),_Alignof(nmo_objanim_morph_key_t)); ASSERT_NOT_NULL(state->morph_keys); memset(state->morph_keys,0,sizeof(*state->morph_keys)); commit(&f);
+    nmo_object_id_t full = channel(&f,"Morph Full",f.owner_id,NMO_OBJANIM_CONTROLLER_MORPH,blob,sizeof(blob),0,10), optional = channel(&f,"Morph Optional",f.owner_id,0,NULL,0,0,10); nmo_objectanimation_state_t *state = fixture_state(&f,optional); state->format = CKOBJANIM_FORMAT_NEWDATA; state->has_morph_counts = 1; state->morph_vertex_count = state->morph_key_count = state->morph_key_parsed_count = 1; state->morph_keys = nmo_arena_alloc(nmo_document_internal_arena(f.document),sizeof(*state->morph_keys),_Alignof(nmo_objanim_morph_key_t)); ASSERT_NOT_NULL(state->morph_keys); memset(state->morph_keys,0,sizeof(*state->morph_keys)); commit(&f);
     state = fixture_engine_state(&f,optional); ASSERT_NOT_NULL(state); /* the engine's copy */
     ASSERT_TRUE(eng_object_animation_compare(f.engine,optional,full)); ASSERT_FALSE(eng_object_animation_compare(f.engine,full,optional)); state->morph_keys[0].time_step = 1; ASSERT_FALSE(eng_object_animation_compare(f.engine,optional,full)); fixture_end(&f);
 }
@@ -144,7 +144,7 @@ static nmo_object_id_t animation(engine_fixture_t *f, const char *name, nmo_obje
 {
     nmo_object_id_t id = fixture_create(f,NMO_CID_KEYEDANIMATION,name); nmo_keyedanimation_state_t *state = fixture_state(f,id); if (state == NULL) return 0;
     state->base.has_data = state->base.has_character = state->base.has_root_entity = state->base.has_length = 1; state->base.character = nmo_ref_from_id(actor); state->base.root_entity = nmo_ref_from_id(entity); state->base.length = 10; state->base.frame_rate = 1000; state->base.flags = CKANIMATION_LINKTOFRAMERATE;
-    state->animation_count = 1; state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f->session),sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); if (state->animation_ids == NULL) return 0; state->animation_ids[0] = nmo_ref_from_id(part);
+    state->animation_count = 1; state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f->document),sizeof(nmo_ref_t),_Alignof(nmo_ref_t)); if (state->animation_ids == NULL) return 0; state->animation_ids[0] = nmo_ref_from_id(part);
     nmo_character_state_t *character = fixture_state(f,actor); nmo_ref_t ref = nmo_ref_from_id(id); return nmo_array_append(&character->animations,&ref) == NMO_OK ? id : 0;
 }
 
@@ -245,7 +245,7 @@ static nmo_object_id_t runtime_source(nmo_engine_t *engine, nmo_object_id_t beha
 TEST(engine_share_animation, loaded_and_copied_edit_callbacks_remap_inputs_and_preserve_keys_after_source_deletion)
 {
     share_fixture_t g; begin(&g); nmo_group_state_t *group = fixture_state(&g.f,g.group); nmo_ref_t ref = nmo_ref_from_id(g.target); group->has_group_data = 1; ASSERT_EQ(NMO_OK,nmo_array_append(&group->object_ids,&ref)); char text[32]; snprintf(text,sizeof(text),"%u",g.source); ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(g.f.tx,g.target_value,text)); snprintf(text,sizeof(text),"%u",g.group); ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(g.f.tx,g.group_value,text)); fixture_commit_bare(&g.f,NULL);
-    const char *path = NMO_TEST_SCRATCH_FILE("engine_share_character_keys.cmo"); nmo_status_t saved = nmo_document_internal_save_file(g.f.session,path,NULL,NULL); if (saved != NMO_OK) fprintf(stderr,"Share Character Animation Keys save: %s\n",nmo_last_error_message()); ASSERT_EQ(NMO_OK,saved);
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_share_character_keys.cmo"); nmo_status_t saved = nmo_document_internal_save_file(g.f.document,path,NULL,NULL); if (saved != NMO_OK) fprintf(stderr,"Share Character Animation Keys save: %s\n",nmo_last_error_message()); ASSERT_EQ(NMO_OK,saved);
     for (int started = 0; started < 2; started++) {
         engine_fixture_t host; fixture_begin_document(&host); fixture_begin_edit(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host,&options); if (started) ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL)); nmo_engine_set_file_resolver(host.engine,resolve_file,(void *)path); int32_t file = -1; ASSERT_EQ(NMO_OK,nmo_engine_load(host.engine,"share-keys.cmo",true,&file));
         nmo_object_id_t block = nmo_engine_object_named(host.engine,"Share Character Animation Keys",NMO_CID_BEHAVIOR); ASSERT_TRUE(block != 0); const eng_module_t *module = eng_module_of(host.engine,block,NULL); const char *names[] = {"Source Character","Target Character","Source Bone","Different Bone","Source Keys","Different Keys","Source Clip","Different Clip","Receiver Characters","Share Character Animation Keys","Share Script","Owner"}; nmo_object_id_t ids[14] = {0}, copies[14] = {0};

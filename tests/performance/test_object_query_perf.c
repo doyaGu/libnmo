@@ -240,7 +240,7 @@ static void assert_speedup(
     ASSERT_TRUE(speedup >= min_speedup);
 }
 
-TEST(object_query_perf, session_index_accelerates_repeated_queries)
+TEST(object_query_perf, document_index_accelerates_repeated_queries)
 {
     const size_t object_count = 50000;
     const size_t class_bucket_count = 32;
@@ -691,7 +691,7 @@ TEST(object_query_perf, text_index_compacts_repeated_trigram_storage)
 }
 
 TEST_MAIN_BEGIN()
-    REGISTER_TEST_CATEGORIZED(object_query_perf, session_index_accelerates_repeated_queries, TEST_CATEGORY_PERFORMANCE);
+    REGISTER_TEST_CATEGORIZED(object_query_perf, document_index_accelerates_repeated_queries, TEST_CATEGORY_PERFORMANCE);
     REGISTER_TEST_CATEGORIZED(object_query_perf, indexed_collect_predicate_uses_single_candidate_pass, TEST_CATEGORY_PERFORMANCE);
     REGISTER_TEST_CATEGORIZED(object_query_perf, indexed_visitor_class_query_avoids_repository_lookup, TEST_CATEGORY_PERFORMANCE);
     REGISTER_TEST_CATEGORIZED(object_query_perf, eager_rebuild_uses_batched_name_storage, TEST_CATEGORY_PERFORMANCE);

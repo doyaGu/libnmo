@@ -269,13 +269,11 @@ static void load_root_behavior_counts(const char *path,
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(session, path, NULL, NULL));
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_load_file(document, path, NULL, NULL));
 
     nmo_behavior_script_view_t script = {0};
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
     ASSERT_EQ(NMO_OK, nmo_behavior_query_script_at(document, 0u, &script));
 
     nmo_behavior_view_t behavior = {0};
@@ -293,7 +291,6 @@ static void load_root_behavior_counts(const char *path,
     }
 
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

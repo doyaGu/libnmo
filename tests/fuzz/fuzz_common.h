@@ -28,12 +28,12 @@ nmo_context_t *fuzz_context_create(void);
 /**
  * The context of this process, created on first use and kept to the end.
  * Creating one reads the type tables, which takes far longer than loading a
- * small file; a load reads the context and changes only its own session.
+ * small file; a load reads the context and changes only its own document.
  */
 nmo_context_t *fuzz_context(void);
 
-/** Load a whole file from memory into a session, as nmo_load_file loads one from disk. */
-nmo_status_t fuzz_load_memory(nmo_document_t *session, const uint8_t *data, size_t size,
+/** Load a whole file from memory into a document, as nmo_load_file loads one from disk. */
+nmo_status_t fuzz_load_memory(nmo_document_t *document, const uint8_t *data, size_t size,
                               const nmo_load_options_t *options);
 
 /** Read a whole file. Returns NULL when it cannot be read; free() the result. */

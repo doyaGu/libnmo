@@ -1447,7 +1447,7 @@ static nmo_object_id_t key_texture(engine_fixture_t *f)
 {
     nmo_object_id_t texture = fixture_create(f, NMO_CID_TEXTURE, "Keyed");
     nmo_texture_state_t *state = (nmo_texture_state_t *)fixture_state(f, texture);
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     char **names = (char **)nmo_arena_alloc(arena, sizeof(char *), _Alignof(char *));
     if (state == NULL || names == NULL) {
         return 0;
@@ -1540,7 +1540,7 @@ TEST(engine_media, user_mipmaps_are_decoded_and_keyed)
     nmo_texture_state_t *state = (nmo_texture_state_t *)fixture_state(&f, texture);
     ASSERT_TRUE(texture != 0 && state != NULL);
     /* Level 1 of the 2 x 1 image: one black texel, the transparent color */
-    nmo_arena_t *arena = nmo_document_internal_arena(f.session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f.document);
     nmo_texture_raw_slot_t *level = (nmo_texture_raw_slot_t *)nmo_arena_alloc(
         arena, sizeof(*level), _Alignof(nmo_texture_raw_slot_t));
     uint8_t *planes = (uint8_t *)nmo_arena_alloc(arena, 4u, 1);
@@ -1803,7 +1803,7 @@ TEST(engine_media, time_settings_bound_and_scale_the_frame_time)
 /* A CKParameter chunk of CKStructSaver's: a buffer member (state 1) or an object (state 2) */
 static nmo_chunk_t *struct_member(engine_fixture_t *f, uint32_t value, nmo_object_id_t object)
 {
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(f->session));
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(f->document));
     if (chunk == NULL || nmo_chunk_start_write(chunk) != NMO_OK ||
         nmo_chunk_write_identifier(chunk, 0x40u) != NMO_OK ||
         nmo_chunk_write_guid(chunk, NMO_GUID(0u, 0u)) != NMO_OK ||
@@ -1834,7 +1834,7 @@ TEST(engine_media, texgen_ref_material_reads_its_struct)
     material_state->has_effect = 1;
     material_state->has_effect_param = 1;
     material_state->effect_parameter = nmo_ref_from_id(param);
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(f.document));
     nmo_chunk_t *texgen = struct_member(&f, 3u, 0); /* chrome */
     nmo_chunk_t *entity = struct_member(&f, 0u, referential);
     ASSERT_TRUE(chunk != NULL && texgen != NULL && entity != NULL);

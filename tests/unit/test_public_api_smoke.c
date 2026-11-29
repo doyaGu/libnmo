@@ -226,7 +226,7 @@ TEST(public_api_smoke, canonical_umbrella_and_headers_exclude_legacy_worldview) 
 
     char *session_bridge = read_source_text("include/session/nmo_session_bridge.h");
     ASSERT_NULL(session_bridge);
-    /* Sessions are internal: no session header is public. */
+    /* The old session headers stay gone. */
     ASSERT_NULL(read_source_text("include/session/nmo_session.h"));
     ASSERT_NULL(read_source_text("include/session/nmo_runtime_kernel.h"));
 

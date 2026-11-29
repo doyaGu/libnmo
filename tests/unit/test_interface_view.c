@@ -15,10 +15,10 @@
 
 static nmo_interface_data_t *attach_interface_data(
     nmo_context_t *ctx,
-    nmo_document_t *session,
+    nmo_document_t *document,
     nmo_object_id_t behavior_id)
 {
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     if (repo == NULL) {
         return NULL;
     }
@@ -59,26 +59,25 @@ TEST(interface_view, summarizes_root_and_nested_behaviors_without_layout_access)
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t root_behavior_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BEHAVIOR, "Root", (nmo_guid_t){0, 0}, &root_behavior_id, NULL));
+        document, NMO_CID_BEHAVIOR, "Root", (nmo_guid_t){0, 0}, &root_behavior_id, NULL));
 
     nmo_object_id_t child_behavior_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BEHAVIOR, "Child", (nmo_guid_t){0, 0}, &child_behavior_id, NULL));
+        document, NMO_CID_BEHAVIOR, "Child", (nmo_guid_t){0, 0}, &child_behavior_id, NULL));
 
     nmo_interface_data_t *data = attach_interface_data(
-        ctx, session, root_behavior_id);
+        ctx, document, root_behavior_id);
     ASSERT_NOT_NULL(data);
     data->version = NMO_INTERFACE_VERSION_MAX;
     data->format_flags = NMO_INTERFACE_FORMAT_SECTIONED | NMO_INTERFACE_FORMAT_ROOT_GRAPH;
     data->sub_count = 1;
     data->subs = (nmo_interface_behavior_t *)nmo_arena_alloc(
         nmo_object_get_storage_arena(
-            nmo_object_repository_find_by_id(nmo_document_internal_repository(session), root_behavior_id)),
+            nmo_object_repository_find_by_id(nmo_document_internal_repository(document), root_behavior_id)),
         sizeof(nmo_interface_behavior_t),
         _Alignof(nmo_interface_behavior_t));
     ASSERT_NOT_NULL(data->subs);
@@ -104,7 +103,7 @@ TEST(interface_view, summarizes_root_and_nested_behaviors_without_layout_access)
     data->script.body.has_graph_io = true;
     data->script.body.graph_io = (nmo_interface_graph_io_t *)nmo_arena_alloc(
         nmo_object_get_storage_arena(
-            nmo_object_repository_find_by_id(nmo_document_internal_repository(session), root_behavior_id)),
+            nmo_object_repository_find_by_id(nmo_document_internal_repository(document), root_behavior_id)),
         sizeof(nmo_interface_graph_io_t),
         _Alignof(nmo_interface_graph_io_t));
     ASSERT_NOT_NULL(data->script.body.graph_io);
@@ -169,12 +168,11 @@ TEST(interface_view, missing_interface_returns_not_found_and_clears_view) {
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t behavior_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BEHAVIOR, "No Interface", (nmo_guid_t){0, 0}, &behavior_id, NULL));
+        document, NMO_CID_BEHAVIOR, "No Interface", (nmo_guid_t){0, 0}, &behavior_id, NULL));
 
     nmo_interface_view_t view = {
         .owner_behavior_id = 123,
@@ -197,16 +195,15 @@ TEST(interface_view, accepts_explicit_behavior_type) {
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t behavior_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed behavior", CKPGUID_BEHAVIOR,
+        document, 0, "Typed behavior", CKPGUID_BEHAVIOR,
         &behavior_id, NULL));
 
     nmo_interface_data_t *data = attach_interface_data(
-        ctx, session, behavior_id);
+        ctx, document, behavior_id);
     ASSERT_NOT_NULL(data);
     data->version = NMO_INTERFACE_VERSION_MAX;
     data->script.behavior_id = behavior_id;

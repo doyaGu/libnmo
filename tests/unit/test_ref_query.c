@@ -82,12 +82,12 @@ static bool capture_direct_ref(
 }
 
 static void set_group_members(
-    nmo_document_t *session,
+    nmo_document_t *document,
     nmo_object_id_t group_id,
     const nmo_object_id_t *member_ids,
     size_t member_count)
 {
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
@@ -148,27 +148,25 @@ static bool count_object_ref_edge(
     return true;
 }
 
-TEST(ref_query, counts_session_references_without_graph_handles) {
+TEST(ref_query, counts_document_references_without_graph_handles) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
 
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "member",
             (nmo_guid_t){0, 0}, &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group",
+        nmo_document_internal_create_object(document, NMO_CID_GROUP, "group",
             (nmo_guid_t){0, 0}, &group_id, NULL));
 
-    set_group_members(session, group_id, &member_id, 1);
-    nmo_document_internal_invalidate_ref_graph(session);
+    set_group_members(document, group_id, &member_id, 1);
+    nmo_document_internal_invalidate_ref_graph(document);
 
     nmo_object_refs_result_t result = {0};
     ASSERT_EQ(NMO_OK, nmo_object_refs_iterate(
@@ -181,7 +179,7 @@ TEST(ref_query, counts_session_references_without_graph_handles) {
     ASSERT_EQ(0u, result.outgoing);
     ASSERT_EQ(1u, result.incoming);
 
-    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(graph);
     nmo_ref_graph_stats_t stats = {0};
     ASSERT_EQ(NMO_OK, nmo_ref_graph_get_stats(graph, &stats));
@@ -197,24 +195,22 @@ TEST(ref_query, reports_broken_reference_count) {
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group",
+        nmo_document_internal_create_object(document, NMO_CID_GROUP, "group",
             (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_id_t missing_member = 999999u;
-    set_group_members(session, group_id, &missing_member, 1);
-    nmo_document_internal_invalidate_ref_graph(session);
+    set_group_members(document, group_id, &missing_member, 1);
+    nmo_document_internal_invalidate_ref_graph(document);
 
     nmo_object_refs_result_t result = {0};
     ASSERT_EQ(NMO_OK, nmo_object_refs_iterate(
         document, group_id, NMO_OBJECT_REFS_OUTGOING, NULL, NULL, &result));
     ASSERT_EQ(1u, result.outgoing);
 
-    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(graph);
     nmo_ref_edge_t *broken = NULL;
     size_t broken_edges = 0;
@@ -231,21 +227,19 @@ TEST(ref_query, visits_edges_without_exposing_graph_handles) {
 
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
 
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "member",
             (nmo_guid_t){0, 0}, &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group",
+        nmo_document_internal_create_object(document, NMO_CID_GROUP, "group",
             (nmo_guid_t){0, 0}, &group_id, NULL));
 
-    set_group_members(session, group_id, &member_id, 1);
-    nmo_document_internal_invalidate_ref_graph(session);
+    set_group_members(document, group_id, &member_id, 1);
+    nmo_document_internal_invalidate_ref_graph(document);
 
     ref_edge_capture_t capture = {0};
     nmo_object_refs_result_t result = {0};
@@ -392,13 +386,13 @@ TEST(ref_query, struct_array_uses_reflected_storage_stride) {
 TEST(ref_query, rejects_malformed_struct_array_storage) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     nmo_object_id_t place_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_PLACE, "place", NMO_NULL_GUID,
+        document, NMO_CID_PLACE, "place", NMO_NULL_GUID,
         &place_id, NULL));
     nmo_object_t *place_object =
         nmo_object_repository_find_by_id(repo, place_id);
@@ -420,7 +414,7 @@ TEST(ref_query, rejects_malformed_struct_array_storage) {
     ASSERT_EQ(0u, capture.count);
 
     place->portals = saved_portals;
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -429,27 +423,25 @@ TEST(ref_query, scene_base_references_are_enumerated_once) {
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
 
     nmo_object_id_t target_id = 0;
     nmo_object_id_t scene_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BEHAVIOR, "script", (nmo_guid_t){0, 0},
+        document, NMO_CID_BEHAVIOR, "script", (nmo_guid_t){0, 0},
         &target_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_SCENE, "scene", (nmo_guid_t){0, 0},
+        document, NMO_CID_SCENE, "scene", (nmo_guid_t){0, 0},
         &scene_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_scene_state_t *scene = (nmo_scene_state_t *)
         nmo_object_repository_find_by_id(repo, scene_id)->state;
     ASSERT_NOT_NULL(scene);
     ASSERT_EQ(NMO_OK, nmo_beobject_script_array_append(
         &scene->base.scripts, target_id));
-    nmo_document_internal_invalidate_ref_graph(session);
+    nmo_document_internal_invalidate_ref_graph(document);
 
-    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(graph);
     nmo_ref_edge_t *edges = NULL;
     size_t edge_count = 0;
@@ -465,17 +457,17 @@ TEST(ref_query, scene_base_references_are_enumerated_once) {
 TEST(ref_query, scene_enumeration_rejects_malformed_descriptors) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     nmo_object_id_t target_id = 0;
     nmo_object_id_t scene_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BEHAVIOR, "target", NMO_NULL_GUID,
+        document, NMO_CID_BEHAVIOR, "target", NMO_NULL_GUID,
         &target_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_SCENE, "scene", NMO_NULL_GUID,
+        document, NMO_CID_SCENE, "scene", NMO_NULL_GUID,
         &scene_id, NULL));
     nmo_object_t *scene_object =
         nmo_object_repository_find_by_id(repo, scene_id);
@@ -494,24 +486,24 @@ TEST(ref_query, scene_enumeration_rejects_malformed_descriptors) {
     ASSERT_EQ(0u, capture.count);
 
     scene->object_descs.element_size = saved_element_size;
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(ref_query, behavior_enumeration_rejects_malformed_reference_lanes) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     nmo_object_id_t target_id = 0;
     nmo_object_id_t behavior_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_GROUP, "target", NMO_NULL_GUID,
+        document, NMO_CID_GROUP, "target", NMO_NULL_GUID,
         &target_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BEHAVIOR, "behavior", NMO_NULL_GUID,
+        document, NMO_CID_BEHAVIOR, "behavior", NMO_NULL_GUID,
         &behavior_id, NULL));
     nmo_object_t *behavior_object =
         nmo_object_repository_find_by_id(repo, behavior_id);
@@ -531,24 +523,24 @@ TEST(ref_query, behavior_enumeration_rejects_malformed_reference_lanes) {
     ASSERT_EQ(0u, capture.count);
 
     behavior->outputs.element_size = saved_element_size;
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(ref_query, dataarray_enumeration_validates_all_rows_first) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     nmo_object_id_t target_id = 0;
     nmo_object_id_t dataarray_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_GROUP, "target", NMO_NULL_GUID,
+        document, NMO_CID_GROUP, "target", NMO_NULL_GUID,
         &target_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_DATAARRAY, "array", NMO_NULL_GUID,
+        document, NMO_CID_DATAARRAY, "array", NMO_NULL_GUID,
         &dataarray_id, NULL));
     nmo_object_t *dataarray_object =
         nmo_object_repository_find_by_id(repo, dataarray_id);
@@ -581,31 +573,31 @@ TEST(ref_query, dataarray_enumeration_validates_all_rows_first) {
     dataarray->column_formats = NULL;
     dataarray->row_count = 0;
     dataarray->rows = NULL;
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(ref_query, graph_skips_invalid_object_state) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t target_id = 0;
     nmo_object_id_t group_id = 0;
     nmo_object_id_t dataarray_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_OBJECT, "target", NMO_NULL_GUID,
+        document, NMO_CID_OBJECT, "target", NMO_NULL_GUID,
         &target_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_GROUP, "group", NMO_NULL_GUID,
+        document, NMO_CID_GROUP, "group", NMO_NULL_GUID,
         &group_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_DATAARRAY, "invalid-array", NMO_NULL_GUID,
+        document, NMO_CID_DATAARRAY, "invalid-array", NMO_NULL_GUID,
         &dataarray_id, NULL));
-    set_group_members(session, group_id, &target_id, 1u);
+    set_group_members(document, group_id, &target_id, 1u);
 
     nmo_object_t *dataarray_object =
         nmo_object_repository_find_by_id(repo, dataarray_id);
@@ -618,8 +610,8 @@ TEST(ref_query, graph_skips_invalid_object_state) {
     dataarray->column_formats = NULL;
     dataarray->rows = NULL;
 
-    nmo_document_internal_invalidate_ref_graph(session);
-    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(session);
+    nmo_document_internal_invalidate_ref_graph(document);
+    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(graph);
 
     nmo_ref_edge_t *edges = NULL;
@@ -634,20 +626,20 @@ TEST(ref_query, graph_skips_invalid_object_state) {
 
     dataarray->column_count = 0u;
     dataarray->row_count = 0u;
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(ref_query, grid_enumeration_rejects_invalid_empty_layer_storage) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     nmo_object_id_t grid_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_GRID, "grid", NMO_NULL_GUID,
+        document, NMO_CID_GRID, "grid", NMO_NULL_GUID,
         &grid_id, NULL));
     nmo_object_t *grid_object =
         nmo_object_repository_find_by_id(repo, grid_id);
@@ -665,7 +657,7 @@ TEST(ref_query, grid_enumeration_rejects_invalid_empty_layer_storage) {
     ASSERT_EQ(0u, capture.count);
 
     grid->layers.element_size = saved_element_size;
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -674,19 +666,17 @@ TEST(ref_query, legacy_beobject_attribute_reference_is_enumerated) {
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
 
     nmo_object_id_t parameter_id = 0;
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_PARAMETER, "parameter", (nmo_guid_t){0, 0},
+        document, NMO_CID_PARAMETER, "parameter", (nmo_guid_t){0, 0},
         &parameter_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0},
+        document, NMO_CID_GROUP, "group", (nmo_guid_t){0, 0},
         &group_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_group_state_t *group = (nmo_group_state_t *)
         nmo_object_repository_find_by_id(repo, group_id)->state;
     ASSERT_NOT_NULL(group);
@@ -695,9 +685,9 @@ TEST(ref_query, legacy_beobject_attribute_reference_is_enumerated) {
     };
     ASSERT_EQ(NMO_OK, nmo_array_append(
         &group->base.legacy_attributes, &attribute));
-    nmo_document_internal_invalidate_ref_graph(session);
+    nmo_document_internal_invalidate_ref_graph(document);
 
-    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(graph);
     nmo_ref_edge_t *edges = NULL;
     size_t edge_count = 0;
@@ -716,19 +706,17 @@ TEST(ref_query, character_part_reference_is_enumerated) {
     ASSERT_NOT_NULL(ctx);
     nmo_document_t *document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    nmo_document_t *session = document;
-    ASSERT_NOT_NULL(session);
 
     nmo_object_id_t character_id = 0;
     nmo_object_id_t bodypart_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_CHARACTER, "character", (nmo_guid_t){0, 0},
+        document, NMO_CID_CHARACTER, "character", (nmo_guid_t){0, 0},
         &character_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_BODYPART, "bodypart", (nmo_guid_t){0, 0},
+        document, NMO_CID_BODYPART, "bodypart", (nmo_guid_t){0, 0},
         &bodypart_id, NULL));
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_character_state_t *character = (nmo_character_state_t *)
         nmo_object_repository_find_by_id(repo, character_id)->state;
     ASSERT_NOT_NULL(character);
@@ -736,9 +724,9 @@ TEST(ref_query, character_part_reference_is_enumerated) {
         .ref = nmo_ref_from_id(bodypart_id),
     };
     ASSERT_EQ(NMO_OK, nmo_array_append(&character->body_parts, &part));
-    nmo_document_internal_invalidate_ref_graph(session);
+    nmo_document_internal_invalidate_ref_graph(document);
 
-    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(graph);
     nmo_ref_edge_t *edges = NULL;
     size_t edge_count = 0;
@@ -755,7 +743,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(ref_query, explicit_type_guid_drives_reference_enumeration);
     REGISTER_TEST(ref_query, struct_array_uses_reflected_storage_stride);
     REGISTER_TEST(ref_query, rejects_malformed_struct_array_storage);
-    REGISTER_TEST(ref_query, counts_session_references_without_graph_handles);
+    REGISTER_TEST(ref_query, counts_document_references_without_graph_handles);
     REGISTER_TEST(ref_query, reports_broken_reference_count);
     REGISTER_TEST(ref_query, visits_edges_without_exposing_graph_handles);
     REGISTER_TEST(ref_query, scene_base_references_are_enumerated_once);

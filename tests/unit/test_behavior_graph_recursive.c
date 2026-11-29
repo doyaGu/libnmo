@@ -18,31 +18,19 @@
 
 static bool open_test_file(const char *path,
                            nmo_context_t **out_ctx,
-                           nmo_document_t **out_session)
+                           nmo_document_t **out_document)
 {
     char errbuf[256] = {0};
-    return nmo_document_internal_open_file_with_context(path, out_ctx, out_session,
+    return nmo_document_internal_open_file_with_context(path, out_ctx, out_document,
                                               errbuf, sizeof(errbuf));
 }
 
 static nmo_status_t open_test_document(
     const char *path,
     nmo_context_t **out_ctx,
-    nmo_document_t **out_session,
     nmo_document_t **out_document)
 {
-    if (!open_test_file(path, out_ctx, out_session)) {
-        return NMO_ERR_CANT_OPEN_FILE;
-    }
-    *out_document = nmo_document_retain(*out_session);
-    nmo_status_t st = *out_document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
-    if (st != NMO_OK) {
-        nmo_document_internal_close_with_context(*out_ctx, *out_session);
-        *out_ctx = NULL;
-        *out_session = NULL;
-        return st;
-    }
-    return st;
+    return open_test_file(path, out_ctx, out_document) ? NMO_OK : NMO_ERR_CANT_OPEN_FILE;
 }
 
 /* Find a script that has graph-type sub-behaviors (depth>1 produces more nodes) */
@@ -79,10 +67,9 @@ TEST(graph_rec, depth0_root_only)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                            &ctx, &session, &document) != NMO_OK)
+                            &ctx, &document) != NMO_OK)
         return;
     nmo_array_t scripts;
     nmo_array_init(&scripts, sizeof(nmo_behavior_script_view_t), 32, NULL);
@@ -98,24 +85,21 @@ TEST(graph_rec, depth0_root_only)
 
     nmo_behavior_graph_free(&g);
     nmo_array_dispose(&scripts);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(graph_rec, depth1_has_more_nodes)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                            &ctx, &session, &document) != NMO_OK)
+                            &ctx, &document) != NMO_OK)
         return;
 
     nmo_object_id_t script_id = find_nested_graph_script(document);
     if (script_id == 0) {
-        nmo_document_release(document);
-        nmo_document_internal_close_with_context(ctx, session);
+        nmo_document_internal_close_with_context(ctx, document);
         return;
     }
 
@@ -128,24 +112,21 @@ TEST(graph_rec, depth1_has_more_nodes)
 
     nmo_behavior_graph_free(&g0);
     nmo_behavior_graph_free(&g1);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(graph_rec, depth_field_set)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                            &ctx, &session, &document) != NMO_OK)
+                            &ctx, &document) != NMO_OK)
         return;
 
     nmo_object_id_t script_id = find_nested_graph_script(document);
     if (script_id == 0) {
-        nmo_document_release(document);
-        nmo_document_internal_close_with_context(ctx, session);
+        nmo_document_internal_close_with_context(ctx, document);
         return;
     }
 
@@ -162,18 +143,16 @@ TEST(graph_rec, depth_field_set)
     ASSERT_TRUE(found_deeper);
 
     nmo_behavior_graph_free(&g);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(graph_rec, unlimited_depth_no_crash)
 {
     TEST_REQUIRE_FIXTURE("Ballance/Gameplay.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     if (open_test_document(NMO_TEST_DATA_FILE("Ballance/Gameplay.nmo"),
-                            &ctx, &session, &document) != NMO_OK)
+                            &ctx, &document) != NMO_OK)
         return;
 
     nmo_array_t scripts;
@@ -192,23 +171,20 @@ TEST(graph_rec, unlimited_depth_no_crash)
     }
 
     nmo_array_dispose(&scripts);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(graph_rec, explicit_behavior_type_builds_graph)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t behavior_id = 0;
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed behavior", CKPGUID_BEHAVIOR,
+        document, 0, "Typed behavior", CKPGUID_BEHAVIOR,
         &behavior_id, NULL));
-    nmo_document_t *document = NULL;
-    document = nmo_document_retain(session);
     ASSERT_NOT_NULL(document);
     ASSERT_NOT_NULL(document);
 
@@ -221,7 +197,6 @@ TEST(graph_rec, explicit_behavior_type_builds_graph)
 
     nmo_behavior_graph_free(&graph);
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

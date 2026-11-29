@@ -126,7 +126,6 @@ TEST(param_value, mode_object) {
 
 TEST(param_value, mode_object_resolves_name_with_document) {
     nmo_context_t *ctx = nmo_context_create(NULL);
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     nmo_type_registry_t *reg = NULL;
     nmo_object_id_t target_id = 0;
@@ -135,15 +134,14 @@ TEST(param_value, mode_object_resolves_name_with_document) {
     char expected[128];
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     reg = nmo_context_get_type_registry(ctx);
 
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_OBJECT, "TargetObject", (nmo_guid_t){0, 0}, &target_id, NULL));
+        document, NMO_CID_OBJECT, "TargetObject", (nmo_guid_t){0, 0}, &target_id, NULL));
     ASSERT_TRUE(target_id != 0);
 
-    document = nmo_document_retain(session);
     ASSERT_NOT_NULL(document);
     ASSERT_NOT_NULL(document);
 
@@ -158,7 +156,6 @@ TEST(param_value, mode_object_resolves_name_with_document) {
     ASSERT_STR_EQ(expected, buf);
 
     nmo_document_release(document);
-    nmo_document_release(session);
     nmo_context_release(ctx);
 }
 

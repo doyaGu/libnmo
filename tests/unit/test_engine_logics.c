@@ -779,7 +779,7 @@ static nmo_object_id_t cube_at(engine_fixture_t *f, const char *name, float x, f
     entity->world_matrix[12] = x;
     entity->world_matrix[14] = z;
     entity->has_entityndata_chunk = 1;
-    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f->session),
+    state->vertices = (nmo_vertex_t *)nmo_arena_alloc(nmo_document_internal_arena(f->document),
                                                       8u * sizeof(nmo_vertex_t), _Alignof(nmo_vertex_t));
     if (state->vertices == NULL) {
         return 0;

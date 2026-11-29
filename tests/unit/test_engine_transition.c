@@ -22,7 +22,7 @@ static nmo_object_id_t channel(engine_fixture_t *f, nmo_object_id_t entity, floa
 {
     nmo_object_id_t id = fixture_create(f,NMO_CID_OBJECTANIMATION,"Channel");
     nmo_objectanimation_state_t *state = fixture_state(f,id);
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     state->format = CKOBJANIM_FORMAT_CONTROLLERS;
     state->entity = nmo_ref_from_id(entity);
     state->has_length = 1; state->length = length;
@@ -44,7 +44,7 @@ static nmo_object_id_t curve(engine_fixture_t *f, nmo_object_id_t entity, float 
 static void add_channel(engine_fixture_t *f, nmo_object_id_t id, uint32_t type, const float *values, uint32_t floats)
 {
     nmo_objectanimation_state_t *state = fixture_state(f,id);
-    float *keys = nmo_arena_alloc(nmo_document_internal_arena(f->session),floats*sizeof(float),_Alignof(float));
+    float *keys = nmo_arena_alloc(nmo_document_internal_arena(f->document),floats*sizeof(float),_Alignof(float));
     ASSERT_NOT_NULL(keys);
     memcpy(keys,values,floats*sizeof(float));
     state->controllers[state->controller_count++] = (nmo_objanim_controller_t){type,2,floats*sizeof(float),keys};
@@ -111,7 +111,7 @@ static nmo_object_id_t morph(engine_fixture_t *f, nmo_object_id_t entity, uint32
 {
     nmo_object_id_t id = fixture_create(f,NMO_CID_OBJECTANIMATION,"Morph");
     nmo_objectanimation_state_t *state = fixture_state(f,id);
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     uint32_t bytes = 20+vertices*32;
     uint8_t *data = nmo_arena_alloc(arena,bytes,_Alignof(uint32_t));
     state->controllers = nmo_arena_alloc(arena,sizeof(*state->controllers),_Alignof(nmo_objanim_controller_t));
@@ -189,12 +189,12 @@ TEST(engine_transition, a_missing_source_morph_starts_from_the_current_runtime_m
     nmo_object_id_t mesh = fixture_create(&f,NMO_CID_MESH,"Mesh");
     nmo_mesh_state_t *state = fixture_state(&f,mesh);
     state->vertex_count = 1;
-    state->vertices = nmo_arena_alloc(nmo_document_internal_arena(f.session),sizeof(*state->vertices),_Alignof(nmo_vertex_t));
+    state->vertices = nmo_arena_alloc(nmo_document_internal_arena(f.document),sizeof(*state->vertices),_Alignof(nmo_vertex_t));
     ASSERT_NOT_NULL(state->vertices);
     memset(state->vertices,0,sizeof(*state->vertices));
     state->vertices[0].position.x = 7; state->vertices[0].normal.z = 1;
-    state->vertex_colors = nmo_arena_alloc(nmo_document_internal_arena(f.session),sizeof(uint32_t),_Alignof(uint32_t));
-    state->vertex_specular = nmo_arena_alloc(nmo_document_internal_arena(f.session),sizeof(uint32_t),_Alignof(uint32_t));
+    state->vertex_colors = nmo_arena_alloc(nmo_document_internal_arena(f.document),sizeof(uint32_t),_Alignof(uint32_t));
+    state->vertex_specular = nmo_arena_alloc(nmo_document_internal_arena(f.document),sizeof(uint32_t),_Alignof(uint32_t));
     ASSERT_NOT_NULL(state->vertex_colors); ASSERT_NOT_NULL(state->vertex_specular);
     state->vertex_colors[0] = 0xffffffffu; state->vertex_specular[0] = 0;
     ((nmo_3dentity_state_t *)fixture_state(&f,f.owner_id))->current_mesh = nmo_ref_from_id(mesh);
@@ -227,7 +227,7 @@ static nmo_object_id_t group(engine_fixture_t *f, nmo_object_id_t character, nmo
     state->base.flags = CKANIMATION_LINKTOFRAMERATE|CKANIMATION_CANBEBREAK;
     state->base.character = nmo_ref_from_id(character); state->base.root_entity = nmo_ref_from_id(root);
     state->animation_count = (uint32_t)count;
-    state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f->session),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
+    state->animation_ids = nmo_arena_alloc(nmo_document_internal_arena(f->document),count*sizeof(nmo_ref_t),_Alignof(nmo_ref_t));
     if (count != 0 && state->animation_ids == NULL) return 0;
     for (size_t i = 0; i < count; i++) state->animation_ids[i] = nmo_ref_from_id(parts[i]);
     return id;
@@ -593,14 +593,14 @@ TEST(engine_transition, loaded_character_warps_keep_module_bindings_and_copied_t
             root->controllers = NULL; root->controller_count = 0;
         } else if (formats[c] == CKOBJANIM_FORMAT_LEGACY) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f->repo,root_channel);
-            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f->session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f->document));
             ASSERT_NOT_NULL(object->chunk);
             object->chunk->class_id = NMO_CID_OBJECTANIMATION; object->chunk->data_version = 0;
         }
         ASSERT_EQ(NMO_OK,nmo_object_set_name(nmo_object_repository_find_by_id(f->repo,saved.from),"Source"));
         ASSERT_EQ(NMO_OK,nmo_object_set_name(nmo_object_repository_find_by_id(f->repo,saved.to),"Target"));
         const char *path = NMO_TEST_SCRATCH_FILE("engine_transition.cmo");
-        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f->session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f->document,path,NULL,NULL));
         engine_fixture_t host;
         fixture_begin_document(&host); fixture_begin_edit(&host); fixture_commit_bare(&host,NULL);
         ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL));
@@ -1197,7 +1197,7 @@ TEST(engine_transition, secondary_warps_blend_runtime_morphs_and_keep_source_mes
     ((nmo_3dentity_state_t *)fixture_state(f,r.limb))->parent = nmo_ref_from_id(r.root);
     nmo_object_id_t mesh = fixture_create(f,NMO_CID_MESH,"Mesh");
     nmo_mesh_state_t *state = fixture_state(f,mesh);
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     state->vertex_count = 1;
     state->vertices = nmo_arena_alloc(arena,sizeof(*state->vertices),_Alignof(nmo_vertex_t));
     state->vertex_colors = nmo_arena_alloc(arena,sizeof(uint32_t),_Alignof(uint32_t));
@@ -1311,13 +1311,13 @@ TEST(engine_transition, loaded_secondary_warps_preserve_file_state_and_copied_bo
             part->controllers = NULL; part->controller_count = 0;
         } else if (formats[c] == CKOBJANIM_FORMAT_LEGACY) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f->repo,part_id);
-            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f->session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f->document));
             ASSERT_NOT_NULL(object->chunk); object->chunk->class_id = NMO_CID_OBJECTANIMATION; object->chunk->data_version = 0;
         }
         ASSERT_EQ(NMO_OK,nmo_object_set_name(nmo_object_repository_find_by_id(f->repo,saved.from),"Source"));
         ASSERT_EQ(NMO_OK,nmo_object_set_name(nmo_object_repository_find_by_id(f->repo,saved.secondary),"Overlay"));
         const char *path = NMO_TEST_SCRATCH_FILE("engine_secondary.cmo");
-        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f->session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(f->document,path,NULL,NULL));
         engine_fixture_t host;
         fixture_begin_document(&host); fixture_begin_edit(&host); fixture_commit_bare(&host,NULL);
         ASSERT_EQ(NMO_OK,nmo_engine_start(host.engine,NMO_ENGINE_START_ALL));

@@ -19,44 +19,44 @@ static int post_save_called = 0;
 static int save_data_called = 0;
 
 // Test hooks
-static int test_pre_load(void* session, void* user_data) {
-    (void)session;
+static int test_pre_load(void* document, void* user_data) {
+    (void)document;
     (void)user_data;
     pre_load_called = 1;
     return NMO_OK;
 }
 
-static int test_post_load(void* session, void* user_data) {
-    (void)session;
+static int test_post_load(void* document, void* user_data) {
+    (void)document;
     (void)user_data;
     post_load_called = 1;
     return NMO_OK;
 }
 
-static int test_load_data(void* session, const nmo_chunk_t* chunk, void* user_data) {
-    (void)session;
+static int test_load_data(void* document, const nmo_chunk_t* chunk, void* user_data) {
+    (void)document;
     (void)chunk;
     (void)user_data;
     load_data_called = 1;
     return NMO_OK;
 }
 
-static nmo_chunk_t* test_save_data(void* session, void* user_data) {
-    (void)session;
+static nmo_chunk_t* test_save_data(void* document, void* user_data) {
+    (void)document;
     (void)user_data;
     save_data_called = 1;
     return NULL;  // Would normally return a chunk
 }
 
-static int test_pre_save(void* session, void* user_data) {
-    (void)session;
+static int test_pre_save(void* document, void* user_data) {
+    (void)document;
     (void)user_data;
     pre_save_called = 1;
     return NMO_OK;
 }
 
-static int test_post_save(void* session, void* user_data) {
-    (void)session;
+static int test_post_save(void* document, void* user_data) {
+    (void)document;
     (void)user_data;
     post_save_called = 1;
     return NMO_OK;

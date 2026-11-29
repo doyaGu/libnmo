@@ -40,7 +40,7 @@ TEST(engine_bezier, position_and_scale_match_native_samples)
             entity->world_matrix[14] = 9;
             entity->world_matrix[15] = 1;
             size_t key_bytes = (input->word_count - 1) * 4;
-            void *keys = nmo_arena_alloc(nmo_document_internal_arena(f.session), key_bytes, _Alignof(float));
+            void *keys = nmo_arena_alloc(nmo_document_internal_arena(f.document), key_bytes, _Alignof(float));
             ASSERT_NOT_NULL(keys);
             memcpy(keys, input->words + 1, key_bytes);
             static float rotation[] = {0, 0, 0, 0.70710678f, 0.70710678f};
@@ -100,7 +100,7 @@ TEST(engine_bezier, invalid_packed_keys_preserve_the_pose_and_unaligned_keys_are
     fixture_begin_document(&f);
     nmo_object_id_t animation = fixture_create(&f, NMO_CID_OBJECTANIMATION, "Animation");
     size_t size = sizeof(TwoMixedWords) - sizeof(uint32_t);
-    uint8_t *storage = nmo_arena_alloc(nmo_document_internal_arena(f.session), size + 2, 4);
+    uint8_t *storage = nmo_arena_alloc(nmo_document_internal_arena(f.document), size + 2, 4);
     ASSERT_NOT_NULL(storage);
     uint8_t *keys = storage + 1; /* The packed API permits unaligned buffers. */
     memcpy(keys, TwoMixedWords + 1, size);
@@ -207,7 +207,7 @@ TEST(engine_bezier, saved_global_animation_plays_variable_size_keys_without_chan
     }
     fixture_commit(&f, NULL);
     const char *path = NMO_TEST_SCRATCH_FILE("engine_animation_bezier.cmo");
-    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.session, path, NULL, NULL));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_save_file(f.document, path, NULL, NULL));
     nmo_document_t *document = NULL;
     nmo_engine_t *engine = NULL;
     ASSERT_EQ(NMO_OK, nmo_document_load_file(f.ctx, path, NULL, NULL, &document));

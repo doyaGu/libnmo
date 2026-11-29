@@ -1,5 +1,5 @@
 /**
- * @file test_load_session_id_remap.c
+ * @file test_deserializer_id_remap.c
  * @brief Test suite for load session and ID remapping (Phase 7.2 and 7.3)
  */
 
@@ -55,31 +55,31 @@ static void test_destroy_format_remap_table(nmo_id_remap_t *table) {
 }
 
 /**
- * Test basic load session creation and destruction
+ * Test basic load document creation and destruction
  */
-TEST(load_session_id_remap, create_destroy) {
+TEST(load_document_id_remap, create_destroy) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
     ASSERT_NOT_NULL(repo);
 
-    nmo_id_mapping_t* session = nmo_id_mapping_create(repo, 100);
-    ASSERT_NOT_NULL(session);
+    nmo_id_mapping_t* document = nmo_id_mapping_create(repo, 100);
+    ASSERT_NOT_NULL(document);
 
-    nmo_object_id_t id_base = nmo_id_mapping_get_id_base(session);
+    nmo_object_id_t id_base = nmo_id_mapping_get_id_base(document);
     ASSERT_EQ(1, id_base);
 
-    nmo_object_id_t max_saved = nmo_id_mapping_get_max_saved_id(session);
+    nmo_object_id_t max_saved = nmo_id_mapping_get_max_saved_id(document);
     ASSERT_EQ(100, max_saved);
 
-    nmo_id_mapping_destroy(session);
+    nmo_id_mapping_destroy(document);
     nmo_object_repository_destroy(repo);
 }
 
 /**
- * Test load session with existing objects
+ * Test load document with existing objects
  */
-TEST(load_session_id_remap, with_existing_objects) {
+TEST(load_document_id_remap, with_existing_objects) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
@@ -92,28 +92,28 @@ TEST(load_session_id_remap, with_existing_objects) {
         ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
     }
 
-    /* Start load session */
-    nmo_id_mapping_t* session = nmo_id_mapping_create(repo, 50);
-    ASSERT_NOT_NULL(session);
+    /* Start load document */
+    nmo_id_mapping_t* document = nmo_id_mapping_create(repo, 50);
+    ASSERT_NOT_NULL(document);
 
-    nmo_object_id_t id_base = nmo_id_mapping_get_id_base(session);
+    nmo_object_id_t id_base = nmo_id_mapping_get_id_base(document);
     ASSERT_EQ(6, id_base);
 
-    nmo_id_mapping_destroy(session);
+    nmo_id_mapping_destroy(document);
     nmo_object_repository_destroy(repo);
 }
 
 /**
- * Test registering objects in load session
+ * Test registering objects in load document
  */
-TEST(load_session_id_remap, register_objects) {
+TEST(load_document_id_remap, register_objects) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
     ASSERT_NOT_NULL(repo);
 
-    nmo_id_mapping_t* session = nmo_id_mapping_create(repo, 10);
-    ASSERT_NOT_NULL(session);
+    nmo_id_mapping_t* document = nmo_id_mapping_create(repo, 10);
+    ASSERT_NOT_NULL(document);
 
     /* Create and register objects */
     for (int i = 0; i < 10; i++) {
@@ -123,7 +123,7 @@ TEST(load_session_id_remap, register_objects) {
         ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
 
         /* Register with file object index */
-        int result = nmo_id_mapping_register(session, repo_obj, (nmo_object_id_t)i);
+        int result = nmo_id_mapping_register(document, repo_obj, (nmo_object_id_t)i);
         ASSERT_EQ(NMO_OK, result);
     }
 
@@ -131,23 +131,23 @@ TEST(load_session_id_remap, register_objects) {
     nmo_object_t* dup_obj = nmo_object_create(&allocator, 999, 0x00000001);
     ASSERT_NOT_NULL(dup_obj);
 
-    int result = nmo_id_mapping_register(session, dup_obj, 0);  // Duplicate file index 0
+    int result = nmo_id_mapping_register(document, dup_obj, 0);  // Duplicate file index 0
     ASSERT_EQ(NMO_ERR_INVALID_STATE, result);
 
     nmo_object_destroy(dup_obj);
 
-    nmo_id_mapping_destroy(session);
+    nmo_id_mapping_destroy(document);
     nmo_object_repository_destroy(repo);
 }
 
 /* File indices index an array; indices past it go to a hash table, and both
  * answer lookups and the full listing. */
-TEST(load_session_id_remap, register_far_and_near_file_indices) {
+TEST(load_document_id_remap, register_far_and_near_file_indices) {
     nmo_allocator_t allocator = nmo_allocator_default();
     nmo_object_repository_t *repo = nmo_object_repository_create(&allocator);
     ASSERT_NOT_NULL(repo);
-    nmo_id_mapping_t *session = nmo_id_mapping_create(repo, 10);
-    ASSERT_NOT_NULL(session);
+    nmo_id_mapping_t *document = nmo_id_mapping_create(repo, 10);
+    ASSERT_NOT_NULL(document);
 
     const nmo_object_id_t indices[] = {0u, 3000u, 1u << 25};
     for (size_t i = 0; i < 3; i++) {
@@ -155,39 +155,39 @@ TEST(load_session_id_remap, register_far_and_near_file_indices) {
         ASSERT_NOT_NULL(obj);
         nmo_object_t *repo_obj = obj;
         ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
-        ASSERT_EQ(NMO_OK, nmo_id_mapping_register(session, repo_obj, indices[i]));
-        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_id_mapping_register(session, repo_obj, indices[i]));
+        ASSERT_EQ(NMO_OK, nmo_id_mapping_register(document, repo_obj, indices[i]));
+        ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_id_mapping_register(document, repo_obj, indices[i]));
     }
     for (size_t i = 0; i < 3; i++) {
         nmo_object_id_t runtime_id = 0;
-        ASSERT_EQ(NMO_OK, nmo_id_mapping_get_runtime_id(session, indices[i], &runtime_id));
+        ASSERT_EQ(NMO_OK, nmo_id_mapping_get_runtime_id(document, indices[i], &runtime_id));
         ASSERT_EQ((nmo_object_id_t)(200 + i), runtime_id);
     }
     nmo_object_id_t missing = 0;
-    ASSERT_NE(NMO_OK, nmo_id_mapping_get_runtime_id(session, 2u, &missing));
-    ASSERT_NE(NMO_OK, nmo_id_mapping_get_runtime_id(session, (1u << 25) + 1u, &missing));
+    ASSERT_NE(NMO_OK, nmo_id_mapping_get_runtime_id(document, 2u, &missing));
+    ASSERT_NE(NMO_OK, nmo_id_mapping_get_runtime_id(document, (1u << 25) + 1u, &missing));
 
     nmo_object_id_t *file_ids = NULL;
     nmo_object_id_t *runtime_ids = NULL;
     size_t count = 0;
-    ASSERT_EQ(NMO_OK, nmo_id_mapping_get_all(session, &file_ids, &runtime_ids, &count));
+    ASSERT_EQ(NMO_OK, nmo_id_mapping_get_all(document, &file_ids, &runtime_ids, &count));
     ASSERT_EQ((size_t)3, count);
 
-    nmo_id_mapping_destroy(session);
+    nmo_id_mapping_destroy(document);
     nmo_object_repository_destroy(repo);
 }
 
 /**
- * Test building remap table from load session
+ * Test building remap table from load document
  */
-TEST(load_session_id_remap, build_remap_table) {
+TEST(load_document_id_remap, build_remap_table) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
     ASSERT_NOT_NULL(repo);
 
-    nmo_id_mapping_t* session = nmo_id_mapping_create(repo, 5);
-    ASSERT_NOT_NULL(session);
+    nmo_id_mapping_t* document = nmo_id_mapping_create(repo, 5);
+    ASSERT_NOT_NULL(document);
 
     /* Register objects */
     for (int i = 0; i < 5; i++) {
@@ -196,11 +196,11 @@ TEST(load_session_id_remap, build_remap_table) {
         nmo_object_t *repo_obj = obj;
         ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
 
-        nmo_id_mapping_register(session, repo_obj, (nmo_object_id_t)i);  // File object indices: 0-4
+        nmo_id_mapping_register(document, repo_obj, (nmo_object_id_t)i);  // File object indices: 0-4
     }
 
     /* Build remap table */
-    nmo_id_remap_t* table = test_build_format_remap_table(session);
+    nmo_id_remap_t* table = test_build_format_remap_table(document);
     ASSERT_NOT_NULL(table);
 
     size_t count = nmo_id_remap_get_count(table);
@@ -222,21 +222,21 @@ TEST(load_session_id_remap, build_remap_table) {
     ASSERT_EQ(NMO_ERR_NOT_FOUND, result);
 
     test_destroy_format_remap_table(table);
-    nmo_id_mapping_destroy(session);
+    nmo_id_mapping_destroy(document);
     nmo_object_repository_destroy(repo);
 }
 
 /**
  * Test remap table iteration
  */
-TEST(load_session_id_remap, remap_table_iteration) {
+TEST(load_document_id_remap, remap_table_iteration) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
     ASSERT_NOT_NULL(repo);
 
-    nmo_id_mapping_t* session = nmo_id_mapping_create(repo, 3);
-    ASSERT_NOT_NULL(session);
+    nmo_id_mapping_t* document = nmo_id_mapping_create(repo, 3);
+    ASSERT_NOT_NULL(document);
 
     /* Register objects */
     for (int i = 0; i < 3; i++) {
@@ -244,10 +244,10 @@ TEST(load_session_id_remap, remap_table_iteration) {
         ASSERT_NOT_NULL(obj);
         nmo_object_t *repo_obj = obj;
         ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
-        nmo_id_mapping_register(session, repo_obj, (nmo_object_id_t)i);
+        nmo_id_mapping_register(document, repo_obj, (nmo_object_id_t)i);
     }
 
-    nmo_id_remap_t* table = test_build_format_remap_table(session);
+    nmo_id_remap_t* table = test_build_format_remap_table(document);
     ASSERT_NOT_NULL(table);
 
     /* Iterate through entries and verify all exist */
@@ -276,14 +276,14 @@ TEST(load_session_id_remap, remap_table_iteration) {
     ASSERT_NULL(entry);
 
     test_destroy_format_remap_table(table);
-    nmo_id_mapping_destroy(session);
+    nmo_id_mapping_destroy(document);
     nmo_object_repository_destroy(repo);
 }
 
 /**
  * Test ID remap plan creation for save
  */
-TEST(load_session_id_remap, id_remap_plan_create) {
+TEST(load_document_id_remap, id_remap_plan_create) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
@@ -324,7 +324,7 @@ TEST(load_session_id_remap, id_remap_plan_create) {
 /**
  * Test ID remap plan preserves existing file IDs and fills gaps
  */
-TEST(load_session_id_remap, id_remap_plan_preserve_and_fill_gaps) {
+TEST(load_document_id_remap, id_remap_plan_preserve_and_fill_gaps) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
@@ -382,7 +382,7 @@ TEST(load_session_id_remap, id_remap_plan_preserve_and_fill_gaps) {
 /**
  * Test ID remap plan rejects invalid inputs
  */
-TEST(load_session_id_remap, id_remap_plan_invalid_inputs) {
+TEST(load_document_id_remap, id_remap_plan_invalid_inputs) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
@@ -400,7 +400,7 @@ TEST(load_session_id_remap, id_remap_plan_invalid_inputs) {
 /**
  * Test ID remap plan rejects duplicate preserved file IDs
  */
-TEST(load_session_id_remap, id_remap_plan_rejects_duplicate_preserved_ids) {
+TEST(load_document_id_remap, id_remap_plan_rejects_duplicate_preserved_ids) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
@@ -426,7 +426,7 @@ TEST(load_session_id_remap, id_remap_plan_rejects_duplicate_preserved_ids) {
 /**
  * Test remap plan with large number of objects
  */
-TEST(load_session_id_remap, remap_plan_large) {
+TEST(load_document_id_remap, remap_plan_large) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
@@ -469,16 +469,16 @@ TEST(load_session_id_remap, remap_plan_large) {
 }
 
 /**
- * Test load session end
+ * Test load document end
  */
-TEST(load_session_id_remap, load_session_end) {
+TEST(load_document_id_remap, load_document_end) {
     nmo_allocator_t allocator = nmo_allocator_default();
 
     nmo_object_repository_t* repo = nmo_object_repository_create(&allocator);
     ASSERT_NOT_NULL(repo);
 
-    nmo_id_mapping_t* session = nmo_id_mapping_create(repo, 5);
-    ASSERT_NOT_NULL(session);
+    nmo_id_mapping_t* document = nmo_id_mapping_create(repo, 5);
+    ASSERT_NOT_NULL(document);
 
     /* Register an object */
     nmo_object_t* obj = nmo_object_create(&allocator, 100, 0x00000001);
@@ -486,37 +486,37 @@ TEST(load_session_id_remap, load_session_end) {
     nmo_object_t *repo_obj = obj;
     ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &obj));
 
-    int result = nmo_id_mapping_register(session, repo_obj, 0);
+    int result = nmo_id_mapping_register(document, repo_obj, 0);
     ASSERT_EQ(NMO_OK, result);
 
-    /* End session */
-    result = nmo_id_mapping_end(session);
+    /* End document */
+    result = nmo_id_mapping_end(document);
     ASSERT_EQ(NMO_OK, result);
 
     /* Try to register after end - should fail */
     nmo_object_t* obj2 = nmo_object_create(&allocator, 101, 0x00000001);
     ASSERT_NOT_NULL(obj2);
 
-    result = nmo_id_mapping_register(session, obj2, 1);
+    result = nmo_id_mapping_register(document, obj2, 1);
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, result);
 
     nmo_object_destroy(obj2);
 
-    nmo_id_mapping_destroy(session);
+    nmo_id_mapping_destroy(document);
     nmo_object_repository_destroy(repo);
 }
 
 TEST_MAIN_BEGIN()
-    REGISTER_TEST(load_session_id_remap, create_destroy);
-    REGISTER_TEST(load_session_id_remap, with_existing_objects);
-    REGISTER_TEST(load_session_id_remap, register_objects);
-    REGISTER_TEST(load_session_id_remap, register_far_and_near_file_indices);
-    REGISTER_TEST(load_session_id_remap, build_remap_table);
-    REGISTER_TEST(load_session_id_remap, remap_table_iteration);
-    REGISTER_TEST(load_session_id_remap, id_remap_plan_create);
-    REGISTER_TEST(load_session_id_remap, id_remap_plan_preserve_and_fill_gaps);
-    REGISTER_TEST(load_session_id_remap, id_remap_plan_invalid_inputs);
-    REGISTER_TEST(load_session_id_remap, id_remap_plan_rejects_duplicate_preserved_ids);
-    REGISTER_TEST(load_session_id_remap, remap_plan_large);
-    REGISTER_TEST(load_session_id_remap, load_session_end);
+    REGISTER_TEST(load_document_id_remap, create_destroy);
+    REGISTER_TEST(load_document_id_remap, with_existing_objects);
+    REGISTER_TEST(load_document_id_remap, register_objects);
+    REGISTER_TEST(load_document_id_remap, register_far_and_near_file_indices);
+    REGISTER_TEST(load_document_id_remap, build_remap_table);
+    REGISTER_TEST(load_document_id_remap, remap_table_iteration);
+    REGISTER_TEST(load_document_id_remap, id_remap_plan_create);
+    REGISTER_TEST(load_document_id_remap, id_remap_plan_preserve_and_fill_gaps);
+    REGISTER_TEST(load_document_id_remap, id_remap_plan_invalid_inputs);
+    REGISTER_TEST(load_document_id_remap, id_remap_plan_rejects_duplicate_preserved_ids);
+    REGISTER_TEST(load_document_id_remap, remap_plan_large);
+    REGISTER_TEST(load_document_id_remap, load_document_end);
 TEST_MAIN_END()

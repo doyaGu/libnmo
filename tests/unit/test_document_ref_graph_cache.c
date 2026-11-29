@@ -17,19 +17,19 @@ typedef struct post_delete_cache_probe {
 } post_delete_cache_probe_t;
 
 static int ref_graph_post_delete_probe(
-    void *session_ptr,
+    void *document_ptr,
     const nmo_runtime_event_ctx_t *ctx,
     void *user_data)
 {
     post_delete_cache_probe_t *probe = (post_delete_cache_probe_t *)user_data;
-    if (probe == NULL || session_ptr == NULL || ctx == NULL) {
+    if (probe == NULL || document_ptr == NULL || ctx == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     if (ctx->event != NMO_RUNTIME_EVENT_POST_DELETE) {
         return NMO_OK;
     }
 
-    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph((nmo_document_t *)session_ptr);
+    nmo_ref_graph_t *graph = nmo_document_internal_ref_graph((nmo_document_t *)document_ptr);
     nmo_ref_graph_stats_t stats = {0};
     if (graph != NULL) {
         nmo_ref_graph_get_stats(graph, &stats);
@@ -48,20 +48,20 @@ TEST(ref_graph_cache, cached_same_pointer) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_object_id_t id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "a",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "a",
             (nmo_guid_t){0, 0}, &id, NULL));
 
-    nmo_ref_graph_t *g1 = nmo_document_internal_ref_graph(session);
-    nmo_ref_graph_t *g2 = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *g1 = nmo_document_internal_ref_graph(document);
+    nmo_ref_graph_t *g2 = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(g1);
     ASSERT_TRUE(g1 == g2);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -74,17 +74,17 @@ TEST(ref_graph_cache, invalidated_after_create) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     /* Create a member and build initial graph */
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "member",
             (nmo_guid_t){0, 0}, &member_id, NULL));
 
-    nmo_ref_graph_t *g1 = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *g1 = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(g1);
     nmo_ref_graph_stats_t stats1 = {0};
     nmo_ref_graph_get_stats(g1, &stats1);
@@ -92,7 +92,7 @@ TEST(ref_graph_cache, invalidated_after_create) {
     /* Create a group that references the member - invalidates the cache */
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group",
+        nmo_document_internal_create_object(document, NMO_CID_GROUP, "group",
             (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
@@ -105,9 +105,9 @@ TEST(ref_graph_cache, invalidated_after_create) {
     refs[0] = nmo_ref_from_id(member_id);
 
     /* Invalidate manually since direct state mutation bypasses the kernel */
-    nmo_document_internal_invalidate_ref_graph(session);
+    nmo_document_internal_invalidate_ref_graph(document);
 
-    nmo_ref_graph_t *g2 = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *g2 = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(g2);
     nmo_ref_graph_stats_t stats2 = {0};
     nmo_ref_graph_get_stats(g2, &stats2);
@@ -115,7 +115,7 @@ TEST(ref_graph_cache, invalidated_after_create) {
     /* The new graph should have more edges (the group->member reference) */
     ASSERT_TRUE(stats2.total_edges > stats1.total_edges);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -130,19 +130,19 @@ TEST(ref_graph_cache, invalidated_after_delete) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     /* Create member + group with a reference edge */
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "member",
             (nmo_guid_t){0, 0}, &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group",
+        nmo_document_internal_create_object(document, NMO_CID_GROUP, "group",
             (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
@@ -155,8 +155,8 @@ TEST(ref_graph_cache, invalidated_after_delete) {
     refs[0] = nmo_ref_from_id(member_id);
 
     /* Force graph build - should have at least 1 edge (group→member) */
-    nmo_document_internal_invalidate_ref_graph(session);
-    nmo_ref_graph_t *g1 = nmo_document_internal_ref_graph(session);
+    nmo_document_internal_invalidate_ref_graph(document);
+    nmo_ref_graph_t *g1 = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(g1);
     nmo_ref_graph_stats_t stats1 = {0};
     nmo_ref_graph_get_stats(g1, &stats1);
@@ -165,17 +165,17 @@ TEST(ref_graph_cache, invalidated_after_delete) {
     /* Delete the group (the edge source) - invalidates the cache */
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_destroy_objects(session, &group_id, 1,
+        nmo_document_internal_destroy_objects(document, &group_id, 1,
             NMO_RUNTIME_REQUEST_DEFAULT, &report));
 
     /* Rebuilt graph should have fewer edges (group is gone) */
-    nmo_ref_graph_t *g2 = nmo_document_internal_ref_graph(session);
+    nmo_ref_graph_t *g2 = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(g2);
     nmo_ref_graph_stats_t stats2 = {0};
     nmo_ref_graph_get_stats(g2, &stats2);
     ASSERT_TRUE(stats2.total_edges < stats1.total_edges);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -201,18 +201,18 @@ TEST(ref_graph_cache, post_delete_event_sees_invalidated_graph) {
     ASSERT_NOT_NULL(manager_registry);
     ASSERT_EQ(NMO_OK, nmo_manager_registry_register(manager_registry, 9100, manager));
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
 
     nmo_object_id_t member_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "member",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "member",
             (nmo_guid_t){0, 0}, &member_id, NULL));
 
     nmo_object_id_t group_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_GROUP, "group",
+        nmo_document_internal_create_object(document, NMO_CID_GROUP, "group",
             (nmo_guid_t){0, 0}, &group_id, NULL));
 
     nmo_object_t *group_obj = nmo_object_repository_find_by_id(repo, group_id);
@@ -224,8 +224,8 @@ TEST(ref_graph_cache, post_delete_event_sees_invalidated_graph) {
     nmo_array_extend(&state->object_ids, 1, (void **)&refs);
     refs[0] = nmo_ref_from_id(member_id);
 
-    nmo_document_internal_invalidate_ref_graph(session);
-    nmo_ref_graph_t *before_graph = nmo_document_internal_ref_graph(session);
+    nmo_document_internal_invalidate_ref_graph(document);
+    nmo_ref_graph_t *before_graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(before_graph);
     nmo_ref_graph_stats_t before_stats = {0};
     nmo_ref_graph_get_stats(before_graph, &before_stats);
@@ -233,7 +233,7 @@ TEST(ref_graph_cache, post_delete_event_sees_invalidated_graph) {
 
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_destroy_objects(session, &group_id, 1,
+        nmo_document_internal_destroy_objects(document, &group_id, 1,
             NMO_RUNTIME_REQUEST_DEFAULT, &report));
 
     ASSERT_EQ(1u, probe.post_delete_count);
@@ -241,7 +241,7 @@ TEST(ref_graph_cache, post_delete_event_sees_invalidated_graph) {
      * hook must have fewer edges (the group→member ref is gone). */
     ASSERT_TRUE(probe.post_delete_edges < before_stats.total_edges);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

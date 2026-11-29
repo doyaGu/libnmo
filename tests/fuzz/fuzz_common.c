@@ -44,16 +44,16 @@ nmo_context_t *fuzz_context(void) {
     return ctx;
 }
 
-nmo_status_t fuzz_load_memory(nmo_document_t *session, const uint8_t *data, size_t size,
+nmo_status_t fuzz_load_memory(nmo_document_t *document, const uint8_t *data, size_t size,
                               const nmo_load_options_t *options) {
-    if (session == NULL || data == NULL || size == 0) {
+    if (document == NULL || data == NULL || size == 0) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
     nmo_io_interface_t *io = nmo_memory_io_open_read(data, size);
     if (io == NULL) {
         return NMO_ERR_NOMEM;
     }
-    nmo_deserializer_t *ds = nmo_deserializer_create(session, io, options);
+    nmo_deserializer_t *ds = nmo_deserializer_create(document, io, options);
     if (ds == NULL) {
         nmo_io_close(io);
         return NMO_ERR_NOMEM;

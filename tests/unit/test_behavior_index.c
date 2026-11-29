@@ -65,14 +65,13 @@ TEST(beh_idx, build_from_file)
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_TRUE(ctx != NULL);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    nmo_document_t *document = NULL;
-    ASSERT_TRUE(session != NULL);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_TRUE(document != NULL);
 
-    int load_ok = nmo_document_internal_load_file(session, "data/Ballance/Gameplay.nmo", NULL, NULL);
+    int load_ok = nmo_document_internal_load_file(document, "data/Ballance/Gameplay.nmo", NULL, NULL);
     if (load_ok != NMO_OK) {
         /* Skip if test data not available */
-        nmo_document_release(session);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return;
     }
@@ -81,7 +80,6 @@ TEST(beh_idx, build_from_file)
     nmo_behavior_index_t *idx = nmo_behavior_index_create(arena);
     ASSERT_TRUE(idx != NULL);
 
-    document = nmo_document_retain(session);
     ASSERT_NOT_NULL(document);
 
     nmo_status_t st = nmo_behavior_index_build(idx, document);
@@ -94,10 +92,9 @@ TEST(beh_idx, build_from_file)
     /* Find a known IO port or parameter (we don't know exact IDs but
      * verify that at least some lookups succeed from the file's behaviors) */
 
-    nmo_document_release(document);
     nmo_behavior_index_destroy(idx);
     nmo_arena_destroy(arena);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -106,13 +103,12 @@ TEST(beh_idx, build_reports_index_insert_oom)
     TEST_REQUIRE_FILE("data/Ballance/Gameplay.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_TRUE(ctx != NULL);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    nmo_document_t *document = NULL;
-    ASSERT_TRUE(session != NULL);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_TRUE(document != NULL);
 
-    int load_ok = nmo_document_internal_load_file(session, "data/Ballance/Gameplay.nmo", NULL, NULL);
+    int load_ok = nmo_document_internal_load_file(document, "data/Ballance/Gameplay.nmo", NULL, NULL);
     if (load_ok != NMO_OK) {
-        nmo_document_release(session);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return;
     }
@@ -126,16 +122,14 @@ TEST(beh_idx, build_reports_index_insert_oom)
     nmo_behavior_index_t *idx = nmo_behavior_index_create(arena);
     ASSERT_TRUE(idx != NULL);
 
-    document = nmo_document_retain(session);
     ASSERT_NOT_NULL(document);
 
     nmo_status_t st = nmo_behavior_index_build(idx, document);
     ASSERT_EQ(NMO_ERR_NOMEM, st);
 
-    nmo_document_release(document);
     nmo_behavior_index_destroy(idx);
     nmo_arena_destroy(arena);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -144,18 +138,18 @@ TEST(beh_idx, load_defers_interface_parse_until_behavior_access)
     TEST_REQUIRE_FILE("data/BBSamples/3D Transformations/Look At.cmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_TRUE(ctx != NULL);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_TRUE(session != NULL);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_TRUE(document != NULL);
 
-    int load_ok = nmo_document_internal_load_file(session,
+    int load_ok = nmo_document_internal_load_file(document,
         "data/BBSamples/3D Transformations/Look At.cmo", NULL, NULL);
     if (load_ok != NMO_OK) {
-        nmo_document_release(session);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return;
     }
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     size_t object_count = nmo_object_repository_get_count(repo);
@@ -182,7 +176,7 @@ TEST(beh_idx, load_defers_interface_parse_until_behavior_access)
     ASSERT_TRUE(behaviors_with_raw_interface > 0);
     ASSERT_EQ((size_t)0, behaviors_with_parsed_interface_before);
 
-    nmo_behavior_index_t *idx = nmo_document_internal_behavior_index(session);
+    nmo_behavior_index_t *idx = nmo_document_internal_behavior_index(document);
     ASSERT_NOT_NULL(idx);
 
     size_t behaviors_with_parsed_interface_after_index = 0;
@@ -200,7 +194,7 @@ TEST(beh_idx, load_defers_interface_parse_until_behavior_access)
     }
 
     ASSERT_EQ((size_t)0, behaviors_with_parsed_interface_after_index);
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
 
     size_t behaviors_with_parsed_interface_after = 0;
     for (size_t i = 0; i < object_count; i++) {
@@ -217,7 +211,7 @@ TEST(beh_idx, load_defers_interface_parse_until_behavior_access)
     }
     ASSERT_TRUE(behaviors_with_parsed_interface_after > 0);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -225,10 +219,10 @@ TEST(beh_idx, ensure_reports_interface_parse_failure)
 {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_t *behavior = nmo_object_create(NULL, 100, NMO_CID_BEHAVIOR);
@@ -255,27 +249,27 @@ TEST(beh_idx, ensure_reports_interface_parse_failure)
     ASSERT_EQ(NMO_OK, nmo_object_repository_add(repo, &behavior));
 
     ASSERT_EQ(NMO_OK,
-              nmo_document_internal_ensure_behavior_acceleration(session));
+              nmo_document_internal_ensure_behavior_acceleration(document));
     nmo_behavior_interface_diagnostics_t diag;
-    nmo_document_internal_get_behavior_interface_diagnostics(session, &diag);
+    nmo_document_internal_get_behavior_interface_diagnostics(document, &diag);
     ASSERT_TRUE(diag.attempted);
     ASSERT_FALSE(diag.available);
     ASSERT_EQ(NMO_ERR_INVALID_FORMAT, diag.status);
     ASSERT_EQ((uint64_t)1, (uint64_t)diag.failed_count);
     ASSERT_EQ((uint64_t)100, (uint64_t)diag.first_error_object_id);
     size_t arena_used_after_first_failure =
-        nmo_arena_bytes_used(nmo_document_internal_arena(session));
-    ASSERT_NOT_NULL(nmo_document_internal_behavior_index(session));
-    ASSERT_NOT_NULL(nmo_document_internal_behavior_index(session));
+        nmo_arena_bytes_used(nmo_document_internal_arena(document));
+    ASSERT_NOT_NULL(nmo_document_internal_behavior_index(document));
+    ASSERT_NOT_NULL(nmo_document_internal_behavior_index(document));
     ASSERT_EQ(arena_used_after_first_failure,
-              nmo_arena_bytes_used(nmo_document_internal_arena(session)));
+              nmo_arena_bytes_used(nmo_document_internal_arena(document)));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 /**
- * After a mutation, the session behavior index should still be available
+ * After a mutation, the document behavior index should still be available
  * after lazy invalidation/rebuild. Arena allocation may reuse the same
  * address, so this verifies observable access instead of pointer identity.
  */
@@ -284,33 +278,33 @@ TEST(beh_idx, invalidated_after_create)
     TEST_REQUIRE_FILE("data/Ballance/P_Modul_01.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_TRUE(ctx != NULL);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_TRUE(session != NULL);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_TRUE(document != NULL);
 
-    int load_ok = nmo_document_internal_load_file(session, "data/Ballance/P_Modul_01.nmo", NULL, NULL);
+    int load_ok = nmo_document_internal_load_file(document, "data/Ballance/P_Modul_01.nmo", NULL, NULL);
     if (load_ok != NMO_OK) {
-        nmo_document_release(session);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return;
     }
 
     /* Get initial index - triggers build */
-    nmo_behavior_index_t *idx1 = nmo_document_internal_behavior_index(session);
+    nmo_behavior_index_t *idx1 = nmo_document_internal_behavior_index(document);
     ASSERT_NOT_NULL(idx1);
     size_t count1 = nmo_behavior_index_count(idx1);
 
     /* Create an object - this should invalidate the index */
     nmo_object_id_t new_id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "test-obj",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "test-obj",
             (nmo_guid_t){0, 0}, &new_id, NULL));
 
     /* Get index again - should still be valid after lazy rebuild */
-    nmo_behavior_index_t *idx2 = nmo_document_internal_behavior_index(session);
+    nmo_behavior_index_t *idx2 = nmo_document_internal_behavior_index(document);
     ASSERT_NOT_NULL(idx2);
     ASSERT_EQ(count1, nmo_behavior_index_count(idx2));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -323,43 +317,43 @@ TEST(beh_idx, invalidated_after_delete)
     TEST_REQUIRE_FILE("data/Ballance/P_Modul_01.nmo");
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_TRUE(ctx != NULL);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_TRUE(session != NULL);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_TRUE(document != NULL);
 
-    int load_ok = nmo_document_internal_load_file(session, "data/Ballance/P_Modul_01.nmo", NULL, NULL);
+    int load_ok = nmo_document_internal_load_file(document, "data/Ballance/P_Modul_01.nmo", NULL, NULL);
     if (load_ok != NMO_OK) {
-        nmo_document_release(session);
+        nmo_document_release(document);
         nmo_context_release(ctx);
         return;
     }
 
     /* Force initial index build */
-    nmo_behavior_index_t *idx1 = nmo_document_internal_behavior_index(session);
+    nmo_behavior_index_t *idx1 = nmo_document_internal_behavior_index(document);
     ASSERT_NOT_NULL(idx1);
     size_t count1 = nmo_behavior_index_count(idx1);
 
     /* Create then delete an object to trigger invalidation */
     nmo_object_id_t id = 0;
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT, "to-delete",
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT, "to-delete",
             (nmo_guid_t){0, 0}, &id, NULL));
 
     /* create already invalidated; get index to force rebuild */
-    nmo_behavior_index_t *idx2 = nmo_document_internal_behavior_index(session);
+    nmo_behavior_index_t *idx2 = nmo_document_internal_behavior_index(document);
     ASSERT_NOT_NULL(idx2);
     ASSERT_EQ(count1, nmo_behavior_index_count(idx2));
 
     /* Now delete and verify invalidation again */
     nmo_runtime_report_t report = {0};
     ASSERT_EQ(NMO_OK,
-        nmo_document_internal_destroy_objects(session, &id, 1,
+        nmo_document_internal_destroy_objects(document, &id, 1,
             NMO_RUNTIME_REQUEST_DEFAULT, &report));
 
-    nmo_behavior_index_t *idx3 = nmo_document_internal_behavior_index(session);
+    nmo_behavior_index_t *idx3 = nmo_document_internal_behavior_index(document);
     ASSERT_NOT_NULL(idx3);
     ASSERT_EQ(count1, nmo_behavior_index_count(idx3));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

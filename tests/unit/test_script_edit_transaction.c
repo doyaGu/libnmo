@@ -42,14 +42,14 @@
 #include <math.h>
 #include <stdio.h>
 
-static void create_object_or_fail(nmo_document_t *session,
+static void create_object_or_fail(nmo_document_t *document,
                                   nmo_class_id_t class_id,
                                   const char *name,
                                   nmo_object_id_t *out_id)
 {
     ASSERT_EQ(NMO_OK,
               nmo_document_internal_create_object(
-                  session, class_id, name, (nmo_guid_t){0, 0}, out_id, NULL));
+                  document, class_id, name, (nmo_guid_t){0, 0}, out_id, NULL));
     ASSERT_TRUE(*out_id != 0);
 }
 
@@ -72,18 +72,18 @@ static void destroy_test_document_seed_scope(
 
 static nmo_status_t begin_test_document_seed_edit(
     nmo_context_t *ctx,
-    nmo_document_t *session,
+    nmo_document_t *document,
     const char *label,
     test_document_seed_scope_t *scope)
 {
     nmo_status_t rc = NMO_OK;
 
-    if (!ctx || !session || !label || !scope) {
+    if (!ctx || !document || !label || !scope) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     memset(scope, 0, sizeof(*scope));
-    scope->document = nmo_document_retain(session);
+    scope->document = nmo_document_retain(document);
     rc = scope->document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
     if (rc != NMO_OK) {
         destroy_test_document_seed_scope(scope);
@@ -99,25 +99,18 @@ static nmo_status_t begin_test_document_seed_edit(
 
 static nmo_status_t begin_test_script_edit(
     nmo_context_t *ctx,
-    nmo_document_t *session,
+    nmo_document_t *document,
     const char *label,
     nmo_script_edit_tx_t **out_tx)
 {
-    nmo_document_t *document = NULL;
     nmo_status_t rc = NMO_OK;
 
-    if (!ctx || !session || !label || !out_tx) {
+    if (!ctx || !document || !label || !out_tx) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
 
     *out_tx = NULL;
-    document = nmo_document_retain(session);
-    rc = document != NULL ? NMO_OK : NMO_ERR_INVALID_ARGUMENT;
-    if (rc != NMO_OK) {
-        return rc;
-    }
     rc = nmo_script_edit_begin(document, label, out_tx);
-    nmo_document_release(document);
     return rc;
 }
 
@@ -208,11 +201,11 @@ typedef struct script_control_fixture {
     nmo_object_id_t target_input_id;
 } script_control_fixture_t;
 
-static void set_io_direction_or_fail(nmo_document_t *session,
+static void set_io_direction_or_fail(nmo_document_t *document,
                                      nmo_object_id_t io_id,
                                      uint32_t flags)
 {
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     nmo_object_t *io_obj = repo ? nmo_object_repository_find_by_id(repo, io_id) : NULL;
     nmo_behaviorio_state_t *io_state = io_obj
         ? (nmo_behaviorio_state_t *)nmo_object_get_state(io_obj)
@@ -232,7 +225,7 @@ static void set_io_direction_or_fail(nmo_document_t *session,
     io_state->has_flags = true;
 }
 
-static void setup_script_control_fixture(nmo_document_t *session,
+static void setup_script_control_fixture(nmo_document_t *document,
                                          script_control_fixture_t *fixture)
 {
     nmo_object_repository_t *repo = NULL;
@@ -245,22 +238,22 @@ static void setup_script_control_fixture(nmo_document_t *session,
     nmo_behavior_state_t *source_state = NULL;
     nmo_behavior_state_t *target_state = NULL;
 
-    ASSERT_NOT_NULL(session);
+    ASSERT_NOT_NULL(document);
     ASSERT_NOT_NULL(fixture);
     memset(fixture, 0, sizeof(*fixture));
 
     nmo_object_id_t owner_id = 0;
 
-    create_object_or_fail(session, NMO_CID_3DENTITY, "Owner", &owner_id);
-    create_object_or_fail(session, NMO_CID_BEHAVIOR, "Graph", &fixture->root_behavior_id);
-    create_object_or_fail(session, NMO_CID_BEHAVIOR, "Source", &fixture->source_behavior_id);
-    create_object_or_fail(session, NMO_CID_BEHAVIOR, "Target", &fixture->target_behavior_id);
-    create_object_or_fail(session, NMO_CID_BEHAVIORIO, "Graph In", &fixture->root_input_id);
-    create_object_or_fail(session, NMO_CID_BEHAVIORIO, "Graph Out", &fixture->root_output_id);
-    create_object_or_fail(session, NMO_CID_BEHAVIORIO, "Source Out", &fixture->source_output_id);
-    create_object_or_fail(session, NMO_CID_BEHAVIORIO, "Target In", &fixture->target_input_id);
+    create_object_or_fail(document, NMO_CID_3DENTITY, "Owner", &owner_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIOR, "Graph", &fixture->root_behavior_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIOR, "Source", &fixture->source_behavior_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIOR, "Target", &fixture->target_behavior_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIORIO, "Graph In", &fixture->root_input_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIORIO, "Graph Out", &fixture->root_output_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIORIO, "Source Out", &fixture->source_output_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIORIO, "Target In", &fixture->target_input_id);
 
-    repo = nmo_document_internal_repository(session);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     owner_obj = nmo_object_repository_find_by_id(repo, owner_id);
     root_obj = nmo_object_repository_find_by_id(repo, fixture->root_behavior_id);
@@ -317,17 +310,17 @@ static void setup_script_control_fixture(nmo_document_t *session,
     target_state->has_save_flags = true;
     target_state->save_flags |= CK_STATESAVE_BEHAVIORINPUTS;
 
-    set_io_direction_or_fail(session, fixture->root_input_id, CK_BEHAVIORIO_IN);
-    set_io_direction_or_fail(session, fixture->root_output_id, CK_BEHAVIORIO_OUT);
-    set_io_direction_or_fail(session, fixture->source_output_id, CK_BEHAVIORIO_OUT);
-    set_io_direction_or_fail(session, fixture->target_input_id, CK_BEHAVIORIO_IN);
+    set_io_direction_or_fail(document, fixture->root_input_id, CK_BEHAVIORIO_IN);
+    set_io_direction_or_fail(document, fixture->root_output_id, CK_BEHAVIORIO_OUT);
+    set_io_direction_or_fail(document, fixture->source_output_id, CK_BEHAVIORIO_OUT);
+    set_io_direction_or_fail(document, fixture->target_input_id, CK_BEHAVIORIO_IN);
 }
 
 static void install_cross_section_manager_or_fail(
-    nmo_document_t *session,
+    nmo_document_t *document,
     bool attribute_manager)
 {
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(session));
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(document));
     ASSERT_NOT_NULL(chunk);
     ASSERT_EQ(NMO_OK, nmo_chunk_start_write(chunk));
     ASSERT_EQ(NMO_OK, nmo_chunk_write_identifier(
@@ -346,7 +339,7 @@ static void install_cross_section_manager_or_fail(
     nmo_chunk_close(chunk);
 
     nmo_manager_data_t *manager = (nmo_manager_data_t *)nmo_arena_alloc(
-        nmo_document_internal_arena(session), sizeof(*manager),
+        nmo_document_internal_arena(document), sizeof(*manager),
         _Alignof(nmo_manager_data_t));
     ASSERT_NOT_NULL(manager);
     *manager = (nmo_manager_data_t){
@@ -357,7 +350,7 @@ static void install_cross_section_manager_or_fail(
         .chunk = chunk,
         .flags = 0u,
     };
-    nmo_document_internal_set_manager_data(session, manager, 1u);
+    nmo_document_internal_set_manager_data(document, manager, 1u);
 }
 
 static nmo_object_id_t find_named_parameter_in_ids(
@@ -379,7 +372,7 @@ static nmo_object_id_t find_named_parameter_in_ids(
 TEST(script_edit_transaction, rollback_restores_original_state_after_validation_failure)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_t *child_obj = NULL;
@@ -389,13 +382,13 @@ TEST(script_edit_transaction, rollback_restores_original_state_after_validation_
     char parent_text[32];
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    repo = nmo_document_internal_repository(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
-    create_object_or_fail(session, NMO_CID_3DENTITY, "parent", &parent_id);
-    create_object_or_fail(session, NMO_CID_3DENTITY, "child", &child_id);
+    create_object_or_fail(document, NMO_CID_3DENTITY, "parent", &parent_id);
+    create_object_or_fail(document, NMO_CID_3DENTITY, "child", &child_id);
 
     child_obj = nmo_object_repository_find_by_id(repo, child_id);
     ASSERT_NOT_NULL(child_obj);
@@ -404,7 +397,7 @@ TEST(script_edit_transaction, rollback_restores_original_state_after_validation_
     ASSERT_EQ(NMO_REF_NONE, child_state->parent.state);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "rollback-test", &tx));
+              begin_test_script_edit(ctx, document, "rollback-test", &tx));
     ASSERT_NOT_NULL(tx);
     ASSERT_NOT_NULL(nmo_script_edit_document_edit(tx));
 
@@ -433,28 +426,28 @@ TEST(script_edit_transaction, rollback_restores_original_state_after_validation_
     nmo_script_edit_rollback(tx);
     ASSERT_EQ(NMO_REF_NONE, child_state->parent.state);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(script_edit_transaction, rename_node_renames_a_behavior_and_rolls_back)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_id_t behavior_id = 0;
     nmo_object_id_t entity_id = 0;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    repo = nmo_document_internal_repository(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
-    create_object_or_fail(session, NMO_CID_BEHAVIOR, "Old Name", &behavior_id);
-    create_object_or_fail(session, NMO_CID_3DENTITY, "Entity", &entity_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIOR, "Old Name", &behavior_id);
+    create_object_or_fail(document, NMO_CID_3DENTITY, "Entity", &entity_id);
 
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "rename-node", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "rename-node", &tx));
     ASSERT_EQ(NMO_OK, nmo_script_edit_rename_node(tx, behavior_id, "New Name"));
     ASSERT_STR_EQ("New Name",
                   nmo_object_get_name(nmo_object_repository_find_by_id(repo, behavior_id)));
@@ -467,7 +460,7 @@ TEST(script_edit_transaction, rename_node_renames_a_behavior_and_rolls_back)
     ASSERT_STR_EQ("Old Name",
                   nmo_object_get_name(nmo_object_repository_find_by_id(repo, behavior_id)));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -475,7 +468,6 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_document_owner)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     nmo_document_t *document = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_edit_t *edit = NULL;
     script_control_fixture_t fixture;
     nmo_object_id_t link_id = 0;
@@ -483,11 +475,8 @@ TEST(script_edit_transaction, behavior_edit_add_link_through_document_owner)
     ASSERT_NOT_NULL(ctx);
     document = nmo_document_create(ctx, NULL);
     ASSERT_NOT_NULL(document);
-    ASSERT_NOT_NULL(document);
-    session = document;
-    ASSERT_NOT_NULL(session);
 
-    setup_script_control_fixture(session, &fixture);
+    setup_script_control_fixture(document, &fixture);
 
     ASSERT_EQ(NMO_OK, nmo_document_edit_begin(document, "seed-link", &edit));
     ASSERT_EQ(NMO_OK,
@@ -508,7 +497,6 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
 {
     TEST_REQUIRE_FIXTURE("Ballance/base.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
     nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_repository_t *repo = NULL;
@@ -522,13 +510,13 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    repo = nmo_document_internal_repository(session);
+    document = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
+    ASSERT_NOT_NULL(document);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "add-node-test", &tx));
+              begin_test_script_edit(ctx, document, "add-node-test", &tx));
     ASSERT_NOT_NULL(tx);
 
     ASSERT_EQ(NMO_OK,
@@ -632,7 +620,6 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
 
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_ROUNDTRIP_READY));
-    document = nmo_document_retain(session);
     ASSERT_EQ(NMO_OK,
               nmo_document_apply_edit_flags(
                   document,
@@ -641,8 +628,8 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
                       NMO_DOCUMENT_EDIT_BEHAVIOR_GRAPH |
                       NMO_DOCUMENT_EDIT_NAMES |
                       NMO_DOCUMENT_EDIT_RESOURCES));
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
-    index = nmo_document_internal_behavior_index(session);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
+    index = nmo_document_internal_behavior_index(document);
     ASSERT_NOT_NULL(index);
 
     {
@@ -686,7 +673,7 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
         }
     }
     assert_behavior_owner_checks_green(repo, index);
-    ref_graph = nmo_document_internal_ref_graph(session);
+    ref_graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(ref_graph);
     if (nmo_ref_graph_validate(ref_graph, &broken_edges, &broken_count) != NMO_OK) {
         for (size_t i = 0; i < broken_count; ++i) {
@@ -705,8 +692,7 @@ TEST(script_edit_transaction, add_node_keeps_ballance_script_edit_validation_gre
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_INTERFACE));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(document);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_edit_transaction, add_node_rollback_removes_all_created_objects)
@@ -715,16 +701,16 @@ TEST(script_edit_transaction, add_node_rollback_removes_all_created_objects)
     nmo_context_t *ctx = nmo_context_create(
         &(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session =
+    nmo_document_t *document =
         nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/base.cmo"));
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     size_t before_count = nmo_object_repository_get_count(repo);
 
     nmo_script_edit_tx_t *tx = NULL;
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "rollback-created-node", &tx));
+              begin_test_script_edit(ctx, document, "rollback-created-node", &tx));
     ASSERT_NOT_NULL(tx);
 
     nmo_object_id_t node_id = 0u;
@@ -759,24 +745,24 @@ TEST(script_edit_transaction, add_node_rollback_removes_all_created_objects)
         ASSERT_NULL(nmo_object_repository_find_by_id(repo, created_ids[i]));
     }
 
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_edit_transaction, add_node_rejects_unknown_building_block)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
     nmo_object_id_t node_id = 0;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    setup_script_control_fixture(session, &fixture);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    setup_script_control_fixture(document, &fixture);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "unknown-bb", &tx));
+              begin_test_script_edit(ctx, document, "unknown-bb", &tx));
     ASSERT_EQ(NMO_ERR_NOT_FOUND,
               nmo_script_edit_add_node(
                   tx,
@@ -787,14 +773,14 @@ TEST(script_edit_transaction, add_node_rejects_unknown_building_block)
     ASSERT_EQ(0u, node_id);
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(script_edit_transaction, add_node_reads_class_names_as_class_ids)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
     nmo_object_repository_t *repo = NULL;
@@ -810,17 +796,17 @@ TEST(script_edit_transaction, add_node_reads_class_names_as_class_ids)
         .manager_entry = nmo_manager_entry_options_default()};
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    repo = nmo_document_internal_repository(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
-    setup_script_control_fixture(session, &fixture);
+    setup_script_control_fixture(document, &fixture);
 
     /* Broadcast Message's Type defaults to "Behavioral Object"; its
-       Message default names a message the session does not have yet */
+       Message default names a message the document does not have yet */
     options.manager_entry.policy = NMO_MANAGER_ENTRY_POLICY_CREATE_MISSING;
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "class-name-default", &tx));
+              begin_test_script_edit(ctx, document, "class-name-default", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_node_ex(
                   tx,
@@ -868,14 +854,14 @@ TEST(script_edit_transaction, add_node_reads_class_names_as_class_ids)
               nmo_script_edit_set_parameter_value(tx, source_id, "No Such Class"));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(script_edit_transaction, add_node_reads_engine_enum_value_names)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
     nmo_object_repository_t *repo = NULL;
@@ -889,15 +875,15 @@ TEST(script_edit_transaction, add_node_reads_engine_enum_value_names)
     int32_t op = 0;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    repo = nmo_document_internal_repository(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
-    setup_script_control_fixture(session, &fixture);
+    setup_script_control_fixture(document, &fixture);
 
     /* Test's operator defaults to "Equal", the engine's name for CKEQUAL */
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "enum-name-default", &tx));
+              begin_test_script_edit(ctx, document, "enum-name-default", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_node(
                   tx,
@@ -942,28 +928,28 @@ TEST(script_edit_transaction, add_node_reads_engine_enum_value_names)
               nmo_script_edit_set_parameter_value(tx, source_id, "Roughly"));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(script_edit_transaction, add_node_materializes_targetable_beobject_target)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
     nmo_object_repository_t *repo = NULL;
     nmo_object_id_t node_id = 0;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    repo = nmo_document_internal_repository(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
-    setup_script_control_fixture(session, &fixture);
+    setup_script_control_fixture(document, &fixture);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "targetable-beobject", &tx));
+              begin_test_script_edit(ctx, document, "targetable-beobject", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_node(
                   tx,
@@ -990,7 +976,7 @@ TEST(script_edit_transaction, add_node_materializes_targetable_beobject_target)
     ASSERT_TRUE(nmo_guid_equals(CKPGUID_BEOBJECT, target_state->type_guid));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -998,7 +984,7 @@ TEST(script_edit_transaction,
      remove_link_then_add_link_keeps_validation_green_within_transaction)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
     test_document_seed_scope_t seed_scope = {0};
@@ -1006,14 +992,14 @@ TEST(script_edit_transaction,
     nmo_object_id_t new_link_id = 0;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    setup_script_control_fixture(session, &fixture);
+    setup_script_control_fixture(document, &fixture);
 
     ASSERT_EQ(NMO_OK,
               begin_test_document_seed_edit(
-                  ctx, session, "seed-link", &seed_scope));
+                  ctx, document, "seed-link", &seed_scope));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_add_link(seed_scope.edit,
                                          fixture.root_behavior_id,
@@ -1026,7 +1012,7 @@ TEST(script_edit_transaction,
     destroy_test_document_seed_scope(&seed_scope);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "remove-add-link", &tx));
+              begin_test_script_edit(ctx, document, "remove-add-link", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_remove_behavior_link(tx,
                                                    fixture.root_behavior_id,
@@ -1045,7 +1031,7 @@ TEST(script_edit_transaction,
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1053,18 +1039,18 @@ TEST(script_edit_transaction,
      add_behavior_link_rejects_reversed_child_endpoint_directions)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    setup_script_control_fixture(session, &fixture);
+    setup_script_control_fixture(document, &fixture);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "reject-reversed-link", &tx));
+              begin_test_script_edit(ctx, document, "reject-reversed-link", &tx));
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
               nmo_script_edit_add_behavior_link(tx,
                                                 fixture.root_behavior_id,
@@ -1074,7 +1060,7 @@ TEST(script_edit_transaction,
                                                 NULL));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1082,21 +1068,21 @@ TEST(script_edit_transaction,
      rewire_behavior_link_rejects_reversed_child_endpoint_directions)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
     test_document_seed_scope_t seed_scope = {0};
     nmo_object_id_t link_id = 0;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    setup_script_control_fixture(session, &fixture);
+    setup_script_control_fixture(document, &fixture);
 
     ASSERT_EQ(NMO_OK,
               begin_test_document_seed_edit(
-                  ctx, session, "seed-link", &seed_scope));
+                  ctx, document, "seed-link", &seed_scope));
     ASSERT_EQ(NMO_OK,
               nmo_behavior_edit_add_link(seed_scope.edit,
                                          fixture.root_behavior_id,
@@ -1109,7 +1095,7 @@ TEST(script_edit_transaction,
     destroy_test_document_seed_scope(&seed_scope);
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "reject-reversed-rewire", &tx));
+              begin_test_script_edit(ctx, document, "reject-reversed-rewire", &tx));
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
               nmo_script_edit_rewire_behavior_link(tx,
                                                    link_id,
@@ -1117,7 +1103,7 @@ TEST(script_edit_transaction,
                                                    fixture.source_output_id));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1125,7 +1111,7 @@ TEST(script_edit_transaction,
      remove_io_detaches_behavior_links)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_object_repository_t *repo = NULL;
     const nmo_type_registry_t *registry = NULL;
     nmo_script_edit_tx_t *tx = NULL;
@@ -1137,20 +1123,20 @@ TEST(script_edit_transaction,
     nmo_object_id_t link_id = 0;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    setup_script_control_fixture(session, &fixture);
+    setup_script_control_fixture(document, &fixture);
 
     ASSERT_EQ(NMO_OK,
-              nmo_document_internal_create_object(session,
+              nmo_document_internal_create_object(document,
                                         0,
                                         "Typed behavior link",
                                         CKPGUID_BEHAVIORLINK,
                                         &link_id,
                                         NULL));
     ASSERT_TRUE(link_id != 0u);
-    repo = nmo_document_internal_repository(session);
+    repo = nmo_document_internal_repository(document);
     registry = nmo_context_get_type_registry(ctx);
     ASSERT_NOT_NULL(repo);
     ASSERT_NOT_NULL(registry);
@@ -1173,7 +1159,7 @@ TEST(script_edit_transaction,
     ASSERT_EQ(0, nmo_object_get_class_id(link_object));
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "remove-linked-io", &tx));
+              begin_test_script_edit(ctx, document, "remove-linked-io", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
     nmo_behaviorlink_set_out_io_id(link_state, fixture.root_behavior_id);
@@ -1193,9 +1179,9 @@ TEST(script_edit_transaction,
 
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
     ASSERT_NULL(nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), link_id));
+        nmo_document_internal_repository(document), link_id));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1204,7 +1190,7 @@ TEST(script_edit_transaction,
 {
     TEST_REQUIRE_FIXTURE("Ballance/MenuLevel.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_ref_graph_t *ref_graph = NULL;
     nmo_ref_edge_t *broken_edges = NULL;
@@ -1212,23 +1198,23 @@ TEST(script_edit_transaction,
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = "data" });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/MenuLevel.nmo"));
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/MenuLevel.nmo"));
+    ASSERT_NOT_NULL(document);
 
-    ref_graph = nmo_document_internal_ref_graph(session);
+    ref_graph = nmo_document_internal_ref_graph(document);
     ASSERT_NOT_NULL(ref_graph);
     ASSERT_EQ(NMO_OK,
               nmo_ref_graph_validate(ref_graph, &broken_edges, &broken_count));
     ASSERT_EQ(0u, broken_count);
 
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "param-edit", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "param-edit", &tx));
     ASSERT_NOT_NULL(tx);
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(tx, 46u, "520"));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_REFERENCES));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_edit_transaction,
@@ -1236,22 +1222,22 @@ TEST(script_edit_transaction,
 {
     TEST_REQUIRE_FIXTURE("Ballance/MenuLevel.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = "data" });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/MenuLevel.nmo"));
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/MenuLevel.nmo"));
+    ASSERT_NOT_NULL(document);
 
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "param-edit-invalid", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "param-edit-invalid", &tx));
     ASSERT_NOT_NULL(tx);
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(tx, 46u, "999999"));
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_REFERENCES));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_edit_transaction,
@@ -1259,18 +1245,18 @@ TEST(script_edit_transaction,
 {
     TEST_REQUIRE_FIXTURE("Ballance/MenuLevel.nmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_behavior_interface_diagnostics_t diag = {0};
 
     ctx = nmo_context_create(&(nmo_context_desc_t){ .data_dir = "data" });
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/MenuLevel.nmo"));
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Ballance/MenuLevel.nmo"));
+    ASSERT_NOT_NULL(document);
 
     /* The interface of a graph that is not a script used to fail to parse in this file;
      * they all parse now, so cut one short to have a diagnostic from before the edit. */
-    nmo_object_repository_t *repository = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repository = nmo_document_internal_repository(document);
     int cut = 0;
     for (size_t i = 0; i < nmo_object_repository_get_count(repository) && !cut; i++) {
         nmo_object_t *candidate = nmo_object_repository_get_by_index(repository, i);
@@ -1286,25 +1272,25 @@ TEST(script_edit_transaction,
     }
     ASSERT_TRUE(cut);
 
-    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(session));
-    nmo_document_internal_get_behavior_interface_diagnostics(session, &diag);
+    ASSERT_EQ(NMO_OK, nmo_document_internal_ensure_behavior_acceleration(document));
+    nmo_document_internal_get_behavior_interface_diagnostics(document, &diag);
     ASSERT_TRUE(diag.attempted);
     ASSERT_NE(NMO_OK, diag.status);
 
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "param-edit-iface", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "param-edit-iface", &tx));
     ASSERT_NOT_NULL(tx);
     ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(tx, 46u, "520"));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_validate(tx, NMO_SCRIPT_EDIT_VALIDATE_INTERFACE));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
 TEST(script_edit_transaction, connects_parameters_across_explicit_parent_graph)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_repository_t *repo = NULL;
     nmo_object_t *root_object = NULL;
@@ -1321,15 +1307,15 @@ TEST(script_edit_transaction, connects_parameters_across_explicit_parent_graph)
     nmo_object_id_t target_id = 0u;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    setup_script_control_fixture(session, &fixture);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    setup_script_control_fixture(document, &fixture);
     create_object_or_fail(
-        session, NMO_CID_PARAMETEROUT, "Source value", &source_id);
+        document, NMO_CID_PARAMETEROUT, "Source value", &source_id);
     create_object_or_fail(
-        session, NMO_CID_PARAMETERIN, "Target value", &target_id);
+        document, NMO_CID_PARAMETERIN, "Target value", &target_id);
 
-    repo = nmo_document_internal_repository(session);
+    repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
     root_object = nmo_object_repository_find_by_id(
         repo, fixture.root_behavior_id);
@@ -1374,14 +1360,14 @@ TEST(script_edit_transaction, connects_parameters_across_explicit_parent_graph)
 
     ASSERT_EQ(NMO_OK,
               begin_test_script_edit(
-                  ctx, session, "connect across typed parent", &tx));
+                  ctx, document, "connect across typed parent", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_connect_parameter(tx, source_id, target_id));
     ASSERT_EQ(source_id, nmo_parameterin_source_id(target));
     ASSERT_EQ(0u, source->destination_count);
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1389,17 +1375,17 @@ TEST(script_edit_transaction, failed_commit_preserves_deferred_destroy_objects)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     ASSERT_NOT_NULL(repo);
 
     nmo_object_id_t object_id = 0;
-    create_object_or_fail(session, NMO_CID_OBJECT, "keep-on-failure", &object_id);
+    create_object_or_fail(document, NMO_CID_OBJECT, "keep-on-failure", &object_id);
 
     nmo_script_edit_tx_t *tx = NULL;
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "failed commit", &tx));
+              begin_test_script_edit(ctx, document, "failed commit", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_defer_destroy_objects(tx, &object_id, 1u));
     nmo_script_edit_mark(tx, 1u << 31);
@@ -1407,7 +1393,7 @@ TEST(script_edit_transaction, failed_commit_preserves_deferred_destroy_objects)
     ASSERT_EQ(NMO_ERR_INVALID_ARGUMENT, nmo_script_edit_commit(tx));
     ASSERT_NOT_NULL(nmo_object_repository_find_by_id(repo, object_id));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1418,12 +1404,12 @@ TEST(script_edit_transaction, add_node_rejects_cross_section_manager_strings)
         nmo_context_t *ctx = nmo_context_create(
             &(nmo_context_desc_t){ .data_dir = NMO_TEST_DATA_DIR });
         ASSERT_NOT_NULL(ctx);
-        nmo_document_t *session = nmo_document_create(ctx, NULL);
-        ASSERT_NOT_NULL(session);
+        nmo_document_t *document = nmo_document_create(ctx, NULL);
+        ASSERT_NOT_NULL(document);
         script_control_fixture_t fixture;
-        setup_script_control_fixture(session, &fixture);
+        setup_script_control_fixture(document, &fixture);
         install_cross_section_manager_or_fail(
-            session, attribute_manager != 0u);
+            document, attribute_manager != 0u);
 
         const nmo_behavior_param_desc_t input_param = {
             .name = "Manager value",
@@ -1447,7 +1433,7 @@ TEST(script_edit_transaction, add_node_rejects_cross_section_manager_strings)
 
         nmo_script_edit_tx_t *tx = NULL;
         ASSERT_EQ(NMO_OK, begin_test_script_edit(
-            ctx, session, "manager section boundary", &tx));
+            ctx, document, "manager section boundary", &tx));
         nmo_object_id_t node_id = 0u;
         ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK, nmo_script_edit_add_node(
             tx, fixture.root_behavior_id, proto_guid,
@@ -1455,7 +1441,7 @@ TEST(script_edit_transaction, add_node_rejects_cross_section_manager_strings)
         ASSERT_EQ(0u, node_id);
 
         nmo_script_edit_rollback(tx);
-        nmo_document_release(session);
+        nmo_document_release(document);
         nmo_context_release(ctx);
     }
 }
@@ -1463,7 +1449,7 @@ TEST(script_edit_transaction, add_node_rejects_cross_section_manager_strings)
 TEST(script_edit_transaction, writes_explicit_parameter_values)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_repository_t *repo = NULL;
     const nmo_type_registry_t *registry = NULL;
@@ -1479,18 +1465,18 @@ TEST(script_edit_transaction, writes_explicit_parameter_values)
     int32_t local_value = 0;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    setup_script_control_fixture(session, &fixture);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    setup_script_control_fixture(document, &fixture);
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed local", CKPGUID_PARAMETERLOCAL, &local_id, NULL));
+        document, 0, "Typed local", CKPGUID_PARAMETERLOCAL, &local_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed output", CKPGUID_PARAMETEROUT, &output_id, NULL));
+        document, 0, "Typed output", CKPGUID_PARAMETEROUT, &output_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, NMO_CID_PARAMETER, "Conflicting type", CKPGUID_BEHAVIORIO,
+        document, NMO_CID_PARAMETER, "Conflicting type", CKPGUID_BEHAVIORIO,
         &conflicting_id, NULL));
 
-    repo = nmo_document_internal_repository(session);
+    repo = nmo_document_internal_repository(document);
     registry = nmo_context_get_type_registry(ctx);
     ASSERT_NOT_NULL(repo);
     ASSERT_NOT_NULL(registry);
@@ -1546,7 +1532,7 @@ TEST(script_edit_transaction, writes_explicit_parameter_values)
 
     ASSERT_EQ(NMO_OK,
               begin_test_script_edit(
-                  ctx, session, "write typed parameter values", &tx));
+                  ctx, document, "write typed parameter values", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_set_parameter_value(tx, local_id, "42"));
     ASSERT_EQ(NMO_OK,
@@ -1571,14 +1557,14 @@ TEST(script_edit_transaction, writes_explicit_parameter_values)
     ASSERT_EQ(0, memcmp(output_state->base.buffer_data.data,
                         zero_bytes, sizeof(zero_bytes)));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(script_edit_transaction, finds_parameters_created_in_the_transaction)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_repository_t *repo = NULL;
     const nmo_type_registry_t *registry = NULL;
@@ -1597,17 +1583,17 @@ TEST(script_edit_transaction, finds_parameters_created_in_the_transaction)
     const float value = 4.5f;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    setup_script_control_fixture(session, &fixture);
-    repo = nmo_document_internal_repository(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    setup_script_control_fixture(document, &fixture);
+    repo = nmo_document_internal_repository(document);
     registry = nmo_context_get_type_registry(ctx);
     ASSERT_NOT_NULL(repo);
     ASSERT_NOT_NULL(registry);
 
     ASSERT_EQ(NMO_OK,
               begin_test_script_edit(
-                  ctx, session, "edit parameters created in transaction", &tx));
+                  ctx, document, "edit parameters created in transaction", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_add_parameter(
                   tx, fixture.target_behavior_id, NMO_SCRIPT_EDIT_PARAM_IN,
@@ -1695,14 +1681,14 @@ TEST(script_edit_transaction, finds_parameters_created_in_the_transaction)
                           NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(script_edit_transaction, validates_explicit_parameter_connections)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     script_control_fixture_t fixture;
     nmo_object_id_t input_id = 0u;
@@ -1710,22 +1696,22 @@ TEST(script_edit_transaction, validates_explicit_parameter_connections)
     nmo_object_id_t operation_id = 0u;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
-    setup_script_control_fixture(session, &fixture);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
+    setup_script_control_fixture(document, &fixture);
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed input", CKPGUID_PARAMETERIN, &input_id, NULL));
+        document, 0, "Typed input", CKPGUID_PARAMETERIN, &input_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session, 0, "Typed output", CKPGUID_PARAMETEROUT, &output_id, NULL));
+        document, 0, "Typed output", CKPGUID_PARAMETEROUT, &output_id, NULL));
     ASSERT_EQ(NMO_OK, nmo_document_internal_create_object(
-        session,
+        document,
         0,
         "Typed operation",
         CKPGUID_PARAMETEROPERATION,
         &operation_id,
         NULL));
 
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     const nmo_type_registry_t *registry = nmo_context_get_type_registry(ctx);
     nmo_object_t *root_object = nmo_object_repository_find_by_id(
         repo, fixture.root_behavior_id);
@@ -1765,7 +1751,7 @@ TEST(script_edit_transaction, validates_explicit_parameter_connections)
     output_state->base.type_guid = CKPGUID_INT;
     nmo_parameterout_set_owner_id(output_state, fixture.root_behavior_id);
     output_state->destination_ids = (nmo_ref_t *)nmo_arena_alloc(
-        nmo_document_internal_arena(session),
+        nmo_document_internal_arena(document),
         sizeof(*output_state->destination_ids),
         _Alignof(nmo_ref_t));
     ASSERT_NOT_NULL(output_state->destination_ids);
@@ -1780,7 +1766,7 @@ TEST(script_edit_transaction, validates_explicit_parameter_connections)
     operation_state->has_in1 = 1u;
 
     ASSERT_EQ(NMO_OK,
-              begin_test_script_edit(ctx, session, "validate typed params", &tx));
+              begin_test_script_edit(ctx, document, "validate typed params", &tx));
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED,
               nmo_script_edit_validate(
                   tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
@@ -1802,30 +1788,30 @@ TEST(script_edit_transaction, validates_explicit_parameter_connections)
                   tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(script_edit_transaction, ignores_conflicting_raw_behavior_link)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     nmo_script_edit_tx_t *tx = NULL;
     nmo_object_id_t object_id = 0u;
 
     ASSERT_NOT_NULL(ctx);
-    session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     ASSERT_EQ(NMO_OK,
               nmo_document_internal_create_object(
-                  session,
+                  document,
                   NMO_CID_BEHAVIORLINK,
                   "Conflicting raw link",
                   CKPGUID_MATERIAL,
                   &object_id,
                   NULL));
     nmo_object_t *object = nmo_object_repository_find_by_id(
-        nmo_document_internal_repository(session), object_id);
+        nmo_document_internal_repository(document), object_id);
     ASSERT_NOT_NULL(object);
     ASSERT_EQ(NMO_CID_BEHAVIORLINK, nmo_object_get_class_id(object));
     ASSERT_TRUE(nmo_guid_equals(
@@ -1833,13 +1819,13 @@ TEST(script_edit_transaction, ignores_conflicting_raw_behavior_link)
 
     ASSERT_EQ(NMO_OK,
               begin_test_script_edit(
-                  ctx, session, "ignore raw link conflict", &tx));
+                  ctx, document, "ignore raw link conflict", &tx));
     ASSERT_EQ(NMO_OK,
               nmo_script_edit_validate(
                   tx, NMO_SCRIPT_EDIT_VALIDATE_BEHAVIOR_INDEX));
 
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1876,11 +1862,11 @@ TEST(script_edit_transaction, rollback_restores_interface_data_changed_in_place)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t behavior_id = 0;
-    create_object_or_fail(session, NMO_CID_BEHAVIOR, "script", &behavior_id);
-    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(session), behavior_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIOR, "script", &behavior_id);
+    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(document), behavior_id);
     ASSERT_NOT_NULL(object);
     nmo_behavior_state_t *state = (nmo_behavior_state_t *)nmo_object_get_state(object);
     ASSERT_NOT_NULL(state);
@@ -1888,7 +1874,7 @@ TEST(script_edit_transaction, rollback_restores_interface_data_changed_in_place)
     ASSERT_NOT_NULL(data);
 
     nmo_script_edit_tx_t *tx = NULL;
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "interface-rollback", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "interface-rollback", &tx));
     ASSERT_EQ(NMO_OK, nmo_document_edit_snapshot_behavior_state(nmo_script_edit_document_edit(tx), state));
 
     /* The edit changes the layout in place: a position, a graph IO entry, a flag. */
@@ -1909,7 +1895,7 @@ TEST(script_edit_transaction, rollback_restores_interface_data_changed_in_place)
     ASSERT_EQ(10, state->interface_data->script.body.graph_io->inward_inputs[0]);
     ASSERT_EQ(11, state->interface_data->script.body.graph_io->inward_inputs[1]);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1917,18 +1903,18 @@ TEST(script_edit_transaction, commit_keeps_interface_data_changed_in_place)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t behavior_id = 0;
-    create_object_or_fail(session, NMO_CID_BEHAVIOR, "script", &behavior_id);
-    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(session), behavior_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIOR, "script", &behavior_id);
+    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(document), behavior_id);
     ASSERT_NOT_NULL(object);
     nmo_behavior_state_t *state = (nmo_behavior_state_t *)nmo_object_get_state(object);
     ASSERT_NOT_NULL(state);
     ASSERT_NOT_NULL(attach_interface_data(object, state, behavior_id));
 
     nmo_script_edit_tx_t *tx = NULL;
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "interface-commit", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "interface-commit", &tx));
     ASSERT_EQ(NMO_OK, nmo_document_edit_snapshot_behavior_state(nmo_script_edit_document_edit(tx), state));
     state->interface_data->script.h_pos = 99.0f;
     state->interface_data->script.body.graph_io->inward_inputs[1] = 77;
@@ -1938,7 +1924,7 @@ TEST(script_edit_transaction, commit_keeps_interface_data_changed_in_place)
     ASSERT_TRUE(state->interface_data->script.h_pos == 99.0f);
     ASSERT_EQ(77, state->interface_data->script.body.graph_io->inward_inputs[1]);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -1946,11 +1932,11 @@ TEST(script_edit_transaction, open_interface_edits_in_place_and_rolls_back)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){0});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_object_id_t behavior_id = 0;
-    create_object_or_fail(session, NMO_CID_BEHAVIOR, "script", &behavior_id);
-    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(session), behavior_id);
+    create_object_or_fail(document, NMO_CID_BEHAVIOR, "script", &behavior_id);
+    nmo_object_t *object = nmo_object_repository_find_by_id(nmo_document_internal_repository(document), behavior_id);
     ASSERT_NOT_NULL(object);
     nmo_behavior_state_t *state = (nmo_behavior_state_t *)nmo_object_get_state(object);
     ASSERT_NOT_NULL(state);
@@ -1959,14 +1945,14 @@ TEST(script_edit_transaction, open_interface_edits_in_place_and_rolls_back)
     nmo_script_edit_tx_t *tx = NULL;
     nmo_interface_data_t *data = NULL;
     nmo_arena_t *arena = NULL;
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "open-interface", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "open-interface", &tx));
     ASSERT_EQ(NMO_ERR_INVALID_STATE, nmo_script_edit_open_interface(tx, behavior_id, &data, &arena));
     ASSERT_NULL(data);
     ASSERT_EQ(NMO_ERR_NOT_FOUND, nmo_script_edit_open_interface(tx, 999999u, &data, &arena));
     nmo_script_edit_rollback(tx);
 
     ASSERT_NOT_NULL(attach_interface_data(object, state, behavior_id));
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "open-interface", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "open-interface", &tx));
     ASSERT_EQ(NMO_OK, nmo_script_edit_open_interface(tx, behavior_id, &data, &arena));
     ASSERT_TRUE(data == state->interface_data);
     ASSERT_NOT_NULL(arena);
@@ -1982,25 +1968,25 @@ TEST(script_edit_transaction, open_interface_edits_in_place_and_rolls_back)
     ASSERT_EQ(10, state->interface_data->script.body.graph_io->inward_inputs[0]);
 
     /* The same edit committed stays. */
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "open-interface", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "open-interface", &tx));
     ASSERT_EQ(NMO_OK, nmo_script_edit_open_interface(tx, behavior_id, &data, &arena));
     data->script.h_pos = 50.0f;
     ASSERT_EQ(NMO_OK, nmo_script_edit_interface_changed(tx, behavior_id));
     ASSERT_EQ(NMO_OK, nmo_script_edit_commit(tx));
     ASSERT_TRUE(state->interface_data->script.h_pos == 50.0f);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
 TEST(script_edit_transaction, add_node_keeps_native_quaternion_constructor_defaults)
 {
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.data_dir=NMO_TEST_DATA_DIR}); ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL); ASSERT_NOT_NULL(session);
-    script_control_fixture_t fixture; setup_script_control_fixture(session,&fixture);
-    nmo_script_edit_tx_t *tx = NULL; ASSERT_EQ(NMO_OK,begin_test_script_edit(ctx,session,"quaternion-default",&tx));
+    nmo_document_t *document = nmo_document_create(ctx, NULL); ASSERT_NOT_NULL(document);
+    script_control_fixture_t fixture; setup_script_control_fixture(document,&fixture);
+    nmo_script_edit_tx_t *tx = NULL; ASSERT_EQ(NMO_OK,begin_test_script_edit(ctx,document,"quaternion-default",&tx));
     nmo_object_id_t node = 0; ASSERT_EQ(NMO_OK,nmo_script_edit_add_node(tx,fixture.root_behavior_id,NMO_GUID(0x5ae25172,0x5c781faa),"Quaternion",&node));
-    nmo_object_repository_t *repo = nmo_document_internal_repository(session);
+    nmo_object_repository_t *repo = nmo_document_internal_repository(document);
     const nmo_behavior_state_t *behavior = nmo_object_get_state(nmo_object_repository_find_by_id(repo,node)); ASSERT_NOT_NULL(behavior);
     nmo_object_id_t pin = nmo_behavior_ref_array_get_id(&behavior->in_parameters,0);
     const nmo_parameterin_state_t *input = nmo_object_get_state(nmo_object_repository_find_by_id(repo,pin)); ASSERT_NOT_NULL(input);
@@ -2011,7 +1997,7 @@ TEST(script_edit_transaction, add_node_keeps_native_quaternion_constructor_defau
     ASSERT_FLOAT_EQ(0,value.x,0); ASSERT_FLOAT_EQ(0,value.y,0); ASSERT_FLOAT_EQ(0,value.z,0); ASSERT_FLOAT_EQ(1,value.w,0);
     ASSERT_EQ(NMO_OK,nmo_script_edit_set_parameter_value(tx,parameter,"0,0,2,2")); state = nmo_parameter_get_mutable_state(object); memcpy(&value,state->buffer_data.data,sizeof(value));
     ASSERT_FLOAT_EQ(0,value.x,0); ASSERT_FLOAT_EQ(0,value.y,0); ASSERT_FLOAT_EQ(2,value.z,0); ASSERT_FLOAT_EQ(2,value.w,0);
-    ASSERT_EQ(NMO_OK,nmo_script_edit_commit(tx)); nmo_document_release(session); nmo_context_release(ctx);
+    ASSERT_EQ(NMO_OK,nmo_script_edit_commit(tx)); nmo_document_release(document); nmo_context_release(ctx);
 }
 
 typedef struct report_test_heap {
@@ -2042,10 +2028,10 @@ TEST(script_edit_transaction, report_lists_survive_failed_growth_and_retry_in_or
     nmo_allocator_t allocator = nmo_allocator_custom(report_test_allocate, report_test_free, &heap);
     nmo_context_t *ctx = nmo_context_create(&(nmo_context_desc_t){.allocator = &allocator});
     ASSERT_NOT_NULL(ctx);
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
     nmo_script_edit_tx_t *tx = NULL;
-    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, session, "report growth", &tx));
+    ASSERT_EQ(NMO_OK, begin_test_script_edit(ctx, document, "report growth", &tx));
     nmo_script_edit_mark(tx, NMO_DOCUMENT_EDIT_OBJECT_STATE);
     const nmo_script_edit_report_t *report = nmo_script_edit_report(tx);
     size_t count = 0;
@@ -2100,7 +2086,7 @@ TEST(script_edit_transaction, report_lists_survive_failed_growth_and_retry_in_or
         ASSERT_EQ(i == count ? 0u : i, ref->removed_index);
     }
     nmo_script_edit_rollback(tx);
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     ASSERT_EQ(0u, heap.live);
 }

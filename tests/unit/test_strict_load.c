@@ -14,23 +14,23 @@ TEST(strict_load, clean_file_succeeds) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_load_options_t opts = nmo_load_options_default();
     opts.flags |= NMO_LOAD_STRICT;
 
     nmo_runtime_report_t report = {0};
-    int result = nmo_document_internal_load_file(session, NMO_TEST_DATA_FILE("Ballance/P_Modul_01.nmo"), &opts, &report);
+    int result = nmo_document_internal_load_file(document, NMO_TEST_DATA_FILE("Ballance/P_Modul_01.nmo"), &opts, &report);
     ASSERT_EQ(NMO_OK, result);
 
     /* Verify load stats show zero unresolved */
     nmo_runtime_load_stats_t stats = {0};
-    if (nmo_document_get_runtime_load_stats(session, &stats) == NMO_OK) {
+    if (nmo_document_get_runtime_load_stats(document, &stats) == NMO_OK) {
         ASSERT_EQ(0u, stats.references.unresolved);
     }
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -42,14 +42,14 @@ TEST(strict_load, non_strict_default_succeeds) {
     nmo_context_t *ctx = nmo_context_create(NULL);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     nmo_runtime_report_t report = {0};
-    int result = nmo_document_internal_load_file(session, NMO_TEST_DATA_FILE("Ballance/P_Modul_01.nmo"), NULL, &report);
+    int result = nmo_document_internal_load_file(document, NMO_TEST_DATA_FILE("Ballance/P_Modul_01.nmo"), NULL, &report);
     ASSERT_EQ(NMO_OK, result);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -65,11 +65,11 @@ TEST(strict_load, unresolved_refs_fails) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
     /* Register a reference that cannot be resolved (no object with ID 99999) */
-    nmo_reference_resolver_t *resolver = nmo_document_internal_ensure_reference_resolver(session);
+    nmo_reference_resolver_t *resolver = nmo_document_internal_ensure_reference_resolver(document);
     ASSERT_NOT_NULL(resolver);
 
     nmo_object_ref_t ref = {0};
@@ -87,11 +87,11 @@ TEST(strict_load, unresolved_refs_fails) {
     request.payload.load.options = &opts;
 
     nmo_runtime_report_t report = {0};
-    int result = nmo_runtime_kernel_finalize_load(session, &request, &report);
+    int result = nmo_runtime_kernel_finalize_load(document, &request, &report);
 
     ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, result);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 
@@ -103,10 +103,10 @@ TEST(strict_load, unresolved_refs_non_strict_succeeds) {
     nmo_context_t *ctx = nmo_context_create(&desc);
     ASSERT_NOT_NULL(ctx);
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    ASSERT_NOT_NULL(document);
 
-    nmo_reference_resolver_t *resolver = nmo_document_internal_ensure_reference_resolver(session);
+    nmo_reference_resolver_t *resolver = nmo_document_internal_ensure_reference_resolver(document);
     ASSERT_NOT_NULL(resolver);
 
     nmo_object_ref_t ref = {0};
@@ -120,11 +120,11 @@ TEST(strict_load, unresolved_refs_non_strict_succeeds) {
     /* No STRICT flag - options is NULL */
 
     nmo_runtime_report_t report = {0};
-    int result = nmo_runtime_kernel_finalize_load(session, &request, &report);
+    int result = nmo_runtime_kernel_finalize_load(document, &request, &report);
 
     ASSERT_EQ(NMO_OK, result);
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
 }
 

@@ -147,8 +147,8 @@ static bool create_duplicate_camera_name_fixture(const char *path) {
         return false;
     }
 
-    nmo_document_t *session = nmo_document_create(ctx, NULL);
-    if (!session) {
+    nmo_document_t *document = nmo_document_create(ctx, NULL);
+    if (!document) {
         nmo_context_release(ctx);
         return false;
     }
@@ -156,16 +156,16 @@ static bool create_duplicate_camera_name_fixture(const char *path) {
     nmo_object_id_t plain_id = 0;
     nmo_object_id_t camera_id = 0;
     bool ok =
-        nmo_document_internal_create_object(session, NMO_CID_OBJECT,
+        nmo_document_internal_create_object(document, NMO_CID_OBJECT,
                                   "SharedTypedName", (nmo_guid_t){0, 0},
                                   &plain_id, NULL) == NMO_OK &&
-        nmo_document_internal_create_object(session, NMO_CID_CAMERA,
+        nmo_document_internal_create_object(document, NMO_CID_CAMERA,
                                   "SharedTypedName", (nmo_guid_t){0, 0},
                                   &camera_id, NULL) == NMO_OK &&
         plain_id != 0 && camera_id != 0 &&
-        nmo_document_internal_save_file(session, path, NULL, NULL) == NMO_OK;
+        nmo_document_internal_save_file(document, path, NULL, NULL) == NMO_OK;
 
-    nmo_document_release(session);
+    nmo_document_release(document);
     nmo_context_release(ctx);
     return ok;
 }

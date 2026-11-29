@@ -157,7 +157,7 @@ TEST(engine_camera_orbit, keyboard_camera_orbit_turns_then_returns_after_off)
 /* The straight curve y = x saved in a 2D curve parameter (CK2dCurve::Dump under 0xE) */
 static bool save_straight_curve(engine_fixture_t *f, nmo_object_id_t param)
 {
-    nmo_arena_t *arena = nmo_document_internal_arena(f->session);
+    nmo_arena_t *arena = nmo_document_internal_arena(f->document);
     nmo_parameter_state_t *state = (nmo_parameter_state_t *)fixture_state(f, param);
     nmo_chunk_t *curve = nmo_chunk_create(arena);
     nmo_chunk_t *saved = nmo_chunk_create(arena);

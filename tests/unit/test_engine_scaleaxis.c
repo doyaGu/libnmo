@@ -52,7 +52,7 @@ TEST(engine_scaleaxis, linear_and_tcb_axes_match_native_samples_before_object_ro
         static float position[] = {0, 5, 6, 7}, scale[] = {0, 2, 4, 6};
         static float rotation[] = {0, 0.70710678f, 0, 0, 0.70710678f};
         size_t key_bytes = input->count * (input->tcb ? 40 : 20);
-        void *keys = nmo_arena_alloc(nmo_document_internal_arena(f.session), key_bytes, _Alignof(float));
+        void *keys = nmo_arena_alloc(nmo_document_internal_arena(f.document), key_bytes, _Alignof(float));
         ASSERT_NOT_NULL(keys);
         memcpy(keys, input->keys, key_bytes);
         nmo_objanim_controller_t controllers[] = {
@@ -226,7 +226,7 @@ TEST(engine_scaleaxis, saved_playback_supports_controller_and_legacy_axis_layout
         if (formats[c] == CKOBJANIM_FORMAT_LEGACY) {
             nmo_object_t *object = nmo_object_repository_find_by_id(f.repo, part);
             ASSERT_NOT_NULL(object);
-            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.session));
+            object->chunk = nmo_chunk_create(nmo_document_internal_arena(f.document));
             ASSERT_NOT_NULL(object->chunk);
             object->chunk->class_id = NMO_CID_OBJECTANIMATION;
             object->chunk->data_version = 0;
@@ -250,7 +250,7 @@ TEST(engine_scaleaxis, saved_playback_supports_controller_and_legacy_axis_layout
         }
         fixture_commit(&f, NULL);
         const char *path = NMO_TEST_SCRATCH_FILE("engine_scaleaxis.cmo");
-        nmo_status_t status = nmo_document_internal_save_file(f.session, path, NULL, NULL);
+        nmo_status_t status = nmo_document_internal_save_file(f.document, path, NULL, NULL);
         if (status != NMO_OK) fprintf(stderr, "Scale-axis format %zu save: %s\n", c, nmo_last_error_message());
         ASSERT_EQ(NMO_OK, status);
         nmo_document_t *document = NULL;

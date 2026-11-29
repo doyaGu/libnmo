@@ -18,27 +18,27 @@
 #include <stdlib.h>
 #include <string.h>
 
-TEST(app_util, session_open_close) {
+TEST(app_util, document_open_close) {
     TEST_REQUIRE_FIXTURE("Nop.cmo");
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     char errbuf[256] = {0};
 
     bool ok = nmo_document_internal_open_file_with_context(
-        NMO_TEST_DATA_FILE("Nop.cmo"), &ctx, &session, errbuf, sizeof(errbuf));
+        NMO_TEST_DATA_FILE("Nop.cmo"), &ctx, &document, errbuf, sizeof(errbuf));
     ASSERT_TRUE(ok);
     ASSERT_NOT_NULL(ctx);
-    ASSERT_NOT_NULL(session);
+    ASSERT_NOT_NULL(document);
 
-    nmo_document_internal_close_with_context(ctx, session);
+    nmo_document_internal_close_with_context(ctx, document);
 }
 
-TEST(app_util, session_open_invalid_args) {
+TEST(app_util, document_open_invalid_args) {
     nmo_context_t *ctx = NULL;
-    nmo_document_t *session = NULL;
+    nmo_document_t *document = NULL;
     char errbuf[64] = {0};
 
-    bool ok = nmo_document_internal_open_file_with_context(NULL, &ctx, &session, errbuf, sizeof(errbuf));
+    bool ok = nmo_document_internal_open_file_with_context(NULL, &ctx, &document, errbuf, sizeof(errbuf));
     ASSERT_FALSE(ok);
     ASSERT_STR_EQ("Invalid arguments", errbuf);
 }
@@ -58,12 +58,12 @@ TEST(app_util, type_query_roundtrip) {
     ASSERT_TRUE(nmo_type_query_class_is_derived_from(nmo_context_get_type_registry(ctx), NMO_CID_CAMERA, NMO_CID_OBJECT));
     ASSERT_FALSE(nmo_type_query_class_is_derived_from(nmo_context_get_type_registry(ctx), NMO_CID_OBJECT, NMO_CID_CAMERA));
 
-    nmo_document_t *session = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Nop.cmo"));
-    ASSERT_NOT_NULL(session);
+    nmo_document_t *document = nmo_document_internal_load(ctx, NMO_TEST_DATA_FILE("Nop.cmo"));
+    ASSERT_NOT_NULL(document);
 
     nmo_object_t **objects = NULL;
     size_t object_count = 0;
-    ASSERT_EQ(NMO_OK, nmo_document_internal_get_objects(session, &objects, &object_count));
+    ASSERT_EQ(NMO_OK, nmo_document_internal_get_objects(document, &objects, &object_count));
     ASSERT_NOT_NULL(objects);
     ASSERT_TRUE(object_count > 0);
 
@@ -74,7 +74,7 @@ TEST(app_util, type_query_roundtrip) {
     ASSERT_TRUE(nmo_type_query_object_is_derived_from_guid(registry, obj, CKPGUID_OBJECT));
     ASSERT_NOT_NULL(nmo_type_query_object_get_ancestor_state_by_guid(registry, obj, CKPGUID_OBJECT));
 
-    nmo_document_release(session);
+    nmo_document_release(document);
 
     nmo_context_release(ctx);
 }
@@ -212,8 +212,8 @@ TEST(app_util, path_basename) {
 }
 
 TEST_MAIN_BEGIN()
-    REGISTER_TEST(app_util, session_open_close);
-    REGISTER_TEST(app_util, session_open_invalid_args);
+    REGISTER_TEST(app_util, document_open_close);
+    REGISTER_TEST(app_util, document_open_invalid_args);
     REGISTER_TEST(app_util, type_query_roundtrip);
     REGISTER_TEST(app_util, type_query_prefers_explicit_object_type);
     REGISTER_TEST(app_util, ref_class_check_uses_explicit_object_type);

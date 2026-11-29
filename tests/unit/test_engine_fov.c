@@ -286,7 +286,7 @@ TEST(engine_fov, modern_camera_initial_values_restore_serialized_raw_fov_and_pla
         nmo_object_id_t id = cameras[type];
         nmo_camera_state_t saved = *(nmo_camera_state_t *)fixture_state(&g.f,id);
         saved.fov = angles[i]; saved.near_plane = 2; saved.far_plane = 50;
-        nmo_arena_t *arena = nmo_document_internal_arena(g.f.session);
+        nmo_arena_t *arena = nmo_document_internal_arena(g.f.document);
         nmo_chunk_t *chunk = nmo_chunk_create(arena); ASSERT_NOT_NULL(chunk);
         chunk->class_id = NMO_CID_CAMERA;
         nmo_serialize_context_t context = nmo_serialize_context_create_nonfile(arena,g.f.repo,CK_STATESAVE_CAMERAONLY);
@@ -305,7 +305,7 @@ TEST(engine_fov, legacy_partial_camera_initial_values_restore_only_present_membe
 {
     fov_fixture_t g; begin(&g); ready(&g); eng_add_to_level_scene(g.f.engine,g.camera);
     for (int kind = 0; kind < 3; kind++) {
-        nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.session)); ASSERT_NOT_NULL(chunk);
+        nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.document)); ASSERT_NOT_NULL(chunk);
         chunk->class_id = NMO_CID_CAMERA;
         ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); nmo_chunk_set_data_version(chunk,4);
         ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(chunk,kind == 0 ? CK_STATESAVE_CAMERAFOV : kind == 1 ? CK_STATESAVE_CAMERAPLANES : CK_STATESAVE_OBJECTHIDDEN));
@@ -353,7 +353,7 @@ static void loaded_and_copied_lens_graphs(bool zoom)
     nmo_behavior_state_t *script = fixture_state(&source.f,source.f.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
     const char *path = zoom ? NMO_TEST_SCRATCH_FILE("engine_zoom.cmo") : NMO_TEST_SCRATCH_FILE("engine_fov.cmo");
-    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.session,path,NULL,NULL));
+    ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.document,path,NULL,NULL));
     for (int started = 0; started < 2; started++) {
         fov_fixture_t host; memset(&host,0,sizeof(host));
         fixture_begin_document(&host.f); fixture_begin_edit(&host.f);
@@ -797,7 +797,7 @@ TEST(engine_fov, modern_camera_initial_values_restore_raw_orthographic_zoom_for_
         nmo_object_id_t id = cameras[type];
         nmo_camera_state_t saved = *(nmo_camera_state_t *)fixture_state(&g.f,id);
         saved.orthographic_zoom = zooms[i]; saved.fov = .625f; saved.near_plane = 2; saved.far_plane = 50;
-        nmo_arena_t *arena = nmo_document_internal_arena(g.f.session);
+        nmo_arena_t *arena = nmo_document_internal_arena(g.f.document);
         nmo_chunk_t *chunk = nmo_chunk_create(arena); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
         nmo_serialize_context_t context = nmo_serialize_context_create_nonfile(arena,g.f.repo,CK_STATESAVE_CAMERAONLY);
         ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); ASSERT_EQ(NMO_OK,nmo_camera_vtable.serialize(&saved,chunk,NULL,&context)); nmo_chunk_close(chunk);
@@ -814,7 +814,7 @@ TEST(engine_fov, legacy_camera_initial_values_restore_orthographic_zoom_only_whe
     fov_fixture_t g; begin(&g); orthographic_cameras(&g); ready(&g); eng_add_to_level_scene(g.f.engine,g.camera);
     const uint32_t identifiers[] = {CK_STATESAVE_CAMERAOTHOZOOM,CK_STATESAVE_CAMERAFOV,CK_STATESAVE_CAMERAPLANES,CK_STATESAVE_OBJECTHIDDEN};
     for (size_t i = 0; i < sizeof(identifiers)/sizeof(*identifiers); i++) {
-        nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.session)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
+        nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.document)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
         ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); nmo_chunk_set_data_version(chunk,4);
         ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(chunk,identifiers[i]));
         if (i < 3) ASSERT_EQ(NMO_OK,nmo_chunk_write_float(chunk,i == 0 ? 2.5f : i == 1 ? .625f : 2));
@@ -831,7 +831,7 @@ TEST(engine_fov, malformed_orthographic_zoom_initial_values_keep_the_previous_sa
 {
     fov_fixture_t g; begin(&g); orthographic_cameras(&g); ready(&g); eng_add_to_level_scene(g.f.engine,g.camera);
     ASSERT_TRUE(eng_set_camera_orthographic_zoom(g.f.engine,g.camera,2)); eng_save_ic(g.f.engine,g.camera);
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.session)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.document)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
     ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); nmo_chunk_set_data_version(chunk,4);
     ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(chunk,CK_STATESAVE_CAMERAOTHOZOOM)); nmo_chunk_close(chunk);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK,eng_load_ic(g.f.engine,g.camera,chunk));
@@ -864,7 +864,7 @@ TEST(engine_fov, loaded_and_copied_orthographic_zoom_graphs_keep_versions_target
         nmo_behavior_state_t *script = fixture_state(&source.f,source.f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
         const char *path = NMO_TEST_SCRATCH_FILE("engine_orthographic_zoom.cmo");
-        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.session,path,NULL,NULL));
+        ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.document,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             fov_fixture_t host; memset(&host,0,sizeof(host)); fixture_begin_document(&host.f); fixture_begin_edit(&host.f);
             nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
@@ -1044,7 +1044,7 @@ TEST(engine_fov, modern_camera_initial_values_restore_full_projection_bits_and_o
     for (size_t type = 0; type < 2; type++) for (size_t i = 0; i < sizeof(modes)/sizeof(*modes); i++) {
         nmo_object_id_t id = cameras[type]; nmo_camera_state_t saved = *(nmo_camera_state_t *)fixture_state(&g.f,id);
         saved.projection_type = modes[i]; saved.orthographic_zoom = 2.5f; saved.fov = .625f; saved.near_plane = 2; saved.far_plane = 50;
-        nmo_arena_t *arena = nmo_document_internal_arena(g.f.session); nmo_chunk_t *chunk = nmo_chunk_create(arena); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
+        nmo_arena_t *arena = nmo_document_internal_arena(g.f.document); nmo_chunk_t *chunk = nmo_chunk_create(arena); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
         nmo_serialize_context_t context = nmo_serialize_context_create_nonfile(arena,g.f.repo,CK_STATESAVE_CAMERAONLY);
         ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); ASSERT_EQ(NMO_OK,nmo_camera_vtable.serialize(&saved,chunk,NULL,&context)); nmo_chunk_close(chunk);
         ASSERT_EQ(NMO_OK,eng_load_ic(g.f.engine,id,chunk)); eng_add_to_level_scene(g.f.engine,id);
@@ -1062,7 +1062,7 @@ TEST(engine_fov, legacy_camera_initial_values_restore_projection_only_when_prese
     fov_fixture_t g; begin(&g); ready(&g); eng_add_to_level_scene(g.f.engine,g.camera);
     const uint32_t identifiers[] = {CK_STATESAVE_CAMERAPROJTYPE,CK_STATESAVE_CAMERAOTHOZOOM,CK_STATESAVE_CAMERAFOV,CK_STATESAVE_CAMERAPLANES,CK_STATESAVE_OBJECTHIDDEN};
     for (size_t i = 0; i < sizeof(identifiers)/sizeof(*identifiers); i++) {
-        nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.session)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
+        nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.document)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
         ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); nmo_chunk_set_data_version(chunk,4); ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(chunk,identifiers[i]));
         if (i == 0) ASSERT_EQ(NMO_OK,nmo_chunk_write_dword(chunk,0xfffffffeu));
         else if (i < 4) ASSERT_EQ(NMO_OK,nmo_chunk_write_float(chunk,i == 1 ? 2.5f : i == 2 ? .625f : 2));
@@ -1081,7 +1081,7 @@ TEST(engine_fov, malformed_projection_initial_values_keep_the_previous_saved_sta
 {
     fov_fixture_t g; begin(&g); ready(&g); eng_add_to_level_scene(g.f.engine,g.camera);
     ASSERT_TRUE(eng_set_camera_projection_type(g.f.engine,g.camera,0xfffffffeu)); eng_save_ic(g.f.engine,g.camera);
-    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.session)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
+    nmo_chunk_t *chunk = nmo_chunk_create(nmo_document_internal_arena(g.f.document)); ASSERT_NOT_NULL(chunk); chunk->class_id = NMO_CID_CAMERA;
     ASSERT_EQ(NMO_OK,nmo_chunk_start_write(chunk)); nmo_chunk_set_data_version(chunk,4);
     ASSERT_EQ(NMO_OK,nmo_chunk_write_identifier(chunk,CK_STATESAVE_CAMERAPROJTYPE)); nmo_chunk_close(chunk);
     ASSERT_EQ(NMO_ERR_TRUNCATED_CHUNK,eng_load_ic(g.f.engine,g.camera,chunk));
@@ -1139,7 +1139,7 @@ TEST(engine_fov, loaded_and_copied_set_projection_graphs_remap_camera_targets_an
         nmo_beobject_state_t *owner = fixture_state(&source.f,source.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
         nmo_behavior_state_t *script = fixture_state(&source.f,source.f.script_id);
         script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-        const char *path = NMO_TEST_SCRATCH_FILE("engine_set_projection.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.session,path,NULL,NULL));
+        const char *path = NMO_TEST_SCRATCH_FILE("engine_set_projection.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.document,path,NULL,NULL));
         for (int started = 0; started < 2; started++) {
             fov_fixture_t host; memset(&host,0,sizeof(host)); fixture_begin_document(&host.f); fixture_begin_edit(&host.f);
             nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL; fixture_commit(&host.f,&options);
@@ -1298,7 +1298,7 @@ TEST(engine_fov, loaded_and_copied_current_camera_outputs_drive_camera_targets_a
     nmo_beobject_state_t *owner = fixture_state(&source.f,source.f.owner_id); owner->has_single_activity = 1; owner->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE;
     nmo_behavior_state_t *script = fixture_state(&source.f,source.f.script_id);
     script->has_single_activity = 1; script->single_activity_flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-    const char *path = NMO_TEST_SCRATCH_FILE("engine_get_current_camera.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.session,path,NULL,NULL));
+    const char *path = NMO_TEST_SCRATCH_FILE("engine_get_current_camera.cmo"); ASSERT_EQ(NMO_OK,nmo_document_internal_save_file(source.f.document,path,NULL,NULL));
     for (int derived = 0; derived < 2; derived++) for (int started = 0; started < 2; started++) {
         fov_fixture_t host; begin(&host); nmo_engine_options_t options = nmo_engine_options_default(); options.fail_on = NMO_ENGINE_FAIL_ALL;
         fixture_commit(&host.f,&options); nmo_object_id_t host_camera = derived ? host.second : host.camera; host.f.engine->render.camera = host_camera;
