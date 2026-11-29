@@ -536,9 +536,18 @@ static int runtime_execute_copy(
         return NMO_ERR_NOMEM;
     }
 
+    nmo_object_id_t *out_ids = request->payload.copy.out_ids;
+    size_t *source_of = NULL;
+    if (out_ids != NULL) {
+        if (count > SIZE_MAX / sizeof(size_t)) return NMO_ERR_NOMEM;
+        source_of = (size_t *)nmo_arena_alloc(arena, sizeof(size_t) * count, _Alignof(size_t));
+        if (source_of == NULL) return NMO_ERR_NOMEM;
+    }
+
     size_t source_count = 0;
     for (size_t i = 0; i < count; i++) {
         nmo_object_t *src = nmo_object_repository_find_by_id(repo, ids[i]);
+        if (source_of != NULL) source_of[i] = src != NULL ? source_count : SIZE_MAX;
         if (src == NULL) {
             if (request->flags & NMO_RUNTIME_REQUEST_STRICT) {
                 return NMO_ERR_NOT_FOUND;
@@ -552,6 +561,7 @@ static int runtime_execute_copy(
     }
 
     if (source_count == 0) {
+        for (size_t i = 0; out_ids != NULL && i < count; i++) out_ids[i] = 0;
         return NMO_OK;
     }
 
@@ -648,6 +658,9 @@ static int runtime_execute_copy(
     if (report != NULL) {
         report->copied_objects += copied_count;
         report->affected_objects += copied_count;
+    }
+    for (size_t i = 0; out_ids != NULL && i < count; i++) {
+        out_ids[i] = source_of[i] != SIZE_MAX ? clones[source_of[i]]->id : 0;
     }
 
     return NMO_OK;

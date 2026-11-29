@@ -9,6 +9,7 @@
 #include "object/nmo_context.h"
 #include "runtime/nmo_workspace.h"
 #include "runtime/nmo_document.h"
+#include "runtime/nmo_document_live.h"
 #include "document/nmo_document_load.h"
 #include "document/nmo_document_file_state.h"
 #include "document/nmo_document_save.h"
@@ -214,6 +215,7 @@ TEST(public_api_smoke, canonical_umbrella_and_headers_exclude_legacy_worldview) 
     char *umbrella = read_source_text("include/nmo.h");
     ASSERT_NOT_NULL(umbrella);
     ASSERT_NULL(strstr(umbrella, "session/"));
+    ASSERT_NULL(strstr(umbrella, "runtime/nmo_document_live.h"));
     ASSERT_NULL(strstr(umbrella, "app/"));
     ASSERT_NULL(strstr(umbrella, "behavior/nmo_script_view.h"));
     ASSERT_NULL(strstr(umbrella, "behavior/nmo_script_executor.h"));
@@ -259,6 +261,8 @@ TEST(public_api_smoke, public_api_tier_signals_are_declared) {
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_RUNTIME_KERNEL_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_RUNTIME_KERNEL_API_TIER);
+    ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_DOCUMENT_LIVE_PUBLIC_HEADER_KIND);
+    ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_DOCUMENT_LIVE_API_TIER);
 
     ASSERT_EQ(NMO_PUBLIC_HEADER_KIND_SINGLE_TIER, NMO_REFERENCE_RESOLVER_PUBLIC_HEADER_KIND);
     ASSERT_EQ(NMO_API_TIER_ADVANCED_C, NMO_REFERENCE_RESOLVER_API_TIER);

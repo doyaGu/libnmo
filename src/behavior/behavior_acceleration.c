@@ -127,6 +127,9 @@ static int nmo_session_ensure_behavior_index(nmo_session_t *session) {
     if (session == NULL) {
         return NMO_ERR_INVALID_ARGUMENT;
     }
+    if (session->live) {
+        return NMO_ERR_INVALID_STATE;
+    }
 
     if (session->behavior_accel_dirty && session->behavior_index != NULL) {
         nmo_behavior_index_destroy(session->behavior_index);

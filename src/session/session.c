@@ -63,7 +63,7 @@ nmo_object_repository_t *nmo_session_get_repository(const nmo_session_t *session
 }
 
 nmo_ref_graph_t *nmo_session_get_ref_graph(nmo_session_t *session) {
-    if (session == NULL) return NULL;
+    if (session == NULL || session->live) return NULL;
     if (session->cached_ref_graph != NULL) {
         return session->cached_ref_graph;
     }

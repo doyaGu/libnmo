@@ -7,6 +7,7 @@
 #include "session/nmo_session_pipeline.h"
 #include "object/nmo_context.h"
 #include "runtime/nmo_document.h"
+#include "runtime/nmo_document_live.h"
 #include "runtime/nmo_workspace.h"
 #include "runtime_internal.h"
 #include "session/nmo_runtime_kernel.h"
@@ -163,6 +164,90 @@ nmo_status_t nmo_document_clone(nmo_context_t *ctx, const nmo_document_t *source
         return status;
     }
     *out_document = document;
+    return NMO_OK;
+}
+
+/* ── Executor live access (nmo_document_live.h) ────────────────── */
+
+struct nmo_document_live {
+    nmo_document_t *document;
+};
+
+static void drop_derived_caches(nmo_session_t *session)
+{
+    (void)nmo_runtime_apply_edit_flags(
+        session, NMO_WORKSPACE_EDIT_BEHAVIOR_GRAPH | NMO_WORKSPACE_EDIT_REFERENCES);
+}
+
+nmo_status_t nmo_document_live_begin(nmo_document_t *document, nmo_document_live_t **out_live)
+{
+    if (out_live == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    *out_live = NULL;
+    if (document == NULL || document->session == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_session_t *session = document->session;
+    if (session->live || session->edit_active || session->partial_load) return NMO_ERR_INVALID_STATE;
+
+    nmo_document_live_t *live = (nmo_document_live_t *)nmo_alloc(
+        &document->allocator, sizeof(*live), _Alignof(nmo_document_live_t));
+    if (live == NULL) return NMO_ERR_NOMEM;
+    live->document = document;
+    drop_derived_caches(session);
+    session->live = true;
+    *out_live = live;
+    return NMO_OK;
+}
+
+void nmo_document_live_end(nmo_document_live_t *live)
+{
+    if (live == NULL) return;
+    nmo_document_t *document = live->document;
+    document->session->live = false;
+    drop_derived_caches(document->session);
+    nmo_free(&document->allocator, live);
+}
+
+nmo_object_repository_t *nmo_document_live_repository(nmo_document_live_t *live)
+{
+    return live != NULL ? live->document->session->repository : NULL;
+}
+
+nmo_arena_t *nmo_document_live_arena(nmo_document_live_t *live)
+{
+    return live != NULL ? live->document->session->arena : NULL;
+}
+
+nmo_status_t nmo_document_live_create_object(nmo_document_live_t *live, nmo_class_id_t class_id,
+                                             const char *name, nmo_guid_t type_guid,
+                                             nmo_object_id_t *out_id)
+{
+    if (live == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    return nmo_session_create_object(live->document->session, class_id, name, type_guid, out_id, NULL);
+}
+
+nmo_status_t nmo_document_live_copy_objects(nmo_document_live_t *live, const nmo_object_id_t *ids,
+                                            size_t count, uint32_t flags, nmo_object_id_t *out_ids)
+{
+    if (live == NULL || ids == NULL || count == 0) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_runtime_request_t request;
+    memset(&request, 0, sizeof(request));
+    request.kind = NMO_RUNTIME_OP_COPY;
+    request.flags = flags;
+    request.payload.copy.ids = ids;
+    request.payload.copy.count = count;
+    request.payload.copy.out_ids = out_ids;
+    return nmo_session_execute(live->document->session, &request, NULL);
+}
+
+nmo_status_t nmo_document_live_discard_object(nmo_document_live_t *live, nmo_object_id_t id)
+{
+    if (live == NULL) return NMO_ERR_INVALID_ARGUMENT;
+    nmo_session_t *session = live->document->session;
+    if (nmo_object_repository_find_by_id(session->repository, id) == NULL) return NMO_ERR_NOT_FOUND;
+    nmo_object_t *object = NULL;
+    nmo_status_t status = nmo_object_repository_take(session->repository, id, &object);
+    if (status != NMO_OK) return status;
+    nmo_runtime_destroy_object_state(session, object);
+    nmo_object_destroy(object);
     return NMO_OK;
 }
 
@@ -332,7 +417,7 @@ nmo_status_t nmo_workspace_internal_acquire_edit(nmo_workspace_t *workspace)
     }
 
     nmo_session_t *session = workspace->document->session;
-    if (session->edit_active) {
+    if (session->edit_active || session->live) {
         return NMO_ERR_INVALID_STATE;
     }
     session->edit_active = true;

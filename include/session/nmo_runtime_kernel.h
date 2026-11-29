@@ -76,6 +76,10 @@ typedef struct nmo_runtime_request {
         struct {
             const nmo_object_id_t *ids;
             size_t count;
+            /* Optional, `count` entries: each copy's ID in request order, 0 for a
+               source that was not found (only without NMO_RUNTIME_REQUEST_STRICT).
+               Written only when the copy succeeds. */
+            nmo_object_id_t *out_ids;
         } copy;
         struct {
             const nmo_object_id_t *ids;
